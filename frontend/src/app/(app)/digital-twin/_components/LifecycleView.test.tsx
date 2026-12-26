@@ -658,7 +658,9 @@ describe("LifecycleView while the probe holds no reading — UNKNOWN, never a co
     });
     const chip = intro(view.container).querySelector("[data-provenance]");
     expect(chip).toHaveAttribute("data-provenance-known", "true");
-    expect(chip).toHaveTextContent("source: coord's live twin probe");
+    expect(chip).toHaveTextContent(
+      "source: the coordination service's live reading"
+    );
     expectPresentationSafe(view);
   });
 

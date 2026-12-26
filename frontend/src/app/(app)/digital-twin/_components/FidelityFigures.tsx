@@ -5,7 +5,8 @@ import { Badge } from "@/components/ui/badge";
 import { UNKNOWN_AMBER } from "@/components/console";
 import { Provenance, usePresentationMode } from "@/components/presentation";
 import { cn } from "@/lib/utils";
-import { FIDELITY_LABEL, type FidelityFigure } from "../_lib/twin-aspects";
+import { useTwinWords } from "../_hooks/useTwinWords";
+import type { FidelityFigure } from "../_lib/twin-aspects";
 
 /** The word an unknown figure renders as — never a blank, never a zero. */
 export const FIGURE_UNKNOWN = "UNKNOWN";
@@ -80,6 +81,7 @@ export function FidelityFigures({
   testIdPrefix: string;
 }) {
   const { presenting } = usePresentationMode();
+  const words = useTwinWords();
   return (
     <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
       {figures.map((figure) => (
@@ -91,7 +93,7 @@ export function FidelityFigures({
         >
           {/* dt before dd in the DOM (a valid <dl>); the value reads first. */}
           <dt className="order-2 text-xs text-muted-foreground">
-            {FIDELITY_LABEL[figure.key]}
+            {words.figures.labels[figure.key]}
           </dt>
           <dd className="order-1 flex flex-col items-start gap-1">
             <FigureValue figure={figure} presenting={presenting} />

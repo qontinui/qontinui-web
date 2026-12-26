@@ -16,6 +16,7 @@ import {
   captionEntry,
 } from "@/components/presentation";
 import { cn } from "@/lib/utils";
+import { useTwinWords } from "../_hooks/useTwinWords";
 import type { FidelityFigure, TwinAspect } from "../_lib/twin-aspects";
 import {
   PLAN_PROGRESS_LABEL,
@@ -29,9 +30,6 @@ import { FIGURE_UNKNOWN, FidelityFigures } from "./FidelityFigures";
 
 /** The id of the one drill-down panel the cards open (`aria-controls`). */
 export const ASPECT_DETAIL_ID = "digital-twin-aspect-detail";
-
-/** Where the plan counts come from, in the reader's words. */
-export const PLAN_SOURCE = "coord's work-unit list";
 
 const PROGRESS_TONE: Readonly<Record<PlanProgress, StatTone>> = {
   "in-flight": "default",
@@ -52,6 +50,7 @@ function PlanSummary({
   read: TwinPlanRead;
   plans: readonly GroupPlan[] | null;
 }) {
+  const words = useTwinWords();
   const testId = `digital-twin-aspect-${aspectId}-plans`;
   if (read.kind === "loading") {
     return (
@@ -79,7 +78,7 @@ function PlanSummary({
             : "The plans could not be read."}
         </p>
         <Provenance
-          source={PLAN_SOURCE}
+          source={words.sources.workUnits}
           asOf={read.kind === "error" ? read.at : null}
         />
       </div>
@@ -100,11 +99,10 @@ function PlanSummary({
   return (
     <div data-testid={testId} data-plans-state="known" className="space-y-1">
       <p className="text-xs text-muted-foreground">
-        {plans.length === 1 ? "1 plan" : `${plans.length} plans`} moving it
-        {read.incomplete ? " among the work units read" : ""}
+        {words.plans.movingIt(plans.length, read.incomplete !== null)}
       </p>
       <StatCluster stats={stats} />
-      <Provenance source={PLAN_SOURCE} asOf={read.asOf} />
+      <Provenance source={words.sources.workUnits} asOf={read.asOf} />
     </div>
   );
 }

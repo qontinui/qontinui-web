@@ -3,12 +3,8 @@
 import { Gauge, Lock } from "lucide-react";
 import { Provenance, usePresentationMode } from "@/components/presentation";
 import { useSubspaceRaw } from "../_hooks/useSubspaceRaw";
+import { useTwinWords } from "../_hooks/useTwinWords";
 import { formatRatio } from "../_lib/status-presentation";
-import {
-  FIDELITY_SOURCE,
-  SELF_CHECK_INTERNAL_REASON,
-  partName,
-} from "../_lib/twin-aspects";
 import {
   FIDELITY_SUBSPACE,
   fidelityReadAt,
@@ -60,11 +56,17 @@ function Stat({ label, value }: { label: string; value: string }) {
 export function TwinFidelityHeader() {
   const query = useSubspaceRaw(FIDELITY_SUBSPACE, true);
   const { presenting } = usePresentationMode();
+  const words = useTwinWords();
+  const { selfCheck } = words;
+  const named = (label: string, ids: readonly string[] | null) =>
+    ids === null
+      ? label
+      : `${label}: ${ids.map((id) => selfCheck.rowName(id)).join(", ")}`;
   // The read's own time: a served `age_seconds` is the report's age when
   // coord answered, so an age computed from `computed_at` is taken against
   // the same moment rather than against this render.
   const readAt = fidelityReadAt(query, Date.now());
-  const read = readFidelity(query, readAt);
+  const read = readFidelity(query, readAt, words);
   const asOf =
     read.kind === "report"
       ? reportComputedAt(query.data, readAt)
@@ -81,10 +83,6 @@ export function TwinFidelityHeader() {
     read.kind === "report" && !presenting
       ? selfCheckBlind(query.data, read.report.blindCount)
       : null;
-  const blindLabel =
-    read.kind === "report" && read.report.total !== null
-      ? `blind, of ${read.report.total} self-checked`
-      : "blind in the self-check";
 
   return (
     <section
@@ -98,7 +96,7 @@ export function TwinFidelityHeader() {
           id="digital-twin-fidelity-heading"
           className="text-sm font-semibold"
         >
-          Twin self-fidelity
+          {selfCheck.title}
         </h2>
         {read.kind === "report" && (
           <span
@@ -106,11 +104,11 @@ export function TwinFidelityHeader() {
             data-age-source={read.report.ageSource ?? "unknown"}
             className="text-xs text-muted-foreground"
           >
-            {reportAgeText(read.report)}
+            {reportAgeText(read.report, words)}
           </span>
         )}
         {read.kind !== "loading" && (
-          <Provenance source={FIDELITY_SOURCE.selfCheck} asOf={asOf} />
+          <Provenance source={words.sources.selfCheck} asOf={asOf} />
         )}
       </div>
 
@@ -120,8 +118,7 @@ export function TwinFidelityHeader() {
 
       {read.kind === "internal" && presenting && (
         <p className="text-xs text-muted-foreground">
-          <span className="font-semibold">UNKNOWN</span> —{" "}
-          {SELF_CHECK_INTERNAL_REASON}.
+          <span className="font-semibold">UNKNOWN</span> — {selfCheck.internal}.
         </p>
       )}
 
@@ -136,15 +133,15 @@ export function TwinFidelityHeader() {
 
       {read.kind === "unknown" && (
         <p className="text-xs text-muted-foreground">
-          <span className="font-semibold">UNKNOWN</span> — {read.reason}. No
-          number is shown rather than a zero that was never measured.
+          <span className="font-semibold">UNKNOWN</span> — {read.reason}.{" "}
+          {selfCheck.noNumber}
         </p>
       )}
 
       {read.kind === "report" && (
         <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">
           <Stat
-            label="observability rate"
+            label={selfCheck.observability}
             value={
               read.report.observabilityRate === null
                 ? "UNKNOWN"
@@ -152,27 +149,19 @@ export function TwinFidelityHeader() {
             }
           />
           <Stat
-            label={
-              blind === null
-                ? blindLabel
-                : `${blindLabel}: ${blind.map(partName).join(", ")}`
-            }
+            label={named(selfCheck.blind(read.report.total), blind)}
             value={formatCount(read.report.blindCount)}
           />
           <Stat
-            label={
-              violators === null
-                ? "honesty violations"
-                : `honesty violations: ${violators.map(partName).join(", ")}`
-            }
+            label={named(selfCheck.honesty, violators)}
             value={formatCount(read.report.honestyViolations)}
           />
           <Stat
-            label="stale-evidence violations"
+            label={selfCheck.staleEvidence}
             value={formatCount(read.report.staleEvidenceViolations)}
           />
           <Stat
-            label="stale-at-decision violations"
+            label={selfCheck.staleAtDecision}
             value={formatCount(read.report.staleAtDecisionViolations)}
           />
         </dl>

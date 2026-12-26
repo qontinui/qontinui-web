@@ -12,7 +12,7 @@ import {
   expectPresentationSafe,
   renderInPresentationMode,
 } from "@/test/presentation";
-import { RESTRICTED_REASON, type ProbeRead } from "../_lib/probe-read";
+import type { ProbeRead } from "../_lib/probe-read";
 import {
   CoordUnreachableBanner,
   TwinAccessRestricted,
@@ -42,7 +42,7 @@ describe("TwinAccessRestricted", () => {
     expect(el).toHaveTextContent("UNKNOWN");
     // The reason, sentence-cased, then what its absence means here.
     expect(el).toHaveTextContent(
-      `${RESTRICTED_REASON.charAt(0).toUpperCase()}${RESTRICTED_REASON.slice(1)}, so no live status is shown here.`
+      "The coordination service does not share the twin's live readings with this workspace, so no live status is shown here."
     );
     expect(document.body).not.toHaveTextContent(
       /Access restricted|internal Qontinui operators|ask an administrator/
@@ -68,6 +68,11 @@ function probe(over: Partial<ProbeRead> = {}): ProbeRead {
 }
 
 const OFFLINE = "coord's live probe has not answered: this browser is offline";
+
+/** The same reasons as `probeReadOf` words them while presenting. */
+const PLAIN_OFFLINE = "no live reading has arrived: this browser is offline";
+const PLAIN_DEGRADED =
+  "the live reading could not be made: the coordination service could not be reached";
 
 const FAILED = probe({ failed: true, error: UPSTREAM });
 const DEGRADED =
@@ -108,7 +113,7 @@ describe("CoordUnreachableBanner", () => {
     // The view still renders below the notice, so it says what that is —
     // not that nothing live is shown.
     expect(el).toHaveTextContent(
-      "Coord's live probe could not be read (HTTP 502), so the live statuses below are not a current reading."
+      "The live reading could not be fetched (HTTP 502), so the live statuses below are not a current reading."
     );
     expect(document.body).not.toHaveTextContent(
       /upstream connect error|\/api\/v1|coordination layer/
@@ -124,7 +129,7 @@ describe("CoordUnreachableBanner", () => {
     );
     const el = notice("digital-twin-coord-unreachable");
     expect(el).toHaveTextContent(
-      "Coord's live probe could not be read, so the live statuses below are not a current reading."
+      "The live reading could not be fetched, so the live statuses below are not a current reading."
     );
     expect(el).not.toHaveTextContent(/HTTP|Failed to fetch/);
   });
@@ -138,12 +143,12 @@ describe("CoordUnreachableBanner", () => {
 
   it("names a degraded answer's cause as the UNKNOWN in presentation mode", () => {
     const view = renderInPresentationMode(
-      <CoordUnreachableBanner probe={probe({ degraded: DEGRADED })} />
+      <CoordUnreachableBanner probe={probe({ degraded: PLAIN_DEGRADED })} />
     );
     const el = notice("digital-twin-coord-unreachable");
     expect(el).toHaveAttribute("data-reading", "unknown");
     expect(el).toHaveTextContent(
-      "Coord's live probe could not be made: coord could not be reached, so the live statuses below are not a current reading."
+      "The live reading could not be made: the coordination service could not be reached, so the live statuses below are not a current reading."
     );
     expectPresentationSafe(view);
   });
@@ -160,12 +165,12 @@ describe("CoordUnreachableBanner", () => {
 
   it("names a held read's cause as the UNKNOWN in presentation mode", () => {
     const view = renderInPresentationMode(
-      <CoordUnreachableBanner probe={probe({ unanswered: OFFLINE })} />
+      <CoordUnreachableBanner probe={probe({ unanswered: PLAIN_OFFLINE })} />
     );
     const el = notice("digital-twin-coord-unreachable");
     expect(el).toHaveAttribute("data-reading", "unknown");
     expect(el).toHaveTextContent(
-      "Coord's live probe has not answered: this browser is offline, so the live statuses below are not a current reading."
+      "No live reading has arrived: this browser is offline, so the live statuses below are not a current reading."
     );
     expectPresentationSafe(view);
   });

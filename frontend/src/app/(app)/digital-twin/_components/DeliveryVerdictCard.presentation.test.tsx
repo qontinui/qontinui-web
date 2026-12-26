@@ -134,6 +134,12 @@ async function lookUp() {
   await screen.findByText("Cited PRs");
 }
 
+/** The same lookup, in the words shown while presenting. */
+async function lookUpPresenting() {
+  await ask();
+  await screen.findByText("Pull requests");
+}
+
 function envTargets(): string[] {
   return screen
     .getAllByTestId("delivery-env-target")
@@ -177,7 +183,7 @@ describe("DeliveryVerdictCard — presentation mode", () => {
     const view = renderInPresentationMode(<DeliveryVerdictCard />, {
       scope: SCOPE,
     });
-    await lookUp();
+    await lookUpPresenting();
 
     expect(screen.getByText("qontinui/qontinui-web")).toBeInTheDocument();
     expect(
@@ -200,21 +206,21 @@ describe("DeliveryVerdictCard — presentation mode", () => {
 
   it("shows a first-party deploy target and withholds a client's", async () => {
     renderInPresentationMode(<DeliveryVerdictCard />, { scope: SCOPE });
-    await lookUp();
+    await lookUpPresenting();
     expect(envTargets()).toEqual([
-      "vercel · web-production",
-      "ecs · Deploy target · area unknown · not in sync · age unknown",
+      "Website · web-production",
+      "Cloud service · Place it runs · area unknown · different version running · age unknown",
     ]);
   });
 
   it("withholds every repository and target while the scope is unknown", async () => {
     renderInPresentationMode(<DeliveryVerdictCard />);
-    await lookUp();
+    await lookUpPresenting();
     expect(screen.queryByText("qontinui/qontinui-web")).toBeNull();
     expect(document.querySelector('a[href*="github.com"]')).toBeNull();
     expect(envTargets()).toEqual([
-      "vercel · Deploy target · area unknown · in sync · age unknown",
-      "ecs · Deploy target · area unknown · not in sync · age unknown",
+      "Website · Place it runs · area unknown · declared version running · age unknown",
+      "Cloud service · Place it runs · area unknown · different version running · age unknown",
     ]);
   });
 
@@ -222,7 +228,7 @@ describe("DeliveryVerdictCard — presentation mode", () => {
     const view = renderInPresentationMode(<DeliveryVerdictCard />, {
       scope: SCOPE,
     });
-    await lookUp();
+    await lookUpPresenting();
     expect(screen.queryByRole("button", { name: /raw data/i })).toBeNull();
     expect(
       screen.queryByText(/The exact JSON an AI agent receives/)
@@ -249,7 +255,9 @@ describe("DeliveryVerdictCard — a failed lookup", () => {
     await ask();
     expect(
       await screen.findByTestId("delivery-verdict-error")
-    ).toHaveTextContent(/^Could not read the delivery verdict \(HTTP 502\)\.$/);
+    ).toHaveTextContent(
+      /^The delivery record could not be read \(HTTP 502\)\.$/
+    );
     expectPresentationSafe(view, { forbidden: [HOST, "acme"] });
   });
 });
@@ -279,13 +287,11 @@ describe("DeliveryVerdictCard — coord's unit status and internal id", () => {
     const view = renderInPresentationMode(<DeliveryVerdictCard />, {
       scope: SCOPE,
     });
-    await lookUp();
-    const fact = screen.getByText("Plan status").closest("div")!;
-    expect(fact).toHaveTextContent(/^Plan status\s*Status unknown$/);
+    await lookUpPresenting();
+    const fact = screen.getByText("Status").closest("div")!;
+    expect(fact).toHaveTextContent(/^Status\s*Status unknown$/);
     expect(
-      screen.getByText(
-        /Plan status “Status unknown”; 3 cited PRs, all merged\./
-      )
+      screen.getByText(/Status “Status unknown”; 3 pull requests, all merged\./)
     ).toBeInTheDocument();
     expectPresentationSafe(view, { forbidden: [OPAQUE, "acme"] });
   });
@@ -295,9 +301,9 @@ describe("DeliveryVerdictCard — coord's unit status and internal id", () => {
     const view = renderInPresentationMode(<DeliveryVerdictCard />, {
       scope: SCOPE,
     });
-    await lookUp();
-    const fact = screen.getByText("Plan status").closest("div")!;
-    expect(fact).toHaveTextContent(/^Plan status\s*Shipped$/);
+    await lookUpPresenting();
+    const fact = screen.getByText("Status").closest("div")!;
+    expect(fact).toHaveTextContent(/^Status\s*Shipped$/);
     expectPresentationSafe(view);
   });
 
@@ -307,9 +313,9 @@ describe("DeliveryVerdictCard — coord's unit status and internal id", () => {
     const view = renderInPresentationMode(<DeliveryVerdictCard />, {
       scope: SCOPE,
     });
-    await lookUp();
-    const fact = screen.getByText("Plan").closest("div")!;
-    expect(fact).toHaveTextContent(/^Plan\s*—$/);
+    await lookUpPresenting();
+    const fact = screen.getByText("Work").closest("div")!;
+    expect(fact).toHaveTextContent(/^Work\s*—$/);
     expectPresentationSafe(view, { forbidden: [PLAN_ID] });
   });
 });
@@ -323,10 +329,29 @@ describe("DeliveryVerdictCard — what it says of a read, after that read", () =
         render(<DeliveryVerdictCard />, { wrapper: WithBridge });
         return null;
       },
+      {
+        lookUp,
+        stale: "45s stale",
+        sentence:
+          "its data was 45s stale when read, from coord_delivery_join_live.",
+        ageLabel: "Freshness when read",
+        observed: "30s stale when read",
+        dataSource: "coord_delivery_join_live",
+      },
     ],
     [
       "presenting",
       () => renderInPresentationMode(<DeliveryVerdictCard />, { scope: SCOPE }),
+      {
+        lookUp: lookUpPresenting,
+        stale: "45 s old",
+        sentence:
+          "The reading covered 100% of it, with a trust rating of 95%, and was 45 s old when read.",
+        ageLabel: "Age when read",
+        observed: "30 s old when read",
+        // A code: the operator's alone, under any label.
+        dataSource: null,
+      },
     ],
   ] as const;
 
@@ -338,21 +363,19 @@ describe("DeliveryVerdictCard — what it says of a read, after that read", () =
     return dt?.nextElementSibling?.textContent ?? null;
   }
 
-  for (const [mode, renderCard] of MODES) {
+  for (const [mode, renderCard, said] of MODES) {
     it(`words each staleness as of its read, never as an age now · ${mode}`, async () => {
       (state.verdict as DeliveryVerdictResponse).verdict.staleness_seconds = 45;
       const view = renderCard();
-      await lookUp();
+      await said.lookUp();
       const envelope = screen.getByTestId("delivery-verdict-envelope");
-      expect(envelope).toHaveTextContent("45s stale when read");
-      expect(document.body).toHaveTextContent(
-        "its data was 45s stale when read, from coord_delivery_join_live."
-      );
-      expect(fact("Freshness when read")).toBe("45s stale");
+      expect(envelope).toHaveTextContent(`${said.stale} when read`);
+      expect(document.body).toHaveTextContent(said.sentence);
+      expect(fact(said.ageLabel)).toBe(said.stale);
       expect(fact("Freshness")).toBeNull();
       // Each deploy observation's age, as of the same read.
       for (const row of screen.getAllByTestId("delivery-env-target")) {
-        expect(row.closest("li")).toHaveTextContent("30s stale when read");
+        expect(row.closest("li")).toHaveTextContent(said.observed);
       }
       expect(document.body.textContent).not.toMatch(/data is \d|data is live/);
       if (view) expectPresentationSafe(view);
@@ -363,18 +386,18 @@ describe("DeliveryVerdictCard — what it says of a read, after that read", () =
       delete (state.verdict as DeliveryVerdictResponse).verdict
         .staleness_seconds;
       const view = renderCard();
-      await lookUp();
+      await said.lookUp();
       expect(screen.getByTestId("delivery-verdict-envelope")).toHaveTextContent(
         "live when read"
       );
-      expect(fact("Freshness when read")).toBe("live");
+      expect(fact(said.ageLabel)).toBe("live");
       if (view) expectPresentationSafe(view);
     });
 
     it(`labels the data's own source apart from the chip that names its reader · ${mode}`, async () => {
       const view = renderCard();
-      await lookUp();
-      expect(fact("Data source")).toBe("coord_delivery_join_live");
+      await said.lookUp();
+      expect(fact("Data source")).toBe(said.dataSource);
       expect(fact("Source")).toBeNull();
       if (view) expectPresentationSafe(view);
     });
@@ -383,7 +406,7 @@ describe("DeliveryVerdictCard — what it says of a read, after that read", () =
       state.error = LEAKY;
       state.retained = true;
       const view = renderCard();
-      await lookUp();
+      await said.lookUp();
       const failure = screen.getByTestId("delivery-verdict-error");
       const lead = screen.getByTestId("delivery-verdict-retained");
       const envelope = screen.getByTestId("delivery-verdict-envelope");
@@ -405,4 +428,139 @@ describe("DeliveryVerdictCard — what it says of a read, after that read", () =
     await lookUp();
     expect(screen.queryByTestId("delivery-verdict-retained")).toBeNull();
   });
+});
+
+/**
+ * What the badge says of the work, and the presented sentence beside it. The
+ * class alone does not say "landed": coord sends `none` for work that was
+ * replaced and for work that has not shipped as well.
+ */
+describe("DeliveryVerdictCard — the badge", () => {
+  const TERMINAL = "delivery:terminal_status";
+  const UNSTAMPED = "delivery:merged_but_unstamped";
+  interface Said {
+    operator: string;
+    presented: string;
+    sentence: string;
+  }
+  interface Case extends Said {
+    drift: string;
+    subclass?: string;
+    allMerged?: boolean;
+  }
+  const closed: Said = {
+    operator: "Closed",
+    presented: "Closed",
+    sentence: "This work was replaced or dropped.",
+  };
+  const landed: Said = {
+    operator: "Landed",
+    presented: "Landed",
+    sentence: "It has landed.",
+  };
+  const notLanded: Said = {
+    operator: "Not landed",
+    presented: "Not landed",
+    sentence:
+      "Not everything has landed, and the record does not claim it has.",
+  };
+  const inFlight: Said = {
+    operator: "In flight",
+    presented: "In flight",
+    sentence: "Work is under way.",
+  };
+  const notRecorded: Said = {
+    operator: "In flight",
+    presented: "Landed, not recorded",
+    sentence: "The changes have landed; the record does not say so yet.",
+  };
+  const DISAGREE =
+    "The record says it shipped, but its pull requests do not show that.";
+  const CASES: readonly Case[] = [
+    // Replaced work is closed even where its own pull requests all merged.
+    { drift: "none", subclass: TERMINAL, allMerged: true, ...closed },
+    { drift: "ok", subclass: TERMINAL, allMerged: false, ...closed },
+    { drift: "in_sync", subclass: TERMINAL, ...closed },
+    { drift: "none", allMerged: true, ...landed },
+    { drift: "ok", allMerged: true, ...landed },
+    { drift: "in_sync", allMerged: true, ...landed },
+    { drift: "none", allMerged: false, ...notLanded },
+    // Not said is not a landing.
+    { drift: "in_sync", ...notLanded },
+    { drift: "pending", subclass: UNSTAMPED, allMerged: true, ...notRecorded },
+    { drift: "in_flight", subclass: UNSTAMPED, ...notRecorded },
+    { drift: "pending", allMerged: false, ...inFlight },
+    { drift: "in_flight", allMerged: false, ...inFlight },
+    {
+      drift: "active_negation",
+      operator: "Disagreement",
+      presented: "Records disagree",
+      sentence: DISAGREE,
+    },
+    {
+      drift: "divergent",
+      operator: "Diverged",
+      presented: "Records disagree",
+      sentence: DISAGREE,
+    },
+    {
+      drift: "unknown",
+      operator: "Unknown",
+      presented: "Unknown",
+      sentence: "Whether it landed is not known.",
+    },
+    {
+      drift: "some_new_class",
+      subclass: "delivery:some_new_subclass",
+      operator: "some_new_class",
+      presented: "Not classified",
+      sentence:
+        "The record is in a state this page has no plain words for yet.",
+    },
+  ];
+
+  function arrange({ drift, subclass, allMerged }: Case) {
+    const body = verdict();
+    body.verdict.drift_class = drift;
+    body.verdict.drift_subclass = subclass;
+    const components = body.verdict.components as Record<string, unknown>;
+    components.all_merged = allMerged;
+    state.verdict = body;
+  }
+
+  /** The badge itself, not a sentence that uses the same word. */
+  const badge = (word: string) =>
+    screen.getByText(word, { exact: true, selector: ".rounded-full" });
+
+  for (const c of CASES) {
+    const when = [
+      c.drift,
+      c.subclass,
+      `all merged: ${c.allMerged ?? "not said"}`,
+    ]
+      .filter(Boolean)
+      .join(", ");
+
+    it(`${when} · operator: ${c.operator}`, async () => {
+      arrange(c);
+      render(<DeliveryVerdictCard />, { wrapper: WithBridge });
+      await lookUp();
+      expect(badge(c.operator)).toBeInTheDocument();
+      if (c.subclass) {
+        expect(screen.getByText(c.subclass)).toBeInTheDocument();
+      }
+    });
+
+    it(`${when} · presenting: ${c.presented}`, async () => {
+      arrange(c);
+      const view = renderInPresentationMode(<DeliveryVerdictCard />, {
+        scope: SCOPE,
+      });
+      await lookUpPresenting();
+      expect(badge(c.presented)).toBeInTheDocument();
+      expect(document.body).toHaveTextContent(c.sentence);
+      expect(document.body).not.toHaveTextContent(/delivery:|some_new/);
+      expectPresentationSafe(view);
+    });
+  }
 });

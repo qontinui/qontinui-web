@@ -61,6 +61,8 @@
  *
  * The expectations below are written out here, not imported from the
  * modules under test, so a sentence changed there is a sentence checked here.
+ * The operator's words and the plain ones an evaluator reads (`plain`) stand
+ * beside each other.
  * What every cell checks, beyond its own expectations: no reading is aged by
  * its own staleness ("data is 30s stale"); a reading's freshness is what its
  * door reported, so the envelope door's is never "live"; "Live credibility
@@ -212,6 +214,17 @@ interface Answer {
   readonly envelopeFreshness?: Freshness;
   /** The probe error token the row carries, if any. */
   readonly token?: string;
+  /** The same answer as an evaluator is told it. */
+  readonly plain: PlainAnswer;
+}
+
+/** An answer in the words shown while presenting. */
+interface PlainAnswer {
+  readonly label: string;
+  /** What the reading found: whole sentences, the same for a kept answer. */
+  readonly finding: string;
+  readonly envelopeProse?: string;
+  readonly envelopeFreshness?: Freshness;
 }
 
 /**
@@ -237,6 +250,7 @@ const graded = (
   label: string,
   predicate: string,
   cellMetrics: VerdictMetrics,
+  plain: PlainAnswer,
   envelope?: { prose: string; freshness: Freshness }
 ): Answer => ({
   name,
@@ -252,12 +266,13 @@ const graded = (
   notAReading: false,
   envelopeProse: envelope?.prose,
   envelopeFreshness: envelope?.freshness,
+  plain,
 });
 
 const FOUND_FULL =
   "found this observer answering with full coverage for this tenant.";
 const FOUND_BLIND =
-  "found this observer built but disabled or unconfigured for this tenant — not the same as unbuilt.";
+  "found this observer answering but observing nothing here: disabled, unconfigured, or unable to read its source.";
 /**
  * What a reading's envelope says of its age: the age its door served, or
  * UNKNOWN on the ignorance floor, with why, where none was served.
@@ -271,20 +286,38 @@ const UNSERVED: Freshness = {
   unknown: "No age was served for this reading.",
 };
 
+const PLAIN_LIVE = {
+  label: "Live",
+  finding: "Read live, and the reading covered all of this part.",
+};
+const PLAIN_BLIND = {
+  label: "Sees nothing",
+  finding:
+    "It answered, but it sees nothing here now. It may be switched off, not set up, or unable to read its source.",
+};
+const PLAIN_UNSERVED: Freshness = {
+  unknown: "The reading came without its age.",
+};
+
 /** The twin door's verdicts, which `schema` answers with. */
 const IMPLEMENTED = graded(
   "implemented",
   "implemented",
   "Live",
   FOUND_FULL,
-  verdictMetrics(1)
+  verdictMetrics(1),
+  PLAIN_LIVE
 );
 const PARTIAL = graded(
   "partial",
   "partial",
   "Partial",
   "found this observer answering, but with some dimensions unconfigured (coverage below 100%).",
-  verdictMetrics(0.6)
+  verdictMetrics(0.6),
+  {
+    label: "Live, incomplete",
+    finding: "Read live, but the reading did not cover all of this part.",
+  }
 );
 /** The backend's partial for an answer that carried no coverage to grade. */
 const PARTIAL_UNGRADED = graded(
@@ -292,14 +325,19 @@ const PARTIAL_UNGRADED = graded(
   "partial (no coverage to grade)",
   "Partial",
   "found this observer answering, with no coverage in its answer to grade.",
-  verdictMetrics(null)
+  verdictMetrics(null),
+  {
+    label: "Live, incomplete",
+    finding: "Read live, but the reading did not say how much it covered.",
+  }
 );
 const BLIND = graded(
   "blind",
   "blind",
   "Blind",
   FOUND_BLIND,
-  verdictMetrics(0, "unknown")
+  verdictMetrics(0, "unknown"),
+  PLAIN_BLIND
 );
 
 /**
@@ -316,6 +354,12 @@ const OUTBOUND_IMPLEMENTED = graded(
   FOUND_FULL,
   outboundEnvelope({ drift: "exhausted", ageSeconds: 12 }),
   {
+    ...PLAIN_LIVE,
+    envelopeProse:
+      "Outside services: in a state this page has no plain words for yet. The reading covered 100% of it, with a trust rating of 95%, and one group in it was 12 s old when read.",
+    envelopeFreshness: { reported: "12 s old (one group in it)" },
+  },
+  {
     prose:
       "Outbound is classified “exhausted”. Coverage 100%, credibility 95%; its worst bucket's data was 12s stale when read, from persisted_oplog.",
     freshness: { reported: "12s stale (worst bucket)" },
@@ -328,6 +372,12 @@ const OUTBOUND_IMPLEMENTED_UNDATED = graded(
   FOUND_FULL,
   outboundEnvelope({ drift: "exhausted", ageSeconds: null }),
   {
+    ...PLAIN_LIVE,
+    envelopeProse:
+      "Outside services: in a state this page has no plain words for yet. The reading covered 100% of it, with a trust rating of 95%; the reading came without its age, so its age is UNKNOWN.",
+    envelopeFreshness: PLAIN_UNSERVED,
+  },
+  {
     prose: `Outbound is classified “exhausted”. Coverage 100%, credibility 95%, ${NO_AGE}`,
     freshness: UNSERVED,
   }
@@ -338,6 +388,12 @@ const OUTBOUND_BLIND = graded(
   "Blind",
   FOUND_BLIND,
   outboundEnvelope(null),
+  {
+    ...PLAIN_BLIND,
+    envelopeProse:
+      "Outside services: unknown, it could not be read for this workspace. The reading covered 0% of it, with a trust rating of 95%; the reading came without its age, so its age is UNKNOWN.",
+    envelopeFreshness: PLAIN_UNSERVED,
+  },
   {
     prose: `Outbound is unknown — the observer could not read this for your tenant. Coverage 0%, credibility 95%, ${NO_AGE}`,
     freshness: UNSERVED,
@@ -351,6 +407,11 @@ const SERVED: Answer = {
     "was answered with coord's own report rather than a verdict — served, not graded: neither healthy nor broken.",
   cell: (id) => ({ id, status: "served", door_shape: "report" }),
   notAReading: false,
+  plain: {
+    label: "Live, ungraded",
+    finding:
+      "Answered live with a report this page does not score. It says neither that the part is healthy nor that it is broken.",
+  },
 };
 const RESTRICTED: Answer = {
   name: "restricted",
@@ -364,6 +425,11 @@ const RESTRICTED: Answer = {
     door_shape: DOOR_SHAPE[id as Door],
   }),
   notAReading: true,
+  plain: {
+    label: "Not shared",
+    finding:
+      "This reading is not shared with this workspace. The other parts are unaffected.",
+  },
 };
 /**
  * A read the probe made that failed, as the backend's cell carries it: a
@@ -372,7 +438,8 @@ const RESTRICTED: Answer = {
  */
 const errorWithToken = (
   token: "coord_tool_failed" | "coord_timeout",
-  cause: string
+  cause: string,
+  plainCause: string
 ): Answer => ({
   name: `error (${token})`,
   status: "error",
@@ -390,9 +457,17 @@ const errorWithToken = (
       : { id, status: "error", error: token },
   notAReading: true,
   token,
+  plain: {
+    label: "Read failed",
+    finding: `The live reading failed: ${plainCause}.`,
+  },
 });
 const NO_READING =
   "returned no reading of this observer: coord's door for it did not answer, or the probe's answer had no result for it — an honest error, never a fabricated ok.";
+const PLAIN_NO_READING = {
+  label: "Read failed",
+  finding: "The live reading came back without this part.",
+};
 const ERROR_404: Answer = {
   name: "error (a 404 door)",
   status: "error",
@@ -404,6 +479,7 @@ const ERROR_404: Answer = {
     door_shape: DOOR_SHAPE[id as Door],
   }),
   notAReading: true,
+  plain: PLAIN_NO_READING,
 };
 const ERROR_NO_CELL: Answer = {
   name: "error (no cell for the row)",
@@ -412,6 +488,7 @@ const ERROR_NO_CELL: Answer = {
   predicate: NO_READING,
   cell: () => null,
   notAReading: true,
+  plain: PLAIN_NO_READING,
 };
 
 const ANSWERS: Record<Door, readonly Answer[]> = {
@@ -421,14 +498,22 @@ const ANSWERS: Record<Door, readonly Answer[]> = {
     PARTIAL_UNGRADED,
     BLIND,
     RESTRICTED,
-    errorWithToken("coord_tool_failed", "coord's observer failed to answer"),
+    errorWithToken(
+      "coord_tool_failed",
+      "coord's observer failed to answer",
+      "the part failed to answer"
+    ),
     ERROR_404,
     ERROR_NO_CELL,
   ],
   worktree: [
     SERVED,
     RESTRICTED,
-    errorWithToken("coord_tool_failed", "coord's observer failed to answer"),
+    errorWithToken(
+      "coord_tool_failed",
+      "coord's observer failed to answer",
+      "the part failed to answer"
+    ),
     ERROR_404,
     ERROR_NO_CELL,
   ],
@@ -437,7 +522,11 @@ const ANSWERS: Record<Door, readonly Answer[]> = {
     OUTBOUND_IMPLEMENTED_UNDATED,
     OUTBOUND_BLIND,
     RESTRICTED,
-    errorWithToken("coord_timeout", "the read timed out"),
+    errorWithToken(
+      "coord_timeout",
+      "the read timed out",
+      "the reading timed out"
+    ),
     ERROR_404,
     ERROR_NO_CELL,
   ],
@@ -483,6 +572,8 @@ interface ProbeArm {
   readonly answer?: Answer;
   /** For an unknown arm: why, as the Status meaning starts it. */
   readonly reason?: string;
+  /** The same reason as an evaluator is told it. */
+  readonly plainReason?: string;
   /** The Status chip's age, or `null` for none; "UNKNOWN" when undated. */
   readonly statusAge: string | null;
   /** The browser's online state this arm needs, or `null` for either. */
@@ -543,6 +634,7 @@ function probeArms(door: Door): ProbeArm[] {
       name: "failed with nothing held",
       kind: "unknown",
       reason: "Coord's live probe could not be read (HTTP 502)",
+      plainReason: "The live reading could not be fetched (HTTP 502)",
       statusAge: FAIL_AGE,
       online: null,
       arrange: (_id, now) =>
@@ -557,6 +649,8 @@ function probeArms(door: Door): ProbeArm[] {
       kind: "unknown",
       reason:
         "Coord's live probe could not be made: coord could not be reached",
+      plainReason:
+        "The live reading could not be made: the coordination service could not be reached",
       statusAge: FAIL_AGE,
       online: null,
       arrange: (_id, now) =>
@@ -570,6 +664,8 @@ function probeArms(door: Door): ProbeArm[] {
       kind: "unknown",
       reason:
         "Coord's live probe could not be made: coord's catalog of live probes could not be read",
+      plainReason:
+        "The live reading could not be made: its list of live readings could not be fetched",
       statusAge: FAIL_AGE,
       online: null,
       arrange: (_id, now) =>
@@ -582,6 +678,7 @@ function probeArms(door: Door): ProbeArm[] {
       name: "held by react-query, offline",
       kind: "unknown",
       reason: "Coord's live probe has not answered: this browser is offline",
+      plainReason: "No live reading has arrived: this browser is offline",
       statusAge: "UNKNOWN",
       online: false,
       arrange: () => probeQuery({}),
@@ -591,6 +688,7 @@ function probeArms(door: Door): ProbeArm[] {
       kind: "unknown",
       reason:
         "Coord's live probe has not answered, and no read of it is in flight",
+      plainReason: "No live reading has arrived, and none is under way",
       statusAge: "UNKNOWN",
       online: true,
       arrange: () => probeQuery({}),
@@ -600,6 +698,8 @@ function probeArms(door: Door): ProbeArm[] {
       kind: "unknown",
       reason:
         "Coord's live probe could not be made: coord could not be reached",
+      plainReason:
+        "The live reading could not be made: the coordination service could not be reached",
       statusAge: PROBE_AGE,
       online: null,
       arrange: (_id, now) =>
@@ -832,6 +932,9 @@ const POINTER = "The Summary above is this drawer's own read of it.";
 const LIVE_HEADING = "Live credibility envelope";
 const RETAINED_HEADING = "Credibility envelope, as last read";
 const RETAINED_LEAD = "As last read, before that failure:";
+const PLAIN_POINTER = "The Summary above is this panel's own reading.";
+const PLAIN_HEADING = "About this reading";
+const PLAIN_RETAINED_HEADING = "About this reading, as last made";
 
 /**
  * The reading the drawer must find in its own read's body, or `null`: the
@@ -856,6 +959,64 @@ function ownAnswered(cell: Cell): boolean {
   return cell.own?.kind === "answered" && ownReading(cell) !== null;
 }
 
+/** Who read the page's live readings, as a chip names it. */
+const PROBE_SOURCE: Readonly<Record<Mode, string>> = {
+  operator: "coord's live twin probe",
+  presenting: "the coordination service's live reading",
+};
+
+/** The Status field's label and meaning, for the probe arm and the mode. */
+function expectedStatus(cell: Cell): { label: string; meaning: string } {
+  const { probe } = cell;
+  const presenting = cell.mode === "presenting";
+  switch (probe.kind) {
+    case "answered":
+    case "held": {
+      const answer = probe.answer!;
+      const held = probe.kind === "held";
+      const label = presenting ? answer.plain.label : answer.label;
+      const pointer = presenting ? PLAIN_POINTER : POINTER;
+      let finding: string;
+      if (presenting) {
+        finding = held
+          ? `The latest live reading failed (HTTP 502), so this is the last answer, not a current status. ${answer.plain.finding}`
+          : answer.plain.finding;
+      } else {
+        finding = held
+          ? `Coord's live probe's latest read failed (HTTP 502), so this is its last answer, not a current status: it ${answer.predicate}`
+          : `Coord's live probe ${answer.predicate}`;
+      }
+      return {
+        label: held ? `Last answer: ${label}` : label,
+        meaning:
+          ownAnswered(cell) && answer.notAReading
+            ? `${finding} ${pointer}`
+            : finding,
+      };
+    }
+    case "unknown": {
+      let meaning: string;
+      if (presenting) {
+        meaning = ownAnswered(cell)
+          ? `${probe.plainReason}, so this page has no status for this part; the Summary above is this panel's own reading.`
+          : `${probe.plainReason}, so there is no current reading and the state is not known. That is not a failure of the part itself.`;
+      } else {
+        meaning = ownAnswered(cell)
+          ? `${probe.reason}, so this page has no status for this observer; the Summary above is this drawer's own read of it.`
+          : `${probe.reason}, so there is no current reading of this observer — its status is unknown, not a failure of the observer.`;
+      }
+      return { label: "UNKNOWN", meaning };
+    }
+    case "probing":
+      return presenting
+        ? {
+            label: "Reading…",
+            meaning: "The live reading is being made now.",
+          }
+        : { label: "Probing…", meaning: "Live probe in flight." };
+  }
+}
+
 function expectStatus(drawer: HTMLElement, cell: Cell) {
   const d = within(drawer);
   const field = d.getByText("Status").parentElement!;
@@ -863,31 +1024,9 @@ function expectStatus(drawer: HTMLElement, cell: Cell) {
     "digital-twin-drawer-status-meaning"
   ).textContent!;
   const { probe } = cell;
-
-  if (probe.kind === "answered" || probe.kind === "held") {
-    const answer = probe.answer!;
-    const pointer = ownAnswered(cell) && answer.notAReading;
-    const finding =
-      probe.kind === "answered"
-        ? `Coord's live probe ${answer.predicate}`
-        : `Coord's live probe's latest read failed (HTTP 502), so this is its last answer, not a current status: it ${answer.predicate}`;
-    expect(field.textContent, "label").toBe(
-      probe.kind === "answered"
-        ? `Status${answer.label}`
-        : `StatusLast answer: ${answer.label}`
-    );
-    expect(meaning).toBe(pointer ? `${finding} ${POINTER}` : finding);
-  } else if (probe.kind === "unknown") {
-    expect(field.textContent, "label").toBe("StatusUNKNOWN");
-    expect(meaning).toBe(
-      ownAnswered(cell)
-        ? `${probe.reason}, so this page has no status for this observer; the Summary above is this drawer's own read of it.`
-        : `${probe.reason}, so there is no current reading of this observer — its status is unknown, not a failure of the observer.`
-    );
-  } else {
-    expect(field.textContent, "label").toBe("StatusProbing…");
-    expect(meaning).toBe("Live probe in flight.");
-  }
+  const expected = expectedStatus(cell);
+  expect(field.textContent, "label").toBe(`Status${expected.label}`);
+  expect(meaning).toBe(expected.meaning);
 
   // The dot says what is true now: a last answer's is the ignorance floor.
   const dot =
@@ -910,7 +1049,7 @@ function expectStatus(drawer: HTMLElement, cell: Cell) {
     expect(chip, "status chip").toBeNull();
   } else {
     expect(chip?.textContent, "status chip").toBe(
-      `source: coord's live twin probe · as of ${probe.statusAge}`
+      `source: ${PROBE_SOURCE[cell.mode]} · as of ${probe.statusAge}`
     );
   }
 }
@@ -926,6 +1065,68 @@ interface SummaryExpectation {
   readonly freshness: Freshness | null;
 }
 
+/** What an answer with no envelope says, `held` after a failed refresh. */
+function noEnvelope(presenting: boolean, held: boolean): string {
+  if (presenting) {
+    return held
+      ? "The last answer did not say how far it can be relied on."
+      : "The live reading did not say how far it can be relied on.";
+  }
+  return held
+    ? "Its last answer carried no credibility envelope."
+    : "The probe returned no credibility envelope.";
+}
+
+function envelopeHeading(presenting: boolean, retained: boolean): string {
+  if (presenting) return retained ? PLAIN_RETAINED_HEADING : PLAIN_HEADING;
+  return retained ? RETAINED_HEADING : LIVE_HEADING;
+}
+
+/** The drawer's own reading in words: a report, or a verdict on its row. */
+function ownProse(
+  cell: Cell,
+  kind: "verdict" | "report",
+  presenting: boolean
+): string {
+  if (presenting) {
+    const name =
+      cell.door === "schema" ? "Database structure" : "Working copies";
+    return kind === "report"
+      ? "This part answered with a report this page does not score."
+      : `${name}: in step, what is there matches what was declared. The reading covered 100% of it, with a trust rating of 95%, and was 30 s old when read.`;
+  }
+  const name = cell.door.charAt(0).toUpperCase() + cell.door.slice(1);
+  return kind === "report"
+    ? "coord answers this sub-space with its own report, not a verdict — served, not graded. The raw data below is the report."
+    : `${name} is in sync — declared matches actual. Coverage 100%, credibility 95%; its data was 30s stale when read, from alembic_graph.`;
+}
+
+/** What the drawer says of its own read while it holds nothing. */
+function ownSilence(
+  state: "offline" | "online" | "in-flight" | "empty",
+  noun: string,
+  presenting: boolean
+): string {
+  switch (state) {
+    case "offline":
+      return presenting
+        ? "This panel's own reading has not been made: this browser is offline."
+        : "This drawer's own read of the observer has not been made: this browser is offline.";
+    case "online":
+      return presenting
+        ? "This panel's own reading has not arrived, and none is under way."
+        : "This drawer's own read of the observer has not answered, and none is in flight.";
+    case "in-flight":
+      return presenting
+        ? "This panel's own reading is being made…"
+        : "This drawer's own read of the observer is in flight…";
+    case "empty":
+      return presenting
+        ? "This panel's own reading came back empty."
+        : `This drawer's own read of the observer answered with no ${noun}.`;
+  }
+}
+
 function expectedSummary(cell: Cell): SummaryExpectation | null {
   const presenting = cell.mode === "presenting";
   if (cell.shape === "envelope") {
@@ -936,26 +1137,27 @@ function expectedSummary(cell: Cell): SummaryExpectation | null {
       ? [
           [
             "digital-twin-drawer-probe-held",
-            "Coord's live probe's latest read failed (HTTP 502).",
+            presenting
+              ? "The latest live reading failed (HTTP 502)."
+              : "Coord's live probe's latest read failed (HTTP 502).",
           ],
         ]
       : [];
-    const prose = probe.answer!.envelopeProse;
+    const said = presenting ? probe.answer!.plain : probe.answer!;
+    const prose = said.envelopeProse;
     if (prose === undefined) {
       lines.push([
         "digital-twin-drawer-no-envelope",
-        held
-          ? "Its last answer carried no credibility envelope."
-          : "The probe returned no credibility envelope.",
+        noEnvelope(presenting, held),
       ]);
       return { lines, reading: null, heading: null, freshness: null };
     }
     if (held) lines.push(["digital-twin-drawer-read-retained", RETAINED_LEAD]);
     return {
       lines,
-      reading: { prose, source: "coord's live twin probe", age: PROBE_AGE },
-      heading: held ? RETAINED_HEADING : LIVE_HEADING,
-      freshness: probe.answer!.envelopeFreshness!,
+      reading: { prose, source: PROBE_SOURCE[cell.mode], age: PROBE_AGE },
+      heading: envelopeHeading(presenting, held),
+      freshness: said.envelopeFreshness!,
     };
   }
 
@@ -971,25 +1173,25 @@ function expectedSummary(cell: Cell): SummaryExpectation | null {
   const failure: [string, string] = [
     "digital-twin-drawer-read-error",
     presenting
-      ? `This drawer's own read of the live ${noun} failed (HTTP 502).`
+      ? "This panel's own reading failed (HTTP 502)."
       : `This drawer's own read of the live ${noun} failed: GET /api/v1/digital-twin/subspace/${cell.door}/raw failed: 502 - upstream.`,
   ];
   const kind = ownReading(cell);
-  const name = cell.door.charAt(0).toUpperCase() + cell.door.slice(1);
   const reading =
     kind === null
       ? null
       : {
-          prose:
-            kind === "report"
-              ? `coord answers this sub-space with its own report, not a verdict — served, not graded.${presenting ? "" : " The raw data below is the report."}`
-              : `${name} is in sync — declared matches actual. Coverage 100%, credibility 95%; its data was 30s stale when read, from alembic_graph.`,
-          source: "this drawer's own read of coord",
+          prose: ownProse(cell, kind, presenting),
+          source: presenting
+            ? "this panel's own live reading"
+            : "this drawer's own read of coord",
           age: READ_AGE,
         };
   // The twin door's verdict reported its age: 30s, as its body says.
   const freshness: Freshness | null =
-    kind === "verdict" ? { reported: "30s stale" } : null;
+    kind === "verdict"
+      ? { reported: presenting ? "30 s old" : "30s stale" }
+      : null;
   const none = { reading: null, heading: null, freshness: null };
   switch (own.kind) {
     case "unmade":
@@ -997,9 +1199,7 @@ function expectedSummary(cell: Cell): SummaryExpectation | null {
         lines: [
           [
             "digital-twin-drawer-read-held",
-            own.online
-              ? "This drawer's own read of the observer has not answered, and none is in flight."
-              : "This drawer's own read of the observer has not been made: this browser is offline.",
+            ownSilence(own.online ? "online" : "offline", noun, presenting),
           ],
         ],
         ...none,
@@ -1009,7 +1209,7 @@ function expectedSummary(cell: Cell): SummaryExpectation | null {
         lines: [
           [
             "digital-twin-drawer-read-in-flight",
-            "This drawer's own read of the observer is in flight…",
+            ownSilence("in-flight", noun, presenting),
           ],
         ],
         ...none,
@@ -1020,7 +1220,7 @@ function expectedSummary(cell: Cell): SummaryExpectation | null {
             lines: [
               [
                 "digital-twin-drawer-read-empty",
-                `This drawer's own read of the observer answered with no ${noun}.`,
+                ownSilence("empty", noun, presenting),
               ],
             ],
             ...none,
@@ -1028,7 +1228,8 @@ function expectedSummary(cell: Cell): SummaryExpectation | null {
         : {
             lines: [],
             reading,
-            heading: kind === "verdict" ? LIVE_HEADING : null,
+            heading:
+              kind === "verdict" ? envelopeHeading(presenting, false) : null,
             freshness,
           };
     case "retained":
@@ -1040,7 +1241,8 @@ function expectedSummary(cell: Cell): SummaryExpectation | null {
               ["digital-twin-drawer-read-retained", RETAINED_LEAD],
             ],
             reading,
-            heading: kind === "verdict" ? RETAINED_HEADING : null,
+            heading:
+              kind === "verdict" ? envelopeHeading(presenting, true) : null,
             freshness,
           };
     case "failed":
@@ -1090,21 +1292,23 @@ function expectSummary(drawer: HTMLElement, cell: Cell) {
   }
 
   const heading = d.queryByTestId("digital-twin-drawer-envelope-heading");
+  const ageLabel =
+    cell.mode === "presenting" ? "Age when read" : "Freshness when read";
   if (expected.heading === null) {
     expect(heading, "no envelope heading").toBeNull();
-    expect(d.queryByText("Freshness when read"), "no freshness").toBeNull();
+    expect(d.queryByText(ageLabel), "no freshness").toBeNull();
   } else {
     expect(heading?.textContent, "envelope heading").toBe(expected.heading);
     expect(d.queryByText("Freshness")).toBeNull();
-    const field = d.getByText("Freshness when read").parentElement!;
+    const field = d.getByText(ageLabel).parentElement!;
     const freshness = expected.freshness!;
     if ("reported" in freshness) {
       expect(field.textContent, "freshness").toBe(
-        `Freshness when read${freshness.reported}`
+        `${ageLabel}${freshness.reported}`
       );
     } else {
       // UNKNOWN on the ignorance floor, saying why — never a plain value.
-      expect(field.textContent, "freshness").toBe("Freshness when readUNKNOWN");
+      expect(field.textContent, "freshness").toBe(`${ageLabel}UNKNOWN`);
       const badge = within(field).getByText("UNKNOWN");
       expect(badge.getAttribute("title"), "why UNKNOWN").toBe(
         freshness.unknown
@@ -1164,21 +1368,29 @@ function expectNoFalseSentence(drawer: HTMLElement, cell: Cell) {
   // did serve dates its worst bucket, never the whole reading.
   if (cell.shape === "envelope") {
     expect(text, "envelope age").not.toMatch(
-      /live when read|Freshness when read\s*live|its data was/
+      /live when read|(Freshness|Age) when read\s*live|its data was/
     );
   }
   // An age that is UNKNOWN never blames coord: coord dates every bucket.
   expect(text, "no blame").not.toMatch(/coord reported no age/i);
   // Nothing points at a report the drawer may not show.
   expect(text).not.toMatch(/open the drawer/i);
-  const liveHeadings = text.split(LIVE_HEADING).length - 1;
+  const presenting = cell.mode === "presenting";
+  // The plain heading opens the kept reading's too, which is not a live one.
+  const liveHeadings = presenting
+    ? (text.match(/About this reading(?!, as last made)/g) ?? []).length
+    : text.split(LIVE_HEADING).length - 1;
   const currentReading =
     (cell.own?.kind === "answered" && ownReading(cell) === "verdict") ||
     (cell.shape === "envelope" &&
       cell.probe.kind === "answered" &&
       cell.probe.answer!.envelopeProse !== undefined);
   expect(liveHeadings, "Live heading").toBe(currentReading ? 1 : 0);
-  const pointer = text.includes("this drawer's own read of it");
+  const pointer = text.includes(
+    presenting
+      ? "Summary above is this panel's own reading"
+      : "this drawer's own read of it"
+  );
   expect(pointer, "pointer").toBe(
     ownAnswered(cell) &&
       (cell.probe.kind === "unknown" ||
@@ -1201,11 +1413,20 @@ const CLAIMS = [
     label: "Built · ask it",
     meaning:
       "Built — a coord tool answers it; ask it in Ask the Twin (Completeness tab). Not probed on this page.",
+    plain: {
+      label: "Built, not asked",
+      meaning:
+        "Built to answer when an operator or an agent asks. This page did not ask, so its state now is not known here.",
+    },
   },
   {
     id: "flow",
     label: "Not built",
     meaning: "Enumerated in the taxonomy but no observer exists yet.",
+    plain: {
+      label: "Not built",
+      meaning: "Known to be missing. Nothing has been built for it yet.",
+    },
   },
 ] as const;
 
@@ -1393,18 +1614,19 @@ function checkClaimCase(
   fireEvent.click(screen.getByTestId(`digital-twin-cell-${claim.id}`));
   const drawer = screen.getByRole("dialog");
   const d = within(drawer);
+  const said = mode === "presenting" ? claim.plain : claim;
   expect(d.getByText("Status").parentElement?.textContent).toBe(
-    `Status${claim.label}`
+    `Status${said.label}`
   );
   expect(d.getByTestId("digital-twin-drawer-status-meaning").textContent).toBe(
-    claim.meaning
+    said.meaning
   );
   // A claim has no reading to date, and nothing read to summarize.
   expect(d.queryByTestId("digital-twin-drawer-status-provenance")).toBeNull();
   expect(d.queryByTestId("digital-twin-drawer-summary")).toBeNull();
   expect(d.queryByTestId("digital-twin-drawer-envelope-heading")).toBeNull();
   expect(drawer.textContent).not.toMatch(
-    /Last answer|no current reading|drawer's own read|Probe error|Raw (verdict|report)/
+    /Last answer|no current reading|(drawer|panel)'s own read|Probe error|Raw (verdict|report)/
   );
   if (mode === "presenting") {
     expectPresentationSafe(view as ReturnType<typeof renderInPresentationMode>);

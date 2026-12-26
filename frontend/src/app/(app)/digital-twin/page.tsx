@@ -13,6 +13,7 @@ import { TwinFidelityHeader } from "./_components/TwinFidelityHeader";
 import { AskTheTwin } from "./_components/AskTheTwin";
 import { DeliveryVerdictCard } from "./_components/DeliveryVerdictCard";
 import { OpenAskTheTwinButton } from "./_components/OpenAskTheTwinButton";
+import { StatusKey } from "./_components/StatusKey";
 import { SubspaceIndex } from "./_components/SubspaceIndex";
 import { TwinMap } from "./_components/TwinMap";
 import { UiBridgePanel } from "./_components/UiBridgePanel";
@@ -59,8 +60,9 @@ import {
  * sub-space by name with its status and opens its reading (`SubspaceIndex`),
  * and "Ask the Twin" opens the Completeness tab with the focus in its question
  * box. Both reach what lies below the first screen, in one press (plan
- * `2026-12-23-digital-twin-first-screen-reachability`). Each tab opens at its
- * own top.
+ * `2026-12-23-digital-twin-first-screen-reachability`). While presenting,
+ * "Status key" stands in the second's place and explains the status words
+ * (`StatusKey`). Each tab opens at its own top.
  *
  * Renders no cloud-only extension slot, so it degrades cleanly in base deploys
  * (cells show "error" when coord / the runner is unreachable) — matching the
@@ -163,6 +165,7 @@ export default function DigitalTwinPage() {
             {/* Not tabs, so outside the tablist. */}
             <div className="flex items-center gap-2">
               <SubspaceIndex />
+              <StatusKey />
               <OperatorOnly>
                 <OpenAskTheTwinButton
                   onClick={() => {

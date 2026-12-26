@@ -14,7 +14,6 @@ import {
   expectPresentationSafe,
   renderInPresentationMode,
 } from "@/test/presentation";
-import { SELF_CHECK_INTERNAL_REASON } from "../_lib/twin-aspects";
 import type { RawVerdictResponse } from "../_lib/types";
 
 const state = vi.hoisted(() => ({
@@ -263,7 +262,9 @@ describe("TwinFidelityHeader names what is behind its counts", () => {
     );
     unmount();
     renderInPresentationMode(<TwinFidelityHeader />);
-    expect(statLabel("blind")).toBe("blind, of 13 self-checked");
+    expect(statLabel("of the 13 parts")).toBe(
+      "of the 13 parts this check covers could not be read"
+    );
   });
 
   it("names no blind part when the rows do not add up to the count", () => {
@@ -296,13 +297,17 @@ describe("TwinFidelityHeader in presentation mode", () => {
     failWith(403);
     const view = renderInPresentationMode(<TwinFidelityHeader />);
     expect(header()).toHaveTextContent("UNKNOWN");
-    expect(header()).toHaveTextContent(SELF_CHECK_INTERNAL_REASON);
+    expect(header()).toHaveTextContent(
+      "the self-check is shared only with Qontinui's own workspace"
+    );
     expect(header()).not.toHaveTextContent(
       /Qontinui-internal|readable only by Qontinui/
     );
     // The UNKNOWN carries where it was sought and when the attempt was made.
     const chip = header().querySelector("[data-provenance]");
-    expect(chip).toHaveTextContent("source: coord's twin self-check");
+    expect(chip).toHaveTextContent(
+      "source: the coordination service's self-check of the twin"
+    );
     expect(chip).toHaveAttribute("data-provenance-known", "true");
     expectPresentationSafe(view);
   });
@@ -329,9 +334,13 @@ describe("TwinFidelityHeader in presentation mode", () => {
       errorUpdatedAt: 0,
     };
     const view = renderInPresentationMode(<TwinFidelityHeader />);
-    expect(header()).toHaveTextContent("observability rate77%");
+    expect(header()).toHaveTextContent(
+      "of the parts this check covers could be read77%"
+    );
     const chip = header().querySelector("[data-provenance]");
-    expect(chip).toHaveTextContent("source: coord's twin self-check");
+    expect(chip).toHaveTextContent(
+      "source: the coordination service's self-check of the twin"
+    );
     expect(chip).toHaveAttribute("data-provenance-known", "true");
     expect(chip?.getAttribute("title")).toMatch(/As of .*2026/);
     expectPresentationSafe(view);

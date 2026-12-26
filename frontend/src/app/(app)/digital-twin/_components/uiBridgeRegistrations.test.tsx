@@ -3,8 +3,8 @@
  * its element, in both modes, under the REAL SDK: the Completeness matrix,
  * the Lifecycle view and the Delivery card, and Ask the Twin and the UI
  * Bridge tab with no runner, the state CI and these tests render them in;
- * and the "All parts" index and the Ask the Twin control beside the tabs. The Twin map
- * and the page's tabs register only elements they always render.
+ * and the "All parts" index, the status key and the Ask the Twin control
+ * beside the tabs. The Twin map and the page's tabs register only elements they always render.
  *
  * `useUIElement` looks for a registration whose ref is not attached right
  * after mount. It polls the DOM for `[data-ui-bridge-id="<id>"]`, 3 tries
@@ -122,6 +122,7 @@ import { CoverageMatrix } from "./CoverageMatrix";
 import { DeliveryVerdictCard } from "./DeliveryVerdictCard";
 import { LifecycleView } from "./LifecycleView";
 import { OpenAskTheTwinButton } from "./OpenAskTheTwinButton";
+import { StatusKey } from "./StatusKey";
 import { SubspaceIndex } from "./SubspaceIndex";
 import { UiBridgePanel } from "./UiBridgePanel";
 
@@ -166,6 +167,7 @@ const VIEWS = [
   ["Ask the Twin, with no runner to take a question", () => <AskTheTwin />],
   ["the UI Bridge tab, with no runner connected", () => <UiBridgePanel />],
   ["the closed index of all parts", () => <SubspaceIndex />],
+  ["the closed status key", () => <StatusKey />],
   [
     "the page's Ask the Twin control",
     () => (

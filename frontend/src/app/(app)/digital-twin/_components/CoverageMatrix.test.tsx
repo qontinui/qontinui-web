@@ -317,7 +317,8 @@ describe("CoverageMatrix names what its live count leaves out", () => {
   });
 
   describe("how many sub-spaces have no live probe", () => {
-    const NOT_LIVE = /sub-spaces have no live probe here/;
+    const NOT_LIVE =
+      /sub-spaces have no live probe here|not meant to be read live here/;
     const present = () =>
       renderInPresentationMode(<CoverageMatrix />, {
         uiBridge: {
@@ -330,7 +331,7 @@ describe("CoverageMatrix names what its live count leaves out", () => {
     it("is said beside the count while presenting", () => {
       present();
       expect(live()).toHaveTextContent(
-        "live observers responding (this tenant); 52 of 70 sub-spaces have no live probe here"
+        "read live and answering, in this workspace; 52 of 70 parts are not meant to be read live here"
       );
     });
 
@@ -464,17 +465,16 @@ describe("CoverageMatrix per-cell access", () => {
       };
     }
 
-    function expectHeldNotice(): HTMLElement {
+    function expectHeldNotice(
+      consequence = "the notice below rests on its last answer, not a current reading",
+      source = /^source: coord's live twin probe · as of /
+    ): HTMLElement {
       const notice = screen.getByTestId("digital-twin-access-restricted-held");
-      expect(notice).toHaveTextContent(
-        "the notice below rests on its last answer, not a current reading"
-      );
+      expect(notice).toHaveTextContent(consequence);
       const chip = within(notice).getByTestId(
         "digital-twin-access-restricted-held-provenance"
       );
-      expect(chip).toHaveTextContent(
-        /^source: coord's live twin probe · as of /
-      );
+      expect(chip).toHaveTextContent(source);
       expect(chip).toHaveAttribute("data-provenance-known", "true");
       // It leads: above the access notice it qualifies.
       const access = screen.getByTestId("digital-twin-access-restricted");
@@ -504,9 +504,12 @@ describe("CoverageMatrix per-cell access", () => {
         },
       });
       expectPresentationSafe(view);
-      const notice = expectHeldNotice();
+      const notice = expectHeldNotice(
+        "the notice below rests on the last answer, not a current reading",
+        /^source: the coordination service's live reading · as of /
+      );
       expect(notice).toHaveTextContent(
-        "Coord's live probe's latest read failed (HTTP 502)"
+        "The latest live reading failed (HTTP 502)"
       );
       expect(notice.textContent).not.toContain(LEAKY_BODY);
     });
@@ -782,12 +785,15 @@ describe("CoverageMatrix while the probe holds no reading — UNKNOWN, never 0/N
       name: "a failed read",
       arrange: failedRead,
       reason: "Coord's live probe could not be read (HTTP 502).",
+      plain: "The live reading could not be fetched (HTTP 502)",
     },
     {
       name: "a degraded answer",
       arrange: () => degradedAnswer(),
       reason:
         "Coord's live probe could not be made: coord could not be reached.",
+      plain:
+        "The live reading could not be made: the coordination service could not be reached",
     },
   ];
 
@@ -853,6 +859,7 @@ describe("CoverageMatrix while the probe holds no reading — UNKNOWN, never 0/N
       /credibility envelope/i,
       /was probed/,
       /\bError\b/,
+      /About this reading|how far it can be relied on|Read failed/,
       /coord_unavailable/,
     ];
 
@@ -898,7 +905,7 @@ describe("CoverageMatrix while the probe holds no reading — UNKNOWN, never 0/N
         });
         const drawer = openOutbound();
         expect(statusOf(drawer)).toHaveTextContent("UNKNOWN");
-        expect(drawer).toHaveTextContent(cause);
+        expect(drawer).toHaveTextContent(arm.plain);
         expectNoAnswerClaimed(drawer);
         expectPresentationSafe(view);
       });
@@ -972,6 +979,8 @@ describe("CoverageMatrix while the probe holds no reading — UNKNOWN, never 0/N
         arrange: () => degradedAnswer("catalog_unavailable"),
         reason:
           "Coord's live probe could not be made: coord's catalog of live probes could not be read.",
+        plain:
+          "The live reading could not be made: its list of live readings could not be fetched",
       },
     ];
 
@@ -998,6 +1007,20 @@ describe("CoverageMatrix while the probe holds no reading — UNKNOWN, never 0/N
       );
     }
 
+    /** The same, in the words shown while presenting. */
+    function expectOwnReadingNamed(drawer: HTMLElement, cause: string) {
+      const d = within(drawer);
+      expect(d.getByTestId("digital-twin-drawer-summary")).toHaveTextContent(
+        "The reading covered 100% of it, with a trust rating of 95%, and was 30 s old when read."
+      );
+      expect(d.getByText("About this reading")).toBeInTheDocument();
+      expect(statusOf(drawer)).toHaveTextContent("UNKNOWN");
+      expect(drawer.textContent).not.toMatch(/no current reading/);
+      expect(drawer).toHaveTextContent(
+        `${cause}, so this page has no status for this part; the Summary above is this panel's own reading.`
+      );
+    }
+
     for (const arm of SILENT_ARMS) {
       // The reason as the drawer's meaning starts its sentence (no full stop).
       const cause = arm.reason.replace(/\.$/, "");
@@ -1021,7 +1044,7 @@ describe("CoverageMatrix while the probe holds no reading — UNKNOWN, never 0/N
         const view = renderInPresentationMode(<CoverageMatrix />, {
           uiBridge: UNOBSERVED,
         });
-        expectOwnReadNamed(openSchema(), cause);
+        expectOwnReadingNamed(openSchema(), arm.plain);
         expectPresentationSafe(view);
       });
     }
@@ -1122,7 +1145,16 @@ describe("CoverageMatrix while the probe holds no reading — UNKNOWN, never 0/N
         uiBridge: UNOBSERVED,
       });
       const drawer = openWorktree();
-      expectReportNamed(drawer);
+      expect(
+        within(drawer).getByTestId("digital-twin-drawer-summary")
+      ).toHaveTextContent(
+        "This part answered with a report this page does not score."
+      );
+      expect(statusOf(drawer)).toHaveTextContent("UNKNOWN");
+      expect(drawer.textContent).not.toMatch(/no current reading/);
+      expect(drawer).toHaveTextContent(
+        "the Summary above is this panel's own reading."
+      );
       expect(within(drawer).queryByText(/^Raw (verdict|report)$/)).toBeNull();
       expect(drawer.textContent).not.toMatch(/raw data below/i);
       expectPresentationSafe(view);
@@ -1165,7 +1197,9 @@ describe("CoverageMatrix while the probe holds no reading — UNKNOWN, never 0/N
       .querySelector("[data-provenance]");
     // No answer was ever read: only the failed attempt can date it.
     expect(chip).toHaveAttribute("data-provenance-known", "true");
-    expect(chip).toHaveTextContent("source: coord's live twin probe");
+    expect(chip).toHaveTextContent(
+      "source: the coordination service's live reading"
+    );
     expect(screen.getByTestId("digital-twin-gauge-live")).toHaveTextContent(
       "UNKNOWN"
     );
@@ -1318,13 +1352,13 @@ describe("CoverageMatrix while react-query holds the probe's read — UNKNOWN, n
   });
 
   /** Open the outbound drawer: UNKNOWN with why, and no probe answer claimed. */
-  function expectHeldOutboundDrawer() {
+  function expectHeldOutboundDrawer(cause = OFFLINE) {
     fireEvent.click(screen.getByTestId("digital-twin-cell-outbound"));
     const drawer = screen.getByRole("dialog");
     expect(statusOf(drawer)).toHaveTextContent("UNKNOWN");
-    expect(drawer).toHaveTextContent(OFFLINE);
+    expect(drawer).toHaveTextContent(cause);
     expect(drawer.textContent).not.toMatch(
-      /The probe returned|was probed|credibility envelope/i
+      /The probe returned|was probed|credibility envelope|About this reading/i
     );
     expect(
       within(drawer).queryByTestId("digital-twin-drawer-summary")
@@ -1344,7 +1378,9 @@ describe("CoverageMatrix while react-query holds the probe's read — UNKNOWN, n
     const view = renderInPresentationMode(<CoverageMatrix />, {
       uiBridge: UNOBSERVED,
     });
-    expectHeldOutboundDrawer();
+    expectHeldOutboundDrawer(
+      "No live reading has arrived: this browser is offline"
+    );
     expectPresentationSafe(view);
   });
 
