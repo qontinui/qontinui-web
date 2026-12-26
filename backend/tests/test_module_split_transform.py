@@ -310,6 +310,30 @@ def test_a_whole_split_refuses_a_comment_it_would_drop(
         plan_split(WHOLE)
 
 
+def test_a_header_comment_is_refused_without_any_import(root: Path) -> None:
+    """With no import block to bound the check, the docstring bounds it."""
+    path = root / "toysplit/mod.py"
+    spec = replace(WHOLE, targets=(Target("toysplit.mod.base", ("LIMIT",), "Base."),))
+    path.write_bytes(b'# Licence.\n"""Toy."""\n\nLIMIT = 3\n')
+    with pytest.raises(SplitRefused, match="header"):
+        plan_split(spec)
+    # Below the docstring it belongs to the statement, and moves with it.
+    path.write_bytes(b'"""Toy."""\n\n# Kept.\nLIMIT = 3\n')
+    apply(plan_split(spec))
+    base = (root / "toysplit/mod/base.py").read_text(encoding="utf-8")
+    assert "# Kept.\nLIMIT = 3" in base
+
+
+def test_a_partial_split_that_would_empty_the_source_is_refused(root: Path) -> None:
+    path = root / "toysplit/mod.py"
+    spec = replace(PARTIAL, targets=(Target("toysplit.base", ("LIMIT",), "Base."),))
+    path.write_bytes(b"import json\n\nLIMIT = 3\n")
+    before = _tree(root)
+    with pytest.raises(SplitRefused, match="use whole=True"):
+        plan_split(spec)
+    assert _tree(root) == before
+
+
 def test_a_failed_write_restores_every_file(
     root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
