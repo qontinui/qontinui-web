@@ -373,7 +373,7 @@ def test_an_empty_password_is_not_a_redaction() -> None:
     ],
 )
 def test_redacting_twice_changes_nothing(template: str) -> None:
-    once = redact_text(template.format(pw=secrets.token_hex(12)))
+    once = redact_text(template.format(pw=f"a1{secrets.token_hex(12)}"))
     assert once.redacted
     twice = redact_text(once.text)
     assert twice.text == once.text
@@ -514,6 +514,13 @@ def test_existing_behaviour_is_byte_identical(
         ("", '"Pwd=abcdefgh",'),
         ("", "Pwd=/aaaaaaa"),
         ("", "A_TOKEN=/"),
+        ("", "a_token="),
+        ("", "a_token:"),
+        ("", "a_token=a://"),
+        ("", ';pwd="a""'),
+        ("", ';pwd="a"";pwd=\\"b'),
+        ("", "pwd:required,"),
+        ("", '"password":"a password '),
         ("", "a'pwd=a"),
         (";pwd=a", " "),
         ("", ";pwd=a  "),
@@ -522,13 +529,15 @@ def test_existing_behaviour_is_byte_identical(
     ],
 )
 def test_redaction_is_linear_on_a_pathological_run(head: str, unit: str) -> None:
-    """A quadratic pattern takes tens of seconds here, far over the limit; a
-    linear one takes well under one."""
-    # The last character makes a pattern that wants more after the run fail.
-    text = head + unit * (400_000 // len(unit)) + "x"
-    started = time.perf_counter()
-    redact_text(text)
-    assert time.perf_counter() - started < 5
+    """A quadratic pattern takes several seconds here; a linear one takes a
+    fraction of one."""
+    # A pattern can fail only at the end of the run, and what makes it fail
+    # there depends on the character after it.
+    for tail in ("", "x", "(", "[", '"'):
+        text = head + unit * (120_000 // len(unit)) + tail
+        started = time.perf_counter()
+        redact_text(text)
+        assert time.perf_counter() - started < 2.5, tail
 
 
 # ---------------------------------------------------------------------------
@@ -758,6 +767,14 @@ def test_an_escaped_opener_may_be_closed_by_a_bare_quote() -> None:
         "org-secrets-npm-and-pypi-tokens-are-readable-by-every-public-repo-push.md",
         "sk-proj-migration-of-the-old-project-names",
         "glpat-rotation-runbook-for-the-build-hosts",
+        "2026-12-01-sk-proj-key-rotation-v2-plan.md",
+        "see glpat-rotation-runbook-2026-12",
+        "sk-ant-api-key-handling-in-phase-2",
+        "passwd: required for login",
+        "passphrase: optional but recommended",
+        '{"password":"The password the user types at login"}',
+        '{"password":"Must be at least 8 characters"}',
+        '{"password":"required|string|min:8"}',
         "basic authentication-middleware2 is used",
         '{"token":"A unit of text the model reads"}',
         '{"api_key":"Paste the key from your account page"}',
@@ -767,6 +784,38 @@ def test_a_name_or_a_label_is_not_a_secret(text: str) -> None:
     result = redact_text(text)
     assert result.text == text
     assert result.counts == {}
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        'conn = "Server=db;Password="{first} {last}""',
+        '<add connectionString="Server=db;Pwd="{first};{last}"" />',
+        "conn = 'Server=db;Pwd='{first};{last}''",
+        'S=d;Pwd="{first};{last}"";P=1',
+    ],
+)
+def test_a_password_before_a_doubled_quote_is_hidden(template: str) -> None:
+    first, last = secrets.token_hex(3), secrets.token_hex(4)
+    result = redact_text(template.format(first=first, last=last)).text
+    assert first not in result
+    assert last not in result
+
+
+def test_a_token_does_not_hide_the_key_after_it() -> None:
+    token, password = f"a1{secrets.token_hex(12)}", secrets.token_hex(8)
+    for text in (
+        f"glpat-{token}-db-password: {password}",
+        f"xoxb-{token}postgresql://u:{password}@h/",
+    ):
+        result = redact_text(text).text
+        assert token not in result
+        assert password not in result
+
+
+def test_a_passphrase_of_words_is_hidden() -> None:
+    result = redact_text('{"password": "correct horse battery staple"}')
+    assert result.text == f'{{"password": "{_KEYED}"}}'
 
 
 def test_a_keyed_value_needs_eight_characters() -> None:

@@ -36,7 +36,7 @@ Redaction classes:
                        (``DB_TOKEN=…``), a lone ``Pwd=…`` and a URL query
                        parameter with such a name.
 
-The first four are swept in that order, each over the text the last one
+The first three are swept in that order, each over the text the last one
 left. The others then all search the text those sweeps produced, and
 everything any of them matched is replaced. None of these runs on
 another's output, because a password replaced first can take with it the key
@@ -49,7 +49,13 @@ the password.
 Not covered, because the shape is mostly ordinary text: ``user:<password>@host``
 with no scheme, a lone ``Pwd=`` value under 8 characters, a URL password
 holding a space, and a bare value with no digit after a prefixed lower-case
-name (``auth_token = get_token``).
+name (``auth_token = get_token``). A quoted value that holds a space is hidden
+whole after a quoted key and in a connection string. After any other key only
+the part before the space is, and only when that part is long enough.
+
+Kept because it names or describes a secret: a word such as ``required``, a
+label under a quoted key (``"password": "Enter your password"``), and a name
+with a provider's prefix but no random-looking part.
 
 Where a value ends. A password can hold any character, so a value runs to the
 next whitespace, except that it stops where the quoted string around it is
@@ -269,6 +275,12 @@ _PLACEHOLDER = re.compile(
     r"|(?:(?:Bearer|Basic)[ \t]+)?(?:\[REDACTED:\w+\])+)\s*[,;)\]}\"'`]*",
     re.IGNORECASE,
 )
+# Text about a password, as in a form label or a validation rule.
+_DESCRIPTION = re.compile(
+    r"\b(?:(?:your|the|a|new|confirm|forgot|enter)[ ]password\b|must[ ]be\b"
+    r"|at[ ]least\b|characters\b|required(?=[ |,.]|\Z))",
+    re.IGNORECASE,
+)
 _PATH_OR_VARIABLE = re.compile(r"[$/~<(\\]|[A-Za-z]:[\\/]")
 _LETTER = re.compile(r"[A-Za-z]")
 _DIGIT = re.compile(r"\d")
@@ -290,7 +302,7 @@ _ENV_NAME = re.compile(
 # digit, and neither may be a call or an index.
 _PREFIXED_NAME = re.compile(
     r"(?<=[A-Za-z0-9][_-])" + _SECRET_NAME + r"\b\s*[:=]\s*"
-    r"(?P<opener>[\"']?)(?P<value>[^\s\"'`;|&(){}<>\[\]$,]{8,}+)(?![(\[])",
+    r"(?P<opener>[\"']?)(?P<value>[^\s\"'`;|&(){}<>\[\]$,]{8,}+)",
     re.IGNORECASE,
 )
 _LONE_PASSWORD = re.compile(
@@ -335,8 +347,10 @@ _PROVIDER_TOKEN = re.compile(
     r"|pypi-AgE[A-Za-z0-9_-]{37,}|ASIA[0-9A-Z]{16}(?![0-9A-Za-z]))"
 )
 
-# A name such as `sk-proj-migration-of-old-names` has neither.
-_UPPER_OR_DIGIT = re.compile(r"[A-Z0-9]")
+# A name such as `sk-proj-key-rotation-2026-12` reads like a token with a `-`
+# in it. A random token has an upper-case letter or a long mixed part.
+_UPPER = re.compile(r"[A-Z]")
+_TOKEN_PART = re.compile(r"[A-Za-z0-9]{10,}")
 
 # --- Markers already in the text -------------------------------------------
 
@@ -393,19 +407,6 @@ def _sweep_jwt(text: str) -> tuple[str, int]:
         parts += (text[pos : start.start()], _marker("jwt"))
         pos = scan = rest.end()
     return "".join((*parts, text[pos:])), len(parts) // 2
-
-
-def _sweep_provider_token(text: str) -> tuple[str, int]:
-    count = 0
-
-    def replace(match: re.Match[str]) -> str:
-        nonlocal count
-        if not _UPPER_OR_DIGIT.search(match.group()):
-            return match.group()
-        count += 1
-        return _marker("provider_token")
-
-    return _PROVIDER_TOKEN.sub(replace, text), count
 
 
 # Each function below yields the (start, end) of values to hide.
@@ -510,6 +511,13 @@ class _QuotedValue:
             if end is not None:
                 return end
             self._failed[closer, reading] = line_end
+        if self._failed.get((closer, "last"), -1) <= start:
+            # Every closer on the line is doubled: the last one is the end of
+            # the value and of the string around it, as in `"…Pwd="<value>""`.
+            last = self._text.rfind(closer, value, line_end)
+            if last >= 0:
+                return last + len(closer)
+            self._failed[closer, "last"] = line_end
         if len(closer) > 1 and self._failed.get((closer, "bare"), -1) <= start:
             # An escaped opener whose only closer is a bare quote.
             bare = self._text.find(closer[-1], value, line_end)
@@ -591,6 +599,13 @@ def _is_mixed(value: str) -> bool:
     return bool(_LETTER.search(value) and _DIGIT.search(value))
 
 
+def _provider_tokens(text: str) -> _Values:
+    for match in _PROVIDER_TOKEN.finditer(text):
+        token = match.group()
+        if _UPPER.search(token) or any(map(_is_mixed, _TOKEN_PART.findall(token))):
+            yield match.span()
+
+
 def _is_prose(value: str) -> bool:
     """Whether ``value`` reads as words, such as a label or a description."""
     return " " in value.strip() and not _DIGIT.search(value)
@@ -621,6 +636,8 @@ def _quoted_key_values(text: str) -> _Values:
             assert space is not None  # the pattern also matches the end
             end = space.start()
         if _PASSWORD_NAME.search(key["name"]):
+            if _DESCRIPTION.search(text, start, end):
+                continue
             shortest = 1
         elif _is_prose(text[start:end]):
             continue
@@ -640,6 +657,10 @@ def _is_env_value(match: re.Match[str]) -> bool:
 
 
 def _is_prefixed_value(match: re.Match[str]) -> bool:
+    # Checked here, not by a lookahead: every key inside one long value would
+    # scan to that value's end again.
+    if match.string.startswith(("(", "["), match.end()):
+        return False
     return bool(match["opener"]) or _is_mixed(match["value"])
 
 
@@ -679,7 +700,8 @@ def _lone_passwords(text: str) -> _Values:
         ):
             continue
         pos = _value_limit(text, closer, match.start(), start, run_end(start))
-        yield start, pos
+        if not _PLACEHOLDER.fullmatch(text, start, pos):
+            yield start, pos
 
 
 def _dsn_passwords(text: str) -> _Values:
@@ -713,6 +735,7 @@ def _bearer_tokens(text: str) -> _Values:
 
 # These all search one text, and the union of what they find is replaced.
 _VALUE_RULES: tuple[tuple[str, Callable[[str], _Values]], ...] = (
+    ("provider_token", _provider_tokens),
     ("url_userinfo", _url_passwords),
     ("url_userinfo", _url_tokens),
     ("password_param", _query_passwords),
@@ -751,8 +774,9 @@ def _replace(text: str, spans: list[_Span], counts: dict[str, int]) -> str:
     """Replace the union of ``spans``, counting each marker written."""
     parts: list[str] = []
     pos = 0
-    # At one start, `keyed_secret` goes last: it adds to the others.
-    for s in sorted(spans, key=lambda s: (s.start, s.cls == "keyed_secret", -s.end)):
+    # At one start the most telling class goes first and longer ones add to it.
+    rank = {"provider_token": 0, "keyed_secret": 2}
+    for s in sorted(spans, key=lambda s: (s.start, rank.get(s.cls, 1), -s.end)):
         if s.end <= pos:
             continue
         parts += (text[pos : s.start], _marker(s.cls))
@@ -765,7 +789,6 @@ _SWEEPS: tuple[tuple[str, Callable[[str], tuple[str, int]]], ...] = (
     ("private_key", _sweep_private_key),
     ("aws_key", _sweep_aws_key),
     ("jwt", _sweep_jwt),
-    ("provider_token", _sweep_provider_token),
 )
 
 
