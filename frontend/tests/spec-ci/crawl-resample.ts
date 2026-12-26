@@ -71,7 +71,7 @@ export interface ServerFindingLike {
   method: string;
 }
 
-/** The statuses confirmGatewayPersistence (run-spec-ci.ts) re-probes. */
+/** The statuses confirmGatewayPersistence (gateway-reprobe.ts) re-probes. */
 export const GATEWAY_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
 
 /**

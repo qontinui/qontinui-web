@@ -127,8 +127,9 @@ both lanes:
   to it, through its own waivers, and is logged as
   `[spec-ci] <spec <id>|crawl <route>> late <5xx|console>, delivered during <where>: … <verdict>`.
   The verdict is `GATING`, `waived`, or `not gating (session lost)`. An entry
-  issued before the first spec (`(unattributed)`) stays with the spec or route
-  that was current when it was read, and still gates.
+  issued by the `/operations` warm-up (`warm-up:/operations`), or before any
+  context was set (`(unattributed)`), stays with the spec or route that was
+  current when it was read, and still gates.
 - **Account for every entry.** The run prints one
   `[spec-ci] attribution: … invariant=ok` line. An entry that reached no spec or
   route, or two, prints `ATTRIBUTION-INVARIANT` and fails the run.
