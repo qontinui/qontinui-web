@@ -346,6 +346,8 @@ export interface TwinWords {
     readonly registered: string;
     cited(count: number): string;
     noneCited(kind: DeliveryAnchorKind): string;
+    /** Said for "none cited" when coord could not read the citations. */
+    readonly citationsUnread: string | null;
     readonly noneCitedClause: string;
     unmerged(count: number): string;
     readonly mixed: string;

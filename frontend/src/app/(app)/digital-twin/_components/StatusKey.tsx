@@ -49,12 +49,18 @@ function KeyEntry({
   status,
   style,
   count,
+  noticed,
 }: {
   status: CellStatus;
   style: StatusStyle;
   count: StatusCount;
+  /** The reason the dialog's own notice already gives. */
+  noticed: string | null;
 }) {
   const id = `digital-twin-status-key-${status}`;
+  // The notice above says why no live count is known; any other cause is here.
+  const reason =
+    count.kind === "unknown" && count.reason !== noticed ? count.reason : null;
   return (
     <li data-testid={id} className="py-1.5">
       <div className="flex items-center gap-2 text-sm">
@@ -70,7 +76,10 @@ function KeyEntry({
           <CountText count={count} />
         </span>
       </div>
-      <p className="pl-4 text-xs text-muted-foreground">{style.meaning}</p>
+      <p className="pl-4 text-xs text-muted-foreground">
+        {style.meaning}
+        {reason !== null && ` Count UNKNOWN: ${reason}.`}
+      </p>
     </li>
   );
 }
@@ -114,7 +123,12 @@ function KeyContent() {
           data-testid="digital-twin-status-key-held"
         />
       )}
-      <div className="min-h-0 overflow-y-auto">
+      <div
+        role="region"
+        aria-label={STATUS_KEY.title}
+        tabIndex={0}
+        className="min-h-0 overflow-y-auto rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
         <div className="gap-x-8 md:columns-2">
           {STATUS_KEY_GROUPS.map(({ heading, statuses }) => (
             <section key={heading} className="mb-3 break-inside-avoid">
@@ -128,6 +142,7 @@ function KeyContent() {
                     status={status}
                     style={styles[status]}
                     count={statusCount(status, probe, unread)}
+                    noticed={unread}
                   />
                 ))}
               </ul>

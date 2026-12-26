@@ -13,7 +13,7 @@ export const STATUS_KEY = {
   open: "Status key",
   title: "What the status words mean",
   subtitle:
-    "The word says whether the twin can read a part, not whether the part is healthy. The dot's colour repeats the word.",
+    "The word says whether the twin can read a part, not whether the part is healthy or how old the reading is. The dot's colour repeats the word.",
   footer:
     "The coordination service is the system that keeps track of the agents' work and supplies these readings.",
   unread: "the counts of parts read live are UNKNOWN below",

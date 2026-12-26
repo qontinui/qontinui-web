@@ -19,13 +19,33 @@ const plural = (count: number, one: string, many = `${one}s`): string =>
 
 const AGE_UNIT = { seconds: "s", minutes: "min", hours: "h" } as const;
 
+/** From two days on, an age in days: nobody reads "201 h" as over a week. */
 const age = (value: number, unit: keyof typeof AGE_UNIT): string =>
-  `${value} ${AGE_UNIT[unit]} old`;
+  unit === "hours" && value >= 48
+    ? `${Math.round(value / 24)} days old`
+    : `${value} ${AGE_UNIT[unit]} old`;
+
+const failureCause = (status: number): string => {
+  if (status === 408 || status === 504) return "it took too long";
+  if (status === 401 || status === 403) return "access was refused";
+  if (status === 404) return "it was not found";
+  if (status === 429) return "it was asked too often";
+  return status >= 500
+    ? "the service reported an error"
+    : "the request was refused";
+};
+
+/** ` (HTTP <status>)`, as `failure-text.ts` writes it, as a cause in words. */
+const inWords = (tail: string): string =>
+  tail.replace(
+    / \(HTTP (\d+)\)/g,
+    (_, status: string) => ` (${failureCause(Number(status))})`
+  );
 
 const AGE_UNSERVED = "the reading came without its age";
 const COVERED = "Read live, and the reading covered all of this part.";
 const SEES_NOTHING =
-  "It answered, but it sees nothing here now. It may be switched off, not set up, or unable to read its source.";
+  "This part was asked, but gave no data. It may be switched off, not set up, or unable to read its source.";
 const UNGRADED =
   "Answered live with a report this page does not score. It says neither that the part is healthy nor that it is broken.";
 const NOT_SHARED =
@@ -33,7 +53,7 @@ const NOT_SHARED =
 
 /** One word for every door: this page asked none of them. */
 const NOT_ASKED: StatusWords = {
-  label: "Built, not asked",
+  label: "Built, not read",
   meaning:
     "Built to answer when an operator or an agent asks. This page did not ask, so its state now is not known here.",
 };
@@ -91,7 +111,7 @@ export const presentedWords: TwinWords = {
           "Read live, but the reading did not cover all of this part, or did not say how much it covered.",
       },
       served: { label: "Live, ungraded", meaning: UNGRADED },
-      blind: { label: "Sees nothing", meaning: SEES_NOTHING },
+      blind: { label: "No data seen", meaning: SEES_NOTHING },
       error: {
         label: "Read failed",
         meaning:
@@ -154,11 +174,12 @@ export const presentedWords: TwinWords = {
     },
     current: (finding) => finding,
     lastAnswer: (httpSuffix, finding) =>
-      `The latest live reading failed${httpSuffix}, so this is the last answer, not a current status. ${finding}`,
+      `The latest live reading failed${inWords(httpSuffix)}, so this is the last answer, not a current status. ${finding}`,
     ownReadPointer: "the Summary above is this panel's own reading.",
     access: {
-      live: "Read live",
-      "live-system-tenant": "Read live",
+      // What the page is meant to do, not what the last attempt did.
+      live: "Meant to be read live",
+      "live-system-tenant": "Meant to be read live",
       "not-served": "No live reading",
       claim: "From this page's own list",
       "ask-the-twin": ANSWERS_WHEN_ASKED,
@@ -176,9 +197,11 @@ export const presentedWords: TwinWords = {
     bucketAgeFact: (text) => `${text} (one group in it)`,
     bucketAgeTitle:
       "The age of the group of readings its result comes from. Other groups may be older.",
-    coverage: (ratio) => `covers ${ratio}`,
+    coverage: (ratio) =>
+      ratio === "—" ? "coverage not stated" : `covers ${ratio}`,
     coverageTitle: "How much of this part the reading covered.",
-    trust: (ratio) => `trust rating ${ratio}`,
+    trust: (ratio) =>
+      ratio === "—" ? "no trust rating" : `trust rating ${ratio}`,
     trustTitle:
       "How far this reading can be relied on, as the coordination service rates it.",
   },
@@ -187,8 +210,8 @@ export const presentedWords: TwinWords = {
     restricted:
       "the coordination service does not share the twin's live readings with this workspace",
     unread: (httpSuffix) =>
-      `the live reading could not be fetched${httpSuffix}`,
-    latestFailed: (tail) => `the latest live reading failed${tail}`,
+      `the live reading could not be fetched${inWords(httpSuffix)}`,
+    latestFailed: (tail) => `the latest live reading failed${inWords(tail)}`,
     notMade: (cause) =>
       `the live reading could not be made${cause ? `: ${cause}` : ""}`,
     notMadeCause: {
@@ -235,7 +258,8 @@ export const presentedWords: TwinWords = {
       id === "decision" ? "recorded decisions" : presentedPart(id).name,
     internal: "the self-check is shared only with Qontinui's own workspace",
     notServed: "the coordination service does not offer this self-check yet",
-    failed: (httpSuffix) => `the self-check could not be read${httpSuffix}`,
+    failed: (httpSuffix) =>
+      `the self-check could not be read${inWords(httpSuffix)}`,
     unread: "the self-check has not been read, and no reading is under way",
     noReport: "the coordination service returned no report",
     // The reason is free text someone upstream wrote.
@@ -250,7 +274,7 @@ export const presentedWords: TwinWords = {
     countsLabel: "Parts answering now and parts listed as built",
     live: "read live and answering, in this workspace",
     notReadLive: (count, total) =>
-      `; ${count} of ${total} parts are not meant to be read live here`,
+      `; ${count} of ${total} parts are not read live here`,
     built: "parts listed as built (this page's own list, not checked live)",
     outsideCount: (served, restricted) =>
       `Also read live, outside that count: ${served} ungraded · ${restricted} not shared`,
@@ -285,7 +309,7 @@ export const presentedWords: TwinWords = {
     liveCount: "answering live",
     probing: "reading…",
     twinLive: (live, graded) =>
-      `${live} of ${graded} meant to be read live are answering`,
+      `${live} of the ${graded} meant to be read live and scored are answering`,
     twinNoneProbed: "nothing meant to be read live",
     twinServed: (count) => `${count} ungraded`,
     twinRestricted: "none shared",
@@ -345,7 +369,7 @@ export const presentedWords: TwinWords = {
     oldestOf: (answering) => `the oldest of ${plural(answering, "reading")}`,
     bucketDated: (names, count) =>
       count === 1
-        ? `${names}'s age is that of one group in its reading`
+        ? `the age of ${names} is that of one group in its reading`
         : `the ages of ${names} are each that of one group in the reading`,
     undated: ({ names, count, others, oldest }) => {
       const whose =
@@ -379,7 +403,7 @@ export const presentedWords: TwinWords = {
     appRegistry: "the list of apps agents can operate",
     appModel: "the agent program's model of its own interface",
     runnerUnread: (what, httpSuffix) =>
-      `${what} could not be read${httpSuffix}`,
+      `${what} could not be read${inWords(httpSuffix)}`,
     runnerUnanswered: (what, online) =>
       online
         ? `${what} has not been read, and no reading is under way`
@@ -400,11 +424,11 @@ export const presentedWords: TwinWords = {
     incompleteTitle: (reason) =>
       `The plan counts cover only the work that was read: ${reason}.`,
     movingIt: (count, incomplete) =>
-      `${plural(count, "plan")} moving it${incomplete ? ", in the work that was read" : ""}`,
+      `${plural(count, "plan")} so far${incomplete ? ", in the work that was read" : ""}`,
     failed: (status) =>
       status === null
         ? "the list of work gave no readable answer"
-        : `the list of work could not be read (HTTP ${status})`,
+        : `the list of work could not be read (${failureCause(status)})`,
     stoppedAnswering: (pages) =>
       `the list of work stopped answering after ${pages}`,
     pageCap: (pages) =>
@@ -430,14 +454,16 @@ export const presentedWords: TwinWords = {
     report: "This part answered with a report this page does not score.",
     // The report itself is the operator's alone.
     reportBelow: "",
-    ownFailed: (_noun, tail) => `This panel's own reading failed${tail}.`,
+    ownFailed: (_noun, tail) =>
+      `This panel's own reading failed${inWords(tail)}. The status below comes from another reading.`,
     ownUnanswered: (online) =>
       online
         ? "This panel's own reading has not arrived, and none is under way."
         : "This panel's own reading has not been made: this browser is offline.",
     ownInFlight: "This panel's own reading is being made…",
     ownEmpty: () => "This panel's own reading came back empty.",
-    probeFailed: (httpSuffix) => `The latest live reading failed${httpSuffix}.`,
+    probeFailed: (httpSuffix) =>
+      `The latest live reading failed${inWords(httpSuffix)}.`,
     noEnvelope: (held) =>
       held
         ? "The last answer did not say how far it can be relied on."
@@ -457,7 +483,7 @@ export const presentedWords: TwinWords = {
         case "in_flight":
           return "a change is under way";
         case "divergent":
-          return "out of step, what is there differs from what was declared";
+          return "in conflict, the records of it contradict each other";
         case "in_place":
         case "in_place_change":
           return "changed directly, not through its declared source";
@@ -465,6 +491,15 @@ export const presentedWords: TwinWords = {
           return "at risk, applying what was declared would remove settings in use";
         case "benign_add":
           return "something extra is there, and it conflicts with nothing";
+        // The outside services' allowance of requests.
+        case "nominal":
+          return "within its limit";
+        case "burning":
+          return "on course to use up its limit";
+        case "cooling_down":
+          return "paused for now, an outside service asked it to slow down";
+        case "exhausted":
+          return "its limit is used up, or almost";
         case "stale":
           return "behind, an older version is running";
         case "rolled_back":
@@ -515,7 +550,7 @@ export const presentedWords: TwinWords = {
     intro:
       "Enter the recorded name of a piece of work, written with hyphens and no spaces, to see whether it landed: its status, each pull request made for it, and where it is running. An agent gets the same answer, with its age.",
     loading: "Looking it up…",
-    failed: (tail) => `The delivery record could not be read${tail}.`,
+    failed: (tail) => `The delivery record could not be read${inWords(tail)}.`,
     badge: (outcome) => {
       switch (outcome) {
         case "closed":
@@ -564,6 +599,7 @@ export const presentedWords: TwinWords = {
     registered: "On record",
     cited: (count) => plural(count, "pull request"),
     noneCited: () => "No pull request found.",
+    citationsUnread: "The pull requests could not be read.",
     noneCitedClause: "no pull request found",
     unmerged: (count) => `${count} not merged yet`,
     mixed: "some merged and some not",
@@ -595,7 +631,7 @@ export const presentedWords: TwinWords = {
   catalog: {
     heading: "What an agent can ask",
     loading: "Reading the list…",
-    failed: (tail) => `The list could not be read${tail}.`,
+    failed: (tail) => `The list could not be read${inWords(tail)}.`,
     unavailable: () =>
       "The coordination service is unavailable, so the list cannot be read right now.",
     empty: "No part was reported as one an agent can ask.",

@@ -99,6 +99,10 @@ function instanceClause(
       // unmerged" clause.
       const delivered = comp.all_merged;
       if (counts.total === 0) {
+        // An empty list beside an error was not read: that is not "none".
+        if (comp.error && words.delivery.citationsUnread !== null) {
+          return words.delivery.citationsUnread;
+        }
         return status !== null
           ? `${statusLabel} “${status}”; ${words.delivery.noneCitedClause}.`
           : words.delivery.noneCited(anchorKind);

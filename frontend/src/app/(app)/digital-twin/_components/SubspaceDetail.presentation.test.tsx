@@ -119,14 +119,16 @@ describe("SubspaceDetail — a failed live read", () => {
     ).toHaveTextContent(HOST);
   });
 
-  it("says only its HTTP status in presentation mode", () => {
+  it("says only the cause its HTTP status gives in presentation mode", () => {
     const view = renderInPresentationMode(
       <SubspaceDetail row={liveRow()} probe={PROBE} onOpenChange={() => {}} />,
       { scope: SCOPE, uiBridge: UNOBSERVED }
     );
     expect(
       screen.getByTestId("digital-twin-drawer-read-error")
-    ).toHaveTextContent(/^This panel's own reading failed \(HTTP 502\)\.$/);
+    ).toHaveTextContent(
+      /^This panel's own reading failed \(the service reported an error\)\. The status below comes from another reading\.$/
+    );
     expectPresentationSafe(view, { forbidden: [HOST, "acme"] });
   });
 });

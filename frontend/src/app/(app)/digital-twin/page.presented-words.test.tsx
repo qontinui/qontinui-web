@@ -461,7 +461,7 @@ async function readDrawer(where: string, id: string): Promise<void> {
   await screen.findByText("Status");
   // The index has closed for the drawer.
   await waitFor(() =>
-    expect(screen.queryByTestId("digital-twin-open-index")).not.toBeNull()
+    expect(screen.queryByTestId(`digital-twin-index-${id}`)).toBeNull()
   );
   expectPlainWords(where);
 }
@@ -921,6 +921,17 @@ describe("a delivery lookup while presenting holds no internal word", () => {
       () => delivery({}, { prs: [], anchor_kind: "work_unit" }),
     ],
     [
+      "with pull requests nobody could read",
+      () =>
+        delivery(
+          {
+            drift_class: "unknown",
+            drift_subclass: "delivery:citations_unavailable",
+          },
+          { prs: [], error: "coord.work_unit_citations is missing" }
+        ),
+    ],
+    [
       "with no pull request and no status",
       () => delivery({}, { prs: [], status: null, anchor_kind: "none" }),
     ],
@@ -976,6 +987,10 @@ describe("a delivery lookup while presenting holds no internal word", () => {
       target: { value: "2026-06-15-twin-delivery-verdict-completion-view" },
     });
     fireEvent.click(screen.getByText("Look up"));
+    // The page around it has words enough to pass without an answer.
+    if (where === "in flight") screen.getByText("Looking it up…");
+    else if (where === "failed") screen.getByTestId("delivery-verdict-error");
+    else screen.getByTestId("delivery-verdict-envelope");
     expectPlainWords(`delivery ${where}`);
   });
 });

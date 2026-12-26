@@ -113,7 +113,7 @@ describe("CoordUnreachableBanner", () => {
     // The view still renders below the notice, so it says what that is —
     // not that nothing live is shown.
     expect(el).toHaveTextContent(
-      "The live reading could not be fetched (HTTP 502), so the live statuses below are not a current reading."
+      "The live reading could not be fetched (the service reported an error), so the live statuses below are not a current reading."
     );
     expect(document.body).not.toHaveTextContent(
       /upstream connect error|\/api\/v1|coordination layer/

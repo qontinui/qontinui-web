@@ -15,6 +15,7 @@ import { OperatorOnly, usePresentationMode } from "@/components/presentation";
 import { useTwinCatalog } from "../_hooks/useTwinCatalog";
 import { useTwinWords } from "../_hooks/useTwinWords";
 import { failureTail } from "../_lib/failure-text";
+import { manifest } from "../_lib/resolve";
 import { partName } from "../_lib/twin-aspects";
 import type { TwinCatalogEntry } from "../_lib/types";
 
@@ -140,6 +141,10 @@ function CatalogNotice({
   );
 }
 
+const LISTED_PARTS: ReadonlySet<string> = new Set(
+  manifest.subspaces.map((row) => row.id)
+);
+
 interface TwinCatalogProps {
   /**
    * A one-shot request to bring the catalogue into view and put the focus on
@@ -176,8 +181,15 @@ export function TwinCatalog({
   const entries = data?.entries ?? [];
   const listed =
     !isLoading && !isError && !data?.coord_error && entries.length > 0;
-  // Parts, not rows: one part can answer through several tools.
-  const parts = new Set(entries.map((entry) => entry.subspace)).size;
+  // Parts of this page, not rows: one part can answer through several tools,
+  // and an entry whose tool coord does not serve (`kind` null) answers nobody.
+  const parts = new Set(
+    entries
+      .filter(
+        (entry) => entry.kind !== null && LISTED_PARTS.has(entry.subspace)
+      )
+      .map((entry) => entry.subspace)
+  ).size;
 
   // The heading is there in every state, so a request made before the list has
   // arrived is taken up too.

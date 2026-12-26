@@ -77,10 +77,10 @@ const WORDS: readonly (readonly [CellStatus, string])[] = [
   ["implemented", "Live"],
   ["partial", "Live, incomplete"],
   ["served", "Live, ungraded"],
-  ["blind", "Sees nothing"],
+  ["blind", "No data seen"],
   ["error", "Read failed"],
   ["not-served", "No live reading"],
-  ["interactive", "Built, not asked"],
+  ["interactive", "Built, not read"],
   ["unprobed", "Built, unchecked"],
   ["restricted", "Not shared"],
   ["probing", "Reading…"],
@@ -144,7 +144,7 @@ describe("the status key", () => {
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveAccessibleName("What the status words mean");
     expect(dialog).toHaveAccessibleDescription(
-      "The word says whether the twin can read a part, not whether the part is healthy. The dot's colour repeats the word."
+      "The word says whether the twin can read a part, not whether the part is healthy or how old the reading is. The dot's colour repeats the word."
     );
     expect(
       within(dialog)
@@ -228,7 +228,7 @@ describe("the status key's counts", () => {
     await openKey();
     const notice = screen.getByTestId("digital-twin-status-key-unread");
     expect(notice).toHaveTextContent(
-      "The live reading could not be fetched (HTTP 502), so the counts of parts read live are UNKNOWN below."
+      "The live reading could not be fetched (the service reported an error), so the counts of parts read live are UNKNOWN below."
     );
     expect(notice).not.toHaveTextContent("secret upstream text");
     for (const status of LIVE_ONLY) {
@@ -236,7 +236,7 @@ describe("the status key's counts", () => {
       expect(
         count(status).querySelector("[title]")?.getAttribute("title"),
         status
-      ).toContain("could not be fetched (HTTP 502)");
+      ).toContain("could not be fetched (the service reported an error)");
     }
     // Those parts are what reads UNKNOWN now, and that much is known.
     expect(count("unknown")).toHaveTextContent(
@@ -290,7 +290,7 @@ describe("the status key's counts", () => {
     expect(
       screen.getByTestId("digital-twin-status-key-held")
     ).toHaveTextContent(
-      "The latest live reading failed (HTTP 502), so the counts of parts read live are from the last answer, not a current reading."
+      "The latest live reading failed (the service reported an error), so the counts of parts read live are from the last answer, not a current reading."
     );
     expect(count("blind")).toHaveTextContent(/^1 part$/);
     expect(count("partial")).toHaveTextContent(/^2 parts$/);
@@ -306,5 +306,11 @@ describe("the status key's counts", () => {
     expect(
       count("not-served").querySelector("[title]")?.getAttribute("title")
     ).toContain("the list of live readings has not been read");
+    // In the open too: a title alone is out of reach by keyboard or touch.
+    expect(
+      screen.getByTestId("digital-twin-status-key-not-served")
+    ).toHaveTextContent(
+      "Count UNKNOWN: the list of live readings has not been read."
+    );
   });
 });

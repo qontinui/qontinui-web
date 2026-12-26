@@ -593,6 +593,8 @@ export const operatorWords: TwinWords = {
     cited: (count) => `${count} cited PR${count === 1 ? "" : "s"}`,
     noneCited: (kind) =>
       `No cited PRs found for this ${kind === "work_unit" ? "work unit" : "plan"}.`,
+    // The sub-class beside it names the cause.
+    citationsUnread: null,
     noneCitedClause: "no cited PRs found",
     unmerged: (count) => `${count} still unmerged`,
     mixed: "merge state mixed",

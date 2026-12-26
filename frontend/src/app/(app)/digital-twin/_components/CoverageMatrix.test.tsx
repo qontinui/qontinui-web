@@ -318,7 +318,7 @@ describe("CoverageMatrix names what its live count leaves out", () => {
 
   describe("how many sub-spaces have no live probe", () => {
     const NOT_LIVE =
-      /sub-spaces have no live probe here|not meant to be read live here/;
+      /sub-spaces have no live probe here|parts are not read live here/;
     const present = () =>
       renderInPresentationMode(<CoverageMatrix />, {
         uiBridge: {
@@ -331,7 +331,7 @@ describe("CoverageMatrix names what its live count leaves out", () => {
     it("is said beside the count while presenting", () => {
       present();
       expect(live()).toHaveTextContent(
-        "read live and answering, in this workspace; 52 of 70 parts are not meant to be read live here"
+        "read live and answering, in this workspace; 52 of 70 parts are not read live here"
       );
     });
 
@@ -509,7 +509,7 @@ describe("CoverageMatrix per-cell access", () => {
         /^source: the coordination service's live reading · as of /
       );
       expect(notice).toHaveTextContent(
-        "The latest live reading failed (HTTP 502)"
+        "The latest live reading failed (the service reported an error)"
       );
       expect(notice.textContent).not.toContain(LEAKY_BODY);
     });
@@ -785,7 +785,8 @@ describe("CoverageMatrix while the probe holds no reading — UNKNOWN, never 0/N
       name: "a failed read",
       arrange: failedRead,
       reason: "Coord's live probe could not be read (HTTP 502).",
-      plain: "The live reading could not be fetched (HTTP 502)",
+      plain:
+        "The live reading could not be fetched (the service reported an error)",
     },
     {
       name: "a degraded answer",
