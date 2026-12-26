@@ -7,6 +7,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { retryQuery } from "@/lib/providers/query-retry";
 
 const DEVICE = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
 const GONE = "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb";
@@ -46,7 +47,11 @@ function connection(id: number, device_id: string) {
 
 function renderTable() {
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: retryQuery } } })
+      }
+    >
       <ConnectionHistoryTable />
     </QueryClientProvider>
   );

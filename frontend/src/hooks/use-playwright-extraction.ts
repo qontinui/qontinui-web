@@ -104,8 +104,6 @@ export function usePlaywrightExtraction() {
       isPolling && !isRunnerNeedsLocalError(query.state.error)
         ? runnerPollInterval(target, 2000)
         : false,
-    retry: (failureCount, error) =>
-      !isRunnerNeedsLocalError(error) && failureCount < 3,
   });
 
   // Fetch results when job completes
