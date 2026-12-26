@@ -734,8 +734,8 @@ async def test_no_entry_point_reports_a_failed_bootstrap_as_a_bad_token(
 ) -> None:
     """The token is valid: a 401 would tell the user to sign in again.
 
-    For WebSockets this covers the shared helper only. The routes that call it
-    still close on any exception as a failed authentication.
+    For WebSockets this covers the shared helper only. How the routes close on
+    its 503 is covered by ``test_ws_auth_failure.py``.
     """
     claims = _claims()
     _accept_any_token(monkeypatch, claims)
