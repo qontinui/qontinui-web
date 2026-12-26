@@ -31,7 +31,8 @@ const CONTROL_VULN = { id: "PYSEC-2019-217", aliases: ["CVE-2019-10906", CONTROL
  *   head, base   { path: text } at each revision; `base` null is a schedule run
  *   vulns        { "name==version": pip-audit vuln[] }
  *   github       { GHSA: advisory body }, all in GitHub's list; `down` is a
- *                service that refuses. unlisted: those read one by one only
+ *                service that refuses. unlisted: those read one by one only, a
+ *                list being the answers to successive reads
  *   osv          { id: OSV body }
  *   audit        replaces pip-audit's answer: (pins, report) => spawn result
  *   event        the GITHUB_EVENT_NAME, in Actions
@@ -54,8 +55,10 @@ async function run({ head = {}, base = null, waivers = [], vulns = {}, github = 
       const json = (body, status = 200) => ({ ok: status === 200, status, headers: { get: () => null }, json: async () => body, text: async () => "" });
       if (url.startsWith("https://api.github.com/advisories?")) return github === "down" ? json({}, 503) : json(Object.values(github));
       const id = url.split("/").at(-1);
-      const body = url.startsWith("https://api.osv.dev/") ? osv[id] : unlisted[id];
+      const held = url.startsWith("https://api.osv.dev/") ? osv[id] : unlisted[id];
+      const body = Array.isArray(held) ? held.shift() : held;
       if (body === "down") return json({}, 503);
+      if (body === "cut") throw new Error("connection reset");
       return body ? json(body) : json({}, 404);
     },
     spawn(cmd, args, opts) {
@@ -149,9 +152,23 @@ describe("the absolute arm", () => {
     }
   });
 
-  it("reads on its own an advisory the list holds only as withdrawn", async () => {
-    const r = await run({ ...PILLOW, github: { [HIGH]: { ...advisory(HIGH, "low"), withdrawn_at: OLD } }, unlisted: { [HIGH]: advisory(HIGH) } });
+  it("leaves out an advisory GitHub withdrew, at both revisions, and says so", async () => {
+    const withdrawn = { ...advisory(HIGH), withdrawn_at: OLD };
+    const gone = { ...PILLOW, github: { [HIGH]: withdrawn }, unlisted: { [HIGH]: withdrawn } };
+    const clean = { [BACKEND_LOCK]: lock(["pillow", "13.0.0"]) };
+    for (const over of [{}, { base: clean }, { base: PILLOW.head, head: clean }]) {
+      const r = await run({ ...gone, ...over });
+      assert.equal(r.code, 0, r.out);
+      assert.match(r.out, new RegExp(`left out, withdrawn by GitHub: ${HIGH}\\.`));
+      assert.match(r.out, /HEAD has 0 advisories \(\(lock, package, advisory\) entries, every scope\)/);
+      assert.doesNotMatch(r.out, /fixed by this change: 1/);
+    }
+  });
+
+  it("judges an advisory GitHub answers for without a readable date", async () => {
+    const r = await run({ ...PILLOW, github: {}, unlisted: { [HIGH]: { ...advisory(HIGH), published_at: null } } });
     assert.equal(r.code, 4);
+    assert.match(r.out, /the answer has no readable published_at/);
   });
 
   it("judges each GHSA a record names", async () => {
@@ -226,6 +243,13 @@ describe("the diff arm", () => {
     assert.match(r.out, /introduced: 1/);
   });
 
+  it("compares the root lock when only it changed", async () => {
+    const same = { [BACKEND_LOCK]: lock(["certifi", "1.0"]) };
+    const r = await run({ ...PILLOW, head: { ...same, [ROOT_LOCK]: lock(["pillow", "12.0.0"]) }, base: { ...same, [ROOT_LOCK]: lock(["pillow", "13.0.0"]) }, waivers: [waiver()] });
+    assert.equal(r.code, 3);
+    assert.match(r.out, /introduced: 1/);
+  });
+
   it("is UNKNOWN, with no verdict, when BASE's lock cannot be read", async () => {
     const r = await run({ ...PILLOW, base: { [BACKEND_LOCK]: "not a lock" }, waivers: [waiver()] });
     assert.equal(r.code, 1);
@@ -255,6 +279,20 @@ describe("an audit that did not answer", () => {
 
   it("has no verdict when the report leaves out a package it was asked about", async () => {
     await noVerdict({ audit: (_, report) => ({ status: 0, stdout: JSON.stringify({ dependencies: report.dependencies.slice(1) }), stderr: "" }) }, /could not audit: pip-audit answered 1 packages of the 2 asked \(missing pillow==12\.0\.0\)/);
+  });
+
+  it("has no verdict when the report answers for another version than the one asked", async () => {
+    await noVerdict(
+      { audit: (_, report) => ({ status: 0, stdout: JSON.stringify({ dependencies: report.dependencies.map((d) => (d.name === "pillow" ? { ...d, version: "11.0.0" } : d)) }), stderr: "" }) },
+      /could not audit: pip-audit answered 2 packages of the 2 asked \(missing pillow==12\.0\.0\)/,
+    );
+  });
+
+  it("has no verdict when the last read of an advisory got no answer, though the first found none", async () => {
+    for (const last of ["down", "cut"]) {
+      const r = await run({ ...PILLOW, github: {}, unlisted: { [HIGH]: [undefined, last] } });
+      assert.equal(r.code, 1, r.out);
+    }
   });
 
   it("has no verdict when the report answers for a package it was not asked about", async () => {

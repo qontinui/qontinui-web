@@ -47,7 +47,8 @@
  * gets no answer (an outage, a spent rate limit) leaves the run with no verdict:
  * judging every advisory whose severity is merely unread would name low ones as
  * failures. One GitHub or OSV answered without rating or dating is judged:
- * severity `unknown`, and an unreadable date counts as past its grace.
+ * severity `unknown`, and an unreadable date counts as past its grace. One
+ * GitHub withdrew is left out, as npm audit leaves it out, and the log says so.
  *
  * Scope. `dev` when the lock's groups for the package are exactly ["dev"], else
  * `prod`. A waiver judged in `dev` does not cover `prod`.
@@ -121,6 +122,7 @@ export const PIP_GATE = Object.freeze({
   workflowFile: "backend-pip-audit.yml",
   tool: "pip-audit",
   auditName: "pip-audit",
+  countNote: "(lock, package, advisory) entries",
   dateSource: "api.github.com or api.osv.dev",
   unreadableNote: "it is judged because neither service rates it",
   readsWaivedDates: true,
@@ -282,8 +284,8 @@ export function advisoriesOf(locks, answers) {
 
 /**
  * Set every advisory's severity, title and dates. Returns the ones a service
- * answered for without a readable date, each with why; throws AuditUnreadable
- * when a read got no answer.
+ * answered for without a readable date, each with why, and the ids GitHub
+ * withdrew; throws AuditUnreadable when a read got no answer.
  */
 async function readFacts(advisories, { readAffecting, readOne }) {
   const affects = [...new Set(advisories.filter((a) => GHSA_RE.test(a.advisoryId)).flatMap((a) => a.ranges.map((v) => `${a.module}@${v}`)))].sort();
@@ -313,7 +315,7 @@ async function readFacts(advisories, { readAffecting, readOne }) {
       unreadable.push({ advisory: a, why: f.unreadable });
     }
   }
-  return unreadable;
+  return { unreadable, withdrawn: [...rest].filter(([, f]) => f.withdrawn).map(([id]) => id) };
 }
 
 /** The no-verdict answer for an AuditUnreadable. */
@@ -387,7 +389,13 @@ export async function runGate({ base, head, noBaseWhy = "", resolveRev, readFile
 
     const headAdvisories = advisoriesOf(headLocks, answers);
     const baseAdvisories = baseLocks && advisoriesOf(baseLocks, answers);
-    const unreadable = await readFacts([...headAdvisories.values(), ...(baseAdvisories?.values() ?? [])], { readAffecting, readOne });
+    const { unreadable, withdrawn } = await readFacts([...headAdvisories.values(), ...(baseAdvisories?.values() ?? [])], { readAffecting, readOne });
+    if (withdrawn.length) {
+      log(`${gate.label}: left out, withdrawn by GitHub: ${withdrawn.join(", ")}.`);
+      for (const map of [headAdvisories, baseAdvisories ?? new Map()]) {
+        for (const [key, a] of map) if (withdrawn.includes(a.advisoryId)) map.delete(key);
+      }
+    }
     const diff = baseAdvisories && diffArm(baseAdvisories, headAdvisories);
     const absolute = absoluteArm(headAdvisories, waivers, now);
     const audited = [...headLocks].map(([lock, { pins: p, skipped }]) => `${lock} ${p.length} packages${skipped.length ? `, not audited: ${skipped.join(", ")}` : ""}`).join("; ");

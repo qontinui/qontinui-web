@@ -40,6 +40,7 @@ export const GHSA_RE = /^GHSA(-[23456789cfghjmpqrvwx]{4}){3}$/i;
  *   annotationTitle  the title of its annotations and of its step summary
  *   workflowFile     the workflow that runs it, named when an event is refused
  *   tool, auditName  the audit tool, and one run of it, as a sentence names them
+ *   countNote        what one entry of its advisory count is
  *   dateSource       where its advisories' dates are read
  *   unreadableNote   what an advisory whose date could not be read is, as the warning says it
  *   readsWaivedDates whether the dates of a waived advisory are read too
@@ -54,6 +55,7 @@ export const NPM_GATE = Object.freeze({
   workflowFile: "frontend-npm-audit.yml",
   tool: "npm",
   auditName: "npm audit",
+  countNote: "(package, GHSA) pairs",
   dateSource: "api.github.com",
   unreadableNote: "this is a date read failure, not an extra advisory",
   readsWaivedDates: false,
@@ -535,7 +537,7 @@ export function decide({ diff, absolute, head, now, diffSkippedWhy, diffUnknownW
   }
   const judged = [...head.values()].filter((a) => isJudged(a.severity)).length;
   const lines = [
-    `${gate.label}: HEAD has ${head.size} advisories ((package, GHSA) pairs, every scope): ${judged} high/critical judged, ` +
+    `${gate.label}: HEAD has ${head.size} advisories (${gate.countNote}, every scope): ${judged} high/critical judged, ` +
       `${head.size - judged} moderate/low/info not judged.`,
   ];
   if (bundled) lines.push(`${gate.label}: ${bundled}`);
@@ -690,7 +692,8 @@ export function timeoutSignal(ms) {
 /**
  * What a gate reads from one advisory of GitHub's API (a `/advisories/<GHSA>`
  * body, or an item of the list): { severity, title, created, published,
- * reviewed, updated }, or a string saying why it cannot be read. severity is
+ * reviewed, updated }, with `withdrawn: true` when GitHub withdrew it, or a
+ * string saying why it cannot be read. severity is
  * one of SEVERITY_ORDER's words (GitHub's `medium` is npm's `moderate`), or
  * `unknown`, which is judged. published = published_at, reviewed =
  * github_reviewed_at (null when absent or unreadable), updated = updated_at,
@@ -709,6 +712,7 @@ export function advisoryFacts(body) {
     published: body.published_at,
     reviewed: Number.isNaN(reviewed) ? null : body.github_reviewed_at,
     updated: typeof body.updated_at === "string" ? body.updated_at : null,
+    ...(body.withdrawn_at ? { withdrawn: true } : {}),
   };
 }
 
@@ -1066,9 +1070,9 @@ function headParentBase(git, deep, log, gate) {
 /**
  * Bounds on the gate's child processes, so a hang ends the gate's own run
  * with no verdict (exit 1, never a pass): each git call is killed at
- * GIT_TIMEOUT_MS, and each audit attempt at AUDIT_TIMEOUT_MS. A git call
+ * GIT_TIMEOUT_MS, and each audit attempt at the bound its gate sets. A git call
  * killed at its bound throws, whichever git operation it was; a timed-out
- * audit is unreadable and retried once, after AUDIT_RETRY_DELAY_MS. Those
+ * audit is unreadable and retried as often as its gate says. Those
  * bounds alone do not keep the run inside the job's timeout-minutes, and a
  * job killed there concludes `cancelled`, which coord's main baseline does
  * not count as red. So the gate ends itself first, red: once RUN_BUDGET_MS is
