@@ -910,6 +910,17 @@ def test_a_password_after_a_closed_quote_is_hidden_whole(start: str) -> None:
     assert last not in redact_text(f'{start}password={_random(6)}","{last}').text
 
 
+def test_a_closed_quote_that_looks_open_is_a_known_limit() -> None:
+    last = _random(6)
+    result = redact_text(f'"src/app/", password={_random(6)}","{last}')
+    assert result.text == f'"src/app/", password={_KEYED}","{last}'
+
+
+def test_a_quote_after_a_string_prefix_opens_a_string() -> None:
+    result = redact_text(f'[f"token={_random(6)}","kept"]')
+    assert result.text == f'[f"token={_KEYED}","kept"]'
+
+
 def test_a_password_beside_a_describing_word_is_hidden() -> None:
     result = redact_text(f'{{"password":"a1{_random(6)} required"}}')
     assert result.text == f'{{"password":"{_KEYED}"}}'

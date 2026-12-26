@@ -68,7 +68,8 @@ here is never stored, so running on through compact JSON would lose it for
 good. In a doubtful case the value runs on. The known way to show the end of
 a password is one pasted unescaped that holds a raw quote and then reads like
 JSON, such as ``<part>","<rest>``, with a quote open before the key: nothing
-in the text tells the two apart.
+in the text tells the two apart. A closed quote can also look open, as the
+last one in ``"src/app/", password=``.
 
 A marker counts once and keeps its first class, so ``secret = <jwt>`` is one
 ``jwt`` (:func:`_is_settled`). Fewer than eight characters after a marker are
