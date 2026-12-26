@@ -221,6 +221,9 @@ export type PauseReasonCode =
   | "base-not-default"
   /** A healthy stack (`waitsForParent`): its parent lands first. */
   | "stacked-on-open-parent"
+  /** The train skips the multi-repo bundle the PR lands with. Coord does not
+   *  say which change in it is the cause, so no repo is blamed. */
+  | "bundle-skipped"
   | "review-required"
   /** A REQUIRED status context is unsatisfied. Split out of `review-required`,
    *  which used to name a reviewer for a block no reviewer can clear. */
@@ -322,19 +325,20 @@ const REASON_RANK: Record<PauseReasonCode, number> = {
   // A mixed hold explains more than a stack that only waits its turn.
   "predicate-blocked": 20,
   "stacked-on-open-parent": 21,
-  "ci-pending": 22,
-  draft: 23,
-  "in-queue": 24,
+  "bundle-skipped": 22,
+  "ci-pending": 23,
+  draft: 24,
+  "in-queue": 25,
   // Beside `draft`, and for the same reason: neither is a cause of the pause,
   // so neither may outrank a reason that is. Nothing below it is reachable
   // alongside it — `no-candidates` is emitted only when `reasons` is otherwise
   // EMPTY — so this rank is read against the reasons ABOVE it and nothing else.
-  "landed-open": 25,
+  "landed-open": 26,
   // Last before `no-candidates`: a token we cannot name explains less than any
   // reason we CAN name, so it never outranks a real diagnosis — but it still
   // sorts above "nothing to do", which would be a false all-clear.
-  "unrecognized-status": 26,
-  "no-candidates": 27,
+  "unrecognized-status": 27,
+  "no-candidates": 28,
 };
 
 const REASON_META: Record<
@@ -410,6 +414,7 @@ const REASON_META: Record<
     label: "Stacked on an open change",
     severity: "waiting",
   },
+  "bundle-skipped": { label: "Waits for its bundle", severity: "waiting" },
   draft: { label: "Draft", severity: "info" },
   "in-queue": { label: "In the queue", severity: "info" },
   // `info`, deliberately, and it is the one grade here chosen by what the axis
@@ -1224,7 +1229,7 @@ export function buildTrainSummary(
           `${slots.available} slot${slots.available === 1 ? " is" : "s are"} ` +
           `free, but ${atCap.length} repo${atCap.length === 1 ? "" : "s"} ` +
           `(${atCap.map(shortRepo).join(", ")}) ${capClause}, ` +
-          `so the dequeue skips their queued work.${narrowedRepoNote(narrowed)}`,
+          `so the dequeue skips their waiting work.${narrowedRepoNote(narrowed)}`,
       });
     }
   }
@@ -1370,7 +1375,11 @@ export function buildRepoTrainRows(
         // The train moves on without it, so it does not make the repo busy.
         skippedByHead.set(
           `${r.repo}@${r.head_sha}`,
-          p.park_reason === "draft" ? "draft" : "conflicts"
+          p.repos.length > 1
+            ? "bundle-skipped"
+            : p.park_reason === "draft"
+              ? "draft"
+              : "conflicts"
         );
       } else {
         // IN_FLIGHT, or an unrecognised non-terminal status — see TERMINAL.
@@ -1933,8 +1942,9 @@ function deriveReasons(args: {
     const status = effectiveMergeStatus(pr, linked);
     let code = reasonForRow(pr) ?? STATUS_TO_REASON[status];
     // Coord calls a skipped attempt `ready` too; its reason to skip is truer.
-    if (!code && PROGRESS_STATUSES.has(status)) {
-      code = skippedByHead.get(`${pr.repo}@${pr.head_sha}`);
+    const head = `${pr.repo}@${pr.head_sha}`;
+    if (!code && PROGRESS_STATUSES.has(status) && !proposalByHead.has(head)) {
+      code = skippedByHead.get(head);
     }
     if (!code) {
       // NOT `continue`. `STATUS_TO_REASON` is keyed on bare `string` and
@@ -2202,6 +2212,12 @@ function detailFor(code: PauseReasonCode, prs: PrRow[]): string {
       return (
         `${n} PR${plural} stacked on a change that has not landed yet. ` +
         `Nothing is wrong: the change below lands first.`
+      );
+    case "bundle-skipped":
+      return (
+        `${n} PR${plural} landing together with changes in other repositories. ` +
+        `The merge train skips the bundle while one of them is a draft or in ` +
+        `conflict.`
       );
     case "in-queue":
       return (

@@ -44,6 +44,7 @@ import {
   derivePrsHealthCounts,
   mergeStatusLabel,
   prsHealthHeadline,
+  prsHealthLevel,
   PR_AUTHOR_GLYPH_STATUSES,
   PR_MERGE_STATUS_CLASS,
   PR_STATUS_PALETTE,
@@ -613,9 +614,27 @@ describe("the /admin/coord/prs health headline", () => {
       waitingRow,
     ]);
     expect(counts).toMatchObject({ unknown: 3, waiting: 1 });
+    expect(prsHealthLevel({ ...counts, waiting: 0 })).toBe("amber");
     expect(prsHealthHeadline(counts, 4, "open")).toBe(
       "3 PRs whose status is UNKNOWN · 1 waiting on the train"
     );
+  });
+
+  it("landed rows are neither waiting nor unknown", () => {
+    const counts = derivePrsHealthCounts([{ merge_status: "merged" }]);
+    expect(prsHealthLevel(counts)).toBe("green");
+    expect(prsHealthHeadline(counts, 1, "merged")).toBe(
+      "Nothing here needs you"
+    );
+  });
+
+  it("every kind of wait turns the strip amber, an author row red", () => {
+    const none = derivePrsHealthCounts([]);
+    expect(prsHealthLevel(none)).toBe("green");
+    for (const k of ["waiting", "held", "freshenUnknown", "unknown"] as const) {
+      expect(prsHealthLevel({ ...none, [k]: 1 }), k).toBe("amber");
+    }
+    expect(prsHealthLevel({ ...none, author: 1, unknown: 1 })).toBe("red");
   });
 
   it("an author row still leads", () => {
