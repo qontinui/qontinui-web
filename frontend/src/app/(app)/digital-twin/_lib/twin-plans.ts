@@ -288,8 +288,9 @@ export function planProgress(
  * word it does not recognise verbatim — right for the operator, who must see
  * what coord holds, but free text an outsider must not be shown: a tenant can
  * write anything there (`waiting-on-<client>`). So a recognised status keeps
- * its word, or the plain one `words` has for it; an unrecognised one says its progress class instead ("Status
- * unknown", or "Shipped or closed" for a terminal spelling such as `landed`);
+ * its word, or the plain one `words` has for it; an unrecognised one says its
+ * progress class instead ("Status unknown", or "Shipped or closed" for a
+ * terminal spelling such as `landed`);
  * and the free-text phase (`current_phase`, the badge's reason) is dropped.
  * The tone — the badge's colour — stays the console's own reading.
  */

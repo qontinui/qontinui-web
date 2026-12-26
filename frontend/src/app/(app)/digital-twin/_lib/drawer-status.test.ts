@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  OWN_READ_POINTER,
   drawerStatusAsOf,
   presentDrawerStatus,
   type DrawerStatusRow,
@@ -9,6 +8,7 @@ import {
 import type { ProbeAttempt } from "./probe-read";
 import { STATUS_STYLES, presentStatus } from "./status-presentation";
 import type { CellStatus, VerdictMetrics } from "./types";
+import { operatorWords } from "./words/operator";
 
 const HTTP_502 = new Error(
   "GET /api/v1/digital-twin/subspaces failed: 502 - upstream"
@@ -68,7 +68,7 @@ describe("presentDrawerStatus — an UNKNOWN row beside the drawer's own read", 
     expect(style.label).toBe("UNKNOWN");
     expect(style.dot).toBe(STATUS_STYLES.unknown.dot);
     expect(style.meaning).toBe(
-      `Coord's live probe could not be read (HTTP 502), so this page has no status for this observer; ${OWN_READ_POINTER}`
+      `Coord's live probe could not be read (HTTP 502), so this page has no status for this observer; ${operatorWords.status.ownReadPointer}`
     );
     expect(style.meaning).not.toMatch(/no current reading/);
   });
@@ -111,7 +111,7 @@ describe("presentDrawerStatus — what the probe answered, named as the probe's"
     [
       "blind",
       {},
-      /^Coord's live probe found this observer answering but observing nothing here/,
+      /^Coord's live probe found this observer answering but unable to determine the state/,
     ],
     ["served", {}, /^Coord's live probe was answered with coord's own report/],
     [

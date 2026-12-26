@@ -688,7 +688,7 @@ describe("/digital-twin in presentation mode, when its sources fail", () => {
     expect(
       screen.getByTestId("digital-twin-drawer-read-error")
     ).toHaveTextContent(
-      "This panel's own reading failed (the service reported an error). The status below comes from another reading."
+      "The details for this panel could not be loaded (the service reported an error)."
     );
     expectPresentationSafe(view, { forbidden: FAILURE_FORBIDDEN });
     await user.keyboard("{Escape}");

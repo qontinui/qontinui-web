@@ -213,6 +213,45 @@ describe("DeliveryVerdictCard — presentation mode", () => {
     ]);
   });
 
+  it.each([
+    ["unknown", "abc1234"],
+    ["in_sync", null],
+    ["in_flight", null],
+  ])(
+    "does not call an unread target out of date (%s, %s)",
+    async (cls, sha) => {
+      const { components } = (state.verdict as DeliveryVerdictResponse).verdict;
+      const [env] = (components as { deployed_envs: Record<string, unknown>[] })
+        .deployed_envs;
+      Object.assign(env!, {
+        in_sync: false,
+        drift_class: cls,
+        deployed_sha: sha,
+      });
+      renderInPresentationMode(<DeliveryVerdictCard />, { scope: SCOPE });
+      await lookUpPresenting();
+      const row = screen
+        .getAllByTestId("delivery-env-target")[0]!
+        .closest("li")!;
+      expect(row).toHaveTextContent("not known");
+      expect(row).not.toHaveTextContent("version is running");
+    }
+  );
+
+  it("rates no trust in a reading that covered nothing", async () => {
+    Object.assign((state.verdict as DeliveryVerdictResponse).verdict, {
+      coverage: 0,
+      credibility: 0.9,
+    });
+    renderInPresentationMode(<DeliveryVerdictCard />, { scope: SCOPE });
+    await lookUpPresenting();
+    expect(document.body).toHaveTextContent("no trust rating");
+    expect(document.body).not.toHaveTextContent("90%");
+    expect(
+      screen.getByTestId("delivery-verdict-envelope")
+    ).not.toHaveTextContent(/when read/);
+  });
+
   it("withholds every repository and target while the scope is unknown", async () => {
     renderInPresentationMode(<DeliveryVerdictCard />);
     await lookUpPresenting();
@@ -462,7 +501,7 @@ describe("DeliveryVerdictCard — the badge", () => {
     operator: "Not landed",
     presented: "Not landed",
     sentence:
-      "Not everything has landed, and the record does not claim it has.",
+      "This work does not count as landed, and the record does not claim it does.",
   };
   const inFlight: Said = {
     operator: "In flight",
@@ -513,6 +552,13 @@ describe("DeliveryVerdictCard — the badge", () => {
       operator: "Unknown",
       presented: "Unknown",
       sentence: "Whether it landed is not known.",
+    },
+    {
+      drift: "unknown",
+      subclass: "delivery:plan_not_registered",
+      operator: "Unknown",
+      presented: "Not on record",
+      sentence: "No piece of work is on record under that name.",
     },
     {
       drift: "some_new_class",

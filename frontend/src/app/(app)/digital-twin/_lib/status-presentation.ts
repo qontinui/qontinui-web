@@ -118,10 +118,6 @@ export function statusStyles(
 /** Every status in the operator's words. */
 export const STATUS_STYLES = statusStyles(operatorWords);
 
-/** Tooltip for the matrix gauge's "· N restricted" count — the plural of
- *  `STATUS_STYLES.restricted.meaning`. */
-export const RESTRICTED_COUNT_MEANING = operatorWords.matrix.restrictedMeaning;
-
 /**
  * `partial` is two answers to the backend (`digital_twin.py` `_classify`): a
  * coverage between none and full, or an answer carrying no coverage at all,

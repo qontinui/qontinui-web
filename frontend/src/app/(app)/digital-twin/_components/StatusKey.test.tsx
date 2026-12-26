@@ -74,19 +74,19 @@ const ANSWER: SubspacesProbeResponse = {
 
 /** Each status with its presented word, in the order the key lists them. */
 const WORDS: readonly (readonly [CellStatus, string])[] = [
-  ["implemented", "Live"],
-  ["partial", "Live, incomplete"],
-  ["served", "Live, ungraded"],
-  ["blind", "No data seen"],
+  ["implemented", "Read in full"],
+  ["partial", "Read in part"],
+  ["served", "Read, not scored"],
+  ["blind", "No clear reading"],
   ["error", "Read failed"],
-  ["not-served", "No live reading"],
-  ["interactive", "Built, not read"],
-  ["unprobed", "Built, unchecked"],
+  ["not-served", "Reading missing"],
+  ["interactive", "Not asked here"],
+  ["unprobed", "Listed, not read"],
   ["restricted", "Not shared"],
   ["probing", "Reading…"],
   ["unknown", "UNKNOWN"],
-  ["planned", "Planned"],
-  ["not-built", "Not built"],
+  ["planned", "Watch planned"],
+  ["not-built", "Not watched yet"],
 ];
 
 /** The statuses only a live answer can give. */
@@ -151,10 +151,10 @@ describe("the status key", () => {
         .getAllByRole("heading", { level: 3 })
         .map((heading) => heading.textContent)
     ).toEqual([
-      "Read live",
-      "Should answer, but gives no reading",
+      "Gave a reading",
+      "Should answer, but gives no clear reading",
       "Not known here",
-      "Not built yet",
+      "Cannot be read yet",
     ]);
     const rows = within(dialog).getAllByRole("listitem");
     expect(rows.map((row) => row.getAttribute("data-testid"))).toEqual(

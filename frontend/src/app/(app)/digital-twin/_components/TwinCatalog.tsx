@@ -245,7 +245,7 @@ export function TwinCatalog({
           </div>
         </OperatorOnly>
       ) : (
-        <CatalogNotice>{words.empty}</CatalogNotice>
+        <CatalogNotice>{data ? words.empty : words.unread}</CatalogNotice>
       )}
     </section>
   );

@@ -262,8 +262,8 @@ describe("TwinFidelityHeader names what is behind its counts", () => {
     );
     unmount();
     renderInPresentationMode(<TwinFidelityHeader />);
-    expect(statLabel("of the 13 parts")).toBe(
-      "of the 13 parts this check covers could not be read"
+    expect(statLabel("Parts it could not")).toBe(
+      "Parts it could not read, of 13"
     );
   });
 
@@ -334,9 +334,7 @@ describe("TwinFidelityHeader in presentation mode", () => {
       errorUpdatedAt: 0,
     };
     const view = renderInPresentationMode(<TwinFidelityHeader />);
-    expect(header()).toHaveTextContent(
-      "of the parts this check covers could be read77%"
-    );
+    expect(header()).toHaveTextContent("Parts this check could read77%");
     const chip = header().querySelector("[data-provenance]");
     expect(chip).toHaveTextContent(
       "source: the coordination service's self-check of the twin"

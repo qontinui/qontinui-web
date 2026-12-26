@@ -94,9 +94,6 @@ const NOT_A_READING: ReadonlySet<CellStatus> = new Set<CellStatus>([
   "restricted",
 ]);
 
-/** The pointer from the Status to the drawer's own reading above it. */
-export const OWN_READ_POINTER = operatorWords.status.ownReadPointer;
-
 /** What the Status field reads beside the drawer's own read. */
 export interface DrawerStatusContext {
   /** The probe the row was resolved from: whether its last refresh failed. */

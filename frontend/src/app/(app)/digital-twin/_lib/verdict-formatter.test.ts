@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { summarizeVerdict } from "./verdict-formatter";
+import { operatorWords } from "./words/operator";
 import type { DriftVerdict } from "./types";
 
 function deliveryVerdict(
   driftClass: string,
-  components: Record<string, unknown>,
+  components: Record<string, unknown>
 ): DriftVerdict {
   return {
     instance: "delivery",
@@ -107,7 +108,12 @@ describe("summarizeVerdict — delivery instance", () => {
       status: "shipped",
       all_merged: false,
       prs: [
-        { repo: "qontinui-web", pr: 11, merged: false, terminal_unlanded: true },
+        {
+          repo: "qontinui-web",
+          pr: 11,
+          merged: false,
+          terminal_unlanded: true,
+        },
       ],
       unmerged_prs: [],
       terminal_unlanded_count: 1,
@@ -214,9 +220,9 @@ describe("summarizeVerdict — the status word (plan 2026-10-23-console-presenta
       status: "waiting-on-partner-a",
       prs: [],
     });
-    expect(
-      summarizeVerdict("delivery", noPrs, { statusWord }).prose
-    ).toContain("Plan status “<20>”; no cited PRs found.");
+    expect(summarizeVerdict("delivery", noPrs, { statusWord }).prose).toContain(
+      "Plan status “<20>”; no cited PRs found."
+    );
   });
 
   it("never maps a status coord did not send", () => {
@@ -312,6 +318,30 @@ describe("summarizeVerdict — a staleness is the verdict's age when it was read
   });
 });
 
+describe("the operator's Delivery sentence", () => {
+  it.each([
+    ["closed", "This work was superseded or dropped."],
+    [
+      "not-landed",
+      "This work has not landed, and its status does not claim it has.",
+    ],
+    ["unknown", "Whether this work landed is unknown."],
+    ["landed", null],
+  ] as const)("agrees with a badge of %s", (outcome, said) => {
+    expect(operatorWords.delivery.sentence(outcome)).toBe(said);
+  });
+
+  it("does not call unread PRs none", () => {
+    const { prose } = summarizeVerdict("delivery", {
+      instance: "delivery",
+      drift_class: "none",
+      components: { prs: [], error: "no table" },
+    });
+    expect(prose).toContain("The cited PRs could not be read (no table).");
+    expect(prose).not.toContain("No cited PRs found");
+  });
+});
+
 describe("summarizeVerdict — a credibility served as text", () => {
   const config = (credibility: string): DriftVerdict => ({
     drift_class: "ok",
@@ -330,5 +360,20 @@ describe("summarizeVerdict — a credibility served as text", () => {
     const { prose, facts } = summarizeVerdict("config", config(text));
     expect(prose).toContain("credibility —");
     expect(JSON.stringify(facts)).not.toMatch(/NaN|"0%"/);
+  });
+});
+
+describe("summarizeVerdict — a coverage of 0", () => {
+  const read = (drift_class: string, coverage: number) =>
+    summarizeVerdict("config", { drift_class, coverage }).prose;
+
+  it.each(["ok", "none", "in_sync"])("never calls %s in sync", (cls) => {
+    expect(read(cls, 0)).toContain("unknown — the reading covered none of it");
+    expect(read(cls, 0)).not.toContain("in sync");
+    expect(read(cls, 0.1)).toContain("in sync");
+  });
+
+  it("keeps a problem that was found", () => {
+    expect(read("divergent", 0)).toContain("diverged");
   });
 });

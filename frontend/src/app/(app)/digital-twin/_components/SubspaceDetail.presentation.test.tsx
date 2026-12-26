@@ -127,7 +127,7 @@ describe("SubspaceDetail — a failed live read", () => {
     expect(
       screen.getByTestId("digital-twin-drawer-read-error")
     ).toHaveTextContent(
-      /^This panel's own reading failed \(the service reported an error\)\. The status below comes from another reading\.$/
+      /^The details for this panel could not be loaded \(the service reported an error\)\. The status below was read separately\.$/
     );
     expectPresentationSafe(view, { forbidden: [HOST, "acme"] });
   });

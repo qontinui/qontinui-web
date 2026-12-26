@@ -10,9 +10,6 @@ import { isCaptionKey } from "@/components/presentation";
 import { manifest, resolveSubspaces } from "./resolve";
 import { RunnerRelayError } from "./runner-relay";
 import {
-  NOT_PROBED_REASON,
-  NO_RUNNER_REASON,
-  SELF_CHECK_INTERNAL_REASON,
   TWIN_ASPECTS,
   appTwinFidelity,
   aspectRows,
@@ -27,7 +24,6 @@ import {
   type ReportRead,
 } from "./twin-aspects";
 import {
-  RESTRICTED_REASON,
   probeDegradedReason,
   probeReadOf,
   type ProbeQuery,
@@ -47,6 +43,7 @@ import type {
   TwinCatalogResponse,
 } from "./types";
 import type { AppListResponse, SpecGraphResponse } from "./ui-bridge-types";
+import { operatorWords } from "./words/operator";
 
 const NOW = Date.parse("2026-10-23T12:00:00Z");
 
@@ -398,7 +395,7 @@ describe("plantFidelity — from the live probe", () => {
     const f = figures("environment", probeRead({ restricted: true }));
     expectNoZeroFor(f.observed);
     expect(f.observed.state === "unknown" && f.observed.reason).toBe(
-      RESTRICTED_REASON
+      operatorWords.probe.restricted
     );
   });
 
@@ -530,7 +527,7 @@ describe("plantFidelity — a twin with no live-probed part, in every state of t
       query: answeredQuery(REFUSED),
       process: {
         state: "unknown",
-        reason: RESTRICTED_REASON,
+        reason: operatorWords.probe.restricted,
         asOf: ANSWERED_AT,
       },
     },
@@ -544,7 +541,7 @@ describe("plantFidelity — a twin with no live-probed part, in every state of t
       query: heldQuery(REFUSED),
       process: {
         state: "unknown",
-        reason: RESTRICTED_REASON,
+        reason: operatorWords.probe.restricted,
         asOf: ANSWERED_AT,
       },
     },
@@ -634,7 +631,7 @@ describe("plantFidelity — a twin with no live-probed part, in every state of t
           expect(f, f.key).toEqual({
             key: f.key,
             state: "unknown",
-            reason: NOT_PROBED_REASON,
+            reason: operatorWords.figures.notProbed,
             source: "coord's live twin probe",
             asOf: read.asOf,
           });
@@ -810,7 +807,9 @@ describe("probeFedAspects — the twins whose figures the probe's answer decides
             NOW
           ).filter((f) => f.key !== "honesty");
           const notProbed = probeFigures.every(
-            (f) => f.state === "unknown" && f.reason === NOT_PROBED_REASON
+            (f) =>
+              f.state === "unknown" &&
+              f.reason === operatorWords.figures.notProbed
           );
           expect(fed.has(id), `${c.name} · ${r.name}: ${id}`).toBe(
             !(notProbed && read.declared)
@@ -914,7 +913,7 @@ describe("plantFidelity — honesty, from coord's twin self-check", () => {
     const f = figures("environment", probeRead(), forbidden);
     expectNoZeroFor(f.honesty);
     expect(f.honesty.state === "unknown" && f.honesty.reason).toBe(
-      SELF_CHECK_INTERNAL_REASON
+      operatorWords.selfCheck.internal
     );
     expect(f.honesty.state === "unknown" && f.honesty.asOf).toBe(NOW - 2_000);
   });
@@ -1173,7 +1172,7 @@ describe("appTwinFidelity — every state of the runner's two reads", () => {
         state: "unknown",
         reason: runner
           ? "the runner's interface models carry no time they were made"
-          : NO_RUNNER_REASON,
+          : operatorWords.figures.noRunner,
         source: "the runner's interface models",
         asOf: null,
       },
@@ -1193,7 +1192,7 @@ describe("appTwinFidelity — every state of the runner's two reads", () => {
     it(`is UNKNOWN throughout with no runner connected · ${browser}`, () => {
       const noRunner: Expected = {
         state: "unknown",
-        reason: NO_RUNNER_REASON,
+        reason: operatorWords.figures.noRunner,
         asOf: null,
       };
       expect(

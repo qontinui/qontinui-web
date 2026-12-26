@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  DRAWER_READ_SOURCE,
-  LIVE_ENVELOPE_HEADING,
-  RETAINED_ENVELOPE_HEADING,
   RETAINED_LEAD,
   drawerRawReading,
   drawerSummary,
@@ -15,7 +12,6 @@ import {
 } from "./drawer-reading";
 import { manifest } from "./resolve";
 import { outboundEnvelope } from "./test-catalog";
-import { FIDELITY_SOURCE } from "./twin-aspects";
 import { presentedWords } from "./words/presented";
 import type {
   DoorShape,
@@ -23,6 +19,7 @@ import type {
   ResolvedSubspace,
   VerdictMetrics,
 } from "./types";
+import { operatorWords } from "./words/operator";
 
 const READ_AT = Date.parse("2026-10-23T11:57:00Z");
 const PROBE_AT = Date.parse("2026-10-23T11:55:00Z");
@@ -196,14 +193,16 @@ describe("drawerSummary — a row the drawer reads itself", () => {
     expect(summary?.lines).toEqual([]);
     expect(summary?.reading).toMatchObject({
       retained: false,
-      source: DRAWER_READ_SOURCE,
+      source: operatorWords.sources.drawer,
       asOf: READ_AT,
     });
     expect(summary?.reading?.prose).toContain(
       "its data was 30s stale when read, from alembic_graph."
     );
     expect(summary?.reading?.prose).not.toMatch(/data is/);
-    expect(summary?.reading?.envelope?.heading).toBe(LIVE_ENVELOPE_HEADING);
+    expect(summary?.reading?.envelope?.heading).toBe(
+      operatorWords.drawer.liveEnvelope
+    );
     expect(summary?.reading?.envelope?.facts).toContainEqual({
       label: "Freshness when read",
       value: "30s stale",
@@ -242,7 +241,7 @@ describe("drawerSummary — a row the drawer reads itself", () => {
       expect(summary?.reading?.envelope?.heading).toBe(
         presenting
           ? "About this reading, as last made"
-          : RETAINED_ENVELOPE_HEADING
+          : operatorWords.drawer.retainedEnvelope
       );
     }
     // The upstream text is the operator's alone.
@@ -255,7 +254,7 @@ describe("drawerSummary — a row the drawer reads itself", () => {
         words: presentedWords,
       })?.lines[0]?.text
     ).toBe(
-      "This panel's own reading failed (the service reported an error). The status below comes from another reading."
+      "The details for this panel could not be loaded (the service reported an error). The status below was read separately."
     );
   });
 
@@ -281,7 +280,7 @@ describe("drawerSummary — a row the drawer reads itself", () => {
         words: presentedWords,
       })?.lines[0]?.text
     ).toBe(
-      "This panel's own reading failed (the service reported an error). The status below comes from another reading."
+      "The details for this panel could not be loaded (the service reported an error). The status below was read separately."
     );
     const answered = ownReadOf(true, query({ data: report }), true, "report");
     const prose = (presenting: boolean) =>
@@ -319,7 +318,7 @@ describe("drawerSummary — a row the drawer reads itself", () => {
       "This panel's own reading is being made…",
     ]);
     expect(say(query({ isError: true, error: HTTP_502 }))).toEqual([
-      "This panel's own reading failed (the service reported an error). The status below comes from another reading.",
+      "The details for this panel could not be loaded (the service reported an error). The status below was read separately.",
     ]);
   });
 
@@ -384,10 +383,12 @@ describe("drawerSummary — an envelope door, read by the probe", () => {
     expect(summary?.lines).toEqual([]);
     expect(summary?.reading).toMatchObject({
       retained: false,
-      source: FIDELITY_SOURCE.probe,
+      source: operatorWords.sources.probe,
       asOf: PROBE_AT,
     });
-    expect(summary?.reading?.envelope?.heading).toBe(LIVE_ENVELOPE_HEADING);
+    expect(summary?.reading?.envelope?.heading).toBe(
+      operatorWords.drawer.liveEnvelope
+    );
   });
 
   it("dates it by its worst bucket's age, and says so: the class is that bucket's, and the answer has no age of its own", () => {
