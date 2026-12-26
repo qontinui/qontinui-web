@@ -8,6 +8,8 @@ import { csrfService } from "./csrf-service";
 import { RetryStrategy } from "./retry-strategy";
 import { createLogger } from "@/lib/logger";
 import { isAbortOrTimeout, timeoutAbortReason } from "@/lib/abort-reasons";
+import { httpErrorFrom, markAlreadyRepeated } from "@/lib/errors/http-error";
+import { restoreGatewayStatus } from "@/lib/errors/response-headers";
 
 const log = createLogger("HttpClient");
 
@@ -820,11 +822,18 @@ export class HttpClient {
       return response;
     }
 
-    const settled = await retryStrategy.executeWithRetry(
-      () => this.executeSingleRequest(url, options, skipAuth, timeoutMs),
-      attempt,
-      isRetryable
-    );
+    let settled: Response;
+    try {
+      settled = await retryStrategy.executeWithRetry(
+        () => this.executeSingleRequest(url, options, skipAuth, timeoutMs),
+        attempt,
+        isRetryable
+      );
+    } catch (error: unknown) {
+      markAlreadyRepeated(error);
+      throw error;
+    }
+    markAlreadyRepeated(settled);
 
     // A 401/403 that arrives INSIDE the chain has passed no auth handling:
     // the chain re-issues through `executeSingleRequest`, which carries no
@@ -938,13 +947,17 @@ export class HttpClient {
     }
 
     try {
-      const response = await fetch(url, {
-        ...options,
-        headers,
-        credentials: "include",
-        // Carries the header timeout AND the caller's abort (linked above).
-        signal: controller.signal,
-      });
+      // Restored here, once, so the retry rule and every caller read the status
+      // the backend meant.
+      const response = restoreGatewayStatus(
+        await fetch(url, {
+          ...options,
+          headers,
+          credentials: "include",
+          // Carries the header timeout AND the caller's abort (linked above).
+          signal: controller.signal,
+        })
+      );
 
       clearTimeout(timeoutId);
 
@@ -1074,8 +1087,7 @@ export class HttpClient {
     const response = await this.fetch(fullUrl, { ...options, method: "GET" });
 
     if (!response.ok) {
-      const errorText = await response.text().catch(() => "Unknown error");
-      throw new Error(`GET ${url} failed: ${response.status} - ${errorText}`);
+      throw await httpErrorFrom(response, `GET ${url}`);
     }
 
     return readAnswerJson<T>(response);
@@ -1099,8 +1111,7 @@ export class HttpClient {
     });
 
     if (!response.ok) {
-      const errorText = await response.text().catch(() => "Unknown error");
-      throw new Error(`POST ${url} failed: ${response.status} - ${errorText}`);
+      throw await httpErrorFrom(response, `POST ${url}`);
     }
 
     return readAnswerJson<T>(response);
@@ -1120,8 +1131,7 @@ export class HttpClient {
     });
 
     if (!response.ok) {
-      const errorText = await response.text().catch(() => "Unknown error");
-      throw new Error(`PUT ${url} failed: ${response.status} - ${errorText}`);
+      throw await httpErrorFrom(response, `PUT ${url}`);
     }
 
     return readAnswerJson<T>(response);
@@ -1145,8 +1155,7 @@ export class HttpClient {
     });
 
     if (!response.ok) {
-      const errorText = await response.text().catch(() => "Unknown error");
-      throw new Error(`PATCH ${url} failed: ${response.status} - ${errorText}`);
+      throw await httpErrorFrom(response, `PATCH ${url}`);
     }
 
     return readAnswerJson<T>(response);
@@ -1165,10 +1174,7 @@ export class HttpClient {
     });
 
     if (!response.ok) {
-      const errorText = await response.text().catch(() => "Unknown error");
-      throw new Error(
-        `DELETE ${url} failed: ${response.status} - ${errorText}`
-      );
+      throw await httpErrorFrom(response, `DELETE ${url}`);
     }
 
     // DELETE may return 204 No Content
