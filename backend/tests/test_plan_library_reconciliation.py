@@ -1909,7 +1909,7 @@ class TestStageTiming:
         await _plan_artifact(async_db_session, org_id=None, slug=stem, status="draft")
         with (
             _patched(_coord([_unit(stem, status="vetted")])),
-            patch.object(plan_library, "logger") as log,
+            patch.object(reconciliation, "logger") as log,
         ):
             resp = await client.get(RECONCILIATION, params={"q": stem})
         stages = {
