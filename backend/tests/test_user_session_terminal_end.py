@@ -21,6 +21,7 @@ from fastapi import HTTPException
 from starlette.websockets import WebSocketDisconnect, WebSocketState
 
 from app.api.v1.endpoints import devices_ws, runner_terminal_ws
+from app.services.cognito_jwks import CognitoJWKSUnavailableError
 from app.services.runner import user_session_end
 from app.services.runner.remote_relay.protocol import INPUT_FORWARD_RELAY_OWNED_KEYS
 
@@ -263,6 +264,34 @@ async def test_connect_rejections_carry_typed_code_in_close_and_error_frame(
     assert ws.closed[1].startswith(f"{code}: ")
     assert len(ws.closed[1].encode()) <= 123
     assert ws.sent[0]["code"] == code
+
+
+@pytest.mark.asyncio
+async def test_a_cognito_outage_reaches_the_client_as_a_temporary_failure(monkeypatch):
+    """The whole path: only the Cognito client and the session are stubbed."""
+
+    class _Session:
+        async def __aenter__(self) -> _Session:
+            return self
+
+        async def __aexit__(self, *_: Any) -> None:
+            return None
+
+    cognito = SimpleNamespace(
+        configured=True,
+        jwks_url="https://cognito.invalid/jwks.json",
+        verify_token=AsyncMock(side_effect=CognitoJWKSUnavailableError("timeout")),
+    )
+    monkeypatch.setattr("app.services.cognito_jwks.cognito_jwks_client", cognito)
+    monkeypatch.setattr("app.db.session.AsyncSessionLocal", _Session)
+    ws = _WS([])
+    ws.query_params = {"token": "tok"}
+    await runner_terminal_ws.websocket_runner_terminal_endpoint(ws, uuid4())
+    cognito.verify_token.assert_awaited_once_with("tok")
+    assert ws.closed == (
+        1013,
+        "authentication_unavailable: Temporary server failure, please try again",
+    )
 
 
 @pytest.fixture(autouse=True)
