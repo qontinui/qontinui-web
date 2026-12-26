@@ -3717,6 +3717,37 @@ describe("a green, current PR that coord holds", () => {
     }
   });
 
+  it("a dead runner hides no review demand, and its re-run reads as running", () => {
+    const dead = {
+      merge_status: "ci-failed-infra-kill",
+      ci_conclusion: "failure",
+    };
+    for (const [review_decision, label] of [
+      ["CHANGES_REQUESTED", "Changes requested"],
+      ["REVIEW_REQUIRED", "Review required"],
+    ] as const) {
+      expect(
+        statusOf(
+          pr({
+            ...dead,
+            merge_state_status: "BLOCKED",
+            failing_contexts: ["build"],
+            review_decision,
+          })
+        )
+      ).toMatchObject({ label, attention: "author" });
+    }
+    expect(
+      statusOf(
+        pr({
+          ...dead,
+          merge_state_status: "UNSTABLE",
+          pending_contexts: ["build"],
+        })
+      ).label
+    ).toBe("Checks in progress");
+  });
+
   it("a named failure shows while GitHub still recomputes the merge state", () => {
     expect(
       statusOf(
