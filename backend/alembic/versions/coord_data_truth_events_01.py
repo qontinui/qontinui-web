@@ -64,6 +64,10 @@ itself: ``duration_ms_max`` is the maximum since the last flush, never the hour
 so far, and ``covered_secs`` is capped in ``VALUES`` as well as in
 ``DO UPDATE``.
 
+``covered_secs`` adds up only where the writers do not overlap, as with the
+leader-gated passes. For ``on_demand``, which every replica serves, it is a sum
+over replicas and does not show that the hour was covered.
+
 Retention
 =========
 400 days for both tables (plan D6), by a coord sweep that is the plan's Phase
