@@ -77,39 +77,6 @@ import { ErrorBoundary } from "@/components/error-boundary";
 </ErrorBoundary>;
 ```
 
-### Canvas-Specific Error Boundary
-
-**File**: `/frontend/src/components/canvas-error-boundary.tsx`
-
-**Features**:
-
-- Specialized for canvas components (workflow canvas, state machine, etc.)
-- Detects canvas-specific errors:
-  - Canvas rendering errors
-  - React Flow library errors
-  - Node/edge manipulation errors
-- Canvas-optimized fallback UI
-- Custom reset handler support
-- Enhanced error logging with context
-
-**Usage**:
-
-```tsx
-import { CanvasErrorBoundary } from "@/components/canvas-error-boundary";
-
-<CanvasErrorBoundary onReset={handleCanvasReset}>
-  <WorkflowCanvas />
-</CanvasErrorBoundary>;
-```
-
-**When to Use Canvas Error Boundary**:
-
-- Workflow canvas components
-- State machine diagrams
-- Interactive graph editors
-- Any component using React Flow or @xyflow/react
-- Canvas-based visualizations
-
 ## 3. Dynamic Imports & Code Splitting
 
 Dynamic imports reduce initial bundle size by loading components only when needed.
@@ -265,15 +232,7 @@ All dynamic imports include loading indicators:
    </ErrorBoundary>
    ```
 
-2. **Use specific boundaries for risky areas**:
-
-   ```tsx
-   <CanvasErrorBoundary>
-     <ComplexCanvas />
-   </CanvasErrorBoundary>
-   ```
-
-3. **Provide fallback UI**:
+2. **Provide fallback UI**:
    ```tsx
    <ErrorBoundary fallback={<CustomErrorUI />}>
      <Content />
