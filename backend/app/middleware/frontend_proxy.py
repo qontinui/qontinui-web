@@ -18,6 +18,7 @@ import hmac
 import ipaddress
 import time
 
+import structlog
 from starlette.requests import HTTPConnection
 
 from app.core.config import settings
@@ -25,6 +26,20 @@ from app.core.config import settings
 HEADER = "x-qontinui-client-address"
 MAX_AGE_SECONDS = 300
 MIN_KEY_LENGTH = 32
+WARNING_INTERVAL_SECONDS = 60
+
+logger = structlog.get_logger(__name__)
+_last_warning = float("-inf")
+
+
+def _warn_ignored(reason: str) -> None:
+    """A wrong key setup must be visible; a caller sending junk must not be
+    able to flood the log. Never logs the key or the header."""
+    global _last_warning
+    now = time.monotonic()
+    if now - _last_warning >= WARNING_INTERVAL_SECONDS:
+        _last_warning = now
+        logger.warning("frontend_client_address_ignored", reason=reason)
 
 
 def vouched_client_address(connection: HTTPConnection) -> str | None:
@@ -32,10 +47,15 @@ def vouched_client_address(connection: HTTPConnection) -> str | None:
     (no key configured, no header, or one that is malformed, stale or unsigned).
     """
     key = settings.FRONTEND_PROXY_SIGNING_KEY
-    if not key or len(key) < MIN_KEY_LENGTH:
+    header = connection.headers.get(HEADER)
+    if not key or header is None:
         return None
-    parts = connection.headers.get(HEADER, "").split(";")
+    if len(key) < MIN_KEY_LENGTH:
+        _warn_ignored("key_too_short")
+        return None
+    parts = header.split(";")
     if len(parts) != 3:
+        _warn_ignored("malformed")
         return None
     issued, address, signature = parts
     expected = hmac.new(
@@ -44,10 +64,15 @@ def vouched_client_address(connection: HTTPConnection) -> str | None:
     # Compared as bytes: ``compare_digest`` raises on a non-ASCII str, and a
     # header may carry any latin-1 byte.
     if not hmac.compare_digest(expected.encode(), signature.encode()):
+        _warn_ignored("bad_signature")
         return None
     try:
         age = time.time() - int(issued)
         ipaddress.ip_address(address)
     except ValueError:
+        _warn_ignored("malformed")
         return None
-    return address if abs(age) <= MAX_AGE_SECONDS else None
+    if abs(age) > MAX_AGE_SECONDS:
+        _warn_ignored("stale")
+        return None
+    return address
