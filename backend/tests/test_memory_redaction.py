@@ -518,6 +518,12 @@ def test_existing_behaviour_is_byte_identical(
         ("", "a_token:"),
         ("", "a_token=a://"),
         ("", ';pwd="a""'),
+        ("", ';pwd="a""b'),
+        ("", ";pwd={{a}}"),
+        ("", "pwd:a"),
+        ("", '"pwd":"/a '),
+        ("", '"password":"a1 characters '),
+        ("a://a:", "[REDACTED:jwt]"),
         ("", ';pwd="a"";pwd=\\"b'),
         ("", "pwd:required,"),
         ("", '"password":"a password '),
@@ -776,6 +782,17 @@ def test_an_escaped_opener_may_be_closed_by_a_bare_quote() -> None:
         '{"password":"Must be at least 8 characters"}',
         '{"password":"required|string|min:8"}',
         "basic authentication-middleware2 is used",
+        "basic authentication2middleware-name is used",
+        '{"cmd":"pwd:","out":"/home/app","note":"kept"}',
+        '{"label":"Passphrase:","hint":"kept"}',
+        '{"a":"Pwd=x","b":"kept","c":[1,2]}',
+        '{"k":"pwd=1234567","next":"kept"}',
+        '{"pwd":"/home/app/project","shell":"bash"}',
+        '{"env":{"OLDPWD":"C:\\\\app","PWD":"/srv/app"}}',
+        "host=ci pwd=/home/app/project user=bob",
+        '{"password":"boolean","token":"identifier"}',
+        '{"password":"varchar(255)","passwd":"str | None"}',
+        "passwd: Authentication token manipulation error",
         '{"token":"A unit of text the model reads"}',
         '{"api_key":"Paste the key from your account page"}',
     ],
@@ -800,6 +817,68 @@ def test_a_password_before_a_doubled_quote_is_hidden(template: str) -> None:
     result = redact_text(template.format(first=first, last=last)).text
     assert first not in result
     assert last not in result
+
+
+def test_a_template_variable_does_not_hide_the_rest_of_the_line() -> None:
+    for variable in ("{{pw}}", "{{ pw }}"):
+        text = f'{{"dsn":"S=d;Pwd=%s;Database=x","note":"{variable} kept","z":1}}'
+        assert redact_text(text % variable).text == text % _PARAM
+
+
+def test_text_between_doubled_quotes_is_kept() -> None:
+    text = 'c = "S=d;Pwd="%s"" and then ""kept"" here'
+    assert redact_text(text % secrets.token_hex(6)).text == (
+        f'c = "S=d;Pwd={_PARAM} and then ""kept"" here'
+    )
+
+
+def test_text_after_a_doubled_quote_in_an_unclosed_value_is_hidden() -> None:
+    last = secrets.token_hex(6)
+    assert last not in redact_text(f'S=d;Pwd="ab1;""{last}').text
+
+
+def test_a_backslash_may_end_a_quoted_connection_value() -> None:
+    result = redact_text(f'S=d;Pwd="{secrets.token_hex(6)};1\\" and \\"x\\"')
+    assert result.text == f'S=d;Pwd={_PARAM} and \\"x\\"'
+
+
+def test_a_second_pass_keeps_json_after_a_redacted_url() -> None:
+    url = f"https://x-access-token:{secrets.token_hex(12)}@github.com/o/r.git"
+    once = redact_text(f'{{"a":"{url}","b":"kept","email":"m@n.com"}}').text
+    assert '"b":"kept","email":"m@n.com"' in once
+    assert redact_text(once).text == once
+
+
+def test_a_closed_quote_before_a_key_opens_no_string() -> None:
+    first, last = secrets.token_hex(6), secrets.token_hex(6)
+    result = redact_text(f'said "hi" then password={first}","{last} next').text
+    assert result == f'said "hi" then password={_KEYED} next'
+
+
+def test_a_password_beside_a_describing_word_is_hidden() -> None:
+    result = redact_text(f'{{"password":"a1{secrets.token_hex(6)} required"}}')
+    assert result.text == f'{{"password":"{_KEYED}"}}'
+
+
+def test_a_short_part_before_a_closer_makes_a_value_run_on() -> None:
+    last = secrets.token_hex(6)
+    assert last not in redact_text(f'"token=ab1","{last}"').text
+
+
+def test_a_closing_bracket_after_a_marker_is_kept() -> None:
+    result = redact_text(f"(secret={_jwt()}).")
+    assert result.text == "(secret=[REDACTED:jwt])."
+
+
+def test_json_after_a_password_ending_in_a_backslash_is_kept() -> None:
+    text = json.dumps({"password": f"{secrets.token_hex(6)}\\", "n": "kept"})
+    assert redact_text(text).text == f'{{"password": "{_KEYED}", "n": "kept"}}'
+
+
+def test_a_provider_token_keeps_its_class_in_a_url() -> None:
+    token = f"ghp_a1{secrets.token_hex(17)}"
+    result = redact_text(f"https://{token}@github.com/o/r.git")
+    assert result.counts == {"provider_token": 1}
 
 
 def test_a_token_does_not_hide_the_key_after_it() -> None:
@@ -984,7 +1063,7 @@ def test_an_environment_value_is_hidden_past_a_separator(separator: str) -> None
     ],
 )
 def test_a_provider_token_is_hidden(prefix: str, length: int) -> None:
-    token = prefix + secrets.token_hex(32).upper()[:length]
+    token = prefix + f"A1{secrets.token_hex(32)}".upper()[:length]
     result = redact_text(f"it was {token} here")
     assert result.text == "it was [REDACTED:provider_token] here"
     assert result.counts == {"provider_token": 1}

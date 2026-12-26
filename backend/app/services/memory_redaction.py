@@ -54,8 +54,8 @@ whole after a quoted key and in a connection string. After any other key only
 the part before the space is, and only when that part is long enough.
 
 Kept because it names or describes a secret: a word such as ``required``, a
-label under a quoted key (``"password": "Enter your password"``), and a name
-with a provider's prefix but no random-looking part.
+label under a quoted key (``"password": "Enter your password"``), a path under
+``pwd``, and a name with a provider's prefix but no random-looking part.
 
 Where a value ends. A password can hold any character, so a value runs to the
 next whitespace, except that it stops where the quoted string around it is
@@ -63,7 +63,8 @@ closed and a JSON-like structure goes on (:class:`_StringCloser`). Text hidden
 here is never stored, so running on through compact JSON would lose it for
 good. In a doubtful case the value runs on. The known way to show the end of
 a password is one pasted unescaped that holds a raw quote and then reads like
-JSON, such as ``<part>","<rest>``: nothing in the text tells the two apart.
+JSON, such as ``<part>","<rest>``, with a quote open before the key: nothing
+in the text tells the two apart.
 
 A marker counts once and keeps its first class, so ``secret = <jwt>`` is one
 ``jwt`` (:func:`_is_settled`). Fewer than eight characters after a marker are
@@ -126,6 +127,8 @@ _STRUCTURAL_CLOSER = re.compile(
 _MAX_QUOTE_ESCAPES = 3
 # What may open a string: not the apostrophe of a word like `don't`.
 _OPENING = re.compile(r"[\"`\n]|(?<![A-Za-z])'|'(?![A-Za-z])")
+# The end of a quoted word, as in `said "hi" then`: no string is open there.
+_CLOSES_A_WORD = re.compile(r"[\w.!?]\\*[\"'`]\s")
 
 
 class _RunEnd:
@@ -193,7 +196,11 @@ class _StringCloser:
             ):
                 first -= 1
             escapes = quote - first
-            known = text[quote] != "\n" and escapes <= _MAX_QUOTE_ESCAPES
+            known = (
+                text[quote] != "\n"
+                and escapes <= _MAX_QUOTE_ESCAPES
+                and not _CLOSES_A_WORD.match(text, max(first - 1, 0))
+            )
             self._opener = text[first : quote + 1] if known else ""
         self._seen = max(self._seen, start)
         return self._opener
@@ -248,6 +255,8 @@ _CONN_VALUE_END = re.compile(r"[;\s]|\Z")
 # The rest of an unquoted value holding spaces, when a `;name=` ends it.
 _CONN_SPACED_REST = re.compile(r"[ \t]++[^;=\r\n]{1,128}+(?=;\s*[A-Za-z][\w ]{0,40}=)")
 _CONN_OPENER = re.compile(r"\\*[\"']|\{")
+# A template variable. Its `}}` is not the doubled `}` of a braced value.
+_CONN_TEMPLATE = re.compile(r"\{\{[\w. -]{1,64}\}\}(?=[;\s\"'`\\]|\Z)")
 
 # --- Keyed values ----------------------------------------------------------
 
@@ -270,8 +279,10 @@ _PASSWORD_NAME = re.compile(r"(?:password|passwd|pwd|passphrase)\Z", re.IGNORECA
 _PLACEHOLDER = re.compile(
     r"\s*(?:<[^<>]*>|\$\{[^}]*\}|\$\([^)]*\)|\$[A-Z_][A-Z0-9_]*"
     r"|\{\{?[\w. ]*\}?\}|%\w|[*.x\u2026-]+"
-    r"|string|str|text|password|passwd|secret|token|null|none|true|false"
-    r"|changeme|required|optional|redacted"
+    r"|(?:string|str|text)(?:\s*\|\s*(?:null|none|undefined))?"
+    r"|bool(?:ean)?|int(?:eger)?|number|varchar\(\d{1,5}\)|identifier"
+    r"|password|passwd|secret|token|null|none|true|false|n/a"
+    r"|changeme|required|optional|redacted|authentication"
     r"|(?:(?:Bearer|Basic)[ \t]+)?(?:\[REDACTED:\w+\])+)\s*[,;)\]}\"'`]*",
     re.IGNORECASE,
 )
@@ -281,7 +292,11 @@ _DESCRIPTION = re.compile(
     r"|at[ ]least\b|characters\b|required(?=[ |,.]|\Z))",
     re.IGNORECASE,
 )
+# `pwd` also names the working directory.
+_PWD_NAME = re.compile(r"pwd\Z", re.IGNORECASE)
+_PLAIN_PATH = re.compile(r"(?:~|[A-Za-z]:)?(?:[\\/][\w. -]*+)++")
 _PATH_OR_VARIABLE = re.compile(r"[$/~<(\\]|[A-Za-z]:[\\/]")
+_LONG_WORD = re.compile(r"[A-Za-z0-9]{6,}")
 _LETTER = re.compile(r"[A-Za-z]")
 _DIGIT = re.compile(r"\d")
 
@@ -307,7 +322,7 @@ _PREFIXED_NAME = re.compile(
 )
 _LONE_PASSWORD = re.compile(
     r"(?<![\w.$;-])(?:pwd|passwd|passphrase)\s*[:=]\s*"
-    r"(?P<opener>[\"']?)(?P<value>\S{8})",
+    r"(?P<opener>[\"']?)(?P<value>\S)",
     re.IGNORECASE,
 )
 # A libpq string separates its keys with spaces: `host=db password=<value>`.
@@ -317,8 +332,10 @@ _DSN_KEY = (
 )
 _DSN_PASSWORD = re.compile(
     r"(?<![\w.-])(?:" + _DSN_KEY + r"=[^\s=]{1,128}[ \t]+"
-    r"(?:password|passwd|pwd)=(?P<after>[^\s\"'`]+)"
-    r"|(?:password|passwd|pwd)=(?P<before>[^\s\"'`=]{1,128})[ \t]+" + _DSN_KEY + r"=)",
+    r"(?P<name>password|passwd|pwd)=(?P<after>[^\s\"'`]+)"
+    r"|(?P<first_name>password|passwd|pwd)=(?P<before>[^\s\"'`=]{1,128})[ \t]+"
+    + _DSN_KEY
+    + r"=)",
     re.IGNORECASE,
 )
 _QUERY_SECRET = re.compile(
@@ -453,6 +470,9 @@ def _is_port_or_ipv6(text: str, host: int, start: int, limit: int) -> bool:
     port = text[start : min(limit, start + _HOST_WINDOW)]
     if _PORT.match(port):
         return True
+    # What an earlier pass left of a password and its `@`.
+    if _MARKERS.fullmatch(text, start, limit):
+        return True
     return _IPV6_HOST.match(text[host : min(limit, host + _HOST_WINDOW)]) is not None
 
 
@@ -485,11 +505,10 @@ class _QuotedValue:
     remembered up to that line end, so repeated openers stay linear.
     """
 
-    # How to read a quote after an odd number of backslashes. .NET strings do
-    # not escape with a backslash and JSON ones do, so each reading is tried
-    # in turn until one finds a closer. The first two both take the quote as
-    # content; they differ in whether a doubled quote is looked for first.
-    _READINGS = ("doubled", "escaped", "literal")
+    # How to read a quote after an odd number of backslashes. JSON strings
+    # escape with a backslash, so it is content there; .NET ones do not. The
+    # second reading is tried when the first finds no closer.
+    _READINGS = ("escaped", "literal")
 
     def __init__(self, text: str) -> None:
         self._text = text
@@ -498,6 +517,9 @@ class _QuotedValue:
 
     def end(self, pos: int) -> int | None:
         """The position after the closer, or ``None`` if ``pos`` opens none."""
+        template = _CONN_TEMPLATE.match(self._text, pos)
+        if template is not None:
+            return template.end()
         opener = _CONN_OPENER.match(self._text, pos)
         if opener is None:
             return None
@@ -512,8 +534,12 @@ class _QuotedValue:
                 return end
             self._failed[closer, reading] = line_end
         if self._failed.get((closer, "last"), -1) <= start:
-            # Every closer on the line is doubled: the last one is the end of
-            # the value and of the string around it, as in `"…Pwd="<value>""`.
+            # Every closer on the line is doubled: one is the end of the value
+            # and of the string around it, as in `"…Pwd="<value>""`.
+            pair = re.compile(re.escape(closer * 2) + r"(?=[;\s]|\Z)")
+            both = pair.search(self._text, value, line_end)
+            if both is not None:
+                return both.end()
             last = self._text.rfind(closer, value, line_end)
             if last >= 0:
                 return last + len(closer)
@@ -531,12 +557,9 @@ class _QuotedValue:
         pos = value
         while (at := text.find(closer, pos, line_end)) >= 0:
             after = at + len(closer)
-            escaped = reading != "literal" and self._is_escaped(at, value)
-            if escaped and reading == "escaped":
-                pos = after
-            elif text.startswith(closer, after):
+            if text.startswith(closer, after):
                 pos = after + len(closer)
-            elif escaped:
+            elif reading == "escaped" and self._is_escaped(at, value):
                 pos = after
             else:
                 return after
@@ -611,6 +634,17 @@ def _is_prose(value: str) -> bool:
     return " " in value.strip() and not _DIGIT.search(value)
 
 
+def _is_description(value: str) -> bool:
+    """Whether ``value`` talks about a password and holds nothing like one."""
+    return bool(_DESCRIPTION.search(value)) and not any(
+        map(_is_mixed, _LONG_WORD.findall(value))
+    )
+
+
+def _is_working_directory(name: str, value: str) -> bool:
+    return bool(_PWD_NAME.search(name) and _PLAIN_PATH.fullmatch(value))
+
+
 def _string_end(text: str, value: int, opener: str, line_end: int) -> int:
     """Where the string opened by ``opener`` just before ``value`` closes, or
     -1. The number of backslashes tells its own quote from an inner one."""
@@ -635,11 +669,12 @@ def _quoted_key_values(text: str) -> _Values:
             space = _WHITESPACE.search(text, start)
             assert space is not None  # the pattern also matches the end
             end = space.start()
+        value = text[start:end]
         if _PASSWORD_NAME.search(key["name"]):
-            if _DESCRIPTION.search(text, start, end):
+            if _is_description(value) or _is_working_directory(key["name"], value):
                 continue
             shortest = 1
-        elif _is_prose(text[start:end]):
+        elif _is_prose(value):
             continue
         else:
             shortest = _KEYED_MIN_VALUE
@@ -695,11 +730,14 @@ def _lone_passwords(text: str) -> _Values:
     pos = 0
     while (match := _LONE_PASSWORD.search(text, pos)) is not None:
         start = pos = match.start("value")
-        if match.start("opener") in connected or _PATH_OR_VARIABLE.match(
-            match["value"]
+        end = run_end(start)
+        if (
+            match.start("opener") in connected
+            or _PATH_OR_VARIABLE.match(text, start)
+            or closer(match.start(), start, end) - start < _KEYED_MIN_VALUE
         ):
             continue
-        pos = _value_limit(text, closer, match.start(), start, run_end(start))
+        pos = _value_limit(text, closer, match.start(), start, end)
         if not _PLACEHOLDER.fullmatch(text, start, pos):
             yield start, pos
 
@@ -707,7 +745,11 @@ def _lone_passwords(text: str) -> _Values:
 def _dsn_passwords(text: str) -> _Values:
     for match in _DSN_PASSWORD.finditer(text):
         group = "before" if match["after"] is None else "after"
-        if not _PLACEHOLDER.fullmatch(match[group]):
+        name = match["name"] or match["first_name"]
+        if not (
+            _PLACEHOLDER.fullmatch(match[group])
+            or _is_working_directory(name, match[group])
+        ):
             yield match.span(group)
 
 
@@ -774,9 +816,8 @@ def _replace(text: str, spans: list[_Span], counts: dict[str, int]) -> str:
     """Replace the union of ``spans``, counting each marker written."""
     parts: list[str] = []
     pos = 0
-    # At one start the most telling class goes first and longer ones add to it.
-    rank = {"provider_token": 0, "keyed_secret": 2}
-    for s in sorted(spans, key=lambda s: (s.start, rank.get(s.cls, 1), -s.end)):
+    # At one start, `keyed_secret` goes last: it adds to the others.
+    for s in sorted(spans, key=lambda s: (s.start, s.cls == "keyed_secret", -s.end)):
         if s.end <= pos:
             continue
         parts += (text[pos : s.start], _marker(s.cls))
