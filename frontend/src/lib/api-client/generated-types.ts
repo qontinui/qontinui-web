@@ -26025,7 +26025,7 @@ export interface paths {
         put?: never;
         /**
          * Create a new task run
-         * @description Create a new task run. Called by runner when starting a task.
+         * @description Create a new task run. Called by runner when starting a task. Posting a run you already own returns it.
          */
         post: operations["api_v1_task_runs_post"];
         delete?: never;
@@ -26205,7 +26205,7 @@ export interface paths {
         put?: never;
         /**
          * Sync findings
-         * @description Sync a batch of findings. Creates new or updates existing based on signature_hash.
+         * @description Sync a batch of findings. Creates new or updates existing based on signature_hash or id.
          */
         post: operations["api_v1_task_runs_task_run_id_findings_post"];
         delete?: never;
