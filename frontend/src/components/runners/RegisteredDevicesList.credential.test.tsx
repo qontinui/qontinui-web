@@ -770,6 +770,14 @@ describe("RegisteredDevicesList credential panel", () => {
   });
 
   it("stops saying revoked once authorized, even if the refresh fails", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const list = () => (
+      <QueryClientProvider client={client}>
+        <RegisteredDevicesList showOnlyOnline={false} />
+      </QueryClientProvider>
+    );
     getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
     overviewMock.mockResolvedValueOnce({
       devices: [
@@ -784,7 +792,7 @@ describe("RegisteredDevicesList credential panel", () => {
       expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
     });
 
-    renderList();
+    const view = render(list());
     const panel = await panelFor(DEVICE_A);
     await within(panel).findByTestId("device-credential-revoked");
     expect(within(panel).queryByTestId("device-revoke-button")).toBeNull();
@@ -799,9 +807,30 @@ describe("RegisteredDevicesList credential panel", () => {
         "unknown"
       )
     );
-    expect(within(panel).queryByTestId("device-credential-revoked")).toBeNull();
-    expect(
-      within(panel).getByTestId("device-revoke-button")
-    ).toBeInTheDocument();
+    const saysNotRevoked = () => {
+      expect(
+        within(panel).queryByTestId("device-credential-revoked")
+      ).toBeNull();
+      expect(
+        within(panel).getByTestId("device-revoke-button")
+      ).toBeInTheDocument();
+    };
+    saysNotRevoked();
+
+    // The runner collected its credential; the overview is still unreadable.
+    statusRows = new Map([
+      [
+        "box-a",
+        statusRow(
+          DEVICE_A,
+          "box-a",
+          { ok: true, posture: "live" },
+          new Date().toISOString()
+        ),
+      ],
+    ]);
+    view.rerender(list());
+    expect(postureOf(panel)).toHaveAttribute("data-posture-kind", "live");
+    saysNotRevoked();
   });
 });
