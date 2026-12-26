@@ -17,6 +17,7 @@ from slowapi.util import get_remote_address
 from starlette.requests import HTTPConnection
 
 from app.core.config import Settings, settings
+from app.middleware.frontend_proxy import vouched_client_address
 
 logger = structlog.get_logger(__name__)
 
@@ -148,8 +149,15 @@ def peer_ip(connection: HTTPConnection) -> str:
 
 def peer_address(connection: HTTPConnection) -> str:
     """The caller's own address, as :func:`peer_ip` derives it but before it
-    is widened to a bucket (an IPv6 /64). ``"unknown"`` when there is none."""
+    is widened to a bucket (an IPv6 /64). ``"unknown"`` when there is none.
+
+    A visitor address the frontend proxy signed wins: the connection's own is
+    then the frontend host's (``app.middleware.frontend_proxy``)."""
     from app.middleware.logging_middleware import peer_ip_from
+
+    vouched = vouched_client_address(connection)
+    if vouched is not None:
+        return vouched
 
     client = getattr(connection, "client", None)
     host = getattr(client, "host", None) if client else None
