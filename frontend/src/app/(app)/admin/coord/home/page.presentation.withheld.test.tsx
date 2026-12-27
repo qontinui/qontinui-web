@@ -197,6 +197,21 @@ describe("a work unit's link, whose URL carries its slug", () => {
     expectPresentationSafe(view, { forbidden: ["acme"] });
   });
 
+  it("is not linked when its slug names a security advisory, though its title shows", async () => {
+    await renderPresenting(
+      oneGroupBody(FIRST_PARTY_REPO, [
+        {
+          slug: "2026-10-01-fix-cve-0000-0001-in-example-parser",
+          title: "Overview copy pass",
+        },
+      ])
+    );
+    const name = unitName();
+    expect(name).toHaveAttribute("data-redacted", "false");
+    expect(name.closest(ANY_LINK)).toBeNull();
+    expect(attributesCarrying("example-parser")).toEqual([]);
+  });
+
   it("is handed to the lens's link when the scope clears both", async () => {
     await renderPresenting(
       oneGroupBody(FIRST_PARTY_REPO, [
