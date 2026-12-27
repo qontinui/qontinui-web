@@ -54,15 +54,17 @@ failed link answer is kept for less time, so failures can cost up to 24.
 
 ``github_repo_visibility`` and the sign-in code in
 ``api/v1/endpoints/auth/identities.py`` read GitHub from the same address. So
-every answer's rate limit is recorded in ``github_rate_budget``, and while a
-verified release is being served a refresh is skipped once that budget is down to
-``RELEASE_POLL_RESERVE``. Two things still ask: a download, because a visitor is
-waiting, and a refresh with no verified release to serve (1 to 4 list pages).
+every answer's rate limit is recorded in ``github_rate_budget``, and a refresh is
+skipped once that budget is down to ``RELEASE_POLL_RESERVE``, while a verified
+release is being served or is known to be withdrawn. Two things still ask: a
+download, because a visitor is waiting, and a refresh that has no such verdict
+yet (up to 4 list pages).
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import os
@@ -120,6 +122,10 @@ _ASSET_HOSTS: Final = frozenset(
     {"release-assets.githubusercontent.com", "objects.githubusercontent.com"}
 )
 
+#: The rate-limit row is bookkeeping; a visitor's download never waits longer
+#: than this for it.
+_BUDGET_SECONDS: Final = 2.0
+
 #: The scheduler's cadence.
 REFRESH_INTERVAL_SECONDS: Final = 300.0
 #: Every replica ticks on its own clock, so a tick this soon after another
@@ -132,8 +138,10 @@ _MIN_REFRESH_GAP_SECONDS: Final = 240
 _LINK_TTL_SECONDS: Final = 900
 #: How long "there is no link" is reused.
 _NO_LINK_TTL_SECONDS: Final = 300
-#: One process asks GitHub; the others wait this long for its answer.
+#: One process asks GitHub, for at most this long, and its claim outlasts that.
+_LINK_ASK_SECONDS: Final = 20.0
 _LINK_CLAIM_SECONDS: Final = 30
+#: The others wait this long for its answer.
 _LINK_WAIT_SECONDS: Final = 5.0
 _LINK_POLL_SECONDS: Final = 0.25
 #: How many earlier verified releases to offer beside the current one.
@@ -267,7 +275,7 @@ async def _record_rate_limit(resp: httpx.Response) -> None:
         return
     reset = resp.headers.get("x-ratelimit-reset", "")
     try:
-        async with AsyncSessionLocal() as db:
+        async with asyncio.timeout(_BUDGET_SECONDS), AsyncSessionLocal() as db:
             await github_rate_budget.record_reading(
                 db,
                 int(remaining),
@@ -283,7 +291,7 @@ async def _budget_is_low() -> bool:
     if not _shares_the_budget():
         return False
     try:
-        async with AsyncSessionLocal() as db:
+        async with asyncio.timeout(_BUDGET_SECONDS), AsyncSessionLocal() as db:
             return await github_rate_budget.reserved(
                 db, github_rate_budget.RELEASE_POLL_RESERVE
             )
@@ -408,10 +416,18 @@ async def installer_link(release: VerifiedRelease) -> InstallerLink:
             if known is not None:
                 return known
             if await redis.set(f"{key}:claim", "1", nx=True, ex=_LINK_CLAIM_SECONDS):
-                link = await _ask_for_link(release)
-                ttl = _LINK_TTL_SECONDS if link.url else _NO_LINK_TTL_SECONDS
-                await redis.set(key, link.model_dump_json(), ex=ttl)
-                return link
+                stored = False
+                try:
+                    link = await _ask_for_link(release)
+                    ttl = _LINK_TTL_SECONDS if link.url else _NO_LINK_TTL_SECONDS
+                    await redis.set(key, link.model_dump_json(), ex=ttl)
+                    stored = True
+                    return link
+                finally:
+                    # Cancelled, say at shutdown: let another process ask.
+                    if not stored:
+                        with contextlib.suppress(RedisError, OSError):
+                            await redis.delete(f"{key}:claim")
             await asyncio.sleep(_LINK_POLL_SECONDS)
     except (RedisError, OSError) as e:
         logger.warning("runner_release_link_store_failed", error=str(e))
@@ -432,14 +448,24 @@ async def _ask_for_link(release: VerifiedRelease) -> InstallerLink:
     try:
         # Redirects off: the answer wanted is the redirect itself, and our token
         # goes to api.github.com only.
-        async with _api_client(follow_redirects=False) as client:
+        async with (
+            asyncio.timeout(_LINK_ASK_SECONDS),
+            _api_client(follow_redirects=False) as client,
+        ):
             found = await _get_json(client, f"{_API}/{release.release_id}")
             url = (
                 await _asset_address(client, release.asset_id)
                 if found is not None and _still_holds(found, release)
                 else None
             )
-    except (_Unsettled, httpx.HTTPError, ValueError, TypeError, AttributeError) as e:
+    except (
+        _Unsettled,
+        httpx.HTTPError,
+        TimeoutError,
+        ValueError,
+        TypeError,
+        AttributeError,
+    ) as e:
         logger.warning("runner_release_recheck_failed", tag=release.tag, error=str(e))
         return InstallerLink(problem="asset_recheck_failed")
     if url is None:
@@ -517,8 +543,19 @@ async def refresh_verified_releases() -> dict[str, Any]:
     before = await _read_state(redis, keys)
     if before is not None and before.reason == "high_water_unavailable":
         before = None  # The mark was just read, so that no longer holds.
-    if before is not None and before.current is not None and await _budget_is_low():
-        # What is served stays, with the time it was last checked, and a download
+    if (
+        mark is not None
+        and before is not None
+        and before.current is not None
+        and _version(before.current) < mark.version
+    ):
+        before = None  # The mark was raised, but the state after it was lost.
+    if (
+        before is not None
+        and (before.current or before.reason == "verified_release_withdrawn")
+        and await _budget_is_low()
+    ):
+        # What is stored stays, with the time it was last checked, and a download
         # still asks GitHub about its own file. GitHub's window is an hour.
         return {"skipped": "github_budget_reserved"}
     try:
@@ -796,9 +833,11 @@ class _Refresh:
                 self._mark is None or _version(newest) >= self._mark.version
             ):
                 state = self._offer(newest, settled=settled)
-            elif self._mark_unread and self._before is not None:
-                # Nothing newer, and no news of the marked release, so what was
-                # stored stays, with the time it was last checked.
+            elif self._before is not None and (
+                self._mark_unread or not self._mark_settled
+            ):
+                # Nothing newer, and the marked release could not be looked at, so
+                # what was stored stays, with the time it was last checked.
                 return self._before
             else:
                 state = self._withhold(finished=finished, settled=settled)

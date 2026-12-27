@@ -38,8 +38,8 @@ PUBLISH_RESERVE: Final = 20
 #: The scheduled re-check stops at or below this many — above
 #: :data:`PUBLISH_RESERVE`, so the band in between is publish's alone.
 RECHECK_RESERVE: Final = 30
-#: The runner-release poller stops at or below this many while it has a
-#: verified release to serve — above both, so it yields to both.
+#: The runner-release poller stops at or below this many once it knows whether
+#: the verified release stands — above both, so it yields to both.
 RELEASE_POLL_RESERVE: Final = 40
 _NO_RESET_STALE_AFTER: Final = timedelta(hours=1)
 

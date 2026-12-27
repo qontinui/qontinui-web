@@ -26,5 +26,5 @@ tauri signer sign -f test.key -p "" "Qontinui Runner_1.0.13_x64-setup.exe"
 tauri signer sign -f other.key -p "" --app-version 1.0.15 "Qontinui Runner_1.0.15_x64-setup.exe"
 ```
 
-The private keys were not kept. To add a vector, generate new keys and remake
+The private keys are not in this repository. To add a vector, generate new keys and remake
 all of them.
