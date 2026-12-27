@@ -178,6 +178,19 @@ describe("FleetCapacitySection — a measured machine", () => {
     expect(cell).toHaveTextContent("coord starts no sessions here");
   });
 
+  it("says that the room stays within the machine's minimum and maximum", () => {
+    const { container } = render(
+      <FleetCapacitySection capacity={read(capacityBody([capacityDevice()]))} />
+    );
+    const title = container
+      .querySelector('th[title*="Room for"]')!
+      .getAttribute("title");
+    expect(title).toContain(
+      "within the minimum and maximum set for this machine"
+    );
+    expect(title).not.toContain("not a fixed limit");
+  });
+
   it("says why the room for sessions is unknown beside a known count", () => {
     render(
       <FleetCapacitySection

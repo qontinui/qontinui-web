@@ -1,8 +1,9 @@
 /**
  * The merge economics read: seldom, on its own, and never thrown away.
  *
- * Coord needs 12 to 20 seconds for it. Inside the hot batch it held back the
- * next read of the queue, and a failed read used to wipe the last answer.
+ * Coord often needs far more than 5 seconds for it; over 20 has been seen.
+ * Inside the hot batch it held back the next read of the queue, and a failed
+ * read used to wipe the last answer.
  *
  * Harness mirrors `useMergePipelineData.prs.test.ts`.
  */
@@ -57,7 +58,16 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
+
+async function setHidden(hidden: boolean) {
+  vi.spyOn(document, "hidden", "get").mockReturnValue(hidden);
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+}
 
 describe("useMergePipelineData — merge economics read", () => {
   it("an economics read that never answers does not hold back the PR list", async () => {
@@ -79,6 +89,48 @@ describe("useMergePipelineData — merge economics read", () => {
 
     await advance(ECONOMICS_POLL_INTERVAL_MS - 60_000);
     expect(asked("/pr-merge/merge-economics")).toBe(2);
+  });
+
+  it("asks every minute until the first answer, then every five", async () => {
+    economicsResponse = () => okJson({});
+    renderHook(() => useMergePipelineData());
+    await advance(0);
+    expect(asked("/pr-merge/merge-economics")).toBe(1);
+    await advance(60_000);
+    expect(asked("/pr-merge/merge-economics")).toBe(2);
+
+    economicsResponse = () => okJson(GOOD);
+    await advance(60_000);
+    expect(asked("/pr-merge/merge-economics")).toBe(3);
+
+    // Answered: a failure from here on does not bring the short step back.
+    economicsResponse = () => okJson({});
+    await advance(ECONOMICS_POLL_INTERVAL_MS - 60_000);
+    expect(asked("/pr-merge/merge-economics")).toBe(3);
+    await advance(60_000);
+    expect(asked("/pr-merge/merge-economics")).toBe(4);
+    await advance(60_000);
+    expect(asked("/pr-merge/merge-economics")).toBe(4);
+  });
+
+  it("a hidden tab does not ask, and catches up when it is seen", async () => {
+    renderHook(() => useMergePipelineData());
+    await advance(0);
+    await setHidden(true);
+    await advance(2 * ECONOMICS_POLL_INTERVAL_MS);
+    expect(asked("/pr-merge/merge-economics")).toBe(1);
+
+    await setHidden(false);
+    expect(asked("/pr-merge/merge-economics")).toBe(2);
+  });
+
+  it("a tab hidden for a moment does not ask again", async () => {
+    renderHook(() => useMergePipelineData());
+    await advance(0);
+    await setHidden(true);
+    await advance(90_000);
+    await setHidden(false);
+    expect(asked("/pr-merge/merge-economics")).toBe(1);
   });
 
   it("keeps the last answer and its time across missed readings, and counts them", async () => {

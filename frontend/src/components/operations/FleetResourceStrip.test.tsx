@@ -12,6 +12,7 @@
 
 import { describe, it, expect, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -2140,6 +2141,28 @@ describe("FleetResourceStrip — threads beside the machine's own limit", () => 
     expect(full).toContain("next automatic start refused");
   });
 
+  it.each([
+    [1463, 1565, "breach", false],
+    [372, 362, "ok", true],
+  ] as const)(
+    "colours %i of %i by that limit, not by coord's grade %s",
+    (used, limit, thread_headroom, marked) => {
+      renderStrip({
+        latest: [
+          sample({
+            thread_graded: used,
+            thread_warn_ceiling: limit,
+            thread_headroom,
+          }),
+        ],
+        history: [],
+      });
+      const cls = screen.getByText(`${used} of ${limit}`).className;
+      expect(cls.includes("text-yellow-600")).toBe(marked);
+      expect(cls).not.toContain("text-red-600");
+    }
+  );
+
   it("shows the plain count when the machine sent no own limit", () => {
     const text = threadsRow({
       thread_count: 97,
@@ -2152,8 +2175,12 @@ describe("FleetResourceStrip — threads beside the machine's own limit", () => 
 
   it.each([
     [372, /^Threads are used up: 372 running.* limit is 362\.$/],
-    [100, /^The table Capacity on this page gives the reason\.$/],
-  ])("says why the next start is refused (%i threads)", async (used, why) => {
+    [
+      100,
+      /does not send the reason\. Threads are within the limit; too little free memory or starts already accepted are the other causes\.$/,
+    ],
+    [null, /does not send the reason\. It can be too many threads, too little/],
+  ])("says why the next start is refused (%s threads)", async (used, why) => {
     renderStrip({
       latest: [
         sample({
@@ -2164,7 +2191,11 @@ describe("FleetResourceStrip — threads beside the machine's own limit", () => 
       ],
       history: [],
     });
-    await userEvent.hover(screen.getByTestId("fleet-resource-start-refused"));
+    // By keyboard: the reason is only here, so focus has to reach it.
+    const trigger = screen.getByTestId("fleet-resource-start-refused");
+    expect(trigger).toHaveAttribute("tabindex", "0");
+    act(() => trigger.focus());
+    expect(trigger).toHaveFocus();
     expect((await screen.findAllByText(why)).length).toBeGreaterThan(0);
   });
 
