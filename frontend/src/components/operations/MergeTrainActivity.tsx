@@ -63,9 +63,11 @@ import type { MergeEnabledResponse } from "./mergeTypes";
 import {
   formatChurnValue,
   formatDuration,
+  mergeFiguresLine,
   perRepoCapHint,
   slotScopeNote,
   type ChurnReading,
+  type MergeFiguresRead,
   type PauseReason,
   type PauseSeverity,
   type RepoTrainRow,
@@ -715,7 +717,16 @@ function RepoDetail({
         </Section>
       )}
 
-      {/* The line's churn group drops out below a 64rem row; this is where
+      <Section title="Merge pace">
+        <p
+          className="text-xs text-muted-foreground"
+          data-testid={`train-pace-detail-${row.repo}`}
+        >
+          {row.pace.text}. {row.pace.detail}
+        </p>
+      </Section>
+
+      {/* The line's churn group drops out below a 94rem row; this is where
           the four readings stay readable at every width. */}
       <Section title="Candidate-CI churn">
         <div
@@ -965,7 +976,7 @@ function RepoRow({
         type="button"
         onClick={onToggle}
         // `@container/train-row`: the line is its own NAMED query container,
-        // so the churn group below answers to the ROW's width, not the
+        // so the figures below answer to the ROW's width, not the
         // viewport's. On the button, not the root: the root also holds the
         // expanded detail.
         className="@container/train-row flex w-full items-center gap-2 text-left"
@@ -1018,19 +1029,30 @@ function RepoRow({
           {row.activity.kind !== "idle" ? row.activity.detail : row.headline}
         </span>
 
+        {/* 58rem, this row's own estimate: a 1280 px window leaves the row
+            about 939 px. The text yields before the row scrolls sideways; the
+            detail repeats it whole. */}
+        <span
+          className="hidden @min-[58rem]/train-row:inline min-w-0 truncate text-[11px] text-muted-foreground"
+          title={`${row.pace.text}. ${row.pace.detail}`}
+          data-testid={`train-pace-${row.repo}`}
+        >
+          {row.pace.text}
+        </span>
+
         {/* Candidate-CI churn for THIS repo, from coord's economics row. Four
             mono readings on the line (R2 — still one line). They drop out
-            below a 64rem ROW — the button's `@container/train-row` — never by
+            below a 94rem ROW — the button's `@container/train-row` — never by
             the viewport. The rung is this row's own estimate, not RecordRow's:
-            the readings are ~530 px of 11px mono, and with the chevron, repo,
-            activity badge, gaps and up to three non-wrapping reason chips the
-            line needs about 1000 px before they fit, so a
+            the readings are ~530 px of 11px mono beside the merge pace, the
+            chevron, repo, activity badge, gaps and up to three non-wrapping
+            reason chips, so a
             narrowed column drops them too; the detail's "Candidate-CI churn"
             section repeats them at every width. `—` is UNKNOWN, never 0, and
             carries coord's basis / coverage note as its title so the dash
             explains itself. */}
         <span
-          className="hidden @min-[64rem]/train-row:flex shrink-0 items-center gap-2 font-mono text-[11px] text-muted-foreground"
+          className="hidden @min-[94rem]/train-row:flex shrink-0 items-center gap-2 font-mono text-[11px] text-muted-foreground"
           data-testid={`train-churn-${row.repo}`}
         >
           <ChurnCells churn={row.churn} testIdPrefix="churn-" />
@@ -1069,6 +1091,8 @@ export interface MergeTrainActivityProps {
    * observed. False here renders a neutral "not read yet" instead.
    */
   healthLoaded?: boolean;
+  /** Dates the merge figures (pace, churn), which are read on their own. */
+  figures?: MergeFiguresRead;
   /** Free-text filter shared with the other tabs (matches repo name). */
   query?: string;
   /**
@@ -1083,10 +1107,12 @@ export function MergeTrainActivity({
   rows,
   loaded,
   healthLoaded = true,
+  figures = { readAt: null, missed: 0 },
   query = "",
   onActed,
 }: MergeTrainActivityProps) {
   const [expanded, setExpanded] = useState<string | null>(null);
+  const figuresLine = mergeFiguresLine(figures);
 
   const q = query.trim().toLowerCase();
   const visible = q
@@ -1106,6 +1132,15 @@ export function MergeTrainActivity({
       className="space-y-3"
       data-testid={loaded ? "merge-train-activity" : undefined}
     >
+      <p
+        className={`m-0 text-xs ${
+          figuresLine.waiting ? "text-amber-200" : "text-muted-foreground"
+        }`}
+        data-testid="train-figures-read"
+      >
+        {figuresLine.text}
+      </p>
+
       {loaded ? (
         <TrainHeader summary={summary} healthLoaded={healthLoaded} />
       ) : (

@@ -50,6 +50,7 @@ import { expectRowKeyedReveal } from "@/test/recordRowSlot";
 import {
   buildRepoTrainRows,
   buildTrainSummary,
+  type MergeFiguresRead,
   type RepoTrainRow,
   type TrainSummary,
 } from "./trainActivity";
@@ -107,6 +108,7 @@ function renderTab(opts: {
   loaded?: boolean;
   query?: string;
   onActed?: () => void;
+  figures?: MergeFiguresRead;
 }) {
   const rows: RepoTrainRow[] = buildRepoTrainRows(
     opts.proposals ?? [],
@@ -128,6 +130,7 @@ function renderTab(opts: {
       loaded={opts.loaded ?? true}
       query={opts.query ?? ""}
       onActed={opts.onActed}
+      figures={opts.figures}
     />
   );
 }
@@ -536,7 +539,7 @@ describe("MergeTrainActivity candidate-CI churn", () => {
     const cluster = screen.getByTestId(`train-churn-${WEB}`);
     // Keyed to the row line's own container, never the viewport: a narrowed
     // column drops it too.
-    expectRowKeyedReveal(cluster, "@min-[64rem]/train-row:flex");
+    expectRowKeyedReveal(cluster, "@min-[94rem]/train-row:flex");
     const line = within(screen.getByTestId(`train-row-${WEB}`)).getByRole(
       "button"
     );
@@ -600,8 +603,20 @@ describe("MergeTrainActivity candidate-CI churn", () => {
     );
   });
 
-  it("all unknown / no economics: every reading and both totals read —, never 0", () => {
+  it("before coord's first answer a dash says it is still being read", () => {
     renderTab({ prs: [pr()] });
+    const cell = within(screen.getByTestId(`train-churn-${WEB}`)).getByTestId(
+      "churn-green-discarded"
+    );
+    expect(cell).toHaveTextContent(/—$/);
+    expect(cell).toHaveAttribute(
+      "title",
+      expect.stringContaining("Still reading")
+    );
+  });
+
+  it("all unknown / no row: every reading and both totals read —, never 0", () => {
+    renderTab({ prs: [pr()], economics: {} });
     const cluster = screen.getByTestId(`train-churn-${WEB}`);
     for (const id of [
       "churn-green-discarded",
@@ -626,5 +641,62 @@ describe("MergeTrainActivity candidate-CI churn", () => {
     expect(screen.getByTestId("train-base-move-discards")).toHaveTextContent(
       /^Base-move discards—$/
     );
+  });
+});
+
+describe("MergeTrainActivity merge pace", () => {
+  const WEB = "qontinui/qontinui-web";
+  const TEXT = "train merges every 1 h 51 min, most tests take under 57 min";
+  const DETAIL =
+    "13 changes merged by the train in the last 24 hours. 9 of 10 merge test runs finished within 57 min (40 runs).";
+
+  it("merge pace: on the row from 58rem on, and whole in the opened row", () => {
+    renderTab({
+      prs: [pr()],
+      economics: {
+        [WEB]: {
+          lands_in_window: 13,
+          window_hours: 24,
+          candidate_ci_p90_secs: 3_400,
+          sample_size: 40,
+        },
+      },
+    });
+    const pace = screen.getByTestId(`train-pace-${WEB}`);
+    expect(pace).toHaveTextContent(TEXT);
+    expect(pace).toHaveAttribute("title", `${TEXT}. ${DETAIL}`);
+    expectRowKeyedReveal(pace, "@min-[58rem]/train-row:inline");
+    expandRow(WEB);
+    expect(screen.getByTestId(`train-pace-detail-${WEB}`)).toHaveTextContent(
+      `${TEXT}. ${DETAIL}`
+    );
+  });
+
+  it("says still reading before the first answer, and unknown only after one", () => {
+    const { unmount } = renderTab({ prs: [pr()] });
+    expect(screen.getByTestId(`train-pace-${WEB}`)).toHaveTextContent(
+      "merge pace: still reading"
+    );
+    unmount();
+    renderTab({ prs: [pr()], economics: {} });
+    expect(screen.getByTestId(`train-pace-${WEB}`)).toHaveTextContent(
+      "merge pace unknown"
+    );
+  });
+
+  it("dates the merge figures in the head of the tab", () => {
+    const readAt = new Date(2026, 6, 25, 14, 5).getTime();
+    for (const [figures, text, amber] of [
+      [{ readAt: null, missed: 0 }, "merge figures: still reading", false],
+      [{ readAt: null, missed: 1 }, "merge figures could not be read", true],
+      [{ readAt, missed: 1 }, "merge figures read 14:05", false],
+      [{ readAt, missed: 2 }, "merge figures not read since 14:05", true],
+    ] as const) {
+      const { unmount } = renderTab({ prs: [pr()], figures });
+      const line = screen.getByTestId("train-figures-read");
+      expect(line.textContent).toBe(text);
+      expect(line.className.includes("text-amber-200")).toBe(amber);
+      unmount();
+    }
   });
 });
