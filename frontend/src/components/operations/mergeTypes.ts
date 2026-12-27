@@ -927,6 +927,14 @@ export interface MergeEconomics {
    */
   candidate_ci_minutes_per_land?: number | null;
   /**
+   * The same minutes together with those of test runs started early, before
+   * the changes ahead had landed. Null means unknown; the basis says why.
+   */
+  second_slot?: {
+    total_ci_minutes_per_land?: number | null;
+    total_ci_minutes_per_land_basis?: string | null;
+  } | null;
+  /**
    * p90 first-proposal→land age in SECONDS — how long a PR's content waited
    * from the FIRST time it was proposed to the train (across churn-guard
    * re-proposals on the same branch) until it landed. The plan
