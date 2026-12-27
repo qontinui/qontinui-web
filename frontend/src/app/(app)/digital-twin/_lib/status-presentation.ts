@@ -56,8 +56,10 @@ export const STATUS_STYLES: Record<CellStatus, StatusStyle> = {
     label: "Blind",
     dot: "bg-sky-500",
     border: "border-l-sky-500",
+    // Three answers to the backend (`digital_twin.py` `_classify`): an
+    // unconfigured observer, a class of `unknown`, and a coverage of none.
     meaning:
-      "Observer exists but is disabled / unconfigured for this tenant — not the same as unbuilt.",
+      "Observer exists but gave no usable verdict for this tenant: it is disabled or unconfigured, or it could not read or judge its source — not the same as unbuilt.",
   },
   served: {
     label: "Served",
@@ -184,7 +186,8 @@ const INTERACTIVE_SYSTEM_TENANT_MEANING = `Built — a coord tool answers it; as
 /**
  * `partial` is two answers to the backend (`digital_twin.py` `_classify`): a
  * coverage between none and full, or an answer carrying no coverage at all,
- * which it cannot grade. "Below 100%" is true only of the first. A predicate
+ * which it cannot grade. "Below 100%" is true only of the first, where coord
+ * saw only part of the sub-space or answered from its cache. A predicate
  * of coord's live probe, in the past tense, so it reads the same after
  * "Coord's live probe" and after "it" (a last answer kept after a failed
  * refresh).
@@ -193,7 +196,7 @@ export function partialFinding(
   row: Partial<Pick<ResolvedSubspace, "metrics">>
 ): string {
   return typeof row.metrics?.coverage === "number"
-    ? "found this observer answering, but with some dimensions unconfigured (coverage below 100%)"
+    ? "found this observer answering, but from an incomplete or older reading (coverage below 100%)"
     : "found this observer answering, with no coverage in its answer to grade";
 }
 

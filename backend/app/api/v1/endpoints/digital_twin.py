@@ -94,7 +94,8 @@ _LAST_DECLARED: list[dict[str, Any]] | None = None
 
 # Coverage at/above this counts as a fully-wired observer. Below it (but > 0 and
 # not blind) is "partial". Observers routinely report coverage < 1 because a
-# slice is unconfigured for this tenant/deploy — that is honest, not broken.
+# slice is unconfigured for this tenant/deploy, or because coord answered from
+# its cache — that is honest, not broken.
 _FULL_COVERAGE_THRESHOLD = 0.99
 
 # Short per-tenant TTL cache over the whole matrix fan-out (the catalog read
@@ -126,7 +127,8 @@ def _classify(verdict: dict[str, Any]) -> str:
     """Map a ``DriftVerdict`` envelope to a matrix cell status.
 
     Mirrors the plan's "Live introspection" rubric. Blind (observer present but
-    unconfigured for this tenant/deploy) is distinct from partial and from
+    without a usable verdict: unconfigured for this tenant/deploy, of class
+    ``unknown``, or with a coverage of 0) is distinct from partial and from
     not-built — so the matrix never reports an unbuilt sub-space as merely
     "off".
     """

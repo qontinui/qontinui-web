@@ -74,8 +74,9 @@ const PROBE_FINDINGS: Readonly<
   // `implemented` is coverage at or above the backend's full-coverage line.
   implemented:
     "found this observer answering with full coverage for this tenant",
+  // The three answers named at `STATUS_STYLES.blind`.
   blind:
-    "found this observer built but disabled or unconfigured for this tenant — not the same as unbuilt",
+    "found this observer built but without a usable verdict for this tenant (disabled, unconfigured, or unable to read or judge its source) — not the same as unbuilt",
   // No pointer at a report: the drawer shows one only in operator mode, and
   // only once its own read of the observer has answered.
   served:

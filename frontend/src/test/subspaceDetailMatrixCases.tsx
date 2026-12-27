@@ -257,7 +257,7 @@ const graded = (
 const FOUND_FULL =
   "found this observer answering with full coverage for this tenant.";
 const FOUND_BLIND =
-  "found this observer built but disabled or unconfigured for this tenant — not the same as unbuilt.";
+  "found this observer built but without a usable verdict for this tenant (disabled, unconfigured, or unable to read or judge its source) — not the same as unbuilt.";
 /**
  * What a reading's envelope says of its age: the age its door served, or
  * UNKNOWN on the ignorance floor, with why, where none was served.
@@ -283,7 +283,7 @@ const PARTIAL = graded(
   "partial",
   "partial",
   "Partial",
-  "found this observer answering, but with some dimensions unconfigured (coverage below 100%).",
+  "found this observer answering, but from an incomplete or older reading (coverage below 100%).",
   verdictMetrics(0.6)
 );
 /** The backend's partial for an answer that carried no coverage to grade. */
