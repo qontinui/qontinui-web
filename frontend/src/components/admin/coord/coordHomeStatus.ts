@@ -1620,24 +1620,29 @@ export interface CorrectnessView {
   inputs: CorrectnessInputs | null;
 }
 
+/** The reason this page gives for a `read` block whose figures it cannot use. */
+export const CORRECTNESS_UNUSABLE = "read block with unusable inputs";
+
 /**
  * A block that says `read` without usable figures is not a reading: it parses
- * to `unknown`, so no surface shows it as measured or fills in a zero.
+ * to `unknown`, so no surface shows it as measured or fills in a zero, and
+ * its reason says the figures were served and rejected.
  */
 function parseCorrectness(raw: unknown): CorrectnessView {
   const o = obj(raw) ?? {};
   const served = parseBlockState(o.state);
   const inputs = served === "read" ? parseCorrectnessInputs(o.inputs) : null;
+  const rejected = served === "read" && inputs === null;
   return {
-    state: served === "read" && inputs === null ? "unknown" : served,
-    reason: str(o.reason),
+    state: rejected ? "unknown" : served,
+    reason: rejected ? CORRECTNESS_UNUSABLE : str(o.reason),
     inputs,
   };
 }
 
 /**
- * Does coord say NO source measures correctness yet? That is the one case in
- * which "Not measured — no trust-calibration source" is true: coord serves
+ * Does coord say it has NO source for correctness? That is the one case the
+ * row words "Not measured — no trust-calibration source": coord serves
  * `reason: "verification_metrics_door_absent"` from a build that predates the
  * block reading the verification door. A block that could not be read, a stale one, or
  * one absent from the body (which the parser folds into `unknown`) says
@@ -2474,11 +2479,15 @@ export function deriveHomeStrip(
   const allClear = attention === "none";
   if (allClear) attention = escalateAttention(attention, "waiting");
 
-  // A tenant whose shipped work has no final verdict has nothing measured yet.
+  // Never "measured" over no final verdict, and never "no verdict" in a way
+  // that hides a requested or rechecked check that did not hold.
+  const checks84 = view.correctness.inputs?.days84 ?? null;
   const correctnessClause =
-    (view.correctness.inputs?.days84.calibration.n ?? 0) > 0
+    checks84 !== null && checks84.calibration.n > 0
       ? "correctness is measured, not judged"
-      : "no correctness verdict yet";
+      : checks84 !== null && checks84.otherRefuted > 0
+        ? `but ${checks84.otherRefuted} correctness ${checks84.otherRefuted === 1 ? "check" : "checks"} did not hold`
+        : "no final correctness verdict on work shipped in 84 days";
   const correctnessLeftOut = read.correctnessLeftOut === true;
   const unreadSentences = unread
     .filter((b) => !(correctnessLeftOut && b.block === "correctness"))
