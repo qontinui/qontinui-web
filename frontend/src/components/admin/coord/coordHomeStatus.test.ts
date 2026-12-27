@@ -2101,7 +2101,7 @@ describe("needs_me questions_coverage — a stale scan's counts are never defini
   });
 
   it.each([
-    ["the machine roster unread", {}, {}],
+    ["the machine roster unread", {}, {}, "part of this view is not read"],
     [
       "a machine with no health verdict",
       {
@@ -2111,15 +2111,30 @@ describe("needs_me questions_coverage — a stale scan's counts are never defini
         },
       },
       {},
+      "1 machine has no health verdict — its health is unknown",
+    ],
+    [
+      "no live machine, and a source not read",
+      {
+        machines: {
+          ...CALM_MACHINES.machines,
+          counts: summarizeMachineHealth([
+            { device_id: "d-0", state: "abandoned" },
+          ]),
+        },
+      },
+      { does_not_know: [{ source: "work_units", state: "stale" }] },
+      "no live machine reports — none can be called healthy; part of this view is not read",
     ],
     [
       "the degradations list served unreadable",
       CALM_MACHINES,
       { degradations: { state: "read", headline: "none", open: "garbled" } },
+      "part of this view is not read",
     ],
   ])(
-    "names what else is not read beside a stale zero: %s",
-    (_label, machines, over) => {
+    "names what else keeps a stale zero from calm: %s",
+    (_label, machines, over, gap) => {
       // Every coord block read (correctness included): only the roster or the
       // degradations list keeps the page from calm.
       const body = needsBody({
@@ -2130,9 +2145,7 @@ describe("needs_me questions_coverage — a stale scan's counts are never defini
       });
       Object.assign(body, over);
       const strip = deriveHomeStrip(parseProjectState(body)!, machines);
-      expect(strip.headline).toBe(
-        "No decisions need you (may be off); part of this view is not read"
-      );
+      expect(strip.headline).toBe(`No decisions need you (may be off); ${gap}`);
     }
   );
 
