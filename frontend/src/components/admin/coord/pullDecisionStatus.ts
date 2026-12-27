@@ -40,6 +40,7 @@ export interface PullDecisionRow {
   verdict?:
     | "pull"
     | "default_ref_sync"
+    | "restore_default"
     | "hold"
     | "up_to_date"
     | "diverged"
@@ -53,16 +54,13 @@ export interface PullDecisionRow {
   ahead?: number | null;
   rationale?: string | null;
   outcome?: PullDecisionOutcome | null;
-  // `timing_evidence` is the Mode-C `pull_timing_evidence` blob — shape is
-  // an internal coord detail; we render a couple of well-known keys when
-  // present and otherwise stay silent.
-  timing_evidence?: Record<string, unknown> | null;
 }
 
 /** The verdict vocabulary this surface has a meaning for. */
 export type PullVerdictKind =
   | "pull"
   | "default_ref_sync"
+  | "restore_default"
   | "hold"
   | "up_to_date"
   | "diverged"
@@ -73,6 +71,7 @@ export type PullVerdictKind =
 const VERDICT_LABEL: Record<PullVerdictKind, string> = {
   pull: "Pull",
   default_ref_sync: "Default ref sync",
+  restore_default: "Switch back to the default branch",
   hold: "Hold",
   up_to_date: "Up to date",
   diverged: "Diverged",
@@ -84,6 +83,7 @@ export const PULL_VERDICT_CLASS: Record<PullVerdictKind, string> = {
   // Calm in-flight / terminal hues — nobody is blocked on any of these.
   pull: "bg-green-500/15 text-green-200 border-green-500/30",
   default_ref_sync: "bg-blue-500/10 text-blue-200 border-blue-500/30",
+  restore_default: "bg-blue-500/10 text-blue-200 border-blue-500/30",
   up_to_date: INERT,
   // Waiting on something else, and it clears itself.
   hold: WAITING_AMBER,
@@ -104,6 +104,8 @@ export const PULL_VERDICT_CLASS: Record<PullVerdictKind, string> = {
  *   operator reading the feed is not owed anything.
  * - `default_ref_sync` — **`none`**. Same: an instruction to the executor, not
  *   to a human.
+ * - `restore_default` — **`none`**. Same: the executor switches the checkout
+ *   back to its default branch.
  * - `up_to_date` — **`none`**. Nothing to do, and nothing was to do.
  * - `hold` — **`waiting`**. The name of the thing that clears it is on the row
  *   (`hold_reason`): coord re-evaluates the pull decision on the next request,
@@ -132,6 +134,7 @@ export const PULL_VERDICT_CLASS: Record<PullVerdictKind, string> = {
 export const PULL_ATTENTION_BY_VERDICT: Record<PullVerdictKind, Attention> = {
   pull: "none",
   default_ref_sync: "none",
+  restore_default: "none",
   up_to_date: "none",
   hold: "waiting",
   diverged: "author",
@@ -161,6 +164,7 @@ export const PULL_STATUS_PALETTE: StatusPalette<PullVerdictKind> = {
 const WIRE_VERDICTS: ReadonlySet<string> = new Set([
   "pull",
   "default_ref_sync",
+  "restore_default",
   "hold",
   "up_to_date",
   "diverged",
@@ -245,18 +249,4 @@ export function pullIdentity(repo?: string | null): string {
   if (!r) return "—";
   const slash = r.lastIndexOf("/");
   return slash >= 0 && slash < r.length - 1 ? r.slice(slash + 1) : r;
-}
-
-/** Build a short Mode-C evidence summary from the (opaque) evidence blob. */
-export function evidenceSummary(
-  ev?: Record<string, unknown> | null
-): string | null {
-  if (!ev || typeof ev !== "object") return null;
-  const parts: string[] = [];
-  const posture = ev["posture"];
-  if (typeof posture === "string" && posture) parts.push(`posture: ${posture}`);
-  const rate = ev["rate"] ?? ev["land_rate"] ?? ev["recent_rate"];
-  if (typeof rate === "number") parts.push(`rate: ${rate}`);
-  if (parts.length === 0) return null;
-  return parts.join(" · ");
 }
