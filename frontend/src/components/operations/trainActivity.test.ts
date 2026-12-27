@@ -2179,6 +2179,7 @@ describe("candidate-CI churn — per-repo rows", () => {
     green_candidates_discarded: 15,
     base_mismatch_discards: 13,
     candidate_ci_minutes_per_land: 47.4,
+    second_slot: { total_ci_minutes_per_land: 61.9 },
     proposal_age_at_land_p90_secs: 29_880,
     proposal_age_at_land_sample_size: 6,
     proposal_age_at_land_basis: "first proposal on the branch to land",
@@ -2206,15 +2207,48 @@ describe("candidate-CI churn — per-repo rows", () => {
       value: 13,
       note: "base moved under the candidate",
     });
-    // The ratio has no per-field basis on the wire; the coverage note is its.
     expect(row.churn.ciMinutesPerLand).toEqual({
-      value: 47.4,
-      note: "24h window",
+      value: 61.9,
+      note: "61.9 CI minutes per landed change in the merge train: 47.4 for test runs right before landing and 14.5 for test runs started early, while the changes ahead were still waiting. The early part is somewhat too high, because it counts every workflow from start to end. Tests on the pull request's own branch are not counted.",
     });
     // The age's hover is coord's basis, prefixed with the lands behind it.
     expect(row.churn.proposalAgeAtLandP90).toEqual({
       value: 29_880,
       note: "6 lands — first proposal on the branch to land",
+    });
+  });
+
+  it("train CI minutes per land: the sum, with both parts named", () => {
+    const minutes = (econ: MergeEconomics) =>
+      deriveRepoChurn(econ).ciMinutesPerLand;
+    const both = minutes({
+      candidate_ci_minutes_per_land: 613.4,
+      second_slot: { total_ci_minutes_per_land: 956.6 },
+    });
+    expect(both.value).toBe(956.6);
+    expect(both.note).toContain(
+      "613.4 for test runs right before landing and 343.2 for test runs started early"
+    );
+    // The part that coord did read never stands in for the sum.
+    expect(
+      minutes({
+        candidate_ci_minutes_per_land: 613.4,
+        lands_in_window: 3,
+        second_slot: {
+          total_ci_minutes_per_land: null,
+          total_ci_minutes_per_land_basis:
+            "null — the speculative attempts could not be read",
+        },
+      })
+    ).toEqual({
+      value: null,
+      note: "The sum is unknown: the speculative attempts could not be read. Test runs right before landing alone took 613.4 CI minutes per landed change.",
+    });
+    expect(
+      minutes({ candidate_ci_minutes_per_land: null, lands_in_window: 0 })
+    ).toEqual({
+      value: null,
+      note: "Unknown: nothing landed in the time coord looked at.",
     });
   });
 
