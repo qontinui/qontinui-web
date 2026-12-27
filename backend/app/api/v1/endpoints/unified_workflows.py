@@ -9,7 +9,7 @@ from typing import Any
 from uuid import UUID
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import current_active_user, get_async_db
@@ -45,8 +45,8 @@ async def create_workflow(
 ) -> dict[str, Any]:
     """Create a workflow from a full canonical (camelCase) ``UnifiedWorkflow``.
 
-    The complete payload is stored losslessly; no field is dropped. Returns the
-    canonical object augmented with server-authoritative fields.
+    Every field is kept, unknown ones included. A workflow the runner could not parse
+    is a 422. Returns the canonical object with the fields the server sets.
     """
     return await service.create_workflow(db, data, current_user.id)
 
@@ -57,7 +57,7 @@ async def create_workflow(
     summary="List workflows",
 )
 async def list_workflows(
-    project_id: str | None = Query(None, description="Filter by project ID"),
+    project_id: UUID | None = Query(None, description="Filter by project ID"),
     category: str | None = Query(None, description="Filter by category"),
     offset: int = Query(0, ge=0, description="Pagination offset"),
     limit: int = Query(50, ge=1, le=200, description="Pagination limit"),
@@ -68,7 +68,7 @@ async def list_workflows(
     return await service.list_workflows(
         db,
         user_id=current_user.id,
-        project_id=UUID(project_id) if project_id else None,
+        project_id=project_id,
         category=category,
         offset=offset,
         limit=limit,
@@ -111,13 +111,7 @@ async def get_workflow(
     current_user: User = Depends(current_active_user),
     service: UnifiedWorkflowService = Depends(get_service),
 ) -> dict[str, Any]:
-    try:
-        return await service.get_workflow(db, workflow_id)
-    except ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Workflow not found: {workflow_id}",
-        )
+    return await service.get_workflow(db, workflow_id, current_user.id)
 
 
 @router.put(
@@ -136,13 +130,7 @@ async def update_workflow(
     Incoming top-level keys are shallow-merged into the stored definition; all
     typed columns are re-derived. Returns the merged canonical object.
     """
-    try:
-        return await service.update_workflow(db, workflow_id, data, current_user.id)
-    except ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Workflow not found: {workflow_id}",
-        )
+    return await service.update_workflow(db, workflow_id, data, current_user.id)
 
 
 @router.delete(
@@ -156,13 +144,7 @@ async def delete_workflow(
     current_user: User = Depends(current_active_user),
     service: UnifiedWorkflowService = Depends(get_service),
 ) -> None:
-    try:
-        await service.delete_workflow(db, workflow_id, current_user.id)
-    except ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Workflow not found: {workflow_id}",
-        )
+    await service.delete_workflow(db, workflow_id, current_user.id)
 
 
 # =============================================================================
@@ -181,13 +163,7 @@ async def duplicate_workflow(
     current_user: User = Depends(current_active_user),
     service: UnifiedWorkflowService = Depends(get_service),
 ) -> dict[str, Any]:
-    try:
-        return await service.duplicate_workflow(db, workflow_id, current_user.id)
-    except ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Workflow not found: {workflow_id}",
-        )
+    return await service.duplicate_workflow(db, workflow_id, current_user.id)
 
 
 @router.get(
@@ -200,13 +176,7 @@ async def export_workflow(
     current_user: User = Depends(current_active_user),
     service: UnifiedWorkflowService = Depends(get_service),
 ) -> dict[str, Any]:
-    try:
-        return await service.export_workflow(db, workflow_id)
-    except ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Workflow not found: {workflow_id}",
-        )
+    return await service.export_workflow(db, workflow_id, current_user.id)
 
 
 @router.post(

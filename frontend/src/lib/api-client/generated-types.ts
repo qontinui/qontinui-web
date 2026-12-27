@@ -27084,8 +27084,8 @@ export interface paths {
          * Create a workflow
          * @description Create a workflow from a full canonical (camelCase) ``UnifiedWorkflow``.
          *
-         *     The complete payload is stored losslessly; no field is dropped. Returns the
-         *     canonical object augmented with server-authoritative fields.
+         *     Every field is kept, unknown ones included. A workflow the runner could not parse
+         *     is a 422. Returns the canonical object with the fields the server sets.
          */
         post: operations["api_v1_unified_workflows_post"];
         delete?: never;
