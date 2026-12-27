@@ -8,6 +8,7 @@
  * so the test enters only through the population's seam.
  */
 
+import { readCorrectness } from "@/components/admin/coord/__fixtures__/correctnessInputs";
 import { readMachineRoster } from "@/components/admin/coord/machineHealth";
 import { describe, expect, it } from "vitest";
 import { deriveHomeStrip, parseProjectState } from "./coordHomeStatus";
@@ -20,7 +21,7 @@ const calm = () =>
       totals: { row_count: 0, classes: {} },
       groups: [],
     },
-    correctness: { state: "read" },
+    correctness: readCorrectness(),
     needs_me: { state: "read", items: [], total: 0, omitted: 0 },
     degradations: { state: "read", headline: "none", open: [], declared: [] },
     does_not_know: [{ source: "work_units", state: "read" }],
@@ -48,7 +49,9 @@ describe("the home strip over a roster read through readMachineRoster", () => {
     );
     expect(strip.detail).not.toMatch(/no health verdict/);
     // Not a degradation, so "nothing is degrading" still holds.
-    expect(strip.headline).toBe("Nothing needs you and nothing is degrading");
+    expect(strip.headline).toBe(
+      "Nothing needs you and nothing is degrading — correctness is measured, not judged"
+    );
   });
   it("still names the ci_unrefreshed row when an abandoned row sits beside it", () => {
     const devs = [

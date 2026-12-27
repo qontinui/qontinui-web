@@ -5,6 +5,7 @@
  * half is `app/(app)/admin/coord/home/page.ux.test.tsx`.
  */
 
+import { readCorrectness } from "@/components/admin/coord/__fixtures__/correctnessInputs";
 import {
   readRosterCut,
   summarizeMachineHealth,
@@ -221,7 +222,7 @@ describe("the strip over the machine roster", () => {
         totals: { row_count: 0, classes: {} },
         groups: [],
       },
-      correctness: { state: "read" },
+      correctness: readCorrectness(),
       needs_me: { state: "read", items: [], total: 0, omitted: 0 },
       degradations: { state: "read", headline: "none", open: [], declared: [] },
       does_not_know: [{ source: "work_units", state: "read" }],
@@ -254,7 +255,7 @@ describe("the strip over the machine roster", () => {
         totals: { row_count: 0, classes: {} },
         groups: [],
       },
-      correctness: { state: "read" },
+      correctness: readCorrectness(),
       needs_me: { state: "read", items: [], total: 0, omitted: 0 },
       degradations: {
         state: "read",
@@ -266,7 +267,7 @@ describe("the strip over the machine roster", () => {
     });
 
   it("is green only with the roster read and every machine healthy", () => {
-    expect(deriveHomeStrip(calm(), machines(["healthy"])).level).toBe("green");
+    expect(deriveHomeStrip(calm(), machines(["healthy"])).allClear).toBe(true);
   });
 
   /** The strip over `n` healthy machines, with nothing withheld, cut as `extra` says. */
@@ -321,6 +322,7 @@ describe("the strip over the machine roster", () => {
     (_label, n, extra, sentence, headline) => {
       const s = cutStrip(n, extra);
       expect(s.level).toBe("amber");
+      expect(s.allClear).toBe(false);
       expect(s.headline).not.toMatch(/nothing is degrading/i);
       // The roster was read: the headline says what keeps it from calm.
       expect(s.headline).toBe(headline);
@@ -336,8 +338,10 @@ describe("the strip over the machine roster", () => {
       degradable_dropped: 0,
       row_cap: { soft: 3, hard: 30 },
     });
-    expect(s.level).toBe("green");
-    expect(s.headline).toBe("Nothing needs you and nothing is degrading");
+    expect(s.allClear).toBe(true);
+    expect(s.headline).toBe(
+      "Nothing needs you and nothing is degrading — correctness is measured, not judged"
+    );
     expect(s.detail).toContain(
       "Coord left 2 abandoned or placeholder rows off its roster and says none could be degrading."
     );
@@ -350,8 +354,10 @@ describe("the strip over the machine roster", () => {
       degradable_dropped: 0,
       row_cap: { soft: 1000, hard: 10000 },
     });
-    expect(s.level).toBe("green");
-    expect(s.headline).toBe("Nothing needs you and nothing is degrading");
+    expect(s.allClear).toBe(true);
+    expect(s.headline).toBe(
+      "Nothing needs you and nothing is degrading — correctness is measured, not judged"
+    );
     expect(s.detail ?? "").not.toMatch(/cut/);
   });
 
@@ -385,6 +391,7 @@ describe("the strip over the machine roster", () => {
   it("is never calm when every machine coord grades is abandoned, and names them once", () => {
     const s = deriveHomeStrip(calm(), machines(["abandoned", "abandoned"]));
     expect(s.level).toBe("amber");
+    expect(s.allClear).toBe(false);
     expect(s.headline).not.toMatch(/nothing is degrading/i);
     expect(s.headline).toBe(
       "Nothing needs you and no live machine reports — none can be called healthy"
@@ -402,6 +409,7 @@ describe("the strip over the machine roster", () => {
   it("an empty roster coord withheld nothing from and did not cut says no live machine reports", () => {
     const s = deriveHomeStrip(calm(), machines([]));
     expect(s.level).toBe("amber");
+    expect(s.allClear).toBe(false);
     expect(s.headline).toBe(
       "Nothing needs you and no live machine reports — none can be called healthy"
     );
@@ -413,6 +421,7 @@ describe("the strip over the machine roster", () => {
   it("says some machines have no health verdict, never that the roster was not read", () => {
     const one = deriveHomeStrip(calm(), machines(["healthy", null]));
     expect(one.level).toBe("amber");
+    expect(one.allClear).toBe(false);
     expect(one.headline).toBe(
       "Nothing needs you, but 1 machine has no health verdict — its health is unknown"
     );
@@ -455,7 +464,7 @@ describe("the strip over the machine roster", () => {
           totals: { row_count: 0, classes: {} },
           groups: [],
         },
-        correctness: { state: "read" },
+        correctness: readCorrectness(),
         needs_me: { state: "read", items: [], total: 0, omitted: 0 },
         degradations: {
           state: "read",
@@ -474,6 +483,7 @@ describe("the strip over the machine roster", () => {
         }),
       });
       expect(s.level).toBe("amber");
+      expect(s.allClear).toBe(false);
       expect(s.headline).toBe("Cannot tell — part of this view is not read");
     });
 
@@ -519,6 +529,7 @@ describe("the strip over the machine roster", () => {
           machines: roster(["healthy", null, "unknown"], { cut }),
         });
         expect(s.level).toBe("amber");
+        expect(s.allClear).toBe(false);
         expect(s.headline).toBe(
           `Nothing needs you, but 2 machines have no health verdict — their health is unknown${clause}`
         );
@@ -537,6 +548,7 @@ describe("the strip over the machine roster", () => {
           machines: roster(["abandoned", "abandoned"], { cut }),
         });
         expect(s.level).toBe("amber");
+        expect(s.allClear).toBe(false);
         expect(s.headline).toMatch(
           /^Nothing needs you and no listed machine is degrading — coord's roster (is|may be) cut off$/
         );
@@ -615,6 +627,7 @@ describe("the strip over the machine roster", () => {
       deriveHomeStrip(calm(), { machines: null }),
     ]) {
       expect(s.level).toBe("amber");
+      expect(s.allClear).toBe(false);
       expect(s.headline).not.toMatch(/nothing is degrading/i);
       expect(s.detail).toContain("Machine health was not read.");
       expect(s.badges.find((b) => b.key === "machines")?.label).toBe(
@@ -628,6 +641,7 @@ describe("the strip over the machine roster", () => {
     (state) => {
       const s = deriveHomeStrip(calm(), machines([state, "healthy"]));
       expect(s.level).toBe("amber");
+      expect(s.allClear).toBe(false);
       expect(s.headline).toBe("Something is degrading");
       expect(s.detail).toContain(
         "1 machine is degrading but not in coord's list — see Dev Ops."
@@ -678,7 +692,7 @@ describe("the strip over the machine roster", () => {
         totals: { row_count: 0, classes: {} },
         groups: [],
       },
-      correctness: { state: "read" },
+      correctness: readCorrectness(),
       needs_me: { state: "read", items: [], total: 0, omitted: 0 },
       degradations: {
         state: "stale",
@@ -732,8 +746,10 @@ describe("the strip over the machine roster", () => {
 
   it("does not say an abandoned machine is degrading, and reconciles it with the nav", () => {
     const s = deriveHomeStrip(calm(), machines(["abandoned", "healthy"]));
-    expect(s.headline).toBe("Nothing needs you and nothing is degrading");
-    expect(s.level).toBe("green");
+    expect(s.headline).toBe(
+      "Nothing needs you and nothing is degrading — correctness is measured, not judged"
+    );
+    expect(s.allClear).toBe(true);
     expect(s.detail).toContain(
       "1 abandoned machine counts as not healthy but is not a degradation — see Dev Ops."
     );
@@ -747,6 +763,7 @@ describe("the strip over the machine roster", () => {
     for (const roster of [machines(["unknown"]), machines([null])]) {
       const s = deriveHomeStrip(calm(), roster);
       expect(s.level).toBe("amber");
+      expect(s.allClear).toBe(false);
       expect(s.headline).not.toBe("Something is degrading");
       expect(s.headline).not.toMatch(/nothing is degrading/i);
       expect(s.detail).toContain("1 machine has no health verdict — unknown.");
@@ -769,8 +786,10 @@ describe("the strip over the machine roster", () => {
         cut: { kind: "whole" },
       },
     });
-    expect(s.level).toBe("green");
-    expect(s.headline).toBe("Nothing needs you and nothing is degrading");
+    expect(s.allClear).toBe(true);
+    expect(s.headline).toBe(
+      "Nothing needs you and nothing is degrading — correctness is measured, not judged"
+    );
     expect(s.detail).toBe(
       "2 placeholder rows coord does not grade are not counted as machines."
     );
@@ -792,6 +811,7 @@ describe("the strip over the machine roster", () => {
       },
     });
     expect(s.level).toBe("amber");
+    expect(s.allClear).toBe(false);
     expect(s.headline).not.toMatch(/nothing is degrading/i);
     expect(s.headline).not.toBe("Something is degrading");
     expect(s.detail).toContain("Coord's roster holds no machine it grades.");
@@ -830,6 +850,7 @@ describe("the strip over the machine roster", () => {
         },
       });
       expect(s.level).toBe("amber");
+      expect(s.allClear).toBe(false);
       expect(s.headline).not.toMatch(/nothing is degrading/i);
       expect(s.detail).toContain(sentence);
       // Coord's error text never rides the strip.
@@ -857,6 +878,7 @@ describe("the strip over the machine roster", () => {
       },
     });
     expect(none.level).toBe("amber");
+    expect(none.allClear).toBe(false);
     expect(none.headline).not.toMatch(/nothing is degrading/i);
     expect(none.detail).toContain(
       "Coord lists no machines and withheld none from its roster"
@@ -873,6 +895,7 @@ describe("the strip over the machine roster", () => {
       },
     });
     expect(fault.level).toBe("amber");
+    expect(fault.allClear).toBe(false);
     expect(fault.headline).not.toMatch(/nothing is degrading/i);
     expect(fault.detail).toContain("machine health is unknown");
     // Coord's error text never rides the strip.
@@ -882,6 +905,7 @@ describe("the strip over the machine roster", () => {
   it("is amber, not calm, when the counts are kept", () => {
     const kept = deriveHomeStrip(calm(), machines(["healthy"], true));
     expect(kept.level).toBe("amber");
+    expect(kept.allClear).toBe(false);
     expect(kept.headline).not.toMatch(/nothing is degrading/i);
     expect(kept.detail).toContain("Machine health is from its last good read.");
   });
@@ -935,10 +959,11 @@ describe("the strip over a Correct? section the page leaves out", () => {
     expect(leftOut.detail ?? "").not.toMatch(/correctness check/);
     expect(leftOut.detail).toContain("Correctness is not measured yet.");
     expect(leftOut.level).toBe("amber");
+    expect(leftOut.allClear).toBe(false);
   });
 
   it("says nothing about correctness when it was read", () => {
-    const s = deriveHomeStrip(body({ state: "read" }), {
+    const s = deriveHomeStrip(body(readCorrectness()), {
       machines,
       correctnessLeftOut: true,
     });
@@ -955,7 +980,7 @@ describe("the strip's needs-you figure from the queues, while coord's needs bloc
         totals: { row_count: 0, classes: {} },
         groups: [],
       },
-      correctness: { state: "read" },
+      correctness: readCorrectness(),
       needs_me,
       degradations: { state: "read", headline: "none", open: [], declared: [] },
       does_not_know: [{ source: "work_units", state: "read" }],
@@ -1003,6 +1028,7 @@ describe("the strip's needs-you figure from the queues, while coord's needs bloc
       queues: { count: 0, exact: true, stale: false, notRead: [] },
     });
     expect(s.level).toBe("amber");
+    expect(s.allClear).toBe(false);
     expect(s.headline).not.toMatch(/nothing needs you/i);
     expect(badge(s)?.label).toBe("needs you 0 (from queues)");
   });
@@ -1016,7 +1042,9 @@ describe("the strip's needs-you figure from the queues, while coord's needs bloc
       }
     );
     expect(badge(read)?.label).toBe("needs you 0");
-    expect(read.headline).toBe("Nothing needs you and nothing is degrading");
+    expect(read.headline).toBe(
+      "Nothing needs you and nothing is degrading — correctness is measured, not judged"
+    );
     const none = deriveHomeStrip(body({ state: "not_implemented" }), {
       machines,
       queues: null,
@@ -1052,6 +1080,7 @@ describe("the strip's needs-you figure from the queues, while coord's needs bloc
       expect(badge(s)?.label).toBe("needs you none counted yet (from queues)");
       expect(badge(s)?.label).not.toMatch(/≥0|\b0\b/);
       expect(s.level).toBe("amber");
+      expect(s.allClear).toBe(false);
       expect(s.headline).not.toMatch(/nothing needs you/i);
     }
     const one = deriveHomeStrip(body({ state: "not_implemented" }), {
@@ -1072,7 +1101,7 @@ describe("the strip while presenting", () => {
       totals: { row_count: 0, classes: {} },
       groups: [],
     },
-    correctness: { state: "read" },
+    correctness: readCorrectness(),
     needs_me: { state: "not_implemented" },
     degradations: { state: "read", headline: "none", open: [], declared: [] },
     does_not_know: [{ source: "work_units", state: "read" }],
@@ -1111,6 +1140,7 @@ describe("the strip while presenting", () => {
       queues: null,
     });
     expect(none.level).toBe("amber");
+    expect(none.allClear).toBe(false);
     expect(none.detail ?? "").not.toMatch(/not built yet/);
     expect(none.detail).toContain(
       "Needs you is unknown: coord's lists of open approvals and pending agent questions were not read."

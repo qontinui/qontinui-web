@@ -73,6 +73,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+import { readCorrectness } from "@/components/admin/coord/__fixtures__/correctnessInputs";
 import { openSourcesRead } from "./__fixtures__/homePageDriver";
 import {
   fleetHealth,
@@ -512,7 +513,7 @@ describe("/admin/coord/home", () => {
   it("goes amber when a later poll fails over a calm view, and words the empty states in the past", async () => {
     await renderWith(
       doorBody({
-        correctness: { state: "read", reason: null },
+        correctness: readCorrectness(),
         needs_me: { state: "read", total: 0, omitted: 0, items: [] },
         degradations: {
           state: "read",
@@ -526,7 +527,12 @@ describe("/admin/coord/home", () => {
       })
     );
     const health = screen.getByTestId("coord-home.strip.health");
-    expect(health).toHaveAttribute("data-health-level", "green");
+    // Calm in every row it judges; Correct? is measured, so never green.
+    expect(health).toHaveAttribute("data-health-level", "amber");
+    expect(health).toHaveTextContent(
+      "Nothing needs you and nothing is degrading — correctness is measured, not judged"
+    );
+    expect(health).not.toHaveTextContent(/last good read/);
     expect(screen.getByTestId("coord-home.needs-you.empty")).toHaveTextContent(
       /^Nothing needs you$/
     );
