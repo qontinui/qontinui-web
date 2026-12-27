@@ -56967,7 +56967,7 @@ export interface components {
             rows_skipped_claimed: number;
             /**
              * Rows Unresolved
-             * @description Rows left because they would equal a live row of another owner, or one that is held like they are.
+             * @description Rows left because they would equal a live row of another owner, one that is held like they are, or one that everyone can read while a private row has anchors it lacks.
              * @default 0
              */
             rows_unresolved: number;

@@ -134,8 +134,9 @@ class SweepApplied(BaseModel):
     rows_unresolved: int = Field(
         default=0,
         description=(
-            "Rows left because they would equal a live row of another owner, or "
-            "one that is held like they are."
+            "Rows left because they would equal a live row of another owner, one "
+            "that is held like they are, or one that everyone can read while a "
+            "private row has anchors it lacks."
         ),
     )
     rows_contended: int = Field(

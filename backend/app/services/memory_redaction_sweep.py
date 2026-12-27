@@ -346,7 +346,8 @@ async def _apply(
         await session.execute(
             text(
                 f"""
-                SELECT memory_id, scope, scope_ref, title, content, content_hash,
+                SELECT memory_id, CAST(anchors AS text) AS anchors,
+                       scope, scope_ref, title, content, content_hash,
                        created_at, NOT ({store._not_lifecycle_held()}) AS held,
                        ({store._live_dedup_predicate()}) AS live
                   FROM coord.memory_records
@@ -497,6 +498,7 @@ async def _rewrite_memory(
                 text(
                     f"""
                     SELECT memory_id, scope, scope_ref, created_at,
+                           CAST(anchors AS text) AS anchors,
                            NOT ({store._not_lifecycle_held()}) AS held
                       FROM coord.memory_records
                      WHERE tenant_id = :tenant_id AND content_hash = :hash
@@ -600,14 +602,22 @@ def _survivor(row: Any, twin: Any) -> Any | None:
     """Which of two live rows with equal content stays live, or None.
 
     None when a merge would hide a memory from its owner (two private rows of
-    different owners) or end one of two holds.
+    different owners), end one of two holds, or drop a private row's anchors:
+    the tenant's row may not take them over, because everyone can read it.
     """
     private = row.scope != "tenant" and twin.scope != "tenant"
     if private and _owner(row) != _owner(twin):
         return None
     if row.held and twin.held:
         return None
-    return min(row, twin, key=lambda r: (r.scope != "tenant", not r.held, r.created_at))
+    kept, gone = sorted(
+        (row, twin), key=lambda r: (r.scope != "tenant", not r.held, r.created_at)
+    )
+    if gone.scope != kept.scope:
+        shared = json.loads(kept.anchors)
+        if any(anchor not in shared for anchor in json.loads(gone.anchors)):
+            return None
+    return kept
 
 
 def _owner(row: Any) -> tuple[str, str]:

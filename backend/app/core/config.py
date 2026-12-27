@@ -820,10 +820,11 @@ class Settings(BaseSettings):
         with ``SECRET_KEY`` (``app/services/storage/local_backend.py``). The
         shipped default is public, so those signatures would be forgeable and
         every stored object readable. Scoped to local storage on purpose:
-        login is Cognito. The only other reader of SECRET_KEY is
-        ``middleware/rate_limit.py``, which verifies a refresh token's subject
-        with it to choose a rate-limit bucket - so a known key lets an
-        attacker pick buckets, but no authorisation decision depends on it.
+        login is Cognito. ``middleware/rate_limit.py`` verifies a refresh
+        token's subject with SECRET_KEY to choose a rate-limit bucket - so a
+        known key lets an attacker pick buckets, but no authorisation decision
+        depends on it. The memory redaction sweep encrypts its page cursor with
+        it, and refuses to when the key is published.
         An S3 deployment whose secret happened to equal the default must not
         crash-loop over a rule that protects nothing it uses. Tolerated under ``development`` and test
         runs (``TESTING=1``); the signer's own fail-closed check

@@ -7,6 +7,7 @@ and inserted by SQL: through the API it would be redacted on the way in.
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import secrets
 from collections.abc import Awaitable, Callable, Generator
@@ -23,6 +24,7 @@ from structlog.testing import capture_logs
 
 from app.api.v1.api import api_router
 from app.api.v1.endpoints.memory import MemoryPrincipal
+from app.core.config import SHIPPED_DEFAULT_SECRET_KEY, settings
 from app.services import memory_store as store
 from app.services.memory_vectors import EMBEDDING_MODEL_TAG
 from tests.conftest import pgvector_test_engine
@@ -244,6 +246,10 @@ def _agent(ref: UUID) -> dict[str, Any]:
     return {"scope": "agent", "scope_ref": str(ref)}
 
 
+def _anchors(*names: str) -> dict[str, Any]:
+    return {"anchors": json.dumps([{"type": "flag", "name": n} for n in names])}
+
+
 class TestDryRun:
     def test_counts_every_state_and_writes_nothing(self, planted: Planted) -> None:
         clean = planted.memory("nothing to hide here")
@@ -350,7 +356,12 @@ class TestDryRun:
             if (after := page["next_after"]) is None:
                 break
             # A page can end at a row the caller may not read.
-            assert not [i for i in every_id if str(i) in after or i.hex in after]
+            opened = base64.urlsafe_b64decode(after)
+            assert not [
+                i
+                for i in every_id
+                if str(i) in after or i.hex in after or i.bytes in opened
+            ]
 
         assert sorted(rows) == sorted(map(str, ids))
         assert (jobs, links) == (10, 1)
@@ -368,10 +379,28 @@ class TestRefusals:
         cursor = planted.dry(limit=1)["next_after"]
         assert planted.dry(limit=1, after=cursor)["rows_matched"] == 1
 
+        changed = cursor[:40] + ("A" if cursor[40] != "A" else "B") + cursor[41:]
+        assert planted.post(after=changed).status_code == 400
         planted.mc.as_tenant(uuid4())
         for after in (cursor, str(UUID(int=0)), "é"):
             response = planted.post(after=after)
             assert response.status_code == 400, after
+
+    def test_a_published_key_makes_no_cursor(
+        self, planted: Planted, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        for i in range(2):
+            planted.memory(f"{i} {planted.url()}")
+        before = planted.everything()
+        monkeypatch.setattr(settings, "SECRET_KEY", SHIPPED_DEFAULT_SECRET_KEY)
+        monkeypatch.setenv("TESTING", "0")
+        body = {"apply": True, "expect_rows": 1, "approval_ref": str(uuid4())}
+
+        assert planted.post(limit=1, **body).status_code == 503
+        assert planted.post(after="x").status_code == 503
+        assert planted.everything() == before
+        # One page needs no cursor.
+        assert planted.dry()["next_after"] is None
 
     @pytest.mark.parametrize("missing", ["approval_ref", "expect_rows"])
     def test_an_apply_needs_an_approval_and_a_count(
@@ -733,18 +762,45 @@ class TestRowsThatBecomeEqual:
         assert kept.content == gone.content and "[REDACTED:" in kept.content
         assert planted.dry()["rows_matched"] == 0
 
-    @pytest.mark.parametrize("anchored", [0, 1])
+    @pytest.mark.parametrize("survivor_first", [True, False])
     def test_the_survivor_takes_over_the_anchors(
-        self, planted: Planted, anchored: int
+        self, planted: Planted, survivor_first: bool
     ) -> None:
-        columns: list[dict[str, Any]] = [{}, {}]
-        columns[anchored] = {"anchors": '[{"type": "flag", "name": "f"}]'}
-        kept, gone = _pair(planted, *columns)
+        # Rows are taken in id order, and each order merges in another place.
+        kept, gone = _pair(
+            planted,
+            {"memory_id": UUID(int=1 if survivor_first else 2), **_anchors("a", "b")},
+            {"memory_id": UUID(int=2 if survivor_first else 1), **_anchors("b", "c")},
+        )
 
         assert planted.apply(2)["applied"]["rows_merged"] == 1
 
         assert planted.row(gone).superseded_by == kept
-        assert planted.row(kept).anchors == [{"type": "flag", "name": "f"}]
+        assert [a["name"] for a in planted.row(kept).anchors] == ["a", "b", "c"]
+
+    @pytest.mark.parametrize("private_first", [True, False])
+    @pytest.mark.parametrize(("tenants", "merged"), [("f", 1), ("other", 0)])
+    def test_a_private_rows_anchors_are_neither_published_nor_dropped(
+        self, planted: Planted, private_first: bool, tenants: str, merged: int
+    ) -> None:
+        private, shared = _pair(
+            planted,
+            {
+                "memory_id": UUID(int=1 if private_first else 2),
+                **_agent(uuid4()),
+                **_anchors("f"),
+            },
+            {"memory_id": UUID(int=2 if private_first else 1), **_anchors(tenants)},
+        )
+
+        applied = planted.apply(2)["applied"]
+
+        assert (applied["rows_merged"], applied["rows_unresolved"]) == (
+            merged,
+            1 - merged,
+        )
+        assert [a["name"] for a in planted.row(shared).anchors] == [tenants]
+        assert planted.row(private).superseded_by == (shared if merged else None)
 
     @pytest.mark.parametrize("twin_is_older", [True, False])
     def test_a_row_can_equal_one_that_was_already_redacted(

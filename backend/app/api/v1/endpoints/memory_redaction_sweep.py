@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import os
 from uuid import UUID
 
 import structlog
@@ -19,7 +20,7 @@ from app.api.v1.endpoints.memory import (
     get_memory_tenant,
     scope_visibility,
 )
-from app.core.config import settings
+from app.core.config import PUBLISHED_SECRET_KEYS, settings
 from app.core.refusal import NextActionKind, RefusalCode, refusal_error
 from app.db.driver_errors import sqlstate
 from app.schemas.memory_redaction_sweep import (
@@ -36,6 +37,17 @@ _DEADLOCK_DETECTED = "40P01"
 
 
 def _cursor_cipher() -> Fernet:
+    if settings.SECRET_KEY in PUBLISHED_SECRET_KEYS and os.getenv("TESTING") != "1":
+        # Anyone could read and forge a cursor made with it.
+        raise refusal_error(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            RefusalCode.service_unavailable,
+            NextActionKind.set_setting,
+            "A sweep of more than one page needs a private SECRET_KEY. "
+            "Nothing was written.",
+            target="SECRET_KEY",
+            discriminator="memory_redaction_sweep_secret_key_published",
+        )
     key = hashlib.sha256(
         b"memory-redaction-sweep-cursor:" + settings.SECRET_KEY.encode()
     )
