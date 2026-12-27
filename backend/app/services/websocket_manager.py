@@ -17,7 +17,13 @@ from fastapi import WebSocket
 from redis import asyncio as aioredis
 
 from app.config.redis_config import RedisConfig
-from app.core.redis_pubsub import ReconnectBackoff, listen, release_pubsub, subscribe
+from app.core.redis_pubsub import (
+    ReconnectBackoff,
+    SubscriberClosedError,
+    listen,
+    release_pubsub,
+    subscribe,
+)
 from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS
 
 logger = structlog.get_logger(__name__)
@@ -260,6 +266,8 @@ class WebSocketManager:
                     session_id=session_id,
                 )
                 raise
+            except SubscriberClosedError:
+                return
             except Exception as e:
                 failures += 1
                 logger.error(

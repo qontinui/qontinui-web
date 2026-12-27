@@ -15,7 +15,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from app.core.config import settings
-from app.core.redis_pubsub import ReconnectBackoff, SubscriberHandshake
+from app.core.redis_pubsub import SubscriberBackoff, SubscriberHandshake
 
 logger = structlog.get_logger(__name__)
 
@@ -127,7 +127,7 @@ class RedisConfig:
                 # With no read timeout, keepalive is what notices a dead peer.
                 socket_keepalive=True,
                 socket_keepalive_options=_keepalive_options(),
-                retry=Retry(ReconnectBackoff(), -1),
+                retry=Retry(SubscriberBackoff(handshake), -1),
                 retry_on_error=[RedisConnectionError, RedisTimeoutError, OSError],
             )
             logger.info("redis_subscriber_client_initialized")

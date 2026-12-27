@@ -16,8 +16,12 @@ from unittest.mock import MagicMock
 
 import pytest
 import pytest_asyncio
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from redis.exceptions import ConnectionError as RedisConnectionError
+from starlette.websockets import WebSocketDisconnect
 
+from app.api.v1.endpoints.automation_ws import websocket_monitor_endpoint
 from app.api.v1.endpoints.runner_status_ws import websocket_runner_status
 from app.config.redis_config import RedisConfig
 from app.core import redis_pubsub
@@ -154,6 +158,27 @@ async def test_closing_the_clients_ends_open_subscriptions(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("subscribed", [True, False])
+async def test_closing_the_clients_while_redis_is_away_ends_a_listener(
+    server: StandInRedis, manager: WebSocketManager, subscribed: bool
+) -> None:
+    if not subscribed:
+        server.stop()
+    await manager.connect("s", Viewer())  # type: ignore[arg-type]
+    if subscribed:
+        await until(lambda: server.subscriber_count(CHANNEL) == 1, "subscribed")
+        server.stop()
+    await asyncio.sleep(0.5)
+    listener = manager.listeners["s"]
+    assert not listener.done()
+
+    await RedisConfig.close()
+
+    await until(listener.done, "the listener ended", seconds=6)
+    assert listener.exception() is None
+
+
+@pytest.mark.asyncio
 async def test_commands_work_with_more_subscriptions_than_the_command_pool_holds(
     server: StandInRedis,
 ) -> None:
@@ -225,9 +250,13 @@ async def test_a_stuck_dispatch_does_not_hold_up_other_subscriptions(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("unanswered", "error"), [(0, "response may be lost"), (1, "handshake not done")]
+)
 async def test_a_dispatch_fails_at_once_when_its_subscription_reconnected(
-    server: StandInRedis,
+    server: StandInRedis, monkeypatch: pytest.MonkeyPatch, unanswered: int, error: str
 ) -> None:
+    monkeypatch.setattr(redis_pubsub, "HANDSHAKE_TIMEOUT_SECONDS", 0.2)
     relay = CommandRelayService(
         await RedisConfig.get_client(),
         await RedisConfig.get_subscriber_client(),
@@ -243,11 +272,26 @@ async def test_a_dispatch_fails_at_once_when_its_subscription_reconnected(
     assert not dispatch.done()
 
     server.stop()
+    server.ignore_next = unanswered
     await server.start()
 
     async with asyncio.timeout(5):
-        with pytest.raises(RedisConnectionError, match="response may be lost"):
+        with pytest.raises(RedisConnectionError, match=error):
             await dispatch
+
+
+def test_the_automation_monitor_is_refused_when_redis_is_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "REDIS_ENABLED", False)
+    app = FastAPI()
+    app.add_api_websocket_route("/ws/{session_id}", websocket_monitor_endpoint)
+
+    with pytest.raises(WebSocketDisconnect) as refused:
+        with TestClient(app).websocket_connect("/ws/s-1"):
+            pass
+
+    assert refused.value.reason == "Automation monitor requires Redis."
 
 
 @pytest.mark.asyncio

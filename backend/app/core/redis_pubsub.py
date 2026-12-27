@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, Self
 
 import structlog
 from redis.asyncio.client import PubSub
@@ -39,6 +39,9 @@ class SubscriberClosedError(RedisError):
 class SubscriberHandshake:
     """What a subscriber connection does once its socket is open.
 
+    One object serves the whole client: it is also what tells every connection
+    that the client was closed.
+
     The client has no read timeout, so without a bound here a Redis that accepts
     a connection and never answers would hold a reconnect for good.
     """
@@ -46,20 +49,48 @@ class SubscriberHandshake:
     def __init__(self) -> None:
         self.closed = False
 
-    async def run(self, connection: AbstractConnection) -> None:
+    def __deepcopy__(self, memo: dict[int, Any]) -> Self:
+        # redis-py copies the backoff that holds this once per connection.
+        return self
+
+    def raise_if_closed(self) -> None:
         if self.closed:
             raise SubscriberClosedError("the Redis subscriber client is closed")
+
+    async def run(self, connection: AbstractConnection) -> None:
+        self.raise_if_closed()
         try:
             async with asyncio.timeout(HANDSHAKE_TIMEOUT_SECONDS):
                 await connection.on_connect()
         except TimeoutError as e:
-            raise RedisTimeoutError(
+            raise RedisConnectionError(
                 f"Redis handshake not done after {HANDSHAKE_TIMEOUT_SECONDS:g} s"
             ) from e
 
 
+class SubscriberBackoff(ReconnectBackoff):
+    """Between a subscriber connection's attempts, until the client is closed."""
+
+    def __init__(self, handshake: SubscriberHandshake) -> None:
+        super().__init__()
+        self._handshake = handshake
+
+    def compute(self, failures: int) -> float:
+        self._handshake.raise_if_closed()
+        return super().compute(failures)
+
+
+def _was_closed(error: Exception) -> bool:
+    # redis-py wraps what the backoff raises during a connect.
+    return isinstance(error, SubscriberClosedError) or isinstance(
+        error.__cause__, SubscriberClosedError
+    )
+
+
 async def subscribe(pubsub: PubSub, *channels: str) -> None:
     """Make ``pubsub``'s first subscription, or raise ``TimeoutError``.
+
+    Raises ``SubscriberClosedError`` once the subscriber client is closed.
 
     The subscriber client retries a lost connection forever, which is right for
     an open subscription and wrong for a caller waiting on a new one.
@@ -71,6 +102,10 @@ async def subscribe(pubsub: PubSub, *channels: str) -> None:
         raise TimeoutError(
             f"Redis subscribe not done after {SUBSCRIBE_TIMEOUT_SECONDS:g} s"
         ) from e
+    except RedisConnectionError as e:
+        if _was_closed(e):
+            raise SubscriberClosedError(str(e)) from e
+        raise
 
 
 async def listen(pubsub: PubSub) -> AsyncIterator[dict[str, Any]]:
@@ -95,6 +130,8 @@ async def listen(pubsub: PubSub) -> AsyncIterator[dict[str, Any]]:
         except SubscriberClosedError:
             return
         except (RedisConnectionError, RedisTimeoutError) as e:
+            if _was_closed(e):
+                return
             failures += 1
             logger.warning(
                 "redis_subscription_reconnecting", error=str(e), failures=failures
