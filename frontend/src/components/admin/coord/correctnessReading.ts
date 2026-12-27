@@ -35,10 +35,10 @@ export const MIN_VERDICTS_FOR_A_RATE = 30;
 /** One window of the door's answer, verbatim. */
 export interface CorrectnessWindow {
   window: MetricsWindow;
-  /** When coord read this window. */
-  generatedAt: string;
   population: number;
   calibration: TrustCalibration;
+  /** Requested or rechecked checks that ended refuted; outside `calibration`. */
+  otherRefuted: number;
   coverage: VerificationCoverage;
 }
 
@@ -107,6 +107,8 @@ function parseWindow(raw: unknown, days: number): CorrectnessWindow | null {
     !isTime(raw.generated_at) ||
     !isCount(raw.population) ||
     !isCalibration(raw.trust_calibration) ||
+    !isObject(raw.trust_calibration.non_random) ||
+    !isCount(raw.trust_calibration.non_random.refuted) ||
     !isCoverage(raw.independent_verification_coverage) ||
     raw.independent_verification_coverage.population !== raw.population
   ) {
@@ -114,9 +116,9 @@ function parseWindow(raw: unknown, days: number): CorrectnessWindow | null {
   }
   return {
     window: raw.window as unknown as MetricsWindow,
-    generatedAt: raw.generated_at,
     population: raw.population,
     calibration: raw.trust_calibration,
+    otherRefuted: raw.trust_calibration.non_random.refuted,
     coverage: raw.independent_verification_coverage,
   };
 }
@@ -126,14 +128,10 @@ export function parseCorrectnessInputs(raw: unknown): CorrectnessInputs | null {
   if (!isObject(raw) || !isObject(raw.windows)) return null;
   const days28 = parseWindow(raw.windows["28d"], 28);
   const days84 = parseWindow(raw.windows["84d"], 84);
+  const newest = raw.newest_verdict_at ?? null;
   if (days28 === null || days84 === null) return null;
-  return {
-    days28,
-    days84,
-    newestVerdictAt: isTime(raw.newest_verdict_at)
-      ? raw.newest_verdict_at
-      : null,
-  };
+  if (newest !== null && !isTime(newest)) return null;
+  return { days28, days84, newestVerdictAt: newest };
 }
 
 // ---------------------------------------------------------------------------
@@ -178,6 +176,23 @@ export function windowText(
   }
   const range = interval(c)?.slice(1, -1);
   return `${checked}; of those with a final verdict, ${c.survived} of ${c.n} held (${ratePct(c.value, c)}${range ? `, 95% interval ${range}%` : ""})`;
+}
+
+/**
+ * The checks that did not hold. Coord counts a refutation outside the random
+ * draws apart from the final verdicts, so it is named apart, never left out;
+ * with no final verdict there is nothing a zero could be a result of.
+ */
+export function didNotHoldText(w: CorrectnessWindow): string {
+  const { n, refuted } = w.calibration;
+  const other = w.otherRefuted;
+  const final =
+    n === 0
+      ? "No final verdict to hold or not"
+      : `${refuted} of ${n} final ${n === 1 ? "verdict" : "verdicts"} did not hold`;
+  return other === 0
+    ? final
+    : `${final}; ${other} requested or rechecked ${other === 1 ? "check" : "checks"} did not hold`;
 }
 
 /** The 28-day line: counts only until it holds enough final verdicts. */

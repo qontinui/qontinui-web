@@ -57,6 +57,8 @@ export interface TrustCalibration {
   reason: string | null;
   /** Headline object only: what the counts are over. */
   counts?: string;
+  /** Headline object only: requested and rechecked verdicts, outside the rate. */
+  non_random?: { survived: number; refuted: number };
 }
 
 export interface VerificationCoverage {

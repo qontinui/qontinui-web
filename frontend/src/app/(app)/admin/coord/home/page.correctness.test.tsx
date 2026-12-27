@@ -100,7 +100,7 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
       DRILL
     );
     const refuted = within(line("did-not-hold")).getByRole("link", {
-      name: "22 did not hold →",
+      name: "22 of 173 final verdicts did not hold →",
     });
     expect(refuted).toHaveAttribute("href", DRILL);
     expect(line("newest")).toHaveTextContent(/^Newest independent verdict: /);
@@ -115,6 +115,86 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
         (el) => el.getAttribute("data-testid")
       )
     ).toEqual(order.map((id) => `coord-home.correct.${id}`));
+  });
+
+  // Coord's body written out, not built by the fixture, so the row is held to
+  // the wire's own names.
+  it("reads the block exactly as coord serializes it", async () => {
+    await renderPage({
+      state: "read",
+      reason: null,
+      inputs: {
+        windows: {
+          "28d": {
+            window: {
+              days: 28,
+              from: "2026-11-29T14:39:00+00:00",
+              to: "2026-12-27T14:39:00+00:00",
+            },
+            generated_at: "2026-12-27T14:39:00+00:00",
+            population: 420,
+            trust_calibration: {
+              value: null,
+              ci95_low: null,
+              ci95_high: null,
+              survived: 0,
+              refuted: 0,
+              n: 0,
+              population: 420,
+              method: "wilson+fpc",
+              reason: "no verdicts in window",
+              non_random: { survived: 0, refuted: 0 },
+            },
+            independent_verification_coverage: {
+              value: 0,
+              verified_disjoint: 0,
+              population: 420,
+              reason: null,
+            },
+          },
+          "84d": {
+            window: {
+              days: 84,
+              from: "2026-10-04T14:39:00+00:00",
+              to: "2026-12-27T14:39:00+00:00",
+            },
+            generated_at: "2026-12-27T14:39:00+00:00",
+            population: 1264,
+            trust_calibration: {
+              value: 0.827,
+              ci95_low: 0.777,
+              ci95_high: 0.868,
+              survived: 182,
+              refuted: 38,
+              n: 220,
+              population: 1264,
+              method: "wilson+fpc",
+              reason: null,
+              non_random: { survived: 4, refuted: 1 },
+            },
+            independent_verification_coverage: {
+              value: 0.1796,
+              verified_disjoint: 227,
+              population: 1264,
+              reason: null,
+            },
+          },
+        },
+        series_28d: [],
+        newest_verdict_at: "2026-12-26T09:00:00.123456+00:00",
+      },
+    });
+    expect(row()).toHaveTextContent(
+      "Not independently checked: 1037 of 1264 shipped in 84 days"
+    );
+    expect(line("84d")).toHaveTextContent(/182 of 220 held \(83%/);
+    expect(line("did-not-hold")).toHaveTextContent(
+      "38 of 220 final verdicts did not hold; 1 requested or rechecked check did not hold"
+    );
+    expect(line("newest").querySelector("time")).toHaveAttribute(
+      "datetime",
+      "2026-12-26T09:00:00.123456+00:00"
+    );
   });
 
   it("shows 28 days as counts only while it holds under 30 final verdicts", async () => {
@@ -154,11 +234,23 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
     expect(line("28d")).toHaveTextContent(
       "Last 28 days so far: 0 of 600 checked, 0 of 0 held — no verdicts in window"
     );
-    expect(line("did-not-hold")).toHaveTextContent(/^0 did not hold$/);
+    expect(line("did-not-hold")).toHaveTextContent(
+      /^No final verdict to hold or not$/
+    );
     expect(line("newest")).toHaveTextContent(
       "Newest independent verdict: not served"
     );
     expect(screen.getByTestId("coord-home.correct")).not.toHaveTextContent("%");
+  });
+
+  it("names a refuted check outside the random draws, with its link, over no final verdict", async () => {
+    const none = { verified: 2, survived: 0, refuted: 0, otherRefuted: 2 };
+    await renderPage(readCorrectness({ d84: none }));
+    expect(
+      within(line("did-not-hold")).getByRole("link", {
+        name: "No final verdict to hold or not; 2 requested or rechecked checks did not hold →",
+      })
+    ).toHaveAttribute("href", DRILL);
   });
 
   it("rounds no share to an end it did not reach", async () => {
@@ -197,6 +289,10 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
           },
         },
       },
+    ],
+    [
+      "a newest verdict that is no time",
+      { ...good, inputs: { ...good.inputs, newest_verdict_at: "soon" } },
     ],
     [
       "counts that disagree",

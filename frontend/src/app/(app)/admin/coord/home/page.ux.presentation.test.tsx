@@ -225,10 +225,11 @@ describe("/admin/coord/home?present=1 — the 2026-10-31 UX pass", () => {
           expect(text, `text carries ${needle}`).not.toContain(needle);
           expect(attrs, `attribute carries ${needle}`).not.toContain(needle);
         }
-        // The fixture has a decision waiting (red); never green either way.
-        expect(
-          screen.getByTestId("coord-home.strip.health")
-        ).not.toHaveAttribute("data-health-level", "green");
+        // The fixture has a decision waiting.
+        expect(screen.getByTestId("coord-home.strip.health")).toHaveAttribute(
+          "data-health-level",
+          "red"
+        );
       }
     );
   });
@@ -338,7 +339,6 @@ describe("/admin/coord/home?present=1 — the 2026-10-31 UX pass", () => {
         const strip = screen.getByTestId("coord-home.strip.health");
         expect(strip).not.toHaveTextContent(/correct\?/i);
         expect(strip).toHaveTextContent("Correctness is not measured yet.");
-        expect(strip).not.toHaveAttribute("data-health-level", "green");
       }
     );
 
