@@ -27,7 +27,7 @@
  *
  * Every `data-testid` `PullDecisionCard` authored is carried across unchanged
  * (D4a) — `coord-pull-decision-card`, `-verdict`, `-timing`, `-autonomy`,
- * `-outcome`, `-no-outcome`, `-evidence`.
+ * `-outcome`, `-no-outcome`.
  */
 
 import { Badge } from "@/components/ui/badge";
@@ -41,7 +41,6 @@ import {
 import {
   PULL_STATUS_PALETTE,
   derivePullDecisionStatus,
-  evidenceSummary,
   pullIdentity,
   timingLabel,
   type PullDecisionRow as PullDecisionRowData,
@@ -60,7 +59,6 @@ export function PullDecisionRow({
 }) {
   const status = derivePullDecisionStatus(row);
   const timing = timingLabel(row);
-  const evidence = evidenceSummary(row.timing_evidence);
   const outcome = row.outcome?.chosen_option ? row.outcome : null;
 
   return (
@@ -164,14 +162,6 @@ export function PullDecisionRow({
             {row.hold_reason && (
               <p className="text-xs text-amber-300/90">
                 hold reason: {row.hold_reason}
-              </p>
-            )}
-            {evidence && (
-              <p
-                className="text-xs text-muted-foreground"
-                data-testid="coord-pull-decision-evidence"
-              >
-                {evidence}
               </p>
             )}
           </div>
