@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 
-import { FACTORY_SCENES, HERO_SCENE, posterSrc } from "./scenes";
+import { FACTORY_SCENES, posterSrc } from "./scenes";
 
 const FRONTEND = join(__dirname, "../../..");
 const PACKAGE = join(FRONTEND, "node_modules/@qontinui/studio-scenes");
@@ -90,7 +90,6 @@ describe("vendored @qontinui/studio-scenes", () => {
       "s5-fleet",
       "s6-self-correction",
     ]);
-    expect(HERO_SCENE.id).toBe("s1-plan-lifecycle");
     for (const scene of FACTORY_SCENES) {
       const entry = manifest.scenes[scene.id];
       expect(entry, scene.id).toBeDefined();

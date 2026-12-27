@@ -9,7 +9,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 
-const Editor = dynamic(() => import("@monaco-editor/react"), {
+const Editor = dynamic(() => import("@/components/ui/code-editor"), {
   ssr: false,
   loading: () => (
     <div className="flex items-center justify-center h-64 bg-background border border-border rounded-lg">

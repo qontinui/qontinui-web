@@ -7,15 +7,18 @@
 import { describe, expect, it } from "vitest";
 import {
   describeCapacity,
+  describeCiNodeRepublish,
   describeEffectNotApplied,
   describeLiveSessions,
   describeRole,
   describeRoleEffect,
   describeRoleWriteError,
+  parseCiNodeRepublish,
   parseDispatchRoles,
   parseEffectsNotApplied,
   parseLane,
   parseRoleMachine,
+  reconcileNotApplied,
   validateRoleForm,
 } from "./fleetDispatchRoles";
 
@@ -700,5 +703,84 @@ describe("validateRoleForm", () => {
     expect(
       validateRoleForm({ reason: "ok", ciHostName: "gh-runner-msi-wsl" })
     ).toContain("msi-wsl");
+  });
+});
+
+describe("ci_node_republish", () => {
+  const effects = parseEffectsNotApplied([
+    { effect: "github_routing_labels", plan_phase: 4, detail: "x" },
+    { effect: "ci_node_config_enabled", plan_phase: 5, detail: "y" },
+  ]);
+  it("drops coord's switch entry only when the re-publish reached coord", () => {
+    for (const status of ["published", "stored_unpublished"]) {
+      const r = parseCiNodeRepublish({ status });
+      expect(reconcileNotApplied(effects, r)?.map((e) => e.effect)).toEqual([
+        "github_routing_labels",
+      ]);
+    }
+    // A newer directive for the device is the one in force.
+    expect(
+      reconcileNotApplied(
+        effects,
+        parseCiNodeRepublish({
+          status: "declined",
+          reason: "superseded_by_newer",
+        })
+      )?.map((e) => e.effect)
+    ).toEqual(["github_routing_labels"]);
+    for (const status of ["failed", "declined", "skipped"]) {
+      const r = parseCiNodeRepublish({ status, reason: "z" });
+      expect(reconcileNotApplied(effects, r)).toHaveLength(2);
+    }
+    // Not served (an older backend): coord's list stands untouched.
+    expect(reconcileNotApplied(effects, parseCiNodeRepublish(undefined))).toBe(
+      effects
+    );
+    expect(
+      reconcileNotApplied(null, parseCiNodeRepublish({ status: "published" }))
+    ).toBeNull();
+  });
+  it("names a re-publish the operator must act on, and nothing otherwise", () => {
+    expect(
+      describeCiNodeRepublish(parseCiNodeRepublish({ status: "published" }))
+    ).toBeNull();
+    expect(
+      describeCiNodeRepublish(
+        parseCiNodeRepublish({ status: "skipped", reason: "no_stored_config" })
+      )
+    ).toBeNull();
+    expect(
+      describeCiNodeRepublish(
+        parseCiNodeRepublish({ status: "stored_unpublished" })
+      )
+    ).toContain("next connects");
+    const failed = describeCiNodeRepublish(
+      parseCiNodeRepublish({
+        status: "failed",
+        reason: "coord_unreachable",
+        detail: "timed out",
+      })
+    );
+    expect(failed).toContain("was not re-sent (coord_unreachable: timed out)");
+    expect(
+      describeCiNodeRepublish(
+        parseCiNodeRepublish({
+          status: "declined",
+          reason: "coord_not_dispatched",
+        })
+      )
+    ).toContain("did not send");
+    // The remedy works for an admin who does not own the machine.
+    expect(failed).toContain("ask the machine's owner to re-save");
+    expect(
+      describeCiNodeRepublish(
+        parseCiNodeRepublish({
+          status: "declined",
+          reason: "superseded_by_newer",
+        })
+      )
+    ).toContain("newer CI-node setting");
+    expect(parseCiNodeRepublish({ reason: "no status" })).toBeNull();
+    expect(describeCiNodeRepublish(null)).toBeNull();
   });
 });

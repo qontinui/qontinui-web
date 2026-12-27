@@ -5,9 +5,8 @@ uses (``qontinui_test``, see ``tests/conftest.py``). Requires the
 pgvector extension — the ``coord.memory_records`` substrate is
 vector-typed by design (its migration hard-requires pgvector >= 0.5.0).
 When Postgres is unreachable or pgvector is unavailable, this module
-SKIPS (same graceful-degrade posture as conftest's vector-table
-handling); the pure-logic suites (rrf/redaction/auth/validation) still
-run everywhere.
+skips locally and FAILS in CI (``conftest.pgvector_test_engine``); the
+pure-logic suites (rrf/redaction/auth/validation) still run everywhere.
 
 The schema is created directly from test DDL mirroring the
 ``coord_memory_records`` migration (minus the FK to ``coord.tenants``,
@@ -34,6 +33,7 @@ import base64
 import hashlib
 import json
 import math
+import secrets
 from collections.abc import AsyncGenerator, Generator
 from datetime import UTC, datetime
 from typing import Any, cast
@@ -48,9 +48,7 @@ from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
-    create_async_engine,
 )
-from sqlalchemy.pool import NullPool
 
 from app.api.deps import get_async_db
 from app.api.v1.endpoints.memory import MemoryPrincipal, get_memory_tenant, router
@@ -61,7 +59,7 @@ from app.schemas.memory import (
 )
 from app.services import memory_store as store
 from app.services.memory_vectors import EMBEDDING_DIM, EMBEDDING_MODEL_TAG
-from tests.conftest import TEST_DATABASE_URL
+from tests.conftest import pgvector_test_engine
 
 # ---------------------------------------------------------------------------
 # Deterministic stub embedder standing in for the CLIENT's model — hashed
@@ -421,22 +419,10 @@ def _scalar(engine: AsyncEngine, sql: str, **params: Any) -> Any:
 
 
 @pytest.fixture(scope="module")
-def memory_engine() -> Generator[AsyncEngine, None, None]:
-    engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool, echo=False)
-    try:
-        _exec(engine, ["SELECT 1"])
-    except Exception as exc:  # pragma: no cover — infra-dependent
-        asyncio.run(engine.dispose())
-        pytest.skip(f"test PostgreSQL unavailable: {exc}")
-    try:
-        _exec(engine, ["CREATE EXTENSION IF NOT EXISTS vector"])
-    except Exception as exc:  # pragma: no cover — infra-dependent
-        asyncio.run(engine.dispose())
-        pytest.skip(f"pgvector unavailable in test PostgreSQL: {exc}")
-
-    _exec(engine, _SETUP_SQL)
-    yield engine
-    asyncio.run(engine.dispose())
+def memory_engine(
+    request: pytest.FixtureRequest,
+) -> Generator[AsyncEngine, None, None]:
+    yield from pgvector_test_engine(request, _SETUP_SQL)
 
 
 @pytest.fixture()
@@ -532,7 +518,7 @@ class MemoryClient:
         """Same tenant and provenance, a different ``actor``.
 
         The fixture principal is a DEVICE, which is withheld the ``session``
-        partition (``withheld_scopes``); a test that writes or reads session
+        partition (``scope_visibility``); a test that writes or reads session
         rows to exercise something else runs as ``coord_service``, the
         principal that partition is served to.
         """
@@ -1391,6 +1377,92 @@ class TestStorageEffects:
         )
         assert "AKIAIOSFODNN7EXAMPLE" not in stored
         assert "[REDACTED:aws_key]" in stored
+
+    def test_a_url_password_is_redacted_before_storage(
+        self, mc: MemoryClient, db: AsyncEngine
+    ) -> None:
+        password = secrets.token_hex(12)
+        dsn = f"postgresql://app:{password}@db.internal:5432/app"
+        write = mc.client.post(
+            "/api/v1/memory/records",
+            json={"records": [_record(f"the suite connects to {dsn} by default")]},
+        )
+        stored = _scalar(
+            db,
+            "SELECT content FROM coord.memory_records WHERE memory_id = :m",
+            m=write.json()["records"][0]["memory_id"],
+        )
+        assert password not in stored
+        assert "[REDACTED:url_userinfo]" in stored
+        assert "@db.internal:5432/app" in stored
+
+    def test_json_after_a_url_is_stored_unchanged(
+        self, mc: MemoryClient, db: AsyncEngine
+    ) -> None:
+        contents = [
+            '{"url":"http://localhost:8000/x","n":1,"email":"a@example.com"}',
+            "{'repo':'https://github.com','o':'b@example.com'}",
+        ]
+        write = mc.client.post(
+            "/api/v1/memory/records",
+            json={"records": [_record(content) for content in contents]},
+        )
+        for record, content in zip(write.json()["records"], contents, strict=True):
+            stored = _scalar(
+                db,
+                "SELECT content FROM coord.memory_records WHERE memory_id = :m",
+                m=record["memory_id"],
+            )
+            assert stored == content
+
+    def test_secret_shapes_are_redacted_before_storage(
+        self, mc: MemoryClient, db: AsyncEngine
+    ) -> None:
+        password = secrets.token_hex(12)
+        contents = [
+            f'Server=d;Pwd="x;{password}\\";P=1',
+            f'{{"password": "{password}"}}',
+            f"DB_PASSWORD={password}",
+            f"it was ghp_{password}{password}",
+        ]
+        write = mc.client.post(
+            "/api/v1/memory/records",
+            json={"records": [_record(content) for content in contents]},
+        )
+        records = write.json()["records"]
+        assert len(records) == len(contents)
+        for record in records:
+            stored = _scalar(
+                db,
+                "SELECT content FROM coord.memory_records WHERE memory_id = :m",
+                m=record["memory_id"],
+            )
+            assert password not in stored
+            assert "[REDACTED:" in stored
+
+    def test_supersede_redacts_before_storage(
+        self, mc: MemoryClient, db: AsyncEngine
+    ) -> None:
+        write = mc.client.post(
+            "/api/v1/memory/records",
+            json={"records": [_record("the suite connects to a local database")]},
+        )
+        old_id = write.json()["records"][0]["memory_id"]
+        password = secrets.token_hex(12)
+        dsn = f"postgresql://app:{password}@db.internal:5432/app"
+        resp = mc.client.post(
+            f"/api/v1/memory/records/{old_id}/supersede",
+            json={"title": "note", "content": f"the suite connects to {dsn}"},
+        )
+        assert resp.status_code == 200
+        stored = _scalar(
+            db,
+            "SELECT content FROM coord.memory_records WHERE memory_id = :m",
+            m=resp.json()["memory_id"],
+        )
+        assert password not in stored
+        assert "[REDACTED:url_userinfo]" in stored
+        assert "@db.internal:5432/app" in stored
 
     def test_stats_shape_and_coverage(self, mc: MemoryClient) -> None:
         mc.client.post(
@@ -4258,16 +4330,26 @@ class TestAnchorWritePath:
             "/api/v1/memory/records",
             json={
                 "records": [
-                    # A blob anchor with no sha: the watcher would have
-                    # nothing to compare against.
+                    # A blob anchor with no PATH: there is nothing for the
+                    # watcher to look up. (A sha-less blob is VALID — it
+                    # asserts the path exists, as coord's parser reads it.)
                     _record(
-                        "the shaless fact",
-                        anchors=[{"type": "blob", "repo": "r", "path": "p"}],
+                        "the pathless fact",
+                        anchors=[{"type": "blob", "repo": "r", "sha": "a" * 40}],
                     )
                 ]
             },
         )
         assert resp.status_code == 422, resp.text
+
+    def test_a_shaless_blob_anchor_is_stored_without_a_sha_key(
+        self, mc: MemoryClient
+    ) -> None:
+        """coord's parser reads a blob with no ``sha`` as "the path exists";
+        an omitted sha must not round-trip as an explicit ``null``."""
+        shaless = {"type": "blob", "repo": "qontinui/qontinui-web", "path": "README.md"}
+        memory_id = _write_one(mc, "the path-exists fact", anchors=[shaless])
+        assert _anchors_of(mc, memory_id) == [shaless]
 
     def test_writer_supplied_anchor_state_is_422(self, mc: MemoryClient) -> None:
         """anchor_state is derived — the watcher's, never a writer's.
@@ -4617,6 +4699,214 @@ class TestAnchoredProactiveRecall:
             },
         )
         assert resp.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# coord's memory-admissible anchor types past the 2026-07-29 five — recall
+# and the round trip (plan
+# 2026-11-21-web-memory-write-schema-refuses-anchor-types-coord-resolves,
+# Phase 2). The per-rule refusals are pure-schema and live in
+# test_memory_anchor_schema.py.
+# ---------------------------------------------------------------------------
+
+_REGION_ANCHOR = {
+    "type": "region",
+    "repo": "qontinui-web",
+    "path": "backend/app/schemas/memory.py",
+    "start_line": 170,
+    "end_line": 186,
+    "digest": "0f" * 32,
+}
+_CONTENT_ANCHOR = {
+    "type": "content",
+    "repo": "qontinui-web",
+    "path": "backend/app/services/memory_store.py",
+    "pattern": "async def anchored_search",
+}
+_FLAG_STATE_ANCHOR = {
+    "type": "flag_state",
+    "name": "MEMORY_ANCHORED_RECALL_ENABLED",
+    "expect": {"armed": False},
+}
+_RUN_CONCLUSION_ANCHOR = {
+    "type": "run_outcome",
+    "repo": "qontinui-web",
+    "workflow": "backend-ci.yml",
+    "ref": "main",
+    "expect": "success",
+}
+_RUN_METRIC_ANCHOR = {
+    "type": "run_outcome",
+    "source": "eval",
+    "subject": "memory-recall",
+    "task": "anchored",
+    "metric": "recall_at_8",
+    "at_least": 0.9,
+    "min_cases": 12,
+}
+_PUBLICATION_ANCHOR = {
+    "type": "publication",
+    "kind": "policy",
+    "name": "coordination",
+    "min_version": 9,
+}
+
+#: Every new variant, with each optional field both omitted and present.
+_NEW_VARIANT_ANCHORS: dict[str, dict[str, Any]] = {
+    "region": _REGION_ANCHOR,
+    "region_on_ref": {**_REGION_ANCHOR, "on_ref": "a" * 40},
+    "flag_state": _FLAG_STATE_ANCHOR,
+    "content": _CONTENT_ANCHOR,
+    "content_on_ref": {**_CONTENT_ANCHOR, "on_ref": "main"},
+    "run_outcome_conclusion": _RUN_CONCLUSION_ANCHOR,
+    "run_outcome_metric": _RUN_METRIC_ANCHOR,
+    "run_outcome_metric_ref": {**_RUN_METRIC_ANCHOR, "ref": "b" * 40},
+    "publication": _PUBLICATION_ANCHOR,
+}
+
+_NO_LEXICAL_MATCH = "zzzznothinglexicallymatching"
+
+
+def _canonical(anchors: list[dict[str, Any]]) -> list[str]:
+    """An order-free, value-exact view of an anchor array."""
+    return sorted(json.dumps(a, sort_keys=True) for a in anchors)
+
+
+class TestPathBearingAnchorsJoinAnchoredRecall:
+    """``region`` and ``content`` name a file, so they are path hits (D3).
+
+    ``anchored_search`` reads ``path`` off ANY array element, so no query
+    change was needed — these tests are what make that a shown property
+    rather than an asserted one.
+    """
+
+    def _anchored_hits(self, mc: MemoryClient, path_glob: str) -> list[str]:
+        resp = mc.client.post(
+            "/api/v1/memory/query",
+            json={
+                "query_text": _NO_LEXICAL_MATCH,
+                "anchored_to": [{"repo": "qontinui-web", "path_glob": path_glob}],
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["anchored_arm"] == "ran"
+        return [h["memory_id"] for h in body["anchored_hits"]]
+
+    def test_a_region_anchor_is_recalled_by_its_path(
+        self, mc: MemoryClient, anchored_recall_on: None
+    ) -> None:
+        region_fact = _write_one(
+            mc, "the region anchored fact", anchors=[_REGION_ANCHOR]
+        )
+        _write_one(mc, "the store blob fact", anchors=[_STORE_BLOB])
+        assert self._anchored_hits(mc, "backend/app/schemas/*") == [region_fact]
+
+    def test_a_content_anchor_is_recalled_by_its_path(
+        self, mc: MemoryClient, anchored_recall_on: None
+    ) -> None:
+        content_fact = _write_one(
+            mc, "the content anchored fact", anchors=[_CONTENT_ANCHOR]
+        )
+        _write_one(mc, "the endpoint blob fact", anchors=[_ENDPOINT_BLOB])
+        assert self._anchored_hits(mc, "backend/app/services/*") == [content_fact]
+
+    def test_pathless_anchors_are_never_path_hits(
+        self, mc: MemoryClient, anchored_recall_on: None
+    ) -> None:
+        """``publication`` / ``flag_state`` carry neither repo nor path;
+        ``run_outcome`` carries the repo but no path, so it passes the GIN
+        containment stage and must still fail the path match. The region
+        record is the positive control: the arm ran and matched something.
+        """
+        region_fact = _write_one(mc, "the positive control", anchors=[_REGION_ANCHOR])
+        _write_one(mc, "the published policy fact", anchors=[_PUBLICATION_ANCHOR])
+        _write_one(mc, "the flag state fact", anchors=[_FLAG_STATE_ANCHOR])
+        _write_one(mc, "the green ci fact", anchors=[_RUN_CONCLUSION_ANCHOR])
+        _write_one(mc, "the metric floor fact", anchors=[_RUN_METRIC_ANCHOR])
+        assert self._anchored_hits(mc, "*") == [region_fact]
+
+
+class TestNewAnchorVariantsRoundTrip:
+    """Each new variant is stored as exactly the object written, so the
+    dedup-merge's identity (the whole JSON object) holds for it."""
+
+    @pytest.mark.parametrize("name", sorted(_NEW_VARIANT_ANCHORS))
+    def test_written_and_read_back_unchanged(self, mc: MemoryClient, name: str) -> None:
+        anchor = _NEW_VARIANT_ANCHORS[name]
+        memory_id = _write_one(mc, f"the {name} round-trip fact", anchors=[anchor])
+        assert _anchors_of(mc, memory_id) == [anchor]
+
+    def test_rewriting_the_same_anchors_dedups_onto_one_set(
+        self, mc: MemoryClient
+    ) -> None:
+        content = "one claim, every new anchor type"
+        anchors = list(_NEW_VARIANT_ANCHORS.values())
+        memory_id = _write_one(mc, content, anchors=anchors)
+        resp = mc.client.post(
+            "/api/v1/memory/records",
+            json={"records": [_record(content, anchors=anchors)]},
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["records"][0] == {"memory_id": memory_id, "deduped": True}
+        assert _canonical(_anchors_of(mc, memory_id)) == _canonical(anchors)
+
+    def test_a_null_on_ref_and_an_omitted_one_are_one_anchor(
+        self, mc: MemoryClient
+    ) -> None:
+        """coord reads both as "no ref"; an explicit ``null`` stored as a key
+        would make them two objects to the merge."""
+        content = "the null-versus-omitted on_ref fact"
+        memory_id = _write_one(
+            mc, content, anchors=[{**_REGION_ANCHOR, "on_ref": None}]
+        )
+        assert _anchors_of(mc, memory_id) == [_REGION_ANCHOR]
+        second = mc.client.post(
+            "/api/v1/memory/records",
+            json={"records": [_record(content, anchors=[_REGION_ANCHOR])]},
+        )
+        assert second.status_code == 200, second.text
+        (r2,) = second.json()["records"]
+        assert r2["deduped"] is True
+        assert _anchors_of(mc, memory_id) == [_REGION_ANCHOR]
+
+    def test_the_single_row_path_round_trips_them_too(
+        self, mc: MemoryClient, db: AsyncEngine
+    ) -> None:
+        """``insert_record`` (the supersede door and the race fallback)."""
+        from pydantic import TypeAdapter
+
+        from app.schemas.memory import Anchor
+
+        anchors = [
+            TypeAdapter(Anchor).validate_python(a).model_dump(mode="json")
+            for a in _NEW_VARIANT_ANCHORS.values()
+        ]
+        content = "written through the single-row path, every new anchor"
+
+        async def _go() -> UUID:
+            maker = async_sessionmaker(db, class_=AsyncSession, expire_on_commit=False)
+            async with maker() as session:
+                memory_id, _ = await store.insert_record(
+                    session,
+                    tenant_id=mc.tenant_id,
+                    scope="tenant",
+                    scope_ref=None,
+                    kind="fact",
+                    title="single-row anchors",
+                    content=content,
+                    content_hash=_content_sha256(content),
+                    embedding=None,
+                    embedding_model=None,
+                    importance=0.5,
+                    source={},
+                    anchors=anchors,
+                )
+                await session.commit()
+                return memory_id
+
+        memory_id = str(asyncio.run(_go()))
+        assert _anchors_of(mc, memory_id) == list(_NEW_VARIANT_ANCHORS.values())
 
 
 class TestGlobTranslation:
@@ -5601,7 +5891,10 @@ class TestQueryEcho:
                 "query_text": "explicit request",
                 "kinds": ["fact", "rule"],
                 "scopes": ["agent"],
-                "scope_ref": "agent-42",
+                # The fixture device's own agent partition: a foreign ref is
+                # now a 403 (plan 2026-11-04-web-memory-agent-scope-accepts-
+                # any-device-scope-ref), so an echo test must name its own.
+                "scope_ref": str(_FIXTURE_DEVICE_ID),
                 "limit": 3,
                 "link_expansion": True,
                 "min_importance": 0.25,
@@ -5612,7 +5905,7 @@ class TestQueryEcho:
         echo = body["query_echo"]
         assert echo["kinds"] == ["fact", "rule"]
         assert echo["scopes"] == ["agent"]
-        assert echo["scope_ref"] == "agent-42"
+        assert echo["scope_ref"] == str(_FIXTURE_DEVICE_ID)
         assert echo["limit"] == 3
         assert echo["link_expansion"] is True
         assert echo["min_importance"] == 0.25

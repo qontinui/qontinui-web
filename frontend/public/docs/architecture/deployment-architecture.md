@@ -17,11 +17,10 @@ graph TB
             VercelEdge[Vercel Edge Functions]
         end
 
-        subgraph "Backend - AWS Elastic Beanstalk"
+        subgraph "Backend - AWS ECS Fargate"
             ALB[Application Load Balancer]
-            subgraph "EC2 Instances"
-                Uvicorn1[Uvicorn ASGI Server<br/>Instance 1]
-                Uvicorn2[Uvicorn ASGI Server<br/>Instance 2]
+            subgraph "ECS Service - Fargate Tasks"
+                Uvicorn1[Uvicorn ASGI Server<br/>Fargate task<br/>desiredCount 1]
                 FastAPI[FastAPI Application]
             end
         end
@@ -33,7 +32,7 @@ graph TB
         end
 
         subgraph "Cache Layer"
-            RedisCloud[(Redis Cloud<br/>Caching & Sessions)]
+            RedisCloud[(Upstash Redis<br/>rediss:// DSN<br/>Caching & Sessions)]
         end
 
         subgraph "External Services"
@@ -45,10 +44,8 @@ graph TB
     Client -->|HTTPS| CDN
     CDN -->|Static Assets| NextJS
     NextJS -->|API Requests| ALB
-    ALB -->|Load Balance| Uvicorn1
-    ALB -->|Load Balance| Uvicorn2
+    ALB -->|Route| Uvicorn1
     Uvicorn1 --> FastAPI
-    Uvicorn2 --> FastAPI
     FastAPI -->|Read/Write| RDS
     FastAPI -->|Store/Retrieve| S3
     FastAPI -->|Send Emails| SES
@@ -70,11 +67,11 @@ graph TB
 graph TB
     subgraph "Development Environment - Docker Compose"
         subgraph "Developer Machine"
-            Browser[Developer Browser<br/>localhost:3000]
+            Browser[Developer Browser<br/>localhost:3001]
         end
 
         subgraph "Frontend Container"
-            NextDev[Next.js Dev Server<br/>Port 3000<br/>Hot Reload]
+            NextDev[Next.js Dev Server<br/>Port 3001<br/>Hot Reload]
         end
 
         subgraph "Backend Container"
@@ -91,11 +88,11 @@ graph TB
         end
 
         subgraph "Storage Container"
-            MinIO[MinIO S3-Compatible<br/>Port 9000<br/>Local Object Storage]
+            ObjStore[versitygw S3-Compatible<br/>Port 9000<br/>Local Object Storage]
         end
 
         subgraph "Email Container"
-            Mailhog[Mailhog<br/>Port 1025/8025<br/>Email Testing]
+            Mailpit[Mailpit<br/>Port 1025/8025<br/>Email Testing]
         end
 
         subgraph "External Development"
@@ -108,8 +105,8 @@ graph TB
     NextDev -->|API Proxy| UvicornDev
     UvicornDev --> FastAPIDev
     FastAPIDev -->|Query| PostgresLocal
-    FastAPIDev -->|Store| MinIO
-    FastAPIDev -->|Send| Mailhog
+    FastAPIDev -->|Store| ObjStore
+    FastAPIDev -->|Send| Mailpit
     FastAPIDev -->|Cache| RedisLocal
     FastAPIDev -->|ML API| QontinuiAPIDev
     NextDev -->|Cache| RedisLocal
@@ -118,8 +115,8 @@ graph TB
     style FastAPIDev fill:#009688
     style PostgresLocal fill:#336791
     style RedisLocal fill:#DC382D
-    style MinIO fill:#C72E49
-    style Mailhog fill:#6F42C1
+    style ObjStore fill:#C72E49
+    style Mailpit fill:#6F42C1
 ```
 
 ## Cross-Service Communication Patterns
@@ -195,13 +192,11 @@ sequenceDiagram
 
 ### Backend Layer
 
-#### AWS Elastic Beanstalk
-- **Container Management**: Docker container orchestration
-- **Auto-scaling**: Dynamic instance scaling
-- **Load Balancing**: Traffic distribution across instances
-- **Health Monitoring**: Instance health checks
-- **Rolling Deployments**: Zero-downtime updates
-- **Environment Management**: Dev/Staging/Prod isolation
+#### AWS ECS Fargate
+- **Container Runtime**: The backend image runs as Fargate tasks in an ECS service
+- **Load Balancing**: An Application Load Balancer routes traffic to the service's tasks (desiredCount 1)
+- **Health Monitoring**: Load balancer target health checks replace unhealthy tasks
+- **Rolling Deployments**: ECS service updates replace tasks without downtime
 
 #### Uvicorn ASGI Server
 - **ASGI Protocol**: Async server gateway interface
@@ -264,8 +259,8 @@ sequenceDiagram
 #### Development Services
 - **PostgreSQL**: Local database instance
 - **Redis**: Local caching instance
-- **MinIO**: S3-compatible local storage
-- **Mailhog**: Email testing and inspection
+- **versitygw**: S3-compatible local storage (replaced MinIO)
+- **Mailpit**: Email testing and inspection
 - **Hot Reload**: Automatic code reloading
 
 ### External Integration
@@ -281,15 +276,15 @@ sequenceDiagram
 
 | Component | Development | Production |
 |-----------|------------|------------|
-| Frontend | Next.js Dev Server (localhost:3000) | Vercel + CDN (HTTPS) |
-| Backend | Uvicorn Dev (localhost:8000) | AWS Elastic Beanstalk + ALB |
+| Frontend | Next.js Dev Server (localhost:3001) | Vercel + CDN (HTTPS) |
+| Backend | Uvicorn Dev (localhost:8000) | AWS ECS Fargate + ALB |
 | Database | PostgreSQL (Docker) | AWS RDS PostgreSQL |
-| Cache | Redis (Docker) | Redis Cloud/ElastiCache |
-| Storage | MinIO (Docker) | AWS S3 |
-| Email | Mailhog (Docker) | AWS SES |
+| Cache | Redis (Docker) | Upstash Redis (`rediss://` DSN) |
+| Storage | versitygw (Docker) | AWS S3 |
+| Email | Mailpit (Docker) | AWS SES |
 | ASGI Server | Uvicorn (single worker) | Uvicorn (multi-worker) |
 | SSL | None (HTTP) | Automatic (HTTPS) |
-| Scaling | Fixed single instance | Auto-scaling instances |
+| Scaling | Fixed single instance | ECS service (desiredCount 1) |
 | Monitoring | Console logs | CloudWatch + APM |
 
 ## Communication Protocols
@@ -330,7 +325,7 @@ graph LR
     C -->|Frontend| D[Vercel Build]
     C -->|Backend| E[Docker Build]
     D --> F[Vercel Deploy]
-    E --> G[AWS EB Deploy]
+    E --> G[ECS Deploy - deploy-web.yml]
     F --> H[CDN Invalidation]
     G --> I[Health Check]
     I --> J[Rolling Update]

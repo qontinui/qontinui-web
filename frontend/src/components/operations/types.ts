@@ -9,8 +9,10 @@
 
 import type { Runner } from "@qontinui/shared-types";
 import type { DeviceCredentialDark } from "./coordCredentialStatus";
+import type { LaneAge } from "./laneFreshnessStatus";
 import type {
   RunnerCapabilityRecord,
+  RunnerDatabaseServed,
   RunnerReportsMeta,
   RunnerWedgeIncident,
 } from "@/lib/api/operations/coordFleet";
@@ -158,18 +160,30 @@ export interface SymbolClaimsResponse {
 
 /**
  * Backend main-branch CI verdict for a repo. Mirrors coord's
- * `MainCiStatus` 3-state enum (`ci_baseline.rs` `main_ci_status`),
- * lowercased on the wire. There is intentionally **no** `amber` value
- * here — amber is a frontend-only derivation from open-PR-check counts
- * (see `CiRepoStrip`, which was `CiStatusPanel` until 2026-09-19), never a
- * backend verdict.
+ * `MainCiStatus` enum (`ci_baseline.rs` `main_ci_status`, rendered to a
+ * token in `api/ci_routes.rs` `build_repo_ci_row`). There is intentionally
+ * **no** `amber` value here — amber is a frontend-only derivation from
+ * open-PR-check counts (see `CiRepoStrip`, which was `CiStatusPanel` until
+ * 2026-09-19), never a backend verdict.
+ *
+ * - `vacuously_green` — coord's zero-baseline arm: no required check has
+ *   ever reported on main, so the "green" is an absence of evidence, not a
+ *   pass. It must never render as a measured green.
+ * - `deploy_red` — green FOR MERGING while a push-only (deploy-side) workflow
+ *   is red: a repo with no readable required checks whose only failing main
+ *   workflows no pull request can run. It does NOT block merges, and its fix
+ *   may live outside the repo. Plan
+ *   `2026-09-13-a-push-only-deploy-workflow-reds-main-and-no-pr-can-clear-it`
+ *   Phase 2 (Option A); coord raises a `deploy_red:<repo>` alert beside it.
+ *
+ * A token this build does not know renders as "no verdict", never as green.
  */
-/**
- * `vacuously_green` is coord's zero-baseline arm: no required check has ever
- * reported on main, so the "green" is an absence of evidence, not a pass. It
- * must never render as a measured green.
- */
-export type MainCiVerdict = "green" | "red" | "unknown" | "vacuously_green";
+export type MainCiVerdict =
+  | "green"
+  | "red"
+  | "unknown"
+  | "vacuously_green"
+  | "deploy_red";
 
 /**
  * Counts of open-PR check runs for a repo, bucketed by GitHub
@@ -487,6 +501,12 @@ export interface RunnerTaskRun {
 export interface AggregatedTaskRuns {
   task_runs: RunnerTaskRun[];
   total: number;
+  /**
+   * The caller's runners not dialled because their beacon names the backend's
+   * own host, which is for platform admins only. Absent from a backend older
+   * than the field, which says nothing either way.
+   */
+  withheld_co_located?: number;
 }
 
 /**
@@ -718,7 +738,7 @@ export type CoordHealthJoin =
       device_id: string;
       /**
        * Coord `DeviceState`, serde-lowercase: `healthy` | `degraded` |
-       * `stale` | `partitioned` | `abandoned`, plus `unknown` where coord's
+       * `stale` | `ci_offline` | `partitioned` | `abandoned`, plus `unknown` where coord's
        * stored string did not parse. Absent => `unknown`, never healthy.
        *
        * `stale` is the derived overlay (the heartbeat is fine, the resource
@@ -741,6 +761,17 @@ export type CoordHealthJoin =
        * (a GitHub Actions runner registration). Absent => not known to be one.
        */
       ciRunner?: boolean;
+      /**
+       * Coord's raw CI-runner status, carried verbatim so the row can say
+       * `not_listed` (GitHub no longer lists the registration) rather than a
+       * bare "CI offline". `null`/absent: not a CI runner, or unknown.
+       */
+      ci_runner_status?: string | null;
+      /**
+       * Coord's `last_seen_at` for the device, verbatim. A `ci_unrefreshed`
+       * row is aged from it; absent or `null` renders "last refreshed unknown".
+       */
+      last_seen_at?: string | null;
       /**
        * Coord's OWN hostname for this device, carried verbatim.
        *
@@ -791,11 +822,31 @@ export type CoordHealthJoin =
       capability?: RunnerCapabilityRecord[] | null;
       runner_reports?: RunnerReportsMeta | null;
       /**
+       * Coord's runner-database verdict for this device, carried through
+       * verbatim (plan
+       * `2026-11-27-devops-runner-database-degraded-is-invisible-to-coord`
+       * Phase 6). `null`/absent is UNKNOWN, never `ok`; `MachineCard` renders
+       * it through `resolveRunnerReports`, which is the only place that
+       * decision is made.
+       */
+      runner_database?: RunnerDatabaseServed | null;
+      /**
        * The fleet-health BODY's `runner_reports_scrape_up`, copied onto each
        * row so a row whose reports are `null` can say whether that is coord's
        * read failing (`false`) rather than the runner's silence.
        */
       runner_reports_scrape_up?: boolean;
+      /**
+       * Coord's per-lane freshness for this device, carried through verbatim
+       * (plan
+       * `2026-11-04-devops-a-silent-wsl-lane-reads-healthy-because-freshness-is-graded-on-the-newest-lane`).
+       * `[]` is a measurement; `null` (read failed) and absent (coord predates
+       * the field) are UNKNOWN, and this join must not normalise either to
+       * `[]`. `MachineCard` renders it through `resolveLaneFreshness`.
+       */
+      stale_lanes?: LaneAge[] | null;
+      /** The threshold `stale_lanes` was graded against, verbatim. */
+      sample_stale_after_secs?: number | null;
     }
   | { matched: false };
 

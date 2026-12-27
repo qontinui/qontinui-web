@@ -2,7 +2,7 @@
   "version": "1.0",
   "id": "overview-domain-cost-did-not-compound",
   "name": "OverviewDomainCostDidNotCompound",
-  "description": "Project Overview (/overview), the 'What each domain has cost' section — plan 2026-09-20-the-second-ratchet-domain-is-operations-and-its-cost-is-compared-to-the-first Phase 8. metadata.routeStubs fulfills GET /api/v1/operations/domain-cost with the fixture at frontend/test-fixtures/domain-cost/did-not-compound.json (DomainCostSection.test.tsx pins the stub body to that file), so the verdict line, the readout table's 'what the fleet does' sentence and the per-domain cards render deterministically. The ledger is its own read, rendered outside the intent documents' states, so the hermetic lane's 502 on the intent read does not hide it. Authored from the component source and its vitest render, NOT from a live UI Bridge snapshot (no dev stack on the authoring box): run it through Spec CI before counting it green. Each text assertion carries its expected text twice: as `expected` for a containsText-aware spec-check, and as `target.criteria.textContains`, because Spec CI's harness matches `target.criteria` alone and would otherwise check only that the element exists.",
+  "description": "Project Overview (/overview), the 'What each domain has cost' section — plan 2026-09-20-the-second-ratchet-domain-is-operations-and-its-cost-is-compared-to-the-first Phase 8. metadata.routeStubs fulfills GET /api/v1/operations/domain-cost with the fixture at frontend/test-fixtures/domain-cost/did-not-compound.json (DomainCostSection.test.tsx pins the stub body to that file), so the verdict line, the readout table's 'what the fleet does' sentence and the per-domain cards render deterministically. The ledger is its own read, rendered outside the intent documents' states, so the hermetic lane's 502 on the intent read does not hide it. Authored from the component source and its vitest render, NOT from a live UI Bridge snapshot (no dev stack on the authoring box): run it through Spec CI before counting it green. Each text assertion carries its expected text twice: as `expected` for a containsText-aware spec-check, and as `target.criteria.textContains`, because Spec CI's harness matches `target.criteria` alone and would otherwise check only that the element exists. This fixture is forward-looking: both domains attained `perceive` and an attribution agreement of 0.9 is recorded, which coord serves only once Phase 6's stage-tagged attainment claims and the Phase-3 agreement producer exist. Until then every live body reads `stage_reached: null`, `agreement: null` and every pair UNFALSIFIABLE_AS_MEASURED (`no_common_attained_stage`), which is what the unfalsifiable spec renders.",
   "provenance": {
     "source": "ai-generated",
     "appId": "qontinui-web"
@@ -14,10 +14,9 @@
       "second-ratchet",
       "route-stub"
     ],
-    "extraSettleMs": 2500,
     "settleUntilPresent": [
       {
-        "id": "overview.summary.domain-cost.verdict-sentence"
+        "id": "overview.summary.domain-cost.comparison-0.verdict-sentence"
       }
     ],
     "routeStubs": [
@@ -32,17 +31,29 @@
             "repo": "qontinui/qontinui-dev-notes",
             "path": "steering/autonomy-domains.toml",
             "sha": "0123456789abcdef0123456789abcdef01234567",
+            "registry_scope": "tenant",
             "read_at": "2026-09-30T10:00:00Z"
           },
           "population": {
-            "units_n": 120,
+            "units_n": 99,
             "excluded_shepherd_n": 4,
             "restamp_burst_minutes_n": 0
           },
           "unattributed_units_n": 12,
           "as_of_scope": {
-            "historical": [],
-            "as_of_now": []
+            "historical": [
+              "population_created_at",
+              "work_unit_status",
+              "wall_clock_secs",
+              "prs_landed_at",
+              "operator_touches_emitted_at"
+            ],
+            "as_of_now": [
+              "area",
+              "roster",
+              "citation_membership",
+              "allocation_ledger"
+            ]
           },
           "roster": {
             "domains": [
@@ -64,11 +75,12 @@
             "shared_areas": [
               "coord-mcp"
             ],
-            "compare": {
-              "numerator": "operations",
-              "denominator": "ux",
-              "source": "file_order"
-            }
+            "compare": [
+              {
+                "numerator": "operations",
+                "denominator": "ux"
+              }
+            ]
           },
           "roster_error": null,
           "roster_error_detail": null,
@@ -79,52 +91,57 @@
             "cost": {
               "work_units": {
                 "value": 6,
-                "coverage_n": 108,
-                "population_n": 120,
-                "basis": "units charged to this bucket by metadata.area",
+                "coverage_n": 84,
+                "population_n": 99,
+                "basis": "units charged to this bucket by metadata.area; coverage is the tenant's attribution coverage — units whose area maps onto the roster over every (non-shepherd) unit — because an unattributed unit could belong to any domain",
                 "by_status_class": {
-                  "shipped": 6,
-                  "in_flight": 0,
-                  "not_started": 0
+                  "attested": 0,
+                  "derived": 6,
+                  "free_known": 0,
+                  "off_vocabulary": 0,
+                  "unset": 0
                 }
               },
               "wall_clock_secs": {
                 "value": 36000,
                 "coverage_n": 6,
                 "population_n": 6,
-                "basis": "sum of (first_shipped_at - first_in_progress_at)",
+                "basis": "sum of (first_shipped_at - first_in_progress_at) in seconds over the bucket's shipped units, excluding units whose first_shipped_at falls in a restamp-burst minute (success_metric/development-speed's density rule; counted in excluded_restamp_n and not in population_n; null with all_restamp_excluded when that leaves no shipped unit); a unit is covered when it has both stamps and a non-negative span. Under as_of a unit with no status-history row at or before the cutoff has an unknown status and is outside the population (counted in status_unknown_n), so an as_of read's coverage can read higher than the present-time rule would give it",
                 "excluded_restamp_n": 0
               },
               "prs": {
                 "value": 6,
                 "coverage_n": 6,
                 "population_n": 6,
-                "basis": "distinct landed (repo, pr_number) citations"
+                "basis": "distinct (repo, pr_number) citations that LANDED (under as_of: landed at or before it, by the land stamp's merged_at), over the bucket's units; a unit is covered when every one of its citations has an evaluable land state and, under as_of, every LANDED citation has a land time"
               },
               "sessions": {
-                "value": 5,
-                "coverage_n": 6,
+                "value": null,
+                "coverage_n": 0,
                 "population_n": 6,
-                "basis": "distinct agent_id in coord.agent_worktrees by work_unit_id"
+                "basis": "UNKNOWN by construction: the only per-unit record of a session is a coord.agent_worktrees row (distinct agent_id carrying the unit's work_unit_id AND this tenant's tenant_id), and coord prunes a row once it has sat merged for COORD_AGENT_WT_MERGED_GRACE_SECS (default 1 h) or abandoned for COORD_AGENT_WT_ABANDONED_TIMEOUT_SECS (default 24 h). What survives is a floor biased toward in-flight work, never a unit's cost, so value is null (allocations_pruned) and retained_floor_n carries the distinct agents the ledger still holds for the bucket's units (an allocation that did not pass work_unit_id is not among them)",
+                "reason": "allocations_pruned",
+                "retained_floor_n": 5
               },
               "sessions_trailer": {
                 "value": null,
                 "coverage_n": 0,
                 "population_n": 6,
-                "basis": "Session-Id commit trailers: no producer",
+                "basis": "Session-Id commit trailers: coord parses them on demand and stores none (vet V11), so no producer exists",
                 "reason": "no_producer"
               },
               "operator_touches": {
-                "value": 1,
-                "coverage_n": 30,
-                "population_n": 40,
-                "basis": "coord.operator_touches rows by work_unit_id"
+                "value": null,
+                "coverage_n": 0,
+                "population_n": 0,
+                "basis": "coord.operator_touches rows whose work_unit_id is one of the bucket's units; coverage is tenant-wide — touch rows carrying any work_unit_id over every touch row in the window",
+                "reason": "store_empty"
               },
               "tokens": {
                 "value": null,
                 "coverage_n": 0,
                 "population_n": 6,
-                "basis": "per-unit token spend: no producer",
+                "basis": "per-unit token spend: no producer records it anywhere coord can read (plan fork F4)",
                 "reason": "no_producer"
               }
             },
@@ -135,8 +152,39 @@
                 "area": "coord-mcp",
                 "first_consumer": null,
                 "reason": "no_consumer_record"
+              },
+              {
+                "slug": "2026-09-02-shared-twin-gates",
+                "area": "coord-mcp",
+                "first_consumer": null,
+                "reason": "no_consumer_record"
+              },
+              {
+                "slug": "2026-09-03-shared-twin-claims",
+                "area": "coord-mcp",
+                "first_consumer": null,
+                "reason": "no_consumer_record"
+              },
+              {
+                "slug": "2026-09-04-shared-twin-findings",
+                "area": "coord-mcp",
+                "first_consumer": null,
+                "reason": "no_consumer_record"
+              },
+              {
+                "slug": "2026-09-05-shared-twin-memory",
+                "area": "coord-mcp",
+                "first_consumer": null,
+                "reason": "no_consumer_record"
+              },
+              {
+                "slug": "2026-09-06-shared-twin-sessions",
+                "area": "coord-mcp",
+                "first_consumer": null,
+                "reason": "no_consumer_record"
               }
-            ]
+            ],
+            "units_truncated": false
           },
           "unmapped_areas": [
             {
@@ -144,7 +192,10 @@
               "count": 3
             }
           ],
-          "comparison_reason": null,
+          "unmapped_areas_truncated": false,
+          "unmapped_areas_omitted": 0,
+          "unmapped_units_n": 3,
+          "comparisons_reason": null,
           "domains": [
             {
               "name": "ux",
@@ -157,53 +208,57 @@
               "cost": {
                 "work_units": {
                   "value": 40,
-                  "coverage_n": 108,
-                  "population_n": 120,
-                  "basis": "units charged to this bucket by metadata.area",
+                  "coverage_n": 84,
+                  "population_n": 99,
+                  "basis": "units charged to this bucket by metadata.area; coverage is the tenant's attribution coverage — units whose area maps onto the roster over every (non-shepherd) unit — because an unattributed unit could belong to any domain",
                   "by_status_class": {
-                    "shipped": 40,
-                    "in_flight": 0,
-                    "not_started": 0
+                    "attested": 0,
+                    "derived": 40,
+                    "free_known": 0,
+                    "off_vocabulary": 0,
+                    "unset": 0
                   }
                 },
                 "wall_clock_secs": {
                   "value": 144000,
                   "coverage_n": 40,
                   "population_n": 40,
-                  "basis": "sum of (first_shipped_at - first_in_progress_at)",
+                  "basis": "sum of (first_shipped_at - first_in_progress_at) in seconds over the bucket's shipped units, excluding units whose first_shipped_at falls in a restamp-burst minute (success_metric/development-speed's density rule; counted in excluded_restamp_n and not in population_n; null with all_restamp_excluded when that leaves no shipped unit); a unit is covered when it has both stamps and a non-negative span. Under as_of a unit with no status-history row at or before the cutoff has an unknown status and is outside the population (counted in status_unknown_n), so an as_of read's coverage can read higher than the present-time rule would give it",
                   "excluded_restamp_n": 0
                 },
                 "prs": {
                   "value": 44,
                   "coverage_n": 40,
                   "population_n": 40,
-                  "basis": "distinct landed (repo, pr_number) citations"
+                  "basis": "distinct (repo, pr_number) citations that LANDED (under as_of: landed at or before it, by the land stamp's merged_at), over the bucket's units; a unit is covered when every one of its citations has an evaluable land state and, under as_of, every LANDED citation has a land time"
                 },
                 "sessions": {
-                  "value": 30,
-                  "coverage_n": 40,
+                  "value": null,
+                  "coverage_n": 0,
                   "population_n": 40,
-                  "basis": "distinct agent_id in coord.agent_worktrees by work_unit_id"
+                  "basis": "UNKNOWN by construction: the only per-unit record of a session is a coord.agent_worktrees row (distinct agent_id carrying the unit's work_unit_id AND this tenant's tenant_id), and coord prunes a row once it has sat merged for COORD_AGENT_WT_MERGED_GRACE_SECS (default 1 h) or abandoned for COORD_AGENT_WT_ABANDONED_TIMEOUT_SECS (default 24 h). What survives is a floor biased toward in-flight work, never a unit's cost, so value is null (allocations_pruned) and retained_floor_n carries the distinct agents the ledger still holds for the bucket's units (an allocation that did not pass work_unit_id is not among them)",
+                  "reason": "allocations_pruned",
+                  "retained_floor_n": 30
                 },
                 "sessions_trailer": {
                   "value": null,
                   "coverage_n": 0,
                   "population_n": 40,
-                  "basis": "Session-Id commit trailers: no producer",
+                  "basis": "Session-Id commit trailers: coord parses them on demand and stores none (vet V11), so no producer exists",
                   "reason": "no_producer"
                 },
                 "operator_touches": {
                   "value": null,
                   "coverage_n": 0,
                   "population_n": 0,
-                  "basis": "coord.operator_touches rows by work_unit_id",
+                  "basis": "coord.operator_touches rows whose work_unit_id is one of the bucket's units; coverage is tenant-wide — touch rows carrying any work_unit_id over every touch row in the window",
                   "reason": "store_empty"
                 },
                 "tokens": {
                   "value": null,
                   "coverage_n": 0,
                   "population_n": 40,
-                  "basis": "per-unit token spend: no producer",
+                  "basis": "per-unit token spend: no producer records it anywhere coord can read (plan fork F4)",
                   "reason": "no_producer"
                 }
               }
@@ -219,129 +274,134 @@
               "cost": {
                 "work_units": {
                   "value": 38,
-                  "coverage_n": 108,
-                  "population_n": 120,
-                  "basis": "units charged to this bucket by metadata.area",
+                  "coverage_n": 84,
+                  "population_n": 99,
+                  "basis": "units charged to this bucket by metadata.area; coverage is the tenant's attribution coverage — units whose area maps onto the roster over every (non-shepherd) unit — because an unattributed unit could belong to any domain",
                   "by_status_class": {
-                    "shipped": 38,
-                    "in_flight": 0,
-                    "not_started": 0
+                    "attested": 0,
+                    "derived": 38,
+                    "free_known": 0,
+                    "off_vocabulary": 0,
+                    "unset": 0
                   }
                 },
                 "wall_clock_secs": {
                   "value": 136800,
                   "coverage_n": 38,
                   "population_n": 38,
-                  "basis": "sum of (first_shipped_at - first_in_progress_at)",
+                  "basis": "sum of (first_shipped_at - first_in_progress_at) in seconds over the bucket's shipped units, excluding units whose first_shipped_at falls in a restamp-burst minute (success_metric/development-speed's density rule; counted in excluded_restamp_n and not in population_n; null with all_restamp_excluded when that leaves no shipped unit); a unit is covered when it has both stamps and a non-negative span. Under as_of a unit with no status-history row at or before the cutoff has an unknown status and is outside the population (counted in status_unknown_n), so an as_of read's coverage can read higher than the present-time rule would give it",
                   "excluded_restamp_n": 0
                 },
                 "prs": {
                   "value": 41,
                   "coverage_n": 38,
                   "population_n": 38,
-                  "basis": "distinct landed (repo, pr_number) citations"
+                  "basis": "distinct (repo, pr_number) citations that LANDED (under as_of: landed at or before it, by the land stamp's merged_at), over the bucket's units; a unit is covered when every one of its citations has an evaluable land state and, under as_of, every LANDED citation has a land time"
                 },
                 "sessions": {
-                  "value": 29,
-                  "coverage_n": 38,
+                  "value": null,
+                  "coverage_n": 0,
                   "population_n": 38,
-                  "basis": "distinct agent_id in coord.agent_worktrees by work_unit_id"
+                  "basis": "UNKNOWN by construction: the only per-unit record of a session is a coord.agent_worktrees row (distinct agent_id carrying the unit's work_unit_id AND this tenant's tenant_id), and coord prunes a row once it has sat merged for COORD_AGENT_WT_MERGED_GRACE_SECS (default 1 h) or abandoned for COORD_AGENT_WT_ABANDONED_TIMEOUT_SECS (default 24 h). What survives is a floor biased toward in-flight work, never a unit's cost, so value is null (allocations_pruned) and retained_floor_n carries the distinct agents the ledger still holds for the bucket's units (an allocation that did not pass work_unit_id is not among them)",
+                  "reason": "allocations_pruned",
+                  "retained_floor_n": 29
                 },
                 "sessions_trailer": {
                   "value": null,
                   "coverage_n": 0,
                   "population_n": 38,
-                  "basis": "Session-Id commit trailers: no producer",
+                  "basis": "Session-Id commit trailers: coord parses them on demand and stores none (vet V11), so no producer exists",
                   "reason": "no_producer"
                 },
                 "operator_touches": {
                   "value": null,
                   "coverage_n": 0,
                   "population_n": 0,
-                  "basis": "coord.operator_touches rows by work_unit_id",
+                  "basis": "coord.operator_touches rows whose work_unit_id is one of the bucket's units; coverage is tenant-wide — touch rows carrying any work_unit_id over every touch row in the window",
                   "reason": "store_empty"
                 },
                 "tokens": {
                   "value": null,
                   "coverage_n": 0,
                   "population_n": 38,
-                  "basis": "per-unit token spend: no producer",
+                  "basis": "per-unit token spend: no producer records it anywhere coord can read (plan fork F4)",
                   "reason": "no_producer"
                 }
               }
             }
           ],
-          "comparison": {
-            "numerator": "operations",
-            "denominator": "ux",
-            "source": "file_order",
-            "marginal_basis": "marginal = domain-specific cost: shared units are charged to no domain until a per-unit first-consumer record exists (shared.shared_unassigned_n)",
-            "coverage_floor": 0.6,
-            "compared_stage": "perceive",
-            "ratios_informational": false,
-            "dimensions": {
-              "work_units": {
-                "R": 0.95,
-                "reason": null,
-                "numerator_value": 38,
-                "denominator_value": 40,
-                "numerator_coverage": 0.9,
-                "denominator_coverage": 0.9
+          "comparisons": [
+            {
+              "numerator": "operations",
+              "denominator": "ux",
+              "marginal_basis": "marginal = domain-specific cost: shared units are charged to no domain until a per-unit first-consumer record exists (shared.shared_unassigned_n)",
+              "coverage_floor": 0.6,
+              "compared_stage": "perceive",
+              "ratios_informational": false,
+              "dimensions": {
+                "work_units": {
+                  "R": 0.95,
+                  "reason": null,
+                  "numerator_value": 38,
+                  "denominator_value": 40,
+                  "numerator_coverage": 0.8484848484848485,
+                  "denominator_coverage": 0.8484848484848485
+                },
+                "wall_clock_secs": {
+                  "R": 0.95,
+                  "reason": null,
+                  "numerator_value": 136800,
+                  "denominator_value": 144000,
+                  "numerator_coverage": 1.0,
+                  "denominator_coverage": 1.0
+                },
+                "prs": {
+                  "R": 0.9318181818181818,
+                  "reason": null,
+                  "numerator_value": 41,
+                  "denominator_value": 44,
+                  "numerator_coverage": 1.0,
+                  "denominator_coverage": 1.0
+                },
+                "sessions": {
+                  "R": null,
+                  "reason": "value_unknown",
+                  "numerator_value": null,
+                  "denominator_value": null,
+                  "numerator_coverage": 0.0,
+                  "denominator_coverage": 0.0
+                },
+                "sessions_trailer": {
+                  "R": null,
+                  "reason": "value_unknown",
+                  "numerator_value": null,
+                  "denominator_value": null,
+                  "numerator_coverage": 0.0,
+                  "denominator_coverage": 0.0
+                },
+                "operator_touches": {
+                  "R": null,
+                  "reason": "value_unknown",
+                  "numerator_value": null,
+                  "denominator_value": null,
+                  "numerator_coverage": null,
+                  "denominator_coverage": null
+                },
+                "tokens": {
+                  "R": null,
+                  "reason": "value_unknown",
+                  "numerator_value": null,
+                  "denominator_value": null,
+                  "numerator_coverage": 0.0,
+                  "denominator_coverage": 0.0
+                }
               },
-              "wall_clock_secs": {
-                "R": 0.95,
-                "reason": null,
-                "numerator_value": 136800,
-                "denominator_value": 144000,
-                "numerator_coverage": 1.0,
-                "denominator_coverage": 1.0
-              },
-              "prs": {
-                "R": 0.931818,
-                "reason": null,
-                "numerator_value": 41,
-                "denominator_value": 44,
-                "numerator_coverage": 1.0,
-                "denominator_coverage": 1.0
-              },
-              "sessions": {
-                "R": 0.966667,
-                "reason": null,
-                "numerator_value": 29,
-                "denominator_value": 30,
-                "numerator_coverage": 1.0,
-                "denominator_coverage": 1.0
-              },
-              "sessions_trailer": {
-                "R": null,
-                "reason": "value_unknown",
-                "numerator_value": null,
-                "denominator_value": null,
-                "numerator_coverage": 0.0,
-                "denominator_coverage": 0.0
-              },
-              "operator_touches": {
-                "R": null,
-                "reason": "value_unknown",
-                "numerator_value": null,
-                "denominator_value": null,
-                "numerator_coverage": null,
-                "denominator_coverage": null
-              },
-              "tokens": {
-                "R": null,
-                "reason": "value_unknown",
-                "numerator_value": null,
-                "denominator_value": null,
-                "numerator_coverage": 0.0,
-                "denominator_coverage": 0.0
-              }
-            },
-            "agreement": 0.9,
-            "agreement_reason": null,
-            "verdict": "DID_NOT_COMPOUND",
-            "verdict_reason": "work-unit R 0.950 >= 0.8, wall-clock R 0.950 agrees, attribution agreement 0.90"
-          }
+              "agreement": 0.9,
+              "agreement_reason": null,
+              "verdict": "DID_NOT_COMPOUND",
+              "verdict_reason": "work-unit R 0.950 >= 0.8, wall-clock R 0.950 agrees, attribution agreement 0.90"
+            }
+          ]
         }
       }
     ]
@@ -378,7 +438,7 @@
           "target": {
             "type": "search",
             "criteria": {
-              "id": "overview.summary.domain-cost.verdict-sentence",
+              "id": "overview.summary.domain-cost.comparison-0.verdict-sentence",
               "textContains": "Stop opening new domains, and run the twin audit before any domain-3 work is ranked."
             },
             "label": "the readout table's DID NOT COMPOUND action sentence"
@@ -397,7 +457,7 @@
           "target": {
             "type": "search",
             "criteria": {
-              "id": "overview.summary.domain-cost.verdict",
+              "id": "overview.summary.domain-cost.comparison-0.verdict",
               "textContains": "Did not compound"
             },
             "label": "the DID_NOT_COMPOUND verdict badge"
@@ -416,7 +476,7 @@
           "target": {
             "type": "search",
             "criteria": {
-              "id": "overview.summary.domain-cost.agreement",
+              "id": "overview.summary.domain-cost.comparison-0.agreement",
               "textContains": "Attribution agreement: 0.90"
             },
             "label": "the attribution agreement the verdict required"
@@ -435,7 +495,7 @@
           "target": {
             "type": "search",
             "criteria": {
-              "id": "overview.summary.domain-cost.ratio-work_units",
+              "id": "overview.summary.domain-cost.comparison-0.ratio-work_units",
               "textContains": "0.95"
             },
             "label": "the work-unit cost ratio"

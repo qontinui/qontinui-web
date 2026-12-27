@@ -362,8 +362,12 @@ class TestMintSelfGuardsRaceAndBoundary:
             return await real_execute(stmt, *args, **kwargs)
 
         monkeypatch.setattr(async_db_session, "execute", execute)
-        with pytest.raises(dmk_crud.DeviceMachineKeyStillUsableError):
+        # Still the 409-mapped StillUsable for /self-mint, but as the precise
+        # subclass, so the pairing auto-mint can report a lost race rather
+        # than claim it found a usable key.
+        with pytest.raises(dmk_crud.DeviceMachineKeyConcurrentMintError) as exc:
             await _self_mint(async_db_session, device_id)
+        assert isinstance(exc.value, dmk_crud.DeviceMachineKeyStillUsableError)
         monkeypatch.undo()
 
         # Session still usable (savepoint), and the winner's key is intact.
@@ -427,46 +431,6 @@ class TestMintSelfGuardsRaceAndBoundary:
             await _self_mint(async_db_session, device_id)
 
 
-class TestViolatedConstraint:
-    """``_violated_constraint`` prefers the driver's structured name."""
-
-    @staticmethod
-    def _exc(orig: BaseException):
-        from sqlalchemy.exc import IntegrityError
-
-        return IntegrityError("INSERT ...", {}, orig)
-
-    def test_structured_name_on_cause(self) -> None:
-        class _PgError(Exception):
-            constraint_name = dmk_crud._DEVICE_UNIQUE_CONSTRAINT
-
-        translated = Exception("unrelated message text")
-        translated.__cause__ = _PgError()
-        assert (
-            dmk_crud._violated_constraint(self._exc(translated))
-            == dmk_crud._DEVICE_UNIQUE_CONSTRAINT
-        )
-
-    def test_structured_name_wins_over_message_text(self) -> None:
-        class _PgError(Exception):
-            constraint_name = "some_other_constraint"
-
-        translated = Exception(f"mentions {dmk_crud._DEVICE_UNIQUE_CONSTRAINT}")
-        translated.__cause__ = _PgError()
-        assert (
-            dmk_crud._violated_constraint(self._exc(translated))
-            == "some_other_constraint"
-        )
-
-    def test_text_fallback_and_unknown(self) -> None:
-        text_only = Exception(f'duplicate key "{dmk_crud._DEVICE_UNIQUE_CONSTRAINT}"')
-        assert (
-            dmk_crud._violated_constraint(self._exc(text_only))
-            == dmk_crud._DEVICE_UNIQUE_CONSTRAINT
-        )
-        assert dmk_crud._violated_constraint(self._exc(Exception("nope"))) is None
-
-
 @pytest.mark.asyncio
 class TestSelfMintOtherIntegrityError:
     async def test_other_integrity_error_is_reraised_not_mapped_to_409(
@@ -487,7 +451,9 @@ class TestSelfMintOtherIntegrityError:
                 isinstance(o, DeviceMachineCredential) for o in async_db_session.new
             ):
                 raised["n"] += 1
-                raise IntegrityError("INSERT ...", {}, Exception("other_constraint"))
+                violation = Exception("driver text withheld")
+                violation.constraint_name = "other_constraint"  # type: ignore[attr-defined]
+                raise IntegrityError("INSERT ...", {}, violation)
             return await real_flush(*args, **kwargs)
 
         monkeypatch.setattr(async_db_session, "flush", flush)

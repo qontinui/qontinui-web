@@ -10,7 +10,7 @@
  *
  * | slot | what this surface puts in it |
  * |---|---|
- * | `why` | the row class, in the operator's words — which halves of the join exist |
+ * | `why` | the row class, in the operator's words — which halves of the join exist — and the row's identity: machine, Claude account, kind, heartbeat |
  * | `problems` | the coordination answer: claims held, agent status, what is blocked |
  * | `actions` | Open full view ↗, and the two transcript stores |
  * | `history` | the coord lineage timeline (worktree / claim / build / merge) |
@@ -38,6 +38,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { SubprojectChipCell } from "@/components/admin/coord/subprojects/SubprojectChip";
+import type { SubprojectChip } from "@/components/admin/coord/subprojects/subprojectStatus";
 import { Lock } from "lucide-react";
 import { RecordDetail, relativeTime } from "@/components/console";
 import { Badge } from "@/components/ui/badge";
@@ -56,13 +58,24 @@ import {
   foldRevalidation,
   type HalfResult,
 } from "./sessionKeyResolution";
+import type { AccountCell } from "./sessionAccount";
 import {
   agentSessionId,
   hasAgentHalf,
   hasLifecycleHalf,
   rowClassExplanation,
   type ConsolidatedSessionRow,
+  type HalfExtent,
 } from "./sessionConsoleStatus";
+import {
+  AccountValue,
+  HeartbeatValue,
+  KindValue,
+  MachineValue,
+  accountState,
+  machineTitle,
+  type MachineLabel,
+} from "./SessionRowIdentity";
 import { TranscriptStoresPanel } from "./TranscriptStoresPanel";
 import type { TranscriptStoresState } from "./TranscriptStoresPanel";
 import type { AgentStatus, LineageAction, SessionClaim } from "./types";
@@ -119,8 +132,11 @@ export function useSessionCoordination(
     lineage: IDLE,
   });
 
-  const { claims: readClaims, agents: readAgents, lineage: readLineage } =
-    readers;
+  const {
+    claims: readClaims,
+    agents: readAgents,
+    lineage: readLineage,
+  } = readers;
 
   /**
    * Issue all three reads once. `refresh` is `false` for the read that opens
@@ -174,7 +190,10 @@ export function useSessionCoordination(
         readLineage ?? getSessionLineage,
         (r) => r.actions ?? [],
         (lineage) =>
-          setState((prev) => ({ ...prev, lineage: fold(prev.lineage, lineage) }))
+          setState((prev) => ({
+            ...prev,
+            lineage: fold(prev.lineage, lineage),
+          }))
       );
 
       return ctrl;
@@ -213,26 +232,63 @@ export function useSessionCoordination(
 
 export interface SessionRowExpansionProps {
   row: ConsolidatedSessionRow;
+  /**
+   * The row's Account cell, as its column renders it. Required rather than
+   * re-derived here: the console derives it once per row (it also feeds the
+   * account facet), and a second derivation could disagree with the column.
+   */
+  account: AccountCell;
+  /** device_id → the console's machine label, the one the column renders. */
+  machineLabel: MachineLabel;
+  /**
+   * The lifecycle half's extent. While it is full or of unknown size, an
+   * `agent_only` row's explanation is narrowed to the lifecycle rows coord
+   * served (`rowClassExplanation`); absent, the class's own claim stands.
+   */
+  lifecycleHalf?: HalfExtent;
   coordination: SessionCoordination;
   stores: TranscriptStoresState;
   /** Injected for tests so relative timestamps are deterministic. */
   now?: number;
+  /** The session's subproject (plan 2026-11-08 subprojects, Phase 6): the
+   *  row's line names it; this is where it opens, since the line is one
+   *  button. Absent on a surface that does not look it up. */
+  subproject?: SubprojectChip;
 }
 
 export function SessionRowExpansion({
   row,
+  account,
+  machineLabel,
+  lifecycleHalf,
   coordination,
   stores,
   now,
+  subproject,
 }: SessionRowExpansionProps) {
   const agentId = agentSessionId(row);
 
   return (
     <RecordDetail
       data-testid="sessions-console-detail"
-      why={<p className="text-muted-foreground">{rowClassExplanation(row)}</p>}
+      why={
+        <div className="space-y-2">
+          <p className="text-muted-foreground">
+            {rowClassExplanation(row, { lifecycle: lifecycleHalf })}
+          </p>
+          <IdentityList
+            row={row}
+            account={account}
+            machineLabel={machineLabel}
+            now={now}
+          />
+        </div>
+      }
       problems={
-        <div className="space-y-2" data-testid="sessions-console-detail-coordination">
+        <div
+          className="space-y-2"
+          data-testid="sessions-console-detail-coordination"
+        >
           <p className="text-xs font-medium text-muted-foreground">
             Coordination — claims and agent status
           </p>
@@ -308,6 +364,15 @@ export function SessionRowExpansion({
             >
               Open full view ↗
             </Link>
+            {subproject !== undefined && (
+              <span className="text-xs text-muted-foreground">
+                Subproject:{" "}
+                <SubprojectChipCell
+                  chip={subproject}
+                  data-testid="sessions-console-detail-subproject"
+                />
+              </span>
+            )}
           </div>
           <TranscriptStoresPanel
             live={stores.live}
@@ -317,7 +382,10 @@ export function SessionRowExpansion({
         </div>
       }
       history={
-        <div className="space-y-2" data-testid="sessions-console-detail-lineage">
+        <div
+          className="space-y-2"
+          data-testid="sessions-console-detail-lineage"
+        >
           <p className="text-xs font-medium text-muted-foreground">
             Lineage — worktrees, claims, builds, merges
           </p>
@@ -366,6 +434,68 @@ export function SessionRowExpansion({
         </dl>
       }
     />
+  );
+}
+
+/**
+ * The row's identity, ALWAYS rendered: machine, Claude account, session kind
+ * and last heartbeat.
+ *
+ * A console narrower than the row's budget hides these as columns
+ * (`SessionsConsole.tsx`), and `no-widget-may-hide-identifying-text` allows
+ * that only because they are named here. Every value goes through the same
+ * renderer as its column (`SessionRowIdentity.tsx`), so it dashes here for
+ * exactly the reason the cell does, with the same sentence in the title. The
+ * values wrap rather than truncate: this is where the full text lives.
+ */
+function IdentityList({
+  row,
+  account,
+  machineLabel,
+  now,
+}: {
+  row: ConsolidatedSessionRow;
+  account: AccountCell;
+  machineLabel: MachineLabel;
+  now?: number;
+}) {
+  return (
+    <dl
+      className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-0.5 text-xs"
+      data-testid="sessions-console-expansion-identity"
+    >
+      <dt className="text-muted-foreground">machine</dt>
+      <dd
+        className="min-w-0 break-words"
+        title={machineTitle(row)}
+        data-testid="sessions-console-expansion-identity-machine"
+      >
+        <MachineValue row={row} machineLabel={machineLabel} />
+      </dd>
+      <dt className="text-muted-foreground">Claude account</dt>
+      <dd
+        className="min-w-0 break-words"
+        title={account.title}
+        data-account-state={accountState(account)}
+        data-testid="sessions-console-expansion-identity-account"
+      >
+        <AccountValue account={account} />
+      </dd>
+      <dt className="text-muted-foreground">kind</dt>
+      <dd
+        className="min-w-0 break-words"
+        data-testid="sessions-console-expansion-identity-kind"
+      >
+        <KindValue row={row} />
+      </dd>
+      <dt className="text-muted-foreground">last heartbeat</dt>
+      <dd
+        className="min-w-0 tabular-nums"
+        data-testid="sessions-console-expansion-identity-heartbeat"
+      >
+        <HeartbeatValue row={row} now={now} />
+      </dd>
+    </dl>
   );
 }
 

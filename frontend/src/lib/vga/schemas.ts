@@ -16,7 +16,7 @@ export const bboxSchema = z.object({
 });
 
 export const vgaElementSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   label: z.string().min(1),
   prompt: z.string().min(1),
   bbox: bboxSchema,
@@ -25,17 +25,17 @@ export const vgaElementSchema = z.object({
 });
 
 export const vgaStateSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string().min(1),
   elements: z.array(vgaElementSchema),
   blocking: z.boolean(),
 });
 
 export const vgaTransitionSchema = z.object({
-  id: z.string().uuid(),
-  from_state_id: z.string().uuid(),
-  to_state_id: z.string().uuid(),
-  trigger_element_id: z.string().uuid(),
+  id: z.guid(),
+  from_state_id: z.guid(),
+  to_state_id: z.guid(),
+  trigger_element_id: z.guid(),
 });
 
 export const vgaStateGraphSchema = z.object({
@@ -53,7 +53,7 @@ export const groundRequestSchema = z.object({
   // When either is absent (one-off probes, authoring a fresh SM), the
   // shadow-log side effect is skipped — the grounding result itself is
   // always returned.
-  stateMachineId: z.string().uuid().optional(),
+  stateMachineId: z.guid().optional(),
   targetProcess: z.string().optional(),
 });
 
@@ -62,7 +62,7 @@ export const proposeRequestSchema = z.object({
   categories: z.array(z.string().min(1)).optional(),
   // Same optional shadow-sample context as /api/vga/ground. See the
   // comment there for semantics.
-  stateMachineId: z.string().uuid().optional(),
+  stateMachineId: z.guid().optional(),
   targetProcess: z.string().optional(),
 });
 
@@ -103,7 +103,7 @@ export const patchStateRequestSchema = z
 export const importStateRequestSchema = z.object({
   name: z.string().min(1).optional(),
   canonical: z.object({
-    id: z.string().uuid().optional(),
+    id: z.guid().optional(),
     name: z.string().min(1),
     target_process: z.string().min(1),
     target_os: z.string().min(1),
@@ -115,7 +115,7 @@ export const importStateRequestSchema = z.object({
 });
 
 export const correctionRequestSchema = z.object({
-  stateMachineId: z.string().uuid(),
+  stateMachineId: z.guid(),
   imageBase64: z.string().min(1),
   prompt: z.string().min(1),
   correctedBbox: bboxSchema,

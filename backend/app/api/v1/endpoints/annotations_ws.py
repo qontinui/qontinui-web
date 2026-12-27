@@ -716,15 +716,14 @@ class AnnotationWebSocketHandler(BaseWebSocketHandler):
 async def websocket_endpoint(
     websocket: WebSocket,
     annotation_set_id: str,
-    token: str | None = None,
 ) -> None:
     """WebSocket endpoint for real-time annotation collaboration.
 
     Connection URL:
-        ws://localhost:8000/api/v1/ws/annotations/{annotation_set_id}?token=<jwt_token>
+        ws://localhost:8000/api/v1/ws/annotations/{annotation_set_id}
 
-    Query Parameters:
-        token: JWT access token for authentication
+    Auth: :func:`app.api.deps.resolve_ws_bearer` (header, ``qontinui.bearer``
+    subprotocol, the legacy ``?token=``, then the ``access_token`` cookie).
 
     Message Types (Client -> Server):
         - heartbeat: Keep connection alive
@@ -774,6 +773,5 @@ async def websocket_endpoint(
     handler = AnnotationWebSocketHandler()
     await handler.handle_connection(
         websocket,
-        token=token,
         annotation_set_id=annotation_set_id,
     )

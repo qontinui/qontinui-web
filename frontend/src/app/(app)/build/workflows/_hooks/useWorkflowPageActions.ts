@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import * as workflowApi from "@/lib/api/unified-workflows";
 import { useDispatchRunnerApi } from "@/lib/runner-api";
 import type { UnifiedWorkflow } from "@/types/unified-workflow";
+import { NEW_WORKFLOW } from "@/types/unified-workflow";
 import { toast } from "sonner";
 
 export function useWorkflowPageActions(
@@ -20,12 +21,7 @@ export function useWorkflowPageActions(
     setIsCreatingManually(true);
     try {
       const newWorkflow = await workflowApi.createWorkflow({
-        name: "New Workflow",
-        description: "",
-        setupSteps: [],
-        verificationSteps: [],
-        agenticSteps: [],
-        completionSteps: [],
+        ...NEW_WORKFLOW,
       });
       setSelectedWorkflow(newWorkflow);
     } catch {

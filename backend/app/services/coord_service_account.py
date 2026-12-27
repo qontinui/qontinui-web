@@ -158,17 +158,19 @@ class CoordServiceAccountClient:
 
     # -- proxied reads --------------------------------------------------
 
-    async def _headers(self, acting_user_id: str) -> dict[str, str]:
+    async def _headers(self, acting_user_id: str | None) -> dict[str, str]:
+        """The service bearer, plus the acting human when there is one. A
+        scheduler tick acts for nobody, so it sends no ``X-Qontinui-User-Id``."""
         token = await self._ensure_token()
-        return {
-            "Authorization": f"Bearer {token}",
-            "X-Qontinui-User-Id": acting_user_id,
-        }
+        headers = {"Authorization": f"Bearer {token}"}
+        if acting_user_id is not None:
+            headers["X-Qontinui-User-Id"] = acting_user_id
+        return headers
 
     async def _post(
         self,
         path: str,
-        acting_user_id: str,
+        acting_user_id: str | None,
         json_body: object | None = None,
     ) -> tuple[int, object]:
         headers = await self._headers(acting_user_id)
@@ -222,6 +224,24 @@ class CoordServiceAccountClient:
             body = {"error": resp.text[:500]}
         return resp.status_code, body
 
+    # -- spend alerts (plan 2026-10-03-provider-reported-spend-…) ---------
+
+    async def get_tenant_admins(self, tenant_id: str) -> tuple[int, object]:
+        """``GET /coord/service/tenant-admins?tenant_id=`` — the tenant's
+        coord admins (``{admins: [{operator_id, email, cognito_sub}]}``), read
+        as web's service principal because a scheduler tick has no caller
+        whose bearer could be forwarded. Raises
+        :class:`CoordServiceAccountDisabledError` when the bridge is off."""
+        return await self.get(
+            "/coord/service/tenant-admins", params={"tenant_id": tenant_id}
+        )
+
+    async def post_spend_alert(self, body: dict[str, object]) -> tuple[int, object]:
+        """``POST /coord/spend-alerts`` — the agents' delivery of a spend
+        alert; tenant-scoped by ``body["tenant_id"]``. Acts for nobody (a
+        scheduler tick), so no ``X-Qontinui-User-Id``."""
+        return await self._post("/coord/spend-alerts", None, json_body=body)
+
     # -- device machine-key exchange (4b cold-start recovery) ------------
 
     async def mint_device_token(
@@ -230,7 +250,7 @@ class CoordServiceAccountClient:
         """Mint a device JWT for ``device_id`` via coord's service-mint.
 
         Rides web's trusted service identity: coord's
-        ``POST /coord/devices/{device_id}/service-mint`` accepts our service
+        ``POST /devices/{device_id}/service-mint`` accepts our service
         bearer and resolves the device's owner/tenant server-side from
         ``coord.devices`` (web never asserts them). Used by the ``dmk_``
         exchange endpoint after web has verified the credential.
@@ -241,7 +261,7 @@ class CoordServiceAccountClient:
         can surface a 503.
         """
         return await self._post(
-            f"/coord/devices/{device_id}/service-mint",
+            f"/devices/{device_id}/service-mint",
             acting_user_id,
             json_body=None,
         )

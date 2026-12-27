@@ -153,16 +153,17 @@ class Machine(Base):
     # Phase 2 P1: explicit environment binding. NULL = unbound (enroll then
     # falls back to the single-environment auto-bind).
     #
-    # NOT mapped as a ForeignKey in the ORM metadata (though devenv_02 DID add a
-    # DB-level FK with ON DELETE SET NULL, which is kept for prod integrity):
-    # environments.canonical_machine_id already references machines, so declaring
-    # the back-reference in metadata closes a machines<->environments cycle that
-    # `Base.metadata.sorted_tables` (the test harness's table ordering) cannot
-    # sort, breaking every devenv unit test. The DB FK still enforces integrity
-    # + nulls the binding on environment delete; the ORM just treats it as a
-    # plain column.
+    # ``use_alter``: environments.canonical_machine_id references machines, and
+    # ``Base.metadata.sorted_tables`` cannot sort a cycle without it.
     environment_id: Mapped[uuid.UUID | None] = mapped_column(
-        PGUUID(as_uuid=True), nullable=True
+        PGUUID(as_uuid=True),
+        ForeignKey(
+            "devenv.environments.id",
+            ondelete="SET NULL",
+            use_alter=True,
+            name="machines_environment_id_fkey",
+        ),
+        nullable=True,
     )
     # P3 bridge to coord's device registry (``coord.devices.device_id``).
     # Deliberately NOT a FK (cross-surface soft pointer; coord devices may be
@@ -197,6 +198,19 @@ class Machine(Base):
     ci_node_dispatched_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # The VERDICT of dispatching the config saved at ``ci_node_requested_at``,
+    # and of nothing else (migration ``devenv_11_ci_node_dispatch_verdict``).
+    # The same three fields the PUT answers with: coord's HTTP status, the
+    # machine code (coord's own or a web-owned one such as
+    # ``superseded_by_newer``), and the human sentence. Every save clears them
+    # in the same write that stores the config, and only the dispatch of THAT
+    # save may fill them (compare-and-set on ``ci_node_requested_at``).
+    # NULL = no verdict recorded (delivered, never attempted, transport
+    # failure, not paired, or a row from before the columns) — never read a
+    # NULL as "delivered"; ``ci_node_dispatched_at`` says what was handed off.
+    ci_node_dispatch_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ci_node_dispatch_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ci_node_dispatch_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
     # ---- Auto-enrollment provenance (plan 2026-08-05, Phase 3) ------------
     # How this machine row came to exist: ``manual`` (the owner created it in
     # the dashboard), ``dispatched`` (operator-pushed enroll directive), or
@@ -587,10 +601,7 @@ class AutoEnrollPolicy(Base):
     one-click machine revoke plus the ``enrollment_origin`` badge, which is
     what keeps that default honest rather than surprising.
 
-    ``target_environment_id`` is a SOFT reference with no FK, matching
-    :class:`Machine.environment_id` — declaring the relationship in ORM
-    metadata would close a machines<->environments cycle that the test
-    harness's table ordering cannot sort.
+    ``target_environment_id`` is a SOFT reference with no FK.
     """
 
     __tablename__ = "auto_enroll_policy"

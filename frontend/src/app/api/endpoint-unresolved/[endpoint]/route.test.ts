@@ -10,6 +10,11 @@ describe("/api/endpoint-unresolved/[endpoint]", () => {
   it.each([
     ["backend", "BACKEND_URL", /BACKEND_URL \(or NEXT_PUBLIC_API_URL\)/],
     ["coord", "COORD_URL", /Set COORD_URL/],
+    [
+      "telemetry",
+      "TELEMETRY_INGEST_UPSTREAM",
+      /Set TELEMETRY_INGEST_UPSTREAM to the base URL of the telemetry ingest/,
+    ],
   ])("%s → 503 naming %s", async (endpoint, envVar, nextAction) => {
     for (const handler of [GET, POST, DELETE]) {
       const res = await handler(

@@ -15,6 +15,7 @@ import {
   enrichElement,
   enrichElements,
   normalizeBboxes,
+  applyHierarchy,
   projectMedia,
   srcDigest,
 } from "./normalize";
@@ -136,7 +137,7 @@ describe("deriveInteractable", () => {
   it("is true for category interactive", () => {
     expect(deriveInteractable({ category: "interactive" })).toBe(true);
   });
-  it("is true for a non-empty actions array", () => {
+  it("is true for a non-empty actions array on a row with no category", () => {
     expect(deriveInteractable({ actions: ["click"] })).toBe(true);
   });
   it("is true for customActions", () => {
@@ -169,8 +170,206 @@ describe("deriveInteractable", () => {
   });
   it("a content element with a real handler is still interactable", () => {
     expect(
-      deriveInteractable({ category: "content", actions: ["click"] })
+      deriveInteractable({
+        category: "content",
+        actions: [],
+        customActions: [{ id: "copy" }],
+      })
     ).toBe(true);
+  });
+});
+
+/**
+ * The SDK 0.46 verb table's universal row (`EVERY_ELEMENT` in ui-bridge
+ * `packages/ui-bridge/src/core/element-kind.ts` at ui-bridge-v0.46.0), in its
+ * canonical order: what EVERY element kind advertises, media rows included.
+ */
+const EVERY_ELEMENT_VERBS_046 = [
+  "click",
+  "hoverClick",
+  "doubleClick",
+  "rightClick",
+  "middleClick",
+  "sendKeys",
+  "focus",
+  "blur",
+  "hover",
+  "unhover",
+  "scroll",
+  "scrollIntoView",
+  "drag",
+];
+
+/** The SDK 0.46 media kinds, each with the tag the media scanner reads it from. */
+const MEDIA_KINDS_046: Array<[type: string, tagName: string]> = [
+  ["image", "img"],
+  ["picture", "picture"],
+  ["svg", "svg"],
+  ["video", "video"],
+  ["canvas", "canvas"],
+];
+
+describe("deriveInteractable — SDK 0.46 rows (actions is the kind's verb table)", () => {
+  // Since @qontinui/ui-bridge 0.46 a media row advertises the universal verb
+  // list where it used to carry `actions: []`. Reading that list as
+  // "registered handlers" made every image, svg and canvas interactable.
+
+  /** A media row the way `materializeElements` serializes a 0.46 one. */
+  function mediaRow046(
+    type: string,
+    tagName: string,
+    overrides: Record<string, unknown> = {}
+  ): Record<string, unknown> {
+    return {
+      id: `${type}-hero`,
+      type,
+      tagName,
+      category: "media",
+      role: tagName === "img" ? "img" : undefined,
+      actions: [...EVERY_ELEMENT_VERBS_046],
+      state: { visible: true, textContent: "" },
+      ...overrides,
+    };
+  }
+
+  it.each(MEDIA_KINDS_046)(
+    "a %s media row advertising the universal verbs is NOT interactable",
+    (type, tagName) => {
+      expect(deriveInteractable(mediaRow046(type, tagName))).toBe(false);
+    }
+  );
+
+  it("a CSS background-image media row (typed as its element's kind) is NOT interactable", () => {
+    // `mediaElementKind('background-image', el)` reports the painted element's
+    // own kind, so the row is `generic` (or any kind) with category media.
+    expect(
+      deriveInteractable(
+        mediaRow046("generic", "div", { id: "generic-hero-bg" })
+      )
+    ).toBe(false);
+  });
+
+  it("an empty customActions list on a media row is not a handler", () => {
+    expect(
+      deriveInteractable(mediaRow046("canvas", "canvas", { customActions: [] }))
+    ).toBe(false);
+  });
+
+  it.each(MEDIA_KINDS_046)(
+    "a %s media row with an app-declared custom action IS interactable",
+    (type, tagName) => {
+      expect(
+        deriveInteractable(
+          mediaRow046(type, tagName, {
+            customActions: [{ id: "zoom", label: "Zoom" }],
+          })
+        )
+      ).toBe(true);
+    }
+  );
+
+  it("the captured pre-0.46 media find row stays non-interactable in its 0.46 shape", () => {
+    const [row] = (capturedFind as { elements: Array<Record<string, unknown>> })
+      .elements;
+    // Positive control for the fixture itself: the pre-0.46 row carries [].
+    expect(row.actions).toEqual([]);
+    expect(deriveInteractable(row)).toBe(false);
+    expect(
+      deriveInteractable({ ...row, actions: [...EVERY_ELEMENT_VERBS_046] })
+    ).toBe(false);
+  });
+
+  it("a content row is not made interactable by a built-in verb list", () => {
+    // `registerContentElement` emits `actions: []`, but a content element
+    // registered through `registerElement` reads its kind's row from the table.
+    expect(
+      deriveInteractable({ category: "content", type: "heading", actions: [] })
+    ).toBe(false);
+    expect(
+      deriveInteractable({
+        category: "content",
+        type: "heading",
+        tagName: "h2",
+        actions: [...EVERY_ELEMENT_VERBS_046],
+      })
+    ).toBe(false);
+  });
+
+  it("an interactive row keeps its interactability", () => {
+    expect(
+      deriveInteractable({
+        id: "button-save",
+        type: "button",
+        tagName: "button",
+        category: "interactive",
+        actions: [...EVERY_ELEMENT_VERBS_046],
+      })
+    ).toBe(true);
+    // A hook-registered <canvas> is category interactive: the SDK's
+    // classification wins over the media kind.
+    expect(
+      deriveInteractable({
+        id: "canvas-board",
+        type: "canvas",
+        tagName: "canvas",
+        category: "interactive",
+        actions: [...EVERY_ELEMENT_VERBS_046],
+      })
+    ).toBe(true);
+  });
+
+  describe("rows with NO category (the DOM-fallback scan)", () => {
+    /**
+     * A DOM-fallback row as `materializeElements` serializes it: the scan
+     * drops the node, so the row carries no `tagName`, `role` or category.
+     */
+    function domFallbackRow(
+      type: string,
+      overrides: Record<string, unknown> = {}
+    ): Record<string, unknown> {
+      return {
+        id: `dom-${type}-0`,
+        type,
+        label: "",
+        actions: [...EVERY_ELEMENT_VERBS_046],
+        state: { visible: true, textContent: "" },
+        mounted: true,
+        ...overrides,
+      };
+    }
+
+    it.each(MEDIA_KINDS_046)(
+      "a %s row is not made interactable by its verb list alone",
+      (type) => {
+        // `[data-testid]` / `[tabindex]` select media tags too, and the 0.46
+        // scan types them by the one inferrer.
+        expect(deriveInteractable(domFallbackRow(type))).toBe(false);
+      }
+    );
+
+    it("the media-kind check is case-insensitive", () => {
+      expect(deriveInteractable(domFallbackRow("SVG"))).toBe(false);
+    });
+
+    it("the known trade-off: an <img onclick> or <canvas tabindex> only the fallback finds is not counted", () => {
+      // Nothing in either row separates it from any other image: the scan
+      // selected it for `[onclick]` / `[tabindex]`, which its row does not say.
+      expect(
+        deriveInteractable(domFallbackRow("image", { label: "Open gallery" }))
+      ).toBe(false);
+      expect(deriveInteractable(domFallbackRow("canvas"))).toBe(false);
+    });
+
+    it("a non-media row's verb list still counts", () => {
+      // An <img role="button"> is typed `button` by the 0.46 inferrer, so its
+      // list counts like any other control's.
+      expect(deriveInteractable(domFallbackRow("button"))).toBe(true);
+      expect(deriveInteractable(domFallbackRow("generic"))).toBe(true);
+      // Negative control: the same generic row with no verbs, tag or role.
+      expect(deriveInteractable(domFallbackRow("generic", { actions: [] }))).toBe(
+        false
+      );
+    });
   });
 });
 
@@ -488,17 +687,16 @@ describe("normalizeBboxes", () => {
   const bboxOf = (el: unknown) =>
     (el as Record<string, unknown>).bbox as Record<string, number> | undefined;
 
-  it("maps {x,y,width,height} floats to the Rust Region {x,y,w,h}", () => {
+  it("maps {x,y,width,height} to {x,y,w,h} without rounding", () => {
     const els: unknown[] = [
       { id: "a", bbox: { x: 10.4, y: 20.6, width: 100.5, height: 40.2 } },
     ];
     normalizeBboxes(els);
-    expect(bboxOf(els[0])).toEqual({ x: 10, y: 21, w: 101, h: 40 });
+    expect(bboxOf(els[0])).toEqual({ x: 10.4, y: 20.6, w: 100.5, h: 40.2 });
   });
 
   // ---------------------------------------------------------------------
-  // Signed origin. `Region.x`/`Region.y` are i32 in rust-vision-core, so the
-  // capture emits the TRUE coordinate. Clamping negatives to 0 (what this
+  // Signed origin: the capture emits the TRUE coordinate. Clamping negatives to 0 (what this
   // adapter used to do) reported every off-viewport element as sitting flush
   // against the viewport edge — fabricating overlaps against whatever really
   // lives at the origin and erasing genuine off-screen placement.
@@ -513,18 +711,18 @@ describe("normalizeBboxes", () => {
     ];
     normalizeBboxes(els);
     expect(bboxOf(els[0])).toEqual({ x: -9999, y: 12, w: 120, h: 32 });
-    expect(bboxOf(els[1])).toEqual({ x: 0, y: -24, w: 800, h: 48 });
+    expect(bboxOf(els[1])).toEqual({ x: 0, y: -23.6, w: 800, h: 48 });
   });
 
-  it("rounds negative origins to the nearest integer, not toward zero", () => {
+  it("keeps the far edge of a box where the layout put it", () => {
+    // Left 10.5 + width 100.5 ends at 111. Rounded apart, 11 + 101 ended at
+    // 112: one pixel past a clip whose edge is 111.
     const els: unknown[] = [
-      { id: "a", bbox: { x: -0.4, y: -0.6, width: 1, height: 1 } },
+      { id: "a", bbox: { x: 10.5, y: 0, width: 100.5, height: 1 } },
     ];
     normalizeBboxes(els);
-    // Math.round(-0.4) === -0 and Math.round(-0.6) === -1; -0 serializes as 0.
     const b = bboxOf(els[0])!;
-    expect(b.x === 0 || Object.is(b.x, -0)).toBe(true);
-    expect(b.y).toBe(-1);
+    expect(Math.round(b.x! + b.w!)).toBe(111);
   });
 
   it("still floors a negative width/height at 0 (unsigned extent)", () => {
@@ -1298,5 +1496,68 @@ describe("r2: media kinds come from own table entries only", () => {
       const kind = (JSON.parse(JSON.stringify(row)).media as Record<string, unknown>).kind;
       expect(kind).toBe("role_img"); // an `image` on a non-img tag
     }
+  });
+});
+
+describe("applyHierarchy", () => {
+  const bbox = { x: 1, y: 2, w: 3, h: 4 };
+
+  it("stamps parent_id and the measured clip, and no clips_children", () => {
+    const els: Record<string, unknown>[] = [{ id: "root" }, { id: "child" }];
+    const clip = { top: -12.5, left: 8, by_x: "'root'", by_y: "'root'" };
+    applyHierarchy(els, {
+      root: { parent_id: null, clip: {}, bbox },
+      child: { parent_id: "root", clip, bbox },
+    });
+    expect(els).toEqual([
+      { id: "root", clip: {} },
+      { id: "child", parent_id: "root", clip },
+    ]);
+  });
+
+  it("replaces a box with the one measured with the clip", () => {
+    const els: Record<string, unknown>[] = [
+      { id: "a", bbox: { x: 1, y: 90, w: 3, h: 4 } },
+    ];
+    applyHierarchy(els, { a: { parent_id: null, clip: { top: 0 }, bbox } });
+    expect(els).toEqual([{ id: "a", clip: { top: 0 }, bbox }]);
+  });
+
+  it("omits a parent_id that names no element in the snapshot", () => {
+    const els: Record<string, unknown>[] = [{ id: "child" }];
+    applyHierarchy(els, { child: { parent_id: "gone", clip: {}, bbox } });
+    expect(els).toEqual([{ id: "child", clip: {} }]);
+  });
+
+  it("leaves an unmeasured element untouched and reports it when it has a box", () => {
+    const boxed = { id: "boxed", bbox: { x: 0, y: 0, w: 1, h: 1 } };
+    const els: unknown[] = [{ id: "a" }, { ...boxed }, { id: "unboxed" }, null];
+    const unmeasured = applyHierarchy(els, {
+      a: { parent_id: null, clip: {}, bbox },
+    });
+    expect(unmeasured).toEqual(["boxed"]);
+    expect(els.slice(1)).toEqual([boxed, { id: "unboxed" }, null]);
+  });
+
+  it("does not read a prototype key as a measurement", () => {
+    const els: unknown[] = [{ id: "a" }, { id: "toString", bbox: {} }];
+    expect(
+      applyHierarchy(els, { a: { parent_id: null, clip: {}, bbox } })
+    ).toEqual(["toString"]);
+  });
+
+  it("throws on a parent_id with no clip", () => {
+    const facts = { parent_id: "root" } as never;
+    expect(() => applyHierarchy([{ id: "child" }], { child: facts })).toThrow(
+      /"child" was given a parent_id but no clip/
+    );
+  });
+
+  it("throws when no element was measured", () => {
+    expect(() =>
+      applyHierarchy([{ id: "x" }], {
+        other: { parent_id: null, clip: {}, bbox },
+      })
+    ).toThrow(/none of the snapshot's 1 element\(s\) received a clip/);
   });
 });

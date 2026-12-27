@@ -29,9 +29,12 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import type { RegisteredDevice } from "@/types/runner";
-import { runnerService } from "@/services/service-factory";
-import { useDeleteRunner, runnerKeys } from "@/hooks/useRunners";
-import { useRealtimeConnections } from "@/hooks/useRealtimeConnections";
+import {
+  useDeleteRunner,
+  useRegisteredDevices,
+  runnerKeys,
+} from "@/hooks/useRunners";
+import { isReachable } from "@/lib/runners/reachability";
 import { formatRelativeTime } from "@/utils/formatDuration";
 import { RunnerStatusBadge } from "@/components/server-runners/RunnerStatusBadge";
 import { describeTenantBindings } from "./tenantBindings";
@@ -50,7 +53,7 @@ import {
   resolveDevicePosture,
 } from "./deviceCredentialPosture";
 
-const REGISTERED_REFETCH_MS = 30000;
+const OVERVIEW_REFETCH_MS = 30000;
 
 /** Query key for `GET /devices/credential-overview`. */
 export const CREDENTIAL_OVERVIEW_KEY = [
@@ -133,15 +136,7 @@ export function RegisteredDevicesList({
     error,
     refetch,
     isRefetching,
-  } = useQuery<RegisteredDevice[], Error>({
-    queryKey: [...runnerKeys.all, "registered"],
-    queryFn: () => runnerService.getRunners(),
-    refetchInterval: (query) =>
-      query.state.error ? false : REGISTERED_REFETCH_MS,
-    refetchIntervalInBackground: false,
-    retry: 1,
-    retryDelay: 1000,
-  });
+  } = useRegisteredDevices();
 
   // Credential posture: coord's `GET /coord/status` stream, read exactly as
   // `/admin/coord/devops` reads it. Subscribed ONCE here and shared by rows.
@@ -149,8 +144,9 @@ export function RegisteredDevicesList({
   const overviewQuery = useQuery<DeviceCredentialOverview, Error>({
     queryKey: CREDENTIAL_OVERVIEW_KEY,
     queryFn: getDeviceCredentialOverview,
-    refetchInterval: (query) =>
-      query.state.error ? false : REGISTERED_REFETCH_MS,
+    // Keeps polling after a failed read: the panel hides an authorization it
+    // cannot confirm, and only a good read brings it back.
+    refetchInterval: OVERVIEW_REFETCH_MS,
     refetchIntervalInBackground: false,
     retry: 1,
     retryDelay: 1000,
@@ -173,9 +169,6 @@ export function RegisteredDevicesList({
     const t = setInterval(() => setNowMs(Date.now()), POSTURE_CLOCK_MS);
     return () => clearInterval(t);
   }, []);
-
-  const { runners: onlineRunners } = useRealtimeConnections();
-  const onlineIds = new Set(onlineRunners.map((r) => r.id));
 
   const deleteMutation = useDeleteRunner();
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -233,7 +226,7 @@ export function RegisteredDevicesList({
 
   const allDevices = devices ?? [];
   const visibleDevices = showOnlyOnline
-    ? allDevices.filter((d) => onlineIds.has(d.id) || d.wsConnected)
+    ? allDevices.filter(isReachable)
     : allDevices;
 
   if (visibleDevices.length === 0) {
@@ -320,7 +313,7 @@ export function RegisteredDevicesList({
     <>
       <div className="grid gap-4">
         {visibleDevices.map((device) => {
-          const isOnline = onlineIds.has(device.id) || device.wsConnected;
+          const isOnline = isReachable(device);
           const overview = overviewById.get(normalizeDeviceId(device.id));
           const posture = resolveDevicePosture(
             deviceStatus.byHostname,

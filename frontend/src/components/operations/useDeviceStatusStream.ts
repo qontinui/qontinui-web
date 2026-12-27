@@ -8,13 +8,19 @@ import {
   fetchDeviceStatusResponse,
 } from "@/lib/api/operations/deviceStatus";
 import { useSingleFlight } from "./useSingleFlightPoll";
-import { DEVICE_STATUS_POLL_FALLBACK_MS } from "./utils";
+import {
+  DEVICE_STATUS_LIVE_REREAD_MS,
+  DEVICE_STATUS_POLL_FALLBACK_MS,
+} from "./utils";
 import type { DeviceStatus, DeviceStatusResponse } from "./types";
 import {
+  applyFramesOverRead,
   indexDeviceStatusRows,
   mergeDeviceStatusRow,
 } from "./deviceStatusRows";
 import { DEFAULT_REQUEST_TIMEOUT_MS } from "@/services/http-client";
+import { timeoutAbortReason } from "@/lib/abort-reasons";
+import { openBearerWebSocket } from "@/lib/ws-bearer";
 
 const log = createLogger("DeviceStatusStream");
 
@@ -58,7 +64,7 @@ async function readJsonWithDeadline(
           // Reject first, so the race settles on the deadline's own error
           // rather than on the body read's abort rejection.
           reject(new Error("device-status response body timed out"));
-          request.controller.abort();
+          request.controller.abort(timeoutAbortReason());
         }, ms);
       }),
     ]);
@@ -126,6 +132,12 @@ export interface UseDeviceStatusStreamResult {
    *  no fleet read has ever succeeded — though rows may have arrived by
    *  frame. */
   everSeeded: boolean;
+  /** When the latest successful FLEET read's answer arrived, or `null` before
+   *  there has been one. A failed read never moves it, and neither does a
+   *  pushed frame. The body carries no time of its own and dates its ROWS, so
+   *  this is what dates a read that answered with no row at all (style guide
+   *  section 3.11). */
+  answeredAtMs: number | null;
   /** Force a REST refetch (used by the `Refresh` button on the UI). */
   refetch: () => Promise<void>;
 }
@@ -139,7 +151,7 @@ export interface UseDeviceStatusStreamResult {
  *    the map.
  * 2. Fetch a short-lived WS auth token via `/api/v1/ws-token` (same
  *    `HttpOnly` cookie → bearer-string flip the rest of the app uses).
- * 3. Open `WS /api/v1/operations/device-status/ws?token=<jwt>`. On
+ * 3. Open `WS /api/v1/operations/device-status/ws` with that token as the bearer. On
  *    each pushed `{kind:"device_status.changed", row}` frame, update
  *    the map keyed by hostname (or `device_id` when hostname is null).
  * 4. On WS error/close, exponential-backoff reconnect (5 attempts,
@@ -151,6 +163,9 @@ export interface UseDeviceStatusStreamResult {
  *    ONE retry timer re-reads with capped backoff until a read succeeds —
  *    whichever path the failed read came from. Success, polling, socket
  *    close, tab hide and unmount all retire that timer.
+ * 6. While the socket is open, re-read the fleet every minute, because its
+ *    frames are not a complete feed (`DEVICE_STATUS_LIVE_REREAD_MS`). A frame
+ *    that lands during any read is applied over that read's rows.
  *
  * Socket ownership: `wsRef` holds the one socket this hook owns. Each connect
  * attempt carries a generation; an attempt overtaken while it awaited its token
@@ -168,6 +183,7 @@ export function useDeviceStatusStream(): UseDeviceStatusStreamResult {
   const [error, setError] = useState<string | null>(null);
   const [seeded, setSeeded] = useState(false);
   const [everSeeded, setEverSeeded] = useState(false);
+  const [answeredAtMs, setAnsweredAtMs] = useState<number | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const pollTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -189,6 +205,9 @@ export function useDeviceStatusStream(): UseDeviceStatusStreamResult {
   // `clearSeedRetry` bumps the generation, so a timer from an older chain
   // acts on nothing.
   const seedRetryTimerRef = useRef<NodeJS.Timeout | null>(null);
+  /** Frames that arrived while a fleet read was on the wire (see
+   *  `applyFramesOverRead`). */
+  const framesDuringReadRef = useRef<DeviceStatus[]>([]);
   const seedRetryGenRef = useRef(0);
   const seedRetryAttemptsRef = useRef(0);
   // `seedFromRest` arms the retry and the retry calls `seedFromRest`; this ref
@@ -206,6 +225,9 @@ export function useDeviceStatusStream(): UseDeviceStatusStreamResult {
   // stream seeded nor clears a fleet-read failure. Letting it do either would
   // hide a REST route that keeps failing behind a working socket.
   const applyRow = useCallback((row: DeviceStatus) => {
+    if (inFlightRequestsRef.current.size > 0) {
+      framesDuringReadRef.current.push(row);
+    }
     setByHostname((prev) => mergeDeviceStatusRow(prev, row));
   }, []);
 
@@ -265,10 +287,16 @@ export function useDeviceStatusStream(): UseDeviceStatusStreamResult {
       if (!claimLanding()) return "superseded_or_unmounted";
       // Newest row per key: coord serves newest-first, and a plain set-loop
       // would leave the OLDEST row under a shared hostname.
-      setByHostname(indexDeviceStatusRows(data.devices ?? []));
+      setByHostname(
+        applyFramesOverRead(
+          indexDeviceStatusRows(data.devices ?? []),
+          framesDuringReadRef.current
+        )
+      );
       setError(null);
       setSeeded(true);
       setEverSeeded(true);
+      setAnsweredAtMs(Date.now());
       seedRetryAttemptsRef.current = 0;
       clearSeedRetry();
       return "ok";
@@ -286,6 +314,9 @@ export function useDeviceStatusStream(): UseDeviceStatusStreamResult {
       return "failed";
     } finally {
       inFlightRequestsRef.current.delete(request);
+      if (inFlightRequestsRef.current.size === 0) {
+        framesDuringReadRef.current = [];
+      }
     }
   }, [clearSeedRetry]);
 
@@ -439,10 +470,10 @@ export function useDeviceStatusStream(): UseDeviceStatusStreamResult {
       return;
     }
 
-    const url = deviceStatusWsUrl(token);
+    const url = deviceStatusWsUrl();
     let ws: WebSocket;
     try {
-      ws = new WebSocket(url);
+      ws = openBearerWebSocket(url, token);
     } catch (err) {
       log.warn("WebSocket construction failed", err);
       startPolling();
@@ -556,6 +587,19 @@ export function useDeviceStatusStream(): UseDeviceStatusStreamResult {
     cancelInFlightReads,
   ]);
 
+  // While the socket is open, re-read slowly: its frames are not a complete
+  // feed (`DEVICE_STATUS_LIVE_REREAD_MS`). A failed read's retry already owns
+  // re-reading, so this adds no read to a route that is down, and a tick skips
+  // while a read is on the wire.
+  useEffect(() => {
+    if (!connected) return;
+    const timer = setInterval(() => {
+      if (document.hidden || seedRetryTimerRef.current !== null) return;
+      tickSeed();
+    }, DEVICE_STATUS_LIVE_REREAD_MS);
+    return () => clearInterval(timer);
+  }, [connected, tickSeed]);
+
   // Tab visibility — drop the WS while hidden to avoid burning
   // browser-side resources, reconnect on return.
   useEffect(() => {
@@ -593,6 +637,7 @@ export function useDeviceStatusStream(): UseDeviceStatusStreamResult {
     error,
     seeded,
     everSeeded,
+    answeredAtMs,
     refetch,
   };
 }

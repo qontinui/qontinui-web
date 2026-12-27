@@ -199,4 +199,80 @@ describe("RecordTable", () => {
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  it("reopens a row holding a combined copy, even as the rows change", () => {
+    const onChange = vi.fn();
+    const props = {
+      table: ESTIMATE_ROLES,
+      onChange,
+      canEdit: true,
+      rowSchema: ROLE_SCHEMA,
+      uiBridgeId: "t.roles",
+    };
+    const { rerender } = render(<RecordTable {...props} rows={rows} />);
+    const next = [...rows];
+    const at = next.findIndex((r) => r.name === "Backend");
+    rerender(
+      <RecordTable
+        {...props}
+        rows={next}
+        reopen={{ at, row: { ...next[at]!, name: "Combined" } }}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    const [written, how] = onChange.mock.calls[0]!;
+    expect(how).toBe("edit");
+    expect(written[at]).toEqual({ ...next[at], name: "Combined" });
+  });
+
+  describe("order and where a new row opens", () => {
+    const bodyRows = () =>
+      screen
+        .getAllByRole("row")
+        .slice(1)
+        .map((r) => r.textContent ?? "");
+
+    it("shows rows in the order given until a column is sorted", () => {
+      show();
+      expect(bodyRows()[0]).toContain("Delivery lead");
+      fireEvent.click(screen.getByRole("button", { name: /^Code/ }));
+      expect(bodyRows()[0]).toContain("Backend");
+      fireEvent.click(screen.getByRole("button", { name: /^Code/ }));
+      expect(bodyRows()[0]).toContain("Delivery lead");
+    });
+
+    it("opens the add row last by default and first with newRowFirst", () => {
+      const { unmount } = render(
+        <RecordTable
+          table={ESTIMATE_ROLES}
+          rows={rows}
+          onChange={vi.fn()}
+          canEdit
+          rowSchema={ROLE_SCHEMA}
+          uiBridgeId="t.default"
+        />
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Add a role" }));
+      let all = screen.getAllByRole("row");
+      expect(
+        within(all[all.length - 1] as HTMLElement).getByLabelText("Code")
+      ).toBeTruthy();
+      unmount();
+
+      render(
+        <RecordTable
+          table={ESTIMATE_ROLES}
+          rows={rows}
+          onChange={vi.fn()}
+          canEdit
+          rowSchema={ROLE_SCHEMA}
+          uiBridgeId="t.first"
+          newRowFirst
+        />
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Add a role" }));
+      all = screen.getAllByRole("row");
+      expect(within(all[1] as HTMLElement).getByLabelText("Code")).toBeTruthy();
+    });
+  });
 });

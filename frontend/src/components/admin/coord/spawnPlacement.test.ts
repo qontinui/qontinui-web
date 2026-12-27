@@ -149,6 +149,191 @@ describe("describeSpawnRefusal — no_eligible_device", () => {
     expect(r.headline).toMatch(/No online device of this tenant/);
   });
 
+  it("no_capable_device without coord's counts keeps the start-a-machine advice", () => {
+    // A coord that predates `stale_capable` / `unprobed_online_devices`.
+    const r = describeSpawnRefusal(
+      409,
+      envelope({
+        error: "no_eligible_device",
+        outcome: "no_capable_device",
+        missing_capabilities: ["gpu"],
+        detail: "coord's own words",
+      }),
+      auto
+    );
+    expect(r.detail).toBe("coord's own words");
+    expect(r.remedy).toMatch(/Start a machine that has those capabilities/);
+  });
+
+  it("no_capable_device names online devices that still owe their probes, and does not say to start one", () => {
+    const r = describeSpawnRefusal(
+      409,
+      envelope({
+        error: "no_eligible_device",
+        outcome: "no_capable_device",
+        missing_capabilities: ["cred:gh"],
+        online_devices: 2,
+        unprobed_online_devices: 2,
+        stale_capable: 0,
+        detail: "coord's own words",
+      }),
+      auto
+    );
+    expect(r.headline).toBe("No online device advertises cred:gh");
+    expect(r.detail).toBe(
+      "coord's own words · 2 devices online have not yet run the credential probes this work needs; retry once they have."
+    );
+    expect(r.remedy).toBe(
+      "Spawn again once those devices have run their credential probes, or drop the requirement."
+    );
+    expect(r.remedy).not.toMatch(/Start a machine/);
+  });
+
+  it("no_capable_device with one unprobed device and no named capability keeps the remedy short", () => {
+    const r = describeSpawnRefusal(
+      409,
+      envelope({
+        error: "no_eligible_device",
+        outcome: "no_capable_device",
+        unprobed_online_devices: 1,
+      }),
+      auto
+    );
+    expect(r.detail).toMatch(/^1 device online has not yet run/);
+    expect(r.remedy).toBe(
+      "Spawn again once those devices have run their credential probes."
+    );
+  });
+
+  it("no_capable_device names capable devices last seen too long ago, and still says to start one", () => {
+    const r = describeSpawnRefusal(
+      409,
+      envelope({
+        error: "no_eligible_device",
+        outcome: "no_capable_device",
+        missing_capabilities: ["os:windows"],
+        stale_capable: 1,
+        unprobed_online_devices: 0,
+        detail: "coord's own words",
+      }),
+      auto
+    );
+    expect(r.detail).toBe(
+      "coord's own words · 1 device able to take this work was last seen too long ago to wait for."
+    );
+    // Nothing online owes a probe, so a machine genuinely has to come up.
+    expect(r.remedy).toMatch(/Start a machine that has those capabilities/);
+  });
+
+  it("no_capable_device does not tell the operator to wait for probes that cannot supply a gpu", () => {
+    // `gpu cred:gh`: coord counts every online box without the probe marker
+    // because a cred: token is required, but no probe adds a gpu.
+    const r = describeSpawnRefusal(
+      409,
+      envelope({
+        error: "no_eligible_device",
+        outcome: "no_capable_device",
+        missing_capabilities: ["gpu", "cred:gh"],
+        online_devices: 2,
+        unprobed_online_devices: 2,
+        stale_capable: 0,
+        detail: "coord's own words",
+      }),
+      auto
+    );
+    expect(r.headline).toBe("No online device advertises gpu, cred:gh");
+    expect(r.detail).toBe("coord's own words");
+    expect(r.remedy).toBe(
+      "Start a machine that has those capabilities, or drop the requirement."
+    );
+  });
+
+  it("no_capable_device with probes owed AND a capable device gone quiet says both remedies", () => {
+    const r = describeSpawnRefusal(
+      409,
+      envelope({
+        error: "no_eligible_device",
+        outcome: "no_capable_device",
+        missing_capabilities: ["cred:gh"],
+        unprobed_online_devices: 1,
+        stale_capable: 2,
+        detail: "coord's own words",
+      }),
+      auto
+    );
+    // One detail segment after coord's words, not "they have. · 2 devices".
+    expect(r.detail).toBe(
+      "coord's own words · 1 device online has not yet run the credential probes this work needs; retry once it has. 2 devices able to take this work were last seen too long ago to wait for."
+    );
+    expect(r.remedy).toBe(
+      "Spawn again once those devices have run their credential probes, or start a machine that has those capabilities."
+    );
+  });
+
+  it("no_capable_device with the credential token listed before the other one still does not wait", () => {
+    const r = describeSpawnRefusal(
+      409,
+      envelope({
+        error: "no_eligible_device",
+        outcome: "no_capable_device",
+        missing_capabilities: ["cred:gh", "gpu"],
+        unprobed_online_devices: 2,
+      }),
+      auto
+    );
+    expect(r.detail).toBe("");
+    expect(r.remedy).toBe(
+      "Start a machine that has those capabilities, or drop the requirement."
+    );
+  });
+
+  it("no_capable_device with probes owed, a quiet capable device and no named capability has no dangling 'those capabilities'", () => {
+    const r = describeSpawnRefusal(
+      409,
+      envelope({
+        error: "no_eligible_device",
+        outcome: "no_capable_device",
+        unprobed_online_devices: 1,
+        stale_capable: 2,
+      }),
+      auto
+    );
+    expect(r.remedy).toBe(
+      "Spawn again once those devices have run their credential probes, or start one of this tenant's machines."
+    );
+    expect(r.remedy).not.toMatch(/those capabilities/);
+  });
+
+  it("no_capable_device reads a count that is not a number as 0", () => {
+    const r = describeSpawnRefusal(
+      409,
+      envelope({
+        error: "no_eligible_device",
+        outcome: "no_capable_device",
+        unprobed_online_devices: "2",
+        stale_capable: null,
+      }),
+      auto
+    );
+    expect(r.detail).toBe("");
+    expect(r.remedy).toMatch(/Start one of this tenant's machines/);
+  });
+
+  it("no_capable_device reads a fractional or negative count as 0, never '1.5 devices'", () => {
+    const r = describeSpawnRefusal(
+      409,
+      envelope({
+        error: "no_eligible_device",
+        outcome: "no_capable_device",
+        unprobed_online_devices: 1.5,
+        stale_capable: -2,
+      }),
+      auto
+    );
+    expect(r.detail).toBe("");
+    expect(r.remedy).toMatch(/Start one of this tenant's machines/);
+  });
+
   it("all_capable_drained", () => {
     const r = describeSpawnRefusal(
       409,

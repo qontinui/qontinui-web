@@ -88,6 +88,8 @@ export function RouteAwarenessProvider({
   // history.pushState / window.location.href — pushState updates the URL bar
   // but the App Router never re-renders (useSearchParams stays stale), and a
   // location assignment destroys the SSE connection and React tree.
+  // A command that asks for `mode: "hard"` explicitly never reaches this
+  // handler: the SDK (>= 0.89) assigns the location, so the page reloads.
   //
   // Mount-order robustness: the SDK creates `window.__UI_BRIDGE__` lazily and
   // always MERGES into an existing object, never clobbers (0.13.0

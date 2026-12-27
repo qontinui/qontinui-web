@@ -123,7 +123,10 @@ import {
   type SpawnBodySubject,
 } from "@/components/admin/coord/planBodySignal";
 import type { CoordPlanRow } from "@/components/admin/coord/planStatus";
-import { DevicePicker } from "@/components/operations/DevicePicker";
+import {
+  DevicePicker,
+  pickableDevices,
+} from "@/components/operations/DevicePicker";
 import {
   describeSpawnPlacement,
   describeSpawnRefusal,
@@ -138,6 +141,7 @@ import {
   buildSpawnRequestBody,
   canSubmitSpawn,
   formatUtilization,
+  weeklyReading,
 } from "@/components/admin/coord/spawnModel";
 import { useSpawnRoster } from "@/components/admin/coord/useSpawnRoster";
 import { spawnAgent } from "@/lib/api/operations/agents";
@@ -651,7 +655,7 @@ export function SpawnModal({
             {/* Only offer the return trip when there is something to return
                 to: switching back to a zero-item Select is the dead end this
                 change exists to remove. */}
-            {!devicesLoading && (!manualDevice || devices.length > 0) && (
+            {!devicesLoading && (!manualDevice || pickableDevices(devices).shown.length > 0) && (
               <button
                 type="button"
                 className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
@@ -663,7 +667,7 @@ export function SpawnModal({
                 }}
               >
                 {manualDevice
-                  ? `Choose from the roster (${devices.length})`
+                  ? `Choose from the roster (${pickableDevices(devices).shown.length})`
                   : "Enter a device id instead"}
               </button>
             )}
@@ -766,7 +770,7 @@ export function SpawnModal({
                 data-testid="coord-spawn-account-roster"
               >
                 {accountRoster.accounts.map((a) => {
-                  const weekly = formatUtilization(a.weekly_utilization);
+                  const weekly = formatUtilization(weeklyReading(a));
                   const session = formatUtilization(a.session_utilization);
                   return (
                     <li

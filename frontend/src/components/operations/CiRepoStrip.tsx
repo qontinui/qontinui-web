@@ -16,12 +16,13 @@
 //     is a pause reason, not a footnote.
 //
 //  2. **Duplicated its own headline.** `main_verdict === "red"` is a
-//     whole-repo condition: candidates rebased onto a red main generally
-//     fail CI until the fix lands.
-//     `RedMainBanner` is mounted in the coord LAYOUT (`layout.tsx:60`) and
-//     says so, loudly, on every console route, with the remediation
-//     button attached. Re-stating it as a muted chip below the fold is
-//     strictly worse than not re-stating it.
+//     whole-repo condition: PRs read main-red, and candidates rebased onto a
+//     red main generally fail CI until the fix lands. It is not a land
+//     freeze: a candidate whose own rebased CI is green can still land.
+//     `RedMainBanner` is mounted in the coord LAYOUT (`layout.tsx`) and
+//     says so, loudly, on every console route, with who holds the fix.
+//     Re-stating it as a muted chip below the fold is strictly worse than
+//     not re-stating it.
 //
 //  3. **It polled while collapsed** — the live R7 violation the style guide
 //     describes at `lands/page.tsx`. `useCiStatusStream()` was called in
@@ -56,6 +57,18 @@ import {
   ExternalLink,
   GitPullRequest,
 } from "lucide-react";
+import {
+  ATTENTION_DOT_CLASS,
+  AUTHOR_DOT_RING,
+  StatusBadge,
+} from "@/components/console/statusRow";
+import {
+  CI_VERDICT_PALETTE,
+  MAIN_VERDICT_WORDING,
+  RED_MAIN_CANDIDATE_LANDS,
+  ciVerdictRowStatus,
+  unknownVerdictReason,
+} from "./ciVerdictStatus";
 import { createLogger } from "@/lib/logger";
 import { httpBodyOf, httpStatusOf } from "@/components/admin/coord/httpStatus";
 import { armNotifyWhenGreen } from "@/lib/api/operations/ciStatus";
@@ -65,17 +78,50 @@ import type { RepoCiRow } from "./types";
 const log = createLogger("CiRepoStrip");
 
 // ----------------------------------------------------------------------------
-// Status classification (frontend-derived tri-state dot)
+// Status classification (frontend-derived five-tone dot)
 //
-// The backend `main_verdict` is a 3-state enum (green / red / unknown) with no
-// amber. Amber is a *frontend* tone derived purely from open-PR-check counts:
-// "main is fine but a PR has CI in flight." Per the plan, the dot is:
-//   red   — main is red OR any open-PR check failed (most urgent → wins)
-//   amber — main is green/unknown but an open-PR check is still pending
-//   green — main is green AND no open-PR failures (and nothing pending)
+// The backend `main_verdict` (see `MainCiVerdict`) has no in-flight state.
+// `amber` (drawn in-flight yellow) is a *frontend* tone derived from
+// open-PR-check counts on a green main: "main is fine but a PR has CI in
+// flight." Per the plan, the dot is:
+//   red        — main is red OR any open-PR check failed (most urgent wins)
+//   deploy_red — main is green FOR MERGING but a push-only deploy workflow is
+//                red (coord's `deploy_red` verdict, plan
+//                `2026-09-13-a-push-only-deploy-workflow-reds-main-and-no-pr-can-clear-it`
+//                Phase 2). Red family, because nothing clears it but a fix (R3:
+//                amber promises it will clear itself, and this will not), but
+//                drawn as a hollow ring so it cannot be mistaken for a red main.
+//   unknown    — any other main, neither green nor red (coord's `unknown`, no
+//                baseline, a token this build has no words for): the amber
+//                floor, from the verdict's own attention, whatever the open
+//                PRs are doing
+//   amber      — main is green but an open-PR check is still pending
+//   green      — main is green AND no open-PR failures (and nothing pending)
 // ----------------------------------------------------------------------------
 
-type DotTone = "green" | "amber" | "red" | "unknown";
+type DotTone = "green" | "amber" | "red" | "deploy_red" | "unknown";
+
+/**
+ * The dot's words for the two verdicts that need a sentence. Both come from
+ * `ciVerdictStatus`'s one wording table, which the verdict badge and the CI
+ * dashboard's verdict cell read too.
+ *
+ * Coord renders `deploy_red` only for a workflow it has PROVEN push-only from
+ * a fresh mirror, so that verdict is itself coord's statement that the merge
+ * gate does not count it; while the proof is missing the same failure reads
+ * `red`. Whether it still counts toward main-red RIGHT NOW is the
+ * `deploy_red:<repo>` alert's `detail.blocks_merging`, which `RedMainBanner`
+ * words.
+ */
+const DEPLOY_RED_DOT_LABEL = `Deploy red: ${MAIN_VERDICT_WORDING.deploy_red.reason}`;
+
+const VACUOUS_DOT_LABEL = `No main baseline: ${MAIN_VERDICT_WORDING.vacuously_green.reason}`;
+
+/** The strip's one line about a red main: what it does, never a land freeze. */
+const RED_MAIN_HEADER = `a red main: PRs read main-red; ${RED_MAIN_CANDIDATE_LANDS}`;
+
+/** coord's own `unknown`, the one case where there is truly no verdict. */
+const NO_VERDICT_DOT_LABEL = "No CI verdict yet for main";
 
 function deriveDotTone(row: RepoCiRow): DotTone {
   const { main_verdict, open_pr_checks } = row;
@@ -83,27 +129,46 @@ function deriveDotTone(row: RepoCiRow): DotTone {
   if (main_verdict === "red" || open_pr_checks.failure > 0) {
     return "red";
   }
-  // Amber: main isn't red, but a PR check is still running.
+  // A red deploy outranks in-flight PR checks: it will not clear by waiting.
+  if (main_verdict === "deploy_red") {
+    return "deploy_red";
+  }
+  // Anything but a green main is the ignorance floor here (coord's `unknown`,
+  // no baseline, a token this build has no words for: all `waiting`), whatever
+  // the open PRs are doing, so the dot states the badge's attention and never
+  // the in-flight yellow beside an amber badge. Never green by default.
+  if (main_verdict !== "green") {
+    return "unknown";
+  }
+  // Amber: main is green, but a PR check is still running.
   if (open_pr_checks.pending > 0) {
     return "amber";
   }
-  if (main_verdict === "green") {
-    return "green";
-  }
-  // Main unknown, nothing failing or pending → genuinely unknown.
-  return "unknown";
+  return "green";
 }
 
-function dotClass(tone: DotTone): string {
+/**
+ * The dot's fill. Its red and amber come from `statusRow`'s dot table (§4.1:
+ * nothing outside that file mints a red or an amber); green and the in-flight
+ * yellow are not attention colours.
+ */
+function dotClass(tone: DotTone, row: RepoCiRow): string {
   switch (tone) {
     case "green":
       return "bg-green-500";
     case "amber":
       return "bg-yellow-500";
     case "red":
-      return "bg-red-500";
+      return ATTENTION_DOT_CLASS.author;
+    case "deploy_red":
+      // Hollow: red family, visibly not the filled dot of a red main.
+      return AUTHOR_DOT_RING;
     case "unknown":
-      return "bg-muted-foreground/50";
+      // From the verdict's OWN attention, so the dot and the verdict badge
+      // beside it state one attention: the ignorance floor, never calm grey.
+      return ATTENTION_DOT_CLASS[
+        ciVerdictRowStatus(row.main_verdict).attention
+      ];
   }
 }
 
@@ -112,13 +177,20 @@ function dotLabel(tone: DotTone, row: RepoCiRow): string {
     case "green":
       return "Main green, no open-PR failures";
     case "amber":
-      return `Main ${row.main_verdict}; ${row.open_pr_checks.pending} open-PR check(s) pending`;
+      return `Main green; ${row.open_pr_checks.pending} open-PR check(s) pending`;
     case "red":
       return row.main_verdict === "red"
         ? "Main branch CI is red"
         : `${row.open_pr_checks.failure} open-PR check(s) failing`;
-    case "unknown":
-      return "No CI verdict yet for main";
+    case "deploy_red":
+      return DEPLOY_RED_DOT_LABEL;
+    case "unknown": {
+      if (row.main_verdict === "vacuously_green") return VACUOUS_DOT_LABEL;
+      if (row.main_verdict === "unknown") return NO_VERDICT_DOT_LABEL;
+      // A token this build has no words for: coord DID send a verdict, so the
+      // dot says what the badge beside it says, from the same wording table.
+      return `Main verdict unknown: ${unknownVerdictReason(row.main_verdict)}`;
+    }
   }
 }
 
@@ -295,8 +367,30 @@ function CiStatusRow({ row }: { row: RepoCiRow }) {
   // The "Notify when green" action only makes sense when main is NOT
   // already green, and it needs a concrete head SHA to bind the
   // SHA-keyed CiGreen gate (plan Phase 5).
+  //
+  // Not on `deploy_red` either, which renders its own disabled button.
+  // Coord's CiGreen evaluator reads the LATEST attempt of every check at the
+  // pinned head (`pr_check_runs_latest`, then `ci_green_verdict` in coord
+  // `gates.rs`): a failure conclusion is terminal there, and a check still in
+  // flight holds the gate open. The pinned head is `main_head_sha`, main's
+  // CURRENT tip, while coord keeps `deploy_red` until a deploy run COMPLETES
+  // (its baselines record completed runs only). So armed now, the gate
+  // answers for the deploy only when a deploy run is still running at the
+  // tip (normal right after a fix lands); when the failed run is at the tip
+  // it fails at once, and when no deploy runs there it follows only the tip's
+  // other checks (clearing once they have all completed green, and staying
+  // open with none). This row cannot tell which case holds, so the button
+  // stays off.
+  const deployRed = row.main_verdict === "deploy_red";
   const canArm = row.main_verdict !== "green" && row.main_head_sha !== null;
   const noSha = row.main_head_sha === null;
+  // The badge's colour, `✕` and words all come from `ciVerdictStatus`
+  // (style guide §4.2): never from the verdict's name, so a red main and a
+  // red deploy are painted alike, as on the CI dashboard.
+  const verdictStatus = useMemo(
+    () => ciVerdictRowStatus(row.main_verdict),
+    [row.main_verdict]
+  );
 
   const onArm = useCallback(async () => {
     if (!row.main_head_sha) return;
@@ -351,7 +445,7 @@ function CiStatusRow({ row }: { row: RepoCiRow }) {
       <Tooltip>
         <TooltipTrigger asChild>
           <div
-            className={`h-2.5 w-2.5 rounded-full shrink-0 ${dotClass(tone)}`}
+            className={`h-2.5 w-2.5 rounded-full shrink-0 ${dotClass(tone, row)}`}
             aria-label={dotLabel(tone, row)}
           />
         </TooltipTrigger>
@@ -365,12 +459,11 @@ function CiStatusRow({ row }: { row: RepoCiRow }) {
         {repoShort}
       </span>
 
-      <Badge
-        variant="outline"
+      <StatusBadge
+        status={verdictStatus}
+        palette={CI_VERDICT_PALETTE}
         className="font-mono text-[10px] uppercase tracking-wide shrink-0"
-      >
-        main: {row.main_verdict}
-      </Badge>
+      />
 
       <span
         className="text-xs text-muted-foreground tabular-nums flex items-center gap-1.5 shrink-0"
@@ -429,6 +522,31 @@ function CiStatusRow({ row }: { row: RepoCiRow }) {
           </TooltipTrigger>
           <TooltipContent side="top">
             Waiting for first push to main
+          </TooltipContent>
+        </Tooltip>
+      ) : deployRed ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            {/* span wrapper so the tooltip fires on a disabled button. */}
+            <span tabIndex={0} className="shrink-0">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled
+                data-action="notify-when-green"
+              >
+                <Bell className="h-3.5 w-3.5" />
+                Notify when green
+              </Button>
+            </span>
+          </TooltipTrigger>
+          <TooltipContent side="top" className="max-w-xs">
+            Not available while coord reads the deploy as red: a gate armed now
+            follows only the checks at main&apos;s tip. It answers for the
+            deploy only if a deploy run is still running there; if the failed
+            run is at the tip it fails at once, and if no deploy runs there it
+            follows only the tip&apos;s other checks. This row cannot tell
+            which.
           </TooltipContent>
         </Tooltip>
       ) : (
@@ -500,9 +618,14 @@ export function CiRepoStrip() {
         />
         {/* Said once, here, because it is the thing an operator is most likely
             to mis-read off this strip: a red main is not this repo's PRs
-            failing, it is coord refusing to land any of them. */}
-        <span className="text-[11px] text-muted-foreground truncate">
-          coord lands nothing onto a red main
+            failing, and it is not a land freeze either. Coord reads every PR
+            main-red, and a candidate whose own rebased CI is green can still
+            land. */}
+        <span
+          className="text-[11px] text-muted-foreground truncate"
+          title={RED_MAIN_HEADER}
+        >
+          {RED_MAIN_HEADER}
         </span>
       </div>
       {error && <p className="text-xs text-red-300 m-0">{error}</p>}
@@ -517,9 +640,7 @@ export function CiRepoStrip() {
           data-testid="ci-repo-strip-empty"
           data-seeded={String(seeded)}
         >
-          {seeded
-            ? "No repos registered for this tenant."
-            : "Loading repo CI…"}
+          {seeded ? "No repos registered for this tenant." : "Loading repo CI…"}
         </p>
       ) : (
         <div className="space-y-1">

@@ -50,7 +50,7 @@ vi.mock("@/services/service-factory", () => ({
     // table as a parsed body, so each is served from there as a 200 Response,
     // and a rejection passes through exactly as `get`'s did.
     fetch: async (url: string, init?: unknown) =>
-      /fleet\/health|resource-samples|worktree-slots|ci-runners|fault-to-visibility/.test(
+      /fleet\/health|resource-samples|resource-stops|worktree-slots|ci-runners|fault-to-visibility/.test(
         String(url)
       )
         ? new Response(JSON.stringify(await httpGet(url, init)), {
@@ -98,6 +98,7 @@ vi.mock("@/components/operations/useDeviceStatusStream", () => ({
     error: deviceStatusStream.error,
     seeded: deviceStatusStream.seeded,
     everSeeded: deviceStatusStream.everSeeded,
+    answeredAtMs: deviceStatusStream.everSeeded ? 1_700_000_000_000 : null,
     refetch: vi.fn(),
   }),
 }));
@@ -118,10 +119,8 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: (...args: unknown[]) => routerPush(...args) }),
 }));
 
-// The per-row Drain lever is admin-gated (`CoordAdminOnly` -> `useAuth`), and
-// this page mounts no `AuthProvider`. Stubbed to an admin so the control that
-// Phase 4b adds is the one under test; the non-admin arm is asserted in
-// `components/operations/DeviceDrainControl.test.tsx`.
+// Admin-gated pieces of the page (`CoordAdminOnly` -> `useAuth`) need an auth
+// context, and this page mounts no `AuthProvider`. Stubbed to an admin.
 const authState = {
   isCoordAdmin: true,
   user: { is_superuser: false, coord_is_admin: true } as {
@@ -151,8 +150,8 @@ vi.mock("@/contexts/tenant-context", () => ({
   }),
 }));
 
-// Toasts are a drain write's only other output; nothing here asserts on them,
-// but sonner's real module mounts a portal this page has no business holding.
+// Nothing here asserts on toasts, but sonner's real module mounts a portal this
+// page has no business holding.
 vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
 }));
@@ -163,6 +162,7 @@ import * as fleetResources from "@/components/operations/fleetResources";
 import {
   DeviceCrossLinks,
   deviceStateBadgeVariant,
+  deviceStateLabel,
 } from "@/components/operations/FleetHealthSummary";
 import { useFleetHealth } from "@/components/operations/useFleetHealth";
 import knownFleetHealth from "../../../../../../test-fixtures/devops-readout/known-fleet-health.json";
@@ -292,10 +292,13 @@ interface Fixture {
    */
   healthExtras?: Record<string, unknown>;
   /**
-   * What `GET /operations/fleet/drain` answers with. `undefined` means the
-   * route is NOT served — the shape of a coord that predates the plan's Phase
-   * 4a read route, which every row must render as UNKNOWN rather than calm.
+   * What `GET /operations/fleet/machines` answers with (plan
+   * `2026-09-28-machine-maintenance-pause-ci-and-drain-in-one-place`).
+   * `undefined` means the route is NOT served — a coord a deploy behind this
+   * console — which every row must render as UNKNOWN rather than calm.
    */
+  maintenance?: unknown;
+  /** What `GET /operations/fleet/drain` answers with; defaults to none drained. */
   drain?: unknown;
   /**
    * What `GET /operations/fleet/worktree-slots` answers with (Phase 3).
@@ -310,6 +313,34 @@ interface Fixture {
    * served, which the strip must render as UNKNOWN.
    */
   faultToVisibility?: unknown;
+  /**
+   * What `GET /operations/fleet/capacity` answers with (plan
+   * `2026-11-05-one-free-resource-model-places-sessions-builds-and-ci`
+   * Phase 11). `undefined` falls through to the suite's `{}`, which the
+   * Capacity panel reads as an unreadable body (UNKNOWN), never as zero
+   * machines.
+   */
+  capacity?: unknown;
+  /**
+   * What `GET /operations/coord/dependency-advisories` answers with (plan
+   * `2026-11-02-rust-advisories-have-no-fleet-consumer` Phase 5), status and
+   * body. `undefined` falls through to the generic `{}` 200 below — a body
+   * that is not a census, which the section must render as UNKNOWN.
+   */
+  dependencyAdvisories?: { status: number; body: unknown };
+}
+
+/**
+ * Resolves once the page holds the fleet health read. The cards, and the badges
+ * other reads fill, can render first, so a test that checks health data once
+ * must wait for this.
+ */
+async function healthReadLanded() {
+  await waitFor(() =>
+    expect(
+      screen.getByTestId("coord-devops-runner-database-badge")
+    ).not.toHaveTextContent("not read yet")
+  );
 }
 
 function mockRoutes(fixture: Fixture) {
@@ -317,6 +348,17 @@ function mockRoutes(fixture: Fixture) {
     const u = String(url);
     if (u.includes("resource-samples")) {
       return Promise.resolve({ latest: fixture.samples, history: [] });
+    }
+    if (u.includes("resource-stops")) {
+      return Promise.resolve({
+        table_present: true,
+        count: 0,
+        stops: [],
+        bounded: false,
+        limit: 50,
+        limit_clamped: false,
+        summary: null,
+      });
     }
     if (u.includes("worktree-slots")) {
       return Promise.resolve(
@@ -338,6 +380,9 @@ function mockRoutes(fixture: Fixture) {
     if (u.includes("fleet/health")) {
       return Promise.resolve({
         devices: fixture.devices,
+        // Coord serves these on every roster; a test overrides them.
+        excluded: { unbound: 0, bound_to_other_tenant: 0 },
+        excluded_error: null,
         ...(fixture.healthExtras ?? {}),
       });
     }
@@ -345,9 +390,26 @@ function mockRoutes(fixture: Fixture) {
   });
   httpFetch.mockImplementation((url: unknown) => {
     const u = String(url);
+    if (
+      u.includes("/coord/dependency-advisories") &&
+      fixture.dependencyAdvisories !== undefined
+    ) {
+      return Promise.resolve(
+        new Response(JSON.stringify(fixture.dependencyAdvisories.body), {
+          status: fixture.dependencyAdvisories.status,
+        })
+      );
+    }
     if (u.includes("/fleet/drain")) {
-      if (fixture.drain === undefined) {
-        // A coord that serves no drain read. NOT an empty drain map — the
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(fixture.drain ?? { drained: {} }),
+      });
+    }
+    if (u.includes("/fleet/machines")) {
+      if (fixture.maintenance === undefined) {
+        // A coord that serves no machines read. NOT an empty fleet — the
         // console must say UNKNOWN, which is what makes the deploy window
         // safe.
         return Promise.resolve({
@@ -360,7 +422,14 @@ function mockRoutes(fixture: Fixture) {
       return Promise.resolve({
         ok: true,
         status: 200,
-        json: () => Promise.resolve(fixture.drain),
+        json: () => Promise.resolve(fixture.maintenance),
+      });
+    }
+    if (fixture.capacity !== undefined && u.endsWith("/fleet/capacity")) {
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(fixture.capacity),
       });
     }
     const json = u.includes("/devenv/machines")
@@ -467,6 +536,7 @@ describe("/admin/coord/devops", () => {
     });
 
     render(<CoordDevOpsPage />);
+    await healthReadLanded();
 
     await waitFor(() =>
       expect(document.querySelector('[data-hostname="msi"]')).not.toBeNull()
@@ -497,13 +567,91 @@ describe("/admin/coord/devops", () => {
     render(<CoordDevOpsPage />);
 
     await waitFor(() =>
-      expect(screen.getByTestId("coord-devops-machines-badge")).toHaveTextContent(
-        "machines 2 · 4647 roster rows"
-      )
+      expect(
+        screen.getByTestId("coord-devops-machines-badge")
+      ).toHaveTextContent("machines 2 · 4647 roster rows")
     );
+    // Every live machine is listed: the cut tail is rows that cannot degrade.
     expect(screen.getByTestId("coord-devops-health-strip")).toHaveTextContent(
-      "All 2 listed machines healthy"
+      "All 2 machines healthy"
     );
+  });
+
+  it("shows coord's fleet-partition ratio as partitioned/eligible with its scope", async () => {
+    mockRoutes({
+      devices: [coordDevice("d-1", "msi", "healthy")],
+      runners: [runner("msi")],
+      samples: [],
+      healthExtras: {
+        fleet_partition_ratio: {
+          scope: "tenant",
+          partitioned: 2,
+          eligible: 40,
+          pct: 5,
+          known: true,
+          fires: false,
+          threshold_pct: 10,
+          min_devices: 2,
+          degradable_dropped: 0,
+        },
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    const badge = await screen.findByTestId(
+      "coord-devops-partition-ratio-badge"
+    );
+    expect(badge).toHaveTextContent(
+      "2/40 heartbeating rows partitioned (5.0%) — this tenant's machines"
+    );
+  });
+
+  it("says the partition ratio is UNKNOWN when coord withheld degradable rows", async () => {
+    mockRoutes({
+      devices: [coordDevice("d-1", "msi", "healthy")],
+      runners: [runner("msi")],
+      samples: [],
+      healthExtras: {
+        fleet_partition_ratio: {
+          scope: "tenant",
+          partitioned: 1,
+          eligible: 10,
+          pct: null,
+          known: false,
+          fires: false,
+          degradable_dropped: 3,
+        },
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    const badge = await screen.findByTestId(
+      "coord-devops-partition-ratio-badge"
+    );
+    expect(badge).toHaveTextContent(
+      "partition ratio UNKNOWN: coord withheld 3 degradable rows"
+    );
+    expect(badge.textContent).not.toMatch(/%/);
+  });
+
+  it("renders an explicit UNKNOWN partition-ratio badge for a coord that serves no ratio, never 0", async () => {
+    mockRoutes({
+      devices: [coordDevice("d-1", "msi", "healthy")],
+      runners: [runner("msi")],
+      samples: [],
+    });
+
+    render(<CoordDevOpsPage />);
+
+    const badge = await screen.findByTestId(
+      "coord-devops-partition-ratio-badge"
+    );
+    expect(badge).toHaveTextContent(
+      "partition ratio unknown — this coord does not serve it"
+    );
+    expect(badge.textContent).not.toMatch(/0%|0\//);
   });
 
   it("marks the badge when coord's cut may hide a degrading machine", async () => {
@@ -517,8 +665,10 @@ describe("/admin/coord/devops", () => {
     render(<CoordDevOpsPage />);
 
     await waitFor(() =>
-      expect(screen.getByTestId("coord-devops-machines-badge")).toHaveTextContent(
-        "machines 1 · 10001 roster rows, some health unknown"
+      expect(
+        screen.getByTestId("coord-devops-machines-badge")
+      ).toHaveTextContent(
+        "machines 1+ · 10001 roster rows, some health unknown"
       )
     );
   });
@@ -662,7 +812,19 @@ describe("/admin/coord/devops", () => {
       .filter(([, v]) => typeof v === "number")
       .map(([k]) => k)
       .sort();
-    expect(numeric).toEqual(["EXPIRED_AFTER_SECS", "STALE_AFTER_SECS"]);
+    //
+    // `COMMIT_ETA_SHOW_BELOW_SECS` is a DISPLAY bound, not an admission
+    // threshold: it decides only when coord's `commit_floor_eta_secs` is worth
+    // a line on the host row (plan
+    // 2026-11-05-devops-a-host-commit-climb-to-99-7-percent-names-no-consumer-and-reads-ok-two-minutes-out
+    // D4, "under 10 minutes"). No guard acts on the ETA — coord keeps it out
+    // of `headroom` and out of dispatch — so there is no coord number for
+    // this one to disagree with.
+    expect(numeric).toEqual([
+      "COMMIT_ETA_SHOW_BELOW_SECS",
+      "EXPIRED_AFTER_SECS",
+      "STALE_AFTER_SECS",
+    ]);
   });
 
   it("issues exactly two reads: fleet health, and one resource-samples poll", async () => {
@@ -993,6 +1155,7 @@ describe("/admin/coord/devops — the saturation axis (Phase 5)", () => {
     });
 
     render(<CoordDevOpsPage />);
+    await healthReadLanded();
 
     await waitFor(() =>
       expect(
@@ -1028,6 +1191,232 @@ describe("/admin/coord/devops — the saturation axis (Phase 5)", () => {
       screen.getByTestId("coord-devops-unreachable-badge")
     ).toHaveTextContent("unreachable 1");
   });
+
+  it("says machines unknown, and a floor, when the roster cannot vouch", async () => {
+    mockRoutes({
+      devices: [coordDevice("d-1", "old-laptop", "abandoned")],
+      runners: [],
+      samples: [],
+      healthExtras: {
+        excluded: { unbound: 2, bound_to_other_tenant: 0 },
+        excluded_error: null,
+      },
+    });
+    render(<CoordDevOpsPage />);
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("coord-devops-machines-badge")
+      ).toHaveTextContent(/^machines unknown$/)
+    );
+  });
+
+  it("marks a live count as a floor when coord withheld machines", async () => {
+    mockRoutes({
+      devices: [coordDevice("d-1", "spaceship", "healthy")],
+      runners: [runner("spaceship")],
+      samples: [],
+      healthExtras: {
+        excluded: { unbound: 2, bound_to_other_tenant: 0 },
+        excluded_error: null,
+      },
+    });
+    render(<CoordDevOpsPage />);
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("coord-devops-machines-badge")
+      ).toHaveTextContent(/^machines 1\+$/)
+    );
+  });
+
+  it("does not count an abandoned row's credential beside the live machines", async () => {
+    mockRoutes({
+      devices: [
+        {
+          ...coordDevice("d-1", "old-laptop", "abandoned"),
+          credential_dark: { dark: true },
+        } as never,
+      ],
+      runners: [],
+      samples: [],
+    });
+    render(<CoordDevOpsPage />);
+    await screen.findByTestId("coord-devops-abandoned-badge");
+    expect(
+      screen.queryByTestId("coord-devops-credential-dark-badge")
+    ).toBeNull();
+    expect(
+      screen.queryByTestId("coord-devops-credential-unknown-badge")
+    ).toBeNull();
+  });
+
+  it("marks the abandoned count as a floor when coord cut rows from its roster", async () => {
+    mockRoutes({
+      devices: [
+        coordDevice("d-1", "spaceship", "healthy"),
+        coordDevice("d-2", "old-laptop", "abandoned"),
+      ],
+      runners: [runner("spaceship")],
+      samples: [],
+      healthExtras: {
+        excluded: { unbound: 0, bound_to_other_tenant: 0 },
+        excluded_error: null,
+        truncated: true,
+        total: 40,
+        degradable_dropped: 0,
+        row_cap: { soft: 2, hard: 10_000 },
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("coord-devops-abandoned-badge")
+      ).toHaveTextContent(/^abandoned 1\+$/)
+    );
+    expect(screen.getByTestId("coord-devops-machines-badge")).toHaveTextContent(
+      /^machines 1 · 40 roster rows$/
+    );
+    // A cut of only the dead tail vouches for every machine: green, and said.
+    const strip = screen.getByTestId("coord-devops-health-strip");
+    expect(strip).toHaveAttribute("data-health-level", "green");
+    expect(strip).toHaveTextContent("lists 2 rows of 40");
+  });
+
+  it("counts live machines: an abandoned one is said apart and turns nothing red", async () => {
+    mockRoutes({
+      devices: [
+        coordDevice("d-1", "spaceship", "healthy"),
+        coordDevice("d-2", "ci-box", "ci_offline"),
+        coordDevice("d-3", "old-laptop", "abandoned"),
+      ],
+      runners: [runner("spaceship")],
+      samples: [],
+      // A whole roster: amber here is the CI-offline machine's doing alone.
+      healthExtras: {
+        excluded: { unbound: 0, bound_to_other_tenant: 0 },
+        excluded_error: null,
+        truncated: false,
+        total: 3,
+        degradable_dropped: 0,
+        row_cap: { soft: 1000, hard: 10_000 },
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    const strip = await screen.findByTestId("coord-devops-health-strip");
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("coord-devops-machines-badge")
+      ).toHaveTextContent("machines 2")
+    );
+    expect(strip).toHaveAttribute("data-health-level", "amber");
+    expect(
+      screen.getByTestId("coord-devops-abandoned-badge")
+    ).toHaveTextContent("abandoned 1");
+    expect(
+      screen.getByTestId("coord-devops-ci-offline-badge")
+    ).toHaveTextContent("CI offline 1");
+    expect(screen.queryByTestId("coord-devops-unreachable-badge")).toBeNull();
+    expect(screen.queryByTestId("coord-devops-unknown-badge")).toBeNull();
+    // The nav's "2 unhealthy" is reconciled with the strip in words.
+    expect(strip).toHaveTextContent(
+      "The nav's 2 unhealthy also counts what is not a degradation here"
+    );
+    // The state's words, wherever a machine row prints it.
+    const states = document.querySelectorAll('[data-coord-state="ci_offline"]');
+    expect(states.length).toBeGreaterThan(0);
+    for (const state of states) expect(state).toHaveTextContent("CI offline");
+  });
+});
+
+describe("/admin/coord/devops — CI registrations coord re-reads", () => {
+  beforeEach(() => {
+    httpGet.mockReset();
+    httpFetch.mockReset();
+    routerPush.mockReset();
+    deviceStatusRows.clear();
+    window.localStorage.clear();
+  });
+
+  it("names a not_listed and an aged ci_unrefreshed registration on the machine card and the resource strip", async () => {
+    // A little past five minutes, so a slow render still reads "5m ago".
+    const lastSeen = new Date(Date.now() - 5 * 60_000 - 5_000).toISOString();
+    mockRoutes({
+      devices: [
+        coordDevice("d-1", "gh-runner-a@o/r", "ci_offline", {
+          ci_runner_status: "not_listed",
+        }),
+        coordDevice("d-2", "gh-runner-b@o/r", "ci_unrefreshed", {
+          ci_runner_status: "idle",
+          last_seen_at: lastSeen,
+        }),
+      ],
+      runners: [],
+      samples: [],
+    });
+
+    render(<CoordDevOpsPage />);
+
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("coord-devops-ci-unrefreshed-badge")
+      ).toHaveTextContent("not refreshed by the registrar 1")
+    );
+    const where = (state: string) => {
+      const badges = Array.from(
+        document.querySelectorAll<HTMLElement>(`[data-coord-state="${state}"]`)
+      );
+      return {
+        card: badges.filter(
+          (b) => b.closest("[data-operations-machine-card]") !== null
+        ),
+        strip: badges.filter(
+          (b) => b.closest('[data-testid="fleet-resource-strip"]') !== null
+        ),
+      };
+    };
+    const offline = where("ci_offline");
+    const unrefreshed = where("ci_unrefreshed");
+    // Both joins: FleetOverview -> MachineCard, and fleetResources -> strip.
+    for (const list of [offline.card, offline.strip]) {
+      expect(list).toHaveLength(1);
+      expect(list[0]).toHaveTextContent(
+        "CI offline: GitHub no longer lists this registration"
+      );
+    }
+    for (const list of [unrefreshed.card, unrefreshed.strip]) {
+      expect(list).toHaveLength(1);
+      expect(list[0]).toHaveTextContent(
+        "not refreshed by the registrar (last refreshed 5m ago)"
+      );
+    }
+  });
+
+  it("renders no ci_unrefreshed badge when no device is ci_unrefreshed", async () => {
+    mockRoutes({
+      devices: [
+        coordDevice("d-1", "gh-runner-a@o/r", "ci_offline", {
+          ci_runner_status: "not_listed",
+        }),
+        coordDevice("d-2", "msi", "healthy"),
+      ],
+      runners: [runner("msi")],
+      samples: [],
+    });
+
+    render(<CoordDevOpsPage />);
+
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("coord-devops-ci-offline-badge")
+      ).toHaveTextContent("CI offline 1")
+    );
+    expect(
+      screen.queryByTestId("coord-devops-ci-unrefreshed-badge")
+    ).toBeNull();
+  });
 });
 
 /**
@@ -1055,6 +1444,13 @@ describe("the fleet page's page-locals were extracted, then outgrown", () => {
     // The honesty rule the mapping carries: an absent state is not healthy.
     expect(deviceStateBadgeVariant(undefined)).toBe("outline");
     expect(deviceStateBadgeVariant("something-new")).toBe("outline");
+    // Red is for a machine coord still counts and cannot reach.
+    expect(deviceStateBadgeVariant("partitioned")).toBe("destructive");
+    expect(deviceStateBadgeVariant("abandoned")).toBe("outline");
+    // Coord's verdict, not an absence of one.
+    expect(deviceStateBadgeVariant("ci_offline")).toBe("secondary");
+    expect(deviceStateLabel("ci_offline")).toBe("CI offline");
+    expect(deviceStateLabel("degraded")).toBe("degraded");
   });
 
   it("leaves neither a declaration nor a mount behind on the pipeline page", () => {
@@ -1147,17 +1543,11 @@ describe("/admin/coord/devops — CI capacity", () => {
     // NOT a disabled toggle: that reads as "CI is off on this machine", which
     // is a claim about the machine where the truth is a gap in the join.
     expect(within(ghost).queryByRole("switch")).toBeNull();
-    // Card-wide, MINUS the drain block. Phase 4b of
-    // `2026-09-01-device-drain-does-not-reach-agent-session-spawning` renders a
-    // DISABLED drain button with a stated reason when the row's drain state
-    // could not be read — that is a rule the plan requires and
-    // `DeviceDrainControl.test.tsx` asserts, and it is about the READ rather
-    // than about the machine. The rule THIS test guards is narrower and
-    // unchanged: nothing in the CI-capacity area may render as a dead toggle,
-    // because a dead toggle there IS a claim about the machine.
-    const deadControls = Array.from(
-      ghost.querySelectorAll("[disabled]")
-    ).filter((el) => el.closest('[data-testid="device-drain"]') === null);
+    // Card-wide: nothing on the card may render as a dead toggle, because a
+    // dead toggle in the CI-capacity area IS a claim about the machine. (The
+    // card carries no drain lever any more — the maintenance levers live on
+    // their own page — so there is no exemption to carve out.)
+    const deadControls = Array.from(ghost.querySelectorAll("[disabled]"));
     expect(deadControls).toEqual([]);
     // ...and the linked machine on the same page is unaffected.
     expect(
@@ -1696,16 +2086,17 @@ describe("/admin/coord/devops — the Conditions panel", () => {
 });
 
 /**
- * The Drain / Undrain lever — plan
- * `2026-09-01-device-drain-does-not-reach-agent-session-spawning` Phase 4b.
+ * The maintenance badge — plan
+ * `2026-09-28-machine-maintenance-pause-ci-and-drain-in-one-place` §D7.
  *
- * These assert the WIRING the phase is about, end to end through the page: the
- * drain read reaching every row, the coord device id being the key each row
- * acts on, and every failure of that read rendering UNKNOWN rather than a calm
- * "not drained". The control's own behaviour is asserted in
- * `components/operations/DeviceDrainControl.test.tsx`.
+ * The Overview card lost its Drain / Undrain lever: one lever, one place. What
+ * each card keeps is the FACT — a badge from the page's one machines read —
+ * and a link to the Machine Maintenance page. These assert the wiring end to
+ * end through the page: the read reaching every row, the declared
+ * machine ↔ CI-host join pairing a CI registration with its machine, and a
+ * failed read rendering UNKNOWN rather than a calm card.
  */
-describe("/admin/coord/devops — machine drain", () => {
+describe("/admin/coord/devops — machine maintenance badge", () => {
   beforeEach(() => {
     httpGet.mockReset();
     httpFetch.mockReset();
@@ -1717,36 +2108,86 @@ describe("/admin/coord/devops — machine drain", () => {
   const DEVICE = "11111111-2222-3333-4444-555555555555";
   const CI_DEVICE = "99999999-8888-7777-6666-555555555555";
 
-  /** A drain map as coord's `GET /coord/fleet/drain` serves it. */
-  function drainMap(deviceId: string, until: string) {
+  function openWindow() {
     return {
-      drained: {
-        [deviceId]: {
-          until,
-          reason: "rebuilding the runner",
-          drained_by: "jspinak@gmail.com",
-          drained_at: "2026-08-31T10:00:00Z",
-        },
+      id: "7d7d7d7d-0000-4000-8000-000000000001",
+      machine_device_id: DEVICE,
+      ci_host: "spaceship-wsl",
+      state: "open",
+      until: "2099-01-01T18:00:00Z",
+      reason: "kernel update",
+      opened_by: "jspinak@gmail.com",
+      opened_at: "2026-09-28T10:00:00Z",
+      closed_by: null,
+      closed_at: null,
+      ci_paused_at: "2026-09-28T10:00:05Z",
+      pool_health: null,
+      requested_levers: ["agent_work", "ci"],
+      levers: {
+        agent_work: { held: true, state: "held", detail: null },
+        ci: { held: true, state: "held", detail: null, labels: [] },
       },
     };
   }
 
-  function drainBlock(hostname: string): HTMLElement {
+  function machinesRead(window: unknown = null) {
+    return {
+      machines: [
+        {
+          device_id: DEVICE,
+          hostname: "spaceship",
+          state: "healthy",
+          ci_hosts: ["spaceship-wsl"],
+          open_window: window,
+        },
+      ],
+      unlinked_ci_hosts: [],
+    };
+  }
+
+  function block(hostname: string): HTMLElement {
     const card = document.querySelector(
       `[data-hostname="${hostname}"]`
     ) as HTMLElement;
     expect(card).not.toBeNull();
-    const block = card.querySelector(
-      '[data-testid="device-drain"]'
+    const el = card.querySelector(
+      '[data-testid="machine-maintenance"]'
     ) as HTMLElement;
-    expect(block).not.toBeNull();
-    return block;
+    expect(el).not.toBeNull();
+    return el;
   }
 
-  it("labels each row with the coord device id it will actually drain", async () => {
-    // The plan's Risks section: `spaceship` and `gh-runner-spaceship-wsl` are
-    // SEPARATE coord registrations of one box, and draining the wrong one gets
-    // no effect and no error. Two rows, two ids, each named on its own row.
+  it("badges a machine in maintenance and links it to the maintenance page", async () => {
+    mockRoutes({
+      devices: [coordDevice(DEVICE, "spaceship", "healthy")],
+      runners: [runner("spaceship")],
+      samples: [],
+      maintenance: machinesRead(openWindow()),
+    });
+
+    render(<CoordDevOpsPage />);
+
+    await waitFor(() =>
+      expect(
+        within(block("spaceship")).getByTestId("machine-maintenance-badge")
+      ).toHaveTextContent(/^In maintenance until .+ · CI \+ agents$/)
+    );
+    expect(
+      within(block("spaceship")).getByTestId("machine-maintenance-link")
+    ).toHaveAttribute(
+      "href",
+      `/admin/coord/machine-maintenance?machine=${DEVICE}`
+    );
+    expect(
+      within(block("spaceship")).getByTestId("machine-maintenance-ci-hosts")
+    ).toHaveTextContent("CI host spaceship-wsl");
+    // No lever on the card: the one control lives on the maintenance page.
+    expect(document.querySelector('[data-testid="device-drain"]')).toBeNull();
+  });
+
+  it("pairs a CI registration with the machine that DECLARED its host", async () => {
+    // `spaceship` and `gh-runner-spaceship-wsl` are separate coord devices;
+    // the hostnames alone never joined them. The declared host does.
     mockRoutes({
       devices: [
         coordDevice(DEVICE, "spaceship", "healthy"),
@@ -1754,115 +2195,98 @@ describe("/admin/coord/devops — machine drain", () => {
       ],
       runners: [runner("spaceship")],
       samples: [],
-      drain: { drained: {} },
+      maintenance: machinesRead(openWindow()),
     });
 
     render(<CoordDevOpsPage />);
 
     await waitFor(() =>
       expect(
-        document.querySelector('[data-hostname="spaceship"]')
-      ).not.toBeNull()
+        within(block("gh-runner-spaceship-wsl")).getByTestId(
+          "machine-maintenance-link"
+        )
+      ).toHaveAttribute(
+        "href",
+        `/admin/coord/machine-maintenance?machine=${DEVICE}`
+      )
     );
-    const workstation = within(drainBlock("spaceship")).getByTestId(
-      "device-drain-target"
-    );
-    const ciRunner = within(drainBlock("gh-runner-spaceship-wsl")).getByTestId(
-      "device-drain-target"
-    );
-    expect(workstation).toHaveAttribute("data-device-id", DEVICE);
-    expect(ciRunner).toHaveAttribute("data-device-id", CI_DEVICE);
-    // The identity is coord's, spelled out in full on the row rather than
-    // abbreviated — it is the field that tells the two registrations apart.
-    expect(workstation.textContent).toContain(DEVICE);
-    expect(ciRunner.textContent).toContain("gh-runner-spaceship-wsl");
+    expect(
+      within(block("gh-runner-spaceship-wsl")).getByTestId(
+        "machine-maintenance-badge"
+      )
+    ).toHaveTextContent("In maintenance until");
   });
 
-  it("renders a drained row with until, by and reason", async () => {
+  it("renders UNKNOWN — never a calm card — when coord serves no machines read", async () => {
     mockRoutes({
       devices: [coordDevice(DEVICE, "spaceship", "healthy")],
       runners: [runner("spaceship")],
       samples: [],
-      // Far enough out that the assertion cannot race the clock.
-      drain: drainMap(DEVICE, "2099-01-01T00:00:00Z"),
+      maintenance: undefined,
     });
 
     render(<CoordDevOpsPage />);
 
     await waitFor(() =>
-      expect(drainBlock("spaceship")).toHaveAttribute(
-        "data-device-drain",
-        "drained"
-      )
+      expect(
+        within(block("spaceship")).getByTestId("machine-maintenance-badge")
+      ).toHaveAttribute("data-maintenance-state", "unknown")
     );
-    const block = drainBlock("spaceship");
-    expect(block.textContent).toContain("Drained until");
-    expect(block.textContent).toContain("jspinak@gmail.com");
-    expect(block.textContent).toContain("rebuilding the runner");
-    // …and the lever offered is the release, not a second drain.
-    expect(
-      within(block).getByTestId("device-drain-undrain")
-    ).toBeInTheDocument();
+    expect(block("spaceship").textContent).toContain("maintenance UNKNOWN");
+    expect(block("spaceship").textContent).not.toContain("In maintenance");
   });
 
-  it("renders UNKNOWN — never 'not drained' — when coord serves no drain read", async () => {
-    // The deploy window: this console is ahead of coord's Phase 4a route, so
-    // the read 404s. `[policy: unknown-must-not-render-as-a-default]`.
+  it("renders no badge — only the link — for a machine that is in service", async () => {
     mockRoutes({
       devices: [coordDevice(DEVICE, "spaceship", "healthy")],
       runners: [runner("spaceship")],
       samples: [],
-      drain: undefined,
+      maintenance: machinesRead(null),
     });
 
     render(<CoordDevOpsPage />);
 
     await waitFor(() =>
-      expect(drainBlock("spaceship")).toHaveAttribute(
-        "data-device-drain",
-        "unknown"
-      )
+      expect(
+        within(block("spaceship")).getByTestId("machine-maintenance-link")
+      ).toHaveTextContent("Prepare for restart")
     );
-    const block = drainBlock("spaceship");
-    expect(block.textContent).toContain("Drain state unknown");
-    expect(block.textContent).not.toContain("Not drained");
-    // A control that cannot read the state does not offer to change it.
-    expect(within(block).getByTestId("device-drain-open")).toBeDisabled();
     expect(
-      within(block).getByTestId("device-drain-disabled-reason").textContent
-    ).toContain("404");
-  });
-
-  it("disables the lever, with a reason, on a row coord names no device for", async () => {
-    // A host that reached the list through the runner inventory alone. The
-    // drain map is keyed by device UUID and this row has none, so there is
-    // nothing it could drain — and an enabled control here would be silently
-    // inert, which is the failure the plan's keying note exists to prevent.
-    mockRoutes({
-      devices: [],
-      runners: [runner("orphan")],
-      samples: [],
-      drain: { drained: {} },
-    });
-
-    render(<CoordDevOpsPage />);
-
-    await waitFor(() =>
-      expect(document.querySelector('[data-hostname="orphan"]')).not.toBeNull()
-    );
-    const block = drainBlock("orphan");
-    expect(block).toHaveAttribute("data-device-drain", "no_device");
-    expect(within(block).getByTestId("device-drain-open")).toBeDisabled();
-    expect(
-      within(block).getByTestId("device-drain-disabled-reason").textContent
-    ).toContain("no device row for this host");
-    // Nothing claims a target it cannot act on.
-    expect(
-      within(block).queryByTestId("device-drain-target")
+      within(block("spaceship")).queryByTestId("machine-maintenance-badge")
     ).not.toBeInTheDocument();
   });
 
-  it("reads the drain map ONCE for the whole list, never once per row", async () => {
+  it("badges a raw drain outside any window, rather than calling the machine in service", async () => {
+    mockRoutes({
+      devices: [coordDevice(DEVICE, "spaceship", "healthy")],
+      runners: [runner("spaceship")],
+      samples: [],
+      maintenance: machinesRead(null),
+      drain: {
+        drained: {
+          [DEVICE]: {
+            until: "2099-01-01T00:00:00Z",
+            reason: "agent drained it",
+            drained_by: "agent",
+            drained_at: "2026-09-28T10:00:00Z",
+          },
+        },
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    await waitFor(() =>
+      expect(
+        within(block("spaceship")).getByTestId("machine-maintenance-badge")
+      ).toHaveTextContent("Drained (outside a window)")
+    );
+    expect(
+      within(block("spaceship")).getByTestId("machine-maintenance-link")
+    ).toHaveTextContent("Maintenance");
+  });
+
+  it("reads the machines ONCE for the whole list, never once per row", async () => {
     mockRoutes({
       devices: [
         coordDevice(DEVICE, "spaceship", "healthy"),
@@ -1871,7 +2295,7 @@ describe("/admin/coord/devops — machine drain", () => {
       ],
       runners: [runner("spaceship"), runner("msi")],
       samples: [],
-      drain: { drained: {} },
+      maintenance: machinesRead(null),
     });
 
     render(<CoordDevOpsPage />);
@@ -1880,34 +2304,10 @@ describe("/admin/coord/devops — machine drain", () => {
       expect(document.querySelector('[data-hostname="ghost"]')).not.toBeNull()
     );
     expect(
-      httpFetch.mock.calls.filter((c) => String(c[0]).includes("/fleet/drain"))
-    ).toHaveLength(1);
-  });
-
-  it("keeps the drain state readable for a non-admin, who gets no lever", async () => {
-    // Hiding a mutation control must never hide the FACT that a machine is out
-    // of the fleet — that fact is why an idle-looking row is idle.
-    authState.isCoordAdmin = false;
-    mockRoutes({
-      devices: [coordDevice(DEVICE, "spaceship", "healthy")],
-      runners: [runner("spaceship")],
-      samples: [],
-      drain: drainMap(DEVICE, "2099-01-01T00:00:00Z"),
-    });
-
-    render(<CoordDevOpsPage />);
-
-    await waitFor(() =>
-      expect(drainBlock("spaceship")).toHaveAttribute(
-        "data-device-drain",
-        "drained"
+      httpFetch.mock.calls.filter((c) =>
+        String(c[0]).includes("/fleet/machines")
       )
-    );
-    const block = drainBlock("spaceship");
-    expect(block.textContent).toContain("Drained until");
-    expect(
-      within(block).queryByTestId("device-drain-undrain")
-    ).not.toBeInTheDocument();
+    ).toHaveLength(1);
   });
 });
 
@@ -2156,6 +2556,7 @@ describe("/admin/coord/devops — the coord-credential axis", () => {
     });
 
     render(<CoordDevOpsPage />);
+    await healthReadLanded();
 
     await waitFor(() => expect(credentialBadge("msi")).not.toBeNull());
     const badge = credentialBadge("msi") as HTMLElement;
@@ -2197,6 +2598,7 @@ describe("/admin/coord/devops — the coord-credential axis", () => {
     });
 
     render(<CoordDevOpsPage />);
+    await healthReadLanded();
 
     await waitFor(() => expect(credentialBadge("msi")).not.toBeNull());
     const badge = credentialBadge("msi") as HTMLElement;
@@ -2235,6 +2637,7 @@ describe("/admin/coord/devops — the coord-credential axis", () => {
     });
 
     render(<CoordDevOpsPage />);
+    await healthReadLanded();
 
     await waitFor(() => expect(credentialBadge("msi")).not.toBeNull());
     const badge = credentialBadge("msi") as HTMLElement;
@@ -2444,6 +2847,7 @@ describe("/admin/coord/devops — the coord-credential axis", () => {
     });
 
     render(<CoordDevOpsPage />);
+    await healthReadLanded();
 
     await waitFor(() => expect(credentialBadge("msi")).not.toBeNull());
     expect(credentialBadge("msi")).toHaveAttribute(
@@ -2470,7 +2874,7 @@ describe("/admin/coord/devops — a CI-runner registration with the mirror down"
       ],
       runners: [runner("msi")],
       samples: [],
-      drain: { drained: {} },
+      maintenance: { machines: [], unlinked_ci_hosts: [] },
     });
 
     render(<CoordDevOpsPage />);
@@ -2873,6 +3277,7 @@ describe("/admin/coord/devops — the operations-ratchet readout", () => {
   it("shows fault-to-visibility p90 AND the known-onset share, and build resolvability", async () => {
     mockReadout(knownFleetHealth, knownFaultToVisibility);
     render(<CoordDevOpsPage />);
+    await healthReadLanded();
 
     await waitFor(() =>
       expect(screen.getByTestId("coord-devops-f2v-badge")).toHaveTextContent(
@@ -2914,6 +3319,7 @@ describe("/admin/coord/devops — the operations-ratchet readout", () => {
   it("renders every absent readout as unknown — <reason>, never none or 0", async () => {
     mockReadout(unknownFleetHealth, unknownFaultToVisibility);
     render(<CoordDevOpsPage />);
+    await healthReadLanded();
 
     await waitFor(() =>
       expect(screen.getByTestId("coord-devops-f2v-badge")).toHaveTextContent(
@@ -3017,5 +3423,1016 @@ describe("/admin/coord/devops — the presentation lens (plan 2026-10-23-console
 
     await screen.findByTestId("coord-devops-health-strip");
     expect(document.querySelector("[data-presentation-caption]")).toBeNull();
+  });
+});
+
+describe("CoordDevOpsPage — the runner-database tally (plan 2026-11-27-devops-runner-database-degraded-is-invisible-to-coord Phase 6)", () => {
+  it("shows coord's runner-database tally in the health strip with unknown as its own count", async () => {
+    mockRoutes({
+      devices: [coordDevice("d-1", "spaceship", "healthy")],
+      runners: [runner("spaceship")],
+      samples: [],
+      healthExtras: { by_runner_database: { ok: 1, degraded: 1, unknown: 2 } },
+    });
+    render(<CoordDevOpsPage />);
+    // The badge first says "not read yet", so wait for its text, not for it.
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("coord-devops-runner-database-badge")
+      ).toHaveTextContent("runner database 1 degraded · 2 unknown · 1 ok")
+    );
+  });
+});
+
+describe("CoordDevOpsPage — the runner-database verdict reaches the card (plan 2026-11-27-devops-runner-database-degraded-is-invisible-to-coord Phase 6)", () => {
+  beforeEach(() => {
+    httpGet.mockReset();
+    httpFetch.mockReset();
+    deviceStatusRows.clear();
+    window.localStorage.clear();
+  });
+
+  it("carries a device's runner_database block through the fleet join: degraded beside a healthy state", async () => {
+    // nawa's served block (coord `RunnerDatabaseServed`, plan Phase 2):
+    // arm, breaker state / cause / since / failed_trials / trips and build
+    // verbatim from the plan's evidence; cause_class and reported_at
+    // illustrative.
+    mockRoutes({
+      devices: [
+        coordDevice("d-1", "spaceship", "healthy", {
+          runner_database: {
+            verdict: "degraded",
+            reason: "boot_without_database",
+            since: "2026-11-24T16:03:53Z",
+            reading: {
+              arm: "degraded",
+              reachable: false,
+              schema_ok: null,
+              breaker: {
+                state: "open",
+                cause: "boot",
+                cause_class: "connect_refused",
+                since: "2026-11-24T16:03:53Z",
+                failed_trials: 14786,
+                trips: 1,
+                last_error: null,
+                open_for_ms: null,
+              },
+              embedded_data_root: null,
+              observed_at: null,
+              stale: false,
+              build_id: "4d524e71b",
+              reported_at: "2026-11-27T03:37:20Z",
+            },
+          },
+        }),
+      ],
+      runners: [runner("spaceship")],
+      samples: [],
+      healthExtras: { by_runner_database: { degraded: 1 } },
+    });
+    render(<CoordDevOpsPage />);
+
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-hostname="spaceship"]')
+      ).not.toBeNull()
+    );
+    const card = document.querySelector(
+      '[data-hostname="spaceship"]'
+    ) as HTMLElement;
+    const row = await within(card).findByTestId("devops-runner-database");
+    expect(row).toHaveAttribute("data-runner-database-verdict", "degraded");
+    expect(
+      within(card).getByTestId("devops-runner-database-degraded")
+    ).toHaveAttribute("data-status-kind", "no_database");
+    // A sibling of the liveness state, never a rung of it: the same card
+    // still reads coord's `healthy`.
+    expect(card.querySelector('[data-coord-state="healthy"]')).not.toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Capacity — plan `2026-11-05-one-free-resource-model-places-sessions-builds-and-ci`
+// Phase 11: the operator sees each machine's binding resource and slots on
+// this page, and an unmeasured machine reads UNKNOWN, never 0.
+// ---------------------------------------------------------------------------
+
+/**
+ * One device row as coord's `GET /coord/fleet/capacity/operator` serves it
+ * (model v3, `fleet_placement::capacity_read`), spelled out here so this
+ * suite enters only through the page.
+ */
+function capacityRow(over: Record<string, unknown>): Record<string, unknown> {
+  const known = (value: number) => ({ state: "known", value });
+  return {
+    device_id: "d0d0d0d0-0000-4000-8000-000000000001",
+    machine_key: "nilan",
+    label: "nilan",
+    sample_age_s: 42,
+    free_cpu_cores: known(6.5),
+    free_mem_bytes: known(12 * 1024 ** 3),
+    binding: { S: "cpu", C3: "memory", C1: "cpu", C2: "cpu", B: null },
+    slots: {
+      S: known(3),
+      C3: known(2),
+      C1: known(1),
+      C2: known(1),
+      B: known(0),
+    },
+    session_gate: null,
+    unknown_reason: [],
+    parity: [],
+    ...over,
+  };
+}
+
+describe("/admin/coord/devops — Capacity", () => {
+  beforeEach(() => {
+    httpGet.mockReset();
+    httpFetch.mockReset();
+    window.localStorage.clear();
+  });
+
+  it("shows each machine's binding resource and slots, and an unmeasured machine as UNKNOWN", async () => {
+    mockRoutes({
+      devices: [coordDevice("d-1", "msi", "healthy")],
+      runners: [runner("msi")],
+      samples: [],
+      capacity: {
+        state: "known",
+        model_version: 3,
+        plan: { id: 7, computed_at: "2026-11-22T10:00:00Z", age_secs: 120 },
+        devices: [
+          capacityRow({}),
+          capacityRow({
+            device_id: "d0d0d0d0-0000-4000-8000-000000000002",
+            machine_key: "nawa",
+            label: "nawa",
+            sample_age_s: null,
+            free_cpu_cores: { state: "unknown", reason: "no runner sample" },
+            free_mem_bytes: { state: "unknown", reason: "no runner sample" },
+            binding: { S: null, C3: null, C1: null, C2: null, B: null },
+            slots: Object.fromEntries(
+              ["S", "C3", "C1", "C2", "B"].map((c) => [
+                c,
+                { state: "unknown", reason: "no runner sample" },
+              ])
+            ),
+            unknown_reason: ["no runner sample"],
+          }),
+        ],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    const rows = await screen.findAllByTestId("fleet-capacity-row");
+    expect(rows).toHaveLength(2);
+    const [measured, unmeasured] = rows;
+    expect(
+      within(measured).getByTestId("fleet-capacity-binding")
+    ).toHaveTextContent("cpu");
+    expect(
+      within(measured)
+        .getByTestId("fleet-capacity-slots")
+        .querySelector('[data-work-class="S"]')
+    ).toHaveTextContent("S 3");
+    expect(unmeasured).toHaveAttribute("data-capacity-state", "unknown");
+    expect(
+      within(unmeasured).getByTestId("fleet-capacity-free-cpu")
+    ).toHaveTextContent("UNKNOWN");
+    expect(
+      within(unmeasured)
+        .getByTestId("fleet-capacity-slots")
+        .querySelector('[data-work-class="S"]')
+    ).toHaveTextContent("S UNKNOWN");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Rust advisory census (plan `2026-11-02-rust-advisories-have-no-fleet-consumer`
+// Phase 5). The arming: per-repo census age and UNKNOWN rows are shown, and a
+// missing census reads UNKNOWN, not clean.
+// ---------------------------------------------------------------------------
+
+function censusRow(overrides: Record<string, unknown>) {
+  return {
+    repo: "qontinui/qontinui-coord",
+    ecosystem: "rust",
+    sha: "fe1dde77f00000000000000000000000000000aa",
+    db_commit: "abc1234def000000000000000000000000000bb",
+    state: "clean",
+    reason: null,
+    advisory_count: 0,
+    observed_at: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
+    age_secs: 7200,
+    advisories: [],
+    ...overrides,
+  };
+}
+
+function advisory(id: string, overrides: Record<string, unknown> = {}) {
+  return {
+    advisory_id: id,
+    package: "tokio",
+    version: "1.0.0",
+    patched: [">=1.0.1"],
+    severity: "high",
+    ignored: false,
+    first_seen_at: "2026-11-03T10:00:00Z",
+    last_seen_at: "2026-11-04T10:00:00Z",
+    resolved_at: null,
+    ...overrides,
+  };
+}
+
+function mockWithCensus(dependencyAdvisories: {
+  status: number;
+  body: unknown;
+}) {
+  mockRoutes({
+    devices: [coordDevice("d-1", "msi", "healthy")],
+    runners: [runner("msi")],
+    samples: [],
+    dependencyAdvisories,
+  });
+}
+
+function censusRowFor(repo: string): HTMLElement {
+  const row = screen
+    .getAllByTestId("dependency-advisories-row")
+    .find((r) => r.textContent?.includes(repo));
+  if (!row) throw new Error(`no census row for ${repo}`);
+  return row;
+}
+
+describe("/admin/coord/devops — Rust advisory census", () => {
+  beforeEach(() => {
+    httpGet.mockReset();
+    httpFetch.mockReset();
+    routerPush.mockReset();
+    deviceStatusRows.clear();
+    window.localStorage.clear();
+  });
+
+  it("renders one row per repo with its state, open (non-ignored) count, sha and DB commit", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        census: [
+          censusRow({ repo: "qontinui/qontinui-coord" }),
+          censusRow({
+            repo: "qontinui/qontinui-runner",
+            sha: "1234567890abcdef",
+            db_commit: "feedbeef00",
+            state: "vulnerable",
+            advisory_count: 2,
+            advisories: [
+              advisory("RUSTSEC-2026-0001"),
+              advisory("RUSTSEC-2026-0002", { package: "rustls" }),
+              advisory("RUSTSEC-2026-0003", { ignored: true }),
+            ],
+          }),
+        ],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    await waitFor(() =>
+      expect(screen.getAllByTestId("dependency-advisories-row")).toHaveLength(2)
+    );
+    const runnerRow = censusRowFor("qontinui/qontinui-runner");
+    expect(
+      within(runnerRow).getByTestId("dependency-advisories-state")
+    ).toHaveTextContent("vulnerable");
+    // Two open: the ignored one is not counted.
+    expect(
+      within(runnerRow).getByTestId("dependency-advisories-open-count")
+    ).toHaveTextContent("2 open");
+    expect(runnerRow).toHaveTextContent("1234567");
+    expect(
+      within(runnerRow).getByTestId("dependency-advisories-db-commit")
+    ).toHaveTextContent("db feedbee");
+    expect(
+      within(runnerRow).getByTestId("dependency-advisories-age")
+    ).toHaveTextContent("2h ago");
+
+    const coordRow = censusRowFor("qontinui/qontinui-coord");
+    expect(
+      within(coordRow).getByTestId("dependency-advisories-state")
+    ).toHaveTextContent("clean");
+    expect(
+      within(coordRow).getByTestId("dependency-advisories-open-count")
+    ).toHaveTextContent("0 open");
+    expect(
+      within(coordRow).queryByTestId("dependency-advisories-stale")
+    ).toBeNull();
+
+    // The vulnerable repo sorts first and the summary counts it.
+    expect(screen.getAllByTestId("dependency-advisories-row")[0]).toBe(
+      runnerRow
+    );
+    expect(
+      screen.getByTestId("dependency-advisories-vulnerable-badge")
+    ).toHaveTextContent("1 vulnerable");
+
+    // Expanding lists the open advisories — id, package, version, patched —
+    // and not the ignored one.
+    fireEvent.click(within(runnerRow).getByRole("button"));
+    const items = within(runnerRow).getAllByTestId(
+      "dependency-advisories-advisory"
+    );
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent("RUSTSEC-2026-0001");
+    expect(items[0]).toHaveTextContent("tokio 1.0.0");
+    expect(items[0]).toHaveTextContent("patched: >=1.0.1");
+    for (const item of items) {
+      expect(item).not.toHaveTextContent("RUSTSEC-2026-0003");
+    }
+    expect(
+      items.map((i) => i.textContent?.match(/RUSTSEC-\d{4}-\d{4}/)?.[0])
+    ).toEqual(["RUSTSEC-2026-0001", "RUSTSEC-2026-0002"]);
+  });
+
+  it("a 503 before coord's migration applies renders UNKNOWN, never clean or 0 advisories", async () => {
+    mockWithCensus({
+      status: 503,
+      body: {
+        error: "dependency_advisories_surface_unavailable",
+        detail: "relation coord.dependency_census does not exist",
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    const unavailable = await screen.findByTestId(
+      "dependency-advisories-unavailable"
+    );
+    expect(unavailable).toHaveTextContent("Census unavailable — UNKNOWN");
+    expect(unavailable).toHaveTextContent(
+      "dependency-advisory store is not available yet"
+    );
+    expect(
+      screen.getByTestId("dependency-advisories-unknown-badge")
+    ).toHaveTextContent("unknown");
+    const section = screen.getByTestId("dependency-advisories-section");
+    expect(
+      within(section).queryByTestId("dependency-advisories-row")
+    ).toBeNull();
+    // No count is rendered at all: the only "0 advisories" on the section is
+    // the sentence saying this is NOT that.
+    expect(section).not.toHaveTextContent(/\d+ open/);
+    expect(
+      within(section).queryByTestId("dependency-advisories-state")
+    ).toBeNull();
+  });
+
+  it("an empty census renders 'no census recorded yet' — UNKNOWN, not clean", async () => {
+    mockWithCensus({ status: 200, body: { available: true, census: [] } });
+
+    render(<CoordDevOpsPage />);
+
+    const empty = await screen.findByTestId("dependency-advisories-empty");
+    expect(empty).toHaveTextContent("No census recorded yet — UNKNOWN");
+    expect(
+      screen.getByTestId("dependency-advisories-unknown-badge")
+    ).toBeInTheDocument();
+    const section = screen.getByTestId("dependency-advisories-section");
+    expect(
+      within(section).queryByTestId("dependency-advisories-state")
+    ).toBeNull();
+    expect(section).not.toHaveTextContent(/\d+ open/);
+  });
+
+  it("a body that is not a census (no `available: true`) is UNKNOWN, not empty", async () => {
+    mockWithCensus({ status: 200, body: { census: [] } });
+
+    render(<CoordDevOpsPage />);
+
+    expect(
+      await screen.findByTestId("dependency-advisories-unavailable")
+    ).toHaveTextContent("without a dependency-advisory census body");
+    expect(screen.queryByTestId("dependency-advisories-empty")).toBeNull();
+  });
+
+  it("flags a census older than 36h as stale, whatever its state says", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        census: [
+          censusRow({
+            repo: "qontinui/qontinui-schemas",
+            observed_at: new Date(Date.now() - 72 * 3600 * 1000).toISOString(),
+            // Disagrees with observed_at on purpose: a fresh 60 s here would
+            // render "1m ago" and no stale flag if this were the field read.
+            age_secs: 60,
+          }),
+        ],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    const row = await waitFor(() => censusRowFor("qontinui/qontinui-schemas"));
+    expect(
+      within(row).getByTestId("dependency-advisories-stale")
+    ).toHaveTextContent("stale");
+    expect(
+      within(row).getByTestId("dependency-advisories-age")
+    ).toHaveTextContent("3d ago");
+    expect(
+      within(row).getByTestId("dependency-advisories-reason")
+    ).toHaveTextContent("census older than 36h");
+    // A stale clean is not calm: amber, not none.
+    expect(
+      row.querySelector("[data-console-row]")?.getAttribute("data-attention")
+    ).toBe("waiting");
+    expect(
+      screen.getByTestId("dependency-advisories-stale-badge")
+    ).toHaveTextContent("1 stale");
+  });
+
+  it("an unknown-state repo shows its reason and a count of –, never 0", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        census: [
+          censusRow({
+            repo: "qontinui/qontinui-supervisor",
+            state: "unknown",
+            reason: "cargo-audit not installed on the scheduling box",
+            advisory_count: 0,
+          }),
+        ],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    const row = await waitFor(() =>
+      censusRowFor("qontinui/qontinui-supervisor")
+    );
+    expect(
+      within(row).getByTestId("dependency-advisories-state")
+    ).toHaveTextContent("unknown");
+    expect(
+      within(row).getByTestId("dependency-advisories-reason")
+    ).toHaveTextContent("cargo-audit not installed on the scheduling box");
+    expect(
+      within(row).getByTestId("dependency-advisories-open-count")
+    ).toHaveTextContent("– open");
+    expect(
+      within(row).getByTestId("dependency-advisories-open-count")
+    ).not.toHaveTextContent("0 open");
+    expect(
+      screen.getByTestId("dependency-advisories-unknown-badge")
+    ).toHaveTextContent("1 unknown");
+  });
+
+  it("meets every assertion of the coord-devops-advisories-census UI Bridge spec, rendered from its own stub", async () => {
+    // Spec CI scores this spec against the live page. This test pins the spec to
+    // the rendered section, so an edit to either one fails here first.
+    const spec = JSON.parse(
+      readFileSync(
+        join(
+          __dirname,
+          "../../../../../../specs/pages/coord-devops-advisories-census/state-machine.derived.json"
+        ),
+        "utf8"
+      )
+    ) as {
+      metadata: { routeStubs: { urlPattern: string; body: unknown }[] };
+      states: {
+        assertions: {
+          assertionType: string;
+          target: { criteria: { id: string; textContains?: string } };
+        }[];
+      }[];
+    };
+    const stub = spec.metadata.routeStubs.find((r) =>
+      r.urlPattern.includes("/coord/dependency-advisories")
+    );
+    expect(stub).toBeDefined();
+    mockWithCensus({ status: 200, body: stub!.body });
+
+    render(<CoordDevOpsPage />);
+
+    await screen.findAllByTestId("dependency-advisories-row");
+    const assertions = spec.states.flatMap((st) => st.assertions);
+    expect(assertions.length).toBeGreaterThan(0);
+    for (const a of assertions) {
+      const { id, textContains } = a.target.criteria;
+      const matches = screen.queryAllByTestId(id);
+      expect(matches.length, id).toBeGreaterThan(0);
+      if (a.assertionType === "containsText") {
+        expect(
+          matches.some((el) => el.textContent?.includes(textContains ?? "")),
+          `${id} contains "${textContains}"`
+        ).toBe(true);
+      }
+    }
+  });
+
+  it("says the list covers recorded repos only, and dates the newest row as the last census cycle", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        census: [
+          censusRow({
+            repo: "qontinui/a",
+            observed_at: new Date(Date.now() - 5 * 3600 * 1000).toISOString(),
+          }),
+          censusRow({
+            repo: "qontinui/b",
+            observed_at: new Date(Date.now() - 50 * 3600 * 1000).toISOString(),
+          }),
+        ],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    expect(
+      await screen.findByTestId("dependency-advisories-scope-note")
+    ).toHaveTextContent("Lists only repos with a recorded Rust census");
+    const cycle = screen.getByTestId("dependency-advisories-last-cycle");
+    // The NEWEST row (5h), not the oldest (50h).
+    expect(cycle).toHaveTextContent("last census cycle 5h ago");
+    expect(cycle).toHaveAttribute("data-stale", "false");
+  });
+
+  it("flags a census page coord truncated, so a capped list never reads as the whole fleet", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        truncated: true,
+        census: [censusRow({ repo: "qontinui/a" })],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    expect(
+      await screen.findByTestId("dependency-advisories-truncated-badge")
+    ).toHaveTextContent("list truncated");
+  });
+
+  it("keeps the truncated flag when the returned page holds no Rust row", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        truncated: true,
+        census: [censusRow({ repo: "qontinui/npm-only", ecosystem: "npm" })],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    expect(
+      await screen.findByTestId("dependency-advisories-truncated-badge")
+    ).toHaveTextContent("list truncated");
+    const empty = screen.getByTestId("dependency-advisories-empty");
+    expect(empty).toHaveTextContent("Coord truncated its census list");
+    expect(empty).not.toHaveTextContent("for any repo");
+  });
+
+  it("shows no truncated badge when coord did not truncate", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        truncated: false,
+        census: [censusRow({ repo: "qontinui/a" })],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    await screen.findByTestId("dependency-advisories-last-cycle");
+    expect(
+      screen.queryByTestId("dependency-advisories-truncated-badge")
+    ).toBeNull();
+  });
+
+  it("flags the last census cycle stale when even the newest row is past 36h", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        census: [
+          censusRow({
+            repo: "qontinui/a",
+            observed_at: new Date(Date.now() - 40 * 3600 * 1000).toISOString(),
+          }),
+        ],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    const cycle = await screen.findByTestId("dependency-advisories-last-cycle");
+    expect(cycle).toHaveAttribute("data-stale", "true");
+    expect(cycle).toHaveTextContent("stale");
+  });
+
+  it("reads only ecosystem rust rows, and a census of other ecosystems is no Rust census", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        census: [censusRow({ repo: "qontinui/web", ecosystem: "npm" })],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    expect(
+      await screen.findByTestId("dependency-advisories-empty")
+    ).toHaveTextContent("No census recorded yet — UNKNOWN");
+    expect(screen.queryByTestId("dependency-advisories-row")).toBeNull();
+  });
+
+  it("keeps one row per (repo, ecosystem) and drops the non-rust one", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        census: [
+          censusRow({ repo: "qontinui/both" }),
+          censusRow({ repo: "qontinui/both", ecosystem: "npm" }),
+        ],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    await waitFor(() =>
+      expect(screen.getAllByTestId("dependency-advisories-row")).toHaveLength(1)
+    );
+    expect(
+      screen.getAllByTestId("dependency-advisories-row")[0]
+    ).toHaveAttribute("data-row-key", "qontinui/both:rust");
+  });
+
+  it("flags clean-with-open-advisories as a contradiction, amber like vulnerable-with-nothing-open", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        census: [
+          censusRow({
+            repo: "qontinui/clean-but-open",
+            advisories: [advisory("RUSTSEC-2026-0009")],
+          }),
+          censusRow({ repo: "qontinui/vuln-but-none", state: "vulnerable" }),
+        ],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    const cleanRow = await waitFor(() =>
+      censusRowFor("qontinui/clean-but-open")
+    );
+    const vulnRow = censusRowFor("qontinui/vuln-but-none");
+    expect(
+      within(cleanRow).getByTestId("dependency-advisories-reason")
+    ).toHaveTextContent("state clean, but 1 open advisory listed");
+    expect(
+      within(vulnRow).getByTestId("dependency-advisories-reason")
+    ).toHaveTextContent("state vulnerable, but no open advisory listed");
+    const attentionOf = (row: HTMLElement) =>
+      row.querySelector("[data-console-row]")?.getAttribute("data-attention");
+    expect(attentionOf(cleanRow)).toBe("waiting");
+    expect(attentionOf(cleanRow)).toBe(attentionOf(vulnRow));
+    // The collapsed header counts contradictions, so a calm-looking summary
+    // cannot hide one.
+    expect(
+      screen.getByTestId("dependency-advisories-contradiction-badge")
+    ).toHaveTextContent("2 contradictions");
+  });
+
+  it("expanding an unknown-state row shows its reason in the detail", async () => {
+    // RecordRow hides the collapsed reason on a narrow row, so the detail is
+    // where the reason is always readable.
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        census: [
+          censusRow({
+            repo: "qontinui/spec-ci-unknown",
+            state: "unknown",
+            reason: "cargo-audit not installed on the scheduling box",
+          }),
+        ],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    const row = await waitFor(() => censusRowFor("qontinui/spec-ci-unknown"));
+    expect(
+      within(row).queryByTestId("dependency-advisories-detail-reason")
+    ).toBeNull();
+    fireEvent.click(within(row).getByRole("button"));
+    expect(
+      within(row).getByTestId("dependency-advisories-detail-reason")
+    ).toHaveTextContent("cargo-audit not installed on the scheduling box");
+  });
+
+  it("counts census rows of other ecosystems beside the Rust list", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        census: [
+          censusRow({ repo: "qontinui/a" }),
+          censusRow({ repo: "qontinui/b", ecosystem: "npm" }),
+          censusRow({ repo: "qontinui/c", ecosystem: "npm" }),
+        ],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    expect(
+      await screen.findByTestId("dependency-advisories-other-ecosystems")
+    ).toHaveTextContent(
+      "2 census rows in other ecosystems (npm) are recorded and not shown here."
+    );
+    expect(
+      screen.getByTestId("dependency-advisories-scope-note")
+    ).toBeInTheDocument();
+  });
+
+  it("counts them in the empty state too, naming each ecosystem once, sorted", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        census: [
+          censusRow({ repo: "qontinui/a", ecosystem: "pypi" }),
+          censusRow({ repo: "qontinui/b", ecosystem: "npm" }),
+        ],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    expect(
+      await screen.findByTestId("dependency-advisories-empty")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTestId("dependency-advisories-other-ecosystems")
+    ).toHaveTextContent("2 census rows in other ecosystems (npm, pypi)");
+  });
+
+  it("says nothing about other ecosystems when every row is rust", async () => {
+    mockWithCensus({
+      status: 200,
+      body: { available: true, census: [censusRow({ repo: "qontinui/a" })] },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    await screen.findByTestId("dependency-advisories-row");
+    expect(
+      screen.queryByTestId("dependency-advisories-other-ecosystems")
+    ).toBeNull();
+  });
+
+  it("the empty state names what records a census", async () => {
+    mockWithCensus({ status: 200, body: { available: true, census: [] } });
+
+    render(<CoordDevOpsPage />);
+
+    expect(
+      await screen.findByTestId("dependency-advisories-empty")
+    ).toHaveTextContent(
+      "A census is recorded by the scheduled /advisory-steward cycle writing to coord's store. If that cycle is not running for this tenant, nothing records one."
+    );
+  });
+
+  const censusAttention = (row: HTMLElement) =>
+    row.querySelector("[data-console-row]")?.getAttribute("data-attention");
+
+  it("a clean row that carries a reason shows it, in amber", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        census: [
+          censusRow({
+            repo: "qontinui/qualified",
+            reason: "advisory_db_fetch_failed",
+          }),
+        ],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    const row = await waitFor(() => censusRowFor("qontinui/qualified"));
+    expect(
+      within(row).getByTestId("dependency-advisories-reason")
+    ).toHaveTextContent("advisory_db_fetch_failed");
+    // The inline reason is hidden on a narrow row; the badge title is not.
+    expect(
+      within(row).getByTestId("dependency-advisories-state")
+    ).toHaveAttribute("title", "advisory_db_fetch_failed");
+    expect(censusAttention(row)).toBe("waiting");
+    // A collapsed panel must show it too.
+    expect(
+      screen.getByTestId("dependency-advisories-qualified-badge")
+    ).toHaveTextContent("1 clean with a caveat");
+  });
+
+  it("a clean row with no advisory DB version says so, in amber", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        census: [censusRow({ repo: "qontinui/no-db", db_commit: null })],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    const row = await waitFor(() => censusRowFor("qontinui/no-db"));
+    expect(
+      within(row).getByTestId("dependency-advisories-reason")
+    ).toHaveTextContent("advisory DB version not recorded");
+    expect(censusAttention(row)).toBe("waiting");
+    expect(
+      screen.getByTestId("dependency-advisories-qualified-badge")
+    ).toHaveTextContent("1 clean with a caveat");
+  });
+
+  it("a not-applicable row is calm, and does not say its census failed", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        census: [
+          censusRow({ repo: "qontinui/no-rust", state: "not_applicable" }),
+        ],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    const row = await waitFor(() => censusRowFor("qontinui/no-rust"));
+    expect(
+      within(row).getByTestId("dependency-advisories-open-count")
+    ).toHaveTextContent("n/a");
+    expect(censusAttention(row)).toBe("none");
+    fireEvent.click(within(row).getByRole("button"));
+    const detail = within(row).getByTestId("dependency-advisories-detail");
+    expect(detail).toHaveTextContent("No Cargo.toml at this repo's root");
+    expect(detail).not.toHaveTextContent("did not complete");
+  });
+
+  it.each([
+    ["clean", "No open advisories on this census"],
+    ["not_applicable", "the census audited nothing"],
+  ])(
+    "a %s row whose count disagrees with its empty list is a contradiction",
+    async (state, disputedClaim) => {
+      mockWithCensus({
+        status: 200,
+        body: {
+          available: true,
+          census: [
+            censusRow({ repo: "qontinui/lost-list", state, advisory_count: 2 }),
+          ],
+        },
+      });
+
+      render(<CoordDevOpsPage />);
+
+      const row = await waitFor(() => censusRowFor("qontinui/lost-list"));
+      expect(
+        within(row).getByTestId("dependency-advisories-reason")
+      ).toHaveTextContent("coord counted 2 open, but listed 0");
+      expect(censusAttention(row)).toBe("waiting");
+      expect(
+        screen.getByTestId("dependency-advisories-contradiction-badge")
+      ).toHaveTextContent("1 contradiction");
+      // The detail must not assert the half the row says it cannot settle.
+      fireEvent.click(within(row).getByRole("button"));
+      const detail = within(row).getByTestId("dependency-advisories-detail");
+      expect(detail).toHaveTextContent("this census contradicts itself");
+      expect(detail).not.toHaveTextContent(disputedClaim);
+    }
+  );
+
+  it("an unrecognised state does not claim its census failed", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        census: [
+          censusRow({ repo: "qontinui/new-state", state: "partially_clean" }),
+        ],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    const row = await waitFor(() => censusRowFor("qontinui/new-state"));
+    fireEvent.click(within(row).getByRole("button"));
+    const detail = within(row).getByTestId("dependency-advisories-detail");
+    expect(detail).toHaveTextContent("does not recognise the state coord sent");
+    expect(detail).not.toHaveTextContent("did not complete");
+  });
+
+  it("a failed census keeps the advisories an earlier one left open, as last-known", async () => {
+    mockWithCensus({
+      status: 200,
+      body: {
+        available: true,
+        census: [
+          censusRow({
+            repo: "qontinui/was-vulnerable",
+            state: "unknown",
+            reason: "fetch_failed",
+            advisories: [
+              advisory("RUSTSEC-2026-0001"),
+              advisory("RUSTSEC-2026-0002", { patched: undefined }),
+            ],
+          }),
+        ],
+      },
+    });
+
+    render(<CoordDevOpsPage />);
+
+    const row = await waitFor(() => censusRowFor("qontinui/was-vulnerable"));
+    expect(
+      within(row).getByTestId("dependency-advisories-open-count")
+    ).toHaveTextContent("2 open, last known");
+    expect(censusAttention(row)).toBe("author");
+    expect(
+      screen.getByTestId("dependency-advisories-last-known-open-badge")
+    ).toHaveTextContent("1 with last-known open advisories");
+    fireEvent.click(within(row).getByRole("button"));
+    expect(
+      within(row).getByTestId("dependency-advisories-last-known-note")
+    ).toHaveTextContent("this census measured nothing");
+    const items = within(row).getAllByTestId("dependency-advisories-advisory");
+    expect(items[0]).toHaveTextContent("patched: >=1.0.1");
+    // An absent list is not the claim that no fix exists.
+    expect(items[1]).toHaveTextContent("patched versions unknown");
+    expect(items[1]).not.toHaveTextContent("no patched release");
+  });
+
+  it("a failed refresh keeps the rows and marks them last-known, in the header too", async () => {
+    mockWithCensus({
+      status: 200,
+      body: { available: true, census: [censusRow({ repo: "qontinui/a" })] },
+    });
+    render(<CoordDevOpsPage />);
+    await screen.findByTestId("dependency-advisories-row");
+    expect(
+      screen.queryByTestId("dependency-advisories-last-known-badge")
+    ).toBeNull();
+
+    mockWithCensus({ status: 502, body: { detail: "coord unreachable" } });
+    fireEvent.click(screen.getByTestId("dependency-advisories-refresh"));
+
+    expect(
+      await screen.findByTestId("dependency-advisories-last-known-badge")
+    ).toHaveTextContent("last-known: refresh failed");
+    expect(screen.getByTestId("dependency-advisories-error")).toHaveTextContent(
+      "last-known, not current"
+    );
+    expect(screen.getByTestId("dependency-advisories-row")).toBeInTheDocument();
+  });
+
+  it("is not mounted in presentation mode, and makes no read there", async () => {
+    mockWithCensus({ status: 200, body: { available: true, census: [] } });
+
+    render(
+      <FixedPresentationMode presenting>
+        <CoordDevOpsPage />
+      </FixedPresentationMode>
+    );
+
+    await screen.findByTestId("coord-devops-health-strip");
+    expect(screen.queryByTestId("dependency-advisories-section")).toBeNull();
+    expect(
+      httpFetch.mock.calls.filter((c) =>
+        String(c[0]).includes("/coord/dependency-advisories")
+      )
+    ).toHaveLength(0);
   });
 });

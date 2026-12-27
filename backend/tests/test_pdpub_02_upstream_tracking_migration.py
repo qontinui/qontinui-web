@@ -110,6 +110,7 @@ from tests._alembic_harness import (
     column_comment,
     column_info,
     comment_body_from_source,
+    constraint_state,
     declared_parent_revision_id,
     ephemeral_database,
     load_revision_module,
@@ -206,24 +207,6 @@ def _tracking_of(engine: Engine, document_id: uuid.UUID) -> tuple[str, int | Non
     return row[0], row[1]
 
 
-def _has_constraint(engine: Engine, table: str, name: str) -> bool:
-    with engine.connect() as conn:
-        return bool(
-            conn.execute(
-                text(
-                    """
-                    SELECT EXISTS(
-                        SELECT 1 FROM pg_constraint
-                         WHERE conrelid = to_regclass('coord.' || :t)
-                           AND conname = :n
-                    )
-                    """
-                ),
-                {"t": table, "n": name},
-            ).scalar()
-        )
-
-
 # ---------------------------------------------------------------------------
 # 1. source-only: the pin, and what the coord drop guard reads
 # ---------------------------------------------------------------------------
@@ -299,7 +282,7 @@ def test_both_tables_get_both_columns_with_the_declared_type_and_default() -> No
                 f"{table}.{_TRACKING_COLUMN} default is {tracking[2]!r}"
             )
 
-            assert _has_constraint(engine, table, _CHECKS[table])
+            assert constraint_state(engine, table, _CHECKS[table]) is not None
 
 
 @_needs_pg
@@ -487,7 +470,7 @@ def test_up_down_up_keeps_every_row_and_loses_only_the_documented_state() -> Non
         for table in _TABLES:
             assert column_info(engine, table, _VERSION_COLUMN) is None
             assert column_info(engine, table, _TRACKING_COLUMN) is None
-            assert not _has_constraint(engine, table, _CHECKS[table])
+            assert constraint_state(engine, table, _CHECKS[table]) is None
 
         # The downgrade touches COLUMNS, never rows.
         with engine.connect() as conn:
@@ -513,7 +496,7 @@ def test_up_down_up_keeps_every_row_and_loses_only_the_documented_state() -> Non
 
         for table in _TABLES:
             assert column_info(engine, table, _TRACKING_COLUMN) is not None
-            assert _has_constraint(engine, table, _CHECKS[table])
+            assert constraint_state(engine, table, _CHECKS[table]) is not None
 
         # Lossy in exactly the documented DIRECTION: 'pinned' comes back 'track'
         # and the tracked version is gone, so every row reads as having no

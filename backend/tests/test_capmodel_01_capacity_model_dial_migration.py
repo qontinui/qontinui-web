@@ -20,13 +20,13 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     column_comment,
     column_info,
     ephemeral_database,
     load_revision_module,
+    recorded_sql,
     run_alembic,
 )
 
@@ -61,17 +61,7 @@ def _module() -> ModuleType:
 
 
 def _recorded(monkeypatch: pytest.MonkeyPatch, step: str) -> list[str]:
-    module = _module()
-    out: list[str] = []
-
-    class _Op:
-        @staticmethod
-        def execute(sql: object) -> None:
-            out.append(str(sql))
-
-    monkeypatch.setattr(module, "op", _Op)
-    getattr(module, step)()
-    return out
+    return recorded_sql(_module(), step, monkeypatch)
 
 
 def test_pinned_parent_matches_down_revision() -> None:
@@ -162,16 +152,6 @@ def test_every_op_execute_takes_a_static_string_literal() -> None:
         assert isinstance(call.args[0].value, str)
 
 
-def _admin_url_or_skip() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(
-            f"no reachable test Postgres at {url}; set QONTINUI_TEST_PG=host:port "
-            "or QONTINUI_TEST_PG_DSN (conftest.py derives DATABASE_URL from them)"
-        )
-    return url
-
-
 def _insert_policy_row(engine: Engine, tenant_id: str) -> int:
     """A pre-existing controls row, as a live database would carry one."""
     with engine.begin() as conn:
@@ -237,7 +217,7 @@ def _assert_check_violation(
 
 
 def test_live_walk_null_defaults_check_and_up_down_up() -> None:
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "capmodel01") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
         before = {table: _catalog_shape(engine, table) for table in _TABLES}

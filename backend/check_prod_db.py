@@ -26,7 +26,7 @@ def check_production_database(database_url: str):
 
     try:
         # Create engine (read-only queries only)
-        engine = create_engine(database_url, echo=False)
+        engine = create_engine(database_url, echo=False, hide_parameters=True)
 
         with engine.connect() as conn:
             # 1. Check current alembic version
@@ -67,13 +67,9 @@ def check_production_database(database_url: str):
             print("-" * 40)
             new_tables = [
                 "analytics_events",
-                "analysis_jobs",
                 "region_analysis_jobs",
-                "analyzer_results",
-                "fused_elements",
                 "fused_regions",
                 "region_analyzer_results",
-                "detected_elements",
                 "detected_regions",
             ]
 

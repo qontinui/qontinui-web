@@ -22,7 +22,7 @@ function clearOptOut() {
   });
 }
 
-describe("beacon enable gate (counsel-review gate)", () => {
+describe("beacon enable gate (the operator's kill switch)", () => {
   beforeEach(() => {
     uninstallBeacon();
     clearOptOut();
@@ -132,10 +132,10 @@ describe("scrubbing through the capture path (no raw URL / message body leaks)",
     sentBodies.length = 0;
     vi.stubEnv("NEXT_PUBLIC_TELEMETRY_BEACON_ENABLED", "1");
     vi.stubEnv("NEXT_PUBLIC_TELEMETRY_INGEST_URL", INGEST_URL);
-    // Force the keepalive-fetch transmit fallback (jsdom Blob has no readable
-    // .text(), so we route through fetch where the body is a plain JSON string
-    // we can capture + inspect for scrubbing).
-    sendBeacon = vi.fn(() => false); // returns false → beacon falls back to fetch
+    // The live-page transport is a keepalive fetch, whose body is a plain JSON
+    // string we can capture + inspect for scrubbing. sendBeacon (pagehide only)
+    // refuses here, so it can never carry a send in these tests.
+    sendBeacon = vi.fn(() => false);
     Object.defineProperty(navigator, "sendBeacon", {
       configurable: true,
       value: sendBeacon,
@@ -185,7 +185,7 @@ describe("scrubbing through the capture path (no raw URL / message body leaks)",
     await Promise.resolve();
 
     // The cross-origin failure must have been transmitted to the dedicated
-    // ingest origin (via the fetch fallback after sendBeacon returned false).
+    // ingest origin (via the observed keepalive fetch).
     expect(sentBodies.length).toBeGreaterThan(0);
     const body = sentBodies[0];
     expect(body).toContain("web.staging.qontinui.io"); // host kept
@@ -200,12 +200,176 @@ describe("scrubbing through the capture path (no raw URL / message body leaks)",
   });
 });
 
-describe("third-party / extension frame carve-out (§4.1)", () => {
-  // Indirectly covered: isOwnBundleStack is exercised in the capture path.
-  // Here we just assert the gate constants behave.
-  it("enable + opt-out helpers are pure booleans", () => {
-    expect(typeof isBeaconEnabled()).toBe("boolean");
-    expect(typeof isOptedOut()).toBe("boolean");
+describe("whose script an error comes from (§4.1)", () => {
+  const OURS = `${window.location.origin}/_next/static/chunks/app.js`;
+  const CHROME =
+    "chrome-extension://nkbihfbeogaeaoehlefnkodbefgpgknn/inpage.js";
+  const FIREFOX =
+    "moz-extension://0f8b7c1e-aaaa-4bbb-8ccc-1234567890ab/page.js";
+  // How Safari masks the address of an extension's script.
+  const SAFARI = "webkit-masked-url://hidden/";
+  // How Safari gave it before it masked them.
+  const OLD_SAFARI =
+    "safari-web-extension://0F8B7C1E-AAAA-4BBB-8CCC-1234567890AB/page.js";
+  // How WebKit names a script that an app puts into its web view.
+  const IN_APP = "user-script:3";
+  const ANOTHER_SITE = "https://widgets.example.com/chat.js";
+  let pageFetch: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    uninstallBeacon();
+    clearOptOut();
+    vi.stubEnv("NEXT_PUBLIC_TELEMETRY_BEACON_ENABLED", "1");
+    vi.stubEnv("NEXT_PUBLIC_TELEMETRY_INGEST_URL", INGEST_URL);
+    pageFetch = vi.fn(async () => new Response(null, { status: 204 }));
+    window.fetch = pageFetch as unknown as typeof fetch;
+    expect(installBeacon()).toBe(true);
+  });
+
+  afterEach(() => {
+    uninstallBeacon();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  /** How many reports have gone to the ingest. */
+  const reports = () =>
+    pageFetch.mock.calls.filter(([url]) => url === INGEST_URL).length;
+  const lastReport = () => JSON.parse(pageFetch.mock.calls.at(-1)![1].body);
+
+  // How Chrome words a frame: of a function, of one without a name that awaits
+  // the frame above it, and of eval'd code. Firefox and Safari word it a fourth way,
+  // and an old Safari a function without a name in a fifth.
+  const at = (file: string) => `    at fn (${file}:1:1)`;
+  const atUnnamedAsync = (file: string) => `    at async ${file}:1:1`;
+  const atEval = (file: string) =>
+    `    at eval (eval at fn (${file}:1:1), <anonymous>:1:1)`;
+  const fnAt = (file: string) => `fn@${file}:1:1`;
+  const unnamedInOldSafari = (file: string) => `${file}:1:1`;
+
+  /** An error with this stack, innermost frame first. */
+  function errorWith(frames: string[]): Error {
+    const error = new Error("boom");
+    error.stack = ["Error: boom", ...frames].join("\n");
+    return error;
+  }
+
+  const windowError = (frames: string[]) =>
+    window.onerror?.("boom", "", 1, 1, errorWith(frames));
+  const rejection = (frames: string[]) =>
+    window.dispatchEvent(
+      Object.assign(new Event("unhandledrejection"), {
+        reason: errorWith(frames),
+      })
+    );
+
+  it.each([
+    ["a Chrome extension", [at(CHROME), at(CHROME)]],
+    [
+      "a Chrome extension's unnamed async function",
+      [at(CHROME), atUnnamedAsync(CHROME)],
+    ],
+    ["a Chrome extension's eval'd code", [atEval(CHROME), at(CHROME)]],
+    ["a Firefox extension", [fnAt(FIREFOX)]],
+    ["a Safari extension", [fnAt(SAFARI)]],
+    [
+      "an old Safari extension's unnamed function",
+      [unnamedInOldSafari(OLD_SAFARI)],
+    ],
+    ["the app that shows the page in a web view", [fnAt(IN_APP)]],
+    ["another site's script", [at(ANOTHER_SITE)]],
+  ])("drops one that comes from %s alone", (_whose, frames) => {
+    windowError(frames);
+    rejection(frames);
+    expect(reports()).toBe(0);
+  });
+
+  it.each([CHROME, FIREFOX, SAFARI, IN_APP, ANOTHER_SITE])(
+    "drops one that comes without a stack, from %s",
+    (file) => {
+      window.onerror?.("boom", file, 1, 1);
+      expect(reports()).toBe(0);
+    }
+  );
+
+  it("drops one the browser will not describe: another site's script", () => {
+    window.onerror?.("Script error.", "", 0, 0);
+    expect(reports()).toBe(0);
+  });
+
+  it.each([
+    ["our own script", [at(OURS)]],
+    ["someone else's script that ours called", [at(CHROME), at(OURS)]],
+    [
+      "someone else's script that ours awaited",
+      [at(CHROME), atUnnamedAsync(OURS)],
+    ],
+    [
+      "our own script, far down a stack, as Firefox gives it",
+      [...Array<string>(20).fill(fnAt(FIREFOX)), fnAt(OURS)],
+    ],
+    [
+      "our own unnamed function in an old Safari",
+      [fnAt(OLD_SAFARI), unnamedInOldSafari(OURS)],
+    ],
+    ["a script it does not name", []],
+    ["code with no address", ["    at <anonymous>:1:1"]],
+    [
+      "our own module on a dev server",
+      [at("webpack-internal:///./src/page.tsx")],
+    ],
+  ])("reports one that comes from %s", (_whose, frames) => {
+    windowError(frames);
+    expect(reports()).toBe(1);
+    rejection(frames);
+    expect(reports()).toBe(2);
+  });
+
+  describe.each([
+    ["a window error", windowError],
+    ["a rejection", rejection],
+  ])("of the frames of %s", (_what, raise) => {
+    it("names only our own files", () => {
+      raise([at(CHROME), at(OURS)]);
+      const file = "/_next/static/chunks/app.js";
+      expect(lastReport().stack_top).toEqual([
+        { symbol: "fn", line: 1, column: 1 },
+        { symbol: "fn", file, line: 1, column: 1 },
+      ]);
+    });
+
+    it("sends ten at most", () => {
+      raise(Array<string>(20).fill(fnAt(OURS)));
+      expect(lastReport().stack_top).toHaveLength(10);
+    });
+  });
+
+  it("goes by the file the browser names only when the stack has no frame", () => {
+    const thrownIn = (file: string, frames: string[]) =>
+      window.onerror?.("boom", file, 7, 3, errorWith(frames));
+    thrownIn(CHROME, [at(CHROME), at(OURS)]);
+    expect(reports()).toBe(1);
+
+    // A script that does not parse.
+    thrownIn(ANOTHER_SITE, []);
+    expect(reports()).toBe(1);
+    thrownIn(OURS, []);
+    expect(reports()).toBe(2);
+    expect(lastReport().stack_top).toEqual([
+      {
+        symbol: "<global>",
+        file: "/_next/static/chunks/app.js",
+        line: 7,
+        column: 3,
+      },
+    ]);
+  });
+
+  it("reports a failed request though its stack names only an extension", async () => {
+    // An extension that wrapped `fetch` before this page's scripts ran.
+    pageFetch.mockRejectedValueOnce(errorWith([at(CHROME)]));
+    await expect(window.fetch("/api/v1/projects")).rejects.toThrow("boom");
+    expect(reports()).toBe(1);
   });
 });
 
@@ -217,8 +381,8 @@ describe("Sentry DSN-mode transport", () => {
 
   function installFetchCapture() {
     sentBodies = [];
-    // sendBeacon returns false → force the keepalive-fetch fallback so we can
-    // capture the body + content type.
+    // The live-page transport is a keepalive fetch, so we capture the body +
+    // content type there. sendBeacon (pagehide only) refuses here.
     const sendBeacon = vi.fn(() => false);
     Object.defineProperty(navigator, "sendBeacon", {
       configurable: true,
@@ -347,7 +511,7 @@ describe("Sentry DSN-mode transport", () => {
     expect(parsed.request_host).toBe("web.staging.qontinui.io");
   });
 
-  it("self-observation exclusion uses the DSN host (never observes its own envelope POST)", async () => {
+  it("self-observation exclusion uses the envelope endpoint (never observes its own envelope POST)", async () => {
     vi.stubEnv("NEXT_PUBLIC_TELEMETRY_INGEST_URL", DSN);
     installFetchCapture();
     installBeacon();

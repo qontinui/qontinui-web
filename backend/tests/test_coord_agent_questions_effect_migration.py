@@ -56,6 +56,7 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     column_info,
+    constraint_state,
     ephemeral_database,
     index_exists,
     run_alembic,
@@ -175,23 +176,6 @@ def _index_filenode(engine: Engine, index_name: str) -> int:
                     "SELECT relfilenode FROM pg_class WHERE oid = CAST(:q AS regclass)"
                 ),
                 {"q": f"coord.{index_name}"},
-            ).scalar_one()
-        )
-
-
-def _check_exists(engine: Engine) -> bool:
-    with engine.connect() as conn:
-        return bool(
-            conn.execute(
-                text(
-                    """
-                    SELECT EXISTS (
-                        SELECT 1 FROM pg_constraint
-                         WHERE conname = :c
-                           AND conrelid = CAST('coord.agent_questions' AS regclass))
-                    """
-                ),
-                {"c": _CHECK_NAME},
             ).scalar_one()
         )
 
@@ -328,7 +312,7 @@ def test_coord_agent_questions_effect_one_open_mirror_per_effect() -> None:
             "YES",
             None,
         )
-        assert _check_exists(engine)
+        assert constraint_state(engine, "agent_questions", _CHECK_NAME) is not None
         with engine.connect() as conn:
             old_kind, old_ref = conn.execute(
                 text(
@@ -472,7 +456,7 @@ def test_coord_agent_questions_effect_one_open_mirror_per_effect() -> None:
         assert not index_exists(engine, _UNIQUE_INDEX)
         assert not index_exists(engine, _OPEN_INDEX)
         assert not index_exists(engine, _REF_INDEX)
-        assert not _check_exists(engine)
+        assert constraint_state(engine, "agent_questions", _CHECK_NAME) is None
         assert column_info(engine, "agent_questions", "effect_kind") is None
         assert column_info(engine, "agent_questions", "effect_ref") is None
         assert _question_count(engine) == rows_before, (
@@ -483,4 +467,4 @@ def test_coord_agent_questions_effect_one_open_mirror_per_effect() -> None:
         assert _index_row(engine, _UNIQUE_INDEX)[0], "re-applied index must be VALID"
         assert _index_row(engine, _OPEN_INDEX)[0], "re-applied index must be VALID"
         assert _index_row(engine, _REF_INDEX)[0], "re-applied index must be VALID"
-        assert _check_exists(engine)
+        assert constraint_state(engine, "agent_questions", _CHECK_NAME) is not None

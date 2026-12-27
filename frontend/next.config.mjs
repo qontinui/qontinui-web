@@ -36,6 +36,17 @@ const BACKEND = resolveUpstream('backend');
 // (including Vercel previews).
 const COORD = resolveUpstream('coord');
 
+// The client beacon's in-house ingest (src/lib/telemetry), on this site's own
+// origin. Its upstream has a variable of its own, TELEMETRY_INGEST_UPSTREAM,
+// because the beacon reports a wrong BACKEND_URL and must not go down with it.
+// Optional: unset on a deploy build it warns, and the site sends no in-house
+// telemetry. Set, page loads report themselves, so the privacy notice has to say
+// so first. Outside tests, this is the one place in the frontend that spells the
+// path by hand; client code is told it through `env` below
+// (src/lib/telemetry/inhouse-target.ts).
+const TELEMETRY = resolveUpstream('telemetry');
+const TELEMETRY_INGEST_PATH = '/api/v1/client-telemetry/events';
+
 // Composed cloud build. `@qontinui/cloud-control` is an OPTIONAL sibling
 // package that side-effect-registers the cloud services/components into
 // `src/lib/extension-slots.ts`. It is linked into node_modules by
@@ -83,36 +94,29 @@ const hideDevOverlays = process.env.NEXT_PUBLIC_HIDE_DEV_OVERLAYS === '1';
 const nextConfig = {
   output: 'standalone',
   ...(hideDevOverlays ? { devIndicators: false } : {}),
-  // `ioredis` powers the UI Bridge cross-instance relay bus
-  // (`@qontinui/ui-bridge` RedisRelayBus, used by lib/ui-bridge/relay.ts).
-  // It's loaded via a variable-specifier dynamic import so the SDK stays
-  // optional-dep-clean, but that defeats @vercel/nft tracing — so without
-  // this the package is absent from the serverless bundle and the bus dies
-  // with `Cannot find module 'ioredis'`, silently degrading to per-lambda
-  // in-memory state (the relay instance-skew). Externalizing it forces
-  // ioredis (+ its transitive deps) into the standalone output.
-  serverExternalPackages: ['ioredis'],
-  // Belt-and-suspenders to the static `import "ioredis"` trace-anchor in
-  // lib/ui-bridge/relay.ts: force ioredis + its transitive deps into the
-  // serverless function trace for the relay route, in case nft still can't
-  // follow the reference. `serverExternalPackages` alone was insufficient —
-  // it keeps the package external but still relies on nft tracing to COPY it,
-  // and the SDK's variable-specifier dynamic require leaves no literal for nft
-  // to follow. Without ioredis present at runtime the cross-instance relay bus
-  // dies (`Cannot find module 'ioredis'`) and the co-pilot navigate is accepted
-  // but never delivered to the tab (verified on prod via Vercel logs 2026-06-07).
-  outputFileTracingIncludes: {
-    '/api/ui-bridge/[...path]': [
-      './node_modules/ioredis/**/*',
-      './node_modules/@ioredis/**/*',
-      './node_modules/cluster-key-slot/**/*',
-      './node_modules/denque/**/*',
-      './node_modules/redis-errors/**/*',
-      './node_modules/redis-parser/**/*',
-      './node_modules/standard-as-callback/**/*',
-      './node_modules/debug/**/*',
-    ],
+  // Inlined into the client bundle, and it wins over the same name in the
+  // build's environment: a page is told the path exactly when this build's
+  // rewrite below has somewhere to send it.
+  env: {
+    NEXT_PUBLIC_TELEMETRY_INHOUSE_PATH:
+      TELEMETRY.kind === 'url' ? TELEMETRY_INGEST_PATH : '',
   },
+  // `ioredis` powers the UI Bridge cross-instance relay bus (relay.ts passes
+  // its static `import IORedis from "ioredis"` to the SDK's
+  // `createRedisRelayBus` as `Redis`) and the relay rate limiter
+  // (app/api/ui-bridge/[...path]/_rate-limit.ts). It stays EXTERNAL: required
+  // from node_modules at runtime rather than bundled, and @vercel/nft traces
+  // it — with its transitive deps — from those two static imports. This entry
+  // was never what fixed the bus: the bus died because webpack bundled the
+  // SDK's OWN variable-specifier `import('ioredis')` into an unresolvable
+  // expression context, which the SDK (>= 0.74) no longer makes. Keeping it
+  // external is unchanged because nothing says bundling ioredis is better.
+  //
+  // No `outputFileTracingIncludes` for ioredis: measured 2026-12-04, a build
+  // without it already traces `node_modules/ioredis/built/index.js`,
+  // `@ioredis/commands/built/*` and the rest of ioredis's deps into
+  // `.next/server/app/api/ui-bridge/[...path]/route.js.nft.json`.
+  serverExternalPackages: ['ioredis'],
   // Note: @qontinui/ui-bridge uses file: reference (junction on Windows).
   // Do NOT add to transpilePackages — SWC cannot follow Windows junctions.
   // The package dist is pre-compiled so transpilation is unnecessary.
@@ -266,6 +270,25 @@ const nextConfig = {
         destination: '/admin/coord/devops',
         permanent: true,
       },
+      // Plan 2026-09-28-machine-maintenance-pause-ci-and-drain-in-one-place
+      // Phase 7: "Runner Drain" became "Maintenance" — one page that pauses a
+      // machine's agent work AND its CI (the old drain never stopped GitHub
+      // routing jobs by label). The page is keyed on `?machine=` (a device id,
+      // or `ci:<host>`), so the old `?device=<id>` deep link is carried over
+      // as `?machine=<id>` by the first entry; Next appends the original query
+      // too, and the page ignores the leftover `device`. Order matters: the
+      // query-matching entry must come before the bare one.
+      {
+        source: '/admin/coord/runners',
+        has: [{ type: 'query', key: 'device', value: '(?<device>.+)' }],
+        destination: '/admin/coord/machine-maintenance?machine=:device',
+        permanent: true,
+      },
+      {
+        source: '/admin/coord/runners',
+        destination: '/admin/coord/machine-maintenance',
+        permanent: true,
+      },
       // Plan 2026-08-26-sessions-console-consolidation Phase 3: the six
       // session surfaces collapse onto `/sessions`. These four 308s are the
       // ONLY compatibility this phase ships — the retired pages are deleted,
@@ -339,6 +362,20 @@ const nextConfig = {
   async headers() {
     return [
       {
+        // Every page sends only its origin as the referrer (plan
+        // 2026-12-07-google-analytics-runs-on-token-bearing-qontinui-io-pages,
+        // D6), so a page opened from /login?next=…token… never hands the token
+        // on in document.referrer, same-origin or cross-origin.
+        source: '/:path*',
+        headers: [{ key: 'Referrer-Policy', value: 'strict-origin' }],
+      },
+      {
+        // Monaco, served from this origin (scripts/copy-monaco.mjs). The path
+        // carries the version, so a file never changes under its URL.
+        source: '/monaco/:path*',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
+      },
+      {
         // API routes proxy to the backend which has its own CORS middleware.
         // These headers cover preflight for the Next.js proxy layer itself.
         source: '/api/:path*',
@@ -391,6 +428,11 @@ const nextConfig = {
       // beforeFiles rewrites are checked before pages/public files
       // allowing them to override page routes
       beforeFiles: [
+        // Ahead of the `/api/:path*` fallback, which goes to the backend.
+        {
+          source: TELEMETRY_INGEST_PATH,
+          destination: rewriteDestination(TELEMETRY, TELEMETRY_INGEST_PATH),
+        },
         // UI Bridge SDK endpoint rewrite - allows external clients to access at /__ui-bridge__
         {
           source: '/__ui-bridge__/:path*',

@@ -280,12 +280,28 @@ async def db_operational_exception_handler(
 
 
 async def general_exception_handler(request: Request, exc: Exception):
-    """Handle unexpected exceptions with standardized format"""
-    from app.core.log_sanitizer import sanitize_headers, sanitize_url
+    """Handle unexpected exceptions with standardized format.
+
+    On a path whose caller this backend never logs (``is_unlogged_caller_path``,
+    the client-telemetry ingest) the headers are omitted, since they carry
+    ``X-Forwarded-For``, the caller's address. The URL is cut to its path there
+    too: its host is the caller's ``Host`` header and its query is the caller's
+    own text, and the server's lines carry no text such a caller chose.
+    """
+    from app.core.log_sanitizer import (
+        is_unlogged_caller_path,
+        sanitize_headers,
+        sanitize_url,
+    )
 
     # Sanitize request details before logging
-    sanitized_headers = sanitize_headers(dict(request.headers))
-    sanitized_url = sanitize_url(str(request.url))
+    caller_unlogged = is_unlogged_caller_path(request.url.path)
+    sanitized_headers = (
+        None if caller_unlogged else sanitize_headers(dict(request.headers))
+    )
+    sanitized_url = (
+        request.url.path if caller_unlogged else sanitize_url(str(request.url))
+    )
 
     # Log the full traceback with sanitized request details
     logger.exception(
@@ -532,33 +548,6 @@ def conflict_error(
         status_code=status.HTTP_409_CONFLICT,
         detail={"error": error_code.value, "message": message},
     )
-
-
-def rate_limit_error(
-    message: str = "Too many requests, please try again later",
-    retry_after: int | None = None,
-) -> HTTPException:
-    """
-    Create a standardized 429 rate limit error.
-
-    Args:
-        message: Error message
-        retry_after: Optional seconds until retry is allowed
-
-    Returns:
-        HTTPException with standardized error format
-
-    Example:
-        raise rate_limit_error("Rate limit exceeded", retry_after=60)
-    """
-    detail: dict[str, Any] = {
-        "error": ErrorCode.RATE_LIMIT_EXCEEDED.value,
-        "message": message,
-    }
-    if retry_after:
-        detail["retry_after"] = retry_after
-
-    return HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=detail)
 
 
 def quota_exceeded_error(

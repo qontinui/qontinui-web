@@ -11,11 +11,32 @@ vi.mock("@/components/ui/destructive-button", () => ({
 vi.mock("@/components/overview/editing/permissions", () => ({
   useResourceDescriptor: () => null,
 }));
+// The reports a live block in the description reads; nothing else here
+// reads through these two.
+const reportApi = vi.hoisted(() => ({
+  listResource: vi.fn(),
+  fetchReportView: vi.fn(),
+}));
+vi.mock("@/components/overview/editing/api", async (original) => ({
+  ...(await original<object>()),
+  ...reportApi,
+}));
 
 import type { SaveResult } from "@/components/overview/editing/useResource";
+import {
+  InIntentSection,
+  atAddress,
+  fence,
+  serveReports,
+} from "@/components/overview/blocks/__fixtures__/render";
+import {
+  SLUG,
+  reportView,
+} from "@/components/overview/blocks/__fixtures__/reportView";
 import { toIntentEntry, type IntentDocument } from "../_lib/intent";
 import {
   IntentSection,
+  NOT_SHARED_TEXT,
   slugFromTitle,
   type IntentSectionActions,
 } from "./IntentSection";
@@ -57,10 +78,14 @@ function Harness({
   outcome,
   initial = [template],
   canEdit = true,
+  setVisibility = vi.fn(async () => null),
+  withheld,
 }: {
   outcome: (doc: IntentDocument) => SaveResult<IntentDocument>;
   initial?: IntentDocument[];
   canEdit?: boolean;
+  setVisibility?: IntentSectionActions["setVisibility"];
+  withheld?: boolean;
 }) {
   const [docs, setDocs] = useState(initial);
   const swap = (id: string, next: IntentDocument) =>
@@ -81,12 +106,14 @@ function Harness({
     },
     move: vi.fn(),
     createDocument: vi.fn(),
+    setVisibility,
   };
   return (
     <IntentSection
       kind="audience_profile"
       entries={docs.map(toIntentEntry)}
       actions={actions}
+      withheld={withheld}
     />
   );
 }
@@ -371,6 +398,120 @@ describe("a document that vanishes while its editor is open", () => {
     expect(
       screen.getByRole("heading", { name: "Example audience" })
     ).toBeTruthy();
+  });
+});
+
+describe("who may read a document (plan 2026-11-26-questions-only-another-party-can-answer-have-no-queue-no-answerer-and-no-visibility, Phase 5)", () => {
+  const shared: IntentDocument = { ...written, visibility: "shared" };
+
+  it("offers no visibility control to a reader who cannot edit", () => {
+    render(
+      <Harness
+        outcome={() => ({ ok: true, item: shared })}
+        initial={[shared]}
+        canEdit={false}
+      />
+    );
+    expect(screen.getByText("Directs the fleet.")).toBeTruthy();
+    expect(screen.queryByText("Seen by:")).toBeNull();
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(screen.queryByRole("radio")).toBeNull();
+  });
+
+  it("shows an editor who sees each document, unmarked reading as the team", () => {
+    render(
+      <Harness
+        outcome={() => ({ ok: true, item: written })}
+        initial={[written]}
+      />
+    );
+    expect(screen.getByText("Seen by:")).toBeTruthy();
+    const team = screen.getByRole("radio", { name: "your team" });
+    const others = screen.getByRole("radio", {
+      name: "also the people you share it with",
+    });
+    expect(team.getAttribute("aria-checked")).toBe("true");
+    expect(others.getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("sets the mark when an editor shares a document", async () => {
+    const setVisibility = vi.fn(async () => null);
+    render(
+      <Harness
+        outcome={() => ({ ok: true, item: written })}
+        initial={[written]}
+        setVisibility={setVisibility}
+      />
+    );
+    fireEvent.click(
+      screen.getByRole("radio", { name: "also the people you share it with" })
+    );
+    await waitFor(() =>
+      expect(setVisibility).toHaveBeenCalledWith(written.id, "shared")
+    );
+  });
+
+  it("says the failure when the mark could not be saved", async () => {
+    render(
+      <Harness
+        outcome={() => ({ ok: true, item: written })}
+        initial={[written]}
+        setVisibility={async () => "The service isn't responding."}
+      />
+    );
+    fireEvent.click(
+      screen.getByRole("radio", { name: "also the people you share it with" })
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toMatch(/isn't responding/)
+    );
+  });
+
+  it("does not call a withheld section unwritten", () => {
+    render(
+      <Harness
+        outcome={() => ({ ok: true, item: written })}
+        initial={[]}
+        canEdit={false}
+        withheld
+      />
+    );
+    expect(screen.getByText(NOT_SHARED_TEXT)).toBeTruthy();
+    expect(
+      screen.queryByText(
+        "The people this project serves haven't been described yet."
+      )
+    ).toBeNull();
+  });
+});
+
+describe("live blocks in the project's description", () => {
+  // Plan `2026-11-07-interactive-stakeholder-reports-in-the-project-overview`
+  // Phase 2, Arming: the Summary renders a fenced block as its component, and
+  // any other fence as the code it always was.
+  beforeEach(() => {
+    atAddress();
+    serveReports(reportApi, [reportView()]);
+  });
+
+  it("renders a report block in place of its fence", async () => {
+    render(
+      <InIntentSection body={fence("report-changes", `report: ${SLUG}`)} />
+    );
+    expect(
+      await screen.findByRole("heading", {
+        name: "What changed since Checkpoint 1",
+      })
+    ).toBeTruthy();
+    expect(document.querySelector("pre")).toBeNull();
+  });
+
+  it("renders a fence that is not a block as the code it always was", () => {
+    render(<InIntentSection body={fence("mermaid", "gantt")} />);
+    expect(
+      document.querySelector("pre > code.language-mermaid")?.textContent
+    ).toBe("gantt\n");
+    expect(document.querySelector("[data-overview-block]")).toBeNull();
   });
 });
 

@@ -15,7 +15,6 @@
       "second-ratchet",
       "route-stub"
     ],
-    "extraSettleMs": 3500,
     "settleUntilPresent": [
       {
         "id": "coord-devops-f2v-badge"

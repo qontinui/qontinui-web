@@ -81,7 +81,8 @@ def _build_app(db, caller, superuser=None):
     # so a DISABLED limiter here replaces the module-global ``user_limiter``
     # for these tests. Deliberate: the global has ``memory://`` storage shared
     # for the whole pytest session and buckets every call under
-    # ``ip:127.0.0.1`` (``get_user_identifier`` finds no ``request.state.user``),
+    # ``peer:127.0.0.1`` (these requests carry no bearer, so
+    # ``get_user_identifier`` keys on the socket peer),
     # so ``PUT /me``'s "30 per minute" would put this file on a 429 cliff as
     # soon as a case is added here or another file exercises the same route.
     app.state.limiter = Limiter(key_func=lambda _request: "test", enabled=False)
@@ -424,6 +425,46 @@ async def test_superuser_put_by_id_still_deactivates_through_coord(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.asyncio
+async def test_put_me_cannot_change_the_email(async_db_session, audit_stub):
+    """Cognito owns the address.
+
+    Taking another person's address before their first sign-in would lock them
+    out: provisioning refuses an email that belongs to another identity.
+    """
+    db = async_db_session
+    caller = await _make_user(db)
+    own_email = caller.email
+
+    async with _client(_build_app(db, caller)) as client:
+        resp = await client.put(
+            "/api/v1/users/me",
+            json={"full_name": "New Name", "email": "victim@example.com"},
+        )
+
+    assert resp.status_code == 200, resp.text
+    row = await _reread(db, caller.id)
+    assert (row.full_name, row.email) == ("New Name", own_email)
+
+
+@pytest.mark.asyncio
+async def test_put_me_cannot_change_the_username(async_db_session, audit_stub):
+    """The profile form says the username cannot be changed; the API agrees."""
+    db = async_db_session
+    caller = await _make_user(db)
+    own_username = caller.username
+
+    async with _client(_build_app(db, caller)) as client:
+        resp = await client.put(
+            "/api/v1/users/me",
+            json={"full_name": "New Name", "username": "someone_else"},
+        )
+
+    assert resp.status_code == 200, resp.text
+    row = await _reread(db, caller.id)
+    assert (row.full_name, row.username) == ("New Name", own_username)
+
+
 class TestFieldPolicy:
     """Pin the library contract the split now delegates to."""
 
@@ -454,6 +495,26 @@ class TestFieldPolicy:
             "is_superuser": True,
             "is_active": False,
             "is_verified": True,
+        }
+
+    def test_only_a_superuser_may_set_the_email(self):
+        from app.schemas.user import UserUpdate
+
+        update = UserUpdate(email="new@example.com", full_name="X")
+        assert update.create_update_dict() == {"full_name": "X"}
+        assert update.create_update_dict_superuser() == {
+            "email": "new@example.com",
+            "full_name": "X",
+        }
+
+    def test_only_a_superuser_may_set_the_username(self):
+        from app.schemas.user import UserUpdate
+
+        update = UserUpdate(username="renamed", full_name="X")
+        assert update.create_update_dict() == {"full_name": "X"}
+        assert update.create_update_dict_superuser() == {
+            "username": "renamed",
+            "full_name": "X",
         }
 
     def test_both_dicts_drop_password(self):
@@ -599,6 +660,34 @@ class TestFastAPIUsersPatchMe:
         # zero coord traffic on the self-service arm.
         instance.get.assert_not_called()
         instance.post.assert_not_called()
+
+    def test_patch_me_cannot_change_the_email(self):
+        user = _admin_like()
+        applied: dict = {}
+        client = self._client(user, applied)
+
+        resp = client.patch(
+            "/api/v1/auth/users/me",
+            json={"full_name": "Renamed", "email": "victim@example.com"},
+            headers={"Authorization": "Bearer caller-token"},
+        )
+
+        assert resp.status_code == 200, resp.text
+        assert applied == {"full_name": "Renamed"}
+
+    def test_patch_me_cannot_change_the_username(self):
+        user = _admin_like()
+        applied: dict = {}
+        client = self._client(user, applied)
+
+        resp = client.patch(
+            "/api/v1/auth/users/me",
+            json={"full_name": "Renamed", "username": "someone_else"},
+            headers={"Authorization": "Bearer caller-token"},
+        )
+
+        assert resp.status_code == 200, resp.text
+        assert applied == {"full_name": "Renamed"}
 
 
 # ---------------------------------------------------------------------------

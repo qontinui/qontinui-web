@@ -1053,9 +1053,9 @@ class TestSlotCandidates:
             return SimpleNamespace(sha256="2" * 64)
 
         async def conflict(*_: Any, **__: Any) -> Any:
-            raise IntegrityError(
-                "INSERT", {}, Exception("uq_image_slot_candidates_one_chosen")
-            )
+            violation = Exception("driver text withheld")
+            violation.constraint_name = "uq_image_slot_candidates_one_chosen"  # type: ignore[attr-defined]
+            raise IntegrityError("INSERT", {}, violation)
 
         monkeypatch.setattr(crud, "get_asset", asset)
         monkeypatch.setattr(crud, "upsert_slot_candidate", conflict)

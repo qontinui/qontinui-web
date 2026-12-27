@@ -238,7 +238,7 @@ terraform apply
 
 After creating ElastiCache, update your environment variables:
 
-### For EC2 / Elastic Beanstalk
+### For EC2
 
 Add to `.env` or environment configuration:
 

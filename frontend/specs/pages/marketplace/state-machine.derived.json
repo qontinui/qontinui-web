@@ -50,15 +50,15 @@
     {
       "id": "marketplace-tabs",
       "name": "Package view tabs",
-      "description": "Tablist switching between the All Packages, Popular, and Installed package views. The Radix trigger ids embed a render-volatile root id, so tabs are matched by role+text against the stable tablist container.",
+      "description": "Tablist switching between the All Packages, Popular, and Installed package views. The Radix trigger ids embed a render-volatile root id, and the tablist's auto id embeds the data-driven count badges, so both are matched by role+text.",
       "assertions": [
         {
           "id": "marketplace-tabs-elem-0",
-          "description": "Tablist container holding the package-view tabs is present.",
+          "description": "Tablist container holding the package-view tabs is present (matched by role+text — its auto id is derived from the tab text, which includes the data-driven count badges once the code-packages API answers, so the id is not stable).",
           "category": "element-presence",
           "severity": "critical",
           "assertionType": "exists",
-          "target": { "type": "search", "criteria": { "id": "generic-all-packages-popular-installed", "role": "tablist" }, "label": "Marketplace tablist" },
+          "target": { "type": "search", "criteria": { "role": "tablist", "textContains": "All Packages" }, "label": "Marketplace tablist" },
           "source": "ai-generated",
           "reviewed": false,
           "enabled": true

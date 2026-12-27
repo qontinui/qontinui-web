@@ -35,6 +35,8 @@
 
 import { useEffect } from "react";
 
+import { executeSpecCiAction } from "./spec-ci-execute-action";
+
 const SPEC_CI_ENABLED =
   typeof process !== "undefined" &&
   process.env.NEXT_PUBLIC_ENABLE_SPEC_CI === "1";
@@ -72,8 +74,8 @@ export function SpecCiInit() {
 
         // ActionExecutorLike adapter — findElement reuses the runtime's
         // findFirst (matchesQuery under the hood, real DOM access).
-        // executeAction dispatches through the bridge's HTTP control
-        // surface: /ui-bridge/control/element/<id>/action. The bridge's
+        // executeAction posts to the bridge's HTTP control surface and
+        // throws when the page refuses the action. The bridge's
         // CommandRelayListener (mounted in UIBridgeWrapper) handles
         // dispatch back to the registered element's handler.
         const actionExecutor = {
@@ -93,29 +95,7 @@ export function SpecCiInit() {
               )
               .map((el) => ({ id: el.id }));
           },
-          executeAction: async (
-            elementId: string,
-            action: string,
-            params?: Record<string, unknown>,
-          ): Promise<void> => {
-            // Drive through the bridge's HTTP control surface on the
-            // same origin. The runner relays this back to the registered
-            // element's action handler via the SDK channel; in Spec CI
-            // where the runner isn't in the loop, the bridge's own
-            // command-relay handles in-process dispatch.
-            const url = `/api/ui-bridge/control/element/${encodeURIComponent(elementId)}/action`;
-            const resp = await fetch(url, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(params ? { action, params } : { action }),
-              credentials: "include",
-            });
-            if (!resp.ok) {
-              throw new Error(
-                `executeAction HTTP ${resp.status} (element=${elementId} action=${action})`,
-              );
-            }
-          },
+          executeAction: executeSpecCiAction,
           waitForIdle: async (timeout?: number): Promise<void> => {
             // Best-effort idle wait — observe the registry until the
             // element count is stable for `quiet` ms or the budget

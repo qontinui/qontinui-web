@@ -20,47 +20,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
+import { makeMockRedis } from "@/test/rate-limit-redis-mock";
+
 import { __resetAuthCache } from "./_auth";
 import { __setRedisClientForTest } from "./_rate-limit";
-
-/**
- * Minimal in-memory ioredis stand-in (same shape as `_rate-limit.test.ts`).
- * Two test files keeping their own clients is intentional — they're
- * independent unit boundaries and a shared helper would couple them.
- */
-function makeMockRedis() {
-  const store = new Map<string, number>();
-  const pipelineApi = {
-    _ops: [] as Array<["incr" | "expire", string]>,
-    incr(key: string) {
-      this._ops.push(["incr", key]);
-      return this;
-    },
-    expire(key: string) {
-      this._ops.push(["expire", key]);
-      return this;
-    },
-    async exec(): Promise<unknown> {
-      const results: Array<[Error | null, unknown]> = [];
-      for (const [op, key] of this._ops) {
-        if (op === "incr") {
-          const next = (store.get(key) ?? 0) + 1;
-          store.set(key, next);
-          results.push([null, next]);
-        } else {
-          results.push([null, 1]);
-        }
-      }
-      this._ops = [];
-      return results;
-    },
-  };
-  const client = {
-    pipeline: () => ({ ...pipelineApi, _ops: [] }),
-    on: () => undefined,
-  } as unknown as Parameters<typeof __setRedisClientForTest>[0];
-  return { client, store };
-}
 
 /**
  * The route handler instantiates a CommandRelay at module load that
@@ -87,6 +50,7 @@ vi.mock("@/lib/ui-bridge/relay", () => {
       DELETE: fakeHandler,
     },
     getRelayBusStatus: () => "in-memory",
+    getRelayBusDetail: () => null,
   };
 });
 
@@ -121,6 +85,7 @@ vi.mock("@qontinui/ui-bridge/server", () => {
     UI_BRIDGE_ROUTES: [
       { method: "GET", path: "/control/snapshot" },
       { method: "POST", path: "/control/element/:id/action" },
+      { method: "POST", path: "/control/component/:id/action/:actionId" },
       { method: "POST", path: "/control/page/navigate" },
       { method: "POST", path: "/ai/find" },
     ],
@@ -288,6 +253,32 @@ describe("route.ts §4.8 audit + rate-limit branches", () => {
     });
     // Critical: no raw `text` leaks anywhere.
     expect(JSON.stringify(call)).not.toContain("hunter");
+  });
+
+  it("records a reserved or non-ASCII id decoded, not percent-encoded", async () => {
+    const id = "nav-/admin/Prüfläufe: 1";
+    for (const segments of [
+      ["control", "element", id, "action"],
+      ["control", "component", id, "action", "run"],
+    ]) {
+      const url = `/${segments.map(encodeURIComponent).join("/")}`;
+      const resp = await route.POST(makeRequest(url, "POST", {}), {
+        params: Promise.resolve({ path: segments }),
+      });
+      expect(resp.status).toBe(200);
+    }
+
+    expect(recordAuditMock.mock.calls.map(([row]) => row)).toMatchObject([
+      {
+        path: `/control/element/${id}/action`,
+        commandName: "element.action",
+        targetElementId: id,
+      },
+      {
+        path: `/control/component/${id}/action/run`,
+        commandName: `control.component.${id}.action.run`,
+      },
+    ]);
   });
 
   it("non-auditable GET → no audit row", async () => {

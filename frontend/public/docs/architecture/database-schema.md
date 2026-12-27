@@ -42,7 +42,6 @@ erDiagram
     User ||--|| Subscription : "has"
     User ||--o{ AutomationSession : "runs"
     User ||--o{ AnnotationSet : "creates"
-    User ||--o{ AnalysisJob : "initiates"
     User ||--o{ RegionAnalysisJob : "initiates"
     User ||--o{ AutomationVideo : "uploads"
 
@@ -378,12 +377,7 @@ erDiagram
     %% ===========================================
 
     AnnotationSet ||--o{ Annotation : "contains"
-    AnnotationSet ||--o{ AnalysisJob : "analyzed by"
     AnnotationSet ||--o{ RegionAnalysisJob : "analyzed by"
-
-    AnalysisJob ||--o{ AnalyzerResult : "runs analyzers"
-    AnalyzerResult ||--o{ DetectedElementModel : "detects elements"
-    AnalysisJob ||--o{ FusedElement : "produces fused"
 
     RegionAnalysisJob ||--o{ RegionAnalyzerResult : "runs analyzers"
     RegionAnalyzerResult ||--o{ DetectedRegionModel : "detects regions"
@@ -416,67 +410,6 @@ erDiagram
         text reason "why element is useful"
         jsonb extra_data
         int order "default: 0"
-    }
-
-    AnalysisJob {
-        uuid id PK
-        uuid annotation_set_id FK "CASCADE, indexed"
-        jsonb analyzers_used
-        jsonb parameters
-        int fusion_enabled "boolean, default: 1"
-        jsonb fusion_config
-        string status "pending|running|completed|failed, indexed"
-        datetime started_at
-        datetime completed_at
-        text error_message
-        int total_elements_found "default: 0"
-        int total_fused_elements "default: 0"
-        jsonb analyzer_statistics
-        datetime created_at
-        uuid created_by_id FK "users.id"
-    }
-
-    AnalyzerResult {
-        uuid id PK
-        uuid analysis_job_id FK "CASCADE, indexed"
-        string analyzer_name "indexed"
-        string analyzer_type "stable_region|pattern_match|single_shot, indexed"
-        string analyzer_version
-        int elements_found "default: 0"
-        float confidence
-        jsonb analyzer_metadata
-        int execution_time_ms
-    }
-
-    DetectedElementModel {
-        uuid id PK
-        uuid analyzer_result_id FK "CASCADE, indexed"
-        int x "bounding box"
-        int y
-        int width
-        int height
-        float confidence
-        string label
-        string element_type "button|input|image, indexed"
-        int screenshot_index "default: 0, indexed"
-        jsonb element_metadata
-    }
-
-    FusedElement {
-        uuid id PK
-        uuid analysis_job_id FK "CASCADE, indexed"
-        int x "averaged bounding box"
-        int y
-        int width
-        int height
-        float confidence "combined, indexed"
-        int votes "number of analyzers, indexed"
-        jsonb sources "analyzer names"
-        jsonb source_confidences "{analyzer: confidence}"
-        string label
-        string element_type "indexed"
-        int screenshot_index "default: 0, indexed"
-        jsonb element_metadata
     }
 
     RegionAnalysisJob {
@@ -662,7 +595,7 @@ graph TD
 - `Organization` deleted → deletes all `TeamMember`, `OrganizationInvitation`, `ProjectAccessControl`
 - `Project` deleted → deletes all `ProjectLock`, `ProjectComment`, `ActivityLog`, `StorageUsage`
 - `AutomationSession` deleted → deletes all `AutomationLog`, `AutomationScreenshot`, `AutomationInputEvent`
-- `AnnotationSet` deleted → deletes all `Annotation`, `AnalysisJob`, `RegionAnalysisJob`
+- `AnnotationSet` deleted → deletes all `Annotation`, `RegionAnalysisJob`
 
 **SET NULL (Preserve record, remove reference):**
 - `User` deleted → sets `AuditLog.user_id = NULL` (preserve audit trail)
@@ -763,11 +696,6 @@ graph LR
 - `analytics_events.event_name, timestamp` (composite)
 - `analytics_events.user_id, event_name` (composite)
 - `analytics_events.timestamp DESC` (btree)
-
-**ML Analysis:**
-- `detected_elements.analyzer_result_id, screenshot_index` (composite)
-- `fused_elements.confidence` (btree)
-- `fused_elements.votes` (btree)
 
 ### JSON Indexing
 

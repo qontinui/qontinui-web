@@ -68,25 +68,11 @@ class Project(Base):
     capture_sessions = relationship(
         "CaptureSession", back_populates="project", cascade="all, delete-orphan"
     )
-    software_test_runs = relationship(
-        "SoftwareTestRun", back_populates="project", cascade="all, delete-orphan"
-    )
-    coverage_snapshots = relationship(
-        "CoverageSnapshot", back_populates="project", cascade="all, delete-orphan"
-    )
-    transition_reliability_stats = relationship(
-        "TransitionReliability", back_populates="project", cascade="all, delete-orphan"
-    )
     screenshots = relationship(
         "ProjectScreenshot", back_populates="project", cascade="all, delete-orphan"
     )
     images = relationship(
         "ProjectImage", back_populates="project", cascade="all, delete-orphan"
-    )
-    visual_baselines = relationship(
-        "VisualBaseline",
-        back_populates="project",
-        cascade="all, delete-orphan",
     )
     embeddings = relationship(
         "ProjectEmbedding",
@@ -101,7 +87,9 @@ class Project(Base):
     detected_issues = relationship(
         "DetectedIssue",
         back_populates="project",
-        cascade="all, delete-orphan",
+        # The foreign key is ON DELETE SET NULL: an issue belongs to its user
+        # and outlives the project it was found in.
+        passive_deletes=True,
     )
     discoveries = relationship(
         "Discovery",
@@ -113,19 +101,12 @@ class Project(Base):
         back_populates="project",
         cascade="all, delete-orphan",
     )
+    # The database detaches the runs (ON DELETE SET NULL), so the ORM does not
+    # load them.
     task_runs = relationship(
         "TaskRun",
         back_populates="project",
-    )
-    verification_tests = relationship(
-        "VerificationTest",
-        back_populates="project",
-        cascade="all, delete-orphan",
-    )
-    workflow_test_associations = relationship(
-        "WorkflowTestAssociation",
-        back_populates="project",
-        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     ui_bridge_configs = relationship(
         "UIBridgeStateConfig",

@@ -30,9 +30,9 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     DateTime,
+    FetchedValue,
     ForeignKey,
     Integer,
-    String,
     Text,
     text,
 )
@@ -74,20 +74,20 @@ class Device(Base):
     )
 
     name: Mapped[str] = mapped_column(
-        String,
+        Text,
         nullable=False,
         comment="Human-readable device name (absorbed from auth.runners.name).",
     )
 
     hostname: Mapped[str] = mapped_column(
-        String,
+        Text,
         nullable=False,
         index=True,
         comment="Hostname the device is reachable at (not unique).",
     )
 
-    os: Mapped[str | None] = mapped_column(String, nullable=True)
-    os_version: Mapped[str | None] = mapped_column(String, nullable=True)
+    os: Mapped[str | None] = mapped_column(Text, nullable=True)
+    os_version: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     port: Mapped[int | None] = mapped_column(
         Integer,
@@ -119,7 +119,7 @@ class Device(Base):
 
     # ---- Liveness (Row-9 Phase 3 — from coord.machines) -------------------
     state: Mapped[str] = mapped_column(
-        String,
+        Text,
         nullable=False,
         index=True,
         comment="healthy | degraded | partitioned | abandoned",
@@ -129,7 +129,7 @@ class Device(Base):
         nullable=False,
         server_default=text("now()"),
     )
-    health_url: Mapped[str | None] = mapped_column(String, nullable=True)
+    health_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_probe_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -142,7 +142,7 @@ class Device(Base):
 
     # ---- Runner-side derived status (absorbed from auth.runners) -----------
     derived_status: Mapped[str] = mapped_column(
-        String,
+        Text,
         nullable=False,
         server_default=text("'offline'"),
         comment="healthy | unhealthy | offline",
@@ -170,7 +170,7 @@ class Device(Base):
     )
 
     # ---- Capacity (fleet Phase 1 budget columns — from coord.machines) -----
-    role: Mapped[str | None] = mapped_column(String, nullable=True)
+    role: Mapped[str | None] = mapped_column(Text, nullable=True)
     cpu_cores: Mapped[int | None] = mapped_column(Integer, nullable=True)
     memory_gb: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # ``disk_total_gb`` + ``disk_reserved_gb`` are BIGINT in the migration
@@ -198,7 +198,7 @@ class Device(Base):
 
     # ---- CI Runner capability (Phase 4c self-hosted CI runners) -------------
     ci_runner_status: Mapped[str | None] = mapped_column(
-        String,
+        Text,
         nullable=True,
         comment="idle | busy | offline — NULL when the device has no CI runner.",
     )
@@ -223,6 +223,28 @@ class Device(Base):
         DateTime(timezone=True),
         nullable=True,
         comment="Timestamp of the most recent CI job executed by this runner.",
+    )
+
+    # ---- Home tenant (alembic ``coord_devices_tenant_id``) ----------------
+    #
+    # The device's authoritative (home) tenant; coord's service-mint resolves
+    # the tenant of every device JWT a machine key yields from it. The legacy
+    # ``/coord/devices/pair-cli`` route both web pairing doors call never
+    # moves it (``KeepExisting``); it is set by the INSERT of a brand-new row,
+    # an explicit home write (a pair-complete naming a home), or the first
+    # pairing of a register-only row (qontinui-coord
+    # ``UPSERT_PAIRED_DEVICE_SQL``). NOT NULL in the database
+    # since ``coord_tenant_id_not_null``; coord writes it. Mapped so web can
+    # READ it (the pairing machine-key guard anchors on it): web never sets
+    # it. ``FetchedValue`` declares the value as the database's, so an INSERT
+    # that leaves it unset OMITS the column; without it SQLAlchemy sends an
+    # explicit NULL for an unset nullable column, which the NOT NULL would
+    # refuse (``test_device_model_parity`` pins that).
+    tenant_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        nullable=True,
+        server_default=FetchedValue(),
+        comment="The device's home tenant (coord-written).",
     )
 
     # ---- Credential deny (alembic ``devcred_01``) -----------------------
@@ -258,8 +280,8 @@ class Device(Base):
     paired_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    last_ip_address: Mapped[str | None] = mapped_column(String, nullable=True)
-    last_user_agent: Mapped[str | None] = mapped_column(String, nullable=True)
+    last_ip_address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_user_agent: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # ---- Relationships -----------------------------------------------------
     user = relationship("User", back_populates="devices")
@@ -289,6 +311,11 @@ class Device(Base):
 
         Mirrors the SQL predicate
         ``capability_user_paired = false AND ci_runner_labels IS NOT NULL``.
+
+        A display answer, NOT coord's CI-registrar marker
+        (``capabilities @> '["ci_runner"]'``), which is what decides who may
+        WRITE a row — see ``device_crud.CI_RUNNER_CAPABILITY``. A squatted,
+        claimed registrar row reads False here and carries the marker.
         """
         return not self.capability_user_paired and self.ci_runner_labels is not None
 

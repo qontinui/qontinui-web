@@ -66,7 +66,7 @@ jobs:
     # (see the header), so the only thing left that can red this job is
     # genuine infrastructure breakage -- which should red the run too, not
     # hide behind a green run the way the 2026-05-30 setup failure did.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
 
     strategy:
@@ -94,7 +94,7 @@ jobs:
         # workflow was split out of, and to production (16.13). This job also
         # runs `alembic upgrade heads` against the service. See e2e-tests.yml
         # for why the pin is pg16 and why it is the pgvector image.
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30 # released: 2026-12-08 pinned: 2026-12-24
         env:
           POSTGRES_USER: test_user
           POSTGRES_PASSWORD: test_password
@@ -162,12 +162,10 @@ jobs:
           set -euo pipefail
           for spec in \
             "qontinui/qontinui-schemas" \
-            "qontinui/qontinui" \
             "qontinui/ui-bridge" \
             "qontinui/qontinui-workflow-ui" \
             "qontinui/qontinui-workflow-utils" \
             "qontinui/qontinui-navigation" \
-            "qontinui/qontinui-cloud-control" \
           ; do
             repo_name="${spec#*/}"
             target="../${repo_name}"
@@ -177,6 +175,7 @@ jobs:
               "${target}"
             echo "::endgroup::"
           done
+          bash .github/scripts/cloud-control-pin.sh --clone ../qontinui-cloud-control
 
       - name: Set up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
@@ -186,7 +185,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
-          node-version: 20
+          node-version: '22'
           cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
 
@@ -448,7 +447,13 @@ jobs:
         # conservative by construction - it is sized for the MISS.
         timeout-minutes: 5
         working-directory: ./frontend
-        run: npx playwright install-deps chromium ${{ matrix.engine }}
+        # The hosted image's packages.microsoft.com source has answered 403 /
+        # "no longer signed" (runs 48923821938, 49181924206), failing `apt-get update`
+        # with exit 100 before any install. Playwright's deps come from the
+        # Ubuntu archive alone, so that source is dropped first.
+        run: |
+          { sudo grep -rlZ 'packages\.microsoft\.com' /etc/apt/sources.list.d/ 2>/dev/null || true; } | xargs -0 -r sudo rm -fv
+          npx playwright install-deps chromium ${{ matrix.engine }}
 
       # Hand whatever apt downloaded back across the privilege boundary so the
       # `actions/cache/save` step below (unprivileged) can save it. Local disk
@@ -637,17 +642,9 @@ jobs:
             --out-dir "$RUNNER_TEMP"/e2e-idp)
           echo "QONTINUI_TEST_ID_TOKEN=$TOKEN" >> "$GITHUB_ENV"
           (cd "$RUNNER_TEMP"/e2e-idp && python -m http.server 8770 --bind 127.0.0.1 > "$RUNNER_TEMP"/idp.log 2>&1 &)
-          for i in $(seq 1 15); do
-            # Quiet probe: the first poll usually lands before the server
-            # binds, and its "curl: (7)" line reads like a failure. The
-            # unconditional check after the loop stays loud.
-            if curl -fsS http://127.0.0.1:8770/.well-known/jwks.json > /dev/null 2>&1; then
-              echo "local JWKS up after ${i}s"
-              break
-            fi
-            sleep 1
-          done
-          curl -fsS http://127.0.0.1:8770/.well-known/jwks.json > /dev/null
+          python "$GITHUB_WORKSPACE/scripts/ci/wait_for_http.py" \
+            --url http://127.0.0.1:8770/.well-known/jwks.json --deadline-s 30 \
+            --label "local JWKS" --log "$RUNNER_TEMP"/idp.log
 
       # Single project per matrix entry. workers=1 (inherited from
       # playwright.config.ts) keeps within-project execution serial; the

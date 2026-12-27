@@ -22,13 +22,16 @@
  * `visibility_reason` / `occluded_pct` rule in `enrichElement` /
  * `project_visibility_detail`, the media-row text rule, the absence of any
  * `z_index` projection, and the bbox origin/extent sign rules in
- * `normalizeBboxes` / `project_element`.
+ * `normalizeBboxes` / `project_element` (which still rounds its boxes: it
+ * sends no `clip` for them to be compared with).
  *
  * SOURCE shape (per element from `/control/snapshot`, see
  * ui-bridge/packages/ui-bridge/src/server/handlers.ts `materializeElements`):
  *   {
  *     id, type, tagName, label, role, ariaLabel, accessibleName, text, title,
- *     identifier, state, actions?: string[],
+ *     identifier, state,
+ *     actions?: string[],     // the KIND's built-in verbs (SDK >= 0.46: media
+ *                             // rows too), NOT handlers — see deriveInteractable
  *     customActions?: Array<{ id, label?, description?, effect? }>,  // SDK >= 0.27
  *     category?: 'interactive'|'content'|'media',
  *     bbox?: { x, y, width, height },   // floats, CSS px
@@ -44,7 +47,11 @@
  *
  * TARGET `Element` fields we populate (every one is optional/defaulted on the
  * Rust side except `id`; absent fields are OMITTED, never guessed):
- *   bbox          { x, y, w, h } u32   (handled by `normalizeBboxes`)
+ *   bbox          { x, y, w, h } f64   (handled by `normalizeBboxes`)
+ *   parent_id     string               (nearest registered ancestor; see
+ *                                       `applyHierarchy`)
+ *   clip          ElementClip          (the edges it is painted through, as
+ *                                       the SDK measured them)
  *   text          string               (PAINTED text / textContent — never
  *                                       a media element's alt)
  *   role          string               (ARIA role)
@@ -286,17 +293,51 @@ export function inertReason(el: Record<string, unknown>): string | null {
 }
 
 /**
+ * The SDK's media element kinds (`ElementType` in ui-bridge
+ * `packages/ui-bridge/src/core/types.ts`; the media rows of
+ * `ELEMENT_KIND_ACTIONS` in `core/element-kind.ts`).
+ */
+const MEDIA_ELEMENT_TYPES = new Set(["image", "video", "canvas", "svg", "picture"]);
+
+/** A non-empty array: the custom-action list or the built-in verb list. */
+function nonEmptyArray(value: unknown): boolean {
+  return Array.isArray(value) && value.length > 0;
+}
+
+/**
  * Decide `interactable` from real interactivity signals (NOT mere presence of
  * text). Inert elements first, then the SDK's own categorization where
  * available, then interactive tag/role:
  *   - an `inertReason` (see above)         -> FALSE, before anything else, OR
  *   - category === 'interactive'           (the SDK's own classification), OR
- *   - a non-empty `actions` array          (registered handlers), OR
- *   - a non-empty `customActions` array    (registered custom handlers), OR
- *   - an interactive tagName, OR
- *   - an interactive ARIA role.
- * Plain content/containers (category 'content'/'media', no actions, non-
- * interactive tag/role) stay false.
+ *   - a non-empty `customActions` array    (app-declared handlers), OR
+ *   - with NO category only: a non-empty `actions` array on a row whose
+ *     `type` is not a media kind, an interactive tagName, or an interactive
+ *     ARIA role.
+ * A content or media row (category 'content'/'media') is interactable only
+ * through `customActions`; everything else stays false.
+ *
+ * WHY `actions` IS NOT A HANDLER SIGNAL: since `@qontinui/ui-bridge` 0.46
+ * (plan 2026-11-09-an-elements-advertised-verbs-depend-on-which-path-found-it)
+ * `actions` is the element KIND's row of the SDK's one verb table, and every
+ * kind — media included — advertises the universal pointer/keyboard verbs
+ * (`click`, `hover`, `sendKeys`, `scroll`, …). A media row used to carry
+ * `actions: []` and now carries that list, so reading it as "registered
+ * handlers" marked every image, svg and canvas interactable and fed them all
+ * to the `layout` overlap pass. Nor does a content row's list mean one: an
+ * element registered with `category: 'content'` reads its kind's row like any
+ * other. `customActions` stays a real signal: it lists only what the app
+ * itself declared on the element.
+ *
+ * ROWS WITH NO CATEGORY: a 0.46 DOM-fallback scan row
+ * (`server/dom-fallback.ts`) carries no category, and its `actions` is always
+ * at least the universal list, so on such a row the `actions` test reduces to
+ * "`type` is not a media kind". The known trade-off: an `<img onclick>` or a
+ * `<canvas tabindex="0">` that only the DOM fallback finds is no longer
+ * counted interactable. Nothing in its row separates it from any other image
+ * — `materializeElements` serializes a fallback row without its node, so it
+ * carries no `tagName` or `role` either — and counting every such image
+ * would flood the overlap pass with every image on the page.
  *
  * WHY THE INERT GATE COMES FIRST: the `layout` analyzer's overlap pass is
  * pairwise over `interactable` elements, so one inert zone overlay stacked
@@ -313,20 +354,14 @@ export function deriveInteractable(el: Record<string, unknown>): boolean {
 
   const category = typeof el.category === "string" ? el.category : undefined;
   if (category === "interactive") return true;
-  if (category === "content" || category === "media") {
-    // Explicitly non-interactive per the SDK — trust it unless a real handler
-    // contradicts (a content element can still carry actions in rare cases).
-    if (Array.isArray(el.actions) && el.actions.length > 0) return true;
-    if (Array.isArray(el.customActions) && el.customActions.length > 0) {
-      return true;
-    }
-    return false;
-  }
+  if (nonEmptyArray(el.customActions)) return true;
+  // Explicitly non-interactive per the SDK, and no app-declared handler
+  // contradicts it. The built-in `actions` list does not: it is the kind's
+  // verb table, not a handler (see above).
+  if (category === "content" || category === "media") return false;
 
-  if (Array.isArray(el.actions) && el.actions.length > 0) return true;
-  if (Array.isArray(el.customActions) && el.customActions.length > 0) {
-    return true;
-  }
+  const type = typeof el.type === "string" ? el.type.toLowerCase() : "";
+  if (nonEmptyArray(el.actions) && !MEDIA_ELEMENT_TYPES.has(type)) return true;
 
   const tag = typeof el.tagName === "string" ? el.tagName.toLowerCase() : "";
   if (tag && INTERACTIVE_TAGS.has(tag)) return true;
@@ -923,6 +958,89 @@ export function enrichElements(elements: unknown[]): void {
 }
 
 /**
+ * vision-core's `ElementClip` (qontinui-schemas
+ * rust-vision-core/src/element_clip.rs): the edges past which an element is
+ * cut off, in unrounded CSS pixels of the viewport. An absent edge is an open
+ * side, so `{}` says "measured, and nothing clips it". `by_x` / `by_y` name
+ * what clips, for a failure's detail only.
+ */
+export interface ElementClip {
+  left?: number;
+  top?: number;
+  right?: number;
+  bottom?: number;
+  by_x?: string;
+  by_y?: string;
+}
+
+/**
+ * Per-element containment facts, keyed by registry id (the snapshot's `id`).
+ * `parent_id` is the nearest REGISTERED ancestor (null when none); `clip` is
+ * the SDK's measurement, and `bbox` the box measured with it. Collected in the
+ * page by `./element-clip`.
+ */
+export interface ElementHierarchyFacts {
+  parent_id: string | null;
+  clip: ElementClip;
+  bbox: { x: number; y: number; w: number; h: number };
+}
+
+export type ElementHierarchy = Record<string, ElementHierarchyFacts>;
+
+/**
+ * Stamp `parent_id` / `clip` onto each element whose `id` was measured, and
+ * return the ids of elements that have a `bbox` but were not. Those are left
+ * untouched, which vision-core reads as "not measured" and does not compare.
+ * An element that has a `bbox` gets the one measured with its clip, so the two
+ * describe the same moment. `parent_id` is OMITTED when the element has no registered ancestor, or one
+ * that names no element in this snapshot: a dangling edge cannot be compared.
+ *
+ * Throws on a `parent_id` without a `clip`, which vision-core would bound by
+ * the parent's border box, and when no element was measured at all: that
+ * snapshot reads UNKNOWN on every page, so it is a failed capture.
+ */
+export function applyHierarchy(
+  elements: unknown[],
+  hierarchy: ElementHierarchy
+): string[] {
+  const records = elements
+    .map(asRecord)
+    .filter((rec) => rec !== null && typeof rec.id === "string") as Array<
+    Record<string, unknown> & { id: string }
+  >;
+  const ids = new Set(records.map((rec) => rec.id));
+  const unmeasured: string[] = [];
+  let measured = 0;
+  for (const rec of records) {
+    const facts = Object.prototype.hasOwnProperty.call(hierarchy, rec.id)
+      ? hierarchy[rec.id]
+      : undefined;
+    if (!facts) {
+      if (rec.bbox) unmeasured.push(rec.id);
+      continue;
+    }
+    if (!asRecord(facts.clip)) {
+      throw new Error(
+        `[style-gate] element "${rec.id}" was given a parent_id but no clip`
+      );
+    }
+    rec.clip = facts.clip;
+    if (rec.bbox) rec.bbox = facts.bbox;
+    measured += 1;
+    if (typeof facts.parent_id === "string" && ids.has(facts.parent_id)) {
+      rec.parent_id = facts.parent_id;
+    }
+  }
+  if (measured === 0) {
+    throw new Error(
+      `[style-gate] none of the snapshot's ${records.length} element(s) ` +
+        `received a clip, so no_clipping could not check anything`
+    );
+  }
+  return unmeasured;
+}
+
+/**
  * Bbox-normalization adapter — the ONE shape transform between the web SDK's
  * snapshot and the Rust analyzer.
  *
@@ -930,9 +1048,9 @@ export function enrichElements(elements: unknown[]): void {
  *   - The web UI-Bridge SDK emits each element's bbox as
  *     `{ x, y, width, height }` with FLOAT values
  *     (`ui-bridge/packages/ui-bridge/src/control/types.ts:454`).
- *   - The Rust analyzer's `Region`
- *     (`qontinui-schemas/rust-vision-core/src/frame.rs`) requires exactly
- *     `{ x, y, w, h }` — no serde aliases, no rename. A verbatim bbox
+ *   - The Rust analyzer's `ElementRect`
+ *     (`qontinui-schemas/rust-vision-core/src/element_snapshot.rs`) requires
+ *     exactly `{ x, y, w, h }` — no serde aliases, no rename. A verbatim bbox
  *     therefore fails deserialization with `missing field 'w'`.
  *   - The Rust `Element`
  *     (`qontinui-schemas/rust-vision-core/src/element_snapshot.rs`) has NO
@@ -942,14 +1060,18 @@ export function enrichElements(elements: unknown[]): void {
  *     that must be transformed — nothing else is touched.
  *
  * Transform: for each element that HAS a bbox (bbox is optional — bbox-less
- * elements are left untouched, matching `Region`'s `Option`), replace
- * `{ x, y, width, height }` (floats) with `{ x, y, w, h }` (rounded ints).
+ * elements are left untouched, matching the Rust `Option`), replace
+ * `{ x, y, width, height }` with `{ x, y, w, h }`, UNROUNDED. The analyzer
+ * snaps each EDGE to the pixel grid itself, as it does a `clip`'s edges.
+ * Rounding origin and size here, apart from each other, moved the far edge: a
+ * box at left 10.5, width 100.5 ends at 111, and rounded apart it ended at 112,
+ * one pixel past a clip it was flush with.
  * A malformed/partial bbox (missing any of x/y/width/height, or a non-finite
- * value) is DROPPED rather than written as NaN — `bbox: Option<Region>` accepts
- * absence, and a NaN/partial Region would crash the analyzer's deserialize.
+ * value) is DROPPED rather than written as NaN: `bbox` is optional on the Rust
+ * side, and a NaN/partial one would fail the analyzer's deserialize.
  * Every other field is left exactly as-is.
  *
- * SIGNS: `Region`'s ORIGIN (`x`/`y`) is `i32` — SIGNED — and the true
+ * SIGNS: the ORIGIN (`x`/`y`) is SIGNED and the true
  * coordinate is emitted verbatim. `getBoundingClientRect()` legitimately
  * returns NEGATIVE x/y for elements scrolled or positioned off the top/left of
  * the viewport (a sticky header mid-scroll, an off-canvas drawer, a
@@ -957,9 +1079,8 @@ export function enrichElements(elements: unknown[]): void {
  * the analyzer needs: clamping it to 0 used to report every off-screen element
  * as sitting flush against the viewport edge, fabricating overlaps against
  * whatever really lives at the origin and hiding genuine off-screen placement.
- * The EXTENT (`w`/`h`) is `u32` — UNSIGNED — because a negative width or
- * height is meaningless; the `Math.max(0, …)` on those two is a real
- * domain guard and stays.
+ * The EXTENT (`w`/`h`) is a size, and the analyzer refuses a negative one; the
+ * `Math.max(0, …)` on those two is a real domain guard and stays.
  *
  * Mutates the elements in place (the caller re-serializes the same body).
  */
@@ -972,7 +1093,7 @@ export function normalizeBboxes(elements: unknown[]): void {
     const bbox = record.bbox;
     if (!bbox || typeof bbox !== "object") {
       // Present but not an object -> malformed; drop so it can't crash the
-      // analyzer (an Option<Region> tolerates absence).
+      // analyzer (it tolerates absence).
       delete record.bbox;
       continue;
     }
@@ -995,11 +1116,11 @@ export function normalizeBboxes(elements: unknown[]): void {
 
     record.bbox = {
       // Signed origin — emit the TRUE coordinate, negatives included.
-      x: Math.round(x as number),
-      y: Math.round(y as number),
+      x: x as number,
+      y: y as number,
       // Unsigned extent — a negative w/h is meaningless, so floor at 0.
-      w: Math.max(0, Math.round(width as number)),
-      h: Math.max(0, Math.round(height as number)),
+      w: Math.max(0, width as number),
+      h: Math.max(0, height as number),
     };
   }
 }

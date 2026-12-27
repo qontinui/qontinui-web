@@ -10,6 +10,7 @@
 
 import { HttpClient } from "../http-client";
 import { ApiConfig } from "../api-config";
+import type { components } from "@/lib/api-client/generated-types";
 import type {
   Collaborator,
   ProjectShare,
@@ -38,6 +39,34 @@ const ACTION_PERMISSIONS: Record<ProjectAction, PermissionLevel> = {
   export: "edit",
 };
 
+type CollaboratorResponse = components["schemas"]["CollaboratorResponse"];
+
+/** An organization has a name but no email or user behind it. */
+function toCollaborator(row: CollaboratorResponse): Collaborator {
+  return {
+    id: row.id,
+    project_id: row.project_id,
+    user_id: row.user_id ?? null,
+    email: row.email ?? "",
+    name:
+      row.full_name ||
+      row.username ||
+      row.organization_name ||
+      row.email ||
+      "Unknown collaborator",
+    permission: row.permission_level as PermissionLevel,
+    added_at: row.created_at,
+    added_by: row.created_by ?? null,
+    expires_at: row.expires_at ?? null,
+    is_expired: row.is_expired,
+  };
+}
+
+/** Access shared until a YYYY-MM-DD date lasts through that day, local time. */
+function endOfDay(date?: string): string | undefined {
+  return date ? new Date(`${date}T23:59:59`).toISOString() : undefined;
+}
+
 export class ProjectCollaborationService {
   private httpClient: HttpClient;
   private apiUrl: string;
@@ -58,9 +87,14 @@ export class ProjectCollaborationService {
   async shareProject(
     projectId: string,
     userId: string,
-    permission: PermissionLevel
+    permission: PermissionLevel,
+    expiresOn?: string
   ): Promise<void> {
-    const data: ProjectShare = { user_id: userId, permission };
+    const data: ProjectShare = {
+      user_id: userId,
+      permission_level: permission,
+      expires_at: endOfDay(expiresOn),
+    };
 
     const response = await this.httpClient.fetch(
       `${this.apiUrl}/api/v1/projects/${projectId}/share`,
@@ -85,9 +119,14 @@ export class ProjectCollaborationService {
   async shareWithOrganization(
     projectId: string,
     orgId: string,
-    permission: PermissionLevel
+    permission: PermissionLevel,
+    expiresOn?: string
   ): Promise<void> {
-    const data: ProjectShare = { organization_id: orgId, permission };
+    const data: ProjectShare = {
+      organization_id: orgId,
+      permission_level: permission,
+      expires_at: endOfDay(expiresOn),
+    };
 
     const response = await this.httpClient.fetch(
       `${this.apiUrl}/api/v1/projects/${projectId}/share`,
@@ -120,7 +159,8 @@ export class ProjectCollaborationService {
       throw new Error("Failed to fetch collaborators");
     }
 
-    return response.json();
+    const rows: CollaboratorResponse[] = await response.json();
+    return rows.map(toCollaborator);
   }
 
   /**
@@ -135,7 +175,7 @@ export class ProjectCollaborationService {
       `${this.apiUrl}/api/v1/projects/${projectId}/collaborators/${userId}`,
       {
         method: "PUT",
-        body: JSON.stringify({ permission }),
+        body: JSON.stringify({ permission_level: permission }),
       }
     );
 

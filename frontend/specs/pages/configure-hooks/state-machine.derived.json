@@ -5,8 +5,7 @@
   "description": "Lifecycle hooks configuration page (/configure/hooks). In CI with no runner on port 9876, useRunnerHealth returns isOffline=true and the page renders its offline state: the 'Lifecycle Hooks' heading (shared across all states) plus RunnerOfflineState showing 'Runner Not Connected'. The heading is the universal structural anchor; the RunnerOfflineState heading is the CI-specific proof that the offline branch rendered cleanly (not stuck loading). Ports configure.spec.ts hooks section. Read-only; structural only.",
   "provenance": { "source": "ai-generated", "appId": "qontinui-web" },
   "metadata": {
-    "tags": ["configure", "hooks", "offline"],
-    "extraSettleMs": 4000
+    "tags": ["configure", "hooks", "offline"]
   },
   "states": [
     {

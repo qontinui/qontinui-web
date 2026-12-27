@@ -34,6 +34,10 @@ export interface ResourceList<T> {
   can_edit: boolean;
   /** The store answered but cannot see its data: an empty list is UNKNOWN. */
   degraded: string | null;
+  /** The store left out records that are not shared with this caller (a
+   *  member without a team role). Says that some were, never which. Absent
+   *  from an older backend, which withholds nothing. */
+  withheld?: boolean;
 }
 
 export interface ResourceItem<T> {
@@ -48,6 +52,10 @@ export interface ResourceDescriptor {
   description: string;
   operations: string[];
   can_edit: boolean;
+  /** Whether the caller may read this resource at all — what the read routes
+   *  enforce. False only for a member without a team role on a resource that
+   *  shares nothing with them. */
+  can_read?: boolean;
   schemas: Record<string, JsonSchema>;
 }
 
@@ -348,20 +356,6 @@ export async function deleteFile<T>(
   if (!response.ok) throw await refusal<T>(response);
 }
 
-/** Delete a milestone, built on `version` (the one on screen). A stale
- *  version is a {@link VersionConflictError} carrying the server's copy. */
-export async function deleteMilestone<T>(
-  id: string,
-  version: number
-): Promise<void> {
-  const response = await send(
-    "DELETE",
-    `${OVERVIEW_API}/milestones/${encodeURIComponent(id)}`,
-    { ifMatch: version, source: "ui" }
-  );
-  if (!response.ok) throw await refusal<T>(response);
-}
-
 /** Delete a recorded cost, built on `version` (the one on screen). */
 export async function deleteCostEntry<T>(
   id: string,
@@ -430,6 +424,21 @@ export async function fetchPageBacklinks<T>(pageId: string): Promise<T> {
   const response = await send(
     "GET",
     `${OVERVIEW_API}/pages/${encodeURIComponent(pageId)}/backlinks`
+  );
+  if (!response.ok) throw await readError(response);
+  return (await response.json()) as T;
+}
+
+/**
+ * A report's timeline (plan
+ * `2026-11-07-interactive-stakeholder-reports-in-the-project-overview` D10):
+ * the report, its stops in time order, what changed at each, and what the
+ * server withheld. Report blocks read it only through `ReportContext`.
+ */
+export async function fetchReportView<T>(reportId: string): Promise<T> {
+  const response = await send(
+    "GET",
+    `${OVERVIEW_API}/reports/${encodeURIComponent(reportId)}/view`
   );
   if (!response.ok) throw await readError(response);
   return (await response.json()) as T;

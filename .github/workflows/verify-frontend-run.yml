@@ -3,12 +3,13 @@ name: Verify Frontend Deploy (run)
 # Post-deploy behavioral smoke for the qontinui-web FRONTEND + auto-rollback.
 #
 # The frontend has no GitHub Actions deploy workflow: it auto-deploys via
-# Vercel's Git integration (vercel.json `git.deploymentEnabled: true`), which
-# builds a PRODUCTION deployment for each push to main. This workflow runs on
-# that same push, waits for Vercel's production deployment of the pushed
-# commit to reach READY, and then hangs a behavioral smoke off it -- the
-# frontend half of replacing the removed manual deploy gate (the backend half
-# is the behavioral smoke + circuit-breaker rollback in deploy-web.yml).
+# Vercel's Git integration (`frontend/vercel.json` `git.deploymentEnabled`,
+# `main`: true), which builds a PRODUCTION deployment for each push to main.
+# This workflow runs on that same push, waits for Vercel's production
+# deployment of the pushed commit to reach READY, and then hangs a
+# behavioral smoke off it -- the frontend half of replacing the removed
+# manual deploy gate (the backend half is the behavioral smoke +
+# circuit-breaker rollback in deploy-web.yml).
 #
 # What the smoke checks: it drives a headless Chromium over the app's PUBLIC
 # routes on the freshly-deployed prod URL and asserts the SAME run-level
@@ -118,7 +119,7 @@ jobs:
   # `verify`. A failed production build, a timeout or an API error ends it RED.
   validate:
     name: Resolve production deployment
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # The resolver waits up to 15 min for Vercel. Build time, measured
     # 2026-10-02 via the Vercel v6 deployments API as `ready - created` over
     # the last 100 production deployments: p50 167 s, p90 ~224 s, max 496 s.
@@ -257,7 +258,7 @@ jobs:
     # migrate.yml, whose environment_url is a github.com job URL -- the cause
     # of spurious rollbacks before the old creator gate) cannot reach here.
     if: needs.validate.outputs.ok == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # One verify per prod URL. Cancel-in-progress is OFF: a rollback mid-flight
     # (promote requested, alias re-point not yet settled) must not be
     # interrupted. Keyed on the VALIDATED URL, never on a dispatch input.
@@ -664,7 +665,13 @@ jobs:
         # conservative by construction - it is sized for the MISS.
         timeout-minutes: 6
         working-directory: ./frontend
-        run: npx playwright install-deps chromium
+        # The hosted image's packages.microsoft.com source has answered 403 /
+        # "no longer signed" (runs 48923821938, 49181924206), failing `apt-get update`
+        # with exit 100 before any install. Playwright's deps come from the
+        # Ubuntu archive alone, so that source is dropped first.
+        run: |
+          { sudo grep -rlZ 'packages\.microsoft\.com' /etc/apt/sources.list.d/ 2>/dev/null || true; } | xargs -0 -r sudo rm -fv
+          npx playwright install-deps chromium
 
       # Hand whatever apt downloaded back across the privilege boundary so the
       # `actions/cache/save` step below (unprivileged) can save it. Local disk

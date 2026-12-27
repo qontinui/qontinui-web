@@ -21,7 +21,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import DateTime, Float, ForeignKey, String, text
+from sqlalchemy import REAL, DateTime, ForeignKey, Text, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -70,19 +70,19 @@ class RecordingPipelineRun(Base):
         nullable=False,
     )
     command_type: Mapped[str] = mapped_column(
-        String(),
+        Text,
         nullable=False,
         comment=("One of recording_pipeline.process / .process_with_playbook / .merge"),
     )
     status: Mapped[str] = mapped_column(
-        String(),
+        Text,
         nullable=False,
         server_default=text("'queued'"),
         comment="queued | running | completed | failed | timed_out",
     )
 
     progress_stage: Mapped[str | None] = mapped_column(
-        String(),
+        Text,
         nullable=True,
         comment=(
             "Latest progress stage label from the runner; one of the "
@@ -90,8 +90,8 @@ class RecordingPipelineRun(Base):
             "literals."
         ),
     )
-    progress_pct: Mapped[float | None] = mapped_column(Float(), nullable=True)
-    progress_message: Mapped[str | None] = mapped_column(String(), nullable=True)
+    progress_pct: Mapped[float | None] = mapped_column(REAL(), nullable=True)
+    progress_message: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     result_json: Mapped[dict[str, Any] | None] = mapped_column(
         JSONB(),

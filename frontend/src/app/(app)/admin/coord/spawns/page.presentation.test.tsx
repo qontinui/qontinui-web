@@ -392,6 +392,12 @@ function unusualRows() {
   ];
 }
 
+// The first test below walks every disclosure on the whole page and takes ~10 s
+// on a CI shard (measured 2026-12-11), so the global 20 s bound leaves it only
+// 2x headroom; one loaded shard timed it out and reddened main. A real hang
+// still fails, at 60 s.
+vi.setConfig({ testTimeout: 60_000 });
+
 beforeEach(() => {
   routes = presentationRoutes();
   sessionMachineAliases.reset();

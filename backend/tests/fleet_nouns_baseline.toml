@@ -75,7 +75,7 @@
 "qontinui-root" = 1
 
 ["app/api/v1/endpoints/plan_library.py".repo_layout]
-"qontinui-dev-notes" = 5
+"qontinui-dev-notes" = 2
 
 ["app/api/v1/endpoints/project_sync.py".dev_ports]
 "localhost:8000" = 1
@@ -99,20 +99,14 @@
 ["app/api/v1/endpoints/served_routes.py".repo_layout]
 "qontinui-dev-notes" = 1
 
-["app/api/v1/endpoints/testing/deps.py".machine_path]
-"D:/qontinui-root" = 1
-
-["app/api/v1/endpoints/testing/deps.py".repo_layout]
-"qontinui-root" = 1
-
-["app/api/v1/endpoints/testing_ws.py".dev_ports]
-"localhost:8000" = 1
-
 ["app/core/config.py".dev_ports]
 "localhost:3001" = 1
 "localhost:8000" = 3
 "localhost:8001" = 1
 "localhost:9000" = 1
+
+["app/core/cors.py".dev_ports]
+"localhost:3001" = 1
 
 ["app/core/test_credentials.py".repo_layout]
 "qontinui-web" = 1
@@ -149,7 +143,6 @@
 
 ["app/main.py".dev_ports]
 "127.0.0.1:8001" = 1
-"localhost:3001" = 1
 
 ["app/middleware/DATABASE_TIMING_README.md".dev_ports]
 "localhost:8000" = 1
@@ -274,6 +267,9 @@
 ["app/services/plan_difficulty.py".repo_layout]
 "qontinui-claude-config" = 1
 "qontinui-dev-notes" = 2
+
+["app/services/plan_library/reconciliation.py".repo_layout]
+"qontinui-dev-notes" = 3
 
 ["app/services/plan_status/__init__.py".repo_layout]
 "qontinui-dev-notes" = 6

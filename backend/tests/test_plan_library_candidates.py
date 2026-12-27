@@ -38,14 +38,14 @@ import pytest_asyncio
 from fastapi import FastAPI, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1.endpoints.plan_library import (
+from app.crud import work_artifact as crud
+from app.models.work_artifact import WorkArtifact
+from app.services.plan_library.coord_answers import _REASON_MAX_CHARS
+from app.services.plan_library.coord_probe import (
     _COORD_FANOUT,
-    _REASON_MAX_CHARS,
     _coord_links,
     _CoordProbe,
 )
-from app.crud import work_artifact as crud
-from app.models.work_artifact import WorkArtifact
 
 API_PREFIX = "/api/v1/plan-library"
 CANDIDATES = f"{API_PREFIX}/candidates"
@@ -596,8 +596,8 @@ class TestCandidatesCarryCorpusHealth:
         # whole corpus rather than this (empty) page. The cursor is a real one
         # for this scope (the NULL org bucket, include_coord=false), at a
         # position past every row.
-        from app.api.v1.endpoints.plan_library import candidates_fingerprint
         from app.core.bounded_read import KeysetPosition
+        from app.services.plan_library.cursors import candidates_fingerprint
 
         past_the_end = candidates_fingerprint(None, include_coord=False).encode(
             KeysetPosition(at=datetime(9999, 1, 1, tzinfo=UTC), id=uuid4())
@@ -651,14 +651,14 @@ class TestCandidatesCarryCorpusHealth:
         """
         from sqlalchemy import text
 
-        from app.api.v1.endpoints import plan_library as endpoint
+        from app.services.plan_library import corpus_health
 
         await _plan(async_db_session, org_id=None, slug=_slug("still-served"))
 
         async def _broken(db: AsyncSession, **_kwargs: object) -> None:
             await db.execute(text("SELECT 1 / 0"))
 
-        monkeypatch.setattr(endpoint.crud, "capture_health", _broken)
+        monkeypatch.setattr(corpus_health.crud, "capture_health", _broken)
 
         resp = await client.get(CANDIDATES, params={"include_coord": "false"})
         assert resp.status_code == 200, resp.text
@@ -684,14 +684,14 @@ class TestCandidatesCarryCorpusHealth:
         beside it — and the candidates — are still served."""
         from sqlalchemy import text
 
-        from app.api.v1.endpoints import plan_library as endpoint
+        from app.services.plan_library import corpus_health
 
         await _plan(async_db_session, org_id=None, slug=_slug("inner"))
 
         async def _broken(db: AsyncSession, **_kwargs: object) -> None:
             await db.execute(text("SELECT 1 / 0"))
 
-        monkeypatch.setattr(endpoint.scan_root_crud, "list_observations", _broken)
+        monkeypatch.setattr(corpus_health.scan_root_crud, "list_observations", _broken)
 
         resp = await client.get(CANDIDATES, params={"include_coord": "false"})
         assert resp.status_code == 200, resp.text
@@ -729,7 +729,7 @@ class TestCandidatesHttp:
         )
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(return_value={}),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -776,7 +776,7 @@ class TestCandidatesHttp:
                 },
             ],
         )
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await client.get(CANDIDATES, params={"limit": 100})
 
         assert resp.status_code == 200, resp.text
@@ -811,7 +811,7 @@ class TestCandidatesHttp:
             raise HTTPException(status_code=404, detail="no work-unit with that slug")
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_coord_404),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -844,7 +844,7 @@ class TestCandidatesHttp:
             raise HTTPException(status_code=502, detail="coord is not reachable")
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_coord_down),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -881,7 +881,7 @@ class TestCandidatesHttp:
             raise HTTPException(status_code=504, detail="timeout waiting for coord")
 
         fake = AsyncMock(side_effect=_coord_down)
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await client.get(CANDIDATES, params={"limit": 100})
 
         assert resp.status_code == 200
@@ -918,7 +918,7 @@ class TestCandidatesHttp:
 
         fake = AsyncMock(side_effect=_coord_down)
         probe = _CoordProbe(None, actor_kind="operator")
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             links = await _coord_links(
                 [_slug(f"gate-{i}") for i in range(slug_count)], probe
             )
@@ -975,7 +975,7 @@ class TestCandidatesHttp:
             return {"work_unit": {"slug": wu, "status": "vetted"}}
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_fake),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -1008,7 +1008,7 @@ class TestCandidatesHttp:
             raise HTTPException(status_code=http_status, detail="boom")
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_fake),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -1034,7 +1034,7 @@ class TestCandidatesHttp:
             raise HTTPException(status_code=403, detail="forbidden")
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_fake),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -1056,7 +1056,7 @@ class TestCandidatesHttp:
             work_unit_slug=_slug("wu-skip"),
         )
         fake = AsyncMock(return_value={})
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await client.get(
                 CANDIDATES, params={"limit": 100, "include_coord": "false"}
             )
@@ -1086,7 +1086,7 @@ class TestCandidatesHttp:
         )
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(return_value={}),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -1119,7 +1119,7 @@ class TestCandidatesHttp:
             work_unit_slug=_slug("wu-score"),
         )
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=_coord_ok({"slug": "x", "status": "vetted"}, []),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -1162,7 +1162,7 @@ class TestCandidatesHttp:
         for _ in range(3):
             await _plan(async_db_session, org_id=None, slug=_slug("paged"))
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(return_value={}),
         ):
             first = await client.get(CANDIDATES, params={"limit": 1})
@@ -1274,7 +1274,7 @@ class TestCoordDoorTierFollowsThePrincipal:
         await _plan(async_db_session, org_id=None, slug=_slug("op"), work_unit_slug=wu)
 
         fake = _coord_ok({"slug": wu, "status": "vetted"}, [])
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await client.get(CANDIDATES, params={"limit": 100})
 
         assert resp.status_code == 200, resp.text
@@ -1322,7 +1322,7 @@ class TestCoordDoorTierFollowsThePrincipal:
                 }
             ],
         )
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await device_client.get(CANDIDATES, params={"limit": 100})
 
         assert resp.status_code == 200, resp.text
@@ -1375,7 +1375,7 @@ class TestCoordDoorTierFollowsThePrincipal:
 
         fake = AsyncMock(side_effect=_fake)
         probe = _CoordProbe(None, actor_kind="device")
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             link = await probe.link_for(slug)
 
         called = _coord_slug_calls(fake)
@@ -1395,7 +1395,7 @@ class TestCoordDoorTierFollowsThePrincipal:
         )
 
         fake = _coord_ok({"slug": wu, "status": "vetted"}, [])
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await device_client.get(f"{API_PREFIX}/{plan.id}")
 
         assert resp.status_code == 200, resp.text
@@ -1439,7 +1439,7 @@ class TestCoordDoorTierFollowsThePrincipal:
             }
 
         fake = AsyncMock(side_effect=_fake)
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await device_client.get(CANDIDATES, params={"limit": 100})
 
         assert resp.status_code == 200, resp.text
@@ -1477,7 +1477,7 @@ class TestCoordDoorTierFollowsThePrincipal:
             }
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_fake),
         ):
             resp = await device_client.get(CANDIDATES, params={"limit": 100})
@@ -1515,7 +1515,7 @@ class TestCoordDoorTierFollowsThePrincipal:
         )
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=_coord_ok({"slug": wu, "status": "vetted"}, []),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -1616,7 +1616,7 @@ class TestOperatorPresenceHopAsksForTheCitationsInline:
         fake = _coord_honouring_with_citations(
             {"slug": wu, "status": "vetted", "title": "The unit"}, [_A_CITATION]
         )
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await client.get(CANDIDATES, params={"limit": 100})
 
         assert resp.status_code == 200, resp.text
@@ -1651,7 +1651,7 @@ class TestOperatorPresenceHopAsksForTheCitationsInline:
         fake = _coord_honouring_with_citations(
             {"slug": wu, "status": "vetted"}, [_A_CITATION]
         )
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await device_client.get(CANDIDATES, params={"limit": 100})
 
         assert resp.status_code == 200, resp.text
@@ -1703,7 +1703,7 @@ class TestOperatorPresenceHopAsksForTheCitationsInline:
             return {"work_unit": {"slug": wu, "status": "vetted"}}
 
         fake = AsyncMock(side_effect=_coord_without_the_arm)
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await client.get(CANDIDATES, params={"limit": 100})
 
         assert resp.status_code == 200, resp.text
@@ -1774,7 +1774,7 @@ class TestInlineCitationErrorIsNeverAnEmptyList:
         fake = _coord_honouring_with_citations(
             {"slug": wu, "status": "vetted"}, [], citations_error=self._ERR
         )
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await client.get(CANDIDATES, params={"limit": 100})
 
         assert resp.status_code == 200, resp.text
@@ -1836,7 +1836,7 @@ class TestInlineCitationErrorIsNeverAnEmptyList:
             }
 
         fake = AsyncMock(side_effect=_fake)
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await client.get(CANDIDATES, params={"limit": 100})
 
         assert resp.status_code == 200, resp.text
@@ -1873,7 +1873,7 @@ class TestInlineCitationErrorIsNeverAnEmptyList:
         )
 
         fake = _coord_honouring_with_citations({"slug": wu, "status": "vetted"}, [])
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await client.get(CANDIDATES, params={"limit": 100})
 
         assert resp.status_code == 200, resp.text
@@ -1908,7 +1908,7 @@ class TestInlineCitationErrorIsNeverAnEmptyList:
         fake = _coord_honouring_with_citations(
             {"slug": wu, "status": "vetted"}, [], citations_error=self._ERR
         )
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await device_client.get(CANDIDATES, params={"limit": 100})
 
         assert resp.status_code == 200, resp.text
@@ -2001,7 +2001,7 @@ class TestCoordServiceUnavailableOnTheCitationRead:
             return {"work_unit": {"slug": wu, "status": "vetted"}}
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_fake),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -2043,7 +2043,7 @@ class TestCoordServiceUnavailableOnTheCitationRead:
             raise HTTPException(status_code=503, detail="no healthy upstream")
 
         fake = AsyncMock(side_effect=_fake)
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await client.get(CANDIDATES, params={"limit": 100})
 
         assert resp.status_code == 200
@@ -2077,7 +2077,7 @@ class TestCoordServiceUnavailableOnTheCitationRead:
             return {"work_unit": {"slug": wu, "status": "vetted"}}
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_fake),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -2117,7 +2117,7 @@ class TestCoordServiceUnavailableOnTheCitationRead:
             return {"work_unit": {"slug": "x", "status": "vetted"}}
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_fake),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -2186,7 +2186,7 @@ class TestCoordServiceUnavailableOnTheCitationRead:
             return {"work_unit": {"slug": "x", "status": "vetted"}}
 
         fake = AsyncMock(side_effect=_fake)
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await client.get(CANDIDATES, params={"limit": 100})
 
         assert resp.status_code == 200, resp.text
@@ -2286,7 +2286,7 @@ class TestCoordServiceUnavailableOnTheCitationRead:
             return {"work_unit": {"slug": "x", "status": "vetted"}}
 
         fake = AsyncMock(side_effect=_fake)
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await client.get(CANDIDATES, params={"limit": 100})
 
         assert resp.status_code == 200, resp.text
@@ -2376,7 +2376,7 @@ class TestCoordServiceUnavailableOnTheCitationRead:
             return {"work_unit": {"slug": "x", "status": "vetted"}}
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_fake),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -2437,7 +2437,7 @@ class TestCoordServiceUnavailableOnTheCitationRead:
             return {"work_unit": {"slug": "x", "status": "vetted"}}
 
         fake = AsyncMock(side_effect=_fake)
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await client.get(CANDIDATES, params={"limit": 100})
 
         assert resp.status_code == 200, resp.text
@@ -2492,7 +2492,7 @@ class TestCoordServiceUnavailableOnTheCitationRead:
             return {"work_unit": {"slug": "x", "status": "vetted"}}
 
         fake = AsyncMock(side_effect=_fake)
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await client.get(CANDIDATES, params={"limit": 100})
 
         assert resp.status_code == 200, resp.text
@@ -2543,7 +2543,7 @@ class TestCoordServiceUnavailableOnTheCitationRead:
             return {"work_unit": {"slug": "x", "status": "vetted"}}
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_fake),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -2608,7 +2608,7 @@ class TestCoordServiceUnavailableOnTheCitationRead:
             return {"work_unit": {"slug": "x", "status": "vetted"}}
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_fake),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -2655,7 +2655,7 @@ class TestCoordServiceUnavailableOnTheCitationRead:
             return {"work_unit": {"slug": "x", "status": "vetted"}}
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_fake),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -2697,7 +2697,7 @@ class TestCoordServiceUnavailableOnTheCitationRead:
             return {"work_unit": {"slug": "x", "status": "vetted"}}
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_fake),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -2733,7 +2733,7 @@ class TestCoordServiceUnavailableOnTheCitationRead:
             return {"work_unit": {"slug": wu, "status": "vetted"}}
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_fake),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -2785,7 +2785,7 @@ class TestUnknownIsNotAnObservation:
             return {"work_unit": {"slug": wu, "status": "vetted"}}
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_fake),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -2814,7 +2814,7 @@ class TestUnknownIsNotAnObservation:
         )
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=_coord_ok(
                 {"slug": wu, "status": "vetted"},
                 [{"repo": "qontinui-web", "pr_number": 7, "merged": False}],
@@ -2848,7 +2848,7 @@ class TestUnknownIsNotAnObservation:
             }
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_fake),
         ):
             resp = await device_client.get(CANDIDATES, params={"limit": 100})
@@ -2900,7 +2900,7 @@ class TestUnknownIsNotAnObservation:
             }
 
         fake = AsyncMock(side_effect=_fake)
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await device_client.get(CANDIDATES, params={"limit": 100})
 
         assert resp.status_code == 200, resp.text
@@ -2947,7 +2947,7 @@ class TestUnknownIsNotAnObservation:
             }
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_fake),
         ):
             resp = await device_client.get(CANDIDATES, params={"limit": 100})
@@ -3017,7 +3017,7 @@ class TestCoordErrorBodiesDoNotEgress:
             raise HTTPException(status_code=500, detail=json.dumps(self.PG_ERROR_BODY))
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_fake),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -3085,7 +3085,7 @@ class TestCoordErrorBodiesDoNotEgress:
             return {"work_unit": {"slug": wu, "status": "vetted"}}
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_fake),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -3136,7 +3136,7 @@ class TestCoordErrorBodiesDoNotEgress:
             return {"work_unit": {"slug": "x", "status": "vetted"}}
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_fake),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -3166,7 +3166,7 @@ class TestCoordErrorBodiesDoNotEgress:
 
         blob = "<html><body>502 Bad Gateway - no healthy upstream. " + "x" * 500
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=HTTPException(status_code=502, detail=blob)),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -3222,7 +3222,7 @@ class TestCoordErrorBodiesDoNotEgress:
             }
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_fake),
         ):
             resp = await device_client.get(CANDIDATES, params={"limit": 100})
@@ -3306,7 +3306,7 @@ class TestCoordErrorBodiesDoNotEgress:
             }
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_fake),
         ):
             resp = await device_client.get(CANDIDATES, params={"limit": 100})
@@ -3367,7 +3367,7 @@ class TestCoordErrorBodiesDoNotEgress:
         assert len(long_error) > 2 * _REASON_MAX_CHARS
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(
                 side_effect=HTTPException(
                     status_code=500, detail=json.dumps({"error": long_error})
@@ -3454,7 +3454,7 @@ class TestCoordsOpTokenNamesWhichReadFailed:
         fake = _coord_honouring_with_citations(
             {"slug": wu, "status": "vetted"}, [], citations_error=self.SAFE_BODY
         )
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await client.get(CANDIDATES, params={"limit": 100})
 
         assert resp.status_code == 200, resp.text
@@ -3511,7 +3511,7 @@ class TestCoordsOpTokenNamesWhichReadFailed:
                 "op": "work_unit.citations.read",
             },
         )
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await client.get(CANDIDATES, params={"limit": 100})
 
         assert resp.status_code == 200, resp.text
@@ -3557,7 +3557,7 @@ class TestCoordsOpTokenNamesWhichReadFailed:
             )
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_fake),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -3595,7 +3595,7 @@ class TestCoordsOpTokenNamesWhichReadFailed:
             [],
             citations_error={"op": "work_unit.citations.delivery"},
         )
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await client.get(CANDIDATES, params={"limit": 100})
 
         assert resp.status_code == 200, resp.text
@@ -3627,7 +3627,7 @@ class TestCoordsOpTokenNamesWhichReadFailed:
         )
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(
                 side_effect=HTTPException(
                     status_code=500, detail=json.dumps({"op": long_op})
@@ -3747,7 +3747,7 @@ class TestThePopulationIsNotBoundedByTheArtifactTable:
         units = [_coord_unit(f"2026-09-0{i % 9 + 1}-guard-{i}") for i in range(30)]
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=_coord_with_population(units),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -3777,7 +3777,7 @@ class TestThePopulationIsNotBoundedByTheArtifactTable:
         units = [_coord_unit(f"2026-08-1{i}-fanout-{i}") for i in range(9)]
         fake = _coord_with_population(units)
 
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await client.get(CANDIDATES, params={"limit": 100})
 
         assert resp.status_code == 200, resp.text
@@ -3801,7 +3801,7 @@ class TestWorkUnitOnlyRows:
         )
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=_coord_with_population([unit]),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -3839,7 +3839,7 @@ class TestWorkUnitOnlyRows:
         without = _coord_unit("2026-09-02-has-no-file", source_path=None)
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=_coord_with_population([with_file, without]),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -3866,7 +3866,7 @@ class TestWorkUnitOnlyRows:
         ]
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=_coord_with_population(units),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -3899,7 +3899,7 @@ class TestWorkUnitOnlyRows:
         ]
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=_coord_with_population(units),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -3942,7 +3942,7 @@ class TestWorkUnitOnlyRows:
         ]
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=_coord_with_population(units),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -3980,7 +3980,7 @@ class TestTheUnionDoesNotDuplicate:
             citations=[_A_CITATION],
         )
 
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await client.get(CANDIDATES, params={"limit": 100})
 
         assert resp.status_code == 200, resp.text
@@ -4010,7 +4010,7 @@ class TestTheUnionDoesNotDuplicate:
         await _plan(async_db_session, org_id=None, slug=slug, work_unit_slug=None)
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=_coord_with_population([_coord_unit(slug)]),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -4040,7 +4040,7 @@ class TestTheUnionDoesNotDuplicate:
         )
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=_coord_with_population([_coord_unit(slug, status="vetted")]),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -4068,7 +4068,7 @@ class TestTheUnionDegradesRatherThanShrinks:
             raise HTTPException(status_code=502, detail="coord is not reachable")
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_coord_down),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -4101,7 +4101,7 @@ class TestTheUnionDegradesRatherThanShrinks:
             raise HTTPException(status_code=403, detail="tenant_not_resolved")
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(side_effect=_coord_403),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -4120,7 +4120,7 @@ class TestTheUnionDegradesRatherThanShrinks:
         await _plan(async_db_session, org_id=None, slug=_slug("parse"))
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=AsyncMock(return_value={"unexpected": "shape"}),
         ):
             resp = await client.get(CANDIDATES, params={"limit": 100})
@@ -4138,7 +4138,7 @@ class TestTheUnionDegradesRatherThanShrinks:
         await _plan(async_db_session, org_id=None, slug=_slug("local-only"))
         fake = AsyncMock(return_value={})
 
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             resp = await client.get(
                 CANDIDATES, params={"limit": 100, "include_coord": "false"}
             )
@@ -4177,7 +4177,7 @@ class TestTheUnionPagesAndCountsOverBothArms:
 
         paged: list[str] = []
         totals: list[int] = []
-        with patch("app.api.v1.endpoints.plan_library._proxy_coord_get", new=fake):
+        with patch("app.services.plan_library.coord_probe._proxy_coord_get", new=fake):
             whole = await client.get(CANDIDATES, params={"limit": 100})
             cursor: str | None = None
             while True:
@@ -4219,7 +4219,7 @@ class TestTheUnionPagesAndCountsOverBothArms:
         unit = _coord_unit("2026-06-06-tie-unit", created_at=same.isoformat())
 
         with patch(
-            "app.api.v1.endpoints.plan_library._proxy_coord_get",
+            "app.services.plan_library.coord_probe._proxy_coord_get",
             new=_coord_with_population([unit]),
         ):
             whole = await client.get(CANDIDATES, params={"limit": 100})
