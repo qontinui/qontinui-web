@@ -126,7 +126,7 @@ class TestVerificationMetricsProxy:
         assert instance.get.call_args.kwargs["params"] is None
 
     def test_coord_gets_the_longer_read_timeout(self, client):
-        """Coord has taken 7.9 seconds for this read; the default limit is 5."""
+        """Coord has taken more than the default 5 seconds for this read."""
         with patch_ops("_proxy_coord_get", new_callable=AsyncMock) as proxy:
             proxy.return_value = POPULATED
             client.get(METRICS_URL)

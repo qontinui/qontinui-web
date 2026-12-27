@@ -1896,6 +1896,27 @@ describe("MergePipeline backlog badge", () => {
     );
   });
 
+  it("tells repositories without pull requests from a missing backlog", () => {
+    const badge = show({
+      economicsByRepo: {
+        "o/a": intake(null, { basis: "lands_without_prs" }),
+        "o/b": intake(null, { basis: "lands_without_prs" }),
+      },
+    });
+    expect(badge.textContent).toBe("no backlog to count");
+    expect(badge.className).toContain("text-muted-foreground");
+    expect(badge.getAttribute("title")).toContain(
+      "Changes land without pull requests in every repository."
+    );
+    cleanup();
+
+    const none = show({ economicsByRepo: {} });
+    expect(none.textContent).toBe("backlog unknown");
+    expect(none.getAttribute("title")).toContain(
+      "Coord sent no backlog for any repository."
+    );
+  });
+
   it("the badge of discarded CI does not blame coord before it answered", () => {
     show({ economicsReadAt: null });
     const churn = () => screen.getByTestId("pipeline-green-discarded");
