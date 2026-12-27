@@ -20,7 +20,7 @@ This table records, per GitHub repo id, the ``owner/name`` coord last observed
 for it. A later observation of the same id under a different name IS the
 rename (or transfer), detected by id rather than guessed from names.
 
-## The three columns
+## The repo_identities columns (moved_at is described below)
 
 * ``github_repo_id`` -- GitHub's numeric repository id (``repository.id`` in
   every webhook payload and REST response). Primary key: one row per repo.
@@ -58,6 +58,15 @@ revokes both roles here, exactly as ``ingcred_01`` does for its cross-tenant
 ledger. A tenant role that could write a row could spoof a rename. coord itself
 connects as the owning migrator role, so its reads and writes are unaffected.
 
+**coord follow-up this REVOKE requires.** coord's tenant-scope readiness check
+(``db_scope/readiness.rs``) expects all four DML privileges on every ``coord``
+table not in its ``SYSTEM_ONLY_TABLES``. From the moment this revision is
+applied until a coord build lists ``repo_identities`` there, readiness reads
+NotReady: ``db_tenant_scope_unready`` fires and every checkout runs at
+``observe``. coord's rule is to add the name in the PR that bumps its migrator
+pin past this revision (its CI refuses the name any earlier), so ship that PR
+as soon as this lands.
+
 ## bare_dir -- a rename never moves a bare
 
 Every coord replica keeps its own copy of each repo's canonical bare under
@@ -84,8 +93,8 @@ backfill.
   only because ``repo`` is already UNIQUE case-sensitively and every
   ``bare_dir`` starts NULL, whereas a ``lower(...)`` constraint would fail to
   build on any pair of case-variant registry rows (the re-key code documents
-  that such pairs can exist). The deployed git roots are case-sensitive file
-  systems, so this is the property that keeps two rows off one directory;
+  that such pairs can exist). The git roots are on Linux, whose file
+  systems are case-sensitive, so this is the property that keeps two rows off one directory;
   coord's registration screen additionally avoids a case-variant of a taken
   directory.
 
@@ -123,9 +132,11 @@ would claim that directory any more and a repository later registered under
 the renamed repo's OLD name would adopt the leftover bare. coord inserts the
 row's ``bare_dir`` here in the deleting transaction, and registration treats a
 retired directory as taken (a new row then gets ``<owner>/<name>.<tag>``).
-Same safe-path CHECK as ``bare_dir``. No ``tenant_id``: it names directories,
-not tenants' data, and it keeps the default tenant-role grants because the
-un-enrollment that writes it can run on a tenant-scoped connection.
+Same safe-path CHECK as ``bare_dir``. It has no ``tenant_id`` and keeps the
+default tenant-role grants: the writer is the un-enrollment transaction, and a
+revoke would fail it if that runs tenant-scoped. The consequence is that a
+tenant-scoped connection can see (``repo``) and alter every row; tightening it
+belongs with coord's writer, once that code settles which scope it uses.
 
 ## Head choice
 
@@ -150,9 +161,9 @@ nullable column with no default, one generated column, one CHECK and one unique
 constraint on a small table, all guarded so a re-run is a no-op. Nothing to
 backfill. Every SQL string is a static literal with no ``:word`` sequence, so
 the revision renders unchanged in
-offline ``--sql`` mode. ``downgrade`` drops only what ``upgrade`` created (dropping ``bare_dir``
-loses where a renamed repo's bare lives, so downgrade only before any rename
-was followed).
+offline ``--sql`` mode. ``downgrade`` drops only what ``upgrade`` created. It
+loses the recorded repo identities, the retired directories and where each
+renamed repo's bare lives, so downgrade only before any rename was followed.
 """
 
 from collections.abc import Sequence
@@ -166,7 +177,7 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    """Create coord.repo_identities, its name index, and document it. No rows."""
+    """Create repo_identities and retired_bare_dirs; add the canonical_repos columns."""
     # coord reads canonical_repos all the time, and a queued ACCESS EXCLUSIVE
     # request blocks every reader behind it. env.py resets this after the step.
     op.execute("SET LOCAL lock_timeout = '3s'")
