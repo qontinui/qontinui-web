@@ -735,6 +735,12 @@ function RepoDetail({
         >
           <ChurnCells churn={row.churn} testIdPrefix="churn-detail-" />
         </div>
+        <p
+          className="mt-1 text-[11px] text-muted-foreground"
+          data-testid={`train-ci-minutes-${row.repo}`}
+        >
+          {row.churn.ciMinutesPerLand.note}
+        </p>
       </Section>
 
       {/* Why it is paused — the ranked reasons, in full prose. */}
@@ -873,7 +879,7 @@ function ChurnCells({
         testId={`${testIdPrefix}base-move-discards`}
       />
       <ChurnCell
-        label="CI min / land"
+        label="train CI min / land"
         reading={churn.ciMinutesPerLand}
         testId={`${testIdPrefix}ci-minutes-per-land`}
       />

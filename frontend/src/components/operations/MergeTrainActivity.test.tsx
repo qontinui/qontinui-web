@@ -484,6 +484,7 @@ describe("MergeTrainActivity candidate-CI churn", () => {
     green_candidates_discarded: 15,
     base_mismatch_discards: 13,
     candidate_ci_minutes_per_land: 47.4,
+    second_slot: { total_ci_minutes_per_land: 61.9 },
     proposal_age_at_land_p90_secs: 29_880,
     proposal_age_at_land_sample_size: 6,
     proposal_age_at_land_basis: "first proposal on the branch to land",
@@ -491,10 +492,13 @@ describe("MergeTrainActivity candidate-CI churn", () => {
     base_mismatch_discards_basis: "base moved under the candidate",
     coverage_note: "24h window",
   };
+  const CI_MINUTES =
+    "61.9 CI minutes per landed change in the merge train: 47.4 for test runs right before landing and 14.5 for test runs started early, while the changes ahead were still waiting. The early part is somewhat too high, because it counts every workflow from start to end. Tests on the pull request's own branch are not counted.";
   const unknown: MergeEconomics = {
     green_candidates_discarded: null,
     base_mismatch_discards: null,
     candidate_ci_minutes_per_land: null,
+    lands_in_window: 0,
     proposal_age_at_land_p90_secs: null,
     proposal_age_at_land_sample_size: 0,
     proposal_age_at_land_basis: "nothing landed",
@@ -512,8 +516,8 @@ describe("MergeTrainActivity candidate-CI churn", () => {
     expect(base).toHaveTextContent(/^base-move discards 13$/);
     expect(base).toHaveAttribute("title", "base moved under the candidate");
     const rate = within(cluster).getByTestId("churn-ci-minutes-per-land");
-    expect(rate).toHaveTextContent(/^CI min \/ land 47\.4$/);
-    expect(rate).toHaveAttribute("title", "24h window");
+    expect(rate).toHaveTextContent(/^train CI min \/ land 61\.9$/);
+    expect(rate).toHaveAttribute("title", CI_MINUTES);
     // A duration renders as one — 29 880 s is 8h — never as a raw second count.
     const age = within(cluster).getByTestId("churn-proposal-age-at-land-p90");
     expect(age).toHaveTextContent(/^proposal→land p90 8h$/);
@@ -553,7 +557,7 @@ describe("MergeTrainActivity candidate-CI churn", () => {
     for (const [id, text] of [
       ["green-discarded", /^green discarded 15$/],
       ["base-move-discards", /^base-move discards 13$/],
-      ["ci-minutes-per-land", /^CI min \/ land 47\.4$/],
+      ["ci-minutes-per-land", /^train CI min \/ land 61\.9$/],
       ["proposal-age-at-land-p90", /^proposal→land p90 8h$/],
     ] as const) {
       expect(
@@ -561,6 +565,10 @@ describe("MergeTrainActivity candidate-CI churn", () => {
       ).toHaveTextContent(text);
       expect(screen.getAllByTestId(`churn-${id}`)).toHaveLength(1);
     }
+    // The sentence behind the minutes is readable without a hover.
+    expect(screen.getByTestId(`train-ci-minutes-${WEB}`)).toHaveTextContent(
+      CI_MINUTES
+    );
   });
 
   it("partially unknown: the null repo reads — with its coverage note; the total names it", () => {
@@ -569,11 +577,7 @@ describe("MergeTrainActivity candidate-CI churn", () => {
       economics: { [WEB]: measured, [CORE]: unknown },
     });
     const core = screen.getByTestId(`train-churn-${CORE}`);
-    for (const id of [
-      "churn-green-discarded",
-      "churn-base-move-discards",
-      "churn-ci-minutes-per-land",
-    ]) {
+    for (const id of ["churn-green-discarded", "churn-base-move-discards"]) {
       const cell = within(core).getByTestId(id);
       expect(cell).toHaveTextContent(/—$/);
       expect(cell).not.toHaveTextContent("0");
@@ -583,6 +587,13 @@ describe("MergeTrainActivity candidate-CI churn", () => {
         "no candidate CI observed in window"
       );
     }
+    const rate = within(core).getByTestId("churn-ci-minutes-per-land");
+    expect(rate).toHaveTextContent(/—$/);
+    expect(rate).toHaveAttribute("data-unknown", "true");
+    expect(rate).toHaveAttribute(
+      "title",
+      "Unknown: nothing landed in the time coord looked at."
+    );
     // The age is about LANDS, not candidate CI: a null p90 carries coord's
     // own basis, never the CI coverage note.
     const age = within(core).getByTestId("churn-proposal-age-at-land-p90");

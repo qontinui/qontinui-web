@@ -1702,6 +1702,7 @@ describe("MergePipeline green-CI-discarded badge", () => {
     green_candidates_discarded: 15,
     base_mismatch_discards: 13,
     candidate_ci_minutes_per_land: 47.4,
+    second_slot: { total_ci_minutes_per_land: 61.9 },
     green_candidates_discarded_basis: "green candidates discarded in 24h",
   };
   const unknown: MergeEconomics = {
@@ -1799,7 +1800,7 @@ describe("MergePipeline green-CI-discarded badge", () => {
     ).toHaveTextContent(/^base-move discards 13$/);
     expect(
       within(coordRow).getByTestId("churn-ci-minutes-per-land")
-    ).toHaveTextContent(/^CI min \/ land 47\.4$/);
+    ).toHaveTextContent(/^train CI min \/ land 61\.9$/);
 
     const runnerRow = screen.getByTestId(`train-churn-${RUNNER}`);
     const dash = within(runnerRow).getByTestId("churn-green-discarded");
