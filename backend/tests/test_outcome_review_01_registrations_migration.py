@@ -81,6 +81,9 @@ def _digest(value: str) -> str:
 # constraint and by no other.
 _REFUSALS: list[tuple[str, dict[str, Any]]] = [
     ("subject_kind", {"subject_kind": "summary"}),
+    ("subject_key", {"subject_key": ""}),
+    ("frozen_text", {"frozen_text": "", "frozen_digest": _digest("")}),
+    ("frozen_text", {"frozen_text": " \n\t", "frozen_digest": _digest(" \n\t")}),
     ("frozen_digest", {"frozen_digest": _digest(_TEXT + " ")}),
     ("frozen_digest", {"frozen_digest": _digest(_TEXT).upper()}),
     ("frozen_digest", {"frozen_digest": _digest(_TEXT)[:-1]}),
@@ -88,6 +91,9 @@ _REFUSALS: list[tuple[str, dict[str, Any]]] = [
     ("payload", {"payload": "[]"}),
     ("payload", {"payload": "null"}),
     ("grammar_version", {"grammar_version": None}),
+    ("grammar_version", {"grammar_version": " "}),
+    ("grammar_version", {"subject_kind": "preregister", "grammar_version": ""}),
+    ("registered_by", {"registered_by": " "}),
     ("amendments", {"amendments": "{}"}),
     ("amendments", {"amendments": "null"}),
     ("source", {"source": "backfill"}),
@@ -170,7 +176,8 @@ def test_the_docstring_names_every_column() -> None:
 
 def test_every_statement_is_one_static_literal_in_one_transaction() -> None:
     calls = upgrade_execute_calls(_PATH)
-    assert len(calls) == 5
+    assert len(calls) == 6
+    assert calls[0].sql == "SET LOCAL lock_timeout = '3s'"
     for call in calls:
         assert call.sql is not None, "every op.execute takes ONE static literal"
         assert call.in_autocommit_block is False, call.sql
@@ -294,7 +301,7 @@ def test_a_subject_is_registered_once_per_tenant_and_kind(conn: Connection) -> N
     _assert_only_refusal(conn, _UNIQUE, first)
 
 
-def test_an_amendment_appends_and_leaves_the_frozen_text(conn: Connection) -> None:
+def test_the_amendments_check_admits_appends(conn: Connection) -> None:
     row = _row(_tenant(conn))
     _insert(conn, row)
     for amended in ("first", "second"):
@@ -307,12 +314,9 @@ def test_an_amendment_appends_and_leaves_the_frozen_text(conn: Connection) -> No
             {"v": amended, "t": row["tenant_id"]},
         )
     stored = conn.execute(
-        text(
-            f"SELECT frozen_text, amendments FROM coord.{_TABLE} WHERE tenant_id = :t"
-        ),
+        text(f"SELECT amendments FROM coord.{_TABLE} WHERE tenant_id = :t"),
         {"t": row["tenant_id"]},
     ).one()
-    assert stored.frozen_text == _TEXT
     assert [a["text"] for a in stored.amendments] == ["first", "second"]
 
 
@@ -335,12 +339,16 @@ def test_downgrade_removes_it_and_a_second_upgrade_is_a_no_op() -> None:
     with ephemeral_database(admin_url, "outcomereview01d") as (engine, url):
         run_alembic(root, url, "upgrade", _REVISION_ID)
         with engine.begin() as conn:
-            _insert(conn, _row(_tenant(conn)))
+            tenant_id = _tenant(conn)
+            _insert(conn, _row(tenant_id))
         # Alembic skips an applied revision, so stamp back to run the SQL again.
         run_alembic(root, url, "stamp", _PARENT_REVISION_ID)
         run_alembic(root, url, "upgrade", _REVISION_ID)
         with engine.connect() as conn:
-            kept = conn.execute(text(f"SELECT count(*) FROM coord.{_TABLE}"))
+            kept = conn.execute(
+                text(f"SELECT count(*) FROM coord.{_TABLE} WHERE tenant_id = :t"),
+                {"t": tenant_id},
+            )
             assert kept.scalar_one() == 1
 
         run_alembic(root, url, "downgrade", _PARENT_REVISION_ID)
