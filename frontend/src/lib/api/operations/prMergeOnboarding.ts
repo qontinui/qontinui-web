@@ -698,13 +698,10 @@ export interface EscalatePathEntry {
 export interface StarterProfile {
   framework_signals?: string[];
   escalate_paths?: (string | EscalatePathEntry)[];
-  line_budget?: number;
-  line_budget_rationale?: string;
   min_green_dwell_secs?: number;
   confidence_threshold?: number;
   auto_merge_enabled_for?: string[];
   tag_push_on_version_bump?: boolean;
-  rulebook_addendum?: string;
   audit_confidence?: number;
   audit_notes?: string;
 }
