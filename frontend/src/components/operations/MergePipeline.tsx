@@ -969,6 +969,8 @@ export function MergePipeline() {
     prsReadAt,
     mergedCount,
     economicsByRepo,
+    economicsReadAt,
+    economicsMissed,
     suggestions,
     gateBlocks,
     gateTotalBlocks,
@@ -1044,9 +1046,10 @@ export function MergePipeline() {
         prs ?? [],
         trainHealth,
         Date.now(),
-        economicsByRepo
+        // Without it a row says "still reading": coord has not answered yet.
+        economicsReadAt === null ? undefined : economicsByRepo
       ),
-    [proposals, prs, trainHealth, economicsByRepo]
+    [proposals, prs, trainHealth, economicsByRepo, economicsReadAt]
   );
   const trainSummary = useMemo(
     () =>
@@ -1236,6 +1239,7 @@ export function MergePipeline() {
           rows={trainRows}
           loaded={loaded}
           healthLoaded={trainHealthLoaded}
+          figures={{ readAt: economicsReadAt, missed: economicsMissed }}
           query={query}
           onActed={refetch}
         />
