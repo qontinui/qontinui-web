@@ -58,7 +58,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -67,11 +66,11 @@ from fastapi.routing import APIRoute
 from starlette.responses import Response
 from starlette.routing import BaseRoute
 
+from app.core.build_info import build_sha
+
 router = APIRouter()
 
 INVENTORY_SCHEMA_VERSION = 1
-BUILD_SHA_ENV = "QONTINUI_BUILD_SHA"
-UNKNOWN_BUILD_SHA = "unknown"
 
 _STATE_ATTR = "served_routes_inventory"
 
@@ -83,10 +82,6 @@ class ServedRouteInventory:
     body: bytes
     etag: str
     digest: str
-
-
-def _build_sha() -> str:
-    return os.environ.get(BUILD_SHA_ENV, "").strip() or UNKNOWN_BUILD_SHA
 
 
 def build_served_route_inventory(
@@ -133,7 +128,7 @@ def _inventory_for(request: Request) -> ServedRouteInventory:
     state = request.app.state
     inventory: ServedRouteInventory | None = getattr(state, _STATE_ATTR, None)
     if inventory is None:
-        inventory = build_served_route_inventory(request.app.routes, _build_sha())
+        inventory = build_served_route_inventory(request.app.routes, build_sha())
         setattr(state, _STATE_ATTR, inventory)
     return inventory
 
