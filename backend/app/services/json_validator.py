@@ -274,10 +274,10 @@ class JSONConfigValidator:
                             f"pattern references non-existent image: {pattern.image_id}"
                         )
 
-                # Validate monitors (should be non-negative integers)
+                # Validate monitors (-1 stands for all monitors)
                 if state_image.monitors:
                     for monitor_idx in state_image.monitors:
-                        if monitor_idx < 0:
+                        if monitor_idx < -1:
                             errors.append(
                                 f"State {state.id}, stateImage {state_image.id}: "
                                 f"invalid monitor index: {monitor_idx}"
