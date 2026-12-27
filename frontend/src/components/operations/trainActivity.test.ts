@@ -1071,24 +1071,6 @@ describe("slot-cap saturation", () => {
     expect(s.banners.map((b) => b.code)).not.toContain("slots-saturated");
   });
 
-  it("flags a collapsed dynamic cap as a total halt", () => {
-    const s = buildTrainSummary(
-      {
-        slots: slots({
-          dynamic: true,
-          effective_cap: 0,
-          occupied: 0,
-          online_ci_runners: 0,
-        }),
-      },
-      [],
-      NOW
-    );
-    const b = s.banners.find((x) => x.code === "no-ci-runners");
-    expect(b?.severity).toBe("blocking");
-    expect(b?.detail).toContain("cannot dispatch anything");
-  });
-
   it("surfaces the free-slots-but-starved case", () => {
     // The case operators misread as "coord is broken".
     const s = buildTrainSummary(
@@ -1134,7 +1116,8 @@ describe("slot-cap saturation", () => {
     );
     const row = rows[0]!;
     expect(row.reasons[0]!.code).toBe("repo-cap-starved");
-    expect(row.reasons[0]!.detail).toContain("COORD_MERGE_PER_REPO_CAP=2");
+    expect(row.reasons[0]!.detail).toContain("its cap (2 per repository)");
+    expect(row.reasons[0]!.detail).not.toContain("COORD_");
     expect(row.reasons[0]!.detail).toContain("1 global slot is free");
     expect(row.reasons[0]!.oldestSecs).toBe(900);
   });
@@ -1255,7 +1238,7 @@ describe("slot-cap saturation", () => {
     const reason = rows[0]!.reasons[0]!;
     expect(reason.code).toBe("repo-cap-starved");
     expect(reason.label).toBe("At narrowed per-repo cap");
-    expect(reason.detail).toContain("narrowed from COORD_MERGE_PER_REPO_CAP=2");
+    expect(reason.detail).toContain("narrowed from the usual 2 per repository");
     expect(reason.detail).toContain("until its candidate CI recovers");
     // The remedy must NOT be "wait for one to finish", and the fairness filter
     // must not be credited for an A2 hold.
@@ -1288,7 +1271,7 @@ describe("slot-cap saturation", () => {
     const b = s.banners.find((x) => x.code === "repo-cap-starved");
     expect(b?.detail).toContain("narrowed cap of 1");
     expect(b?.detail).toContain("candidate CI");
-    expect(b?.detail).not.toContain("COORD_MERGE_PER_REPO_CAP=2");
+    expect(b?.detail).not.toContain("limit of 2");
     expect(b?.detail).not.toContain("by design");
   });
 
@@ -1318,7 +1301,7 @@ describe("slot-cap saturation", () => {
     expect(rows[0]!.activity.detail).toContain("per-repo cap (2/2 in flight)");
     expect(rows[0]!.activity.detail).not.toContain("TEMPORARILY narrowed");
     expect(rows[0]!.reasons[0]!.label).toBe("At per-repo cap");
-    expect(rows[0]!.reasons[0]!.detail).toContain("COORD_MERGE_PER_REPO_CAP=2");
+    expect(rows[0]!.reasons[0]!.detail).toContain("its cap (2 per repository)");
     expect(rows[0]!.reasons[0]!.detail).toContain("until one finishes");
   });
 
@@ -1433,7 +1416,7 @@ describe("slot-cap saturation", () => {
     expect(r).toBeDefined();
     expect(r.label).toBe("Held behind the per-repo cap");
     expect(r.detail).toContain("3 of its 4 waiting proposals");
-    expect(r.detail).toContain("COORD_MERGE_PER_REPO_CAP=2");
+    expect(r.detail).toContain("its own per-repo cap (2 per repository)");
     // The point of the reason: free slots are not the remedy.
     expect(r.detail).toContain("Freeing a global slot does NOT release them");
     expect(r.prCount).toBe(3);
@@ -1498,7 +1481,7 @@ describe("slot-cap saturation", () => {
       (x) => x.code === "queued-behind-repo-cap"
     )!;
     expect(r.label).toBe("Held behind a narrowed per-repo cap");
-    expect(r.detail).toContain("narrowed from COORD_MERGE_PER_REPO_CAP=2");
+    expect(r.detail).toContain("narrowed from the usual 2 per repository");
     // A narrowed cap does not widen when in-flight work finishes.
     expect(r.detail).toContain("candidate CI recovers");
   });
@@ -1681,7 +1664,8 @@ describe("slot-cap saturation", () => {
     // "is skipped", the repos for "it is at or past".
     expect(b!.detail).toContain("is skipped by the dequeue: it is at or past");
     expect(b!.detail).toContain("waits on its own in-flight proposals");
-    expect(b!.detail).toContain("COORD_MERGE_PER_REPO_CAP=2");
+    expect(b!.detail).toContain("the limit of 2 per repository");
+    expect(b!.detail).not.toContain("COORD_");
   });
 
   it("still banners the cap when every slot is busy", () => {
@@ -1780,7 +1764,7 @@ describe("slot-cap saturation", () => {
     const b = s.banners.find((x) => x.code === "repo-cap-starved");
     expect(b!.detail).toContain("the reduced cap coord is enforcing for them");
     expect(b!.detail).toContain("narrowed cap of 1");
-    expect(b!.detail).not.toContain("COORD_MERGE_PER_REPO_CAP=2");
+    expect(b!.detail).not.toContain("limit of 2");
     expect(b!.detail).not.toContain("by design");
   });
 
@@ -1830,7 +1814,7 @@ describe("slot-cap saturation", () => {
     const b = s.banners.find((x) => x.code === "repo-cap-starved");
     expect(b!.detail).toBe(
       "1 slot is free, but 1 repo (qontinui-runner) already hold " +
-        "COORD_MERGE_PER_REPO_CAP=2 in-flight proposals, so the dequeue skips " +
+        "the limit of 2 in-flight proposals per repository, so the dequeue skips " +
         "their waiting work. Fairness filter, by design \u2014 it stops one busy " +
         "repo monopolising the train."
     );
@@ -1924,50 +1908,6 @@ describe("slot-cap saturation", () => {
     expect(note).toContain("unknown");
     expect(note).not.toContain("YOUR TENANT's");
     expect(note).not.toContain("both fleet-wide");
-  });
-
-  it("names the tenant's own fleet when its dynamic cap collapses to 0", () => {
-    // Scope changes the remedy and the blast radius: tenanted, the runners to
-    // bring back are the tenant's own and other tenants keep landing.
-    const s = buildTrainSummary(
-      {
-        slots: slots({
-          dynamic: true,
-          effective_cap: 0,
-          occupied: 0,
-          online_ci_runners: 0,
-          tenant_scoped: true,
-        }),
-      },
-      [],
-      NOW
-    );
-    const b = s.banners.find((x) => x.code === "no-ci-runners");
-    expect(b?.detail).toContain("YOUR TENANT's runners");
-    expect(b?.detail).toContain("other tenants may be landing normally");
-  });
-
-  it("keeps the no-runners copy unchanged when the scope is unknown", () => {
-    // A coord too old to report the scope must not have a tenant claim put in
-    // its mouth — the copy is byte-identical to before the field existed.
-    const s = buildTrainSummary(
-      {
-        slots: slots({
-          dynamic: true,
-          effective_cap: 0,
-          occupied: 0,
-          online_ci_runners: 0,
-        }),
-      },
-      [],
-      NOW
-    );
-    const b = s.banners.find((x) => x.code === "no-ci-runners");
-    expect(b?.detail).toBe(
-      `The slot cap is dynamic (COORD_MERGE_SLOT_CAP_DYNAMIC=1) and no CI ` +
-        `runner is online, so the effective cap is 0 — the train cannot ` +
-        `dispatch anything at all, regardless of how many PRs are ready.`
-    );
   });
 });
 

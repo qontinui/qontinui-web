@@ -647,8 +647,7 @@ export interface RepoSlotSaturation {
 export interface SlotSaturation {
   /** `COORD_MERGE_SLOTS` as configured. */
   configured_cap: number;
-  /** The cap actually applied — clamped to online CI runners when `dynamic`,
-   *  and 0 when none are online, which halts dispatch entirely. */
+  /** The cap actually applied, whatever set it. Never 0. */
   effective_cap: number;
   dynamic: boolean;
   /** Online (idle+busy) CI runners; `null` when the cap is static. */
