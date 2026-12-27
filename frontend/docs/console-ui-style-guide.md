@@ -266,8 +266,9 @@ branch, `QuestionRow`'s plan phase): it gets a `max-w-[…ch]` cap and an inner
 out stays readable in the detail panel. A row hand-built without `RecordRow`
 follows the same rule by naming its own line as the container: the agent
 registry's line is `@container/agent-row`, and the merge train's row button is
-`@container/train-row` (its merge pace sits at 58rem and its churn group at
-94rem, both this row's own estimates, being far wider than a reason).
+`@container/train-row` (its backlog sits at 45rem, its merge pace at 58rem and
+its churn group at 94rem, all three this row's own estimates, being wider than
+a reason).
 `components/console/recordRowSlots.test.ts` scans every `<RecordRow>`'s slots
 for a viewport variant.
 

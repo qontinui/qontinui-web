@@ -3,6 +3,7 @@ import {
   buildRepoTrainRows,
   buildTrainSummary,
   deriveMergePace,
+  deriveQueueTime,
   deriveRepoChurn,
   effectiveMergeStatus,
   fallbackMergeStatus,
@@ -16,6 +17,7 @@ import type {
   MergeEconomics,
   PrRow,
   ProposalDetail,
+  RepoIntake,
   TrainHealth,
 } from "./mergeTypes";
 
@@ -2420,6 +2422,83 @@ describe("deriveMergePace", () => {
     expect(deriveMergePace({ lands_in_window: 3 }).text).toBe(
       "merge pace unknown"
     );
+  });
+});
+
+describe("deriveQueueTime", () => {
+  const intake = (over: Partial<RepoIntake> = {}) => ({
+    repo_intake: {
+      verdict: "HOLD",
+      backlog_days: 47.17,
+      open_nondraft_prs: 155,
+      lands_per_day: 3.29,
+      window_days: 7,
+      max_days: 3,
+      basis: "pr_backlog",
+      ...over,
+    },
+  });
+  const RULE =
+    "Above 3 days coord asks for no new pull requests here; new work goes into shared branches, which this number does not count.";
+
+  it("puts the days beside the limit, and says what the limit asks for", () => {
+    expect(deriveQueueTime(intake())).toMatchObject({
+      text: "backlog takes 47 days, limit 3 days",
+      detail: `155 open pull requests, 3.3 landed a day over the last 7 days. ${RULE}`,
+      over: true,
+    });
+    expect(
+      deriveQueueTime(intake({ verdict: "LAUNCH", backlog_days: 0.4 }))
+    ).toMatchObject({
+      text: "backlog takes 0.4 days, limit 3 days",
+      over: false,
+    });
+  });
+
+  it("does not round a backlog onto the limit it is over", () => {
+    expect(deriveQueueTime(intake({ backlog_days: 3.04 }))?.text).toBe(
+      "backlog takes 3.04 days, limit 3 days"
+    );
+  });
+
+  it("says first that nothing landed, and which pace coord then counts with", () => {
+    const q = deriveQueueTime(
+      intake({ lands_per_day: 0, open_nondraft_prs: 1, backlog_days: 1 })
+    );
+    expect(q?.text).toBe(
+      "nothing landed in 7 days, backlog takes 1 day, limit 3 days"
+    );
+    expect(q?.numbers).toBe(
+      "1 open pull request, 0 landed a day over the last 7 days. Coord counts at least one landing a day."
+    );
+  });
+
+  it("an unread or unsent backlog is unknown with its reason, never a zero", () => {
+    expect(
+      deriveQueueTime(
+        intake({
+          verdict: "UNKNOWN",
+          reason: "open_prs_unread",
+          backlog_days: null,
+        })
+      )
+    ).toMatchObject({
+      text: "backlog unknown",
+      detail:
+        "Coord could not count the open pull requests or the landed changes of this repository (open prs unread).",
+      over: false,
+      days: null,
+    });
+    for (const econ of [undefined, {}, { repo_intake: null }]) {
+      expect(deriveQueueTime(econ)).toMatchObject({
+        text: "backlog unknown",
+        detail: "Coord sent no backlog for this repository.",
+      });
+    }
+  });
+
+  it("says nothing where changes land without pull requests", () => {
+    expect(deriveQueueTime(intake({ basis: "lands_without_prs" }))).toBeNull();
   });
 });
 
