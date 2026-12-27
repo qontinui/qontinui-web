@@ -646,20 +646,32 @@ export interface TrainSummary {
 // Helpers
 // ----------------------------------------------------------------------------
 
-/** The two bases on which coord merges without having seen a CI runner. */
-const NO_RUNNER_SEEN: Record<string, { label: string; meaning: string }> = {
+interface NoRunnerSeen {
+  label: string;
+  meaning: string;
+  severity: PauseSeverity;
+}
+
+/** Coord could not tell. That may be nothing, so it is no alarm. */
+const RUNNERS_UNKNOWN: NoRunnerSeen = {
+  label: "All merge slots busy, CI runners unknown",
+  meaning:
+    "Coord cannot tell whether a CI runner is online. If none is, test runs " +
+    "that need one wait until they time out, and hold their slots until then.",
+  severity: "waiting",
+};
+
+/** The bases on which coord merges without having seen a CI runner. */
+const NO_RUNNER_SEEN: Record<string, NoRunnerSeen> = {
   fleet_offline_fallback: {
     label: "All merge slots busy, no CI runner online",
     meaning:
       "Coord counts no CI runner online. Test runs that need one wait until " +
       "they time out, and hold their slots until then.",
+    severity: "blocking",
   },
-  capacity_unknown: {
-    label: "All merge slots busy, CI runners unknown",
-    meaning:
-      "Coord cannot tell whether a CI runner is online. If none is, test runs " +
-      "that need one wait until they time out, and hold their slots until then.",
-  },
+  capacity_unknown: RUNNERS_UNKNOWN,
+  device_read_failed: RUNNERS_UNKNOWN,
 };
 
 /** What full merge slots mean, on the banner and on the figure's hover. */
@@ -669,7 +681,7 @@ export function slotsBusy(slots: SlotSaturation): {
   severity: PauseSeverity;
 } {
   const noRunner = NO_RUNNER_SEEN[slots.cap_basis ?? ""];
-  if (noRunner) return { ...noRunner, severity: "blocking" };
+  if (noRunner) return noRunner;
   return {
     label: "All merge slots busy",
     meaning:
@@ -1174,8 +1186,9 @@ export function buildTrainSummary(
           `${slots.queued_depth} proposal${slots.queued_depth === 1 ? "" : "s"} ` +
           `in line${waited !== null ? `, oldest waiting ${formatDuration(waited)}` : ""}. ` +
           meaning,
-        coordReason:
-          severity === "blocking" ? note(slots.cap_basis_reason) : null,
+        coordReason: NO_RUNNER_SEEN[slots.cap_basis ?? ""]
+          ? note(slots.cap_basis_reason)
+          : null,
       });
     }
     // Per-repo starvation, at the fleet level. ORTHOGONAL to global saturation
