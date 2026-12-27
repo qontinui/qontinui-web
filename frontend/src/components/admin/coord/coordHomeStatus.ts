@@ -2082,6 +2082,7 @@ export interface HomeStrip {
    * Every row the page JUDGES was read and is calm. The level stays amber
    * even then: coord serves no bar for how much checking is enough, so the
    * all-clear names the rows it judged instead of painting the page green.
+   * The page shows it through the headline; this field states it for tests.
    */
   allClear: boolean;
 }
