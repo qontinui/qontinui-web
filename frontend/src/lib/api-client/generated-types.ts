@@ -8685,9 +8685,8 @@ export interface paths {
          * List Apps
          * @description List registered apps + their fleet-fresh config. Platform admins only.
          *
-         *     ``project.apps`` is not user-partitioned (it is the runner-local app
-         *     registry mirrored on shared Postgres), so this returns every registered
-         *     app, build and start commands included — which is why it is gated on
+         *     Returns every app in this backend's database, whoever registered it, build
+         *     and start commands included — which is why it is gated on
          *     :func:`require_admin` rather than on any signed-in user.
          */
         get: operations["api_v1_fleet_apps_get"];
@@ -8720,9 +8719,9 @@ export interface paths {
          *     are cleared by sending a blank value (empty or whitespace-only).
          *
          *     Gated on :func:`require_admin`: a stored command is executed by the
-         *     auto-fresh engine on every fleet machine that auto-freshes this app, and
-         *     ``project.apps`` is shared across tenants. The refusal comes from the
-         *     dependency, before this body reads or touches the row.
+         *     auto-fresh engine on every machine whose runner uses this database and
+         *     auto-freshes this app. The refusal comes from the dependency, before this
+         *     body reads or touches the row.
          */
         patch: operations["api_v1_fleet_apps_app_id_patch"];
         trace?: never;

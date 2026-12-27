@@ -12,15 +12,22 @@ Backs the fleet UI's three write/read surfaces (see plan
   :class:`app.models.test_target.TestTarget`).
 
 The app-config read and write are for ACTIVE platform admins only
-(:func:`app.api.admin_deps.require_admin`). ``project.apps`` is not
-partitioned by tenant, and its ``build_command`` / ``start_command`` are what
-the runner's auto-fresh engine runs with ``sh -c`` / ``cmd /C`` on every fleet
-machine that auto-freshes the app — so a write here is code execution on
-machines the caller does not own, and the read discloses every tenant's
-registry. Coord finding ``b27adf71-4de5-49bc-ad89-7a8acd372035``: both routes
-used to accept any signed-in user. Partitioning the table by tenant is the
-lasting fix; until it lands, the platform-admin gate is the whole of the
-access control.
+(:func:`app.api.admin_deps.require_admin`), and that is the permanent rule. A
+stored ``build_command`` / ``start_command`` is run with ``sh -c`` / ``cmd /C``
+by the auto-fresh engine on every machine whose runner uses this same database,
+so a write here is code execution on those machines; the read returns every row
+of this database, whoever registered it. Coord finding
+``b27adf71-4de5-49bc-ad89-7a8acd372035``: both routes used to accept any
+signed-in user.
+
+``project.apps`` is a runner's registry of the apps on its own machine. This
+backend sees only the rows of the database it is connected to. In production
+that table is separate from every runner's own, and it had 0 rows on
+2026-12-26. It has no tenant column by decision (plan
+``2026-12-26-project-apps-is-a-machine-registry-not-a-tenant-table``): a row
+describes a machine, not an organisation. Reconsider that only if a row appears
+in production's ``project.apps``, or a runner is deliberately given a database
+that several tenants share.
 
 The freshness and designation reads are scoped to the caller's owned devices
 (``Device.user_id == current_user.id``). The designation WRITES (PUT / DELETE)
@@ -91,9 +98,8 @@ async def list_apps(
 ) -> list[AppConfig]:
     """List registered apps + their fleet-fresh config. Platform admins only.
 
-    ``project.apps`` is not user-partitioned (it is the runner-local app
-    registry mirrored on shared Postgres), so this returns every registered
-    app, build and start commands included — which is why it is gated on
+    Returns every app in this backend's database, whoever registered it, build
+    and start commands included — which is why it is gated on
     :func:`require_admin` rather than on any signed-in user.
     """
     result = await db.execute(select(App).order_by(App.display_name))
@@ -112,10 +118,10 @@ def _normalize_command(raw: str) -> str | None:
     ``fresh_only`` dispatcher then routes tests to that host while it still
     serves the previous artifact.
 
-    ``project.apps`` has TWO independent writers: this backend, and the runner's
-    own ``PATCH /apps/:app_id``. The runner side normalizes too now
-    (``pg/apps.rs::normalize_command``), so both writers agree on the same
-    blank-means-clear contract. The runner's engine-side blank check
+    This backend and the runner's own ``PATCH /apps/:app_id`` write the same
+    ``project.apps`` rows only when both use the same database. The runner side
+    normalizes too now (``pg/apps.rs::normalize_command``), so both writers
+    agree on the same blank-means-clear contract. The runner's engine-side blank check
     (``fleet.rs::execute_build_and_restart``) remains as belt-and-braces for
     rows written before that normalization landed.
     """
@@ -135,9 +141,9 @@ async def update_app_config(
     are cleared by sending a blank value (empty or whitespace-only).
 
     Gated on :func:`require_admin`: a stored command is executed by the
-    auto-fresh engine on every fleet machine that auto-freshes this app, and
-    ``project.apps`` is shared across tenants. The refusal comes from the
-    dependency, before this body reads or touches the row.
+    auto-fresh engine on every machine whose runner uses this database and
+    auto-freshes this app. The refusal comes from the dependency, before this
+    body reads or touches the row.
     """
     app = await db.get(App, app_id)
     if app is None:

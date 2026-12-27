@@ -6,7 +6,7 @@
  * Two sources, read independently, so either can be missing:
  *
  * - **web** — `GET /api/v1/fleet/apps` (backend `fleet_targets.py`
- *   `list_apps`): the `project.apps` rows on shared Postgres,
+ *   `list_apps`): the `project.apps` rows in the web backend's own database,
  *   `{ app_id, display_name, repo_root, update_strategy, build_command,
  *   start_command }`. No runner needed.
  * - **runner** — the runner's own `GET /apps` over the relay (the digital

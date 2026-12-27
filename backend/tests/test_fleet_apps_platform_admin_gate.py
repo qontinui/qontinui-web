@@ -8,7 +8,7 @@ app's ``build_command`` / ``start_command`` / ``update_strategy`` in
 ``project.apps`` — commands the runner's auto-fresh engine runs with
 ``sh -c`` / ``cmd /C`` on every fleet machine that auto-freshes the app
 (qontinui-runner ``fleet.rs`` ``run_build_command`` /
-``execute_build_and_restart``) — and read the whole unpartitioned registry,
+``execute_build_and_restart``) — and read the whole registry,
 commands included. Both routes now depend on ``require_admin``.
 
 These tests drive the REAL dependency chain (``require_admin`` →
