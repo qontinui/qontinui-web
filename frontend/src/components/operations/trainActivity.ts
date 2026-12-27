@@ -1813,6 +1813,82 @@ export function deriveQueueTime(
   };
 }
 
+export interface BacklogBadge {
+  text: string;
+  tone: "waiting" | "muted";
+  /** Every repository with its numbers, and what the limit means. */
+  title: string;
+}
+
+/** How many repositories over the limit the badge names. */
+const NAMED_BACKLOGS = 4;
+
+/** The backlog of all repositories in one badge, the longest first. */
+export function deriveBacklogBadge(
+  economicsByRepo: Record<string, MergeEconomics>,
+  { readAt, missed }: MergeFiguresRead
+): BacklogBadge {
+  if (readAt === null) {
+    return missed === 0
+      ? { text: "backlog: still reading", tone: "muted", title: STILL_READING }
+      : {
+          text: "backlog could not be read",
+          tone: "waiting",
+          title: "Coord did not answer. The page asks again every 5 minutes.",
+        };
+  }
+  const all: { repo: string; q: QueueTime }[] = [];
+  for (const [repo, econ] of Object.entries(economicsByRepo)) {
+    const q = deriveQueueTime(econ);
+    if (q) all.push({ repo: shortRepo(repo), q });
+  }
+  // Unknown ones last: they have no place in an order by length.
+  all.sort((a, b) => (b.q.days ?? -1) - (a.q.days ?? -1));
+  const counted = all.filter(({ q }) => q.days !== null);
+  const over = counted.filter(({ q }) => q.over);
+
+  const limits = new Set(counted.map(({ q }) => q.limit));
+  const [limit] = limits;
+  const oneLimit = limits.size === 1 && limit != null ? limit : null;
+  const limitName = oneLimit === null ? "limit" : `${oneLimit}-day limit`;
+
+  let text: string;
+  if (counted.length === 0) {
+    text = "backlog unknown";
+  } else if (over.length === 0) {
+    const unknown = all.length - counted.length;
+    text =
+      `no backlog over the ${limitName}` +
+      (unknown > 0 ? `, ${unknown} not counted` : "");
+  } else {
+    const named = over
+      .slice(0, NAMED_BACKLOGS)
+      .map(({ repo, q }, i) =>
+        i === 0 ? `${repo} ${daysText(q.days!)}` : `${repo} ${q.days}`
+      );
+    const more = over.length - named.length;
+    text =
+      `backlog over the ${limitName}: ${named.join(", ")}` +
+      (more > 0 ? `, and ${more} more` : "");
+  }
+
+  const stale = missed >= 2;
+  if (stale) text += ` · not read since ${clockTime(readAt)}`;
+  else if (counted.length > 0) text += ` · read ${clockTime(readAt)}`;
+
+  return {
+    text,
+    tone: over.length > 0 || stale ? "waiting" : "muted",
+    title:
+      all.length === 0
+        ? "Coord sent no backlog for any repository."
+        : [
+            ...all.map(({ repo, q }) => `${repo}: ${q.text}. ${q.numbers}`),
+            ...(oneLimit === null ? [] : [limitMeaning(oneLimit)]),
+          ].join("\n"),
+  };
+}
+
 /** The one line that dates every merge figure of the Train tab. */
 export function mergeFiguresLine({ readAt, missed }: MergeFiguresRead): {
   text: string;
