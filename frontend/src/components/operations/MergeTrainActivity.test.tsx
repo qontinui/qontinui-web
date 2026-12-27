@@ -45,6 +45,7 @@ vi.mock("@/contexts/auth-context", () => ({
   useAuth: () => ({ isCoordAdmin: authState.isCoordAdmin }),
 }));
 
+import { FixedPresentationMode } from "@/components/presentation";
 import { MergeTrainActivity } from "./MergeTrainActivity";
 import { VIEWPORT_VARIANT, expectRowKeyedReveal } from "@/test/recordRowSlot";
 import {
@@ -109,6 +110,7 @@ function renderTab(opts: {
   query?: string;
   onActed?: () => void;
   figures?: MergeFiguresRead;
+  presenting?: boolean;
 }) {
   const figures = opts.figures ?? {
     readAt: opts.economics ? NOW : null,
@@ -129,14 +131,16 @@ function renderTab(opts: {
     opts.economics
   );
   return render(
-    <MergeTrainActivity
-      summary={summary}
-      rows={rows}
-      loaded={opts.loaded ?? true}
-      query={opts.query ?? ""}
-      onActed={opts.onActed}
-      figures={figures}
-    />
+    <FixedPresentationMode presenting={opts.presenting ?? false}>
+      <MergeTrainActivity
+        summary={summary}
+        rows={rows}
+        loaded={opts.loaded ?? true}
+        query={opts.query ?? ""}
+        onActed={opts.onActed}
+        figures={figures}
+      />
+    </FixedPresentationMode>
   );
 }
 
@@ -813,7 +817,7 @@ describe("MergeTrainActivity backlog and merge pace", () => {
     );
     expandRow(WEB);
     expect(screen.getByTestId(`train-backlog-detail-${WEB}`).textContent).toBe(
-      "backlog: still reading. Coord has not answered yet. The page asks again every 5 minutes."
+      "backlog: still reading. Coord has not answered yet. The page asks again every minute."
     );
     unmount();
     renderTab({ prs: [pr()], economics: {} });
@@ -870,5 +874,42 @@ describe("MergeTrainActivity slots figure", () => {
     );
     expect(title).toContain("per-repo cap 2");
     expect(title).not.toMatch(/COORD_|clamped/);
+  });
+
+  describe("busy slots while coord sees no CI runner", () => {
+    const REASON = "coord counts 0 online CI runners. Bring a runner online.";
+    const health: TrainHealth = {
+      slots: {
+        configured_cap: 3,
+        effective_cap: 3,
+        dynamic: true,
+        cap_basis: "fleet_offline_fallback",
+        cap_basis_reason: REASON,
+        online_ci_runners: 0,
+        occupied: 3,
+        available: 0,
+        saturated: true,
+        queued_depth: 4,
+        oldest_queued_wait_seconds: 2400,
+        per_repo_cap: 2,
+      },
+    };
+
+    it("shows coord's reason, and never calls it no fault", () => {
+      const { container } = renderTab({ prs: [pr()], health });
+      expect(
+        screen.getByText(`Reason from coord: ${REASON}`)
+      ).toBeInTheDocument();
+      expect(container.innerHTML).toContain("no CI runner online");
+      expect(container.innerHTML).not.toContain("not a fault");
+    });
+
+    it("presenting: keeps the finding and hides coord's words", () => {
+      renderTab({ prs: [pr()], health, presenting: true });
+      expect(
+        screen.getByText("All merge slots busy, no CI runner online")
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Reason from coord/)).toBeNull();
+    });
   });
 });

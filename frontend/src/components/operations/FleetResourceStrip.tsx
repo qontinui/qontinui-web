@@ -153,7 +153,7 @@ import {
   sparklinePoints,
   STALE_AFTER_SECS,
   swapReading,
-  threadHeadroom,
+  shownThreadHeadroom,
   topConsumerReading,
 } from "./fleetResources";
 import type {
@@ -1294,7 +1294,7 @@ function ThreadsCell({ row }: { row: StripRow }) {
           ) : (
             <span
               className={
-                TONE_NUMBER[headroomTone(row.freshness, threadHeadroom(s))]
+                TONE_NUMBER[headroomTone(row.freshness, shownThreadHeadroom(s))]
               }
             >
               {threads}
@@ -1309,6 +1309,7 @@ function ThreadsCell({ row }: { row: StripRow }) {
           <Tooltip>
             <TooltipTrigger asChild>
               <span
+                tabIndex={0}
                 className={`text-[10px] ${TONE_NUMBER.warn}`}
                 data-testid="fleet-resource-start-refused"
               >
@@ -1316,11 +1317,11 @@ function ThreadsCell({ row }: { row: StripRow }) {
               </span>
             </TooltipTrigger>
             <TooltipContent className="max-w-xs text-[11px]">
-              {/* The sample carries the thread limit but no reason; the other
-                  resource that can refuse a start is memory. */}
-              {own && own.used > own.limit
-                ? `Threads are used up: ${own.used} running, this machine's own limit is ${own.limit}.`
-                : "The table Capacity on this page gives the reason."}
+              {!own
+                ? "Coord does not send the reason. It can be too many threads, too little free memory or starts already accepted."
+                : own.used > own.limit
+                  ? `Threads are used up: ${own.used} running, this machine's own limit is ${own.limit}.`
+                  : "Coord does not send the reason. Threads are within the limit; too little free memory or starts already accepted are the other causes."}
             </TooltipContent>
           </Tooltip>
         )}
