@@ -266,7 +266,7 @@ describe("the strip over the machine roster", () => {
       does_not_know: [{ source: "work_units", state: "read" }],
     });
 
-  it("is green only with the roster read and every machine healthy", () => {
+  it("is all clear only with the roster read and every machine healthy", () => {
     expect(deriveHomeStrip(calm(), machines(["healthy"])).allClear).toBe(true);
   });
 
