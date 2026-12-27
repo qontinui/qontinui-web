@@ -1383,7 +1383,8 @@ function NamedUnitItem({
   const linkable =
     !presenting ||
     [text, u.slug].every(
-      (shown) => redactionVerdict({ text: shown, repo: repos }, scope).show
+      (shown) =>
+        redactionVerdict({ text: shown, repo: repos, descriptor }, scope).show
     );
   const title = redact({ text, repo: repos, descriptor });
   const name = (
