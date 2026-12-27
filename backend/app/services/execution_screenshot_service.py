@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.execution_screenshot import ExecutionScreenshot, ExecutionScreenshotType
 from app.repositories.action_execution import ActionExecutionRepository
 from app.repositories.execution_screenshot import ExecutionScreenshotRepository
+from app.services.image_decode_guard import open_upload
 from app.services.object_storage import object_storage
 from app.utils.png_save import save_png
 
@@ -135,7 +136,7 @@ class ExecutionScreenshotService:
         # Generate and upload thumbnail (200px max)
         thumbnail_url = None
         try:
-            img = Image.open(io.BytesIO(content))
+            img = open_upload(content)
             thumb = img.copy()
             thumb.thumbnail((200, 200), Image.Resampling.LANCZOS)
             thumb_buffer = io.BytesIO()

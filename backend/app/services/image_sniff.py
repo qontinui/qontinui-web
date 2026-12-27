@@ -439,6 +439,12 @@ class ImageRefused(Exception):
         self.code = code
         self.message = message
 
+    def __reduce__(self) -> tuple[type[ImageRefused], tuple[str, str]]:
+        """Both arguments, so a refusal raised in a worker process reaches its
+        parent: the default passes only the message, which ``__init__``
+        rejects."""
+        return type(self), (self.code, self.message)
+
 
 @dataclass(frozen=True)
 class SniffedImage:
@@ -449,6 +455,23 @@ class SniffedImage:
     dimensions are exchanged. ``orientation`` is that EXIF value (1-8), or
     None when the file declares none (or one outside 1-8, which no renderer
     applies). ``frames`` is how many frames the container declares.
+
+    The browser decides, not Pillow's ``exif_transpose``. Four sources that
+    Pillow applies and browsers do not are left unread, so ``orientation`` is
+    None and the encoded size stands:
+
+    * ``tiff:Orientation`` in a JPEG's XMP;
+    * a PNG's ``Raw profile type exif`` text;
+    * a PNG eXIf chunk after the pixel data;
+    * an EXIF entry of type SLONG.
+
+    Two sources are read although those browsers do not apply them: an EXIF
+    entry of type LONG, and the EXIF of a WebP. For these the size recorded is
+    not the one they show.
+
+    Measured 2026-12-26 in headless Edge 159.0.4402.78 and Chrome
+    159.0.8154.113, by the ``naturalWidth`` of a 40×20 image tagged
+    orientation 6. Firefox and Safari were not measured.
     """
 
     format: ImageFormat
@@ -785,7 +808,10 @@ def _orientation(raw_exif: object) -> int | None:
     wins and its first value is the orientation; unlike Pillow, a value held
     outside the entry (three or more SHORTs — never written for a single
     number) is not read, and is no orientation. Pillow's AVIF reader folds
-    the ``irot``/``imir`` transforms into this same block. None when there is
+    the ``irot``/``imir`` transforms into this same block. An orientation in
+    XMP, in a PNG's ``Raw profile type exif`` text, in an eXIf chunk after the
+    pixel data or in an SLONG entry is not read, because browsers do not apply
+    it: :class:`SniffedImage` has the measurements. None when there is
     no EXIF, no directory Pillow would read, or a value that is not one of
     the eight orientations.
 

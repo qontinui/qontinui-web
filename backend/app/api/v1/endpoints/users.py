@@ -448,17 +448,18 @@ async def upload_avatar(
     - Returns updated profile with new avatar URL
     - Tracks storage usage and enforces quotas
     """
-    # Delete old avatar if exists
-    if current_user.avatar_url:
-        await avatar_service.delete_avatar(
-            current_user.avatar_url, db=db, user_id=current_user.id
-        )
+    # Read before update_user_avatar changes current_user in place
+    old_url = current_user.avatar_url
 
     # Save new avatar with storage tracking
     avatar_url = await avatar_service.save_avatar(file, current_user.id, db=db)
 
     # Update user avatar URL
     user = await update_user_avatar(db, current_user, avatar_url)
+
+    # Delete the old avatar last, so a refused upload leaves it in place
+    if old_url:
+        await avatar_service.delete_avatar(old_url, db=db, user_id=current_user.id)
 
     return user
 

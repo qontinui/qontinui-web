@@ -10,13 +10,14 @@ from uuid import UUID
 
 import structlog
 from fastapi import UploadFile
-from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.error_codes import ErrorCode
 from app.middleware.error_handler import validation_error
 from app.models.project_assets import ProjectScreenshot
 from app.schemas.project_assets import ProjectScreenshotResponse
+from app.services.image_decode_guard import open_upload
+from app.services.image_sniff import ImageRefused
 from app.services.object_storage import object_storage
 from app.services.storage_service import StorageService
 
@@ -127,9 +128,11 @@ class ProjectScreenshotService:
             HTTPException: If image cannot be opened
         """
         try:
-            with Image.open(io.BytesIO(file_contents)) as img:
+            with open_upload(file_contents) as img:
                 width, height = img.size
                 return (width, height)
+        except ImageRefused as e:
+            raise validation_error(e.message, "file") from e
         except Exception as e:
             logger.error("image_open_failed", error=str(e))
             raise validation_error(
