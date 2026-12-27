@@ -916,6 +916,10 @@ export interface MergeEconomics {
   base_mismatch_discards?: number | null;
   /** Lands coord counted in the same window the discards were counted in. */
   lands_in_window?: number | null;
+  /** Length of that window, in hours. */
+  window_hours?: number | null;
+  /** Merge test runs behind `candidate_ci_p90_secs`. */
+  sample_size?: number | null;
   /**
    * Candidate-CI minutes spent per land in the window — the cost of the
    * churn in CI time. A ratio, not a count: never summed across repos. Null ⇒
