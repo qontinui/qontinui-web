@@ -40,7 +40,6 @@ from tests._alembic_harness import (
     can_connect,
     column_info,
     declared_parent_revision_id,
-    destructive_words_outside_downgrade,
     ephemeral_database,
     index_exists,
     run_alembic,
@@ -48,6 +47,7 @@ from tests._alembic_harness import (
     table_exists,
     upgrade_execute_calls,
 )
+from tests._e6_mirror import destructive_words_outside_downgrade
 
 _REVISION_ID = "coord_harness_01"
 _REVISION_PATH = backend_root() / "alembic" / "versions" / f"{_REVISION_ID}.py"
