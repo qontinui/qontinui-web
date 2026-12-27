@@ -180,7 +180,9 @@ export const FleetResourceStopsSection = memo(
                   <th className="py-1 pr-3 font-medium">Observed vs limit</th>
                   <th className="py-1 pr-3 font-medium">Sessions</th>
                   <th className="py-1 pr-3 font-medium">CI runners</th>
-                  <th className="py-1 pr-3 font-medium">Calibration</th>
+                  <th className="py-1 pr-3 font-medium">
+                    Where the limit comes from
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -257,10 +259,14 @@ export const FleetResourceStopsSection = memo(
                       <td className="py-1.5 pr-3 tabular-nums text-[11px]">
                         {formatStopCount(row.active_ci_runners)}
                       </td>
-                      <td className="py-1.5 pr-3 text-[11px]">
+                      <td
+                        className="py-1.5 pr-3 text-[11px]"
+                        title={presenting ? undefined : calibration.reason}
+                        data-testid="fleet-resource-stops-limit-origin"
+                      >
                         {calibration.effective}{" "}
                         <span className="ml-1 text-muted-foreground">
-                          · fleet: {calibration.fleet}
+                          · fleet tuning: {calibration.fleet}
                         </span>
                       </td>
                     </tr>
