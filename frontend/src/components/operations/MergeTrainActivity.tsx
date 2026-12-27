@@ -61,6 +61,7 @@ import { CiRepoStrip } from "./CiRepoStrip";
 import { relativeTime } from "./utils";
 import type { MergeEnabledResponse } from "./mergeTypes";
 import {
+  SLOTS_FREE_THEMSELVES,
   formatChurnValue,
   formatDuration,
   mergeFiguresLine,
@@ -274,16 +275,12 @@ function TrainHeader({
                   : undefined
               }
               hint={
-                (summary.slots.dynamic
-                  ? `Cap clamped to ${summary.slots.online_ci_runners ?? "?"} online CI runners (configured ${summary.slots.configured_cap})`
-                  : `COORD_MERGE_SLOTS=${summary.slots.configured_cap}`) +
-                // The per-repo cap belongs in BOTH branches: it is orthogonal
-                // to the dynamic clamp, and dropping it under `dynamic` (the
-                // default) meant the number was usually absent here. It also
-                // goes through `perRepoCapHint`, so this stat stops asserting
-                // the configured cap while the dequeue enforces a narrower one
-                // for some repo in the breakdown below.
-                `; ${perRepoCapHint(summary.slots)}` +
+                `${summary.slots.occupied} of ${summary.slots.effective_cap} merge slots are taken.` +
+                (summary.slots.saturated ? ` ${SLOTS_FREE_THEMSELVES}` : "") +
+                // Through `perRepoCapHint`, so this stat does not assert the
+                // configured cap while the dequeue enforces a narrower one for
+                // some repo in the breakdown below.
+                ` In force beside it: ${perRepoCapHint(summary.slots)}` +
                 // The scope sentence used to be hardcoded "occupancy and cap
                 // are fleet-wide", which is half true: coord observes this
                 // endpoint under a tenant ALWAYS, so the cap is the tenant's

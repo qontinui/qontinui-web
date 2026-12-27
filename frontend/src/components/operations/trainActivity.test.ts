@@ -1033,8 +1033,20 @@ describe("slot-cap saturation", () => {
     expect(b?.detail).toContain("3/3 slots occupied");
     expect(b?.detail).toContain("oldest waiting 40m");
     expect(b?.detail).toContain("not a fault");
-    // A 40-minute wait is a throughput ceiling worth acting on.
-    expect(b?.severity).toBe("blocking");
+    expect(b?.detail).toContain(
+      "a slot frees up when the proposal in it lands or drops out"
+    );
+    // No setting is the cure for a state that is normal.
+    expect(b?.detail).not.toContain("COORD_MERGE_SLOTS");
+    // Nobody has to act: slots free themselves.
+    expect(b?.severity).toBe("waiting");
+
+    const dynamic = buildTrainSummary(
+      { slots: slots({ dynamic: true, online_ci_runners: 3 }) },
+      [],
+      NOW
+    ).banners.find((x) => x.code === "slots-saturated");
+    expect(dynamic?.detail).toBe(b?.detail);
   });
 
   it("does not alarm when the queue drains quickly", () => {
@@ -1675,8 +1687,7 @@ describe("slot-cap saturation", () => {
   it("still banners the cap when every slot is busy", () => {
     // The guard `available > 0` is FALSE for a saturated train by construction,
     // so the one banner saying "a free slot will not release these" was
-    // suppressed exactly when `slots-saturated` was telling the operator to
-    // raise COORD_MERGE_SLOTS. Both causes hold at once; both must be said.
+    // suppressed exactly when `slots-saturated` sat above it. Both causes hold at once; both must be said.
     const s = buildTrainSummary(
       {
         slots: slots({
