@@ -104,6 +104,10 @@ import {
   type RosterCut,
   type RosterExclusions,
 } from "@/components/admin/coord/machineHealth";
+import {
+  parseCorrectnessInputs,
+  type CorrectnessInputs,
+} from "@/components/admin/coord/correctnessReading";
 
 /** Poll cadence — the profile's "the right altitude, not the fastest feed". */
 export const PROJECT_STATE_POLL_MS = 60_000;
@@ -1637,17 +1641,36 @@ export function degradationsGapTitle(deg: DegradationsView): string | null {
 export interface CorrectnessView {
   state: BlockState;
   reason: string | null;
+  /** The door's figures; non-null exactly when `state` is `read`. */
+  inputs: CorrectnessInputs | null;
+}
+
+/**
+ * A block that says `read` without usable figures is not a reading: it parses
+ * to `unknown`, so no surface shows it as measured or fills in a zero.
+ */
+function parseCorrectness(raw: unknown): CorrectnessView {
+  const o = obj(raw) ?? {};
+  const served = parseBlockState(o.state);
+  const inputs = served === "read" ? parseCorrectnessInputs(o.inputs) : null;
+  return {
+    state: served === "read" && inputs === null ? "unknown" : served,
+    reason: str(o.reason),
+    inputs,
+  };
 }
 
 /**
  * Does coord say NO source measures correctness yet? That is the one case in
  * which "Not measured — no trust-calibration source" is true: coord serves
- * `reason: "verification_metrics_door_absent"` because the verification door
- * does not exist in its build. A block that could not be read, a stale one, or
+ * `reason: "verification_metrics_door_absent"` from a build that predates the
+ * block reading the verification door. A block that could not be read, a stale one, or
  * one absent from the body (which the parser folds into `unknown`) says
  * nothing about whether a source exists, so it is worded as not read instead.
  */
-export function correctnessHasNoSource(c: CorrectnessView): boolean {
+export function correctnessHasNoSource(
+  c: Pick<CorrectnessView, "state" | "reason">
+): boolean {
   return c.state !== "read" && c.reason === "verification_metrics_door_absent";
 }
 
@@ -1994,17 +2017,13 @@ export function parseProjectState(raw: unknown): ProjectStateView | null {
 }
 
 function parseBody(o: Json): ProjectStateView {
-  const corr = obj(o.correctness) ?? {};
   const dnk = arr(o.does_not_know);
   return {
     schema: num(o.schema),
     generatedAt: str(o.generated_at),
     tenantId: str(o.tenant_id),
     onTrack: parseOnTrack(o.on_track),
-    correctness: {
-      state: parseBlockState(corr.state),
-      reason: str(corr.reason),
-    },
+    correctness: parseCorrectness(o.correctness),
     needsMe: parseNeedsMe(o.needs_me),
     degradations: parseDegradations(o.degradations),
     doesNotKnow: dnk
@@ -2058,6 +2077,12 @@ export interface HomeStrip {
   headline: string;
   detail: string | null;
   badges: HomeStripBadge[];
+  /**
+   * Every row the page JUDGES was read and is calm. The level stays amber
+   * even then: Correct? is a measurement no served threshold grades, so the
+   * all-clear names the rows it judged instead of painting the page green.
+   */
+  allClear: boolean;
 }
 
 const LEVEL_BY_ATTENTION: Readonly<Record<Attention, HealthStripLevel>> = {
@@ -2342,6 +2367,7 @@ export function deriveHomeStrip(
         },
         machinesBadge(read.machines ?? null),
       ],
+      allClear: false,
     };
   }
 
@@ -2451,6 +2477,11 @@ export function deriveHomeStrip(
   ) {
     attention = escalateAttention(attention, "waiting");
   }
+  // Nothing above objected, so every judged row is calm — and Correct? was
+  // read, or `unread` would have. A read Correct? is measured, never calm: no
+  // served threshold says how much checking is enough.
+  const allClear = attention === "none";
+  if (allClear) attention = escalateAttention(attention, "waiting");
 
   const correctnessLeftOut = read.correctnessLeftOut === true;
   const unreadSentences = unread
@@ -2491,9 +2522,8 @@ export function deriveHomeStrip(
       headline += "; part of this view is not read";
     }
   } else if (stale) {
-    // The failed poll is the cause; name it whatever else is unread (coord
-    // always serves at least `correctness` unread today, so gating this on
-    // `unread.length === 0` made it unreachable). The detail lists the rest.
+    // The failed poll is the cause; name it whatever else is unread. The
+    // detail lists the rest.
     headline = "Cannot tell now — the latest read failed";
   } else if (
     !stale &&
@@ -2503,14 +2533,12 @@ export function deriveHomeStrip(
     machinesCalm
   ) {
     // Both blocks the question is about were READ and are empty: answer it,
-    // and name what else is unread as a clause rather than replacing the
-    // answer. coord always serves `correctness` as unknown until the
-    // verification-metrics door deploys, so a headline that let ANY unread
-    // block override this would read "cannot tell" on every calm fleet. The
-    // amber floor above still holds — the level is never green over a gap.
-    // The clause stays generic: the detail line names what is not read.
-    headline = "Nothing needs you and nothing is degrading";
-    if (attention === "waiting") headline += " — part of this view is not read";
+    // naming only the rows it judged, and add what it does not answer as a
+    // clause rather than replacing the answer. One slow correctness read
+    // makes that block unread, so a headline that let ANY unread block
+    // override this would read "cannot tell" on a calm fleet. The clause
+    // stays generic: the detail line names what is not read.
+    headline = `Nothing needs you and nothing is degrading — ${allClear ? "correctness is measured, not judged" : "part of this view is not read"}`;
   } else if (
     nothingNeedsYou &&
     degradedRead &&
@@ -2540,10 +2568,8 @@ export function deriveHomeStrip(
     ) {
       headline += "; part of this view is not read";
     }
-  } else if (attention === "waiting") {
-    headline = "Cannot tell — part of this view is not read";
   } else {
-    headline = "Nothing needs you and nothing is degrading";
+    headline = "Cannot tell — part of this view is not read";
   }
   if (stale) headline = `${headline}, ${lastGoodReadPhrase(view.generatedAt)}`;
 
@@ -2658,6 +2684,7 @@ export function deriveHomeStrip(
     attention,
     headline,
     detail: detailParts.length > 0 ? detailParts.join(" ") : null,
+    allClear,
     badges: [
       {
         key: "needs",
