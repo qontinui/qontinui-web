@@ -861,6 +861,21 @@ export function redactSecrets(
 // identically (just less precisely) with an empty `{}` economics map.
 // ============================================================================
 
+/** A repository's backlog against its limit, as coord decides it. */
+export interface RepoIntake {
+  /** `LAUNCH`, `HOLD` (over the limit) or `UNKNOWN`. */
+  verdict: string;
+  /** Coord's reason, when it could not count. */
+  reason?: string | null;
+  backlog_days?: number | null;
+  open_nondraft_prs?: number | null;
+  lands_per_day?: number | null;
+  window_days?: number | null;
+  max_days?: number | null;
+  /** `pr_backlog`, or `lands_without_prs` where a backlog says nothing. */
+  basis?: string | null;
+}
+
 export interface MergeEconomics {
   /**
    * p90 of the repo's merge-candidate CI duration, in SECONDS. When present,
@@ -914,6 +929,8 @@ export interface MergeEconomics {
    * unknown.
    */
   base_mismatch_discards?: number | null;
+  /** The repository's backlog. Absent: this coord does not send it. */
+  repo_intake?: RepoIntake | null;
   /** Lands coord counted in the same window the discards were counted in. */
   lands_in_window?: number | null;
   /** Length of that window, in hours. */
