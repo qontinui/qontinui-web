@@ -756,3 +756,34 @@ describe("MergeTrainActivity backlog and merge pace", () => {
     }
   });
 });
+
+describe("MergeTrainActivity slots figure", () => {
+  it("explains a full train without naming a setting or a cause", () => {
+    renderTab({
+      prs: [pr()],
+      health: {
+        slots: {
+          configured_cap: 3,
+          effective_cap: 3,
+          dynamic: true,
+          online_ci_runners: 3,
+          occupied: 3,
+          available: 0,
+          saturated: true,
+          queued_depth: 4,
+          oldest_queued_wait_seconds: 2400,
+          per_repo_cap: 2,
+        },
+      },
+    });
+    const title = screen
+      .getByText("Slots", { selector: "p" })
+      .closest("[title]")!
+      .getAttribute("title");
+    expect(title).toContain(
+      "3 of 3 merge slots are taken. This is a capacity limit, not a fault: a slot frees up when the proposal in it lands or drops out."
+    );
+    expect(title).toContain("per-repo cap 2");
+    expect(title).not.toMatch(/COORD_|clamped/);
+  });
+});

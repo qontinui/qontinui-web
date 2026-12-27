@@ -647,6 +647,11 @@ export interface TrainSummary {
 // Helpers
 // ----------------------------------------------------------------------------
 
+/** What full merge slots mean, on the banner and on the figure's hover. */
+export const SLOTS_FREE_THEMSELVES =
+  "This is a capacity limit, not a fault: a slot frees up when the " +
+  "proposal in it lands or drops out.";
+
 function shortRepo(repo: string): string {
   const i = repo.indexOf("/");
   return i === -1 ? repo : repo.slice(i + 1);
@@ -1149,20 +1154,14 @@ export function buildTrainSummary(
       const waited = slots.oldest_queued_wait_seconds ?? null;
       banners.push({
         code: "slots-saturated",
-        // A long oldest-wait is a throughput ceiling worth acting on; a short
-        // one is just the queue doing its job.
-        severity: waited !== null && waited > 30 * 60 ? "blocking" : "waiting",
+        // Nobody has to act: slots free themselves.
+        severity: "waiting",
         label: "All merge slots busy",
         detail:
           `${slots.occupied}/${slots.effective_cap} slots occupied with ` +
           `${slots.queued_depth} proposal${slots.queued_depth === 1 ? "" : "s"} ` +
           `in line${waited !== null ? `, oldest waiting ${formatDuration(waited)}` : ""}. ` +
-          `${
-            slots.dynamic
-              ? `The cap is clamped to ${slots.online_ci_runners ?? "?"} online CI runners. `
-              : `Raise COORD_MERGE_SLOTS to increase throughput. `
-          }` +
-          `This is a capacity limit, not a fault.`,
+          SLOTS_FREE_THEMSELVES,
       });
     }
     // Per-repo starvation, at the fleet level. ORTHOGONAL to global saturation
@@ -1211,8 +1210,8 @@ export function buildTrainSummary(
       // NOT gated on `slots.available > 0`. That guard was this banner's other
       // defect: a saturated train has `available === 0` by construction, so the
       // one banner saying "a free slot will not release these" was suppressed
-      // exactly while `slots-saturated` sat above it telling the operator to
-      // raise COORD_MERGE_SLOTS. coord hit the identical guard and fixed it on
+      // exactly while `slots-saturated` sat above it. coord hit
+      // the identical guard and fixed it on
       // 2026-08-25 — *"the saturated branch returned and stranded the per-repo
       // clause exactly when it mattered: false saturation forced `available` to
       // 0, which is also this branch's own guard."* Both causes can hold at
