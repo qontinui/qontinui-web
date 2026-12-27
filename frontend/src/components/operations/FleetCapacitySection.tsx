@@ -9,11 +9,12 @@
  * described, which was never built, so there is one capacity surface and not
  * two.
  *
- * Per machine it shows free CPU and RAM with their units and the age of the
- * sample they were computed from, the resource that binds sessions, the slot
- * count of every work class with the basis of its cost, every UNKNOWN with
- * coord's reason, and the legacy-versus-model parity readout. Fleet-wide it
- * shows the misplaced-wait share, which coord does not serve yet, as UNKNOWN.
+ * Per machine it shows the sessions running and the room for them, free CPU and
+ * RAM with their units and the age of the sample they were computed from, the
+ * resource that binds sessions, the slot count of every work class with the
+ * basis of its cost, every UNKNOWN with coord's reason, and the
+ * legacy-versus-model parity readout. Fleet-wide it shows the misplaced-wait
+ * share, which coord does not serve yet, as UNKNOWN.
  *
  * UNKNOWN is rendered as the word UNKNOWN with its reason, never as `0`: a
  * machine coord could not measure is not a machine with no room, and the
@@ -193,6 +194,43 @@ function DeviceDetail({ device }: { device: CapacityDevice }) {
   );
 }
 
+/** Sessions running now, the room coord counts, the places still free. */
+function SessionsCell({ device }: { device: CapacityDevice }) {
+  const { presenting } = usePresentationMode();
+  const { activeSessions: running, sessionRoom: room } = device;
+  const why =
+    running.state === "unknown"
+      ? running.reason
+      : room.state === "unknown"
+        ? room.reason
+        : null;
+  return (
+    <TableCell
+      className="py-1.5 text-[11px]"
+      data-testid="fleet-capacity-sessions"
+    >
+      {running.state === "unknown" && room.state === "unknown" ? (
+        <UnknownValue reason={running.reason} />
+      ) : (
+        <>
+          <KnownValue value={running} format={String} /> /{" "}
+          <KnownValue value={room} format={String} />
+        </>
+      )}
+      {why === null ? (
+        <div className="text-muted-foreground">
+          <KnownValue value={device.classes.S.slots} format={String} /> free
+        </div>
+      ) : (
+        !presenting && <div className="text-muted-foreground">{why}</div>
+      )}
+      {device.sessionLaneNote && (
+        <div className="text-muted-foreground">{device.sessionLaneNote}</div>
+      )}
+    </TableCell>
+  );
+}
+
 function DeviceRow({ device }: { device: CapacityDevice }) {
   const { presenting } = usePresentationMode();
   const machineName = useMachineAliaser();
@@ -219,6 +257,7 @@ function DeviceRow({ device }: { device: CapacityDevice }) {
           </Badge>
         )}
       </TableCell>
+      <SessionsCell device={device} />
       <TableCell
         className="py-1.5 text-[11px]"
         data-testid="fleet-capacity-free-cpu"
@@ -652,6 +691,9 @@ export function FleetCapacitySection({
               <TableHeader>
                 <TableRow className="text-[11px]">
                   <TableHead>Machine</TableHead>
+                  <TableHead title="Running counts every open terminal session, also one that waits for an answer. Room for is that number plus the free places coord counts from the newest reading. It is not a fixed limit.">
+                    Sessions running / room for
+                  </TableHead>
                   <TableHead>Free CPU</TableHead>
                   <TableHead>Free RAM</TableHead>
                   <TableHead>Sample age</TableHead>
