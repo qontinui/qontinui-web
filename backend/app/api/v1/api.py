@@ -123,7 +123,6 @@ from app.api.v1.endpoints import (
     scheduled_runs,
     screenshots,
     security_endpoints,
-    semantic_search,
     served_routes,
     session_repository,
     session_runs,
@@ -502,10 +501,6 @@ api_router.include_router(
     scheduled_runs.router,
     prefix="/scheduled-runs",
     tags=["scheduled-runs"],
-)
-# Cross-entity semantic search
-api_router.include_router(
-    semantic_search.router, prefix="/search", tags=["semantic-search"]
 )
 # Tenant agentic memory — write/query/supersede/stats over
 # coord.memory_records (plan 2026-07-10-tenant-agentic-memory, Phase 1).
