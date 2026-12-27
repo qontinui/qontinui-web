@@ -152,7 +152,6 @@ export type PauseSeverity =
 
 export type PauseReasonCode =
   | "leader-lease-stale"
-  | "no-ci-runners"
   /** LEGACY NAME, live meaning. Raised when coord judged a PR landable and
    *  then did not push it — merges off/paused for the repo or tenant, or
    *  auto-merge never enabled. It is not the retired `rollout_state=dry_run`.
@@ -281,7 +280,6 @@ export interface PauseReason {
 /** Ordering: what best explains the pause comes first. */
 const REASON_RANK: Record<PauseReasonCode, number> = {
   "leader-lease-stale": 0,
-  "no-ci-runners": 1,
   "dry-run-freeze": 2,
   "orchestrator-stalled": 3,
   "hydration-stale": 4,
@@ -350,7 +348,6 @@ const REASON_META: Record<
   Exclude<
     PauseReasonCode,
     | "leader-lease-stale"
-    | "no-ci-runners"
     | "dry-run-freeze"
     | "orchestrator-stalled"
     | "hydration-stale"
@@ -1131,26 +1128,7 @@ export function buildTrainSummary(
           `before anything asserted it.`,
       });
     }
-    if (slots.dynamic && slots.effective_cap === 0) {
-      banners.push({
-        code: "no-ci-runners",
-        severity: "blocking",
-        label: "No CI runners online",
-        detail:
-          `The slot cap is dynamic (COORD_MERGE_SLOT_CAP_DYNAMIC=1) and no CI ` +
-          `runner is online, so the effective cap is 0 — the train cannot ` +
-          `dispatch anything at all, regardless of how many PRs are ready.` +
-          // Scope changes the remedy AND the blast radius. Tenanted, the runners
-          // to bring back are the tenant's OWN and other tenants keep landing
-          // normally; written fleet-wide the same sentence tells an operator the
-          // whole control plane is down. coord's own `compute_headline` splits
-          // on this field for the same reason.
-          (slots.tenant_scoped === true
-            ? ` coord sized this cap from YOUR TENANT's runners, so it is your ` +
-              `fleet that has stopped — other tenants may be landing normally.`
-            : ""),
-      });
-    } else if (slots.saturated && slots.queued_depth > 0) {
+    if (slots.saturated && slots.queued_depth > 0) {
       const waited = slots.oldest_queued_wait_seconds ?? null;
       banners.push({
         code: "slots-saturated",
@@ -1222,14 +1200,14 @@ export function buildTrainSummary(
             `free, but `
           : `Every global merge slot is busy — and even once one frees, `;
       // The threshold these repos are at or past. Naming
-      // COORD_MERGE_PER_REPO_CAP when coord's A2 term has narrowed every one of
+      // the configured limit when coord's A2 term has narrowed every one of
       // them is wrong twice over: wrong number, and it credits the fairness
       // filter for a candidate-CI hold whose remedy is a green run, not
       // patience.
       const capClause =
         narrowed.length > 0 && narrowed.length === capBlockedRepos.length
           ? `the reduced cap coord is enforcing for them`
-          : `the per-repo cap (COORD_MERGE_PER_REPO_CAP=${slots.per_repo_cap})`;
+          : `the limit of ${slots.per_repo_cap} per repository`;
       banners.push({
         code: "repo-cap-starved",
         severity: "waiting",
@@ -1245,20 +1223,20 @@ export function buildTrainSummary(
           narrowedRepoNote(narrowed),
       });
     } else if (!capCountKnown && atCap.length > 0 && slots.available > 0) {
-      // Legacy arm — a coord predating `queued_blocked_by_cap`. Byte-identical
-      // to what this banner rendered before the count existed: a producer that
-      // tells us less must not make the copy worse.
+      // Legacy arm — a coord predating `queued_blocked_by_cap`. It claims
+      // only what the flag says: a producer that tells us less must not make
+      // the copy worse.
       //
       // Both sources of `atCap` are derived against each repo's EFFECTIVE cap,
       // so a repo coord's A2 term has narrowed appears here BELOW the configured
-      // cap. Naming COORD_MERGE_PER_REPO_CAP as the count they "already hold" is
+      // cap. Naming the configured limit as the count they "already hold" is
       // then wrong twice over: wrong threshold, and it credits the fairness
       // filter for a candidate-CI hold whose remedy is a green run, not patience.
       const narrowed = narrowedRepos(slots, atCap);
       const capClause =
         narrowed.length > 0 && narrowed.length === atCap.length
           ? `already hold the reduced cap coord is enforcing for them`
-          : `already hold COORD_MERGE_PER_REPO_CAP=${slots.per_repo_cap} in-flight proposals`;
+          : `already hold the limit of ${slots.per_repo_cap} in-flight proposals per repository`;
       banners.push({
         code: "repo-cap-starved",
         severity: "waiting",
@@ -2141,8 +2119,8 @@ function deriveReasons(args: {
         `${repoSlots.in_flight === 1 ? "" : "s"}, its cap ` +
         `${
           eff.narrowed
-            ? `(${eff.cap}, narrowed from COORD_MERGE_PER_REPO_CAP=${slots.per_repo_cap})`
-            : `(COORD_MERGE_PER_REPO_CAP=${eff.cap})`
+            ? `(${eff.cap}, narrowed from the usual ${slots.per_repo_cap} per repository)`
+            : `(${eff.cap} per repository)`
         }. The dequeue SKIPS ` +
         `its remaining ${repoSlots.queued} waiting proposal` +
         `${repoSlots.queued === 1 ? "" : "s"} ` +
@@ -2209,8 +2187,8 @@ function deriveReasons(args: {
         `${repoSlots.queued === 1 ? "" : "s"} sit behind its own per-repo cap ` +
         `${
           eff.narrowed
-            ? `(${eff.cap}, narrowed from COORD_MERGE_PER_REPO_CAP=${slots.per_repo_cap})`
-            : `(COORD_MERGE_PER_REPO_CAP=${eff.cap})`
+            ? `(${eff.cap}, narrowed from the usual ${slots.per_repo_cap} per repository)`
+            : `(${eff.cap} per repository)`
         } and will be skipped on the next tick. ` +
         `Freeing a global slot does NOT release them` +
         `${
