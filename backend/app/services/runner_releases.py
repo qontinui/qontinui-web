@@ -47,12 +47,17 @@ refused because there is no link to give.
 
 Unless a token is set, GitHub allows 60 API calls an hour per address. Files
 are therefore fetched by their public URL, which costs none, and matched to the
-asset by the SHA-256 digest GitHub publishes for it. Worst case per hour, all
-replicas together: 15 refreshes of 2 calls (the list, the current release by id)
-and 12 link answers of 2 calls (the release, the asset) make 54. With no current
-release there are no link answers, and 15 refreshes of 4 list pages make 60.
-That is this module alone: ``github_repo_visibility`` and the sign-in code in
-``api/v1/endpoints/auth/identities.py`` read GitHub from the same address.
+asset by the SHA-256 digest GitHub publishes for it. Per hour, all replicas
+together: 15 refreshes of 1 call (the list; 2 when it leaves the current release
+out) and 4 link answers of 2 calls (the release, the asset) make 23 to 38. A
+failed link answer is kept for less time, so failures can cost up to 24.
+
+``github_repo_visibility`` and the sign-in code in
+``api/v1/endpoints/auth/identities.py`` read GitHub from the same address. So
+every answer's rate limit is recorded in ``github_rate_budget``, and while a
+verified release is being served a refresh is skipped once that budget is down to
+``RELEASE_POLL_RESERVE``. Two things still ask: a download, because a visitor is
+waiting, and a refresh with no verified release to serve (1 to 4 list pages).
 """
 
 from __future__ import annotations
@@ -75,6 +80,8 @@ from redis.exceptions import RedisError
 
 from app.config.redis_config import get_redis
 from app.core.config import settings
+from app.db.session import AsyncSessionLocal
+from app.services import github_rate_budget, github_repo_visibility
 from app.services.runner_release_marks import (
     HighWater,
     MarkUnavailable,
@@ -119,11 +126,12 @@ REFRESH_INTERVAL_SECONDS: Final = 300.0
 #: refresh started does nothing, whether that one succeeded or failed. At most
 #: 15 refreshes an hour, however many replicas there are.
 _MIN_REFRESH_GAP_SECONDS: Final = 240
-#: How long one answer about the download link is reused, failures included.
-#: The link names the verified asset, not its file name, so reusing it cannot
-#: lead to other bytes; GitHub's links expire an hour after they are made
-#: (``se`` and the token's ``exp`` on a live one).
-_LINK_TTL_SECONDS: Final = 300
+#: How long a download link is reused. It names the verified asset, not its file
+#: name, so reusing it cannot lead to other bytes; GitHub's links expire an hour
+#: after they are made (``se`` and the token's ``exp`` on a live one).
+_LINK_TTL_SECONDS: Final = 900
+#: How long "there is no link" is reused.
+_NO_LINK_TTL_SECONDS: Final = 300
 #: One process asks GitHub; the others wait this long for its answer.
 _LINK_CLAIM_SECONDS: Final = 30
 _LINK_WAIT_SECONDS: Final = 5.0
@@ -238,10 +246,50 @@ class _Unsettled(Exception):
     """This file could not be checked now; that is not a verdict on it."""
 
 
-def _client(
-    timeout: httpx.Timeout, *, follow_redirects: bool = True
-) -> httpx.AsyncClient:
-    return httpx.AsyncClient(timeout=timeout, follow_redirects=follow_redirects)
+def _api_client(*, follow_redirects: bool = True) -> httpx.AsyncClient:
+    """For api.github.com: every answer's rate limit is recorded."""
+    return httpx.AsyncClient(
+        timeout=_API_TIMEOUT,
+        follow_redirects=follow_redirects,
+        event_hooks={"response": [_record_rate_limit]},
+    )
+
+
+def _shares_the_budget() -> bool:
+    """Whether our calls and the recorded budget are one allowance: GitHub's
+    anonymous one. A token on either side has an allowance of its own."""
+    return _token() is None and github_repo_visibility._token() is None
+
+
+async def _record_rate_limit(resp: httpx.Response) -> None:
+    remaining = resp.headers.get("x-ratelimit-remaining", "")
+    if not remaining.isdigit() or not _shares_the_budget():
+        return
+    reset = resp.headers.get("x-ratelimit-reset", "")
+    try:
+        async with AsyncSessionLocal() as db:
+            await github_rate_budget.record_reading(
+                db,
+                int(remaining),
+                datetime.fromtimestamp(int(reset), UTC) if reset.isdigit() else None,
+            )
+            await db.commit()
+    except Exception as e:  # bookkeeping; GitHub's answer is still good
+        logger.warning("runner_release_budget_unrecorded", error=type(e).__name__)
+
+
+async def _budget_is_low() -> bool:
+    """Whether the calls left are for the other readers of GitHub."""
+    if not _shares_the_budget():
+        return False
+    try:
+        async with AsyncSessionLocal() as db:
+            return await github_rate_budget.reserved(
+                db, github_rate_budget.RELEASE_POLL_RESERVE
+            )
+    except Exception as e:  # unknown reserves nothing, as a stale reading does
+        logger.warning("runner_release_budget_unreadable", error=type(e).__name__)
+        return False
 
 
 async def _read(resp: httpx.Response, limit: int) -> bytes:
@@ -269,11 +317,15 @@ async def _get_json(
 
 def _api_headers(accept: str = "application/vnd.github+json") -> dict[str, str]:
     headers = {"Accept": accept, "X-GitHub-Api-Version": "2022-11-28"}
-    # Optional: the repository is public, a token only raises the rate limit.
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    token = _token()
     if token:
         headers["Authorization"] = f"Bearer {token}"
     return headers
+
+
+def _token() -> str | None:
+    """Optional: the repository is public, a token only raises the rate limit."""
+    return os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or None
 
 
 def trusted_keys() -> list[TrustedKey]:
@@ -357,7 +409,8 @@ async def installer_link(release: VerifiedRelease) -> InstallerLink:
                 return known
             if await redis.set(f"{key}:claim", "1", nx=True, ex=_LINK_CLAIM_SECONDS):
                 link = await _ask_for_link(release)
-                await redis.set(key, link.model_dump_json(), ex=_LINK_TTL_SECONDS)
+                ttl = _LINK_TTL_SECONDS if link.url else _NO_LINK_TTL_SECONDS
+                await redis.set(key, link.model_dump_json(), ex=ttl)
                 return link
             await asyncio.sleep(_LINK_POLL_SECONDS)
     except (RedisError, OSError) as e:
@@ -379,7 +432,7 @@ async def _ask_for_link(release: VerifiedRelease) -> InstallerLink:
     try:
         # Redirects off: the answer wanted is the redirect itself, and our token
         # goes to api.github.com only.
-        async with _client(_API_TIMEOUT, follow_redirects=False) as client:
+        async with _api_client(follow_redirects=False) as client:
             found = await _get_json(client, f"{_API}/{release.release_id}")
             url = (
                 await _asset_address(client, release.asset_id)
@@ -464,6 +517,10 @@ async def refresh_verified_releases() -> dict[str, Any]:
     before = await _read_state(redis, keys)
     if before is not None and before.reason == "high_water_unavailable":
         before = None  # The mark was just read, so that no longer holds.
+    if before is not None and before.current is not None and await _budget_is_low():
+        # What is served stays, with the time it was last checked, and a download
+        # still asks GitHub about its own file. GitHub's window is an hour.
+        return {"skipped": "github_budget_reserved"}
     try:
         releases, complete = await _list_releases(1 if mark else _MAX_PAGES)
     except (_Unsettled, httpx.HTTPError, ValueError) as e:
@@ -476,7 +533,7 @@ async def refresh_verified_releases() -> dict[str, Any]:
     mark_unread = False
     if mark and all(r.get("id") != mark.release_id for r in releases):
         try:
-            async with _client(_API_TIMEOUT) as client:
+            async with _api_client() as client:
                 marked = await _get_json(client, f"{_API}/{mark.release_id}")
         except (_Unsettled, httpx.HTTPError, ValueError) as e:
             # The list is still good for finding a newer release.
@@ -499,7 +556,7 @@ async def refresh_verified_releases() -> dict[str, Any]:
 async def _list_releases(max_pages: int) -> tuple[list[dict[str, Any]], bool]:
     """The newest published releases, and whether that is all of them."""
     releases: list[dict[str, Any]] = []
-    async with _client(_API_TIMEOUT) as client:
+    async with _api_client() as client:
         for page in range(1, max_pages + 1):
             try:
                 found = await _get_json(
@@ -799,7 +856,9 @@ async def _download(asset: dict[str, Any], consume: Callable[[bytes], object]) -
         sha256.update(chunk)
         consume(chunk)
 
-    async with _client(_DOWNLOAD_TIMEOUT) as client:
+    async with httpx.AsyncClient(
+        timeout=_DOWNLOAD_TIMEOUT, follow_redirects=True
+    ) as client:
         async with client.stream("GET", asset["browser_download_url"]) as resp:
             resp.raise_for_status()
             async for chunk in resp.aiter_bytes(_CHUNK_BYTES):
