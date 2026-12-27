@@ -178,12 +178,13 @@
       "layer": "coord",
       "twin": "environment",
       "stages": ["implement", "release"],
-      "description": "Cross-repo dependency state — versions, install/publish safety inputs.",
+      "description": "Version ranges our UI Bridge npm packages declare on each other. Modelled only: how long a dependency with a known vulnerability stays in what we ship.",
       "research_status": "partial",
       "research_doc": "theory/declared-vs-actual.md",
       "query_kind": "snapshot",
       "coord_query_tool": "coord_query_dependency_state",
-      "observer_module": "dependency_observer.rs"
+      "observer_module": "dependency_observer.rs",
+      "plan": "2026-12-26-the-twin-cannot-say-how-long-a-known-vulnerable-version-stays-in-what-we-ship"
     },
     {
       "id": "schema",
