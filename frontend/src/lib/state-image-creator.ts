@@ -10,7 +10,7 @@ export interface StateImageCreationOptions {
   source: string; // Source identifier (e.g., 'pattern-optimization', 'image-extraction')
   fixed?: boolean;
   searchRegion?: SearchRegion; // Optional search region to add to the pattern
-  monitors?: number[]; // Monitor indices where this image should be searched (from screenshot capture)
+  monitors?: number[]; // Monitor to search the image on, [-1] for all of them
 }
 
 export interface StateImageCreationResult {
@@ -52,7 +52,7 @@ export function createStateImage(
     patterns: [pattern],
     shared: false,
     source: source as "upload" | "pattern-optimization" | undefined,
-    // Set monitors from screenshot capture (defaults to primary monitor if not specified)
+    // Defaults to the primary monitor
     monitors: monitors ?? [0],
   };
 }
