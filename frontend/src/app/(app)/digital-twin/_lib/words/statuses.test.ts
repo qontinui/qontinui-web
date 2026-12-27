@@ -22,7 +22,7 @@ const TABLE: Readonly<Record<CellStatus, readonly [string, string]>> = {
   ],
   partial: [
     "Read in part",
-    "It gave a reading, but the reading did not cover all of this part, or did not say how much it covered.",
+    "It gave a reading, but an incomplete or an older one, or one that did not say how much it covered.",
   ],
   served: [
     "Read, not scored",
@@ -30,7 +30,7 @@ const TABLE: Readonly<Record<CellStatus, readonly [string, string]>> = {
   ],
   blind: [
     "No clear reading",
-    "This part was asked, but the answer does not settle its state. It may be switched off, not set up, out of date, or unable to read its source.",
+    "This part was asked, but the answer does not settle its state. It may be switched off, not set up, out of date, or unable to read or judge its source.",
   ],
   error: [
     "Read failed",

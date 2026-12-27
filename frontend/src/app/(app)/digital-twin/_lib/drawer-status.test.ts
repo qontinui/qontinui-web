@@ -106,12 +106,12 @@ describe("presentDrawerStatus — what the probe answered, named as the probe's"
     [
       "partial",
       { metrics: { ...METRICS, coverage: 0.6 } },
-      /^Coord's live probe found this observer answering, but with some dimensions unconfigured \(coverage below 100%\)\.$/,
+      /^Coord's live probe found this observer answering, but from an incomplete or older reading \(coverage below 100%\)\.$/,
     ],
     [
       "blind",
       {},
-      /^Coord's live probe found this observer answering but unable to determine the state/,
+      /^Coord's live probe found this observer answering but unable to determine the state: disabled, unconfigured, out of date, or unable to read or judge its source\.$/,
     ],
     ["served", {}, /^Coord's live probe was answered with coord's own report/],
     [
