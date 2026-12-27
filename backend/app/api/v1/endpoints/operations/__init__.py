@@ -8504,8 +8504,8 @@ async def get_fleet_volumes(
     ``HTTPException`` detail string. The dashboard branches on two of them
     (plan ``2026-09-25-fleet-worktree-slots-hang-mechanism-and-safe-reland``
     D2/D4): ``503 {"error":"deadline","budget_ms":N}`` renders UNKNOWN naming
-    the budget, and ``404 {"error":"route_disabled"}`` renders "disabled by
-    operator". Wrapped, the browser saw this module's generic error envelope
+    the budget, and ``404 {"error":"route_disabled"}`` renders "switched off
+    in coord". Wrapped, the browser saw this module's generic error envelope
     with coord's body flattened into a ``message`` string.
     """
     return await _proxy_coord_passthrough(
@@ -8565,7 +8565,7 @@ async def get_fleet_worktree_slots(
 
     Error answers pass through verbatim, status and JSON body, for the same
     reason as :func:`get_fleet_volumes`: the section renders coord's
-    ``503 deadline`` and ``404 route_disabled`` bodies specifically.
+    ``503 deadline``, ``503 dial_unreadable`` and ``404 route_disabled`` bodies.
     """
     return await _proxy_coord_passthrough(
         "GET", "/coord/fleet/worktree-slots", tenant_id=tenant_id

@@ -31,6 +31,7 @@ import {
 } from "@/components/presentation";
 import { httpBodyOf, httpStatusOf } from "@/components/admin/coord/httpStatus";
 import {
+  DIAL_UNREADABLE_TEXT,
   ROUTE_DISABLED_TEXT,
   classifyCoordError,
   deadlineText,
@@ -197,7 +198,8 @@ export const COORD_TIMEOUT_TEXT = "coord did not answer in time — unknown";
  *
  * - a deployment that does not serve the door (404/405/501): the page's own
  *   {@link PROJECT_STATE_ROUTE_UNAVAILABLE_TEXT};
- * - a route an operator switched off: "disabled by operator";
+ * - a route switched off in coord: "switched off in coord";
+ * - a route whose on/off dial coord could not read: {@link DIAL_UNREADABLE_TEXT};
  * - coord's read deadline: its budget only — the loader coord names is its
  *   own vocabulary, so it is not said;
  * - the web proxy's own refusal when it could not reach coord, or gave up
@@ -219,6 +221,8 @@ export function presentableProjectStateFailure(err: unknown): string | null {
       return PROJECT_STATE_ROUTE_UNAVAILABLE_TEXT;
     case "route_disabled":
       return ROUTE_DISABLED_TEXT;
+    case "dial_unreadable":
+      return DIAL_UNREADABLE_TEXT;
     case "deadline":
       return deadlineText(verdict.budgetMs);
     case "other":

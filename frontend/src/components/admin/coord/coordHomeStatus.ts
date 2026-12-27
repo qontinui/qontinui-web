@@ -2248,8 +2248,8 @@ export const NOT_A_PROJECT_STATE_TEXT =
  * <this>.") print. Each adds its own full stop, so none is kept here.
  *
  * The shared classifier's arms that name a known coord answer come first —
- * coord's read deadline, an operator's route switch, a deployment without the
- * route. Then a body carrying the `Refusal` envelope is rendered through
+ * coord's read deadline, a route switched off, a dial coord could not read, a
+ * deployment without the route. Then a body carrying the `Refusal` envelope is rendered through
  * `lib/errors` (`readErrorBody`, i.e. `Refusal::render()`'s sentence): the web
  * proxy's own `504 coord_timeout` and `502 coord_unreachable` carry one, and
  * the raw JSON envelope is not a reason anyone can read. Anything else is the
