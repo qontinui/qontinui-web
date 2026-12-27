@@ -84,6 +84,17 @@ COPY pyproject.toml poetry.lock ./
 RUN POETRY_INSTALLER_MAX_WORKERS=8 poetry install --only main --no-root --no-interaction --no-ansi \
     && rm -rf /tmp/poetry-cache
 
+# Compile the bytecode here, once. PYTHONDONTWRITEBYTECODE (above) keeps the
+# running container from saving any, so every start used to compile every module
+# it imports. compileall writes it whatever that variable says.
+# unchecked-hash: Python loads the .pyc without comparing it with the source, so
+# a source file edited inside a container has no effect on code already compiled.
+# `|| true`: third-party trees ship files that do not compile. What gates is
+# scripts/check_compiled_bytecode.py, below.
+# Its own layer, before COPY, so that a code-only deploy reuses it.
+RUN python -m compileall -q -f -j 8 --invalidation-mode unchecked-hash \
+      "$(python -c 'import sysconfig; print(sysconfig.get_path("stdlib"))')" || true
+
 # Install cloud-control AFTER poetry so the lock resolves first, exactly as
 # backend-ci.yml does it (`pip install -e` into the same environment). It is a
 # separate step rather than a poetry dependency for the same reason the
@@ -92,7 +103,15 @@ RUN POETRY_INSTALLER_MAX_WORKERS=8 poetry install --only main --no-root --no-int
 # sibling present.
 COPY . .
 
-RUN pip install --no-cache-dir -e /qontinui-cloud-control
+# The rest of the bytecode: the app, the two siblings, and the files this install
+# added to site-packages after the layer above compiled it.
+RUN touch /tmp/before \
+    && pip install --no-cache-dir --no-compile -e /qontinui-cloud-control \
+    && find "$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')" \
+         -name '*.py' -cnewer /tmp/before > /tmp/added \
+    && { python -m compileall -q -f -j 8 --invalidation-mode unchecked-hash \
+           -i /tmp/added /app /qontinui-schemas /qontinui-cloud-control || true; } \
+    && rm /tmp/before /tmp/added
 
 # COMPOSE-OR-FAIL. The frontend install script refuses to exit 0 unless the
 # overlay landed, and this is the backend's half of that guarantee. Without it
@@ -110,6 +129,10 @@ n = len(ext._route_registrars);\
 assert n > 0, 'cloud-control imported but registered no route registrars';\
 print(f'composed backend OK: {n} cloud-control route registrar(s)')"
 
+# COMPILED-OR-FAIL: every module that `app.main` imports loads from bytecode
+# compiled above, or the build stops.
+RUN python scripts/check_compiled_bytecode.py
+
 RUN mkdir -p /app/uploads
 
 # The qontinui-web commit this image was built from. deploy-web.yml passes
@@ -119,6 +142,12 @@ RUN mkdir -p /app/uploads
 # invalidates no earlier layer. A plain local `docker build` reports `unknown`.
 ARG BUILD_SHA=unknown
 ENV QONTINUI_BUILD_SHA=$BUILD_SHA
+
+# Two promises to qontinui-stack's deploy.sh, both kept by app/main.py: this
+# image starts as a silent candidate under QONTINUI_WEB_CANDIDATE=1, and prints
+# every thread's stack on SIGUSR1 instead of ending. deploy.sh uses neither on an
+# image without the label.
+LABEL org.qontinui.web-candidate=1
 
 EXPOSE 8000
 

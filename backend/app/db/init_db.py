@@ -37,7 +37,7 @@ from app.models.user import User
 logger = structlog.get_logger(__name__)
 
 
-async def init_db(db: AsyncSession) -> None:
+async def init_db(db: AsyncSession, *, seed: bool = True) -> None:
     """Initialize the database with the first superuser (async version).
 
     Cognito is the sole authentication mechanism, so the seeded superuser
@@ -46,6 +46,9 @@ async def init_db(db: AsyncSession) -> None:
     provision-or-link path (see :mod:`app.services.cognito_provision`)
     stamps their ``cognito_sub`` onto this row by verified email, so they
     inherit the pre-seeded superuser grant.
+
+    ``seed=False`` runs the same lookup and creates nothing (a deploy candidate,
+    ``app.main._is_deploy_candidate``).
     """
     # Tables are created via Alembic migrations, not here
     # Base.metadata.create_all(bind=engine) is incompatible with async engines
@@ -58,7 +61,7 @@ async def init_db(db: AsyncSession) -> None:
         )
         user = result.scalar_one_or_none()
 
-        if not user:
+        if not user and seed:
             user = User(
                 email=settings.FIRST_SUPERUSER_EMAIL,
                 username=settings.FIRST_SUPERUSER_EMAIL.split("@")[0],
