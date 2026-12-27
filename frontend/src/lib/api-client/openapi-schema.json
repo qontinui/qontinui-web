@@ -21463,6 +21463,134 @@
         "title": "EarlierVerdictRead",
         "type": "object"
       },
+      "EdgeChangedConcurrentlyBody": {
+        "additionalProperties": false,
+        "description": "Another writer changed the edge while the correction was being applied.",
+        "properties": {
+          "edge_id": {
+            "format": "uuid",
+            "title": "Edge Id",
+            "type": "string"
+          },
+          "error": {
+            "const": "edge_changed_concurrently",
+            "title": "Error",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "message",
+          "edge_id"
+        ],
+        "title": "EdgeChangedConcurrentlyBody",
+        "type": "object"
+      },
+      "EdgeCorrectionConflict": {
+        "description": "The body of a 409 from ``PUT /plan-library/edges/{edge_id}``.",
+        "properties": {
+          "detail": {
+            "discriminator": {
+              "mapping": {
+                "edge_changed_concurrently": "#/components/schemas/EdgeChangedConcurrentlyBody",
+                "edge_correction_conflict": "#/components/schemas/EdgeCorrectionConflictBody",
+                "edge_correction_refused": "#/components/schemas/EdgeCorrectionRefusedBody"
+              },
+              "propertyName": "error"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EdgeCorrectionConflictBody"
+              },
+              {
+                "$ref": "#/components/schemas/EdgeCorrectionRefusedBody"
+              },
+              {
+                "$ref": "#/components/schemas/EdgeChangedConcurrentlyBody"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "EdgeCorrectionConflict",
+        "type": "object"
+      },
+      "EdgeCorrectionConflictBody": {
+        "additionalProperties": false,
+        "description": "Another edge already records the corrected claim.",
+        "properties": {
+          "edge_id": {
+            "description": "The edge the correction named; unchanged.",
+            "format": "uuid",
+            "title": "Edge Id",
+            "type": "string"
+          },
+          "error": {
+            "const": "edge_correction_conflict",
+            "title": "Error",
+            "type": "string"
+          },
+          "existing_edge_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The edge that already records the claim; null when the database refused the write and no such edge could be named.",
+            "title": "Existing Edge Id"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "message",
+          "edge_id",
+          "existing_edge_id"
+        ],
+        "title": "EdgeCorrectionConflictBody",
+        "type": "object"
+      },
+      "EdgeCorrectionRefusedBody": {
+        "additionalProperties": false,
+        "description": "The edge's follow-up state cannot be held by the corrected claim.",
+        "properties": {
+          "edge_id": {
+            "format": "uuid",
+            "title": "Edge Id",
+            "type": "string"
+          },
+          "error": {
+            "const": "edge_correction_refused",
+            "title": "Error",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "message",
+          "edge_id"
+        ],
+        "title": "EdgeCorrectionRefusedBody",
+        "type": "object"
+      },
       "EditCommandHistoryResponse": {
         "description": "Schema for command history list",
         "properties": {
@@ -77478,6 +77606,252 @@
         "title": "WorkArtifactEdgeClaim",
         "type": "object"
       },
+      "WorkArtifactEdgeCorrect": {
+        "additionalProperties": false,
+        "description": "Replace a recorded edge's claim: ``relation`` / ``to_id`` / ``note``.\n\n``PUT /plan-library/edges/{edge_id}``. A FULL replace: ``to_id`` and\n``note`` are required keys (``null`` is a value), so an omitted one is a 422\nand never silently clears a target or a note. ``reason`` is required and\nmust not be blank.",
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "relation": {
+            "enum": [
+              "produced_report",
+              "feeds",
+              "authored_plan",
+              "supersedes",
+              "depends_on",
+              "spawned_followup",
+              "refutes",
+              "derives_from",
+              "refines",
+              "implements",
+              "verifies",
+              "traces_to"
+            ],
+            "title": "Relation",
+            "type": "string"
+          },
+          "to_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Id"
+          }
+        },
+        "required": [
+          "relation",
+          "to_id",
+          "note",
+          "reason"
+        ],
+        "title": "WorkArtifactEdgeCorrect",
+        "type": "object"
+      },
+      "WorkArtifactEdgeCorrected": {
+        "description": "``PUT /plan-library/edges/{edge_id}``'s answer: the edge as stored, plus\nwhether THIS request wrote it.\n\n``changed: false`` is an idempotent replay: the stored claim already equalled\nthe request, nothing was written, and the request's ``reason`` was NOT\nrecorded.",
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "corrected_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrected At"
+          },
+          "corrected_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrected By"
+          },
+          "corrected_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrected Reason"
+          },
+          "corrected_replaced": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrected Replaced"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "direction": {
+            "enum": [
+              "outgoing",
+              "incoming"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "followup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FollowupFacts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "from_id": {
+            "format": "uuid",
+            "title": "From Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "peer_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peer Kind"
+          },
+          "peer_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peer Slug"
+          },
+          "peer_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peer Title"
+          },
+          "relation": {
+            "title": "Relation",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "const": "corrected",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "to_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Id"
+          }
+        },
+        "required": [
+          "id",
+          "from_id",
+          "to_id",
+          "relation",
+          "note",
+          "created_by",
+          "created_at",
+          "direction",
+          "changed"
+        ],
+        "title": "WorkArtifactEdgeCorrected",
+        "type": "object"
+      },
       "WorkArtifactEdgeCreate": {
         "additionalProperties": false,
         "description": "Create one provenance edge out of (or into) the path artifact.\n\nFor the six two-ended relations (``produced_report``, ``feeds``,\n``authored_plan``, ``supersedes``, ``depends_on``, ``refutes``), supply\nEXACTLY ONE of ``to_id`` (outgoing) or ``from_id`` (incoming).\n\nFor ``spawned_followup`` both may be omitted: that is the one-ended form,\n``{\"relation\": \"spawned_followup\", \"note\": \"<text>\", \"to_id\": null,\n\"unanchored_reason\": \"<why no file>\", \"size_class\": \"small\"}`` (or\n``anchors`` in place of ``unanchored_reason``), and ``note`` is then\nREQUIRED. Supplying ``to_id`` alongside it is still legal\nand records a follow-up that already has an owner.\n\nA ``spawned_followup`` may also carry what makes it MATCHABLE (plan\n``2026-10-10-small-followups-are-recorded-but-nothing-burns-them-down``\nD2/D3): ``anchors`` (the files it is about), ``size_class`` and \u2014 when it\nnames no file \u2014 ``unanchored_reason``. They apply to ``spawned_followup``\nonly. On the one-ended form the endpoint REQUIRES ``size_class`` and either\na non-empty ``anchors`` or a non-blank ``unanchored_reason`` (D3, a 422\notherwise); they stay optional here because an owned follow-up (``to_id``\nsupplied) may omit them.",
@@ -77588,6 +77962,54 @@
       "WorkArtifactEdgeRead": {
         "description": "One provenance edge, with the far end's identity denormalized in.",
         "properties": {
+          "corrected_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrected At"
+          },
+          "corrected_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrected By"
+          },
+          "corrected_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrected Reason"
+          },
+          "corrected_replaced": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrected Replaced"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -77678,6 +78100,18 @@
           "relation": {
             "title": "Relation",
             "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "const": "corrected",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
           },
           "to_id": {
             "anyOf": [
@@ -133897,7 +134331,7 @@
     },
     "/api/v1/plan-library/edges/{edge_id}": {
       "patch": {
-        "description": "Turn an open ``spawned_followup`` into a two-ended provenance edge.\n\nPhase 7 of ``2026-08-16-plan-corpus-authority-and-run-provenance``. When\nsomebody finally writes the plan (or report, or prompt) that owns work an\nearlier plan surfaced, this is how the two get connected. The ORIGINAL edge\nrow is updated rather than replaced: the follow-up drops out of\n``GET /plan-library/followups`` but stays on the originating artifact's\nedge list, so the trail from \"this plan surfaced it\" to \"that plan owns it\"\nsurvives.\n\n**One owner may claim any number of a source's follow-ups.** A follow-up is\nidentified by the finding it records (its note), not by the pair of\nartifacts it connects, so a plan that writes the work for several\nfollow-ups one earlier plan surfaced claims each in turn. What an owner may\nnot hold twice is the same finding: the database refuses a second copy under\none owner, and this door names it.\n\n**This door's duplicate check is per owner; ``POST /{artifact_id}/edges`` is\nper note.** Here the refusals are an edge that already has an owner and a\nsecond copy of a finding under the SAME owner. An open copy of a note that\nANOTHER artifact owns, under a different edge, is not refused: a third\nartifact may claim it. The POST door, which writes the owner itself, names\nthat other owner instead. Dismiss open copies nobody means to claim.\n\nFailure modes, each distinguished on purpose \u2014 every error names the\ncondition that actually held:\n\n* **404** \u2014 no such edge in the caller's organization scope. Edges carry no\n  org of their own; the scope is inherited from the originating artifact,\n  so an edge id is not a global handle. Also the answer when the edge was\n  deleted between that read and the row lock.\n* **422 (relation)** \u2014 the edge is not a ``spawned_followup``. The other\n  relations are two-ended already and there is nothing to claim.\n* **422 (target)** \u2014 ``to_id`` names no artifact the caller can see.\n  Checked here so the message is actionable; the FK would otherwise\n  surface it as a 500.\n* **409 ``followup_already_claimed``** \u2014 the edge row already has an owner\n  and it is a DIFFERENT artifact. Claiming is NOT idempotent across\n  different targets: silently re-pointing the edge would erase the first\n  claim with no trace and leave two callers each believing they own the\n  work. The response names the CURRENT owner (``to_id``). Claiming the edge\n  for the owner it ALREADY has is not an error: it is an idempotent replay\n  and answers **200** with the stored edge.\n* **409 ``followup_duplicate_owned``** \u2014 the requested owner already owns\n  ANOTHER edge from the same source with the same note, so this row would\n  be a second copy of it. The response names both edges (``edge_id``,\n  ``existing_edge_id``), the owner (``to_id``: the requested owner, who also\n  owns ``existing_edge_id``) and the remedy: dismiss this edge as a duplicate\n  (``POST /plan-library/edges/{edge_id}/resolution`` with ``dismissed`` and\n  a ``resolution_note`` naming the edge it repeats) instead of claiming it.\n  The edge stays open.\n* **409 ``followup_resolved``** \u2014 already resolved (``fixing``, ``fixed``,\n  ``already_fixed``, ``dismissed``): it left the open queue through its\n  resolution, and a row holds at most one way out. The response names the\n  resolution; reopen it\n  (``POST /plan-library/edges/{edge_id}/resolution``) first if an\n  artifact should own it instead.",
+        "description": "Turn an open ``spawned_followup`` into a two-ended provenance edge.\n\nPhase 7 of ``2026-08-16-plan-corpus-authority-and-run-provenance``. When\nsomebody finally writes the plan (or report, or prompt) that owns work an\nearlier plan surfaced, this is how the two get connected. The ORIGINAL edge\nrow is updated rather than replaced: the follow-up drops out of\n``GET /plan-library/followups`` but stays on the originating artifact's\nedge list, so the trail from \"this plan surfaced it\" to \"that plan owns it\"\nsurvives.\n\n**One owner may claim any number of a source's follow-ups.** A follow-up is\nidentified by the finding it records (its note), not by the pair of\nartifacts it connects, so a plan that writes the work for several\nfollow-ups one earlier plan surfaced claims each in turn. What an owner may\nnot hold twice is the same finding: the database refuses a second copy under\none owner, and this door names it.\n\n**This door's duplicate check is per owner; ``POST /{artifact_id}/edges`` is\nper note.** Here the refusals are an edge that already has an owner and a\nsecond copy of a finding under the SAME owner. An open copy of a note that\nANOTHER artifact owns, under a different edge, is not refused: a third\nartifact may claim it. The POST door, which writes the owner itself, names\nthat other owner instead. Dismiss open copies nobody means to claim.\n\nFailure modes, each distinguished on purpose \u2014 every error names the\ncondition that actually held:\n\n* **404** \u2014 no such edge in the caller's organization scope. Edges carry no\n  org of their own; the scope is inherited from the originating artifact,\n  so an edge id is not a global handle. Also the answer when the edge was\n  deleted between that read and the row lock.\n* **422 (relation)** \u2014 the edge is not a ``spawned_followup``. The other\n  relations are two-ended already and there is nothing to claim.\n* **422 (target)** \u2014 ``to_id`` names no artifact the caller can see.\n  Checked here so the message is actionable; the FK would otherwise\n  surface it as a 500.\n* **409 ``followup_already_claimed``** \u2014 the edge row already has an owner\n  and it is a DIFFERENT artifact. Claiming is NOT idempotent across\n  different targets: silently re-pointing the edge would erase the first\n  claim with no trace and leave two callers each believing they own the\n  work. The response names the CURRENT owner (``to_id``). Claiming the edge\n  for the owner it ALREADY has is not an error: it is an idempotent replay\n  and answers **200** with the stored edge.\n* **409 ``followup_duplicate_owned``** \u2014 the requested owner already owns\n  ANOTHER edge from the same source with the same note, so this row would\n  be a second copy of it. The response names both edges (``edge_id``,\n  ``existing_edge_id``), the owner (``to_id``: the requested owner, who also\n  owns ``existing_edge_id``) and the remedy: dismiss this edge as a duplicate\n  (``POST /plan-library/edges/{edge_id}/resolution`` with ``dismissed`` and\n  a ``resolution_note`` naming the edge it repeats) instead of claiming it.\n  The edge stays open.\n* **409 ``followup_resolved``** \u2014 already resolved (``fixing``, ``fixed``,\n  ``already_fixed``, ``dismissed``): it left the open queue through its\n  resolution, and a row holds at most one way out. The response names the\n  resolution; reopen it\n  (``POST /plan-library/edges/{edge_id}/resolution``) first if an\n  artifact should own it instead.\n\nA WRONG claim is corrected with ``PUT /plan-library/edges/{edge_id}``, which\nkeeps the claim it replaced.",
         "operationId": "api_v1_plan_library_edges_edge_id_patch",
         "parameters": [
           {
@@ -133972,6 +134406,86 @@
           }
         ],
         "summary": "Claim an open follow-up by naming the artifact that owns it",
+        "tags": [
+          "plan-library"
+        ]
+      },
+      "put": {
+        "description": "Replace a recorded edge's claim: ``relation``, ``to_id``, ``note``.\n\nA full replace: all three keys are required (``null`` is a value). The\nedge's identity (``id``, ``from_id``, ``created_at``, ``created_by``) never\nmoves. ``source`` becomes ``\"corrected\"``; ``corrected_at`` /\n``corrected_by`` / ``corrected_reason`` record this correction and\n``corrected_replaced`` keeps every claim corrections replaced, oldest first,\nso nothing is silently rewritten. Restating the stored claim\nis an idempotent replay: 200 with ``changed: false``, nothing written, the\nrequest's ``reason`` NOT recorded.\n\nValidated like ``POST /{artifact_id}/edges``: a null ``to_id`` only for\n``spawned_followup``, whose ``note`` must not be blank, and no self-edge\n(422 each).\n\n**A follow-up's note is its identity**, so changing the note (or making\nanother relation a follow-up) is refused when ANY follow-up of the same\nsource already records that note, whatever its state or owner. A correction\nthat keeps the note and only moves the owner is refused when the new owner\nalready holds the finding, or when it would leave a second open copy.\n\nA follow-up's anchors, size class and closure stay on the row. An edge that\nBECOMES an open follow-up has none of them, and is listed unanchored and\nunclassified until ``PUT /plan-library/edges/{edge_id}/anchors`` sets them.\nA follow-up that carries any of them cannot become another relation.\n\n**The old claim is free again.** A writer that re-posts it records it as a\nnew edge: a follow-up's former note would be a second open follow-up.\n\n**A ``depends_on`` the runner's plan scanner derived** from a plan's\n``Depends-On:`` header can be posted again by a later scan. A correction that\nchanges ``relation`` or ``to_id`` moves this row off that triple, so the\nre-post records the original claim as a second edge: edit the header first.\n\n* **404**: no such edge in the caller's organization, or ``to_id`` names no\n  artifact the caller can see.\n* **409 ``edge_correction_conflict``**: another edge (``existing_edge_id``)\n  already records the new claim.\n* **409 ``edge_correction_refused``**: the edge is a follow-up carrying a\n  closure, anchors or a size class that the new relation cannot hold, or a\n  resolved follow-up being given an owner.\n* **409 ``edge_changed_concurrently``**: another writer changed the edge\n  while this one was being applied. Re-read it and retry. This covers the\n  request only: a change made between YOUR read and this request is not\n  detected, so read the edge just before correcting it.",
+        "operationId": "api_v1_plan_library_edges_edge_id_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "edge_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Edge Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkArtifactEdgeCorrect"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkArtifactEdgeCorrected"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanLibraryNotFound"
+                }
+              }
+            },
+            "description": "The edge, or the artifact ``to_id`` names, is not in the caller's organization scope."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EdgeCorrectionConflict"
+                }
+              }
+            },
+            "description": "Nothing was written. ``detail.error`` names the condition that held: ``edge_correction_conflict`` (another edge, ``existing_edge_id``, already records the new claim), ``edge_correction_refused`` (the follow-up's closure, anchors or size class cannot be held by the new claim) or ``edge_changed_concurrently`` (re-read the edge and retry)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Correct a recorded edge's relation/to_id/note in place, keeping the old claim",
         "tags": [
           "plan-library"
         ]
