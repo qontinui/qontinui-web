@@ -15,8 +15,8 @@ const SENTENCES: Record<Reason, string> = {
     "The newest verified release was withdrawn, so there is no installer to offer until the next one.",
   no_version_bound_release:
     "No published release can be offered as an update yet.",
-  high_water_unreadable:
-    "Our record of the newest verified release is damaged, so no installer is offered until it is repaired.",
+  high_water_unavailable:
+    "Our record of the newest verified release could not be read, so no installer is offered. Please try again in a few minutes.",
   verification_store_unavailable:
     "Our record of checked releases could not be read. Please try again in a few minutes.",
   no_trusted_key:

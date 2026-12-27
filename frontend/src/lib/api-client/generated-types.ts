@@ -43786,7 +43786,7 @@ export interface components {
             /** Published At */
             published_at?: string | null;
             /** Reason */
-            reason?: ("verification_pending" | "github_unreachable" | "no_verified_release" | "verified_release_withdrawn" | "no_version_bound_release" | "high_water_unreadable" | "verification_store_unavailable" | "no_trusted_key" | "asset_changed" | "asset_recheck_failed") | null;
+            reason?: ("verification_pending" | "github_unreachable" | "no_verified_release" | "verified_release_withdrawn" | "no_version_bound_release" | "high_water_unavailable" | "verification_store_unavailable" | "no_trusted_key" | "asset_changed" | "asset_recheck_failed") | null;
             /** Sha256 */
             sha256?: string | null;
             /** Tag */
@@ -52743,7 +52743,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "verification_pending" | "github_unreachable" | "no_verified_release" | "verified_release_withdrawn" | "no_version_bound_release" | "high_water_unreadable" | "verification_store_unavailable" | "no_trusted_key" | "asset_changed" | "asset_recheck_failed";
+            reason: "verification_pending" | "github_unreachable" | "no_verified_release" | "verified_release_withdrawn" | "no_version_bound_release" | "high_water_unavailable" | "verification_store_unavailable" | "no_trusted_key" | "asset_changed" | "asset_recheck_failed";
         };
         /**
          * RunnerStatus
