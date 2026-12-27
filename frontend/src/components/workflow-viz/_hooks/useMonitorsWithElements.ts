@@ -1,5 +1,7 @@
 import { useMemo } from "react";
 import type { State } from "@/contexts/automation-context/types";
+import type { Monitor } from "@/lib/schemas/geometry";
+import { getMonitorsWithElements } from "../monitors-with-elements";
 import type { CanvasMode } from "../ActiveStatesCanvas-types";
 
 /**
@@ -9,6 +11,7 @@ import type { CanvasMode } from "../ActiveStatesCanvas-types";
  */
 export function useMonitorsWithElements(
   states: State[],
+  monitors: Monitor[],
   mode: CanvasMode,
   activeStateIds?: Set<string> | string[]
 ): number[] {
@@ -26,26 +29,7 @@ export function useMonitorsWithElements(
   }, [activeStateIds, mode, states]);
 
   return useMemo(() => {
-    const monitorIndices = new Set<number>();
-
-    states.forEach((state) => {
-      if (!activeStateIdsSet.has(state.id)) return;
-
-      state.stateImages?.forEach((stateImage) => {
-        const monitorIndex = stateImage.monitors?.[0] ?? 0;
-        const hasPosition = stateImage.patterns?.some(
-          (p) =>
-            (p.offsetX !== undefined && p.offsetY !== undefined) ||
-            p.searchRegions?.some(
-              (sr) => sr.x !== undefined && sr.y !== undefined
-            )
-        );
-        if (hasPosition) {
-          monitorIndices.add(monitorIndex);
-        }
-      });
-    });
-
-    return Array.from(monitorIndices);
-  }, [states, activeStateIdsSet]);
+    const activeStates = states.filter((s) => activeStateIdsSet.has(s.id));
+    return getMonitorsWithElements(activeStates, monitors);
+  }, [states, monitors, activeStateIdsSet]);
 }

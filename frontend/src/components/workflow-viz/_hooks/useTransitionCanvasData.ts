@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import type { ImageAsset } from "@/contexts/automation-context/types";
 import type { Monitor } from "@/lib/schemas/geometry";
+import { getMonitorsWithElements } from "../monitors-with-elements";
 import type { UseTransitionAnimationResult } from "../TransitionAnimationController";
 
 export function useTransitionCanvasData(
@@ -13,30 +14,14 @@ export function useTransitionCanvasData(
 
   // Calculate which monitors have elements
   const monitorsWithElements = useMemo(() => {
-    const monitorIndices = new Set<number>();
     const data = animation.data;
 
     if (!data) return [];
 
-    const allStates = [...data.originStates, ...data.targetStates];
-    allStates.forEach((state) => {
-      state.stateImages?.forEach((stateImage) => {
-        const monitorIndex = stateImage.monitors?.[0] ?? 0;
-        const hasPosition = stateImage.patterns?.some(
-          (p) =>
-            (p.offsetX !== undefined && p.offsetY !== undefined) ||
-            p.searchRegions?.some(
-              (sr) => sr.x !== undefined && sr.y !== undefined
-            )
-        );
-        if (hasPosition) {
-          monitorIndices.add(monitorIndex);
-        }
-      });
-    });
-
-    return Array.from(monitorIndices);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return getMonitorsWithElements(
+      [...data.originStates, ...data.targetStates],
+      monitors
+    );
   }, [animation.data, monitors]);
 
   // Loaded images cache

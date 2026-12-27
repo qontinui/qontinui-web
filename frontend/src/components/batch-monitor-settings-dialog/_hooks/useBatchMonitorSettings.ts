@@ -114,7 +114,8 @@ export function useBatchMonitorSettings(
 
       selectedStates.forEach((stateId) => {
         const current = updated[stateId] || [0];
-        if (!current.includes(monitorIndex)) {
+        const onAllMonitors = current.some((m) => m < 0);
+        if (!onAllMonitors && !current.includes(monitorIndex)) {
           updated[stateId] = [...current, monitorIndex].sort((a, b) => a - b);
           affectedStates.push(stateId);
         }

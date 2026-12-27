@@ -14,6 +14,7 @@ import { immer } from "zustand/middleware/immer";
 import type { Region } from "@/types/pattern-optimization";
 import type { MonitorInfo } from "@/components/common/ScreenshotPicker";
 import type { ProcessingMode } from "@/services/image-extraction";
+import type { ExtractionPlacement } from "@/lib/extraction-placement";
 import { createLogger } from "@/lib/logger";
 
 const log = createLogger("ImageExtractionStore");
@@ -44,7 +45,7 @@ export interface ExtractionResultData {
     width: number;
     height: number;
   };
-  monitors?: number[]; // Monitor indices the extracted region came from
+  placement?: ExtractionPlacement; // Unknown for a single uploaded screenshot
 }
 
 /** Mask editor state */
@@ -356,6 +357,12 @@ export const useImageExtractionStoreV2 = create<ImageExtractionStore>()(
       {
         name: "image-extraction-v2",
         storage: createJSONStorage(() => localStorage),
+        version: 1,
+        // A result of version 0 does not say where on the desktop it is
+        migrate: (persisted) => ({
+          ...(persisted as ImageExtractionState),
+          extractedResult: null,
+        }),
         partialize: (state) => ({
           // Only persist non-transient state
           // Note: We intentionally persist screenshots as base64 - they're just strings
