@@ -15,6 +15,8 @@ export interface WindowFigures {
   rate?: number | null;
   ci?: readonly [number, number] | null;
   reason?: string | null;
+  /** Refuted checks that were requested or rechecked, not drawn at random. */
+  otherRefuted?: number;
 }
 
 /** One window of the door's answer. */
@@ -38,6 +40,7 @@ export function correctnessWindow(f: WindowFigures) {
       population: f.population,
       method: "wilson+fpc",
       reason: n === 0 ? (f.reason ?? "no verdicts in window") : null,
+      non_random: { survived: 0, refuted: f.otherRefuted ?? 0 },
     },
     independent_verification_coverage: {
       value: f.population === 0 ? null : f.verified / f.population,
