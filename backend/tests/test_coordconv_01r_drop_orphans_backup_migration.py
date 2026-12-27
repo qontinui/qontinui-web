@@ -38,7 +38,7 @@ from tests.test_coordconv_00_production_shape import (
 
 _REVISION_ID = "coordconv_01r"
 # MUST equal the revision's own down_revision (first test enforces it).
-_PARENT_REVISION_ID = "capmodel_01"
+_PARENT_REVISION_ID = "depcensus_01"
 _REVISION_FILENAME = "coordconv_01r_drop_primary_trees_orphans_backup.py"
 _BACKUP = "web.coordconv_01_primary_trees_orphans"
 
