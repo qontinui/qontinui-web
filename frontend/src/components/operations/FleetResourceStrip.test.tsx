@@ -21,7 +21,11 @@ import {
 import userEvent from "@testing-library/user-event";
 
 import { FleetResourceStrip } from "./FleetResourceStrip";
-import { commitEtaReading, HEADROOM_LABEL } from "./fleetResources";
+import {
+  commitEtaReading,
+  HEADROOM_LABEL,
+  STALE_AFTER_SECS,
+} from "./fleetResources";
 import { renderInPresentationMode } from "@/test/presentation";
 import type {
   HistorySeries,
@@ -2100,5 +2104,78 @@ describe("Slices / PSI column — unmeasured is explicit, never a fabricated zer
     expect(slicePsi).toHaveLength(1);
     expect(slicePsi[0].textContent).toMatch(/^ci-runners PSI 10s/);
     expect(slicePsi[0].textContent).toMatch(/io 2\.0%\/—/);
+  });
+});
+
+describe("FleetResourceStrip — threads beside the machine's own limit", () => {
+  const threadsRow = (overrides: Partial<ResourceSampleRow>) => {
+    const { unmount } = renderStrip({
+      latest: [sample(overrides)],
+      history: [],
+    });
+    const text = screen.getByTestId("fleet-resource-row").textContent;
+    unmount();
+    return text;
+  };
+
+  it("shows the threads beside the machine's own limit", () => {
+    const room = threadsRow({
+      thread_count: 611,
+      thread_graded: 302,
+      thread_warn_ceiling: 404,
+      launch_headroom: 26,
+      active_terminal_sessions: 5,
+    });
+    expect(room).toContain("302 of 404 / 5");
+    expect(room).not.toContain("611");
+    expect(room).not.toContain("refused");
+
+    const full = threadsRow({
+      thread_count: 700,
+      thread_graded: 372,
+      thread_warn_ceiling: 362,
+      launch_headroom: 0,
+    });
+    expect(full).toContain("372 of 362");
+    expect(full).toContain("next automatic start refused");
+  });
+
+  it("shows the plain count when the machine sent no own limit", () => {
+    const text = threadsRow({
+      thread_count: 97,
+      thread_ceiling: 256,
+    } as Partial<ResourceSampleRow>);
+    expect(text).toContain("97 / —");
+    expect(text).not.toContain(" of 256");
+    expect(text).not.toContain("refused");
+  });
+
+  it.each([
+    [372, /^Threads are used up: 372 running.* limit is 362\.$/],
+    [100, /^The table Capacity on this page gives the reason\.$/],
+  ])("says why the next start is refused (%i threads)", async (used, why) => {
+    renderStrip({
+      latest: [
+        sample({
+          thread_graded: used,
+          thread_warn_ceiling: 362,
+          launch_headroom: 0,
+        }),
+      ],
+      history: [],
+    });
+    await userEvent.hover(screen.getByTestId("fleet-resource-start-refused"));
+    expect((await screen.findAllByText(why)).length).toBeGreaterThan(0);
+  });
+
+  it("keeps an old sample's threads but says nothing about the next start", () => {
+    const text = threadsRow({
+      age_secs: STALE_AFTER_SECS + 1,
+      thread_graded: 372,
+      thread_warn_ceiling: 362,
+      launch_headroom: 0,
+    });
+    expect(text).toContain("372 of 362");
+    expect(text).not.toContain("next automatic start refused");
   });
 });
