@@ -6,13 +6,16 @@ from typing import Any
 
 import structlog
 from redis.asyncio.client import PubSub
+from redis.asyncio.connection import AbstractConnection
 from redis.backoff import ExponentialBackoff
 from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import RedisError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
 logger = structlog.get_logger(__name__)
 
 SUBSCRIBE_TIMEOUT_SECONDS = 5.0
+HANDSHAKE_TIMEOUT_SECONDS = 5.0
 
 
 class ReconnectBackoff(ExponentialBackoff):
@@ -27,6 +30,32 @@ class ReconnectBackoff(ExponentialBackoff):
 
     def compute(self, failures: int) -> float:
         return super().compute(min(failures, 10))
+
+
+class SubscriberClosedError(RedisError):
+    """The subscriber client was closed, so its subscriptions must end."""
+
+
+class SubscriberHandshake:
+    """What a subscriber connection does once its socket is open.
+
+    The client has no read timeout, so without a bound here a Redis that accepts
+    a connection and never answers would hold a reconnect for good.
+    """
+
+    def __init__(self) -> None:
+        self.closed = False
+
+    async def run(self, connection: AbstractConnection) -> None:
+        if self.closed:
+            raise SubscriberClosedError("the Redis subscriber client is closed")
+        try:
+            async with asyncio.timeout(HANDSHAKE_TIMEOUT_SECONDS):
+                await connection.on_connect()
+        except TimeoutError as e:
+            raise RedisTimeoutError(
+                f"Redis handshake not done after {HANDSHAKE_TIMEOUT_SECONDS:g} s"
+            ) from e
 
 
 async def subscribe(pubsub: PubSub, *channels: str) -> None:
@@ -48,8 +77,9 @@ async def listen(pubsub: PubSub) -> AsyncIterator[dict[str, Any]]:
     """Yield from an open subscription, however often it has to reconnect.
 
     redis-py retries a refused connection, but one that is accepted and then
-    dropped before the handshake is done ends ``PubSub.listen`` with an error.
-    Listening again reconnects and resubscribes.
+    dropped or left unanswered before the handshake is done ends
+    ``PubSub.listen`` with an error. Listening again reconnects and resubscribes.
+    Closing the subscriber client is what ends it.
 
     Redis does not queue for a subscriber that is away. A reconnect shows as a
     second ``subscribe`` message for the same channel.
@@ -61,6 +91,8 @@ async def listen(pubsub: PubSub) -> AsyncIterator[dict[str, Any]]:
             async for message in pubsub.listen():
                 failures = 0
                 yield message
+            return
+        except SubscriberClosedError:
             return
         except (RedisConnectionError, RedisTimeoutError) as e:
             failures += 1

@@ -17,7 +17,7 @@ from fastapi import WebSocket
 from redis import asyncio as aioredis
 
 from app.config.redis_config import RedisConfig
-from app.core.redis_pubsub import listen, release_pubsub, subscribe
+from app.core.redis_pubsub import ReconnectBackoff, listen, release_pubsub, subscribe
 from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS
 
 logger = structlog.get_logger(__name__)
@@ -73,10 +73,9 @@ class WebSocketManager:
             total_connections=len(self.connections[session_id]),
         )
 
-        # Start a listener unless one is running. One that ended on an error is
-        # still registered, so its presence alone does not mean events arrive.
-        listener = self.listeners.get(session_id)
-        if listener is None or listener.done():
+        # Start a listener unless one is running. It runs until the last viewer
+        # leaves, so one that is registered is one that delivers.
+        if session_id not in self.listeners:
             listener_task = asyncio.create_task(self._listen_for_events(session_id))
             self.listeners[session_id] = listener_task
             logger.info(
@@ -241,13 +240,39 @@ class WebSocketManager:
 
     async def _listen_for_events(self, session_id: str) -> None:
         """
-        Listen for Redis Pub/Sub events for a session and forward to local connections.
+        Forward a session's events until its last viewer leaves.
 
-        This runs as a background task for each active session.
+        This runs as a background task for each active session. A subscription
+        that fails is made again, so its viewers get events once Redis is back.
 
         Args:
             session_id: Automation session ID
         """
+        backoff = ReconnectBackoff()
+        failures = 0
+        while True:
+            try:
+                await self._forward_events(session_id)
+                return
+            except asyncio.CancelledError:
+                logger.info(
+                    "listener_cancelled",
+                    session_id=session_id,
+                )
+                raise
+            except Exception as e:
+                failures += 1
+                logger.error(
+                    "listener_error",
+                    session_id=session_id,
+                    error=str(e),
+                    error_type=type(e).__name__,
+                    failures=failures,
+                )
+            await asyncio.sleep(backoff.compute(failures))
+
+    async def _forward_events(self, session_id: str) -> None:
+        """Forward a session's events over one subscription, then release it."""
         channel = f"ws:session:{session_id}"
 
         # Mark channel as active
@@ -290,19 +315,6 @@ class WebSocketManager:
                         error_type=type(e).__name__,
                     )
 
-        except asyncio.CancelledError:
-            logger.info(
-                "listener_cancelled",
-                session_id=session_id,
-            )
-            raise
-        except Exception as e:
-            logger.error(
-                "listener_error",
-                session_id=session_id,
-                error=str(e),
-                error_type=type(e).__name__,
-            )
         finally:
             self._active_channels.discard(channel)
             await release_pubsub(pubsub)

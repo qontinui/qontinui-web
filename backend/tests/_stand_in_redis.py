@@ -4,8 +4,8 @@ Connection-pool tests need the real ``redis.asyncio`` client talking to a real
 socket, because the pool's accounting is the thing under test. The suite runs
 with ``REDIS_ENABLED=false``, so this speaks just enough RESP2 for a client to
 connect, subscribe, be health-checked and receive a published message. It can
-also restart, drop new connections before the handshake, and hold a client's
-SUBSCRIBE to keep it mid-reconnect.
+also restart, drop or ignore new connections before the handshake, and hold a
+client's SUBSCRIBE to keep it mid-reconnect.
 """
 
 import asyncio
@@ -27,6 +27,8 @@ class StandInRedis:
         self.connections = 0
         # How many further connections to accept and then drop unanswered.
         self.drop_next = 0
+        # How many further connections to accept and then never answer.
+        self.ignore_next = 0
         # Clear it to leave every further SUBSCRIBE unanswered until it is set.
         self.accept_subscribe = asyncio.Event()
         self.accept_subscribe.set()
@@ -65,6 +67,12 @@ class StandInRedis:
             writer.close()
             return
         self._writers.add(writer)
+        if self.ignore_next:
+            self.ignore_next -= 1
+            await reader.read()
+            self._writers.discard(writer)
+            writer.close()
+            return
         subscribed: set[str] = set()
         try:
             while header := await reader.readline():

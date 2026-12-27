@@ -15,7 +15,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from app.core.config import settings
-from app.core.redis_pubsub import ReconnectBackoff
+from app.core.redis_pubsub import ReconnectBackoff, SubscriberHandshake
 
 logger = structlog.get_logger(__name__)
 
@@ -67,6 +67,7 @@ class RedisConfig:
 
     _client: aioredis.Redis | None = None
     _subscriber_client: aioredis.Redis | None = None
+    _subscriber_handshake: SubscriberHandshake | None = None
 
     @classmethod
     async def get_client(cls) -> aioredis.Redis:
@@ -113,11 +114,13 @@ class RedisConfig:
         redis-py does not retry.
         """
         if cls._subscriber_client is None:
+            handshake = cls._subscriber_handshake = SubscriberHandshake()
             cls._subscriber_client = await aioredis.from_url(
                 _redis_url(),
                 **_COMMON_OPTIONS,
                 max_connections=2000,
                 socket_timeout=None,
+                redis_connect_func=handshake.run,
                 # A health check due during a reconnect reads the resubscribe
                 # confirmation as its reply, and then fails on every attempt.
                 health_check_interval=0,
@@ -133,7 +136,10 @@ class RedisConfig:
 
     @classmethod
     async def close(cls) -> None:
-        """Close both Redis clients."""
+        """Close both Redis clients and end every open subscription."""
+        if cls._subscriber_handshake:
+            # Before the sockets close: a subscription reconnects when they do.
+            cls._subscriber_handshake.closed = True
         clients = [cls._client, cls._subscriber_client]
         cls._client = cls._subscriber_client = None
         try:

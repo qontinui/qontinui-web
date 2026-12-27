@@ -123,6 +123,37 @@ async def test_a_subscription_outlives_a_redis_restart(
 
 
 @pytest.mark.asyncio
+async def test_a_subscription_outlives_a_reconnect_that_redis_never_answers(
+    server: StandInRedis, viewer: Viewer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(redis_pubsub, "HANDSHAKE_TIMEOUT_SECONDS", 0.2)
+    server.stop()
+    server.ignore_next = 2
+    await server.start()
+    await until(
+        lambda: server.subscriber_count(CHANNEL) == 1, "subscribed again", seconds=9
+    )
+
+    await server.publish(CHANNEL, '{"n": 1}')
+
+    await until(lambda: viewer.received == [{"n": 1}], "the event arrived")
+    assert server.ignore_next == 0
+
+
+@pytest.mark.asyncio
+async def test_closing_the_clients_ends_open_subscriptions(
+    server: StandInRedis, manager: WebSocketManager, viewer: Viewer
+) -> None:
+    listener = manager.listeners["s"]
+
+    await RedisConfig.close()
+
+    await until(listener.done, "the listener ended")
+    assert listener.exception() is None
+    await until(lambda: server.subscriber_count(CHANNEL) == 0, "unsubscribed")
+
+
+@pytest.mark.asyncio
 async def test_commands_work_with_more_subscriptions_than_the_command_pool_holds(
     server: StandInRedis,
 ) -> None:

@@ -84,24 +84,37 @@ async def test_a_viewer_joining_during_a_send_breaks_nothing() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_listener_that_ended_is_replaced_and_a_live_one_is_kept() -> None:
-    subscriber = MagicMock()
-    pubsub = subscriber.pubsub.return_value
-    pubsub.aclose = AsyncMock()
-    pubsub.subscribe = AsyncMock(side_effect=ConnectionError("redis is away"))
-    manager = WebSocketManager(MagicMock(), subscriber)
+async def test_viewers_get_events_after_the_subscription_first_failed() -> None:
+    async with stand_in_redis() as server, asyncio.timeout(5):
+        redis = aioredis.from_url(server.url, decode_responses=True)
+        subscriber = MagicMock()
+        failed = MagicMock()
+        failed.subscribe = AsyncMock(side_effect=ConnectionError("redis is away"))
+        releasing, released = asyncio.Event(), asyncio.Event()
 
-    await manager.connect("s", Viewer())  # type: ignore[arg-type]
-    ended = manager.listeners["s"]
-    await ended
+        async def slow_release() -> None:
+            releasing.set()
+            await released.wait()
 
-    pubsub.subscribe = AsyncMock(side_effect=asyncio.Event().wait)
-    await manager.connect("s", Viewer())  # type: ignore[arg-type]
-    live = manager.listeners["s"]
-    assert live is not ended
-    await asyncio.sleep(0)
-    await manager.connect("s", Viewer())  # type: ignore[arg-type]
-    assert manager.listeners["s"] is live
+        failed.aclose = slow_release
+        subscriber.pubsub.side_effect = [failed, redis.pubsub()]
+        manager = WebSocketManager(redis, subscriber)
+        waiting, joining = Viewer(), Viewer()
 
-    live.cancel()
-    await asyncio.gather(live, return_exceptions=True)
+        await manager.connect("s", waiting)  # type: ignore[arg-type]
+        listener = manager.listeners["s"]
+        await releasing.wait()
+        await manager.connect("s", joining)  # type: ignore[arg-type]
+        released.set()
+        while server.subscriber_count(CHANNEL) != 1:
+            await asyncio.sleep(0.01)
+        await server.publish(CHANNEL, '{"n": 1}')
+        while not (waiting.received and joining.received):
+            await asyncio.sleep(0.01)
+
+        assert waiting.received == joining.received == [{"n": 1}]
+        assert manager.listeners["s"] is listener
+        await manager.disconnect("s", waiting)  # type: ignore[arg-type]
+        await manager.disconnect("s", joining)  # type: ignore[arg-type]
+        assert listener.done()
+        await redis.aclose()
