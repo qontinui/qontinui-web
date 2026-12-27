@@ -111,13 +111,13 @@ export function allProbesRestricted(
 
 /**
  * The cell statuses that are the live probe's ANSWER for a row: an
- * observer's verdict (`implemented` / `partial` / `blind`), a report
- * (`served`), a refusal (`restricted`), or an `error` — a read the probe made
- * that failed, or an answer that came back with no cell for the row. A probe
- * still in flight (`probing`) or holding no reading at all (`unknown`) has
- * answered nothing, and every other status belongs to a row this page does
- * not probe. Listed rather than excluded, so a status added later is not an
- * answer until it is put here.
+ * observer's verdict (`implemented` / `partial`) or its lack of a usable one
+ * (`blind`), a report (`served`), a refusal (`restricted`), or an `error` — a
+ * read the probe made that failed, or an answer that came back with no cell
+ * for the row. A probe still in flight (`probing`) or holding no reading at
+ * all (`unknown`) has answered nothing, and every other status belongs to a
+ * row this page does not probe. Listed rather than excluded, so a status added
+ * later is not an answer until it is put here.
  *
  * {@link resolveSubspaces} keeps `error` to those two: with no answer at all
  * a row is `probing` while a read is in flight and `unknown` otherwise, so a
