@@ -57,6 +57,7 @@ import {
 } from "@/components/console/statusRow";
 import { httpBodyOf, httpStatusOf } from "@/components/admin/coord/httpStatus";
 import {
+  DIAL_UNREADABLE_TEXT,
   ROUTE_DISABLED_TEXT,
   classifyCoordError,
 } from "@/components/operations/coordPollError";
@@ -318,6 +319,8 @@ export type SessionLoadIssue =
   | { kind: "route_unavailable" }
   /** coord answered `404 {"error": "route_disabled"}`. */
   | { kind: "route_disabled" }
+  /** coord answered `503 {"error": "dial_unreadable"}`: on or off is unknown. */
+  | { kind: "dial_unreadable" }
   /** The web gate: only a coord tenant admin may read the run record. */
   | { kind: "forbidden" }
   | { kind: "tenant_not_resolved" }
@@ -477,9 +480,11 @@ export function classifySessionLoadError(err: unknown): SessionLoadIssue {
       return { kind: "deadline", budgetMs: verdict.budgetMs };
     case "route_disabled":
       return { kind: "route_disabled" };
+    case "dial_unreadable":
+      return { kind: "dial_unreadable" };
     case "route_unavailable":
       return { kind: "route_unavailable" };
-    default:
+    case "other":
       return { kind: "error", message: operationsErrorMessage(err) };
   }
 }
@@ -511,7 +516,9 @@ export function sessionLoadIssueText(
     case "route_unavailable":
       return `Coord does not serve the session run record yet, so ${subject} is unknown, not empty.`;
     case "route_disabled":
-      return `The session run read is ${ROUTE_DISABLED_TEXT} on coord, so ${subject} is unknown, not empty.`;
+      return `The session run read is ${ROUTE_DISABLED_TEXT}, so ${subject} is unknown, not empty.`;
+    case "dial_unreadable":
+      return `The session run read did not run: ${DIAL_UNREADABLE_TEXT}. So ${subject} is unknown, not empty.`;
     case "forbidden":
       return "Only a coord tenant admin of the active project may read session load.";
     case "tenant_not_resolved":

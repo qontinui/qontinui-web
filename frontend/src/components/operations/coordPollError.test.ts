@@ -3,7 +3,7 @@
  * `2026-09-25-fleet-worktree-slots-hang-mechanism-and-safe-reland`, D2/D4).
  *
  * A 503 deadline must read as UNKNOWN with the budget named, a 404
- * `route_disabled` as "disabled by operator", and neither may be triggered by
+ * `route_disabled` as "switched off in coord", and neither may be triggered by
  * a body that merely MENTIONS the code, or by the right body under the wrong
  * status.
  */
@@ -66,12 +66,26 @@ describe("classifyCoordError / describeCoordPollError", () => {
     );
   });
 
-  it("reads a route_disabled 404 as disabled by operator", () => {
+  it("reads a route_disabled 404 as switched off in coord", () => {
     expect(
       describeCoordPollError(rejection(404, '{"error":"route_disabled"}'), {
         routeUnavailableText: NOT_SHIPPED,
       })
-    ).toBe("disabled by operator");
+    ).toBe("switched off in coord");
+  });
+
+  it("reads a dial_unreadable 503 as unknown, not as off or failed", () => {
+    expect(
+      describeCoordPollError(rejection(503, '{"error":"dial_unreadable"}'), {
+        routeUnavailableText: NOT_SHIPPED,
+      })
+    ).toBe("coord could not read whether this is switched on — unknown");
+    expect(classifyCoordError(404, '{"error":"dial_unreadable"}').kind).toBe(
+      "route_unavailable"
+    );
+    expect(classifyCoordError(500, '{"error":"dial_unreadable"}').kind).toBe(
+      "other"
+    );
   });
 
   it("keeps the not-shipped wording for a 404/405/501 without that body", () => {
@@ -138,10 +152,19 @@ describe("volumesFetchFromFailure", () => {
       "coord read deadline (4000 ms) exceeded — unknown"
     );
   });
-  it("renders route_disabled as disabled by operator", () => {
+  it("renders dial_unreadable as UNKNOWN, not as a missing route", () => {
+    const read = volumesFetchFromFailure(503, '{"error":"dial_unreadable"}');
+    const reason = read.state === "unavailable" ? read.reason : "";
+    expect(reason).toContain(
+      "coord could not read whether this is switched on — unknown"
+    );
+    expect(reason).not.toContain("not be deployed");
+  });
+
+  it("renders route_disabled as switched off in coord", () => {
     const read = volumesFetchFromFailure(404, '{"error":"route_disabled"}');
     expect(read.state === "unavailable" && read.reason).toContain(
-      "disabled by operator"
+      "switched off in coord"
     );
   });
   it("keeps the existing wording for any other status", () => {

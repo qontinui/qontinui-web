@@ -14,7 +14,10 @@ import {
   type RepoGroup,
 } from "@/components/admin/coord/coordHomeStatus";
 import { WITHHELD, describeRedacted } from "@/components/presentation";
-import { ROUTE_DISABLED_TEXT } from "@/components/operations/coordPollError";
+import {
+  DIAL_UNREADABLE_TEXT,
+  ROUTE_DISABLED_TEXT,
+} from "@/components/operations/coordPollError";
 import { FAILURE_REASON_WITHHELD } from "@/components/operations/presentedFailure";
 import {
   AREA_WITHHELD,
@@ -201,6 +204,11 @@ describe("presentableProjectStateFailure — fixed words, decided by structure",
         answered(404, '{"error":"route_disabled"}')
       )
     ).toBe(ROUTE_DISABLED_TEXT);
+    expect(
+      presentableProjectStateFailure(
+        answered(503, '{"error":"dial_unreadable"}')
+      )
+    ).toBe(DIAL_UNREADABLE_TEXT);
     // coord's deadline: its budget, never the loader coord names.
     expect(
       presentableProjectStateFailure(
