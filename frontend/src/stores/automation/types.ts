@@ -11,8 +11,6 @@ import type {
   ImageAsset,
   ImageUsage,
   Screenshot,
-  Schedule,
-  ExecutionRecord,
   ActionHistory,
   Pattern,
   RAGSetupResults,
@@ -25,17 +23,12 @@ import type {
   SearchRegion,
   Position,
   PositionName,
-  TriggerType,
-  CheckMode,
-  ScheduleType,
   TransitionType,
   BaseTransition,
   OCRFilter,
   OCRConfig,
   ScreenshotRegionAnnotation,
   ScreenshotLocationAnnotation,
-  SchedulerStatistics,
-  StateCheckResult,
   RAGEmbeddingResult,
   Category,
 } from "@/contexts/automation-context/types";
@@ -50,8 +43,6 @@ export type {
   ImageAsset,
   ImageUsage,
   Screenshot,
-  Schedule,
-  ExecutionRecord,
   ActionHistory,
   Pattern,
   RAGSetupResults,
@@ -67,17 +58,12 @@ export type {
   SearchRegion,
   Position,
   PositionName,
-  TriggerType,
-  CheckMode,
-  ScheduleType,
   TransitionType,
   BaseTransition,
   OCRFilter,
   OCRConfig,
   ScreenshotRegionAnnotation,
   ScreenshotLocationAnnotation,
-  SchedulerStatistics,
-  StateCheckResult,
   RAGEmbeddingResult,
   Category,
 };
@@ -209,30 +195,6 @@ export interface ScreenshotSlice {
   syncScreenshotsFromBackend: (projectId: string) => Promise<void>;
 }
 
-export interface ScheduleSlice {
-  // State
-  schedules: Schedule[];
-  executionRecords: ExecutionRecord[];
-
-  // Actions
-  setSchedules: (schedules: Schedule[]) => void;
-  addSchedule: (schedule: Schedule) => void;
-  updateSchedule: (schedule: Schedule) => void;
-  deleteSchedule: (scheduleId: string) => void;
-
-  // Execution records
-  setExecutionRecords: (records: ExecutionRecord[]) => void;
-  getScheduleExecutions: (scheduleId: string) => ExecutionRecord[];
-  getSchedulerStatistics: () => {
-    totalSchedules: number;
-    activeSchedules: number;
-    totalExecutions: number;
-    successfulExecutions: number;
-    failedExecutions: number;
-    averageIterationCount: number;
-  };
-}
-
 export interface SettingsSlice {
   // State
   settings: ProjectSettings;
@@ -263,7 +225,6 @@ export type AutomationStore = ProjectSlice &
   TransitionSlice &
   ImageSlice &
   ScreenshotSlice &
-  ScheduleSlice &
   SettingsSlice &
   ContextsSlice & {
     // Configuration operations

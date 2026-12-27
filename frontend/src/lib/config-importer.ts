@@ -8,6 +8,7 @@ import {
   Category,
 } from "./export-schema";
 import { Workflow, Action } from "./action-schema";
+import { fromEveryBranch, isList } from "./branch-connections";
 import { migrateConfigToLatest, needsMigration } from "./config-migration";
 import { CURRENT_VERSION } from "./config-migration/migrations";
 
@@ -249,9 +250,19 @@ export class ConfigImporter {
       // Convert connections from export format to action-schema format
       // The main difference is Connection.type must be narrowed from string to specific types
       const connections: Workflow["connections"] = {};
+      const drawnAsGraph = exportWorkflow.metadata?.viewMode === "graph";
+      const actionsById = new Map(
+        exportWorkflow.actions?.map((action) => [action.id, action])
+      );
+
+      // The export writes a list of actions as a chain. An editor reads it as a list
+      // again only without the chain, which the first branch would own otherwise.
+      const list =
+        !drawnAsGraph &&
+        isList(exportWorkflow.actions || [], exportWorkflow.connections || {});
 
       for (const [actionId, outputs] of Object.entries(
-        exportWorkflow.connections || {}
+        list ? {} : exportWorkflow.connections || {}
       )) {
         const convertedOutputs: Workflow["connections"][string] = {};
 
@@ -268,6 +279,13 @@ export class ConfigImporter {
           }
         }
 
+        // The canvas would draw a single list as the first branch only
+        const source = actionsById.get(actionId);
+        const [next, ...others] = convertedOutputs.main ?? [];
+        if (source && next && others.length === 0 && !drawnAsGraph) {
+          convertedOutputs.main = fromEveryBranch(source, next);
+        }
+
         connections[actionId] = convertedOutputs;
       }
 
@@ -282,7 +300,9 @@ export class ConfigImporter {
           exportWorkflow.actions?.map((action) => this.importAction(action)) ||
           [],
         connections,
-        metadata: exportWorkflow.metadata || {},
+        metadata: list
+          ? { ...exportWorkflow.metadata, viewMode: "sequential" }
+          : exportWorkflow.metadata || {},
       };
 
       // Import initialStateIds if present (for Main category workflows)

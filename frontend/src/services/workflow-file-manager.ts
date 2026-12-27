@@ -658,14 +658,11 @@ export class WorkflowFileManager {
                 })
               );
 
-              // Only include non-empty output arrays
-              const nonEmptyOutputs = cleanedOutputs.filter(
-                (arr) => arr.length > 0
-              );
-              if (nonEmptyOutputs.length > 0) {
+              // An empty branch keeps its place: the position says which it is
+              if (cleanedOutputs.some((arr) => arr.length > 0)) {
                 (cleanedConnections[sourceId] as Record<string, unknown>)[
                   type
-                ] = nonEmptyOutputs;
+                ] = cleanedOutputs;
               }
             }
           });
