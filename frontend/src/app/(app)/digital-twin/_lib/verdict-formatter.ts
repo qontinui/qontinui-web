@@ -17,13 +17,23 @@ import {
 } from "./status-presentation";
 import type { DeliveryComponents, DoorShape, DriftVerdict } from "./types";
 
-/** Plain-language reading of the canonical drift_class. */
-function driftClassPhrase(driftClass: string | undefined): string {
+/**
+ * Plain-language reading of the canonical drift_class. An observer of several
+ * parts reports the lowest coverage among them, so a clean class at a coverage
+ * of none leaves at least one part unread: no "in sync", and the page calls it
+ * blind (`STATUS_STYLES.blind`). A drift that was seen is named at any coverage.
+ */
+function driftClassPhrase({
+  drift_class: driftClass,
+  coverage,
+}: DriftVerdict): string {
   switch (driftClass) {
     case "none":
     case "ok":
     case "in_sync":
-      return "in sync — declared matches actual";
+      return typeof coverage === "number" && coverage <= 0
+        ? "unknown — the observer reports no drift, but at least one part was not read"
+        : "in sync — declared matches actual";
     case "pending":
     case "in_flight":
       return "a change is in flight (declared moved, actual catching up)";
@@ -45,7 +55,7 @@ function driftClassPhrase(driftClass: string | undefined): string {
     case "unavailable":
       return "unavailable — a live serving element is gone";
     case "unknown":
-      return "unknown — the observer could not read this for your tenant";
+      return "unknown — the observer gave no usable verdict for your tenant";
     default:
       return driftClass ? `classified “${driftClass}”` : "unclassified";
   }
@@ -225,7 +235,7 @@ export function summarizeVerdict(
   options: SummaryOptions = {}
 ): VerdictSummary {
   const name = subspaceId.replace(/_/g, " ");
-  const drift = driftClassPhrase(verdict.drift_class);
+  const drift = driftClassPhrase(verdict);
   const age = readingAge(verdict.staleness_seconds, options.doorShape);
   const provenance = verdict.provenance ?? "unknown source";
 

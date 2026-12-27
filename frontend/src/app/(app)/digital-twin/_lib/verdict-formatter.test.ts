@@ -183,6 +183,35 @@ describe("summarizeVerdict — delivery instance", () => {
   });
 });
 
+describe("summarizeVerdict — a verdict the page calls blind", () => {
+  const prose = (driftClass: string, coverage: number | null) =>
+    summarizeVerdict("config", {
+      ...deliveryVerdict(driftClass, {}),
+      instance: "config",
+      coverage,
+    }).prose;
+
+  it("does not call a sub-space in sync while a part of it was not read", () => {
+    for (const clean of ["none", "ok", "in_sync"]) {
+      expect(prose(clean, 0)).toContain(
+        "Config is unknown — the observer reports no drift, but at least one part was not read."
+      );
+      // An answer without a coverage is not one with a coverage of none.
+      for (const coverage of [0.4, null]) {
+        expect(prose(clean, coverage)).toContain(
+          "Config is in sync — declared matches actual."
+        );
+      }
+    }
+  });
+
+  it("does not put every `unknown` down to a failed read", () => {
+    expect(prose("unknown", 0.6)).toContain(
+      "Config is unknown — the observer gave no usable verdict for your tenant."
+    );
+  });
+});
+
 describe("summarizeVerdict — the status word (plan 2026-10-23-console-presentation-spaces D3.3)", () => {
   const cited = {
     all_merged: true,

@@ -339,7 +339,7 @@ const OUTBOUND_BLIND = graded(
   FOUND_BLIND,
   outboundEnvelope(null),
   {
-    prose: `Outbound is unknown — the observer could not read this for your tenant. Coverage 0%, credibility 95%, ${NO_AGE}`,
+    prose: `Outbound is unknown — the observer gave no usable verdict for your tenant. Coverage 0%, credibility 95%, ${NO_AGE}`,
     freshness: UNSERVED,
   }
 );
