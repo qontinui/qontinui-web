@@ -100,7 +100,7 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
       DRILL
     );
     const refuted = within(line("did-not-hold")).getByRole("link", {
-      name: "84 days: 22 of 173 final verdicts did not hold →",
+      name: "Shipped in 84 days: 22 of 173 final verdicts did not hold →",
     });
     expect(refuted).toHaveAttribute("href", DRILL);
     expect(line("newest")).toHaveTextContent(/^Newest independent verdict: /);
@@ -120,7 +120,7 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
   it("shows 28 days as counts only while it holds under 30 final verdicts", async () => {
     await renderPage(readCorrectness());
     expect(line("28d")).toHaveTextContent(
-      /^Last 28 days, checked so far: 2 of 600, 1 of 2 held$/
+      /^Shipped in the last 28 days, checked so far: 2 of 600, 1 of 2 final verdicts held$/
     );
     expect(line("28d")).not.toHaveTextContent(/%|interval/);
   });
@@ -132,7 +132,7 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
       })
     );
     expect(line("28d")).toHaveTextContent(
-      /^Last 28 days, checked so far: 29 of 600, 29 of 29 held$/
+      /^Shipped in the last 28 days, checked so far: 29 of 600, 29 of 29 final verdicts held$/
     );
   });
 
@@ -149,7 +149,7 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
       })
     );
     expect(line("28d")).toHaveTextContent(
-      "Last 28 days: Independently checked 31 of 600 shipped (5%); of those with a final verdict, 27 of 30 held (90%, 95% interval 74–97%)"
+      "Shipped in the last 28 days: Independently checked 31 of 600 shipped (5%); of those with a final verdict, 27 of 30 held (90%, 95% interval 74–97%)"
     );
   });
 
@@ -163,10 +163,10 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
       "Independently checked 0 of 1273 shipped; 0 have a final verdict — no verdicts in window"
     );
     expect(line("28d")).toHaveTextContent(
-      "Last 28 days, checked so far: 0 of 600, 0 of 0 held — no verdicts in window"
+      "Shipped in the last 28 days, checked so far: 0 of 600, 0 of 0 final verdicts held — no verdicts in window"
     );
     expect(line("did-not-hold")).toHaveTextContent(
-      /^84 days: No final verdicts yet$/
+      /^Shipped in 84 days: No final verdicts yet$/
     );
     expect(line("newest")).toHaveTextContent(
       "Newest independent verdict: none recorded"
@@ -182,13 +182,21 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
       "Independently checked 2 of 1273 shipped (≤1%); none has a final verdict yet"
     );
     expect(line("28d")).toHaveTextContent(
-      /^Last 28 days, checked so far: 2 of 600, none with a final verdict yet$/
+      /^Shipped in the last 28 days, checked so far: 2 of 600, none with a final verdict yet$/
     );
     expect(
       within(line("did-not-hold")).getByRole("link", {
-        name: "84 days: No final verdicts yet; 2 requested or rechecked checks did not hold →",
+        name: "Shipped in 84 days: No final verdicts yet; 2 requested or rechecked checks did not hold →",
       })
     ).toHaveAttribute("href", DRILL);
+  });
+
+  it("says every shipped unit was checked, as 100%", async () => {
+    await renderPage(readCorrectness({ d84: { population: 179 } }));
+    expect(row()).toHaveTextContent(
+      "Not independently checked: 0 of 179 shipped in 84 days"
+    );
+    expect(line("84d")).toHaveTextContent("checked 179 of 179 shipped (100%)");
   });
 
   it("rounds no share to an end it did not reach", async () => {
@@ -311,7 +319,7 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
       "unknown"
     );
     expect(row()).toHaveTextContent(
-      "Not known — coord gave no reading of trust calibration."
+      "Not known — coord served a reading this page could not use."
     );
     expectNoReading();
     expect(screen.getByTestId("coord-home.strip.health")).toHaveTextContent(
@@ -352,7 +360,7 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
     renderInPresentationMode(<CoordHomePage />);
     await delivered();
     expect(line("84d")).toHaveTextContent(
-      "0 have a final verdict — none recorded in this window"
+      "0 have a final verdict — none yet on work shipped in this window"
     );
     const section = screen.getByTestId("coord-home.correct");
     expect(section).not.toHaveTextContent(/globex|pick 84d there/);
@@ -364,7 +372,7 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
     renderInPresentationMode(<CoordHomePage />);
     await delivered();
     expect(line("did-not-hold")).toHaveTextContent(
-      /^84 days: 22 of 173 final verdicts did not hold$/
+      /^Shipped in 84 days: 22 of 173 final verdicts did not hold$/
     );
   });
 });
