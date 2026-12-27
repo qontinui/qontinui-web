@@ -132,6 +132,7 @@ import {
   HEADROOM_MEANING,
   headroomSetBy,
   hostIsBindingConstraint,
+  launchThreadLimit,
   cpuTempReading,
   formatSliceLimit,
   psiHasAnyFigure,
@@ -1278,6 +1279,56 @@ function TemperatureCell({ row }: { row: StripRow }) {
   );
 }
 
+/** Threads against this machine's own limit, then the sessions. */
+function ThreadsCell({ row }: { row: StripRow }) {
+  const s = row.sample;
+  if (!s) return <span className="text-muted-foreground">unknown</span>;
+  const own = launchThreadLimit(s);
+  const threads = own ? `${own.used} of ${own.limit}` : s.thread_count;
+  return (
+    <Aged freshness={row.freshness}>
+      <span className="inline-flex flex-col leading-tight">
+        <span>
+          {threads == null ? (
+            <span className="text-muted-foreground">—</span>
+          ) : (
+            <span
+              className={
+                TONE_NUMBER[headroomTone(row.freshness, threadHeadroom(s))]
+              }
+            >
+              {threads}
+            </span>
+          )}
+          <span className="text-muted-foreground">{" / "}</span>
+          {s.active_terminal_sessions ?? (
+            <span className="text-muted-foreground">—</span>
+          )}
+        </span>
+        {row.freshness === "fresh" && s.launch_headroom === 0 && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span
+                className={`text-[10px] ${TONE_NUMBER.warn}`}
+                data-testid="fleet-resource-start-refused"
+              >
+                next automatic start refused
+              </span>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-xs text-[11px]">
+              {/* The sample carries the thread limit but no reason; the other
+                  resource that can refuse a start is memory. */}
+              {own && own.used > own.limit
+                ? `Threads are used up: ${own.used} running, this machine's own limit is ${own.limit}.`
+                : "The table Capacity on this page gives the reason."}
+            </TooltipContent>
+          </Tooltip>
+        )}
+      </span>
+    </Aged>
+  );
+}
+
 /** Free/total memory for the lane, plus the COUPLED figure on a WSL row. */
 function MemoryCell({ row }: { row: StripRow }) {
   const s = row.sample;
@@ -1981,7 +2032,12 @@ export function FleetResourceStrip({
                         live process cannot have zero threads, so a zero there
                         would read as maximally idle on the one column built to
                         catch a saturated one. A zero on the sessions half is a
-                        real reading — an idle runner — and prints as 0.
+                        real reading — an idle runner — and prints as 0. The
+                        number after &ldquo;of&rdquo; is this machine&apos;s own
+                        limit. Above it, its runner refuses the next automatic
+                        start. Too little free memory also refuses one. Threads
+                        that only wait are not counted. A number without a limit
+                        is the plain count of a machine that did not send one.
                       </TooltipContent>
                     </Tooltip>
                   </th>
@@ -2156,52 +2212,14 @@ export function FleetResourceStrip({
                           )}
                         </td>
                         {/*
-                          Threads / sessions. Rendered as two plain integers
-                          rather than a ratio, because neither has a ceiling
-                          ON THIS ROW to divide by: the blocking pool's 512 is
-                          a runtime default the process can be configured away
-                          from, and there is no session cap in the sample at
-                          all. Printing `540/512` would assert a ceiling this
-                          row never measured — the same mistake the module
-                          header forbids for memory, in the other direction.
-
-                          `??` and not `||`: a real 0 must print as 0, and
-                          only null/undefined becomes the dash. That matters
-                          most for the sessions half, where 0 is a legitimate
-                          reading (an idle runner) and the thread count beside
-                          it is what says whether idle is true.
+                          Threads / sessions. The threads stand beside this
+                          machine's OWN limit, which its runner sends on this
+                          row. Never coord's fleet-wide `thread_ceiling`: no
+                          runner enforces it. A real 0 prints as 0; only null
+                          or undefined becomes the dash.
                         */}
                         <td className="py-1.5 pr-3 tabular-nums text-[11px]">
-                          {s ? (
-                            <Aged freshness={row.freshness}>
-                              {s.thread_count == null ? (
-                                <span className="text-muted-foreground">—</span>
-                              ) : (
-                                <span
-                                  className={
-                                    TONE_NUMBER[
-                                      headroomTone(
-                                        row.freshness,
-                                        threadHeadroom(s)
-                                      )
-                                    ]
-                                  }
-                                >
-                                  {s.thread_count}
-                                </span>
-                              )}
-                              <span className="text-muted-foreground">
-                                {" / "}
-                              </span>
-                              {s.active_terminal_sessions ?? (
-                                <span className="text-muted-foreground">—</span>
-                              )}
-                            </Aged>
-                          ) : (
-                            <span className="text-muted-foreground">
-                              unknown
-                            </span>
-                          )}
+                          <ThreadsCell row={row} />
                         </td>
                         <td className="py-1.5 pr-3 tabular-nums text-[11px]">
                           <TemperatureCell row={row} />
