@@ -82,6 +82,7 @@ def _digest(value: str) -> str:
 _REFUSALS: list[tuple[str, dict[str, Any]]] = [
     ("subject_kind", {"subject_kind": "summary"}),
     ("subject_key", {"subject_key": ""}),
+    ("subject_key", {"subject_key": " \n\t"}),
     ("frozen_text", {"frozen_text": "", "frozen_digest": _digest("")}),
     ("frozen_text", {"frozen_text": " \n\t", "frozen_digest": _digest(" \n\t")}),
     ("frozen_digest", {"frozen_digest": _digest(_TEXT + " ")}),
@@ -91,9 +92,9 @@ _REFUSALS: list[tuple[str, dict[str, Any]]] = [
     ("payload", {"payload": "[]"}),
     ("payload", {"payload": "null"}),
     ("grammar_version", {"grammar_version": None}),
-    ("grammar_version", {"grammar_version": " "}),
+    ("grammar_version", {"grammar_version": " \n\t"}),
     ("grammar_version", {"subject_kind": "preregister", "grammar_version": ""}),
-    ("registered_by", {"registered_by": " "}),
+    ("registered_by", {"registered_by": " \n\t"}),
     ("amendments", {"amendments": "{}"}),
     ("amendments", {"amendments": "null"}),
     ("source", {"source": "backfill"}),
@@ -181,6 +182,7 @@ def test_every_statement_is_one_static_literal_in_one_transaction() -> None:
     for call in calls:
         assert call.sql is not None, "every op.execute takes ONE static literal"
         assert call.in_autocommit_block is False, call.sql
+        assert not text(call.sql)._bindparams, "a :word in the SQL is read as a bind"
         assert "CONCURRENTLY" not in call.sql.upper(), call.sql
         assert not re.search(r"\bDROP\b", call.sql, re.I), call.sql
 
@@ -264,6 +266,17 @@ def test_a_row_is_refused_by_that_constraint_alone(
 
 def test_a_row_needs_its_tenant(conn: Connection) -> None:
     _assert_only_refusal(conn, _FOREIGN, _row(str(uuid.uuid4())))
+
+
+@pytest.mark.parametrize(
+    ("name", "values"), [("subject_kind", _KINDS), ("source", _SOURCES)]
+)
+def test_the_vocabulary_is_closed(
+    db: Engine, name: str, values: tuple[str, ...]
+) -> None:
+    state = constraint_state(db, _TABLE, f"{_CK}{name}")
+    assert state is not None
+    assert sorted(re.findall(r"'(\w+)'", state.definition)) == sorted(values)
 
 
 def test_every_kind_and_source_is_accepted(conn: Connection) -> None:
