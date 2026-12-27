@@ -131,6 +131,10 @@ class FakeRedis:
     async def expire(self, key: str, seconds: int) -> None:
         self._check()
 
+    async def delete(self, key: str) -> None:
+        self._check()
+        self.data.pop(key, None)
+
     def evict(self, *kinds: str) -> None:
         for key in [k for k in self.data if any(f":{kind}:" in k for kind in kinds)]:
             del self.data[key]
@@ -819,6 +823,48 @@ async def test_an_unanswered_claim_does_not_hang_or_offer_a_link(
 
 
 @pytest.mark.asyncio
+async def test_a_cancelled_ask_does_not_block_the_next_one(
+    github: FakeGitHub, redis: FakeRedis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    github.publish("v1.0.14", BOUND)
+    await refresh()
+    current = (await resolver.load_state()).current
+    assert current is not None
+    asking = asyncio.Event()
+
+    async def hang(*_: object) -> None:
+        asking.set()
+        await asyncio.Event().wait()
+
+    with monkeypatch.context() as slow:
+        slow.setattr(resolver, "_get_json", hang)
+        visitor = asyncio.create_task(resolver.installer_link(current))
+        await asking.wait()
+        visitor.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await visitor
+    assert (await resolver.installer_link(current)).url is not None
+
+
+@pytest.mark.asyncio
+async def test_a_slow_github_gives_no_link_and_says_so(
+    github: FakeGitHub, redis: FakeRedis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    github.publish("v1.0.14", BOUND)
+    await refresh()
+    current = (await resolver.load_state()).current
+    assert current is not None
+
+    async def hang(*_: object) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(resolver, "_get_json", hang)
+    monkeypatch.setattr(resolver, "_LINK_ASK_SECONDS", 0.01)
+    link = await resolver.installer_link(current)
+    assert (link.url, link.problem) == (None, "asset_recheck_failed")
+
+
+@pytest.mark.asyncio
 async def test_a_redirect_to_an_unknown_host_is_not_passed_on(
     github: FakeGitHub, web: TestClient
 ) -> None:
@@ -1317,6 +1363,23 @@ async def test_a_refresh_leaves_the_last_calls_to_the_other_readers(
 
 
 @pytest.mark.asyncio
+async def test_a_withdrawn_release_also_leaves_the_last_calls(
+    github: FakeGitHub,
+    web: TestClient,
+    budget: async_sessionmaker[AsyncSession],
+) -> None:
+    release = github.publish("v1.0.14", BOUND)
+    await refresh()
+    github.withdraw(release)
+    github.rate_limit = calls_left(40)
+    await refresh()
+    assert_unavailable(web, "verified_release_withdrawn")
+    before = len(github.requests)
+    assert await refresh() == {"skipped": "github_budget_reserved"}
+    assert len(github.requests) == before
+
+
+@pytest.mark.asyncio
 async def test_a_low_budget_does_not_outlast_its_window(
     github: FakeGitHub, redis: FakeRedis, budget: async_sessionmaker[AsyncSession]
 ) -> None:
@@ -1388,6 +1451,65 @@ async def test_without_the_budget_table_releases_are_still_checked(
     github.rate_limit = calls_left(3)
     await refresh()
     assert (await refresh())["current"] == "1.0.14"
+
+
+@pytest.mark.asyncio
+async def test_a_busy_database_does_not_hold_up_a_download(
+    github: FakeGitHub,
+    web: TestClient,
+    budget: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    github.publish("v1.0.14", BOUND)
+    await refresh()
+
+    class NoConnectionFree:
+        async def __aenter__(self) -> None:
+            await asyncio.Event().wait()
+
+        async def __aexit__(self, *_: object) -> None: ...
+
+    monkeypatch.setattr(resolver, "AsyncSessionLocal", NoConnectionFree)
+    monkeypatch.setattr(resolver, "_BUDGET_SECONDS", 0.01)
+    github.rate_limit = calls_left(3)
+    assert web.get(DOWNLOAD).status_code == 302
+
+
+@pytest.mark.asyncio
+async def test_a_failed_second_download_keeps_the_verified_release(
+    github: FakeGitHub, web: TestClient, redis: FakeRedis
+) -> None:
+    github.publish("v1.0.14", BOUND)
+    await refresh()
+    redis.evict("sig", "digest")
+    github.broken_downloads = True
+    await refresh()
+    assert web.get(LATEST).json()["version"] == "1.0.14"
+    # Not a verdict that sticks: once it can be looked at, it is.
+    github.broken_downloads = False
+    assert (await refresh())["installers_hashed"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("github_down", [True, False])
+async def test_a_state_older_than_the_mark_is_not_kept(
+    github: FakeGitHub,
+    web: TestClient,
+    marks: FakeMarks,
+    monkeypatch: pytest.MonkeyPatch,
+    github_down: bool,
+) -> None:
+    release = github.publish("v1.0.14", BOUND)
+    await refresh()
+    # A newer one was verified and marked, but storing that state failed.
+    [mark] = marks.rows.values()
+    marks.rows[mark.key_id] = HighWater((1, 0, 15), mark.key_id, release["id"] + 99)
+    monkeypatch.setattr(resolver, "_budget_is_low", AsyncMock(return_value=True))
+    github.down = github_down
+    await refresh()
+    assert_unavailable(
+        web, "github_unreachable" if github_down else "verified_release_withdrawn"
+    )
 
 
 @pytest.mark.asyncio
