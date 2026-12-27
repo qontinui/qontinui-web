@@ -217,6 +217,9 @@ class CommandRelayService:
             RunnerResponseLostError: The Redis connection was lost while
                 waiting, so the response may have been missed. A kind of
                 ``RunnerCommandTimeoutError``.
+            redis.exceptions.ConnectionError: Redis dropped the connection
+                while subscribing or publishing. If it was publishing, the
+                command may have been sent.
         """
         if require_local_connection and not self._registry.can_send_to_runner(
             runner_id, path="dispatch", message_type=command.get("command")
