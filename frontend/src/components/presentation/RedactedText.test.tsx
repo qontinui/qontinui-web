@@ -147,6 +147,27 @@ describe("RedactedText", () => {
     );
     expect(container.innerHTML).not.toContain("Acme");
   });
+
+  it("withholds a first-party item of the security advisories' area", () => {
+    const { container } = render(
+      inLens(
+        true,
+        READY,
+        <RedactedText
+          text="Bump example-parser to 1.2.4"
+          repo="qontinui/qontinui-web"
+          descriptor={{ ...DESCRIPTOR, area: "dependency-advisories" }}
+          data-testid="title"
+        />
+      )
+    );
+    expect(screen.getByTestId("title")).toHaveTextContent(
+      "Plan · area withheld · draft"
+    );
+    expect(container.innerHTML).not.toContain("example-parser");
+    // The area would say why.
+    expect(container.innerHTML).not.toContain("advisories");
+  });
 });
 
 describe("useRedactor", () => {

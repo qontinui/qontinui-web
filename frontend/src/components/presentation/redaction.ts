@@ -14,7 +14,12 @@
  *   `name` with no owner, a host this module does not parse) → withheld;
  * - ANY of the item's repositories has an owner off the first-party list →
  *   withheld (an item spanning a client's repository is about that client);
- * - the text, or a repository name, contains a confidential term → withheld.
+ * - the text, or a repository name, contains a confidential term → withheld;
+ * - the item is about a security advisory → withheld. Such a title says which
+ *   of the tenant's packages can be attacked today, and no repository owner
+ *   vouches for that. An item is about one when its text holds an advisory id
+ *   or words such as "advisory", "vulnerable" or "security update", or when its
+ *   area is {@link SECURITY_ADVISORY_AREA}.
  *
  * Term matching is deliberately loose, because a miss shows a client's name to
  * a prospective client: case, accents, spacing and punctuation are all
@@ -65,6 +70,11 @@ export interface RedactionInput {
    * repository for an item that spans several. Absent or empty → withheld.
    */
   readonly repo: string | readonly string[] | null | undefined;
+  /**
+   * The item's structured description, where the caller has one. Its area is
+   * part of the decision ({@link SECURITY_ADVISORY_AREA}).
+   */
+  readonly descriptor?: RedactionDescriptor;
 }
 
 export type RedactionReason =
@@ -73,7 +83,8 @@ export type RedactionReason =
   | "scope-error"
   | "no-repo"
   | "foreign-owner"
-  | "confidential-term";
+  | "confidential-term"
+  | "security-advisory";
 
 export type RedactionVerdict =
   | { readonly show: true }
@@ -144,6 +155,27 @@ export function containsConfidentialTerm(
   });
 }
 
+/**
+ * The area of the work units about dependencies with an open security
+ * advisory. The advisory steward sets it (qontinui-claude-config
+ * `.claude/commands/advisory-steward.md`).
+ */
+export const SECURITY_ADVISORY_AREA = "dependency-advisories";
+
+/**
+ * The prefix of a public advisory id, a tool that reports advisories, or the
+ * words of a title about one or its fix, at the start of a word. Unlike a
+ * confidential term they are not matched on {@link normalizeForMatch}: without
+ * its spaces "enough samples" holds "ghsa".
+ */
+const SECURITY_ADVISORY_WORDS =
+  /(?:^|[^\p{L}\p{N}])(?:cves?(?!\p{L})|ghsa|pysec|rustsec|advisor(?:y|ies)|vulnerab|security[^\p{L}\p{N}]+(?:bump|fix|patch|release|support|update)|dependabot|(?:p?npm|cargo|pip)[^\p{L}\p{N}]+audit)/iu;
+
+/** Whether `text` says that it is about a security advisory. */
+export function namesSecurityAdvisory(text: string): boolean {
+  return SECURITY_ADVISORY_WORDS.test(text);
+}
+
 function reposOf(repo: RedactionInput["repo"]): string[] {
   if (repo === null || repo === undefined) return [];
   return (typeof repo === "string" ? [repo] : [...repo]).filter(
@@ -187,6 +219,12 @@ export function redactionVerdict(
   ) {
     return { show: false, reason: "confidential-term" };
   }
+  if (
+    namesSecurityAdvisory(input.text) ||
+    input.descriptor?.area === SECURITY_ADVISORY_AREA
+  ) {
+    return { show: false, reason: "security-advisory" };
+  }
   return { show: true };
 }
 
@@ -197,9 +235,10 @@ function presentField(value: string | null | undefined): string | null {
 
 /**
  * The descriptor line, `kind · area · status · age`. A missing field says it
- * is unknown; a field that may name someone the scope cannot clear says
- * `withheld`; a field the item's kind does not have (`notApplicable`) is left
- * out. The age is `presentationAge`'s: `now` defaults to the clock, and
+ * is unknown; a field that may name someone the scope cannot clear, and the
+ * area {@link SECURITY_ADVISORY_AREA}, which would say why the text is missing,
+ * say `withheld`; a field the item's kind does not have (`notApplicable`) is
+ * left out. The age is `presentationAge`'s: `now` defaults to the clock, and
  * `null` — a server or hydration render — states the instant instead.
  */
 export function describeRedacted(
@@ -222,11 +261,11 @@ export function describeRedacted(
       ? null
       : area === null
         ? "area unknown"
-        : terms === null
+        : terms === null ||
+            area === SECURITY_ADVISORY_AREA ||
+            checked(area) === WITHHELD
           ? `area ${WITHHELD}`
-          : checked(area) === WITHHELD
-            ? `area ${WITHHELD}`
-            : area,
+          : area,
     !applies("status")
       ? null
       : status === null

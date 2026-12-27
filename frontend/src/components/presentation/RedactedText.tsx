@@ -57,7 +57,7 @@ export function RedactedText({
       </span>
     );
   }
-  const verdict = redactionVerdict({ text, repo }, scope);
+  const verdict = redactionVerdict({ text, repo, descriptor }, scope);
   if (verdict.show) {
     return (
       <span className={className} data-testid={testId} data-redacted="false">
