@@ -347,8 +347,8 @@ app.add_middleware(
 app.include_router(api_router, prefix=settings.API_V1_STR)
 
 # Mount embedding service at /api/embeddings (no /v1 prefix — the Rust runner's
-# EmbeddingClient and the web backend's own semantic_search endpoint both call
-# http://127.0.0.1:8001/api/embeddings/compute-text directly).
+# EmbeddingClient and the web backend's own EmbeddingService call
+# /api/embeddings/compute-text on port 8001 directly).
 from app.api.embeddings import router as embeddings_router  # noqa: E402
 
 app.include_router(embeddings_router, prefix="/api/embeddings", tags=["embeddings"])

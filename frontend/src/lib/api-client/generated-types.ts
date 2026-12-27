@@ -25365,29 +25365,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/search/semantic-search": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Cross Entity Semantic Search
-         * @description Search across multiple entity types using semantic similarity.
-         *
-         *     Computes a MiniLM embedding of the query text, then searches across
-         *     the requested entity types using pgvector cosine similarity.
-         */
-        post: operations["api_v1_search_semantic_search_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/session-repository": {
         parameters: {
             query?: never;
@@ -54138,27 +54115,53 @@ export interface components {
             users_with_multiple_devices: number;
         };
         /**
-         * SemanticSearchResultItem
-         * @description A single semantic search result.
+         * SemanticSearchRequest
+         * @description Request for semantic search.
          */
-        SemanticSearchResultItem: {
-            /** Description */
-            description?: string | null;
-            /** Entity Type */
-            entity_type: string;
+        SemanticSearchRequest: {
             /**
-             * Id
-             * Format: uuid
+             * Limit
+             * @description Max results to return
+             * @default 20
              */
-            id: string;
-            /** Metadata */
-            metadata?: {
-                [key: string]: unknown;
-            } | null;
-            /** Similarity */
-            similarity: number;
-            /** Title */
-            title: string;
+            limit: number;
+            /**
+             * Min Similarity
+             * @description Minimum similarity threshold. CLIP text-to-image similarities typically range from 0.15-0.35, so 0.2 is a reasonable default.
+             * @default 0.2
+             */
+            min_similarity: number;
+            /**
+             * Query
+             * @description Search query text
+             */
+            query: string;
+            /**
+             * State Filter
+             * @description Filter by state ID
+             */
+            state_filter?: string | null;
+        };
+        /**
+         * SemanticSearchResponse
+         * @description Response from semantic search.
+         */
+        SemanticSearchResponse: {
+            /**
+             * Query
+             * @description The original search query
+             */
+            query: string;
+            /**
+             * Results
+             * @description List of search results
+             */
+            results: components["schemas"]["SearchResultItem"][];
+            /**
+             * Total Found
+             * @description Total number of results found
+             */
+            total_found: number;
         };
         /** SeriesPoint */
         SeriesPoint: {
@@ -62944,55 +62947,6 @@ export interface components {
              */
             size_bytes: number;
         };
-        /**
-         * SemanticSearchRequest
-         * @description Request payload for cross-entity semantic search.
-         */
-        app__schemas__semantic_search__SemanticSearchRequest: {
-            /**
-             * Entities
-             * @description Entity types to search across
-             * @default [
-             *       "execution_issue",
-             *       "domain_knowledge",
-             *       "project_embedding"
-             *     ]
-             */
-            entities: string[];
-            /**
-             * Limit
-             * @default 20
-             */
-            limit: number;
-            /**
-             * Min Similarity
-             * @default 0.5
-             */
-            min_similarity: number;
-            /**
-             * Project Id
-             * @description Optional project filter
-             */
-            project_id?: string | null;
-            /** Query Text */
-            query_text: string;
-            /** Severity Filter */
-            severity_filter?: string | null;
-            /** Status Filter */
-            status_filter?: string | null;
-        };
-        /**
-         * SemanticSearchResponse
-         * @description Response for cross-entity semantic search.
-         */
-        app__schemas__semantic_search__SemanticSearchResponse: {
-            /** Query Text */
-            query_text: string;
-            /** Results */
-            results: components["schemas"]["SemanticSearchResultItem"][];
-            /** Total Results */
-            total_results: number;
-        };
         /** Screenshot */
         app__schemas__snapshot__Screenshot: {
             /** Active States */
@@ -63173,55 +63127,6 @@ export interface components {
              * @description Total items
              */
             total: number;
-        };
-        /**
-         * SemanticSearchRequest
-         * @description Request for semantic search.
-         */
-        qontinui_schemas__api__rag__SemanticSearchRequest: {
-            /**
-             * Limit
-             * @description Max results to return
-             * @default 20
-             */
-            limit: number;
-            /**
-             * Min Similarity
-             * @description Minimum similarity threshold. CLIP text-to-image similarities typically range from 0.15-0.35, so 0.2 is a reasonable default.
-             * @default 0.2
-             */
-            min_similarity: number;
-            /**
-             * Query
-             * @description Search query text
-             */
-            query: string;
-            /**
-             * State Filter
-             * @description Filter by state ID
-             */
-            state_filter?: string | null;
-        };
-        /**
-         * SemanticSearchResponse
-         * @description Response from semantic search.
-         */
-        qontinui_schemas__api__rag__SemanticSearchResponse: {
-            /**
-             * Query
-             * @description The original search query
-             */
-            query: string;
-            /**
-             * Results
-             * @description List of search results
-             */
-            results: components["schemas"]["SearchResultItem"][];
-            /**
-             * Total Found
-             * @description Total number of results found
-             */
-            total_found: number;
         };
         /**
          * DiscoveredState
@@ -97368,7 +97273,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["qontinui_schemas__api__rag__SemanticSearchRequest"];
+                "application/json": components["schemas"]["SemanticSearchRequest"];
             };
         };
         responses: {
@@ -97378,7 +97283,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["qontinui_schemas__api__rag__SemanticSearchResponse"];
+                    "application/json": components["schemas"]["SemanticSearchResponse"];
                 };
             };
             /** @description Validation Error */
@@ -100746,39 +100651,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_search_semantic_search_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["app__schemas__semantic_search__SemanticSearchRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["app__schemas__semantic_search__SemanticSearchResponse"];
                 };
             };
             /** @description Validation Error */

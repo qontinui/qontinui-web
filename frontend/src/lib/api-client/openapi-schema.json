@@ -58278,10 +58278,32 @@
         "title": "SecurityWarnings",
         "type": "object"
       },
-      "SemanticSearchResultItem": {
-        "description": "A single semantic search result.",
+      "SemanticSearchRequest": {
+        "description": "Request for semantic search.",
         "properties": {
-          "description": {
+          "limit": {
+            "default": 20,
+            "description": "Max results to return",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "min_similarity": {
+            "default": 0.2,
+            "description": "Minimum similarity threshold. CLIP text-to-image similarities typically range from 0.15-0.35, so 0.2 is a reasonable default.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Min Similarity",
+            "type": "number"
+          },
+          "query": {
+            "description": "Search query text",
+            "minLength": 1,
+            "title": "Query",
+            "type": "string"
+          },
+          "state_filter": {
             "anyOf": [
               {
                 "type": "string"
@@ -58290,45 +58312,44 @@
                 "type": "null"
               }
             ],
-            "title": "Description"
-          },
-          "entity_type": {
-            "title": "Entity Type",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "metadata": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Metadata"
-          },
-          "similarity": {
-            "title": "Similarity",
-            "type": "number"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
+            "description": "Filter by state ID",
+            "title": "State Filter"
           }
         },
         "required": [
-          "entity_type",
-          "id",
-          "title",
-          "similarity"
+          "query"
         ],
-        "title": "SemanticSearchResultItem",
+        "title": "SemanticSearchRequest",
+        "type": "object"
+      },
+      "SemanticSearchResponse": {
+        "description": "Response from semantic search.",
+        "properties": {
+          "query": {
+            "description": "The original search query",
+            "title": "Query",
+            "type": "string"
+          },
+          "results": {
+            "description": "List of search results",
+            "items": {
+              "$ref": "#/components/schemas/SearchResultItem"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "total_found": {
+            "description": "Total number of results found",
+            "title": "Total Found",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "results",
+          "query",
+          "total_found"
+        ],
+        "title": "SemanticSearchResponse",
         "type": "object"
       },
       "SeriesPoint": {
@@ -80376,111 +80397,6 @@
         "title": "FileInfo",
         "type": "object"
       },
-      "app__schemas__semantic_search__SemanticSearchRequest": {
-        "description": "Request payload for cross-entity semantic search.",
-        "properties": {
-          "entities": {
-            "default": [
-              "execution_issue",
-              "domain_knowledge",
-              "project_embedding"
-            ],
-            "description": "Entity types to search across",
-            "items": {
-              "type": "string"
-            },
-            "title": "Entities",
-            "type": "array"
-          },
-          "limit": {
-            "default": 20,
-            "maximum": 100.0,
-            "minimum": 1.0,
-            "title": "Limit",
-            "type": "integer"
-          },
-          "min_similarity": {
-            "default": 0.5,
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Min Similarity",
-            "type": "number"
-          },
-          "project_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Optional project filter",
-            "title": "Project Id"
-          },
-          "query_text": {
-            "maxLength": 2000,
-            "minLength": 1,
-            "title": "Query Text",
-            "type": "string"
-          },
-          "severity_filter": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Severity Filter"
-          },
-          "status_filter": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Status Filter"
-          }
-        },
-        "required": [
-          "query_text"
-        ],
-        "title": "SemanticSearchRequest",
-        "type": "object"
-      },
-      "app__schemas__semantic_search__SemanticSearchResponse": {
-        "description": "Response for cross-entity semantic search.",
-        "properties": {
-          "query_text": {
-            "title": "Query Text",
-            "type": "string"
-          },
-          "results": {
-            "items": {
-              "$ref": "#/components/schemas/SemanticSearchResultItem"
-            },
-            "title": "Results",
-            "type": "array"
-          },
-          "total_results": {
-            "title": "Total Results",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "query_text",
-          "total_results",
-          "results"
-        ],
-        "title": "SemanticSearchResponse",
-        "type": "object"
-      },
       "app__schemas__snapshot__Screenshot": {
         "properties": {
           "active_states": {
@@ -80839,80 +80755,6 @@
           "has_more"
         ],
         "title": "Pagination",
-        "type": "object"
-      },
-      "qontinui_schemas__api__rag__SemanticSearchRequest": {
-        "description": "Request for semantic search.",
-        "properties": {
-          "limit": {
-            "default": 20,
-            "description": "Max results to return",
-            "maximum": 100.0,
-            "minimum": 1.0,
-            "title": "Limit",
-            "type": "integer"
-          },
-          "min_similarity": {
-            "default": 0.2,
-            "description": "Minimum similarity threshold. CLIP text-to-image similarities typically range from 0.15-0.35, so 0.2 is a reasonable default.",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Min Similarity",
-            "type": "number"
-          },
-          "query": {
-            "description": "Search query text",
-            "minLength": 1,
-            "title": "Query",
-            "type": "string"
-          },
-          "state_filter": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Filter by state ID",
-            "title": "State Filter"
-          }
-        },
-        "required": [
-          "query"
-        ],
-        "title": "SemanticSearchRequest",
-        "type": "object"
-      },
-      "qontinui_schemas__api__rag__SemanticSearchResponse": {
-        "description": "Response from semantic search.",
-        "properties": {
-          "query": {
-            "description": "The original search query",
-            "title": "Query",
-            "type": "string"
-          },
-          "results": {
-            "description": "List of search results",
-            "items": {
-              "$ref": "#/components/schemas/SearchResultItem"
-            },
-            "title": "Results",
-            "type": "array"
-          },
-          "total_found": {
-            "description": "Total number of results found",
-            "title": "Total Found",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "results",
-          "query",
-          "total_found"
-        ],
-        "title": "SemanticSearchResponse",
         "type": "object"
       },
       "qontinui_schemas__discovery__models__DiscoveredState": {
@@ -141792,7 +141634,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/qontinui_schemas__api__rag__SemanticSearchRequest"
+                "$ref": "#/components/schemas/SemanticSearchRequest"
               }
             }
           },
@@ -141803,7 +141645,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/qontinui_schemas__api__rag__SemanticSearchResponse"
+                  "$ref": "#/components/schemas/SemanticSearchResponse"
                 }
               }
             },
@@ -147725,53 +147567,6 @@
         "summary": "Get Screenshot",
         "tags": [
           "screenshots"
-        ]
-      }
-    },
-    "/api/v1/search/semantic-search": {
-      "post": {
-        "description": "Search across multiple entity types using semantic similarity.\n\nComputes a MiniLM embedding of the query text, then searches across\nthe requested entity types using pgvector cosine similarity.",
-        "operationId": "api_v1_search_semantic_search_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/app__schemas__semantic_search__SemanticSearchRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/app__schemas__semantic_search__SemanticSearchResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Cross Entity Semantic Search",
-        "tags": [
-          "semantic-search"
         ]
       }
     },
