@@ -26,11 +26,11 @@ export const COORDINATION_OVERVIEW_CAPTIONS = {
   "coordination-overview.strip": {
     title: "At a glance",
     oneLiner: copy`One headline for the whole view: whether anything needs the ${term("operator")}, whether anything is degrading, and which parts of the view could not be read.`,
-    // `deriveHomeStrip`: green only when every block was read, the sources
-    // list was served with nothing unread, nothing needs the operator,
-    // nothing is degrading and the latest read did not fail. Anything else
-    // floors it at amber, and its detail line says what was not read.
-    whyItMatters: copy`The headline turns green only when every part of the view was read and nothing needs attention, so a calm headline is a reading, never a default; anything the ${term("coord", "coordination service")} could not read keeps it amber, and the line under it says what.`,
+    // `deriveHomeStrip`: never green, because correctness is measured and not
+    // judged. The all-clear headline needs every block read, the sources list
+    // served with nothing unread, nothing needing the operator, nothing
+    // degrading and a latest read that did not fail.
+    whyItMatters: copy`The headline says nothing needs attention only when the parts it judges were read, so a calm headline is a reading, never a default; when the ${term("coord", "coordination service")} could not read something the headline says so, and the line under it says what.`,
   },
   "coordination-overview.needs-you": {
     title: "Waiting on the operator",

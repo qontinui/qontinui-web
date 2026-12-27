@@ -66,8 +66,9 @@
  * `does_not_know` source that is not `read` — floors the strip at amber
  * "cannot tell" (style guide R3, "amber also covers we do not know"; served
  * policy `ux-priorities` `a-status-signal-must-observe-the-state-it-names`).
- * Green is reachable only when every block was read, nothing needs the
- * operator and nothing is degrading.
+ * The strip is never green: Correct? is measured, not judged, so the calmest
+ * reading is amber with a headline naming the rows that were judged
+ * ({@link HomeStrip.allClear}).
  */
 
 import {
@@ -2079,7 +2080,7 @@ export interface HomeStrip {
   badges: HomeStripBadge[];
   /**
    * Every row the page JUDGES was read and is calm. The level stays amber
-   * even then: Correct? is a measurement no served threshold grades, so the
+   * even then: coord serves no bar for how much checking is enough, so the
    * all-clear names the rows it judged instead of painting the page green.
    */
   allClear: boolean;
