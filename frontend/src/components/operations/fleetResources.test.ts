@@ -46,6 +46,7 @@ import {
   HEADROOM_MEANING,
   historySwapRatio,
   hostIsBindingConstraint,
+  launchThreadLimit,
   pressureFormula,
   pressureLabel,
   pressureLineName,
@@ -1596,5 +1597,25 @@ describe("sliceTelemetryReading — non-slice keys, per-slice PSI, full and avg6
     expect(formatPsi(0)).toBe("0.0%");
     expect(formatPsi(1)).toBe("1.0%");
     expect(formatPsi(12.5)).toBe("12.5%");
+  });
+});
+
+describe("launchThreadLimit", () => {
+  it("pairs the graded threads with the machine's own limit", () => {
+    expect(
+      launchThreadLimit({ thread_graded: 302, thread_warn_ceiling: 404 })
+    ).toEqual({ used: 302, limit: 404 });
+  });
+
+  it("is null when either half was not sent", () => {
+    for (const row of [
+      null,
+      {},
+      { thread_graded: 302 },
+      { thread_graded: 302, thread_warn_ceiling: null },
+      { thread_graded: null, thread_warn_ceiling: 404 },
+    ]) {
+      expect(launchThreadLimit(row)).toBeNull();
+    }
   });
 });
