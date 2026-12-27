@@ -455,6 +455,8 @@ export interface ResourceSampleRow {
    */
   thread_graded?: number | null;
   thread_warn_ceiling?: number | null;
+  /** The runner's second, higher line. */
+  thread_critical_ceiling?: number | null;
   launch_headroom?: number | null;
   // -------------------------------------------------------------------------
   // The socket census — plan
@@ -1297,6 +1299,34 @@ export function launchThreadLimit(
   const limit = row?.thread_warn_ceiling;
   if (typeof used !== "number" || typeof limit !== "number") return null;
   return { used, limit };
+}
+
+/**
+ * The grade of the thread figure the row shows. Beside the machine's own limit
+ * it is graded by the machine's own two lines, both strictly above, as its
+ * runner does: over the limit is `warn`, over the critical line `breach`.
+ * `thread_headroom` is coord's grade against one line for the whole fleet, and
+ * applies only where the machine sent no limit of its own.
+ */
+export function shownThreadHeadroom(
+  row:
+    | Pick<
+        ResourceSampleRow,
+        | "thread_graded"
+        | "thread_warn_ceiling"
+        | "thread_critical_ceiling"
+        | "thread_headroom"
+      >
+    | null
+    | undefined
+): Headroom {
+  const own = launchThreadLimit(row);
+  if (!own) return threadHeadroom(row);
+  if (own.used <= own.limit) return "ok";
+  const critical = row?.thread_critical_ceiling;
+  return typeof critical === "number" && own.used > critical
+    ? "breach"
+    : "warn";
 }
 
 /**

@@ -30,7 +30,8 @@ import {
   type OverviewRead,
 } from "./ciDashboardStatus";
 
-/** A 24 hour figure that costs coord 12 to 20 seconds per read: read it seldom. */
+/** A 24 hour figure that is slow for coord, often far more than 5 seconds and
+ *  over 20 has been seen: read it seldom. */
 export const CI_ECONOMICS_POLL_MS = 300_000;
 
 /** A 2xx is a usable overview only when it carries both arrays. */
