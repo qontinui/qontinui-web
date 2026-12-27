@@ -17,7 +17,7 @@ import asyncio
 import base64
 import hashlib
 from collections.abc import AsyncGenerator, Collection
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
@@ -41,7 +41,9 @@ from sqlalchemy.ext.asyncio import (
 from app.api.v1.endpoints import releases as endpoint
 from app.core.config import settings
 from app.core.scheduler import SchedulerService, install_default_tasks
+from app.models.build_record import GithubRateBudget
 from app.models.runner_release import RunnerReleaseHighWater
+from app.services import github_rate_budget
 from app.services import runner_release_marks as mark_store
 from app.services import runner_releases as resolver
 from app.services.runner_release_marks import HighWater, MarkUnavailable
@@ -175,6 +177,8 @@ class FakeGitHub:
         self.asset_host = "release-assets.githubusercontent.com"
         self.authorized_hosts: set[str] = set()
         self.requests: list[str] = []
+        #: What the API says is left of the hour's calls, and when they refill.
+        self.rate_limit: dict[str, str] = {}
         self._next_id = 100
 
     def _asset(self, tag: str, name: str, data: bytes) -> dict[str, Any]:
@@ -255,7 +259,9 @@ class FakeGitHub:
             self.authorized_hosts.add(request.url.host)
         path = request.url.path
         if request.url.host == "api.github.com":
-            return self._api(path.removeprefix(API), request.url.params)
+            answer = self._api(path.removeprefix(API), request.url.params)
+            answer.headers.update(self.rate_limit)
+            return answer
         if self.broken_downloads:
             return httpx.Response(502)
         if request.url.host == self.asset_host:
@@ -335,6 +341,31 @@ def use_the_real_mark_store(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(resolver, "raise_marks", mark_store.raise_marks)
 
 
+@pytest.fixture(autouse=True)
+def plenty_of_github_calls(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    monkeypatch.setattr(settings, "GITHUB_VISIBILITY_TOKEN", "")
+    monkeypatch.setattr(resolver, "_budget_is_low", AsyncMock(return_value=False))
+
+
+@pytest_asyncio.fixture
+async def budget(
+    test_engine: AsyncEngine,
+    plenty_of_github_calls: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> AsyncGenerator[async_sessionmaker[AsyncSession], None]:
+    """The real ``web.github_rate_budget``, empty."""
+    sessions = async_sessionmaker(test_engine, expire_on_commit=False)
+    monkeypatch.setattr(resolver, "AsyncSessionLocal", sessions)
+    monkeypatch.setattr(resolver, "_budget_is_low", BUDGET_IS_LOW)
+    async with sessions.begin() as db:
+        await db.execute(delete(GithubRateBudget))
+    yield sessions
+    async with sessions.begin() as db:
+        await db.execute(delete(GithubRateBudget))
+
+
 @pytest.fixture
 def redis(monkeypatch: pytest.MonkeyPatch) -> FakeRedis:
     fake = FakeRedis()
@@ -372,6 +403,7 @@ def web(github: FakeGitHub, redis: FakeRedis) -> TestClient:
 
 
 refresh = resolver.refresh_verified_releases
+BUDGET_IS_LOW = resolver._budget_is_low
 
 
 def assert_unavailable(web: TestClient, reason: str) -> None:
@@ -768,7 +800,7 @@ async def test_the_link_and_the_claim_on_asking_for_it_expire(
         if ":link:" in key
     }
     # GitHub's own address dies after an hour.
-    assert expiries == {"": 300, ":claim": 30}
+    assert expiries == {"": 900, ":claim": 30}
 
 
 @pytest.mark.asyncio
@@ -1251,6 +1283,124 @@ async def test_a_failed_refresh_also_waits_before_the_next_one(
     assert await refresh() == {"skipped": "attempted_recently"}
     assert len(github.requests) == before
     assert 240 in redis.ex.values()
+
+
+# --- the hourly GitHub calls, shared with the build-record pages ------------
+
+
+def calls_left(
+    count: int, *, refill: timedelta = timedelta(minutes=30)
+) -> dict[str, str]:
+    reset = int((datetime.now(UTC) + refill).timestamp())
+    return {"x-ratelimit-remaining": str(count), "x-ratelimit-reset": str(reset)}
+
+
+@pytest.mark.asyncio
+async def test_a_refresh_leaves_the_last_calls_to_the_other_readers(
+    github: FakeGitHub,
+    web: TestClient,
+    budget: async_sessionmaker[AsyncSession],
+) -> None:
+    github.publish("v1.0.14", BOUND)
+    github.rate_limit = calls_left(41)
+    await refresh()
+    github.rate_limit = calls_left(40)
+    assert (await refresh())["current"] == "1.0.14"
+    before = len(github.requests)
+    assert await refresh() == {"skipped": "github_budget_reserved"}
+    assert len(github.requests) == before
+    # Still served, and the other readers see what we saw.
+    assert web.get(LATEST).json()["version"] == "1.0.14"
+    async with budget() as db:
+        assert await github_rate_budget.reserved(db, 40)
+        assert not await github_rate_budget.reserved(db, 39)
+
+
+@pytest.mark.asyncio
+async def test_a_low_budget_does_not_outlast_its_window(
+    github: FakeGitHub, redis: FakeRedis, budget: async_sessionmaker[AsyncSession]
+) -> None:
+    github.publish("v1.0.14", BOUND)
+    github.rate_limit = calls_left(3, refill=-timedelta(seconds=1))
+    await refresh()
+    assert (await refresh())["current"] == "1.0.14"
+
+
+@pytest.mark.asyncio
+async def test_a_low_budget_does_not_stop_the_search_for_a_first_release(
+    github: FakeGitHub, redis: FakeRedis, budget: async_sessionmaker[AsyncSession]
+) -> None:
+    github.rate_limit = calls_left(3)
+    assert (await refresh())["current"] is None
+    github.publish("v1.0.14", BOUND)
+    assert (await refresh())["current"] == "1.0.14"
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_for_the_rate_limit_is_recorded(
+    github: FakeGitHub,
+    redis: FakeRedis,
+    budget: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(github, "_api", lambda *_: httpx.Response(403))
+    github.rate_limit = calls_left(0)
+    assert await refresh() == {"failed": "github_unreachable"}
+    async with budget() as db:
+        assert await github_rate_budget.reserved(db, 0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("whose", ["ours", "theirs"])
+async def test_a_token_has_calls_of_its_own(
+    github: FakeGitHub,
+    redis: FakeRedis,
+    budget: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+    whose: str,
+) -> None:
+    if whose == "ours":
+        monkeypatch.setenv("GITHUB_TOKEN", "test-token")
+    else:
+        monkeypatch.setattr(settings, "GITHUB_VISIBILITY_TOKEN", "test-token")
+    github.publish("v1.0.14", BOUND)
+    github.rate_limit = calls_left(3)
+    await refresh()
+    async with budget() as db:
+        assert not await github_rate_budget.reserved(db, 60)
+        await github_rate_budget.record_reading(db, 3, None)
+        await db.commit()
+    assert (await refresh())["current"] == "1.0.14"
+
+
+@pytest.mark.asyncio
+async def test_without_the_budget_table_releases_are_still_checked(
+    github: FakeGitHub,
+    redis: FakeRedis,
+    budget: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken() -> AsyncSession:
+        raise OSError("no database")
+
+    monkeypatch.setattr(resolver, "AsyncSessionLocal", broken)
+    github.publish("v1.0.14", BOUND)
+    github.rate_limit = calls_left(3)
+    await refresh()
+    assert (await refresh())["current"] == "1.0.14"
+
+
+@pytest.mark.asyncio
+async def test_a_missing_link_is_asked_for_again_sooner_than_a_link(
+    github: FakeGitHub, web: TestClient, redis: FakeRedis
+) -> None:
+    release = github.publish("v1.0.14", BOUND)
+    await refresh()
+    github.withdraw(release)
+    assert web.get(DOWNLOAD).status_code == 503
+    assert [s for k, s in redis.ex.items() if ":link:" in k and "claim" not in k] == [
+        300
+    ]
 
 
 @pytest.mark.asyncio
