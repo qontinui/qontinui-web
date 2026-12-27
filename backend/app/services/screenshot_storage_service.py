@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.capture import CaptureScreenshot
+from app.services.image_decode_guard import open_upload
 from app.services.object_storage import object_storage
 from app.services.session_repository import SessionRepository
 from app.services.storage_service import StorageService
@@ -63,7 +64,7 @@ class ScreenshotStorageService:
 
         # Open image to get dimensions
         try:
-            image = Image.open(io.BytesIO(file_content))
+            image = open_upload(file_content)
             width, height = image.size
         except Exception as e:
             raise HTTPException(
