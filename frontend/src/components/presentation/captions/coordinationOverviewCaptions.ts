@@ -80,11 +80,11 @@ export const COORDINATION_OVERVIEW_CAPTIONS = {
     title: "Is the verified work correct?",
     oneLiner:
       "How much of the work the fleet reports as verified survives an independent check.",
-    // `CorrectSection`: "Not measured — no trust-calibration source" when no
-    // source exists, "Coord reports a correctness reading; this page does
-    // not render it yet" when one does; never a number.
+    // `CorrectSection`: what was never independently checked, then coverage
+    // and calibration over 84 and 28 days (`CorrectnessReading`); plain words
+    // and no number when coord gave no reading.
     whyItMatters:
-      "It is on the view before anything measures it, so the gap is visible: the view says plainly when it is not measured, or not shown yet, instead of showing a score.",
+      "It leads with the share nobody independent has checked, so a good result over a few checks cannot pass for all of the work, and it says plainly when there is no reading instead of showing a score.",
   },
   "coordination-overview.does-not-know": {
     title: "What this view does not know",

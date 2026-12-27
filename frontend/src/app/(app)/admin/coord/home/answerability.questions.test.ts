@@ -6,7 +6,8 @@
  * this file pins the fixture it runs FROM, so the test cannot drift from the
  * page it measures:
  *
- * - exactly the plan's ten questions, in order, verbatim;
+ * - exactly the plan's ten questions, in order, verbatim, then the ones
+ *   proposed since (marked so, and counted toward nothing until adopted);
  * - each names the door block that answers it and a page region that exists;
  * - an answer that turns on coord's `reason` lists that reason among its door
  *   fields, beside the field it qualifies;
@@ -30,6 +31,12 @@ const PLAN_QUESTIONS = [
   "Is the merge train moving?",
 ];
 
+/** Plan `2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers`. */
+const PROPOSED_QUESTIONS = [
+  "How much of what shipped was independently checked at all?",
+  "Is the independent checker still producing verdicts, and when did it last?",
+];
+
 /** Block → the region of `/admin/coord/home` that renders it. */
 const REGION_OF_BLOCK: Record<string, string> = {
   needs_me: "coord-home.needs-you",
@@ -41,6 +48,7 @@ const REGION_OF_BLOCK: Record<string, string> = {
 
 interface Question {
   id: string;
+  status?: "proposed";
   text: string;
   block: string;
   region: string;
@@ -64,10 +72,19 @@ describe("answerability.questions.json", () => {
   });
 
   it("carries exactly the plan's ten questions, in order, verbatim", () => {
-    expect(questions.map((q) => q.text)).toEqual(PLAN_QUESTIONS);
+    expect(
+      questions.filter((q) => q.status === undefined).map((q) => q.text)
+    ).toEqual(PLAN_QUESTIONS);
+  });
+
+  it("carries the proposed questions after them, marked proposed", () => {
+    expect(
+      questions.slice(PLAN_QUESTIONS.length).map((q) => [q.status, q.text])
+    ).toEqual(PROPOSED_QUESTIONS.map((text) => ["proposed", text]));
     expect(questions.map((q) => q.id)).toEqual(
-      PLAN_QUESTIONS.map((_, i) => `q${i + 1}`)
+      questions.map((_, i) => `q${i + 1}`)
     );
+    expect(fixture.pass_rule).toMatch(/proposed .* counts toward nothing/);
   });
 
   it.each(questions.map((q) => [q.id, q] as const))(
@@ -85,14 +102,14 @@ describe("answerability.questions.json", () => {
 
   // An independent session checks each answer against the door fields the
   // question names, so a field the right answer turns on must be among them.
-  // q5 and q8 pick their answer by coord's `reason` (the correctness reason;
-  // the initiative's reason, no_declared_link vs work_units_could_not_read).
+  // q8 picks its answer by coord's `reason` (the initiative's reason,
+  // no_declared_link vs work_units_could_not_read).
   const turnsOnReason = questions.filter((q) =>
     /coord's reason/.test(q.answer)
   );
 
   it("knows which answers turn on coord's reason", () => {
-    expect(turnsOnReason.map((q) => q.id)).toEqual(["q5", "q8"]);
+    expect(turnsOnReason.map((q) => q.id)).toEqual(["q8"]);
   });
 
   it.each(turnsOnReason.map((q) => [q.id, q] as const))(

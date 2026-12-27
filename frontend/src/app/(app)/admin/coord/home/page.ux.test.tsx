@@ -47,6 +47,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+import { readCorrectness } from "@/components/admin/coord/__fixtures__/correctnessInputs";
 import CoordHomePage from "./page";
 
 const CLASSES = {
@@ -84,7 +85,7 @@ export function oneUnitBody(overrides: Record<string, unknown> = {}) {
       ],
       stall_window_secs: 14 * 86_400,
     },
-    correctness: { state: "read" },
+    correctness: readCorrectness(),
     needs_me: { state: "read", items: [], total: 0, omitted: 0 },
     degradations: {
       state: "read",
@@ -522,7 +523,9 @@ describe("/admin/coord/home — the 2026-10-31 UX pass", () => {
         screen.getByTestId("coord-home.degrading.empty")
       ).toHaveTextContent("Nothing is degrading");
       const strip = screen.getByTestId("coord-home.strip.health");
-      expect(strip).toHaveAttribute("data-health-level", "green");
+      expect(strip).toHaveTextContent(
+        "Nothing needs you and nothing is degrading — correctness is measured, not judged"
+      );
       expect(strip).not.toHaveTextContent(/cannot tell/i);
     });
 
@@ -653,7 +656,9 @@ describe("/admin/coord/home — the 2026-10-31 UX pass", () => {
         screen.getByTestId("coord-home.degrading.empty")
       ).toHaveTextContent("Nothing is degrading");
       const strip = screen.getByTestId("coord-home.strip.health");
-      expect(strip).toHaveAttribute("data-health-level", "green");
+      expect(strip).toHaveTextContent(
+        "Nothing needs you and nothing is degrading — correctness is measured, not judged"
+      );
       expect(strip).not.toHaveTextContent(/cannot tell|may be cut/i);
     });
 
@@ -850,9 +855,8 @@ describe("/admin/coord/home — the 2026-10-31 UX pass", () => {
       expect(
         screen.getByTestId("coord-home.degrading.empty")
       ).toHaveTextContent("Nothing is degrading");
-      expect(screen.getByTestId("coord-home.strip.health")).toHaveAttribute(
-        "data-health-level",
-        "green"
+      expect(screen.getByTestId("coord-home.strip.health")).toHaveTextContent(
+        "Nothing needs you and nothing is degrading — correctness is measured, not judged"
       );
     });
 

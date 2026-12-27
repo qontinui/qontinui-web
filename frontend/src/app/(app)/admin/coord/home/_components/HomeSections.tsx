@@ -102,6 +102,15 @@ import {
   useSubjectText,
 } from "./HomeLens";
 import {
+  CORRECTNESS_DRILL_HREF,
+  CORRECTNESS_LEGEND,
+  couldNotLookText,
+  recentWindowText,
+  uncheckedText,
+  windowText,
+  type CorrectnessInputs,
+} from "@/components/admin/coord/correctnessReading";
+import {
   degradingCoverage,
   isRosterBindingFault,
   isRosterComplete,
@@ -2062,11 +2071,84 @@ export function OnTrackSection({
 // 5. Correct?
 // ---------------------------------------------------------------------------
 
+/** Words for a window with no final verdict while presenting: coord's are its own. */
+const PRESENTED_NO_VERDICT = "none recorded in this window";
+
+/**
+ * The reading under the Correct? row, always visible: 84 days, what its
+ * counts mean, the checks that did not hold, 28 days, and the newest verdict.
+ * The drill-down takes no window from its address and opens on 28 days, so
+ * the 84-day links say which window to pick there.
+ */
+function CorrectnessReading({ inputs }: { inputs: CorrectnessInputs }) {
+  const { presenting } = usePresentationMode();
+  const opens = useLinkOpens();
+  const { days28, days84, newestVerdictAt } = inputs;
+  const refuted = days84.calibration.refuted;
+  const noVerdict = (reason: string | null) =>
+    presenting || reason === null
+      ? PRESENTED_NO_VERDICT
+      : withoutVerdictWords(reason);
+  const pick84 = opens(CORRECTNESS_DRILL_HREF) ? (
+    <span className="text-xs text-muted-foreground"> (pick 84d there)</span>
+  ) : null;
+  const link = "underline underline-offset-2";
+  return (
+    <div
+      className="space-y-1 px-3 text-sm"
+      data-testid="coord-home.correct.reading"
+    >
+      <p className="m-0" data-testid="coord-home.correct.84d">
+        84 days:{" "}
+        <LensLink href={CORRECTNESS_DRILL_HREF} className={link}>
+          {windowText(days84, noVerdict(days84.calibration.reason))}
+        </LensLink>
+        {pick84}
+      </p>
+      <p
+        className="m-0 text-xs text-muted-foreground"
+        data-testid="coord-home.correct.legend"
+      >
+        {CORRECTNESS_LEGEND}
+      </p>
+      <p className="m-0" data-testid="coord-home.correct.did-not-hold">
+        {refuted === 0 ? (
+          "0 did not hold"
+        ) : (
+          <>
+            <LensLink href={CORRECTNESS_DRILL_HREF} className={link}>
+              {refuted} did not hold →
+            </LensLink>
+            {pick84}
+          </>
+        )}
+      </p>
+      <p className="m-0" data-testid="coord-home.correct.28d">
+        <LensLink href={CORRECTNESS_DRILL_HREF} className={link}>
+          {recentWindowText(days28, noVerdict(days28.calibration.reason))}
+        </LensLink>
+      </p>
+      <p className="m-0" data-testid="coord-home.correct.newest">
+        Newest independent verdict:{" "}
+        {newestVerdictAt === null ? (
+          "not served"
+        ) : (
+          <time dateTime={newestVerdictAt}>
+            {absoluteTime(newestVerdictAt)} ({relativeTime(newestVerdictAt)})
+          </time>
+        )}
+      </p>
+    </div>
+  );
+}
+
 /**
  * Correct? — one read-only row, present from day one so its absence is
- * visible. It carries no write control in either mode; the row's toggle is a
- * disclosure, and coord's reason token on its raw last line is the
- * operator's, not rendered while presenting (D3.3).
+ * visible, with coord's reading under it when there is one. It carries no
+ * write control in either mode; the row's toggle is a disclosure, and coord's
+ * reason token (hover and raw last line) is the operator's, not rendered
+ * while presenting (D3.3). A reading is reported as measured, never as calm:
+ * coord serves no bar for how much checking is enough.
  */
 export function CorrectSection({
   correctness,
@@ -2083,20 +2165,26 @@ export function CorrectSection({
   generatedAt?: string | null;
 }) {
   const { presenting } = usePresentationMode();
-  const measured = correctness.state === "read";
+  const { inputs, state } = correctness;
   // "No source" only when coord SAYS no source exists. Any other unread state
   // (could not read, stale, absent from the body) says nothing about a source.
   const noSource = correctnessHasNoSource(correctness);
   // A section with nothing built behind it is left out of the presented
   // page; the operator still sees it, so its absence stays visible there.
   if (correctLeftOut(correctness, presenting)) return null;
-  const label = measured
-    ? "Coord reports a correctness reading; this page does not render it yet"
+  const reason =
+    correctness.reason && !presenting
+      ? withoutVerdictWords(correctness.reason)
+      : undefined;
+  const label = inputs
+    ? uncheckedText(inputs.days84)
     : noSource
       ? "Not measured — no trust-calibration source"
-      : notReadSentence("trust calibration", correctness.state);
-  const why = measured
-    ? "The reading exists in coord's answer; it is not shown here."
+      : state === "could_not_read"
+        ? couldNotLookText(correctness.reason)
+        : notReadSentence("trust calibration", state);
+  const why = inputs
+    ? "Coord serves no bar for how much checking is enough, so this is a measurement, not a pass or a fail."
     : noSource
       ? "No source measures it yet, so this is not measured rather than zero."
       : "Until coord gives a full reading, it is unknown rather than zero.";
@@ -2105,21 +2193,25 @@ export function CorrectSection({
       className="space-y-2"
       data-ui-bridge-id="coord-home.correct"
       data-testid="coord-home.correct"
-      data-block-state={correctness.state}
+      data-block-state={state}
     >
       <RegionCaption region="correct" reading={{ generatedAt, kept: stale }} />
       <h2 className={HEADING}>Correct?</h2>
       <RecordRow
         identity="verified work"
-        label={label}
+        label={<span title={reason ?? label}>{label}</span>}
+        // The label says what a reading leaves unchecked; a "read" badge
+        // beside it would look like a verdict.
         status={
-          <HomeBadge
-            kind={measured ? "source_read" : "source_not_read"}
-            label={measured ? "read" : BLOCK_STATE_PHRASE[correctness.state]}
-          />
+          inputs ? undefined : (
+            <HomeBadge
+              kind="source_not_read"
+              label={BLOCK_STATE_PHRASE[state]}
+            />
+          )
         }
         attention={
-          HOME_ATTENTION_BY_KIND[measured ? "source_read" : "source_not_read"]
+          HOME_ATTENTION_BY_KIND[inputs ? "source_read" : "source_not_read"]
         }
         expanded={expanded}
         onToggle={onToggle}
@@ -2133,14 +2225,15 @@ export function CorrectSection({
             </p>
           }
           raw={
-            correctness.reason && !presenting ? (
+            reason ? (
               <span className="font-mono text-[10px] text-muted-foreground/60 break-all">
-                {withoutVerdictWords(correctness.reason)}
+                {reason}
               </span>
             ) : undefined
           }
         />
       </RecordRow>
+      {inputs && <CorrectnessReading inputs={inputs} />}
     </section>
   );
 }
