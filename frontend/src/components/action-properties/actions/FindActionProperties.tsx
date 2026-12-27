@@ -62,6 +62,7 @@ export function FindActionProperties({
           updateConfig={updateConfig}
         />
         <SearchStrategyOverride action={action} updateConfig={updateConfig} />
+        <DurationOverride action={action} updateConfig={updateConfig} />
         <TimingProperties action={action} updateConfig={updateConfig} />
       </>
     );
