@@ -98,7 +98,7 @@ async def test_a_full_pool_is_degraded_and_shows_its_counts(
     health = await main.health_check()
 
     assert health["status"] == "degraded"
-    assert health["redis"] == "error: Too many connections"
+    assert health["redis"] == "error: ConnectionError"
     assert health["checks"] == {"redis": False}
     assert health["redis_pool"] == {"in_use": 4, "capacity": 4, "occupancy": 1.0}
 
@@ -116,7 +116,7 @@ async def test_a_failing_gauge_is_not_an_outage(
 
     assert health["status"] == "healthy"
     assert health["checks"] == {"redis": True}
-    assert health["redis_pool"] == {"error": "no such field"}
+    assert health["redis_pool"] == {"error": "AttributeError"}
 
 
 @pytest.mark.asyncio
@@ -130,7 +130,7 @@ async def test_a_database_outage_names_no_check(
     health = await main.health_check()
 
     assert health["status"] == "degraded"
-    assert health["database"] == "error: database is down"
+    assert health["database"] == "error: OSError"
     assert (health["redis"] == "connected") is redis_up
     assert "checks" not in health
 
