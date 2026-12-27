@@ -53,12 +53,15 @@
 //      so a 504 costs one request and the next batch is the retry. Rule 1 is
 //      this hook's own single-flight, which predates `useSingleFlight`.
 //
-// Two reads sit OUTSIDE rule 1's batch latch, deliberately:
+// Three reads sit OUTSIDE rule 1's batch latch, deliberately:
 //
 //   - `fetchMergedPrs` runs on its own slower chain under its OWN latch
 //     (`mergedReadRef`, see `readMergedIfStale`), with no client retry, so it
 //     is single-flight too — just not behind the hot batch, which a 20 s
 //     merged read would otherwise starve.
+//   - `readEconomics` runs every 5 minutes on its own (`useSingleFlightPoll`),
+//     because inside the batch it would hold back the next read of the queue
+//     for up to 20 seconds.
 //   - `onSuggestionAction`'s `fetchSuggestions` re-read runs once per
 //     operator click, right after that click's POST, so the acted-on row
 //     leaves the list at once. It is operator-triggered and bounded by the
@@ -83,6 +86,7 @@ import {
 } from "@/lib/api/operations/prMerge";
 import { isMergedPr } from "./prPipeline";
 import { normalizeMergeEconomics } from "./mergeEconomics";
+import { useSingleFlightPoll } from "./useSingleFlightPoll";
 import type {
   BlastRadiusBlock,
   MergeEconomics,
@@ -165,6 +169,8 @@ export const MERGED_POLL_INTERVAL_MS = 60_000;
  * enough that a burst of events cannot start a burst of 14-21s reads.
  */
 const MERGED_MIN_AGE_MS = MERGED_POLL_INTERVAL_MS / 2;
+/** A 24 hour figure that costs coord 12 to 20 seconds per read: read it seldom. */
+export const ECONOMICS_POLL_INTERVAL_MS = 300_000;
 const REFETCH_DEBOUNCE_MS = 250;
 const MAX_RECONNECT_ATTEMPTS = 5;
 
@@ -229,12 +235,16 @@ export interface MergePipelineData {
    */
   mergedCount: number | null;
   /**
-   * Per-repo merge economics keyed by `owner/name`. Never null — it defaults
-   * to an empty map, and a 404 / coord-down / not-yet-deployed economics read
-   * keeps it empty, so prPipeline transparently falls back to its hardcoded
-   * thresholds + repo-name hint. There is no "loading" state to distinguish.
+   * Per-repo merge economics keyed by `owner/name`. Never null: it is empty
+   * until the first answer, and prPipeline then falls back to its hardcoded
+   * thresholds + repo-name hint. A failed read keeps the last answer. Read it
+   * with the two fields below, which say how old it is.
    */
   economicsByRepo: Record<string, MergeEconomics>;
+  /** Epoch ms of the last answer in `economicsByRepo`, `null` before the first. */
+  economicsReadAt: number | null;
+  /** Economics readings missed in a row since that answer; 0 after a good one. */
+  economicsMissed: number;
   suggestions: SuggestionRow[] | null;
   gateBlocks: BlastRadiusBlock[] | null;
   /**
@@ -283,6 +293,8 @@ export function useMergePipelineData(
   const [economicsByRepo, setEconomicsByRepo] = useState<
     Record<string, MergeEconomics>
   >({});
+  const [economicsReadAt, setEconomicsReadAt] = useState<number | null>(null);
+  const [economicsMissed, setEconomicsMissed] = useState(0);
   const [suggestions, setSuggestions] = useState<SuggestionRow[] | null>(null);
   const [suggestionBusy, setSuggestionBusy] = useState<number | null>(null);
   const [gateBlocks, setGateBlocks] = useState<BlastRadiusBlock[] | null>(null);
@@ -457,29 +469,47 @@ export function useMergePipelineData(
     }
   }, []);
 
-  // Per-repo merge economics — the CI-duration-aware severity input. Same
-  // best-effort + 404-tolerant contract as fetchPrs: coord may not have the
-  // `coord_query_merge_economics` read deployed yet (or it may be transiently
-  // down), in which case this stays an empty map and prPipeline falls back to
-  // its hardcoded thresholds + repo-name hint. Never surfaces an error.
-  // Tolerates three wire shapes: an object keyed by `owner/name`, a
-  // `{ repos: {...} }` wrapper, or an array of `{ repo, ...economics }`.
-  const fetchEconomics = useCallback(async () => {
+  // Per-repo merge economics: the CI-duration-aware severity input and the
+  // figures of the Train tab. A missed reading keeps the last answer and its
+  // time, and is counted, so the page can say how old its figures are.
+  const economicsAskedAtRef = useRef(0);
+  const readEconomics = useCallback(async (isCurrent: () => boolean) => {
+    if (document.hidden) return; // rule 3: hidden tabs do not poll
+    economicsAskedAtRef.current = Date.now();
     try {
-      // One shared normalizer (`mergeEconomics.ts`): coord's no-repo answer
-      // is `{as_of, repos: [ {repo, ...} ]}`, which the inline version here
-      // used to key by array INDEX.
-      const map = normalizeMergeEconomics(await fetchMergeEconomics()).byRepo;
-      if (!cleanedUpRef.current) setEconomicsByRepo(map);
-    } catch (err) {
-      if (httpStatusOf(err) === 404) {
-        if (!cleanedUpRef.current) setEconomicsByRepo({});
-        return;
+      const { byRepo, asOf } = normalizeMergeEconomics(
+        await fetchMergeEconomics()
+      );
+      // The web backend turns a coord that did not answer into a bare `{}`.
+      if (asOf === null && Object.keys(byRepo).length === 0) {
+        throw new Error("the answer held no merge figures");
       }
-      log.warn("fetchEconomics failed", err);
-      if (!cleanedUpRef.current) setEconomicsByRepo({});
+      if (!isCurrent()) return;
+      setEconomicsByRepo(byRepo);
+      setEconomicsReadAt(Date.now());
+      setEconomicsMissed(0);
+    } catch (err) {
+      log.warn("readEconomics failed, keeping the last answer", err);
+      if (isCurrent()) setEconomicsMissed((n) => n + 1);
     }
   }, []);
+  const { refresh: refreshEconomics } = useSingleFlightPoll(
+    readEconomics,
+    ECONOMICS_POLL_INTERVAL_MS
+  );
+  // A tab that was hidden skipped its readings: catch up when it is seen.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (
+        !document.hidden &&
+        Date.now() - economicsAskedAtRef.current >= ECONOMICS_POLL_INTERVAL_MS
+      ) {
+        void refreshEconomics();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [refreshEconomics]);
 
   const fetchSuggestions = useCallback(async () => {
     try {
@@ -603,7 +633,6 @@ export function useMergePipelineData(
       await Promise.all([
         fetchQueue(),
         fetchPrs(),
-        fetchEconomics(),
         fetchSuggestions(),
         fetchGateBlocks(),
       ]);
@@ -618,7 +647,6 @@ export function useMergePipelineData(
   }, [
     fetchQueue,
     fetchPrs,
-    fetchEconomics,
     fetchSuggestions,
     fetchGateBlocks,
     scheduleRefetch,
@@ -781,7 +809,7 @@ export function useMergePipelineData(
 
     // Hidden-gated like every other path into `fetchAll`: session-restore or
     // ctrl-clicking several dashboard tabs into the background would
-    // otherwise each fire 5 concurrent coord-backed requests before anything
+    // otherwise each fire 4 concurrent coord-backed requests before anything
     // is on screen, for tabs nobody is reading. `onVisibility`
     // fetches on first reveal, so nothing is lost.
     if (!document.hidden) void fetchAllRef.current();
@@ -922,6 +950,8 @@ export function useMergePipelineData(
     prsReadAt,
     mergedCount,
     economicsByRepo,
+    economicsReadAt,
+    economicsMissed,
     suggestions,
     gateBlocks,
     gateTotalBlocks,

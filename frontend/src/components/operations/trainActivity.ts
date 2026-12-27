@@ -60,7 +60,7 @@ import {
   type CandidateChurn,
 } from "./prPipeline";
 import { isInLine, isSkippedAttempt, stackWaitWords } from "./trainAttempt";
-import { formatStallAge, isAfter } from "./utils";
+import { clockTime, formatStallAge, isAfter } from "./utils";
 
 // ----------------------------------------------------------------------------
 // Proposal status classification
@@ -532,6 +532,22 @@ export interface RepoTrainRow {
   severity: PauseSeverity;
   /** Candidate-CI churn coord measured for this repo. Nulls are UNKNOWN. */
   churn: RepoCandidateChurn;
+  /** How often the train merges here, beside how long its tests take. */
+  pace: MergePace;
+}
+
+/** A short text for the row, with the sentence that explains it. */
+export interface MergePace {
+  text: string;
+  detail: string;
+}
+
+/** When coord last answered with the merge figures, and what was missed since. */
+export interface MergeFiguresRead {
+  /** Epoch ms of the last answer, `null` before the first. */
+  readAt: number | null;
+  /** Readings missed in a row since that answer. */
+  missed: number;
 }
 
 /**
@@ -1542,7 +1558,12 @@ export function buildRepoTrainRows(
       // `economicsFor`, not a direct index: coord keys by `owner/name` while
       // some row sources carry the short name, and the severity model already
       // resolves that — one normalizer, not two.
-      churn: deriveRepoChurn(economicsFor(repo, economicsByRepo)),
+      churn: economicsByRepo
+        ? deriveRepoChurn(economicsFor(repo, economicsByRepo))
+        : CHURN_STILL_READING,
+      pace: economicsByRepo
+        ? deriveMergePace(economicsFor(repo, economicsByRepo))
+        : { text: "merge pace: still reading", detail: STILL_READING },
     });
   }
 
@@ -1558,6 +1579,10 @@ function measured(v: number | null | undefined): number | null {
 function note(v: string | null | undefined): string | null {
   return typeof v === "string" && v.trim() ? v.trim() : null;
 }
+
+/** Holds before the first answer and after a failed first reading alike. */
+const STILL_READING =
+  "Still reading: coord has not answered yet, and the page asks every 5 minutes.";
 
 /**
  * The four per-repo churn readings from one economics row. An absent row
@@ -1599,6 +1624,73 @@ export function deriveRepoChurn(
       note: proposalAgeNote(econ, ageP90, ageSamples, ageBasis),
     },
   };
+}
+
+const CHURN_STILL_READING: RepoCandidateChurn = {
+  greenDiscarded: { value: null, note: STILL_READING },
+  baseMoveDiscards: { value: null, note: STILL_READING },
+  ciMinutesPerLand: { value: null, note: STILL_READING },
+  proposalAgeAtLandP90: { value: null, note: STILL_READING },
+};
+
+/** `8 h`, `1 h 51 min`, `57 min`; `round` says which way a part minute goes. */
+function hoursAndMinutes(secs: number, round: (n: number) => number): string {
+  const total = Math.max(1, round(secs / 60));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h} h` : `${h} h ${m} min`;
+}
+
+/** How often the train merges, beside how long its merge tests take. */
+export function deriveMergePace(econ: MergeEconomics | undefined): MergePace {
+  const lands = measured(econ?.lands_in_window);
+  const hours = measured(econ?.window_hours);
+  if (lands === null || hours === null || hours <= 0) {
+    return {
+      text: "merge pace unknown",
+      detail:
+        "Coord did not say how many changes the train merged in this repository.",
+    };
+  }
+  const p90 = measured(econ?.candidate_ci_p90_secs);
+  const runs = measured(econ?.sample_size);
+  const test = p90 !== null && p90 > 0 ? hoursAndMinutes(p90, Math.ceil) : null;
+  const pace =
+    lands > 0
+      ? `train merges every ${hoursAndMinutes((hours * 3600) / lands, Math.round)}`
+      : `train merged nothing in ${hours} h`;
+  const count =
+    `${lands} ${lands === 1 ? "change" : "changes"} merged by the train ` +
+    `in the last ${hours} hours.`;
+  const backing =
+    runs === null ? "" : ` (${runs} ${runs === 1 ? "run" : "runs"})`;
+  return {
+    text: `${pace}, ${test === null ? "test time unknown" : `most tests take under ${test}`}`,
+    detail:
+      test === null
+        ? `${count} Coord measured no merge test run in that time.`
+        : `${count} 9 of 10 merge test runs finished within ${test}${backing}.`,
+  };
+}
+
+/** The one line that dates every merge figure of the Train tab. */
+export function mergeFiguresLine({ readAt, missed }: MergeFiguresRead): {
+  text: string;
+  waiting: boolean;
+} {
+  if (readAt === null) {
+    return missed === 0
+      ? { text: "merge figures: still reading", waiting: false }
+      : { text: "merge figures could not be read", waiting: true };
+  }
+  // One missed reading is ordinary; two mean the figures are over 10 minutes old.
+  return missed >= 2
+    ? {
+        text: `merge figures not read since ${clockTime(readAt)}`,
+        waiting: true,
+      }
+    : { text: `merge figures read ${clockTime(readAt)}`, waiting: false };
 }
 
 /**
