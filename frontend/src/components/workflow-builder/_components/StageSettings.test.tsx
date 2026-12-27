@@ -41,4 +41,18 @@ describe("StageSettings", () => {
       modelOverrides: { agentic: { provider: other } },
     });
   });
+
+  it("removes a stage's overrides when the last one is cleared", () => {
+    const onUpdate = renderStage({
+      modelOverrides: { agentic: { provider: "claude_cli" } },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /per-phase/i }));
+    const select = screen
+      .getByTitle(/agentic/i)
+      .parentElement!.querySelector("select")!;
+    fireEvent.change(select, { target: { value: "" } });
+    expect(onUpdate).toHaveBeenCalledExactlyOnceWith({
+      modelOverrides: undefined,
+    });
+  });
 });
