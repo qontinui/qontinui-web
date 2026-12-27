@@ -76,6 +76,7 @@ import {
 } from "@/components/console/statusRow";
 import { httpBodyOf, httpStatusOf } from "@/components/admin/coord/httpStatus";
 import {
+  DIAL_UNREADABLE_TEXT,
   ROUTE_DISABLED_TEXT,
   classifyCoordError,
 } from "@/components/operations/coordPollError";
@@ -214,8 +215,10 @@ export type SpawnReadIssue =
   | { kind: "ledger_not_deployed"; reason: string }
   /** 404/405/501 — this deployment does not serve the route yet. */
   | { kind: "route_unavailable" }
-  /** coord answered `404 {"error": "route_disabled"}`: an operator switched it off. */
+  /** coord answered `404 {"error": "route_disabled"}`: the read is switched off. */
   | { kind: "route_disabled" }
+  /** coord answered `503 {"error": "dial_unreadable"}`: on or off is unknown. */
+  | { kind: "dial_unreadable" }
   /** The web gate: only a coord tenant admin may read the ledger. */
   | { kind: "forbidden" }
   | { kind: "tenant_not_resolved" }
@@ -364,9 +367,11 @@ export function classifySpawnError(
       return { kind: "deadline", budgetMs: verdict.budgetMs };
     case "route_disabled":
       return { kind: "route_disabled" };
+    case "dial_unreadable":
+      return { kind: "dial_unreadable" };
     case "route_unavailable":
       return { kind: "route_unavailable" };
-    default:
+    case "other":
       return { kind: "error", message: operationsErrorMessage(err) };
   }
 }
@@ -397,7 +402,9 @@ export function spawnIssueText(issue: SpawnReadIssue, subject: string): string {
     case "route_unavailable":
       return `Coord does not serve the spawn ledger yet, so ${subject} is unknown, not empty.`;
     case "route_disabled":
-      return `The spawn ledger read is ${ROUTE_DISABLED_TEXT} on coord, so ${subject} is unknown, not empty.`;
+      return `The spawn ledger read is ${ROUTE_DISABLED_TEXT}, so ${subject} is unknown, not empty.`;
+    case "dial_unreadable":
+      return `The spawn ledger read did not run: ${DIAL_UNREADABLE_TEXT}. So ${subject} is unknown, not empty.`;
     case "forbidden":
       return "Only a coord tenant admin of the active project may read the spawn ledger.";
     case "tenant_not_resolved":
@@ -437,7 +444,9 @@ export function spawnIssueTextFor(
     case "route_unavailable":
       return `The coordination service does not offer the record of spawn requests yet, so ${subject} is unknown, not empty.`;
     case "route_disabled":
-      return `The record of spawn requests is switched off by the operator, so ${subject} is unknown, not empty.`;
+      return `The record of spawn requests is switched off in the coordination service, so ${subject} is unknown, not empty.`;
+    case "dial_unreadable":
+      return `The coordination service could not tell whether the record of spawn requests is switched on, so ${subject} is unknown, not empty.`;
     case "forbidden":
       return `This account may not read the record of spawn requests, so ${subject} is unknown.`;
     case "tenant_not_resolved":

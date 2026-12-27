@@ -289,10 +289,22 @@ describe("classifySpawnError", () => {
     ).toEqual({ kind: "not_found" });
   });
 
-  it("names a route an operator switched off", () => {
+  it("names a route that is switched off, and one whose dial coord could not read", () => {
     expect(classifySpawnError(err(404, '{"error":"route_disabled"}'))).toEqual({
       kind: "route_disabled",
     });
+    expect(classifySpawnError(err(503, '{"error":"dial_unreadable"}'))).toEqual(
+      { kind: "dial_unreadable" }
+    );
+    expect(spawnIssueText({ kind: "route_disabled" }, "x")).toContain(
+      "switched off in coord, so x is unknown"
+    );
+    expect(spawnIssueText({ kind: "dial_unreadable" }, "x")).toContain(
+      "could not read whether this is switched on"
+    );
+    expect(
+      spawnIssueTextFor({ kind: "route_disabled" }, "x", true)
+    ).not.toContain("operator");
   });
 
   it("words any other failure as the operator sentence, not the raw request", () => {
@@ -315,6 +327,7 @@ describe("spawnIssueTextFor — a ledger issue in front of an outsider", () => {
     { kind: "window_mismatch", asked: "7d", answered: "24h" },
     { kind: "malformed" },
     { kind: "error", message: `GET ${SECRET} failed: 502` },
+    { kind: "dial_unreadable" },
   ];
 
   it("says every kind in fixed words while presenting: no failure text, no reason token, never 'coord'", () => {

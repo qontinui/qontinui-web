@@ -42,7 +42,11 @@ import {
   type RowStatus,
   type StatusPalette,
 } from "@/components/console";
-import { classifyCoordError } from "@/components/operations/coordPollError";
+import {
+  DIAL_UNREADABLE_TEXT,
+  ROUTE_DISABLED_TEXT,
+  classifyCoordError,
+} from "@/components/operations/coordPollError";
 import { httpBodyOf, httpStatusOf } from "@/components/admin/coord/httpStatus";
 import {
   formatAge,
@@ -402,6 +406,7 @@ export type ComputersReadIssue =
   | { kind: "route_unavailable" }
   | { kind: "schema_pending" }
   | { kind: "route_disabled" }
+  | { kind: "dial_unreadable" }
   | { kind: "deadline"; budgetMs: number | null }
   | { kind: "not_found" }
   | { kind: "forbidden" }
@@ -480,9 +485,11 @@ export function classifyComputersError(
       return { kind: "deadline", budgetMs: verdict.budgetMs };
     case "route_disabled":
       return { kind: "route_disabled" };
+    case "dial_unreadable":
+      return { kind: "dial_unreadable" };
     case "route_unavailable":
       return { kind: "route_unavailable" };
-    default:
+    case "other":
       return {
         kind: "error",
         message: err instanceof Error ? err.message : String(err),
@@ -519,7 +526,9 @@ export function readIssueText(issue: ComputersReadIssue): string {
     case "schema_pending":
       return "Coord's computers schema is not in its database yet (the migration has not reached it), so the fleet's computers are UNKNOWN — not an empty fleet.";
     case "route_disabled":
-      return "The computers read is disabled by an operator, so the fleet's computers are UNKNOWN on this page.";
+      return `The computers read is ${ROUTE_DISABLED_TEXT}, so the fleet's computers are UNKNOWN on this page.`;
+    case "dial_unreadable":
+      return `The computers read did not run: ${DIAL_UNREADABLE_TEXT}. The fleet's computers are UNKNOWN on this page.`;
     case "deadline":
       return `Coord gave up on the computers read at ${issue.budgetMs === null ? "its budget" : `${issue.budgetMs} ms`}, so nothing was measured — UNKNOWN.`;
     case "not_found":

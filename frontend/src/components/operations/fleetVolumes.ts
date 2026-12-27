@@ -27,6 +27,7 @@
 import {
   classifyCoordError,
   deadlineText,
+  DIAL_UNREADABLE_TEXT,
   ROUTE_DISABLED_TEXT,
 } from "./coordPollError";
 import type {
@@ -350,12 +351,13 @@ export function volumesFetchFromPayload(payload: unknown): VolumesFetch {
 /**
  * The {@link VolumesFetch} for a non-2xx fleet-volumes answer.
  *
- * Two coord answers get their own wording (plan
+ * Three coord answers get their own wording (plan
  * `2026-09-25-fleet-worktree-slots-hang-mechanism-and-safe-reland`, D2/D4):
  * a `503 {"error":"deadline","budget_ms":N}` is coord abandoning its own read
  * at its route budget — UNKNOWN, naming the budget — and a
- * `404 {"error":"route_disabled"}` is an operator having switched the read
- * off. Both are still `unavailable`: neither measured any disk.
+ * `404 {"error":"route_disabled"}` is the read having been switched off;
+ * a `503 {"error":"dial_unreadable"}` is coord not knowing whether it is. All
+ * three are still `unavailable`: none measured any disk.
  */
 export function volumesFetchFromFailure(
   status: number,
@@ -376,6 +378,14 @@ export function volumesFetchFromFailure(
       reason:
         `The fleet-volumes read is ${ROUTE_DISABLED_TEXT} (coord answered ` +
         "404 route_disabled), so no machine's disk is being read.",
+    };
+  }
+  if (verdict.kind === "dial_unreadable") {
+    return {
+      state: "unavailable",
+      reason:
+        `The fleet-volumes read did not run: ${DIAL_UNREADABLE_TEXT}. ` +
+        "No disk was measured by it, so every machine's disk is UNKNOWN.",
     };
   }
   return {
