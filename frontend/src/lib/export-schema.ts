@@ -83,8 +83,6 @@ export interface QontinuiConfig {
   categories: Category[]; // List of workflow categories with automation settings
   contexts?: Context[]; // AI context snippets for runner
   settings?: ConfigSettings;
-  schedules?: Schedule[]; // Automated workflow schedules
-  executionRecords?: ExecutionRecord[]; // Schedule execution history
 }
 
 /**
@@ -697,42 +695,4 @@ export interface PerformanceSettings {
   memoryLimit?: number; // MB
   cacheImages: boolean;
   optimizeSearch: boolean;
-}
-
-// Scheduler interfaces
-export type TriggerType = "TIME" | "INTERVAL" | "STATE" | "MANUAL";
-export type CheckMode = "CHECK_ALL" | "CHECK_INACTIVE_ONLY";
-export type ScheduleType = "FIXED_RATE" | "FIXED_DELAY";
-
-export interface Schedule {
-  id: string;
-  name: string;
-  workflowId: string; // Workflow ID
-  description?: string;
-  triggerType: TriggerType;
-  checkMode: CheckMode;
-  scheduleType: ScheduleType;
-  cronExpression?: string;
-  intervalSeconds?: number;
-  triggerState?: string;
-  maxIterations?: number;
-  stateCheckDelaySeconds: number;
-  stateRebuildDelaySeconds: number;
-  failureThreshold: number;
-  enabled: boolean;
-  createdAt?: string; // ISO 8601 date string
-  lastExecutedAt?: string; // ISO 8601 date string
-  projectName?: string;
-}
-
-export interface ExecutionRecord {
-  id: string;
-  scheduleId: string;
-  workflowId: string; // Workflow ID
-  startTime: string; // ISO 8601 date string
-  endTime?: string; // ISO 8601 date string
-  success: boolean;
-  iterationCount: number;
-  errors: string[];
-  metadata: Record<string, unknown>;
 }

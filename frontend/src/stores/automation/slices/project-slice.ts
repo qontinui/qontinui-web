@@ -118,9 +118,6 @@ export const createProjectSlice: StateCreator<
       state.screenshots.forEach((s) => {
         s.projectName = newName;
       });
-      state.schedules.forEach((s) => {
-        s.projectName = newName;
-      });
     });
 
     // Trigger save to persist
