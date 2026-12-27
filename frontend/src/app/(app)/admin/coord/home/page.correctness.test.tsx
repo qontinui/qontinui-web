@@ -100,7 +100,7 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
       DRILL
     );
     const refuted = within(line("did-not-hold")).getByRole("link", {
-      name: "22 of 173 final verdicts did not hold →",
+      name: "84 days: 22 of 173 final verdicts did not hold →",
     });
     expect(refuted).toHaveAttribute("href", DRILL);
     expect(line("newest")).toHaveTextContent(/^Newest independent verdict: /);
@@ -123,6 +123,17 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
       /^Last 28 days, checked so far: 2 of 600, 1 of 2 held$/
     );
     expect(line("28d")).not.toHaveTextContent(/%|interval/);
+  });
+
+  it("shows no 28-day rate at 29 final verdicts", async () => {
+    await renderPage(
+      readCorrectness({
+        d28: { verified: 29, survived: 29, refuted: 0, rate: 1, ci: [0.9, 1] },
+      })
+    );
+    expect(line("28d")).toHaveTextContent(
+      /^Last 28 days, checked so far: 29 of 600, 29 of 29 held$/
+    );
   });
 
   it("shows the 28-day rate from 30 final verdicts on", async () => {
@@ -154,7 +165,9 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
     expect(line("28d")).toHaveTextContent(
       "Last 28 days, checked so far: 0 of 600, 0 of 0 held — no verdicts in window"
     );
-    expect(line("did-not-hold")).toHaveTextContent(/^No final verdicts yet$/);
+    expect(line("did-not-hold")).toHaveTextContent(
+      /^84 days: No final verdicts yet$/
+    );
     expect(line("newest")).toHaveTextContent(
       "Newest independent verdict: none recorded"
     );
@@ -173,7 +186,7 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
     );
     expect(
       within(line("did-not-hold")).getByRole("link", {
-        name: "No final verdicts yet; 2 requested or rechecked checks did not hold →",
+        name: "84 days: No final verdicts yet; 2 requested or rechecked checks did not hold →",
       })
     ).toHaveAttribute("href", DRILL);
   });
@@ -333,7 +346,6 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
       verified: 0,
       survived: 0,
       refuted: 0,
-      otherRefuted: 1,
       reason: "globex probe found nothing",
     };
     serve(readCorrectness({ d84: none }));
@@ -343,8 +355,16 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
       "0 have a final verdict — none recorded in this window"
     );
     const section = screen.getByTestId("coord-home.correct");
-    expect(section).not.toHaveTextContent("→");
     expect(section).not.toHaveTextContent(/globex|pick 84d there/);
     expect(section.querySelector(`a[href="${DRILL}"]`)).toBeNull();
+  });
+
+  it("presents a check that did not hold without an arrow to no link", async () => {
+    serve(readCorrectness());
+    renderInPresentationMode(<CoordHomePage />);
+    await delivered();
+    expect(line("did-not-hold")).toHaveTextContent(
+      /^84 days: 22 of 173 final verdicts did not hold$/
+    );
   });
 });
