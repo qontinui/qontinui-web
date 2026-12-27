@@ -66500,7 +66500,15 @@
             "type": "integer"
           },
           "status": {
-            "$ref": "#/components/schemas/TaskRunStatus"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskRunStatus"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Status"
           },
           "summary": {
             "anyOf": [
@@ -66518,7 +66526,15 @@
             "type": "string"
           },
           "task_type": {
-            "$ref": "#/components/schemas/TaskType"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskType"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Task Type"
           },
           "updated_at": {
             "format": "date-time",
@@ -67098,7 +67114,7 @@
         "type": "object"
       },
       "TaskRunResponse": {
-        "description": "Response for a task run.",
+        "description": "Response for a task run.\n\n``task_type`` and ``status`` also admit other strings: the runner owns the\ntable and stores values the enums do not list, such as ``ai`` and ``paused``.",
         "properties": {
           "auto_continue": {
             "title": "Auto Continue",
@@ -67258,7 +67274,15 @@
             "type": "integer"
           },
           "status": {
-            "$ref": "#/components/schemas/TaskRunStatus"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskRunStatus"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Status"
           },
           "summary": {
             "anyOf": [
@@ -67276,7 +67300,15 @@
             "type": "string"
           },
           "task_type": {
-            "$ref": "#/components/schemas/TaskType"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskType"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Task Type"
           },
           "updated_at": {
             "format": "date-time",
@@ -148085,7 +148117,7 @@
         ]
       },
       "post": {
-        "description": "Create a new task run. Called by runner when starting a task. Posting a run you already own returns it.",
+        "description": "Create a new task run. Called by runner when starting a task. Posting a run you already own returns it, and a run stored without a project takes the posted one. 404 if you cannot edit that project.",
         "operationId": "api_v1_task_runs_post",
         "requestBody": {
           "content": {

@@ -138,7 +138,7 @@ OwnedTaskRunId = Annotated[UUID, Depends(_owned_task_run_id)]
     response_model=TaskRunResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create a new task run",
-    description="Create a new task run. Called by runner when starting a task. Posting a run you already own returns it.",
+    description="Create a new task run. Called by runner when starting a task. Posting a run you already own returns it, and a run stored without a project takes the posted one. 404 if you cannot edit that project.",
 )
 async def create_task_run(
     task_data: TaskRunCreate,
