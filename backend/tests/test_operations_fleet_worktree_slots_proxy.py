@@ -251,7 +251,7 @@ class TestFleetWorktreeSlotsProxy:
 # Plan ``2026-09-25-fleet-worktree-slots-hang-mechanism-and-safe-reland``
 # Phase 4. The dashboard renders two coord answers specifically: a
 # ``503 {"error":"deadline","budget_ms":N}`` as UNKNOWN naming the budget (D2),
-# and a ``404 {"error":"route_disabled"}`` as "disabled by operator" (D4). Both
+# and a ``404 {"error":"route_disabled"}`` as "switched off in coord" (D4). Both
 # fleet dashboard routes must hand those to the browser with the status AND
 # the JSON body unchanged — the generic ``_proxy_coord_get`` re-raised them as
 # an ``HTTPException`` whose detail string the error middleware folded into

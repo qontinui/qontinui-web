@@ -49,10 +49,12 @@ import { RESOURCE_POLL_INTERVAL_MS } from "./useFleetResourceSamples";
  * misread as route-unavailable):
  *
  * - `404 {"error":"route_disabled"}` — the route's kill switch or tenant dial
- *   is engaged: "disabled by operator". Before plan
+ *   is engaged: "switched off in coord". Before plan
  *   `2026-09-25-fleet-worktree-slots-hang-mechanism-and-safe-reland` Phase 4
- *   every 404 read "not shipped yet", which is a false reason for a route an
- *   operator switched off.
+ *   every 404 read "not shipped yet", which is a false reason for a route that
+ *   was switched off.
+ * - `503 {"error":"dial_unreadable"}` — coord could not read that dial, so
+ *   whether the route is on is UNKNOWN.
  * - `503 {"error":"deadline","budget_ms":N}` — coord abandoned the read at its
  *   route budget: UNKNOWN, naming the budget.
  * - Any other 404/405/501 — the route is not deployed (a router that knows the
