@@ -2474,6 +2474,11 @@ export function deriveHomeStrip(
   const allClear = attention === "none";
   if (allClear) attention = escalateAttention(attention, "waiting");
 
+  // A tenant whose shipped work has no final verdict has nothing measured yet.
+  const correctnessClause =
+    (view.correctness.inputs?.days84.calibration.n ?? 0) > 0
+      ? "correctness is measured, not judged"
+      : "no correctness verdict yet";
   const correctnessLeftOut = read.correctnessLeftOut === true;
   const unreadSentences = unread
     .filter((b) => !(correctnessLeftOut && b.block === "correctness"))
@@ -2533,7 +2538,7 @@ export function deriveHomeStrip(
     // makes that block unread, so a headline that let ANY unread block
     // override this would read "cannot tell" on a calm fleet. The clause
     // stays generic: the detail line names what is not read.
-    headline = `Nothing needs you and nothing is degrading — ${allClear ? "correctness is measured, not judged" : "part of this view is not read"}`;
+    headline = `Nothing needs you and nothing is degrading — ${allClear ? correctnessClause : "part of this view is not read"}`;
   } else if (
     nothingNeedsYou &&
     degradedRead &&
