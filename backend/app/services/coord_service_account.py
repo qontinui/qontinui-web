@@ -137,6 +137,12 @@ class CoordServiceAccountClient:
                 sleep_s = _RETRY_BACKOFF_S
             await asyncio.sleep(sleep_s)
 
+    async def check(self) -> None:
+        """A deploy candidate's half of :meth:`startup`: the same fail-fast
+        mint, without the refresh loop. Disabled → no-op."""
+        if self.enabled:
+            await self._mint()
+
     async def startup(self) -> None:
         """Called from app startup. Disabled → no-op. Enabled →
         fail-fast initial mint, then spawn the refresh loop."""
