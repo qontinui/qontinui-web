@@ -19,8 +19,9 @@ import {
 
 type Platform = "windows" | "macos" | "linux";
 
-// Asset + release shapes returned by the backend, which resolves "latest"
-// dynamically against the GitHub Releases API. The runner release pipeline
+// Asset + release shapes returned by the backend: the newest release whose
+// installer it verified against the updater signing key. An asset's `url` is a
+// path on our API that redirects to the file. The runner release pipeline
 // version-stamps every asset filename (e.g. `Qontinui.Runner_1.0.1_x64-setup.exe`),
 // so GitHub's `/releases/latest/download/<file>` permalink can't be hardcoded —
 // the version changes every release. We read the live asset list instead.
@@ -39,11 +40,12 @@ interface LatestRelease {
   tag: string | null;
   name: string | null;
   published_at: string | null;
-  html_url: string;
+  // Null when no release is available.
+  html_url: string | null;
   prerelease: boolean;
   assets: ReleaseAsset[];
-  // False when GitHub couldn't be reached; the page degrades to the GitHub
-  // releases link rather than showing stale/absent versions.
+  // False when the backend has no release whose signature it verified; `reason`
+  // says why.
   available: boolean;
   reason: string | null;
 }

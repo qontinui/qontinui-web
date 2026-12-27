@@ -24906,10 +24906,11 @@ export interface paths {
         };
         /**
          * Download Latest Runner
-         * @description 302-redirect to the best matching installer in the latest release.
+         * @description 302-redirect to the verified installer.
          *
-         *     Public, no auth. Used directly as the ``href`` for download buttons so the
-         *     URL is permanent and version-free.
+         *     Public, no auth. Used as the ``href`` of download buttons, so the URL is
+         *     permanent and version-free. ``kind`` and ``arch`` are preferences: the one
+         *     verified Windows installer is handed out whatever they say.
          */
         get: operations["api_v1_releases_runner_download_get"];
         put?: never;
@@ -24929,12 +24930,37 @@ export interface paths {
         };
         /**
          * Get Latest Runner Release
-         * @description Return metadata + classified installer assets for the latest release.
+         * @description The newest verified release and its installer.
          *
-         *     Public, no auth. The download page renders the version and per-platform
-         *     buttons from this payload instead of hardcoding a version.
+         *     Public, no auth. Always 200: a public page must not turn an upstream outage
+         *     into a server error, so an unavailable release is stated in the body.
          */
         get: operations["api_v1_releases_runner_latest_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/releases/runner/updater/latest.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Runner Updater Manifest
+         * @description The Tauri updater manifest for the newest version-bound release.
+         *
+         *     Public, no auth. Only a release whose signature carries ``version:`` is
+         *     announced: an installed runner refuses any other. 503 rather than 204 when
+         *     there is none, because 204 tells the updater "you are up to date" while a
+         *     503 sends it to its next endpoint.
+         */
+        get: operations["api_v1_releases_runner_updater_latest_json_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -43723,6 +43749,51 @@ export interface components {
              */
             shape: "structured" | "prose_only" | "unreadable_block" | "rows_not_recorded" | "rows_unread";
         };
+        /** LatestRunnerRelease */
+        LatestRunnerRelease: {
+            /**
+             * Assets
+             * @default []
+             */
+            assets: components["schemas"]["RunnerReleaseAsset"][];
+            /** Authenticode */
+            authenticode?: boolean | null;
+            /** Available */
+            available: boolean;
+            /** Checked At */
+            checked_at?: string | null;
+            /** Html Url */
+            html_url?: string | null;
+            /** Name */
+            name?: string | null;
+            /**
+             * Platforms
+             * @default []
+             */
+            platforms: ("windows" | "macos" | "linux")[];
+            /**
+             * Prerelease
+             * @default false
+             */
+            prerelease: boolean;
+            /**
+             * Previous
+             * @default []
+             */
+            previous: components["schemas"]["PreviousRunnerRelease"][];
+            /** Published At */
+            published_at?: string | null;
+            /** Reason */
+            reason?: ("verification_pending" | "github_unreachable" | "no_verified_release" | "verified_release_withdrawn" | "verification_store_unavailable" | "no_trusted_key" | "asset_changed" | "asset_recheck_failed") | null;
+            /** Sha256 */
+            sha256?: string | null;
+            /** Tag */
+            tag?: string | null;
+            /** Verified */
+            verified: boolean;
+            /** Version */
+            version?: string | null;
+        };
         /**
          * LearnedWorkflowResponse
          * @description Schema for learned workflow response.
@@ -48684,6 +48755,19 @@ export interface components {
              */
             screenshot_id: string;
         };
+        /** PreviousRunnerRelease */
+        PreviousRunnerRelease: {
+            /** Asset Name */
+            asset_name: string;
+            /** Notes Url */
+            notes_url: string;
+            /** Published At */
+            published_at: string | null;
+            /** Sha256 */
+            sha256: string;
+            /** Version */
+            version: string;
+        };
         /** PriceTierRead */
         PriceTierRead: {
             /**
@@ -52610,6 +52694,54 @@ export interface components {
             last_connected_at_ms?: number | null;
             /** Last Error */
             last_error?: string | null;
+        };
+        /** RunnerReleaseAsset */
+        RunnerReleaseAsset: {
+            /**
+             * Arch
+             * @enum {string}
+             */
+            arch: "x64" | "arm64" | "unknown";
+            /** Content Type */
+            content_type: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "msi" | "exe" | "dmg" | "appimage" | "deb";
+            /** Name */
+            name: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "windows" | "macos" | "linux";
+            /** Sha256 */
+            sha256: string;
+            /** Signature Url */
+            signature_url: string;
+            /** Size */
+            size: number;
+            /** Url */
+            url: string;
+        };
+        /** RunnerReleaseUnavailable */
+        RunnerReleaseUnavailable: {
+            /**
+             * Available
+             * @default false
+             * @constant
+             */
+            available: false;
+            /** Checked At */
+            checked_at?: string | null;
+            /** Message */
+            message: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "verification_pending" | "github_unreachable" | "no_verified_release" | "verified_release_withdrawn" | "verification_store_unavailable" | "no_trusted_key" | "asset_changed" | "asset_recheck_failed";
         };
         /**
          * RunnerStatus
@@ -60087,6 +60219,26 @@ export interface components {
          * @enum {string}
          */
         UpdateStrategyEnum: "pull_only" | "pull_build";
+        /** UpdaterManifest */
+        UpdaterManifest: {
+            /** Notes */
+            notes: string;
+            /** Platforms */
+            platforms: {
+                [key: string]: components["schemas"]["UpdaterPlatform"];
+            };
+            /** Pub Date */
+            pub_date?: string | null;
+            /** Version */
+            version: string;
+        };
+        /** UpdaterPlatform */
+        UpdaterPlatform: {
+            /** Signature */
+            signature: string;
+            /** Url */
+            url: string;
+        };
         /**
          * UploadIntent
          * @description Ask for where to put one blob. ``tier`` is the RECORD's tier; a
@@ -99513,13 +99665,11 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            200: {
+            302: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": unknown;
-                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -99528,6 +99678,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Nothing verified can be handed out; `reason` says why. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunnerReleaseUnavailable"];
                 };
             };
         };
@@ -99547,7 +99706,36 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["LatestRunnerRelease"];
+                };
+            };
+        };
+    };
+    api_v1_releases_runner_updater_latest_json_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdaterManifest"];
+                };
+            };
+            /** @description Nothing verified can be handed out; `reason` says why. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunnerReleaseUnavailable"];
                 };
             };
         };
