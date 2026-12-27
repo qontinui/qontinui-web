@@ -80,10 +80,14 @@ function PlanItem({ plan, complete }: { plan: GroupPlan; complete: boolean }) {
     status: status?.label ?? null,
     at: time?.at ?? null,
   };
-  // The link's URL carries the slug, so a plan whose text the lens withholds
-  // is not linked in presentation mode: the href would show what the
-  // descriptor hides.
-  const linkable = !presenting || redactionVerdict({ text, repo }, scope).show;
+  // The link's URL carries the slug, so in presentation mode a plan is linked
+  // only when the lens shows its text AND its slug: the href would show what
+  // the descriptor hides, and a slug can name what the title does not.
+  const linkable =
+    !presenting ||
+    [text, plan.slug].every(
+      (shown) => redactionVerdict({ text: shown, repo, descriptor }, scope).show
+    );
   const title = (
     <RedactedText
       text={text}

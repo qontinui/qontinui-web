@@ -244,6 +244,7 @@ export {
   WITHHELD,
   containsConfidentialTerm,
   describeRedacted,
+  namesSecurityAdvisory,
   normalizeForMatch,
   redactionVerdict,
   repoOwnerOf,
