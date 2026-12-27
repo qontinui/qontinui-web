@@ -573,7 +573,8 @@ export interface RepoCandidateChurn {
   greenDiscarded: ChurnReading;
   /** `base_mismatch_discards` — candidates discarded because main moved. */
   baseMoveDiscards: ChurnReading;
-  /** `candidate_ci_minutes_per_land` — CI minutes burnt per land. */
+  /** `second_slot.total_ci_minutes_per_land`: CI minutes of the merge train's
+   *  test runs per land. The note names both parts. */
   ciMinutesPerLand: ChurnReading;
   /** `proposal_age_at_land_p90_secs` — p90 SECONDS from a PR's first
    *  proposal to its land. A duration, rendered as one. */
@@ -1614,15 +1615,57 @@ export function deriveRepoChurn(
       value: measured(econ.base_mismatch_discards),
       note: note(econ.base_mismatch_discards_basis) ?? coverage,
     },
-    ciMinutesPerLand: {
-      value: measured(econ.candidate_ci_minutes_per_land),
-      note: coverage,
-    },
+    ciMinutesPerLand: ciMinutesReading(econ),
     proposalAgeAtLandP90: {
       // A negative age is coord clock skew, not a fast land: UNKNOWN.
       value: ageP90 !== null && ageP90 >= 0 ? ageP90 : null,
       note: proposalAgeNote(econ, ageP90, ageSamples, ageBasis),
     },
+  };
+}
+
+/** The merge train's test time per land, with the two parts it is made of. */
+function ciMinutesReading(econ: MergeEconomics): ChurnReading {
+  const total = measured(econ.second_slot?.total_ci_minutes_per_land);
+  const last = measured(econ.candidate_ci_minutes_per_land);
+  if (total === null) {
+    const why =
+      econ.lands_in_window === 0
+        ? "nothing landed in the time coord looked at"
+        : (note(econ.second_slot?.total_ci_minutes_per_land_basis)?.replace(
+            /^null — /,
+            ""
+          ) ?? "coord sent no reason");
+    return {
+      value: null,
+      note:
+        last === null
+          ? `Unknown: ${why}.`
+          : `The sum is unknown: ${why}. Test runs right before landing alone took ${formatChurnValue(last)} CI minutes per landed change.`,
+    };
+  }
+  const sum = `${formatChurnValue(total)} CI minutes per landed change in the merge train`;
+  const notCounted = "Tests on the pull request's own branch are not counted.";
+  if (total === 0) {
+    return {
+      value: total,
+      note: `${sum}: coord saw no finished test run. ${notCounted}`,
+    };
+  }
+  if (last === null) {
+    return {
+      value: total,
+      note: `${sum}. Coord did not say how it splits into test runs right before landing and test runs started early. ${notCounted}`,
+    };
+  }
+  // From the rounded figures, so that the two parts add up to the sum.
+  const early = (Math.round(total * 10) - Math.round(last * 10)) / 10;
+  return {
+    value: total,
+    note:
+      early <= 0
+        ? `${sum}. All of it was for test runs right before landing; no test run was started early. ${notCounted}`
+        : `${sum}: ${formatChurnValue(last)} for test runs right before landing and ${formatChurnValue(early)} for test runs started early, while the changes ahead were still waiting. The early part is somewhat too high, because it counts every workflow from start to end. ${notCounted}`,
   };
 }
 
@@ -1728,7 +1771,7 @@ function proposalAgeNote(
 
 /**
  * Render one churn reading: the number, or `—` for UNKNOWN. A ratio keeps one
- * decimal (`47.4` CI min / land); a count prints whole.
+ * decimal (`47.4` train CI min / land); a count prints whole.
  */
 export function formatChurnValue(value: number | null): string {
   if (value === null) return "—";
