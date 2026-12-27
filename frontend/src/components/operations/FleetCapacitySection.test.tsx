@@ -84,6 +84,14 @@ const UNMEASURED = capacityDevice({
   machine_key: "nawa",
   label: "nawa",
   sample_age_s: null,
+  active_sessions: {
+    state: "unknown",
+    reason: "no runner sample in the lookback",
+  },
+  session_target: {
+    state: "unknown",
+    reason: "no runner sample in the lookback",
+  },
   free_cpu_cores: {
     state: "unknown",
     reason: "no runner sample in the lookback",
@@ -145,6 +153,49 @@ describe("FleetCapacitySection — a measured machine", () => {
     expect(within(row).queryByTestId("fleet-capacity-unknown")).toBeNull();
   });
 
+  it("shows the sessions running, the room for them and the free places", () => {
+    const { rerender } = render(
+      <FleetCapacitySection capacity={read(capacityBody([capacityDevice()]))} />
+    );
+    let cell = screen.getByTestId("fleet-capacity-sessions");
+    expect(cell).toHaveTextContent("2 / 5");
+    expect(cell).toHaveTextContent("3 free");
+    expect(cell).not.toHaveTextContent("coord starts no sessions here");
+
+    rerender(
+      <FleetCapacitySection
+        capacity={read(
+          capacityBody([
+            capacityDevice({
+              agent_lane: { state: "closed", by: "closed_by_role" },
+            }),
+          ])
+        )}
+      />
+    );
+    cell = screen.getByTestId("fleet-capacity-sessions");
+    expect(cell).toHaveTextContent("2 / 5");
+    expect(cell).toHaveTextContent("coord starts no sessions here");
+  });
+
+  it("says why the room for sessions is unknown beside a known count", () => {
+    render(
+      <FleetCapacitySection
+        capacity={read(
+          capacityBody([
+            capacityDevice({
+              session_target: { state: "unknown", reason: "no slot count" },
+            }),
+          ])
+        )}
+      />
+    );
+    const cell = screen.getByTestId("fleet-capacity-sessions");
+    expect(cell).toHaveTextContent("2 / UNKNOWN");
+    expect(cell).toHaveTextContent("no slot count");
+    expect(cell).not.toHaveTextContent("free");
+  });
+
   it("summarises and lists the legacy-versus-model parity readout", () => {
     render(
       <FleetCapacitySection capacity={read(capacityBody([capacityDevice()]))} />
@@ -166,6 +217,7 @@ describe("FleetCapacitySection — UNKNOWN renders as UNKNOWN, never 0", () => {
     const row = rowFor("nawa");
     expect(row).toHaveAttribute("data-capacity-state", "unknown");
     for (const id of [
+      "fleet-capacity-sessions",
       "fleet-capacity-free-cpu",
       "fleet-capacity-free-ram",
       "fleet-capacity-age",
@@ -175,6 +227,9 @@ describe("FleetCapacitySection — UNKNOWN renders as UNKNOWN, never 0", () => {
       expect(cell).toHaveTextContent("UNKNOWN");
       expect(cell).not.toHaveTextContent(/\b0\b/);
     }
+    expect(
+      within(row).getByTestId("fleet-capacity-sessions")
+    ).toHaveTextContent("no runner sample in the lookback");
     const slots = within(row).getByTestId("fleet-capacity-slots");
     for (const cls of ["S", "C3", "C1", "C2", "B"]) {
       const li = slots.querySelector(`[data-work-class="${cls}"]`)!;
