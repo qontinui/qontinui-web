@@ -14,6 +14,7 @@
  * - the surface's palette agrees with its attention table.
  */
 
+import { readCorrectness } from "@/components/admin/coord/__fixtures__/correctnessInputs";
 import { summarizeMachineHealth } from "@/components/admin/coord/machineHealth";
 import { describe, expect, it } from "vitest";
 import { paletteDisagreements } from "@/components/console/attention";
@@ -70,7 +71,7 @@ import {
 
 const CLASSES = Object.fromEntries(UNIT_CLASSES.map((c) => [c, 1]));
 
-/** A body whose every block is `read` and calm — the only green one. */
+/** A body whose every block is `read` and calm — the only all-clear one. */
 function calmBody(): Record<string, unknown> {
   return {
     schema: 1,
@@ -83,7 +84,7 @@ function calmBody(): Record<string, unknown> {
       groups: [],
       stall_window_secs: 1_209_600,
     },
-    correctness: { state: "read", reason: null, inputs: {} },
+    correctness: readCorrectness(),
     needs_me: { state: "read", items: [], total: 0, omitted: 0 },
     degradations: {
       state: "read",
@@ -136,9 +137,14 @@ const UNREAD_VERB: Record<string, string> = {
 };
 
 describe("deriveHomeStrip — never green over what it does not know", () => {
-  it("is green for a body whose every block is read and calm (the control)", () => {
+  it("gives the all-clear for a body whose every block is read and calm, and stays amber (the control)", () => {
     const strip = deriveHomeStrip(parseProjectState(calmBody()), CALM_MACHINES);
-    expect(strip.level).toBe("green");
+    expect(strip.allClear).toBe(true);
+    // Correct? is measured, not judged: no reading of it makes the page green.
+    expect(strip.level).toBe("amber");
+    expect(strip.headline).toBe(
+      "Nothing needs you and nothing is degrading — correctness is measured, not judged"
+    );
   });
 
   const cases = (Object.keys(BLOCK_KEY) as HomeBlock[]).flatMap((block) =>
@@ -154,7 +160,7 @@ describe("deriveHomeStrip — never green over what it does not know", () => {
         state,
       };
       const strip = deriveHomeStrip(parseProjectState(body), CALM_MACHINES);
-      expect(strip.level).not.toBe("green");
+      expect(strip.allClear).toBe(false);
       expect(strip.detail).toContain(
         `${UNREAD_NOUN[block]} ${UNREAD_VERB[state]}.`
       );
@@ -168,8 +174,8 @@ describe("deriveHomeStrip — never green over what it does not know", () => {
       const body = calmBody();
       body.needs_me = { ...(body.needs_me as object), state: raw };
       expect(
-        deriveHomeStrip(parseProjectState(body), CALM_MACHINES).level
-      ).not.toBe("green");
+        deriveHomeStrip(parseProjectState(body), CALM_MACHINES).allClear
+      ).toBe(false);
     }
   );
 
@@ -178,6 +184,7 @@ describe("deriveHomeStrip — never green over what it does not know", () => {
     body.does_not_know = [{ source: "fleet_health roster", state: "stale" }];
     const strip = deriveHomeStrip(parseProjectState(body), CALM_MACHINES);
     expect(strip.level).toBe("amber");
+    expect(strip.allClear).toBe(false);
   });
 
   it("is not green when does_not_know is absent", () => {
@@ -202,6 +209,7 @@ describe("deriveHomeStrip — never green over what it does not know", () => {
     ];
     const strip = deriveHomeStrip(parseProjectState(body), CALM_MACHINES);
     expect(strip.level).toBe("amber");
+    expect(strip.allClear).toBe(false);
     expect(strip.headline).toMatch(
       /^Nothing needs you and nothing is degrading — part of this view is not read$/
     );
@@ -211,6 +219,7 @@ describe("deriveHomeStrip — never green over what it does not know", () => {
   it("is amber 'cannot tell' before any read", () => {
     const strip = deriveHomeStrip(null);
     expect(strip.level).toBe("amber");
+    expect(strip.allClear).toBe(false);
     expect(strip.headline).toMatch(/Cannot tell/);
     // Every count is a dash; the no-change badge leads with its count.
     expect(
@@ -257,8 +266,8 @@ describe("deriveHomeStrip — never green over what it does not know", () => {
       declared: [{ id: "drain:1", declared: true }],
     };
     expect(
-      deriveHomeStrip(parseProjectState(drained), CALM_MACHINES).level
-    ).toBe("green");
+      deriveHomeStrip(parseProjectState(drained), CALM_MACHINES).allClear
+    ).toBe(true);
   });
 
   it("renders the stall badge in plain words with its unit, never 'stalled'", () => {
@@ -389,9 +398,10 @@ describe("the surface's palette", () => {
 describe("review fixes — the strip over a partly-known view", () => {
   it("is not green when the latest poll failed over a calm last-good view (R6)", () => {
     const view = parseProjectState(calmBody());
-    expect(deriveHomeStrip(view, CALM_MACHINES).level).toBe("green");
+    expect(deriveHomeStrip(view, CALM_MACHINES).allClear).toBe(true);
     const strip = deriveHomeStrip(view, { ...CALM_MACHINES, stale: true });
     expect(strip.level).toBe("amber");
+    expect(strip.allClear).toBe(false);
     expect(strip.headline).toMatch(/at the last good read \(/);
   });
 
@@ -423,6 +433,7 @@ describe("review fixes — the strip over a partly-known view", () => {
     expect(view.degradations.open).toBeNull();
     const strip = deriveHomeStrip(view, CALM_MACHINES);
     expect(strip.level).toBe("amber");
+    expect(strip.allClear).toBe(false);
     expect(strip.badges.find((b) => b.key === "degraded")?.label).toBe(
       "degraded –"
     );
@@ -931,6 +942,7 @@ describe("round-7 review — blank recommendations, link targets, windows", () =
       stale: true,
     });
     expect(strip.level).toBe("amber");
+    expect(strip.allClear).toBe(false);
     expect(strip.headline).toMatch(
       /^Cannot tell now — the latest read failed, at the last good read/
     );
@@ -1613,7 +1625,7 @@ describe("round-8 review — R8 for what the view does not know", () => {
         },
       ];
       const strip = deriveHomeStrip(parseProjectState(body), CALM_MACHINES);
-      expect(strip.level).toBe("green");
+      expect(strip.allClear).toBe(true);
       const badge = strip.badges.find((b) => b.key === "unknown");
       expect(badge?.label).toBe("unknown sources 0");
     });
@@ -1628,7 +1640,7 @@ describe("round-8 review — R8 for what the view does not know", () => {
         },
       ];
       const strip = deriveHomeStrip(parseProjectState(body), CALM_MACHINES);
-      expect(strip.level).not.toBe("green");
+      expect(strip.allClear).toBe(false);
       expect(strip.badges.find((b) => b.key === "unknown")?.label).toBe(
         "unknown sources 1"
       );
@@ -2062,7 +2074,7 @@ describe("needs_me questions_coverage — a stale scan's counts are never defini
     )!;
     expect(nothingNeedsYou(view.needsMe)).toBe(false);
     const strip = deriveHomeStrip(view, CALM_MACHINES);
-    expect(strip.level).not.toBe("green");
+    expect(strip.allClear).toBe(false);
     expect(strip.headline).not.toMatch(/^Nothing needs you/);
     expect(strip.detail).toContain(
       "Coord says its count of the decisions that need you may be off."
@@ -2176,7 +2188,7 @@ describe("needs_me questions_coverage — a stale scan's counts are never defini
         })
       )!;
       expect(nothingNeedsYou(view.needsMe)).toBe(true);
-      expect(deriveHomeStrip(view, CALM_MACHINES).level).toBe("green");
+      expect(deriveHomeStrip(view, CALM_MACHINES).allClear).toBe(true);
     }
   });
 
