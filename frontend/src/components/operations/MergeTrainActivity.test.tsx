@@ -655,7 +655,7 @@ describe("MergeTrainActivity candidate-CI churn", () => {
   });
 });
 
-describe("MergeTrainActivity merge pace", () => {
+describe("MergeTrainActivity backlog and merge pace", () => {
   const WEB = "qontinui/qontinui-web";
   const TEXT = "train merges every 1 h 51 min, most tests take under 57 min";
   const DETAIL =
@@ -683,15 +683,60 @@ describe("MergeTrainActivity merge pace", () => {
     );
   });
 
+  it("backlog: amber over the limit, on the row from 45rem on and in the opened row", () => {
+    const text = "backlog takes 47 days, limit 3 days";
+    const economics = (verdict: string) => ({
+      [WEB]: {
+        repo_intake: {
+          verdict,
+          backlog_days: 47.17,
+          open_nondraft_prs: 155,
+          lands_per_day: 3.29,
+          window_days: 7,
+          max_days: 3,
+          basis: "pr_backlog",
+        },
+      },
+    });
+    const { unmount } = renderTab({
+      prs: [pr()],
+      economics: economics("HOLD"),
+    });
+    const backlog = screen.getByTestId(`train-backlog-${WEB}`);
+    expect(backlog).toHaveTextContent(text);
+    expect(backlog.className).toContain("text-amber-200");
+    expect(backlog).toHaveAttribute(
+      "title",
+      expect.stringContaining("155 open pull requests")
+    );
+    expectRowKeyedReveal(backlog, "@min-[45rem]/train-row:inline");
+    expandRow(WEB);
+    expect(screen.getByTestId(`train-backlog-detail-${WEB}`)).toHaveTextContent(
+      `${text}. 155 open pull requests`
+    );
+    unmount();
+
+    renderTab({ prs: [pr()], economics: economics("LAUNCH") });
+    expect(screen.getByTestId(`train-backlog-${WEB}`).className).not.toContain(
+      "text-amber-200"
+    );
+  });
+
   it("says still reading before the first answer, and unknown only after one", () => {
     const { unmount } = renderTab({ prs: [pr()] });
     expect(screen.getByTestId(`train-pace-${WEB}`)).toHaveTextContent(
       "merge pace: still reading"
     );
+    expect(screen.getByTestId(`train-backlog-${WEB}`)).toHaveTextContent(
+      "backlog: still reading"
+    );
     unmount();
     renderTab({ prs: [pr()], economics: {} });
     expect(screen.getByTestId(`train-pace-${WEB}`)).toHaveTextContent(
       "merge pace unknown"
+    );
+    expect(screen.getByTestId(`train-backlog-${WEB}`)).toHaveTextContent(
+      "backlog unknown"
     );
   });
 
