@@ -13,6 +13,7 @@ import contextlib
 import io
 import pickle
 import struct
+import time
 import warnings
 import zlib
 from pathlib import Path
@@ -130,6 +131,96 @@ def test_ordinary_uploads_open_from_bytes_and_from_a_file(
     for source in (data, io.BytesIO(data)):
         with open_upload(source) as image:
             assert (image.format, image.size) == (expected, (48, 32))
+
+
+def jpeg_with_scans(count: int, *, metadata: bytes = b"", tail: bytes = b"") -> bytes:
+    """A progressive 48x32 JPEG whose last scan is repeated up to ``count``."""
+    buffer = io.BytesIO()
+    Image.new("L", (48, 32)).save(buffer, "JPEG", progressive=True)
+    data = buffer.getvalue()
+    last = data[data.rindex(b"\xff\xda") : -2]
+    app1 = b"\xff\xe1" + struct.pack(">H", len(metadata) + 2) + metadata
+    scans = last * (count - data.count(b"\xff\xda"))
+    return data[:2] + app1 + data[2:-2] + scans + b"\xff\xd9" + tail
+
+
+TOO_MANY_SCANS = "The JPEG holds more than 50 scans or 2000 segments."
+
+
+def test_a_jpeg_of_too_many_scans_is_refused(decoded: list[tuple[int, int]]) -> None:
+    refusal = refused(jpeg_with_scans(51))
+    assert (refusal.code, refusal.message) == ("image_unreadable", TOO_MANY_SCANS)
+    assert decoded == []
+
+
+@pytest.mark.parametrize("where", ["metadata", "tail"])
+def test_only_the_pictures_own_scans_count(where: str) -> None:
+    """Not those of a thumbnail in its metadata, nor bytes after its end."""
+    others = b"\xff\xda\x00\x02" * 16_000
+    extra = {where: others if where == "metadata" else others * 2}
+    with open_upload(io.BytesIO(jpeg_with_scans(50, **extra))) as image:
+        image.load()
+        assert image.size == (48, 32)
+
+
+@pytest.mark.parametrize(
+    "between",
+    [
+        b"\xff\xd0",
+        b"\xff\x01",
+        b"\xff\xff\xff",
+        b"\x00\x12\xff\x00",
+        b"\xff\x02",  # libjpeg skips it; read as a segment, it hides 64 KB
+        b"\xff\xbf",
+    ],
+)
+def test_bytes_between_scans_do_not_hide_them(between: bytes) -> None:
+    data = jpeg_with_scans(11)
+    at = data.rindex(b"\xff\xda")
+    scan = data[at:-2]
+    hidden = data[:at] + (between + scan) * 60 + data[-2:]
+    assert refused(hidden).message == TOO_MANY_SCANS
+
+
+@pytest.mark.parametrize("frame", [0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF])
+def test_an_arithmetic_coded_jpeg_is_refused(frame: int) -> None:
+    data = jpeg_with_scans(11).replace(b"\xff\xc2", bytes([0xFF, frame]), 1)
+    assert refused(data).message == "An arithmetic-coded JPEG is not accepted."
+
+
+def test_a_jpeg_of_too_many_segments_is_refused() -> None:
+    data = jpeg_with_scans(11)
+    comment = b"\xff\xfe\x00\x02"
+    assert refused(data[:2] + comment * 2_001 + data[2:]).message == TOO_MANY_SCANS
+    with open_upload(data[:2] + comment * 1_900 + data[2:]) as image:
+        assert image.size == (48, 32)
+
+
+@pytest.mark.parametrize(
+    "filler",
+    [b"\xff" * 200_000 + b"\x00", b"\xff\xfe\x00\x02" * 500_000],
+    ids=["a run of 0xFF", "empty comments"],
+)
+def test_looking_for_scans_is_not_slow_itself(filler: bytes) -> None:
+    """A run of 0xFF, and empty comments: each took seconds or minutes."""
+    data = jpeg_with_scans(11)
+    started = time.process_time()
+    with contextlib.suppress(ImageRefused):
+        open_upload(data[:2] + filler + data[2:]).close()
+    with contextlib.suppress(ImageRefused):
+        open_upload(data[:-2] + filler + data[-2:]).close()
+    assert time.process_time() - started < 2
+
+
+def test_a_run_length_encoded_bmp_is_refused_and_a_plain_one_is_not() -> None:
+    buffer = io.BytesIO()
+    Image.new("P", (10, 10)).save(buffer, "BMP")
+    plain = buffer.getvalue()
+    with open_upload(plain) as image:
+        assert image.size == (10, 10)
+    rle8 = plain[:30] + struct.pack("<I", 1) + plain[34:]
+    refusal = refused(rle8)
+    assert refusal.message == "A run-length encoded BMP is not accepted."
 
 
 def test_frames_do_not_count_because_only_the_first_is_decoded() -> None:
