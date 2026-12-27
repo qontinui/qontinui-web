@@ -183,7 +183,8 @@ async def replace_followup_anchors(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail={"error": exc.code, "message": str(exc)},
         ) from exc
-    except followups_crud.FollowupTransitionInvalid as exc:  # pragma: no cover
+    except followups_crud.FollowupTransitionInvalid as exc:
+        # Corrected to another relation between the route's check and the lock.
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         ) from exc

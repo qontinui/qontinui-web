@@ -21022,7 +21022,55 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
+        /**
+         * Correct a recorded edge's relation/to_id/note in place, keeping the old claim
+         * @description Replace a recorded edge's claim: ``relation``, ``to_id``, ``note``.
+         *
+         *     A full replace: all three keys are required (``null`` is a value). The
+         *     edge's identity (``id``, ``from_id``, ``created_at``, ``created_by``) never
+         *     moves. ``source`` becomes ``"corrected"``; ``corrected_at`` /
+         *     ``corrected_by`` / ``corrected_reason`` record this correction and
+         *     ``corrected_replaced`` keeps every claim corrections replaced, oldest first,
+         *     so nothing is silently rewritten. Restating the stored claim
+         *     is an idempotent replay: 200 with ``changed: false``, nothing written, the
+         *     request's ``reason`` NOT recorded.
+         *
+         *     Validated like ``POST /{artifact_id}/edges``: a null ``to_id`` only for
+         *     ``spawned_followup``, whose ``note`` must not be blank, and no self-edge
+         *     (422 each).
+         *
+         *     **A follow-up's note is its identity**, so changing the note (or making
+         *     another relation a follow-up) is refused when ANY follow-up of the same
+         *     source already records that note, whatever its state or owner. A correction
+         *     that keeps the note and only moves the owner is refused when the new owner
+         *     already holds the finding, or when it would leave a second open copy.
+         *
+         *     A follow-up's anchors, size class and closure stay on the row. An edge that
+         *     BECOMES an open follow-up has none of them, and is listed unanchored and
+         *     unclassified until ``PUT /plan-library/edges/{edge_id}/anchors`` sets them.
+         *     A follow-up that carries any of them cannot become another relation.
+         *
+         *     **The old claim is free again.** A writer that re-posts it records it as a
+         *     new edge: a follow-up's former note would be a second open follow-up.
+         *
+         *     **A ``depends_on`` the runner's plan scanner derived** from a plan's
+         *     ``Depends-On:`` header can be posted again by a later scan. A correction that
+         *     changes ``relation`` or ``to_id`` moves this row off that triple, so the
+         *     re-post records the original claim as a second edge: edit the header first.
+         *
+         *     * **404**: no such edge in the caller's organization, or ``to_id`` names no
+         *       artifact the caller can see.
+         *     * **409 ``edge_correction_conflict``**: another edge (``existing_edge_id``)
+         *       already records the new claim.
+         *     * **409 ``edge_correction_refused``**: the edge is a follow-up carrying a
+         *       closure, anchors or a size class that the new relation cannot hold, or a
+         *       resolved follow-up being given an owner.
+         *     * **409 ``edge_changed_concurrently``**: another writer changed the edge
+         *       while this one was being applied. Re-read it and retry. This covers the
+         *       request only: a change made between YOUR read and this request is not
+         *       detected, so read the edge just before correcting it.
+         */
+        put: operations["api_v1_plan_library_edges_edge_id_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -21086,6 +21134,9 @@ export interface paths {
          *       resolution; reopen it
          *       (``POST /plan-library/edges/{edge_id}/resolution``) first if an
          *       artifact should own it instead.
+         *
+         *     A WRONG claim is corrected with ``PUT /plan-library/edges/{edge_id}``, which
+         *     keeps the claim it replaced.
          */
         patch: operations["api_v1_plan_library_edges_edge_id_patch"];
         trace?: never;
@@ -37514,6 +37565,74 @@ export interface components {
              * @enum {string}
              */
             verdict: "met" | "missed" | "unknown";
+        };
+        /**
+         * EdgeChangedConcurrentlyBody
+         * @description Another writer changed the edge while the correction was being applied.
+         */
+        EdgeChangedConcurrentlyBody: {
+            /**
+             * Edge Id
+             * Format: uuid
+             */
+            edge_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            error: "edge_changed_concurrently";
+            /** Message */
+            message: string;
+        };
+        /**
+         * EdgeCorrectionConflict
+         * @description The body of a 409 from ``PUT /plan-library/edges/{edge_id}``.
+         */
+        EdgeCorrectionConflict: {
+            /** Detail */
+            detail: components["schemas"]["EdgeCorrectionConflictBody"] | components["schemas"]["EdgeCorrectionRefusedBody"] | components["schemas"]["EdgeChangedConcurrentlyBody"];
+        };
+        /**
+         * EdgeCorrectionConflictBody
+         * @description Another edge already records the corrected claim.
+         */
+        EdgeCorrectionConflictBody: {
+            /**
+             * Edge Id
+             * Format: uuid
+             * @description The edge the correction named; unchanged.
+             */
+            edge_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            error: "edge_correction_conflict";
+            /**
+             * Existing Edge Id
+             * @description The edge that already records the claim; null when the database refused the write and no such edge could be named.
+             */
+            existing_edge_id: string | null;
+            /** Message */
+            message: string;
+        };
+        /**
+         * EdgeCorrectionRefusedBody
+         * @description The edge's follow-up state cannot be held by the corrected claim.
+         */
+        EdgeCorrectionRefusedBody: {
+            /**
+             * Edge Id
+             * Format: uuid
+             */
+            edge_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            error: "edge_correction_refused";
+            /** Message */
+            message: string;
         };
         /**
          * EditCommandHistoryResponse
@@ -61481,6 +61600,85 @@ export interface components {
             to_id: string;
         };
         /**
+         * WorkArtifactEdgeCorrect
+         * @description Replace a recorded edge's claim: ``relation`` / ``to_id`` / ``note``.
+         *
+         *     ``PUT /plan-library/edges/{edge_id}``. A FULL replace: ``to_id`` and
+         *     ``note`` are required keys (``null`` is a value), so an omitted one is a 422
+         *     and never silently clears a target or a note. ``reason`` is required and
+         *     must not be blank.
+         */
+        WorkArtifactEdgeCorrect: {
+            /** Note */
+            note: string | null;
+            /** Reason */
+            reason: string;
+            /**
+             * Relation
+             * @enum {string}
+             */
+            relation: "produced_report" | "feeds" | "authored_plan" | "supersedes" | "depends_on" | "spawned_followup" | "refutes" | "derives_from" | "refines" | "implements" | "verifies" | "traces_to";
+            /** To Id */
+            to_id: string | null;
+        };
+        /**
+         * WorkArtifactEdgeCorrected
+         * @description ``PUT /plan-library/edges/{edge_id}``'s answer: the edge as stored, plus
+         *     whether THIS request wrote it.
+         *
+         *     ``changed: false`` is an idempotent replay: the stored claim already equalled
+         *     the request, nothing was written, and the request's ``reason`` was NOT
+         *     recorded.
+         */
+        WorkArtifactEdgeCorrected: {
+            /** Changed */
+            changed: boolean;
+            /** Corrected At */
+            corrected_at?: string | null;
+            /** Corrected By */
+            corrected_by?: string | null;
+            /** Corrected Reason */
+            corrected_reason?: string | null;
+            /** Corrected Replaced */
+            corrected_replaced?: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Created At */
+            created_at: string;
+            /** Created By */
+            created_by: string | null;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "outgoing" | "incoming";
+            followup?: components["schemas"]["FollowupFacts"] | null;
+            /**
+             * From Id
+             * Format: uuid
+             */
+            from_id: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Note */
+            note: string | null;
+            /** Peer Kind */
+            peer_kind?: string | null;
+            /** Peer Slug */
+            peer_slug?: string | null;
+            /** Peer Title */
+            peer_title?: string | null;
+            /** Relation */
+            relation: string;
+            /** Source */
+            source?: "corrected" | null;
+            /** To Id */
+            to_id: string | null;
+        };
+        /**
          * WorkArtifactEdgeCreate
          * @description Create one provenance edge out of (or into) the path artifact.
          *
@@ -61528,6 +61726,16 @@ export interface components {
          * @description One provenance edge, with the far end's identity denormalized in.
          */
         WorkArtifactEdgeRead: {
+            /** Corrected At */
+            corrected_at?: string | null;
+            /** Corrected By */
+            corrected_by?: string | null;
+            /** Corrected Reason */
+            corrected_reason?: string | null;
+            /** Corrected Replaced */
+            corrected_replaced?: {
+                [key: string]: unknown;
+            }[] | null;
             /** Created At */
             created_at: string;
             /** Created By */
@@ -61558,6 +61766,8 @@ export interface components {
             peer_title?: string | null;
             /** Relation */
             relation: string;
+            /** Source */
+            source?: "corrected" | null;
             /** To Id */
             to_id: string | null;
         };
@@ -92958,6 +93168,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DivergentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_plan_library_edges_edge_id_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                edge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkArtifactEdgeCorrect"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkArtifactEdgeCorrected"];
+                };
+            };
+            /** @description The edge, or the artifact ``to_id`` names, is not in the caller's organization scope. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanLibraryNotFound"];
+                };
+            };
+            /** @description Nothing was written. ``detail.error`` names the condition that held: ``edge_correction_conflict`` (another edge, ``existing_edge_id``, already records the new claim), ``edge_correction_refused`` (the follow-up's closure, anchors or size class cannot be held by the new claim) or ``edge_changed_concurrently`` (re-read the edge and retry). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EdgeCorrectionConflict"];
                 };
             };
             /** @description Validation Error */
