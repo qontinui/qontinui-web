@@ -27,13 +27,6 @@ export type {
   Screenshot,
   ScreenshotRegionAnnotation,
   ScreenshotLocationAnnotation,
-  Schedule,
-  ExecutionRecord,
-  TriggerType,
-  CheckMode,
-  ScheduleType,
-  StateCheckResult,
-  SchedulerStatistics,
   RAGEmbeddingResult,
   RAGSetupResults,
 } from "@/contexts/automation-context/types";
@@ -71,7 +64,6 @@ export interface ProjectConfiguration {
   transitions: unknown[];
   images: unknown[];
   screenshots: unknown[];
-  schedules: unknown[];
   settings: unknown;
   categories: string[];
 }
