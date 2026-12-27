@@ -127,10 +127,11 @@ jobs:
       cancel-in-progress: false
     # Worst case, minutes: web build ~15 (uncached, loaded host) + migrator ~5
     # + deploy.sh's host-wide lock wait 15 + migration ~15 (an estimate;
-    # deploy.sh does not cap it) + health 6 and rollback health 6 + served-sha
-    # check 3 = ~65. A timeout or cancel does not stop deploy.sh (it runs on
-    # as root and rolls back by itself); the last step names its logs.
-    timeout-minutes: 75
+    # deploy.sh does not cap it) + the candidate container 6 + health 6 and
+    # rollback health 6 + served-sha check 3 = ~71. A timeout or cancel does not
+    # stop deploy.sh (it runs on as root and rolls back by itself); the last
+    # step names its logs.
+    timeout-minutes: 90
     # The qontinui-prod-deploy runner on Nilan (registered by qontinui-stack)
     # carries every size class it has the memory for; this build declares ram-4g.
     # coord-pools: [self-hosted, qontinui-prod-deploy, ram-4g]
@@ -364,7 +365,9 @@ jobs:
       # back to the previous tag itself on failure. Exit codes are deploy.sh's
       # contract: 0 deployed and healthy; 3 rolled back to the previous tag,
       # healthy; 1 state NOT known good; 2 refused or lock timeout, nothing
-      # changed. Deploys are serialized host-wide (up to 15 min lock wait).
+      # changed; 4 the new image did not start beside the serving container, which
+      # was left alone (the schema is migrated). Deploys are serialized host-wide
+      # (up to 15 min lock wait).
       - name: Deploy on Nilan
         if: ${{ steps.head.outputs.skip == 'false' && steps.web.outputs.nodrift != 'true' }}
         env:
@@ -376,8 +379,11 @@ jobs:
           set -e
           logs="on Nilan: /data/prod/logs/deploy-web.out (compose + migration output) and /data/prod/logs/deploys.log"
           restore=""
+          refused=""
           if [ "$FORCED" = "true" ]; then
-            restore=" This was a nightly rebuild over an existing tag: if that sha was the one serving, deploy.sh's previous tag was this same sha, so its rollback re-ran the NEW image. The replaced images are tagged pre-nightly-${GITHUB_SHA} (as root: docker tag qontinui-prod-web:pre-nightly-${GITHUB_SHA} qontinui-prod-web:${GITHUB_SHA}, the same for qontinui-prod-migrator, then deploy.sh web ${GITHUB_SHA})."
+            images=" The replaced images are tagged pre-nightly-${GITHUB_SHA} (as root: docker tag qontinui-prod-web:pre-nightly-${GITHUB_SHA} qontinui-prod-web:${GITHUB_SHA}, the same for qontinui-prod-migrator, then deploy.sh web ${GITHUB_SHA})."
+            restore=" This was a nightly rebuild over an existing tag: if that sha was the one serving, deploy.sh's previous tag was this same sha, so its rollback re-ran the NEW image.$images"
+            refused=" This was a nightly rebuild over an existing tag: if that sha was the one serving, its tag now names the refused image, and the next recreate of web would start it.$images"
           fi
           case "$rc" in
             0) echo "deploy.sh: web now ${GITHUB_SHA}, healthy through the edge."
@@ -392,6 +398,8 @@ jobs:
                fi
                exit 1 ;;
             2) echo "::error::deploy.sh refused before changing anything (precondition, a 15-min host-wide deploy-lock timeout, or interrupted early); production unchanged. See $logs."
+               exit 1 ;;
+            4) echo "::error::deploy.sh refused ${GITHUB_SHA}: the new image did not start; production still serves the previous build; the schema is migrated. See $logs.$refused"
                exit 1 ;;
             *) echo "::error::deploy.sh exited $rc: production state is NOT known good (migration failed or part-applied, or the rollback was unhealthy). Operator attention needed. See $logs.$restore"
                exit 1 ;;
