@@ -74,6 +74,12 @@ describe("presentStatus", () => {
       STATUS_STYLES.implemented
     );
   });
+
+  it("says a blind observer may have failed to read its source, not only that it is off", () => {
+    expect(presentStatus({ cellStatus: "blind" }).meaning).toBe(
+      "Observer exists but gave no usable verdict for this tenant: it is disabled or unconfigured, or it could not read or judge its source — not the same as unbuilt."
+    );
+  });
 });
 
 describe("presentStatus — a partial or an error says which of its two answers the row's is", () => {
@@ -92,7 +98,7 @@ describe("presentStatus — a partial or an error says which of its two answers 
       metrics: metrics(0.6),
     });
     expect(graded.meaning).toBe(
-      "Coord's live probe found this observer answering, but with some dimensions unconfigured (coverage below 100%)."
+      "Coord's live probe found this observer answering, but from an incomplete or older reading (coverage below 100%)."
     );
     expect(graded.label).toBe("Partial");
     expect(graded.dot).toBe(STATUS_STYLES.partial.dot);
