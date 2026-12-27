@@ -6,14 +6,11 @@ import type { Page } from "@playwright/test";
  *
  * Download pages resolve their asset lists dynamically from this endpoint;
  * installer labels and the "Recommended" badge are rendered ONLY from real
- * assets. In CI the backend's fetch of api.github.com can hit the 60/hr
- * anonymous rate limit (shared Actions runner IPs) and silently degrade to an
- * empty asset list (`available: false`), so asset-dependent assertions time
- * out — red main runs 29859706423 + 29696362417 both failed this way. Stub
- * the endpoint so the dynamic render is deterministic regardless of GitHub
- * reachability. Windows-only assets are intentional: macOS/Linux then
- * exercise the build-from-source fallback (no prebuilt binaries yet),
- * matching the real release contents.
+ * assets. The e2e backend runs in development with Redis off, where no release
+ * is ever checked, so it always answers `available: false`. Stub the endpoint so
+ * these pages have a release to show. Windows-only assets are intentional:
+ * macOS/Linux then exercise the build-from-source fallback (no prebuilt binaries
+ * yet), matching the real release contents.
  */
 export const RUNNER_RELEASE_STUB = {
   version: "1.0.0-beta.1",
