@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { normalizeMergeEconomics } from "./mergeEconomics";
+import { normalizeMergeEconomics, readMergeEconomics } from "./mergeEconomics";
+
+describe("readMergeEconomics", () => {
+  it("refuses a body that lists no repositories, and takes an empty list", () => {
+    for (const body of [{}, null, "", { as_of: "x" }, { repos: null }]) {
+      expect(() => readMergeEconomics(body)).toThrow("no merge figures");
+    }
+    expect(readMergeEconomics({ as_of: "x", repos: [] })).toEqual({
+      byRepo: {},
+      asOf: "x",
+    });
+    expect(
+      Object.keys(readMergeEconomics({ repos: [{ repo: "a/one" }] }).byRepo)
+    ).toEqual(["a/one"]);
+  });
+});
 
 describe("normalizeMergeEconomics", () => {
   it("keys coord's wrapper-with-array answer by repo, not by index", () => {
