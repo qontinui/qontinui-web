@@ -326,7 +326,7 @@ export interface TwinWords {
     /** `null` is a figure the verdict did not carry. */
     trust(input: {
       readonly coverage: string | null;
-      /** The coverage is exactly 0: there is no data to rate. */
+      /** The coverage is exactly 0: at least one part was not read. */
       readonly nothingRead: boolean;
       readonly credibility: string | null;
       readonly age: string | null;
