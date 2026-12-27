@@ -272,7 +272,28 @@
       "query_kind": "snapshot",
       "coord_query_tool": "coord_query_release_state",
       "observer_module": "release_observer.rs",
-      "areas": ["release-and-publish", "web-deploy"]
+      "areas": [
+        "published-parity",
+        "release-and-publish",
+        "runner-release",
+        "web-deploy"
+      ]
+    },
+    {
+      "id": "published_parity",
+      "symbol": "Ξ_Release",
+      "tier": 2,
+      "layer": "coord",
+      "twin": "environment",
+      "stages": ["verify", "release"],
+      "description": "Which capabilities differ between a development build of the released commit and the installed runner, and which could not be observed.",
+      "research_status": "planned",
+      "research_doc": "theory/declared-vs-actual.md",
+      "query_kind": "none",
+      "coord_query_tool": null,
+      "observer_module": null,
+      "plan": "2026-12-27-coord-cannot-say-how-many-parity-defects-a-release-has",
+      "areas": ["published-parity"]
     },
     {
       "id": "route_serving",
