@@ -260,6 +260,42 @@ describe("checkedAgainstRule", () => {
     }
   });
 
+  describe("a window too short to hold work that waited over 7 days", () => {
+    const week = (checked: number, asksBp: number | null = 10_000) =>
+      populated({
+        window: { ...populated().window, days: 7 },
+        population: 50,
+        independent_verification_coverage: {
+          value: checked / 50,
+          verified_disjoint: checked,
+          population: 50,
+          reason: null,
+        },
+        sampling: { ...populated().sampling, effective_rate_bp: asksBp },
+        // What coord sends for every such window.
+        unknowns: { ...populated().unknowns, selected_overdue_7d: 0 },
+      });
+
+    it("does not read coord's zero as all clear", () => {
+      const h = health(week(3));
+      expect(h.level).toBe("amber");
+      expect(h.detail).toContain("3 of 50 checked (6%)");
+      expect(h.detail).toContain(
+        "waiting over 7 days is not visible in this window"
+      );
+      expect(h.detail).not.toContain("0 waited");
+    });
+
+    it("takes the colour from the checked share against the rule", () => {
+      expect(health(week(50)).level).toBe("green");
+      expect(health(week(20, 4000)).level).toBe("green");
+      expect(health(week(19, 4000)).level).toBe("amber");
+      expect(health(week(50, null)).level).toBe("amber");
+      // Green still says what this window cannot show.
+      expect(health(week(50)).detail).toContain("not visible in this window");
+    });
+  });
+
   it("says so when the share the rule asks for is unknown", () => {
     const m = populated({
       sampling: { ...populated().sampling, effective_rate_bp: null },

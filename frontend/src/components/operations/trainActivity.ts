@@ -606,6 +606,8 @@ export interface TrainBanner {
   severity: PauseSeverity;
   label: string;
   detail: string;
+  /** Coord's own words for it, which presentation mode hides. */
+  coordReason?: string | null;
 }
 
 export interface TrainSummary {
@@ -644,10 +646,39 @@ export interface TrainSummary {
 // Helpers
 // ----------------------------------------------------------------------------
 
+/** The two bases on which coord merges without having seen a CI runner. */
+const NO_RUNNER_SEEN: Record<string, { label: string; meaning: string }> = {
+  fleet_offline_fallback: {
+    label: "All merge slots busy, no CI runner online",
+    meaning:
+      "Coord counts no CI runner online. Test runs that need one wait until " +
+      "they time out, and hold their slots until then.",
+  },
+  capacity_unknown: {
+    label: "All merge slots busy, CI runners unknown",
+    meaning:
+      "Coord cannot tell whether a CI runner is online. If none is, test runs " +
+      "that need one wait until they time out, and hold their slots until then.",
+  },
+};
+
 /** What full merge slots mean, on the banner and on the figure's hover. */
-export const SLOTS_FREE_THEMSELVES =
-  "This is a capacity limit, not a fault: a slot frees up when the " +
-  "proposal in it lands or drops out.";
+export function slotsBusy(slots: SlotSaturation): {
+  label: string;
+  meaning: string;
+  severity: PauseSeverity;
+} {
+  const noRunner = NO_RUNNER_SEEN[slots.cap_basis ?? ""];
+  if (noRunner) return { ...noRunner, severity: "blocking" };
+  return {
+    label: "All merge slots busy",
+    meaning:
+      "This is a capacity limit, not a fault: a slot frees up when the " +
+      "proposal in it lands or drops out.",
+    // Nobody has to act: slots free themselves.
+    severity: "waiting",
+  };
+}
 
 function shortRepo(repo: string): string {
   const i = repo.indexOf("/");
@@ -1133,16 +1164,18 @@ export function buildTrainSummary(
     }
     if (slots.saturated && slots.queued_depth > 0) {
       const waited = slots.oldest_queued_wait_seconds ?? null;
+      const { label, meaning, severity } = slotsBusy(slots);
       banners.push({
         code: "slots-saturated",
-        // Nobody has to act: slots free themselves.
-        severity: "waiting",
-        label: "All merge slots busy",
+        severity,
+        label,
         detail:
           `${slots.occupied}/${slots.effective_cap} slots occupied with ` +
           `${slots.queued_depth} proposal${slots.queued_depth === 1 ? "" : "s"} ` +
           `in line${waited !== null ? `, oldest waiting ${formatDuration(waited)}` : ""}. ` +
-          SLOTS_FREE_THEMSELVES,
+          meaning,
+        coordReason:
+          severity === "blocking" ? note(slots.cap_basis_reason) : null,
       });
     }
     // Per-repo starvation, at the fleet level. ORTHOGONAL to global saturation
@@ -1593,12 +1626,11 @@ export function unreadFigure(
   return missed === 0
     ? {
         text: `${name}: still reading`,
-        detail:
-          "Coord has not answered yet. The page asks again every 5 minutes.",
+        detail: "Coord has not answered yet. The page asks again every minute.",
       }
     : {
         text: `${name} could not be read`,
-        detail: "Coord did not answer. The page asks again every 5 minutes.",
+        detail: "Coord did not answer. The page asks again every minute.",
       };
 }
 
@@ -1681,7 +1713,7 @@ function ciMinutesReading(econ: MergeEconomics): ChurnReading {
     value: total,
     note:
       early <= 0
-        ? `${sum}. All of it was for test runs right before landing; no test run was started early. ${notCounted}`
+        ? `${sum}. It was for test runs right before landing; test runs started early have no measurable part. ${notCounted}`
         : `${sum}: ${formatChurnValue(last)} for test runs right before landing and ${formatChurnValue(early)} for test runs started early, while the changes ahead were still waiting. The early part is somewhat too high, because it counts every workflow from start to end. ${notCounted}`,
   };
 }
@@ -1840,6 +1872,7 @@ export function deriveBacklogBadge(
     const { text, detail } = unreadFigure("backlog", figures);
     return { text, tone: missed === 0 ? "muted" : "waiting", title: detail };
   }
+  const answered = Object.keys(economicsByRepo).length > 0;
   const all: { repo: string; q: QueueTime }[] = [];
   for (const [repo, econ] of Object.entries(economicsByRepo)) {
     const q = deriveQueueTime(econ);
@@ -1859,7 +1892,9 @@ export function deriveBacklogBadge(
   const notKnown = unknown > 0 ? `; ${unknown} unknown` : "";
 
   let text: string;
-  if (counted.length === 0) {
+  if (all.length === 0 && answered) {
+    text = "no backlog to count";
+  } else if (counted.length === 0) {
     text = "backlog unknown";
   } else if (over.length === 0) {
     text = `no backlog over the ${limitName}${notKnown}`;
@@ -1885,7 +1920,9 @@ export function deriveBacklogBadge(
     tone: over.length > 0 || stale ? "waiting" : "muted",
     title:
       all.length === 0
-        ? "Coord sent no backlog for any repository."
+        ? answered
+          ? "Changes land without pull requests in every repository."
+          : "Coord sent no backlog for any repository."
         : [
             ...all.map(({ repo, q }) => `${repo}: ${q.text}. ${q.numbers}`),
             ...(oneLimit === null ? [] : [limitMeaning(oneLimit)]),

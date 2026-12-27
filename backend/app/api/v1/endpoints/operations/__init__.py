@@ -1531,8 +1531,9 @@ async def get_pr_merge_merge_economics(
     ``/merge/queue`` and ``/pr-merge/prs``).
     """
     try:
-        # Coord needs 12 to 20 seconds for this read. With the default limit of
-        # 5 seconds every read was cut and the page got an empty answer.
+        # Coord often needs far more than 5 seconds for this read; over 20 has
+        # been seen. The default limit of 5 seconds cut such a read, and the
+        # page got an empty answer.
         return await _proxy_coord_get(
             _COORD_MERGE_ECONOMICS_PATH,
             tenant_id=tenant_id,

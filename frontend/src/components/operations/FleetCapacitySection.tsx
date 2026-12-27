@@ -691,7 +691,7 @@ export function FleetCapacitySection({
               <TableHeader>
                 <TableRow className="text-[11px]">
                   <TableHead>Machine</TableHead>
-                  <TableHead title="Running counts every open terminal session, also one that waits for an answer. Room for is that number plus the free places coord counts from the newest reading. It is not a fixed limit.">
+                  <TableHead title="Running counts every open terminal session, also one that waits for an answer. Room for is that number plus the free places coord counts from the newest reading, within the minimum and maximum set for this machine. The minimum does not count while the machine is overloaded.">
                     Sessions running / room for
                   </TableHead>
                   <TableHead>Free CPU</TableHead>
