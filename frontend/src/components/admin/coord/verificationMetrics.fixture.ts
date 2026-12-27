@@ -114,6 +114,7 @@ export function populated(
       selected_not_yet_verified: 9,
       selected_not_yet_verified_reason: null,
       oldest_unverified_age_secs: 3 * 86400,
+      selected_overdue_7d: 0,
       recheck_pending: 0,
       recheck_unreadable: 0,
     },
