@@ -400,30 +400,31 @@ class _Span:
     cls: str
 
 
-def _sweep_private_key(text: str) -> tuple[str, int]:
+_Values = Iterator[tuple[int, int]]
+
+
+def _private_keys(text: str) -> _Values:
     # Not one `BEGIN.*?END` regex: with no END line, that rescans the rest
     # of the text from every BEGIN line.
-    parts: list[str] = []
     pos = 0
     while (begin := _PEM_BEGIN.search(text, pos)) is not None:
         end = _PEM_END.search(text, begin.end())
         if end is None:
             break
-        parts += (text[pos : begin.start()], _marker("private_key"))
+        yield begin.start(), end.end()
         pos = end.end()
-    return "".join((*parts, text[pos:])), len(parts) // 2
 
 
-def _sweep_aws_key(text: str) -> tuple[str, int]:
-    return _AWS_KEY.subn(_marker("aws_key"), text)
+def _aws_keys(text: str) -> _Values:
+    for match in _AWS_KEY.finditer(text):
+        yield match.span()
 
 
-def _sweep_jwt(text: str) -> tuple[str, int]:
+def _jwts(text: str) -> _Values:
     # Equivalent to `\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_.-]*`, which
     # rescans a long `eyJ-eyJ-` run from every `eyJ` in it. All the starts in
     # one run share its end, so when the first is too short they all are.
-    parts: list[str] = []
-    pos = scan = 0
+    scan = 0
     while (start := _JWT_START.search(text, scan)) is not None:
         header = _JWT_HEADER.match(text, start.end())
         assert header is not None  # the pattern also matches the empty string
@@ -432,13 +433,11 @@ def _sweep_jwt(text: str) -> tuple[str, int]:
             continue
         rest = _JWT_REST.match(text, scan)
         assert rest is not None
-        parts += (text[pos : start.start()], _marker("jwt"))
-        pos = scan = rest.end()
-    return "".join((*parts, text[pos:])), len(parts) // 2
+        scan = rest.end()
+        yield start.start(), scan
 
 
 # Each function below yields the (start, end) of values to hide.
-_Values = Iterator[tuple[int, int]]
 
 
 def _url_passwords(text: str) -> _Values:
@@ -830,25 +829,43 @@ def _is_settled(text: str, start: int, end: int) -> bool:
     )
 
 
-def _replace(text: str, spans: list[_Span], counts: dict[str, int]) -> str:
-    """Replace the union of ``spans``, counting each marker written."""
-    parts: list[str] = []
+# Each stage searches the text the one before it left.
+_STAGES: tuple[tuple[tuple[str, Callable[[str], _Values]], ...], ...] = (
+    (("private_key", _private_keys),),
+    (("aws_key", _aws_keys),),
+    (("jwt", _jwts),),
+    _VALUE_RULES,
+)
+
+
+def _find(
+    text: str, rules: tuple[tuple[str, Callable[[str], _Values]], ...]
+) -> list[_Span]:
+    """What ``rules`` hide in ``text``, in order and without overlaps: one
+    span for each marker to write."""
+    found = [
+        _Span(start, end, cls)
+        for cls, rule in rules
+        for start, end in rule(text)
+        if not _is_settled(text, start, end)
+    ]
+    spans: list[_Span] = []
     pos = 0
     # At one start, `keyed_secret` goes last: it adds to the others.
-    for s in sorted(spans, key=lambda s: (s.start, s.cls == "keyed_secret", -s.end)):
-        if s.end <= pos:
-            continue
+    for s in sorted(found, key=lambda s: (s.start, s.cls == "keyed_secret", -s.end)):
+        if s.end > pos:
+            spans.append(_Span(max(pos, s.start), s.end, s.cls))
+            pos = s.end
+    return spans
+
+
+def _replace(text: str, spans: list[_Span]) -> str:
+    parts: list[str] = []
+    pos = 0
+    for s in spans:
         parts += (text[pos : s.start], _marker(s.cls))
-        counts[s.cls] = counts.get(s.cls, 0) + 1
         pos = s.end
     return "".join((*parts, text[pos:]))
-
-
-_SWEEPS: tuple[tuple[str, Callable[[str], tuple[str, int]]], ...] = (
-    ("private_key", _sweep_private_key),
-    ("aws_key", _sweep_aws_key),
-    ("jwt", _sweep_jwt),
-)
 
 
 @dataclass
@@ -874,17 +891,56 @@ def redact_text(text: str) -> RedactionResult:
     never logs the matched secret (callers log counts only).
     """
     counts: dict[str, int] = {}
-    for cls, sweep in _SWEEPS:
-        text, n = sweep(text)
-        if n:
-            counts[cls] = n
-    spans = [
-        _Span(start, end, cls)
-        for cls, rule in _VALUE_RULES
-        for start, end in rule(text)
-        if not _is_settled(text, start, end)
-    ]
-    return RedactionResult(text=_replace(text, spans, counts), counts=counts)
+    for rules in _STAGES:
+        spans = _find(text, rules)
+        text = _replace(text, spans)
+        for span in spans:
+            counts[span.cls] = counts.get(span.cls, 0) + 1
+    return RedactionResult(text=text, counts=counts)
+
+
+@dataclass(frozen=True)
+class SecretHit:
+    """One value :func:`redact_text` would hide, and where it stands."""
+
+    cls: str
+    line: int
+    # Kept out of the repr, so that a log line or a failed assertion cannot
+    # print it.
+    value: str = field(repr=False)
+
+
+def locate_secrets(text: str) -> list[SecretHit]:
+    """What :func:`redact_text` would hide: one hit for each marker it writes.
+
+    Lines count from 1 in ``text`` as given. A value one stage hides can also
+    be part of a longer one a later stage hides.
+    """
+    current = text
+    # origin[i] is where character i of `current` stands in `text`.
+    origin = list(range(len(text) + 1))
+    hits: list[SecretHit] = []
+    for rules in _STAGES:
+        spans = _find(current, rules)
+        if not spans:
+            continue
+        moved: list[int] = []
+        pos = 0
+        for span in spans:
+            start = origin[span.start]
+            hits.append(
+                SecretHit(
+                    cls=span.cls,
+                    line=text.count("\n", 0, start) + 1,
+                    value=text[start : origin[span.end]],
+                )
+            )
+            moved += origin[pos : span.start]
+            moved += [start] * len(_marker(span.cls))
+            pos = span.end
+        origin = moved + origin[pos:]
+        current = _replace(current, spans)
+    return hits
 
 
 async def redact_texts_off_loop(texts: Sequence[str]) -> list[RedactionResult]:

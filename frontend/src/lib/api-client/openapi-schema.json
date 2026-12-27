@@ -13879,6 +13879,41 @@
         "title": "CoordSignal",
         "type": "object"
       },
+      "CopyCounts": {
+        "description": "Another place that holds text of memories.",
+        "properties": {
+          "matched": {
+            "default": 0,
+            "title": "Matched",
+            "type": "integer"
+          },
+          "matches": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "propertyNames": {
+                "enum": [
+                  "likely",
+                  "unclear",
+                  "code",
+                  "example"
+                ]
+              },
+              "type": "object"
+            },
+            "title": "Matches",
+            "type": "object"
+          },
+          "read": {
+            "default": 0,
+            "title": "Read",
+            "type": "integer"
+          }
+        },
+        "title": "CopyCounts",
+        "type": "object"
+      },
       "CoreSettingsSchema": {
         "description": "Core framework settings schema.",
         "properties": {
@@ -33432,6 +33467,46 @@
         "title": "ItemChange",
         "type": "object"
       },
+      "JobCounts": {
+        "properties": {
+          "claimed_matched": {
+            "default": 0,
+            "description": "How many of `matched` a runner holds now. An apply leaves these, and every row they target, for a later run.",
+            "title": "Claimed Matched",
+            "type": "integer"
+          },
+          "matched": {
+            "default": 0,
+            "title": "Matched",
+            "type": "integer"
+          },
+          "matches": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "propertyNames": {
+                "enum": [
+                  "likely",
+                  "unclear",
+                  "code",
+                  "example"
+                ]
+              },
+              "type": "object"
+            },
+            "title": "Matches",
+            "type": "object"
+          },
+          "read": {
+            "default": 0,
+            "title": "Read",
+            "type": "integer"
+          }
+        },
+        "title": "JobCounts",
+        "type": "object"
+      },
       "JobItem": {
         "description": "Single job record for display.",
         "properties": {
@@ -35786,6 +35861,46 @@
           "y"
         ],
         "title": "MatchLocation",
+        "type": "object"
+      },
+      "MatchedRow": {
+        "description": "A memory whose title or content holds a match.",
+        "properties": {
+          "held": {
+            "title": "Held",
+            "type": "boolean"
+          },
+          "lines": {
+            "description": "Lines of the content that hold a match, from 1. 0 is the title. At most 20.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "memory_id": {
+            "format": "uuid",
+            "title": "Memory Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "live",
+              "superseded",
+              "expired",
+              "deleted"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "memory_id",
+          "state",
+          "held",
+          "lines"
+        ],
+        "title": "MatchedRow",
         "type": "object"
       },
       "MeasuredCaptureOut": {
@@ -49690,6 +49805,174 @@
         "title": "RecurringPeriod",
         "type": "object"
       },
+      "RedactionSweepRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Start after this id: the `next_after` of the page before.",
+            "title": "After"
+          },
+          "apply": {
+            "default": false,
+            "description": "Rewrite the matching rows. False only counts them.",
+            "title": "Apply",
+            "type": "boolean"
+          },
+          "approval_ref": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required with `apply`: the id of the gate or question that holds the operator's yes. It is logged with the counts.",
+            "title": "Approval Ref"
+          },
+          "expect_rows": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required with `apply`: the `rows_matched` a dry run gave for the same `after` and `limit`. Any other number found is a 409.",
+            "title": "Expect Rows"
+          },
+          "limit": {
+            "default": 100,
+            "description": "The most memories, jobs, links and bridge sources to read, each.",
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "RedactionSweepRequest",
+        "type": "object"
+      },
+      "RedactionSweepResponse": {
+        "properties": {
+          "anchors": {
+            "$ref": "#/components/schemas/CopyCounts",
+            "description": "`anchors` of the memories. Never rewritten."
+          },
+          "applied": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SweepApplied"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null on a dry run."
+          },
+          "apply": {
+            "title": "Apply",
+            "type": "boolean"
+          },
+          "by_state": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RowStateCounts"
+            },
+            "propertyNames": {
+              "enum": [
+                "live",
+                "superseded",
+                "expired",
+                "deleted"
+              ]
+            },
+            "title": "By State",
+            "type": "object"
+          },
+          "jobs": {
+            "$ref": "#/components/schemas/JobCounts"
+          },
+          "links": {
+            "$ref": "#/components/schemas/CopyCounts"
+          },
+          "memories_latest": {
+            "$ref": "#/components/schemas/CopyCounts",
+            "description": "The memories the bridge copies from. Never rewritten here."
+          },
+          "next_after": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `after` for the next page. Null on the last one.",
+            "title": "Next After"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/MatchedRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "rows_hidden": {
+            "description": "How many of `rows_matched` this caller may not read. Not named.",
+            "title": "Rows Hidden",
+            "type": "integer"
+          },
+          "rows_matched": {
+            "description": "Memories with a match in title or content, hidden ones too.",
+            "title": "Rows Matched",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/components/schemas/CopyCounts",
+            "description": "`source` of the memories. Never rewritten."
+          },
+          "source_or_anchor_rows": {
+            "description": "Readable memories with a match in `source` or `anchors`.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Source Or Anchor Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "apply",
+          "next_after",
+          "rows_matched",
+          "rows_hidden",
+          "by_state",
+          "rows",
+          "source",
+          "anchors",
+          "source_or_anchor_rows",
+          "jobs",
+          "links",
+          "memories_latest",
+          "applied"
+        ],
+        "title": "RedactionSweepResponse",
+        "type": "object"
+      },
       "RedisHealth": {
         "description": "Redis health status and metrics.",
         "properties": {
@@ -53932,6 +54215,47 @@
           "name"
         ],
         "title": "RoleWrite",
+        "type": "object"
+      },
+      "RowStateCounts": {
+        "description": "The memories of one state on this page.",
+        "properties": {
+          "held_rows_matched": {
+            "default": 0,
+            "description": "How many of `rows_matched` have a lifecycle hold.",
+            "title": "Held Rows Matched",
+            "type": "integer"
+          },
+          "matches": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "propertyNames": {
+                "enum": [
+                  "likely",
+                  "unclear",
+                  "code",
+                  "example"
+                ]
+              },
+              "type": "object"
+            },
+            "title": "Matches",
+            "type": "object"
+          },
+          "rows_matched": {
+            "default": 0,
+            "title": "Rows Matched",
+            "type": "integer"
+          },
+          "rows_read": {
+            "default": 0,
+            "title": "Rows Read",
+            "type": "integer"
+          }
+        },
+        "title": "RowStateCounts",
         "type": "object"
       },
       "RunConclusionAnchor": {
@@ -65840,6 +66164,60 @@
         "title": "SupersedeResponse",
         "type": "object"
       },
+      "SweepApplied": {
+        "description": "What an apply wrote.",
+        "properties": {
+          "jobs_rewritten": {
+            "default": 0,
+            "title": "Jobs Rewritten",
+            "type": "integer"
+          },
+          "links_rewritten": {
+            "default": 0,
+            "title": "Links Rewritten",
+            "type": "integer"
+          },
+          "rows_contended": {
+            "default": 0,
+            "description": "Rows left because another write took the same content first.",
+            "title": "Rows Contended",
+            "type": "integer"
+          },
+          "rows_merged": {
+            "default": 0,
+            "description": "Rows superseded because redaction made two live rows equal.",
+            "title": "Rows Merged",
+            "type": "integer"
+          },
+          "rows_rewritten": {
+            "default": 0,
+            "title": "Rows Rewritten",
+            "type": "integer"
+          },
+          "rows_skipped_claimed": {
+            "default": 0,
+            "description": "Rows left because a claimed job targets them.",
+            "title": "Rows Skipped Claimed",
+            "type": "integer"
+          },
+          "rows_unresolved": {
+            "default": 0,
+            "description": "Rows left because they would equal a live row of another owner, or one that is held like they are.",
+            "title": "Rows Unresolved",
+            "type": "integer"
+          },
+          "unresolved": {
+            "description": "The unresolved pairs of which this caller may read both rows.",
+            "items": {
+              "$ref": "#/components/schemas/UnresolvedPair"
+            },
+            "title": "Unresolved",
+            "type": "array"
+          }
+        },
+        "title": "SweepApplied",
+        "type": "object"
+      },
       "SyncLockReleaseRequest": {
         "description": "Request to release a sync lock.",
         "properties": {
@@ -73533,6 +73911,28 @@
           "count"
         ],
         "title": "UnreadCountResponse",
+        "type": "object"
+      },
+      "UnresolvedPair": {
+        "description": "Two live memories that would become equal and cannot be merged.",
+        "properties": {
+          "memory_id": {
+            "description": "The row left as it is.",
+            "format": "uuid",
+            "title": "Memory Id",
+            "type": "string"
+          },
+          "twin_id": {
+            "format": "uuid",
+            "title": "Twin Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "memory_id",
+          "twin_id"
+        ],
+        "title": "UnresolvedPair",
         "type": "object"
       },
       "UnresolvedResultRead": {
@@ -109688,6 +110088,56 @@
           }
         ],
         "summary": "Supersede Record",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/api/v1/memory/redaction-sweep": {
+      "post": {
+        "description": "Count, or rewrite, the stored text today's redaction rules would hide.\n\nA write redacts what it stores, so a rule added later never reaches older\nrows. This reads one page of the caller's tenant: memories in every state,\nthe copies of their text in jobs, and link descriptions. It answers with\ncounts, ids and line numbers, never text.\n\n**Applying needs an operator's yes.** `apply: true` replaces stored text in\nplace and no copy is kept, so a wrong match is lost for good. `approval_ref`\nnames the recorded answer. The server cannot check it.\n\nPage with `next_after` until it is null. An apply answers 409, with nothing\nwritten, when the page does not hold `expect_rows` matching rows.",
+        "operationId": "api_v1_memory_redaction_sweep_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RedactionSweepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RedactionSweepResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Redaction Sweep",
         "tags": [
           "memory"
         ]

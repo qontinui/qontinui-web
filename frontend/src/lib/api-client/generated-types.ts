@@ -10102,6 +10102,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/memory/redaction-sweep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Redaction Sweep
+         * @description Count, or rewrite, the stored text today's redaction rules would hide.
+         *
+         *     A write redacts what it stores, so a rule added later never reaches older
+         *     rows. This reads one page of the caller's tenant: memories in every state,
+         *     the copies of their text in jobs, and link descriptions. It answers with
+         *     counts, ids and line numbers, never text.
+         *
+         *     **Applying needs an operator's yes.** `apply: true` replaces stored text in
+         *     place and no copy is kept, so a wrong match is lost for good. `approval_ref`
+         *     names the recorded answer. The server cannot check it.
+         *
+         *     Page with `next_after` until it is null. An apply answers 409, with nothing
+         *     written, when the page does not hold `expect_rows` matching rows.
+         */
+        post: operations["api_v1_memory_redaction_sweep_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/memory/stats": {
         parameters: {
             query?: never;
@@ -34472,6 +34504,28 @@ export interface components {
             unavailable_reason?: string | null;
         };
         /**
+         * CopyCounts
+         * @description Another place that holds text of memories.
+         */
+        CopyCounts: {
+            /**
+             * Matched
+             * @default 0
+             */
+            matched: number;
+            /** Matches */
+            matches?: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            /**
+             * Read
+             * @default 0
+             */
+            read: number;
+        };
+        /**
          * CoreSettingsSchema
          * @description Core framework settings schema.
          */
@@ -43300,6 +43354,31 @@ export interface components {
             /** To Status */
             to_status: string;
         };
+        /** JobCounts */
+        JobCounts: {
+            /**
+             * Claimed Matched
+             * @description How many of `matched` a runner holds now. An apply leaves these, and every row they target, for a later run.
+             * @default 0
+             */
+            claimed_matched: number;
+            /**
+             * Matched
+             * @default 0
+             */
+            matched: number;
+            /** Matches */
+            matches?: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            /**
+             * Read
+             * @default 0
+             */
+            read: number;
+        };
         /**
          * JobItem
          * @description Single job record for display.
@@ -44423,6 +44502,29 @@ export interface components {
             x: number;
             /** Y */
             y: number;
+        };
+        /**
+         * MatchedRow
+         * @description A memory whose title or content holds a match.
+         */
+        MatchedRow: {
+            /** Held */
+            held: boolean;
+            /**
+             * Lines
+             * @description Lines of the content that hold a match, from 1. 0 is the title. At most 20.
+             */
+            lines: number[];
+            /**
+             * Memory Id
+             * Format: uuid
+             */
+            memory_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "live" | "superseded" | "expired" | "deleted";
         };
         /**
          * MeasuredCaptureOut
@@ -50643,6 +50745,77 @@ export interface components {
              */
             state: "recorded" | "scheduled" | "awaiting_amount";
         };
+        /** RedactionSweepRequest */
+        RedactionSweepRequest: {
+            /**
+             * After
+             * @description Start after this id: the `next_after` of the page before.
+             */
+            after?: string | null;
+            /**
+             * Apply
+             * @description Rewrite the matching rows. False only counts them.
+             * @default false
+             */
+            apply: boolean;
+            /**
+             * Approval Ref
+             * @description Required with `apply`: the id of the gate or question that holds the operator's yes. It is logged with the counts.
+             */
+            approval_ref?: string | null;
+            /**
+             * Expect Rows
+             * @description Required with `apply`: the `rows_matched` a dry run gave for the same `after` and `limit`. Any other number found is a 409.
+             */
+            expect_rows?: number | null;
+            /**
+             * Limit
+             * @description The most memories, jobs, links and bridge sources to read, each.
+             * @default 100
+             */
+            limit: number;
+        };
+        /** RedactionSweepResponse */
+        RedactionSweepResponse: {
+            /** @description `anchors` of the memories. Never rewritten. */
+            anchors: components["schemas"]["CopyCounts"];
+            /** @description Null on a dry run. */
+            applied: components["schemas"]["SweepApplied"] | null;
+            /** Apply */
+            apply: boolean;
+            /** By State */
+            by_state: {
+                [key: string]: components["schemas"]["RowStateCounts"];
+            };
+            jobs: components["schemas"]["JobCounts"];
+            links: components["schemas"]["CopyCounts"];
+            /** @description The memories the bridge copies from. Never rewritten here. */
+            memories_latest: components["schemas"]["CopyCounts"];
+            /**
+             * Next After
+             * @description Pass as `after` for the next page. Null on the last one.
+             */
+            next_after: string | null;
+            /** Rows */
+            rows: components["schemas"]["MatchedRow"][];
+            /**
+             * Rows Hidden
+             * @description How many of `rows_matched` this caller may not read. Not named.
+             */
+            rows_hidden: number;
+            /**
+             * Rows Matched
+             * @description Memories with a match in title or content, hidden ones too.
+             */
+            rows_matched: number;
+            /** @description `source` of the memories. Never rewritten. */
+            source: components["schemas"]["CopyCounts"];
+            /**
+             * Source Or Anchor Rows
+             * @description Readable memories with a match in `source` or `anchors`.
+             */
+            source_or_anchor_rows: string[];
+        };
         /**
          * RedisHealth
          * @description Redis health status and metrics.
@@ -52227,6 +52400,34 @@ export interface components {
              * @default
              */
             responsibility: string;
+        };
+        /**
+         * RowStateCounts
+         * @description The memories of one state on this page.
+         */
+        RowStateCounts: {
+            /**
+             * Held Rows Matched
+             * @description How many of `rows_matched` have a lifecycle hold.
+             * @default 0
+             */
+            held_rows_matched: number;
+            /** Matches */
+            matches?: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            /**
+             * Rows Matched
+             * @default 0
+             */
+            rows_matched: number;
+            /**
+             * Rows Read
+             * @default 0
+             */
+            rows_read: number;
         };
         /**
          * RunConclusionAnchor
@@ -56726,6 +56927,56 @@ export interface components {
             superseded_memory_id: string;
         };
         /**
+         * SweepApplied
+         * @description What an apply wrote.
+         */
+        SweepApplied: {
+            /**
+             * Jobs Rewritten
+             * @default 0
+             */
+            jobs_rewritten: number;
+            /**
+             * Links Rewritten
+             * @default 0
+             */
+            links_rewritten: number;
+            /**
+             * Rows Contended
+             * @description Rows left because another write took the same content first.
+             * @default 0
+             */
+            rows_contended: number;
+            /**
+             * Rows Merged
+             * @description Rows superseded because redaction made two live rows equal.
+             * @default 0
+             */
+            rows_merged: number;
+            /**
+             * Rows Rewritten
+             * @default 0
+             */
+            rows_rewritten: number;
+            /**
+             * Rows Skipped Claimed
+             * @description Rows left because a claimed job targets them.
+             * @default 0
+             */
+            rows_skipped_claimed: number;
+            /**
+             * Rows Unresolved
+             * @description Rows left because they would equal a live row of another owner, or one that is held like they are.
+             * @default 0
+             */
+            rows_unresolved: number;
+            /**
+             * Unresolved
+             * @description The unresolved pairs of which this caller may read both rows.
+             */
+            unresolved?: components["schemas"]["UnresolvedPair"][];
+        };
+        /**
          * SyncLockReleaseRequest
          * @description Request to release a sync lock.
          */
@@ -60063,6 +60314,23 @@ export interface components {
              * @description Number of unread notifications
              */
             count: number;
+        };
+        /**
+         * UnresolvedPair
+         * @description Two live memories that would become equal and cannot be merged.
+         */
+        UnresolvedPair: {
+            /**
+             * Memory Id
+             * Format: uuid
+             * @description The row left as it is.
+             */
+            memory_id: string;
+            /**
+             * Twin Id
+             * Format: uuid
+             */
+            twin_id: string;
         };
         /**
          * UnresolvedResultRead
@@ -79628,6 +79896,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SupersedeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_memory_redaction_sweep_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RedactionSweepRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RedactionSweepResponse"];
                 };
             };
             /** @description Validation Error */

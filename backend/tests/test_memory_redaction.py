@@ -11,7 +11,11 @@ import time
 
 import pytest
 
-from app.services.memory_redaction import redact_text, redact_texts_off_loop
+from app.services.memory_redaction import (
+    locate_secrets,
+    redact_text,
+    redact_texts_off_loop,
+)
 
 
 def _random(size: int) -> str:
@@ -1235,3 +1239,37 @@ async def test_the_event_loop_answers_while_a_batch_is_redacted() -> None:
     assert len(await pass_) == 100
     # Run on the loop itself, the pass would finish within the first tick.
     assert ticks >= 5
+
+
+def test_located_values_carry_their_own_line_class_and_text() -> None:
+    pem = f"{_PEM_BEGIN}\n{_random(16)}\n{_random(16)}\n{_PEM_END}"
+    in_url, keyed = _random(8), _random(8)
+    # The key block is replaced first and takes three line breaks with it, so
+    # the lines after it are right only if they are counted in the given text.
+    text = f"first\n{pem}\nthen postgres://app:{in_url}@db/x\n\napi_key={keyed}\nlast"
+
+    hits = locate_secrets(text)
+
+    assert [(h.cls, h.line, h.value) for h in hits] == [
+        ("private_key", 2, pem),
+        ("url_userinfo", 6, in_url),
+        ("keyed_secret", 8, keyed),
+    ]
+    assert not any(value in repr(hits) for value in (in_url, keyed))
+
+
+def test_one_hit_is_located_for_each_marker_written() -> None:
+    jwt = f"eyJ{_random(12)}.{_random(12)}.{_random(12)}"
+    text = (
+        f"secret = {jwt}-rest-{_random(8)}\n"
+        f"?password={_random(6)}&x=1&token={_random(8)}\n"
+        f"AKIA{'A1B2C3D4E5F6G7H8'} [REDACTED:jwt] and nothing here\n"
+    )
+
+    counts: dict[str, int] = {}
+    for hit in locate_secrets(text):
+        counts[hit.cls] = counts.get(hit.cls, 0) + 1
+
+    assert counts == redact_text(text).counts
+    assert len(counts) >= 4
+    assert locate_secrets("an ordinary sentence") == []

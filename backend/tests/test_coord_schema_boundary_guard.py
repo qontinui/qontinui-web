@@ -131,6 +131,11 @@ READ_BOUNDARY_CLOSED: frozenset[str] = frozenset()
 # ---------------------------------------------------------------------------
 WRITE_PATH_FOLLOWUP: frozenset[str] = frozenset(
     {
+        # The redaction sweep over web's own memory substrate (see the
+        # `memory_store` entry below): it rewrites `coord.memory_records`,
+        # `coord.memory_jobs` and `coord.memory_links`, and only counts matches
+        # in `coord.memories_latest`.
+        "services/memory_redaction_sweep.py",
         # `{"schema": "coord"}` binding on the `Device` ORM model that still
         # carries the register / heartbeat / delete / WS-lifecycle WRITES to
         # `coord.devices` (device-write follow-up removes this).
