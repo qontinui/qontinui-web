@@ -47,7 +47,7 @@ const AGE_UNSERVED = "the reading came without its age";
 const COVERED =
   "It gave a reading, and the reading covered all, or nearly all, of this part.";
 const SEES_NOTHING =
-  "This part was asked, but the answer does not settle its state. It may be switched off, not set up, out of date, or unable to read its source.";
+  "This part was asked, but the answer does not settle its state. It may be switched off, not set up, out of date, or unable to read or judge its source.";
 const UNGRADED =
   "It answered with a report this page does not score. It says neither that the part is healthy nor that it is broken.";
 const NOT_SHARED =
@@ -144,7 +144,7 @@ export const presentedWords: TwinWords = {
       partial: {
         label: "Read in part",
         meaning:
-          "It gave a reading, but the reading did not cover all of this part, or did not say how much it covered.",
+          "It gave a reading, but an incomplete or an older one, or one that did not say how much it covered.",
       },
       served: { label: "Read, not scored", meaning: UNGRADED },
       blind: { label: "No clear reading", meaning: SEES_NOTHING },
@@ -203,7 +203,7 @@ export const presentedWords: TwinWords = {
     },
     partialFinding: (gradesCoverage) =>
       gradesCoverage
-        ? "It gave a reading, but the reading did not cover all of this part."
+        ? "It gave a reading, but an incomplete or an older one."
         : "It gave a reading, but the reading did not say how much it covered.",
     errorFinding: (token) => {
       if (token === undefined) {
