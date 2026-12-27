@@ -67,6 +67,7 @@ import {
   mergeFiguresLine,
   perRepoCapHint,
   slotScopeNote,
+  unreadFigure,
   type ChurnReading,
   type MergeFiguresRead,
   type PauseReason,
@@ -195,9 +196,11 @@ function BannerRow({ banner }: { banner: TrainBanner }) {
 function TrainHeader({
   summary,
   healthLoaded,
+  figures,
 }: {
   summary: TrainSummary;
   healthLoaded: boolean;
+  figures: MergeFiguresRead;
 }) {
   return (
     <div className="space-y-2" data-testid="train-header">
@@ -329,39 +332,27 @@ function TrainHeader({
           }
           hint="engine liveness — advancing while nothing lands means the train is suppressed"
         />
-        {/* Candidate-CI waste, fleet-wide. "—" when NO repo measured it —
+        {/* Candidate-CI waste, fleet-wide. "—" when coord answered and NO repo measured it —
             coord's counter is Option<u64> and null is unknown, never 0. The
             unknown-repo count is stated inline so a partial sum is never
             mistaken for the whole fleet. Same reading as the health strip's
             badge. */}
-        <Stat
+        <ChurnTotal
           label="Green CI discarded"
-          value={churnTotal(
-            summary.churn.greenDiscarded,
-            summary.churn.greenDiscardedUnknownRepos
-          )}
-          tone={
-            (summary.churn.greenDiscarded ?? 0) > 0
-              ? "text-amber-200"
-              : undefined
-          }
-          hint={
-            summary.churn.basis ??
-            "Merge candidates whose CI reached green and were then discarded " +
-              "without landing. Unknown: coord did not measure it for any repo."
-          }
+          total={summary.churn.greenDiscarded}
+          unknownRepos={summary.churn.greenDiscardedUnknownRepos}
+          meaning="Merge candidates whose CI reached green and were then discarded without landing."
+          basis={summary.churn.basis}
+          alarming
+          figures={figures}
           data-testid="train-green-discarded"
         />
-        <Stat
+        <ChurnTotal
           label="Base-move discards"
-          value={churnTotal(
-            summary.churn.baseMoveDiscards,
-            summary.churn.baseMoveDiscardsUnknownRepos
-          )}
-          hint={
-            "Merge candidates discarded because main moved underneath them. " +
-            "Unknown: coord did not measure it for any repo."
-          }
+          total={summary.churn.baseMoveDiscards}
+          unknownRepos={summary.churn.baseMoveDiscardsUnknownRepos}
+          meaning="Merge candidates discarded because main moved underneath them."
+          figures={figures}
           data-testid="train-base-move-discards"
         />
       </div>
@@ -399,12 +390,60 @@ function TrainHeader({
 
 /**
  * A fleet total with its unknown-repo count: `15`, `15 (2 repos unknown)`,
- * or `—` when no repo measured it at all.
+ * or `—` when no repo measured it at all. Until coord first answers it says
+ * that instead: nobody has declined to measure anything yet.
  */
-function churnTotal(total: number | null, unknownRepos: number): string {
-  if (total === null) return "—";
-  if (unknownRepos === 0) return String(total);
-  return `${total} (${unknownRepos} repo${unknownRepos === 1 ? "" : "s"} unknown)`;
+function ChurnTotal({
+  label,
+  total,
+  unknownRepos,
+  meaning,
+  basis = null,
+  alarming = false,
+  figures,
+  "data-testid": testId,
+}: {
+  label: string;
+  total: number | null;
+  unknownRepos: number;
+  meaning: string;
+  /** Coord's own statement of what it counted. */
+  basis?: string | null;
+  /** Amber above zero. */
+  alarming?: boolean;
+  figures: MergeFiguresRead;
+  "data-testid": string;
+}) {
+  if (figures.readAt === null) {
+    return (
+      <Stat
+        label={label}
+        value={figures.missed === 0 ? "still reading" : "could not be read"}
+        tone="text-muted-foreground"
+        hint={`${meaning} ${unreadFigure(label, figures).detail}`}
+        data-testid={testId}
+      />
+    );
+  }
+  const unknown =
+    unknownRepos === 0
+      ? ""
+      : ` (${unknownRepos} repo${unknownRepos === 1 ? "" : "s"} unknown)`;
+  return (
+    <Stat
+      label={label}
+      value={total === null ? "—" : `${total}${unknown}`}
+      tone={alarming && (total ?? 0) > 0 ? "text-amber-200" : undefined}
+      hint={
+        basis ??
+        meaning +
+          (total === null
+            ? " Unknown: coord did not measure it for any repo."
+            : "")
+      }
+      data-testid={testId}
+    />
+  );
 }
 
 function Stat({
@@ -640,9 +679,12 @@ function EmergencyStopControl({
 
 function RepoDetail({
   row,
+  staleFigures,
   onActed,
 }: {
   row: RepoTrainRow;
+  /** Since when the merge figures are old, `null` while they are not. */
+  staleFigures: string | null;
   onActed?: () => void;
 }) {
   const a = row.activity;
@@ -715,6 +757,14 @@ function RepoDetail({
       )}
 
       <Section title="Backlog and merge pace">
+        {staleFigures && (
+          <p
+            className="mb-1 text-xs text-amber-200"
+            data-testid={`train-stale-figures-${row.repo}`}
+          >
+            {staleFigures}
+          </p>
+        )}
         {row.queueTime && (
           <p
             className="mb-1 text-xs text-muted-foreground"
@@ -734,7 +784,7 @@ function RepoDetail({
         </p>
       </Section>
 
-      {/* The line's churn group drops out below a 94rem row; this is where
+      {/* The line's churn group drops out below a 128rem row; this is where
           the four readings stay readable at every width. */}
       <Section title="Candidate-CI churn">
         <div
@@ -942,11 +992,13 @@ function ChurnCell({
 
 function RepoRow({
   row,
+  staleFigures,
   expanded,
   onToggle,
   onActed,
 }: {
   row: RepoTrainRow;
+  staleFigures: string | null;
   expanded: boolean;
   onToggle: () => void;
   onActed?: () => void;
@@ -992,8 +1044,9 @@ function RepoRow({
         // `@container/train-row`: the line is its own NAMED query container,
         // so the figures below answer to the ROW's width, not the
         // viewport's. On the button, not the root: the root also holds the
-        // expanded detail.
-        className="@container/train-row flex w-full items-center gap-2 text-left"
+        // expanded detail. It wraps, because the badges beside the sentence
+        // are as long as coord makes them.
+        className="@container/train-row flex w-full flex-wrap items-center gap-x-2 gap-y-1 text-left"
         aria-expanded={expanded}
       >
         {expanded ? (
@@ -1039,52 +1092,56 @@ function RepoRow({
           )}
         </Badge>
 
-        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+        {/* The row's own sentence: it never gives up its place to a figure. */}
+        <span
+          className="min-w-[12.5rem] flex-1 truncate text-xs text-muted-foreground"
+          title={
+            row.activity.kind !== "idle" ? row.activity.detail : row.headline
+          }
+          data-testid={`train-sentence-${row.repo}`}
+        >
           {row.activity.kind !== "idle" ? row.activity.detail : row.headline}
         </span>
 
-        {row.queueTime && (
-          <span
-            className={`hidden @min-[45rem]/train-row:inline shrink-0 whitespace-nowrap text-[11px] ${
-              row.queueTime.over ? "text-amber-200" : "text-muted-foreground"
-            }`}
-            title={row.queueTime.detail}
-            data-testid={`train-backlog-${row.repo}`}
-          >
-            {row.queueTime.text}
-          </span>
-        )}
-
-        {/* 58rem, this row's own estimate: a 1280 px window leaves the row
-            about 939 px. The text yields before the row scrolls sideways; the
-            detail repeats it whole. */}
+        {/* A second line, under the repo name, on every row too narrow to
+            hold these two beside the sentence, the churn group and three
+            reason chips: that takes a row of about 128rem. */}
         <span
-          className="hidden @min-[58rem]/train-row:inline min-w-0 truncate text-[11px] text-muted-foreground"
-          title={`${row.pace.text}. ${row.pace.detail}`}
-          data-testid={`train-pace-${row.repo}`}
+          className="order-last flex basis-full flex-wrap items-center gap-x-4 pl-[1.375rem] text-[11px] text-muted-foreground @min-[128rem]/train-row:order-none @min-[128rem]/train-row:basis-auto @min-[128rem]/train-row:gap-x-2 @min-[128rem]/train-row:pl-0"
+          data-testid={`train-figures-${row.repo}`}
         >
-          {row.pace.text}
+          {row.queueTime && (
+            <span
+              className={row.queueTime.over ? "text-amber-200" : undefined}
+              title={row.queueTime.detail}
+              data-testid={`train-backlog-${row.repo}`}
+            >
+              {row.queueTime.text}
+            </span>
+          )}
+          <span
+            title={`${row.pace.text}. ${row.pace.detail}`}
+            data-testid={`train-pace-${row.repo}`}
+          >
+            {row.pace.text}
+          </span>
         </span>
 
         {/* Candidate-CI churn for THIS repo, from coord's economics row. Four
-            mono readings on the line (R2 — still one line). They drop out
-            below a 94rem ROW — the button's `@container/train-row` — never by
-            the viewport. The rung is this row's own estimate, not RecordRow's:
-            the readings are ~530 px of 11px mono beside the merge pace, the
-            chevron, repo, activity badge, gaps and up to three non-wrapping
-            reason chips, so a
-            narrowed column drops them too; the detail's "Candidate-CI churn"
+            mono readings on the line. They drop out below a 128rem ROW — the
+            button's `@container/train-row` — never by the viewport: they are
+            ~530 px of 11px mono, and the sentence comes first. The detail's "Candidate-CI churn"
             section repeats them at every width. `—` is UNKNOWN, never 0, and
             carries coord's basis / coverage note as its title so the dash
             explains itself. */}
         <span
-          className="hidden @min-[94rem]/train-row:flex shrink-0 items-center gap-2 font-mono text-[11px] text-muted-foreground"
+          className="hidden @min-[128rem]/train-row:flex shrink-0 items-center gap-2 font-mono text-[11px] text-muted-foreground"
           data-testid={`train-churn-${row.repo}`}
         >
           <ChurnCells churn={row.churn} testIdPrefix="churn-" />
         </span>
 
-        <span className="flex shrink-0 flex-wrap items-center gap-1">
+        <span className="flex min-w-0 flex-wrap items-center gap-1">
           {row.reasons
             .filter((r) => r.code !== "no-candidates")
             .slice(0, 3)
@@ -1094,7 +1151,9 @@ function RepoRow({
         </span>
       </button>
 
-      {expanded && <RepoDetail row={row} onActed={onActed} />}
+      {expanded && (
+        <RepoDetail row={row} staleFigures={staleFigures} onActed={onActed} />
+      )}
     </div>
   );
 }
@@ -1139,6 +1198,8 @@ export function MergeTrainActivity({
 }: MergeTrainActivityProps) {
   const [expanded, setExpanded] = useState<string | null>(null);
   const figuresLine = mergeFiguresLine(figures);
+  const staleFigures =
+    figures.readAt !== null && figuresLine.waiting ? figuresLine.text : null;
 
   const q = query.trim().toLowerCase();
   const visible = q
@@ -1168,7 +1229,11 @@ export function MergeTrainActivity({
       </p>
 
       {loaded ? (
-        <TrainHeader summary={summary} healthLoaded={healthLoaded} />
+        <TrainHeader
+          summary={summary}
+          healthLoaded={healthLoaded}
+          figures={figures}
+        />
       ) : (
         <Skeleton className="h-16 w-full" />
       )}
@@ -1204,6 +1269,7 @@ export function MergeTrainActivity({
             <RepoRow
               key={row.repo}
               row={row}
+              staleFigures={staleFigures}
               expanded={expanded === row.repo}
               onToggle={() =>
                 setExpanded((k) => (k === row.repo ? null : row.repo))

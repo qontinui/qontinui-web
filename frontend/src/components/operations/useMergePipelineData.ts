@@ -85,7 +85,7 @@ import {
   fetchPrsIncludingMerged,
 } from "@/lib/api/operations/prMerge";
 import { isMergedPr } from "./prPipeline";
-import { normalizeMergeEconomics } from "./mergeEconomics";
+import { readMergeEconomics } from "./mergeEconomics";
 import { useSingleFlightPoll } from "./useSingleFlightPoll";
 import type {
   BlastRadiusBlock,
@@ -477,13 +477,7 @@ export function useMergePipelineData(
     if (document.hidden) return; // rule 3: hidden tabs do not poll
     economicsAskedAtRef.current = Date.now();
     try {
-      const { byRepo, asOf } = normalizeMergeEconomics(
-        await fetchMergeEconomics()
-      );
-      // The web backend turns a coord that did not answer into a bare `{}`.
-      if (asOf === null && Object.keys(byRepo).length === 0) {
-        throw new Error("the answer held no merge figures");
-      }
+      const { byRepo } = readMergeEconomics(await fetchMergeEconomics());
       if (!isCurrent()) return;
       setEconomicsByRepo(byRepo);
       setEconomicsReadAt(Date.now());

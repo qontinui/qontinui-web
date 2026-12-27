@@ -18,7 +18,7 @@
 import { useCallback, useState } from "react";
 import { useRetainedValue } from "@/components/console";
 import { describeCoordPollError } from "@/components/operations/coordPollError";
-import { normalizeMergeEconomics } from "@/components/operations/mergeEconomics";
+import { readMergeEconomics } from "@/components/operations/mergeEconomics";
 import type { MergeEconomics } from "@/components/operations/mergeTypes";
 import { useSingleFlightPoll } from "@/components/operations/useSingleFlightPoll";
 import { fetchCiOverview } from "@/lib/api/operations/ciStatus";
@@ -105,7 +105,7 @@ export function useCiEconomics(): EconomicsRead {
       try {
         const body = await fetchMergeEconomics();
         if (!isCurrent()) return;
-        settle(seq, { value: normalizeMergeEconomics(body) });
+        settle(seq, { value: readMergeEconomics(body) });
         setFailed(false);
       } catch {
         if (!isCurrent()) return;

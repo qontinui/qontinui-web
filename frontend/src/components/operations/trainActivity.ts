@@ -746,10 +746,13 @@ export function perRepoCapHint(slots: SlotSaturation): string {
  */
 export function slotScopeNote(slots: SlotSaturation): string {
   if (slots.tenant_scoped === true) {
+    const fromRunners =
+      slots.cap_basis === "clamped" || slots.cap_basis === "model";
     return (
       `Occupancy is fleet-wide (the global semaphore is), but the cap beside ` +
-      `it is YOUR TENANT's — coord sized it from your own CI runners. The ` +
-      `per-repo breakdown below is tenant-scoped too.`
+      `it is YOUR TENANT's` +
+      (fromRunners ? ` — coord sized it from your own CI runners` : "") +
+      `. The per-repo breakdown below is tenant-scoped too.`
     );
   }
   if (slots.tenant_scoped === false) {
@@ -1361,7 +1364,9 @@ export function buildRepoTrainRows(
   prs: PrRow[],
   health: TrainHealth | null,
   now: number = Date.now(),
-  economicsByRepo: Record<string, MergeEconomics> | undefined = undefined
+  /** `undefined` until coord first answers; `figures` says why. */
+  economicsByRepo: Record<string, MergeEconomics> | undefined = undefined,
+  figures: MergeFiguresRead = NOTHING_READ
 ): RepoTrainRow[] {
   const inFlightLegs = new Map<string, Leg[]>();
   const parkedLegs = new Map<string, Leg[]>();
@@ -1553,13 +1558,13 @@ export function buildRepoTrainRows(
       // resolves that — one normalizer, not two.
       churn: economicsByRepo
         ? deriveRepoChurn(economicsFor(repo, economicsByRepo))
-        : CHURN_STILL_READING,
+        : unreadChurn(figures),
       pace: economicsByRepo
         ? deriveMergePace(economicsFor(repo, economicsByRepo))
-        : { text: "merge pace: still reading", detail: STILL_READING },
+        : unreadFigure("merge pace", figures),
       queueTime: economicsByRepo
         ? deriveQueueTime(economicsFor(repo, economicsByRepo))
-        : unknownQueueTime("backlog: still reading", STILL_READING),
+        : unreadBacklog(figures),
     });
   }
 
@@ -1576,9 +1581,26 @@ function note(v: string | null | undefined): string | null {
   return typeof v === "string" && v.trim() ? v.trim() : null;
 }
 
-/** Holds before the first answer and after a failed first reading alike. */
-const STILL_READING =
-  "Still reading: coord has not answered yet, and the page asks every 5 minutes.";
+/** The page has not asked for the merge figures, or still waits for them. */
+const NOTHING_READ: MergeFiguresRead = { readAt: null, missed: 0 };
+
+/** What a merge figure says while coord has never answered: the first reading
+ *  is still on its way, or it failed. */
+export function unreadFigure(
+  name: string,
+  { missed }: MergeFiguresRead
+): { text: string; detail: string } {
+  return missed === 0
+    ? {
+        text: `${name}: still reading`,
+        detail:
+          "Coord has not answered yet. The page asks again every 5 minutes.",
+      }
+    : {
+        text: `${name} could not be read`,
+        detail: "Coord did not answer. The page asks again every 5 minutes.",
+      };
+}
 
 /**
  * The four per-repo churn readings from one economics row. An absent row
@@ -1664,12 +1686,15 @@ function ciMinutesReading(econ: MergeEconomics): ChurnReading {
   };
 }
 
-const CHURN_STILL_READING: RepoCandidateChurn = {
-  greenDiscarded: { value: null, note: STILL_READING },
-  baseMoveDiscards: { value: null, note: STILL_READING },
-  ciMinutesPerLand: { value: null, note: STILL_READING },
-  proposalAgeAtLandP90: { value: null, note: STILL_READING },
-};
+function unreadChurn(figures: MergeFiguresRead): RepoCandidateChurn {
+  const unread = { value: null, note: unreadFigure("", figures).detail };
+  return {
+    greenDiscarded: unread,
+    baseMoveDiscards: unread,
+    ciMinutesPerLand: unread,
+    proposalAgeAtLandP90: unread,
+  };
+}
 
 /** `8 h`, `1 h 51 min`, `57 min`; `round` says which way a part minute goes. */
 function hoursAndMinutes(secs: number, round: (n: number) => number): string {
@@ -1721,6 +1746,11 @@ function unknownQueueTime(text: string, why: string): QueueTime {
     days: null,
     limit: null,
   };
+}
+
+function unreadBacklog(figures: MergeFiguresRead): QueueTime {
+  const { text, detail } = unreadFigure("backlog", figures);
+  return unknownQueueTime(text, detail);
 }
 
 const daysText = (n: number): string => `${n} ${n === 1 ? "day" : "days"}`;
@@ -1803,16 +1833,12 @@ const NAMED_BACKLOGS = 4;
 /** The backlog of all repositories in one badge, the longest first. */
 export function deriveBacklogBadge(
   economicsByRepo: Record<string, MergeEconomics>,
-  { readAt, missed }: MergeFiguresRead
+  figures: MergeFiguresRead
 ): BacklogBadge {
+  const { readAt, missed } = figures;
   if (readAt === null) {
-    return missed === 0
-      ? { text: "backlog: still reading", tone: "muted", title: STILL_READING }
-      : {
-          text: "backlog could not be read",
-          tone: "waiting",
-          title: "Coord did not answer. The page asks again every 5 minutes.",
-        };
+    const { text, detail } = unreadFigure("backlog", figures);
+    return { text, tone: missed === 0 ? "muted" : "waiting", title: detail };
   }
   const all: { repo: string; q: QueueTime }[] = [];
   for (const [repo, econ] of Object.entries(economicsByRepo)) {
@@ -1829,14 +1855,14 @@ export function deriveBacklogBadge(
   const oneLimit = limits.size === 1 && limit != null ? limit : null;
   const limitName = oneLimit === null ? "limit" : `${oneLimit}-day limit`;
 
+  const unknown = all.length - counted.length;
+  const notKnown = unknown > 0 ? `; ${unknown} unknown` : "";
+
   let text: string;
   if (counted.length === 0) {
     text = "backlog unknown";
   } else if (over.length === 0) {
-    const unknown = all.length - counted.length;
-    text =
-      `no backlog over the ${limitName}` +
-      (unknown > 0 ? `, ${unknown} not counted` : "");
+    text = `no backlog over the ${limitName}${notKnown}`;
   } else {
     const named = over
       .slice(0, NAMED_BACKLOGS)
@@ -1846,7 +1872,8 @@ export function deriveBacklogBadge(
     const more = over.length - named.length;
     text =
       `backlog over the ${limitName}: ${named.join(", ")}` +
-      (more > 0 ? `, and ${more} more` : "");
+      (more > 0 ? `, and ${more} more` : "") +
+      notKnown;
   }
 
   const stale = missed >= 2;
@@ -1867,14 +1894,14 @@ export function deriveBacklogBadge(
 }
 
 /** The one line that dates every merge figure of the Train tab. */
-export function mergeFiguresLine({ readAt, missed }: MergeFiguresRead): {
+export function mergeFiguresLine(figures: MergeFiguresRead): {
   text: string;
   waiting: boolean;
 } {
+  const { readAt, missed } = figures;
   if (readAt === null) {
-    return missed === 0
-      ? { text: "merge figures: still reading", waiting: false }
-      : { text: "merge figures could not be read", waiting: true };
+    const { text } = unreadFigure("merge figures", figures);
+    return { text, waiting: missed > 0 };
   }
   // One missed reading is ordinary; two mean the figures are over 10 minutes old.
   return missed >= 2
