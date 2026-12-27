@@ -28,6 +28,8 @@ export const FIDELITY_SUBSPACE = "twin_fidelity";
 
 /** The report's numbers the header shows; `null` is UNKNOWN. */
 export interface FidelityReportView {
+  /** How many sub-spaces the self-check covered (coord's `total`). */
+  total: number | null;
   observabilityRate: number | null;
   blindCount: number | null;
   honestyViolations: number | null;
@@ -159,6 +161,7 @@ export function readFidelity(
   return {
     kind: "report",
     report: {
+      total: finiteNumber(report.total),
       observabilityRate: finiteNumber(report.observability_rate),
       blindCount: finiteNumber(report.blind_count),
       honestyViolations: finiteNumber(report.honesty_violations),
@@ -238,6 +241,49 @@ export function reportSubspaces(
     });
   }
   return out;
+}
+
+/**
+ * The ids of the rows `isOne` holds for, in the report's order. `null` when
+ * they cannot be named, because the report carries no rows, or their number is
+ * not `count`: names that do not add up to the number beside them would
+ * contradict it.
+ */
+function namesBehind(
+  data: RawVerdictResponse | undefined,
+  count: number | null,
+  isOne: (row: SubspaceFidelityView) => boolean
+): string[] | null {
+  const rows = reportSubspaces(data);
+  if (rows === null || count === null || count === 0) return null;
+  const ids = [...rows.values()].filter(isOne).map((row) => row.subspace);
+  return ids.length === count ? ids : null;
+}
+
+/** The parts behind the honesty-violations count. */
+export function honestyViolators(
+  data: RawVerdictResponse | undefined,
+  count: number | null
+): string[] | null {
+  return namesBehind(data, count, (row) => row.honest === false);
+}
+
+/**
+ * coord's sample of decisions. The report judges its honesty as one more row,
+ * and leaves it out of the blind count and its total.
+ */
+const DECISION_ROW = "decision";
+
+/** The parts behind the self-check's blind count. */
+export function selfCheckBlind(
+  data: RawVerdictResponse | undefined,
+  count: number | null
+): string[] | null {
+  return namesBehind(
+    data,
+    count,
+    (row) => row.observed === false && row.subspace !== DECISION_ROW
+  );
 }
 
 /** A count, or UNKNOWN for `null`. */

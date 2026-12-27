@@ -44,11 +44,10 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     alter_statement,
     backend_root,
     backfill_statements,
-    can_connect,
     column_comment,
     column_info,
     comment_body_from_source,
@@ -419,15 +418,8 @@ def _assert_columns_absent(engine: Engine) -> None:
         )
 
 
-def _admin_url_or_skip() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no reachable Postgres at {url}; set QONTINUI_TEST_PG")
-    return url
-
-
 def test_up_down_up_leaves_no_residue_and_keeps_the_sample_row() -> None:
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "runmem01r") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
         _assert_columns_absent(engine)
@@ -523,7 +515,7 @@ def _read_runner_columns(engine: Engine, device_id: uuid.UUID) -> dict[str, obje
 
 def test_an_unread_row_is_null_and_a_reading_round_trips() -> None:
     """A row omitting the fields reads NULL; a nilan-scale reading round-trips."""
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "runmem01") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         unread, measured = _insert_rows(engine)
@@ -546,7 +538,7 @@ def test_an_unread_row_is_null_and_a_reading_round_trips() -> None:
 def test_upgrade_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> None:
     """Re-running the revision's own ADD is a no-op, not an error."""
     add = _alter_statement(_recorded_sql(monkeypatch, "upgrade"), "ADD")
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "runmem01i") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         _assert_columns_present(engine)

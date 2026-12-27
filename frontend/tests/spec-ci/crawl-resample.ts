@@ -48,6 +48,8 @@
  * the sleep and the clock.
  */
 
+import { findingGates } from "./capture-attribution";
+
 /** Minimum gap between a route's first-attempt end and its re-visit (D1). */
 export const RESAMPLE_MIN_SEPARATION_MS = 180_000;
 /** At most this many first-pass timeouts are re-visited (D4). */
@@ -153,7 +155,10 @@ export interface RouteFindings {
  * artifacts, folded into the run-level session-lost guard instead.
  */
 export function routeFindings(r: RouteFindingsInput): RouteFindings {
-  if (r.sessionLost) return { console: 0, server: 0, health: 0, total: 0 };
+  // Waived findings were subtracted before they reached `unwaived*`.
+  if (!findingGates({ waived: false, sessionLost: r.sessionLost })) {
+    return { console: 0, server: 0, health: 0, total: 0 };
+  }
   const console = r.unwaivedConsoleErrors.length;
   const server = r.unwaivedServerErrors.length;
   const health = r.healthFail ? 1 : 0;

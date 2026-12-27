@@ -287,7 +287,8 @@ Found a bug or have an enhancement?
 
 1. Check existing issues
 2. Create a new issue with details
-3. Submit a pull request
+
+Outside pull requests are not accepted at present (see [CONTRIBUTING.md](../../../../CONTRIBUTING.md)).
 
 ## Getting Help
 

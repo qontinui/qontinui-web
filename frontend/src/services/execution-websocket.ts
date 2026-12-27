@@ -12,6 +12,7 @@
 
 import type { ExecutionEvent } from "./backend-api";
 import { createLogger } from "@/lib/logger";
+import { openBearerWebSocket } from "@/lib/ws-bearer";
 
 const log = createLogger("ExecutionWebSocket");
 
@@ -273,12 +274,7 @@ export class ExecutionWebSocket {
    */
   private createWebSocket(): void {
     try {
-      // Add auth token to URL if provided
       let url = this.config.url;
-      if (this.config.authToken) {
-        const separator = url.includes("?") ? "&" : "?";
-        url += `${separator}token=${encodeURIComponent(this.config.authToken)}`;
-      }
 
       // Add last event ID for event replay
       if (this.lastEventId) {
@@ -286,7 +282,7 @@ export class ExecutionWebSocket {
         url += `${separator}last_event_id=${encodeURIComponent(this.lastEventId)}`;
       }
 
-      this.ws = new WebSocket(url);
+      this.ws = openBearerWebSocket(url, this.config.authToken);
       this.setupWebSocketHandlers();
     } catch (error) {
       console.error("[ExecutionWebSocket] Failed to create WebSocket:", error);

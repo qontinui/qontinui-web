@@ -75,12 +75,11 @@ column, so the id is resolved per call from coord's own operator directory
 ``coord.operators`` is UNIQUE on ``(sso_provider, sso_subject)`` and
 ``sso_subject`` IS the Cognito ``sub`` that web stores in ``User.cognito_sub``,
 so this is exact by construction. Email is deliberately NOT used as a fallback
-key: ``UserUpdate.email`` is settable by the user themselves (fastapi-users'
-``create_update_dict()`` excludes ``is_active``/``is_superuser``/
-``is_verified`` but not ``email``), coord's ``coord.operators.email`` is not
-unique, and coord's disable is operator-global. An email-keyed match would
-therefore let a user steer a privileged cross-principal disable at a victim by
-renaming themselves. Unresolvable → loud failure, never a guess.
+key: web's ``User.email`` can differ from the Cognito address (a superuser can
+edit it, and users could edit their own until ``UserUpdate`` stopped allowing
+it), coord's ``coord.operators.email`` is not unique, and coord's disable is
+operator-global. An email-keyed match could therefore aim a privileged
+cross-principal disable at the wrong person. Unresolvable → loud failure, never a guess.
 
 **Cross-repo contract:** coord's ``GET /admin/coord/operators`` returns
 ``sso_subject`` and accepts an optional ``?sso_subject=<sub>`` exact-match

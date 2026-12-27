@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import contextlib
 import io
+import random
 import struct
+import warnings
 import zlib
 from collections.abc import Sequence
 
@@ -903,8 +905,8 @@ def test_the_reviews_block_floods_are_refused_before_pillow_reads_them(
 ) -> None:
     """The review's measurements: 25 MiB of empty comment blocks took the
     walk 2.6 s and was accepted (comment / stray-byte cycles 1.9 s). Placed
-    BEFORE the first frame they are worse: Pillow's own walk to that frame
-    joins the comments by concatenation — quadratic — and did not finish in
+    BEFORE the first frame they were worse: Pillow 12's own walk to that frame
+    joined the comments by concatenation — quadratic — and did not finish in
     ten minutes. Each is now refused by a cap, and Pillow never opens it."""
 
     def pillow_opened(*args: object, **kwargs: object) -> object:
@@ -1253,11 +1255,18 @@ def test_real_world_jpegs_and_a_camera_mpo_are_accepted() -> None:
 # ── Pillow parses a header one step per segment, chunk or stray byte ─────
 
 
-def _forbid_pillow(monkeypatch: pytest.MonkeyPatch) -> None:
+def _forbid_pillow(monkeypatch: pytest.MonkeyPatch) -> list[object]:
+    """Fail any open by Pillow, and return the list each attempt is added to.
+    The sniffer reports the failure itself as ``image_unreadable``, so a test
+    expecting that code must also assert the list is empty."""
+    opens: list[object] = []
+
     def pillow_opened(*args: object, **kwargs: object) -> object:
+        opens.append(args)
         raise AssertionError("Pillow opened the file before the walk refused it")
 
     monkeypatch.setattr(Image, "open", pillow_opened)
+    return opens
 
 
 def _jpeg_with(after_soi: bytes) -> bytes:
@@ -1427,13 +1436,31 @@ def test_the_jpeg_walk_ends_where_pillows_header_parse_ends(data: bytes) -> None
         ),
     ],
 )
-def test_where_pillow_raises_the_walk_finds_no_header_end(data: bytes) -> None:
-    from app.services.image_sniff import _jpeg_header_end
+def test_where_pillow_raises_the_walk_refuses_the_header(data: bytes) -> None:
+    from app.services.image_sniff import _jpeg_header_end, _StructureRefused
 
     with pytest.raises((SyntaxError, OSError, struct.error, IndexError)):
         Image.open(io.BytesIO(data), formats=["JPEG"]).load()
-    assert _jpeg_header_end(data, 0, len(data)) is None
+    with pytest.raises(_StructureRefused) as refused:
+        _jpeg_header_end(data, 0, len(data))
+    assert refused.value.code == "image_unreadable"
     assert _refused(data) == "image_unreadable"
+
+
+def test_a_jpeg_cut_before_its_scan_is_refused_unread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pillow 13 opens a JPEG cut between two segments (or one byte into a
+    marker) as an image with no pixel data, reading its EXIF on the way."""
+    whole = _jpeg((8, 8))
+    scan = whole.index(b"\xff\xda")
+    cuts = [whole[:scan], whole[: scan + 1]]
+    for data in cuts:
+        with Image.open(io.BytesIO(data)) as image:
+            assert (image.size, image.tile) == ((8, 8), [])  # the premise
+    opens = _forbid_pillow(monkeypatch)
+    assert [_refused(data) for data in cuts] == ["image_unreadable"] * 2
+    assert opens == []
 
 
 def _png_chunk(kind: bytes, body: bytes = b"") -> bytes:
@@ -1779,9 +1806,9 @@ def _forbid_pillows_exif_reader(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_exif_values_read_more_than_once_are_refused_unread(
     monkeypatch: pytest.MonkeyPatch, fmt: str
 ) -> None:
-    """The review's measurement: Pillow reads each entry's value afresh, so
+    """The review's measurement: Pillow 12 read each entry's value afresh, so
     20 000 entries pointing at one 23 MB value were accepted in 65 s, and 60
-    at 20 MB took 2.46 GB. Sixty entries at one 2 KB value read 120 KB from
+    at 20 MB took 2.46 GB. Sixty entries at one 2 KB value declare 120 KB in
     a 2 KB block: refused before Pillow's EXIF reader sees it — before
     Pillow opens a JPEG (whose open reads it) or an AVIF (likewise), and in
     place of the reader for a PNG or WebP."""
@@ -1809,20 +1836,81 @@ def test_values_adding_up_to_the_block_are_accepted_and_one_byte_more_is_refused
     assert _refused(two_values(101)) == "image_exif_values_reread"
 
 
+def _pillows_tags(block: bytes) -> set[int]:
+    """The tags Pillow's EXIF reader takes from IFD0 of ``block``."""
+    pillows = Image.Exif()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        pillows.load(block)
+    return set(pillows)
+
+
+def _walked_tags(block: bytes) -> list[int]:
+    from app.services.image_sniff import _exif_directory
+
+    directory = _exif_directory(block)
+    assert directory is not None
+    return [entry.tag for entry in directory[1]]
+
+
 def test_a_value_cut_short_ends_the_directory_as_it_ends_pillows() -> None:
-    """A value running past the block makes Pillow's read come up short, and
-    it reads no further entry — so neither does the walk: the rereading
-    entries after it cost Pillow nothing."""
+    """A value running past the end of the block, though no longer than the
+    block, makes Pillow's read come up short, and it reads no further entry
+    — so neither does the walk: the rereading entries after it cost Pillow
+    nothing."""
     at = _tail_at(101)
     block = _tiff(
-        [(0x9000, 7, 10**6, at)] + [(0x9001 + i, 7, 400, at) for i in range(100)],
+        [(0x9000, 7, 500, at)] + [(0x9001 + i, 7, 400, at) for i in range(100)],
         b"\x00" * 400,
     )
-    with pytest.warns(UserWarning):
-        pillows = Image.Exif()
-        pillows.load(block)
-    assert len(pillows) == 0  # the premise: Pillow stopped at the first entry
+    assert _pillows_tags(block) == set()  # the premise: it stopped at the first
+    assert _walked_tags(block) == []
     assert sniff_image(_jpeg_exif(block)).frames == 1
+
+
+def test_a_value_longer_than_the_block_is_skipped_and_the_rest_is_walked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pillow 13 skips an entry whose declared size is over what the block
+    holds, and reads on: a walk that stopped there would miss what follows."""
+    oversized = (0x010E, 2, 10**6, _tail_at(2))
+    turned = _tiff([oversized, (0x0112, 3, 1, b"\x00\x06\x00\x00")])
+    assert _pillows_tags(turned) == {0x0112}  # the premise
+    assert sniff_image(_jpeg_exif(turned)).orientation == 6
+
+    # Two SHORTs fit in the entry, so Pillow decodes them for the dpi.
+    resolution = _tiff([oversized, (0x011A, 3, 2, b"\x00\x48\x00\x01")])
+    assert _pillows_tags(resolution) == {0x011A}  # the premise
+    _forbid_pillow(monkeypatch)
+    assert _refused(_jpeg_exif(resolution)) == "image_exif_resolution_invalid"
+
+
+def test_the_walk_reads_the_entries_pillows_reader_reads() -> None:
+    """Parity over directories of repeated tags, empty values, unknown types
+    and values past the block's end, in every order: whatever the walk does
+    not refuse, it reads exactly as Pillow does — so a change to Pillow's
+    reader fails here."""
+    rng = random.Random(20261224)
+    compared = 0
+    for _ in range(3000):
+        entries = [
+            (
+                rng.choice((0x010E, 0x0110, 0x0112, 0x011A, 0x8769, 0x9000)),
+                rng.choice((1, 2, 3, 4, 5, 7, 13, 99)),
+                rng.choice((0, 1, 1, 2, 3, 20, 60, 150, 10**6)),
+                rng.choice((8, 40, 90, 150, 10**7)),
+            )
+            for _ in range(rng.randint(1, 6))
+        ]
+        block = _tiff(entries, b"\x00" * 80)
+        try:
+            walked = _walked_tags(block)
+        except ValueError:  # refused: Pillow never reads it
+            continue
+        compared += 1
+        assert len(walked) == len(set(walked)), entries
+        assert set(walked) == _pillows_tags(block), entries
+    assert compared > 1000
 
 
 def test_exif_entries_up_to_the_cap_are_accepted_and_one_more_is_refused(
@@ -1875,9 +1963,9 @@ def test_the_reviews_exif_shapes_are_refused_by_name(
 
 
 def test_exif_headers_up_to_the_cap_are_accepted_and_one_more_is_refused() -> None:
-    """Pillow strips each ``Exif\\0\\0`` with a copy of the rest. A PNG eXIf
-    chunk written with the header inside it holds two once Pillow adds its
-    own — accepted, orientation read; one more is refused."""
+    """Pillow strips at most two ``Exif\\0\\0`` headers. A PNG eXIf chunk
+    written with the header inside it holds two once Pillow adds its own —
+    accepted, orientation read; one more is refused."""
     block = _tiff([(0x0112, 3, 1, b"\x00\x06\x00\x00")])
     inside = b"Exif\x00\x00" * (MAX_EXIF_HEADERS - 1)
     ok = _png_with_chunks_before_idat(_png_chunk(b"eXIf", inside + block))
@@ -1914,7 +2002,7 @@ def test_exif_segments_up_to_the_cap_are_accepted_and_one_more_is_refused(
         ),
     ],
 )
-def test_a_multi_picture_index_pillow_would_reread_is_refused_unread(
+def test_a_multi_picture_index_past_a_cap_is_refused_unread(
     monkeypatch: pytest.MonkeyPatch, index: bytes, code: str
 ) -> None:
     """Pillow's open of ANY JPEG reads an APP2 ``MPF`` index with the same
@@ -1929,11 +2017,6 @@ def test_a_multi_picture_index_pillow_would_reread_is_refused_unread(
     [
         pytest.param([(0x0112, 3, 1, b"\x00\x06\x00\x00")], 6, id="short"),
         pytest.param([(0x0112, 4, 1, b"\x00\x00\x00\x06")], 6, id="long"),
-        pytest.param(
-            [(0x0112, 3, 1, b"\x00\x03\x00\x00"), (0x0112, 3, 1, b"\x00\x08\x00\x00")],
-            8,
-            id="the-last-entry-wins",
-        ),
         pytest.param(
             [(0x0112, 3, 1, b"\x00\x06\x00\x00"), (0x0112, 99, 1, b"\x00\x03\x00\x00")],
             6,
@@ -1959,6 +2042,21 @@ def test_the_orientation_is_read_from_its_own_entry(
     data = _png_with_chunks_before_idat(_png_chunk(b"eXIf", block))
     _forbid_pillows_exif_reader(monkeypatch)
     assert sniff_image(data).orientation == expected
+
+
+def test_the_first_of_two_orientations_is_the_one_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pillow 13 keeps the first entry of a repeated tag (12.2 kept the last)."""
+    block = _tiff(
+        [(0x0112, 3, 1, b"\x00\x03\x00\x00"), (0x0112, 3, 1, b"\x00\x08\x00\x00")]
+    )
+    pillows = Image.Exif()
+    pillows.load(block)
+    assert pillows.get(0x0112) == 3  # the premise
+    data = _png_with_chunks_before_idat(_png_chunk(b"eXIf", block))
+    _forbid_pillows_exif_reader(monkeypatch)
+    assert sniff_image(data).orientation == 3
 
 
 def test_an_orientation_held_outside_its_entry_is_not_read(
@@ -2350,6 +2448,25 @@ def test_an_avif_exif_directory_pillows_reencoder_loads_is_walked(
     pillows.tobytes()
     assert loaded  # the premise: the re-encode loads a directory past IFD0
     monkeypatch.undo()
+    data = encode("AVIF", (8, 8), exif=block)
+    _forbid_pillow(monkeypatch)
+    assert _refused(data) == "image_exif_values_reread"
+
+
+def test_the_first_of_two_directory_pointers_is_the_one_walked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pillow 13 keeps the first entry of a repeated tag, so a harmless second
+    pointer does not hide the directory the first one names."""
+    at = 8 + 2 + 2 * 12 + 4
+    rows = b"".join(
+        struct.pack(">HHLL", 0x9000 + i, 7, 400, at + 2 + 1200 + 4) for i in range(100)
+    )
+    rereading = struct.pack(">H", 100) + rows + b"\x00" * 404
+    block = _tiff([(0x8769, 4, 1, at), (0x8769, 4, 1, 10**6)], rereading)
+    pillows = Image.Exif()
+    pillows.load(block)
+    assert pillows[0x8769] == at  # the premise
     data = encode("AVIF", (8, 8), exif=block)
     _forbid_pillow(monkeypatch)
     assert _refused(data) == "image_exif_values_reread"

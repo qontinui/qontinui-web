@@ -129,7 +129,7 @@ type NextContext = { params: Promise<{ path: string[] }> };
 /** An SDK route handler, as `createNextRouteHandlers` returns them. */
 type RouteHandler = (
   req: NextRequest,
-  ctx: { params: Record<string, string> }
+  ctx: { params: { path: string[] } }
 ) => Promise<Response>;
 
 type RelayMethod = "GET" | "POST" | "PUT" | "DELETE";
@@ -151,8 +151,14 @@ function noRelayClientsConnected(): boolean {
 }
 
 
+/**
+ * The relay path of a request. Next hands the segments over DECODED, so an
+ * element id such as `nav-/admin/coord/ci` arrives as one segment holding a
+ * `/`. Each segment is encoded again so it stays one segment for every check
+ * that matches on this path.
+ */
 function resolvePath(params: { path: string[] }): string {
-  return "/" + params.path.join("/");
+  return "/" + params.path.map(encodeURIComponent).join("/");
 }
 
 /**
@@ -405,7 +411,8 @@ async function forwardToRelay(
     : bodyPreserved;
 
   const response = await handler(forwardRequest, {
-    params: { path: segments.join("/") },
+    // Handed over as they came: the SDK encodes the segments itself.
+    params: { path: segments },
   });
 
   // Relay-bus health surfacing (friction-2): the SDK's `/health` returns
@@ -441,7 +448,9 @@ async function forwardToRelay(
     // Capture into a const so the narrowed non-null type is explicit at the
     // `recordAudit` call below.
     const auditToken = callerToken;
-    const commandName = commandNameFromPath(path);
+    // The row records decoded text: it is what the activity filter matches, and
+    // encoding could push a non-ASCII id over the backend's column limits.
+    const commandName = decodeURIComponent(commandNameFromPath(path));
     const summary = summarizeBody(parsedBody, commandName);
     const targetElementId = targetElementIdFor(path, parsedBody);
     const tabId = tabIdFor(parsedBody, request.headers.get("x-caller-tab-id"));
@@ -472,7 +481,7 @@ async function forwardToRelay(
       tabId,
       commandName,
       targetElementId,
-      path,
+      path: decodeURIComponent(path),
       method,
       origin: request.headers.get("origin"),
       statusCode: response.status,

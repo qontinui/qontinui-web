@@ -2,11 +2,13 @@ version: '3.8'
 
 services:
   redis:
-    image: redis:7-alpine
+    image: valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66 # released: 2026-12-05 pinned: 2026-12-24
     restart: always
-    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    # valkey-server, not its redis-server alias: the image's entrypoint drops
+    # root only for that name.
+    command: valkey-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
     volumes:
-      - redis_data:/data
+      - valkey_data:/data
     networks:
       - app-network
     healthcheck:
@@ -75,4 +77,6 @@ networks:
     driver: bridge
 
 volumes:
+  valkey_data:
+  # Redis 7's data, declared and kept (see ../docker-compose.yml).
   redis_data:

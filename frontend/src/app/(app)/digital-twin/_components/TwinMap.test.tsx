@@ -1173,7 +1173,7 @@ describe("TwinMap — the secrets broker: a report door, moved by the plan it na
   async function openBroker(): Promise<HTMLElement> {
     const { user, detail } = await openAspect("process");
     const part = within(detail).getByTestId("digital-twin-part-secrets_broker");
-    expect(part).toHaveTextContent(/^secrets brokerServed · 1 plan$/);
+    expect(part).toHaveTextContent(/^secrets broker Served · 1 plan$/);
     expect(part.getAttribute("title")).toContain("served, not graded");
     await user.click(part);
     expect(

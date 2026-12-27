@@ -19,6 +19,8 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from tests._ops_patch import patch_ops
+
 _USER = UUID("44444444-4444-4444-4444-444444444444")
 _TENANT = "11111111-1111-1111-1111-111111111111"
 # A chain's root row's id IS its intervention_id; each later row supersedes the
@@ -28,6 +30,8 @@ _NEWEST = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
 _NEWER = "cccccccc-cccc-cccc-cccc-cccccccccccc"
 _OTHER_IID = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"
 _OTHER_NEWEST = "ffffffff-ffff-ffff-ffff-ffffffffffff"
+_GATE_HOME = UUID("aaaa0000-0000-4000-8000-00000000000a")
+_GATE_OTHER = UUID("bbbb0000-0000-4000-8000-00000000000b")
 _URL = "/api/v1/admin/coord/overlord/labels"
 _HEADERS = {"Authorization": "Bearer service-token", "X-Qontinui-User-Id": str(_USER)}
 
@@ -130,7 +134,7 @@ def _page(
 
 def _client(*, operator: bool = True) -> TestClient:
     from app.api.deps import get_current_active_user_async
-    from app.api.v1.endpoints.operations import require_coord_tenant_admin
+    from app.api.v1.endpoints.operations import require_coord_tenant_admin_target
     from app.api.v1.endpoints.overlord_labels import router
 
     app = FastAPI()
@@ -144,7 +148,42 @@ def _client(*, operator: bool = True) -> TestClient:
             raise HTTPException(status_code=403, detail="not_coord_tenant_admin")
         return UUID(_TENANT)
 
-    app.dependency_overrides[require_coord_tenant_admin] = _gate
+    app.dependency_overrides[require_coord_tenant_admin_target] = _gate
+    return TestClient(app)
+
+
+def _identity_admin_in_other_only() -> Any:
+    """Coord's ``/me`` for an operator who is admin in ``other-t`` only.
+
+    Home is ``home-t`` (developer). A SLUG selection is matched web-side but
+    kept as home by coord, so the tenant forwarded must be the one web
+    resolved from this membership list, never coord's ``home_tenant_id``.
+    """
+    from app.services.coord_identity import CoordIdentity, CoordTenant
+
+    return CoordIdentity(
+        operator_id=None,
+        home_tenant_id=_GATE_HOME,
+        email=None,
+        roles=("developer", "admin"),
+        tenants=(
+            CoordTenant(tenant_id=_GATE_HOME, slug="home-t", roles=("developer",)),
+            CoordTenant(tenant_id=_GATE_OTHER, slug="other-t", roles=("admin",)),
+        ),
+        is_admin=True,
+    )
+
+
+def _real_gate_client() -> TestClient:
+    """The router with the REAL tenant-admin dependencies (only the user stubbed)."""
+    from app.api.deps import get_current_active_user_async
+    from app.api.v1.endpoints.overlord_labels import router
+
+    app = FastAPI()
+    app.include_router(router, prefix="/api/v1/admin/coord/overlord")
+    app.dependency_overrides[get_current_active_user_async] = lambda: MagicMock(
+        id=_USER, is_superuser=False
+    )
     return TestClient(app)
 
 
@@ -242,6 +281,90 @@ def test_false_finish_without_class_omits_operator_label() -> None:
         "supersedes": _NEWEST,
         "label_kind": "false_finish",
     }
+
+
+def _page_with_newest_evidence(evidence: dict[str, Any]) -> MagicMock:
+    """A one-chain page whose newest row (flattened into the entry) has ``evidence``."""
+    entry = _entry(_IID, _NEWEST)
+    entry["evidence"] = evidence
+    entry["history"][-1]["evidence"] = evidence
+    return _resp(
+        200,
+        {
+            "ok": True,
+            "interventions": [entry],
+            "total_matching": 1,
+            "truncated": False,
+            "limit": 200,
+            "offset": 0,
+        },
+    )
+
+
+def test_a_false_finish_note_rides_the_newest_rows_evidence_verbatim() -> None:
+    """Phase 5: the note naming the owed item is stored as ``evidence.label_note``.
+
+    Coord replaces the evidence a row sends, so the newest row's evidence goes
+    back whole with the note added (the ``/next-move --label`` convention); a
+    row carrying only the note would erase the finish decision it grades.
+    """
+    newest_evidence = {
+        "executed": True,
+        "owed_items": [{"item": "qontinui/qontinui-web#1", "state": "landed"}],
+    }
+    resp, inst = _drive(
+        {
+            "intervention_id": _IID,
+            "label_kind": "false_finish",
+            "note": "  the post-merge doc update for #1  ",
+        },
+        gets=[_page_with_newest_evidence(newest_evidence)],
+        posts=[_resp(201, {"intervention": _ROW})],
+    )
+    assert resp.status_code == 200, resp.json()
+    assert inst.post.call_args.kwargs["json"] == {
+        "intervention_id": _IID,
+        "supersedes": _NEWEST,
+        "label_kind": "false_finish",
+        "evidence": {
+            **newest_evidence,
+            "label_note": "the post-merge doc update for #1",
+        },
+    }
+    # The predecessor's evidence object was copied, not mutated in place.
+    assert "label_note" not in newest_evidence
+
+
+def test_a_blank_note_sends_no_evidence() -> None:
+    resp, inst = _drive(
+        {"intervention_id": _IID, "label_kind": "false_finish", "note": "   "},
+        gets=[_page_with_newest_evidence({"executed": True})],
+        posts=[_resp(201, {"intervention": _ROW})],
+    )
+    assert resp.status_code == 200, resp.json()
+    assert "evidence" not in inst.post.call_args.kwargs["json"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # The phase gives the note to the false-finish button only.
+        {
+            "intervention_id": _IID,
+            "label_kind": "class",
+            "operator_label": "A",
+            "note": "owed the docs",
+        },
+        # Bounded so the resent evidence stays far inside coord's 32 KiB cap.
+        {"intervention_id": _IID, "label_kind": "false_finish", "note": "x" * 501},
+    ],
+    ids=["note-on-a-class-label", "note-over-500-chars"],
+)
+def test_a_refused_note_is_422_and_coord_is_never_called(body: dict[str, Any]) -> None:
+    resp, inst = _drive(body, gets=[], posts=[])
+    assert resp.status_code == 422, resp.json()
+    inst.get.assert_not_called()
+    inst.post.assert_not_called()
 
 
 def test_newest_row_is_found_on_a_later_page() -> None:
@@ -685,3 +808,356 @@ def test_valid_label_combinations_are_accepted(body: dict[str, Any]) -> None:
         body, gets=[_page((_IID, _NEWEST))], posts=[_resp(201, {"intervention": _ROW})]
     )
     assert resp.status_code == 200
+
+
+def _evidence_page(evidence: Any, *successors: str) -> MagicMock:
+    """A one-chain page whose newest row (flattened into the entry) has ``evidence``."""
+    entry = _entry(_IID, *(successors or (_NEWEST,)))
+    entry["evidence"] = evidence
+    entry["history"][-1]["evidence"] = evidence
+    return _resp(
+        200,
+        {
+            "ok": True,
+            "interventions": [entry],
+            "total_matching": 1,
+            "truncated": False,
+            "limit": 200,
+            "offset": 0,
+        },
+    )
+
+
+_NOTE_BODY = {
+    "intervention_id": _IID,
+    "label_kind": "false_finish",
+    "operator_label": "A",
+    "note": "owed the docs",
+}
+
+
+def test_a_stored_note_says_so() -> None:
+    resp, _ = _drive(
+        _NOTE_BODY,
+        gets=[_evidence_page({"executed": True})],
+        posts=[_resp(201, {"intervention": _ROW})],
+    )
+    assert resp.status_code == 200, resp.json()
+    assert resp.json() == {**_ROW, "note_stored": True}
+
+
+def test_a_label_without_a_note_is_coords_row_untouched() -> None:
+    resp, _ = _drive(
+        _OK_BODY,
+        gets=[_page((_IID, _NEWEST))],
+        posts=[_resp(201, {"intervention": _ROW})],
+    )
+    assert resp.json() == _ROW
+
+
+def test_a_note_after_a_409_rides_the_reread_rows_evidence() -> None:
+    """The retry resends the evidence of the row it now supersedes, not the stale one."""
+    old = {"executed": True}
+    new = {"executed": True, "recheck": "reopened"}
+    conflict = _resp(409, {"error": "supersedes_not_latest", "latest_id": _NEWER})
+    resp, inst = _drive(
+        _NOTE_BODY,
+        gets=[_evidence_page(old), _evidence_page(new, _NEWEST, _NEWER)],
+        posts=[conflict, _resp(201, {"intervention": _ROW})],
+    )
+    assert resp.status_code == 200, resp.json()
+    first, second = (c.kwargs["json"] for c in inst.post.call_args_list)
+    assert first["evidence"] == {**old, "label_note": "owed the docs"}
+    assert second["supersedes"] == _NEWER
+    assert second["evidence"] == {**new, "label_note": "owed the docs"}
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        {
+            "error": "overlord_intervention_field_too_large",
+            "field": "evidence",
+            "size_bytes": 40000,
+        },
+        {
+            "error": "overlord_intervention_field_required",
+            "field": "evidence.door_test",
+        },
+    ],
+)
+def test_an_evidence_refusal_lands_the_label_without_the_note(
+    refusal: dict[str, Any],
+) -> None:
+    """The /next-move --label fallback: the decision lands, the words are reported lost."""
+    evidence = {"executed": True}
+    resp, inst = _drive(
+        _NOTE_BODY,
+        gets=[_evidence_page(evidence), _evidence_page(evidence)],
+        posts=[_resp(422, refusal), _resp(201, {"intervention": _ROW})],
+    )
+    assert resp.status_code == 200, resp.json()
+    first, second = (c.kwargs["json"] for c in inst.post.call_args_list)
+    assert first["evidence"] == {**evidence, "label_note": "owed the docs"}
+    assert "evidence" not in second
+    assert second["label_kind"] == "false_finish"
+    assert second["operator_label"] == "A"
+    body = resp.json()
+    assert body["note_stored"] is False
+    assert body["note_refused"] == {
+        "error": refusal["error"],
+        "field": refusal["field"],
+    }
+    assert body["id"] == _ROW["id"]
+
+
+def test_an_unreadable_answer_to_a_noted_label_says_what_became_of_the_note() -> None:
+    """write_landed carries the note's fate the proxy knows: stored, or dropped with coord's reason."""
+    evidence = {"executed": True}
+    resp, _ = _drive(
+        _NOTE_BODY,
+        gets=[_evidence_page(evidence)],
+        posts=[_resp(201, {"row": _ROW})],
+    )
+    assert resp.status_code == 502
+    detail = resp.json()["detail"]
+    assert detail["error"] == "coord_malformed_label_response"
+    assert detail["write_landed"] is True
+    assert detail["note_stored"] is True
+    assert "note_refused" not in detail
+
+    refusal = {"error": "overlord_intervention_field_too_large", "field": "evidence"}
+    resp, _ = _drive(
+        _NOTE_BODY,
+        gets=[_evidence_page(evidence), _evidence_page(evidence)],
+        posts=[_resp(422, refusal), _resp(201, {"row": _ROW})],
+    )
+    assert resp.status_code == 502
+    detail = resp.json()["detail"]
+    assert detail["write_landed"] is True
+    assert detail["note_stored"] is False
+    assert detail["note_refused"] == refusal
+
+
+def test_a_422_about_the_label_itself_is_not_retried() -> None:
+    refusal = {
+        "error": "overlord_intervention_field_required",
+        "field": "operator_label",
+    }
+    resp, inst = _drive(
+        _NOTE_BODY,
+        gets=[_evidence_page({"executed": True})],
+        posts=[_resp(422, refusal)],
+    )
+    assert resp.status_code == 422
+    assert inst.post.call_count == 1
+
+
+def test_a_newest_row_without_an_evidence_object_writes_nothing() -> None:
+    resp, inst = _drive(_NOTE_BODY, gets=[_evidence_page(None)], posts=[])
+    assert resp.status_code == 502
+    assert resp.json()["detail"]["error"] == "coord_malformed_evidence"
+    assert inst.post.call_count == 0
+
+
+_SID = "99999999-9999-4999-8999-999999999999"
+
+
+def test_the_session_hint_narrows_the_lookup_to_one_filtered_read() -> None:
+    resp, inst = _drive(
+        {**_OK_BODY, "session_id": _SID},
+        gets=[_page((_IID, _NEWEST))],
+        posts=[_resp(201, {"intervention": _ROW})],
+    )
+    assert resp.status_code == 200, resp.json()
+    assert inst.get.call_count == 1
+    assert inst.get.call_args.kwargs["params"]["session_id"] == _SID
+    # A hint, never a field coord's append takes.
+    assert "session_id" not in inst.post.call_args.kwargs["json"]
+
+
+def test_a_hint_that_finds_nothing_falls_back_to_the_unfiltered_walk() -> None:
+    resp, inst = _drive(
+        {**_OK_BODY, "session_id": _SID},
+        gets=[_page((_OTHER_IID, _OTHER_NEWEST)), _page((_IID, _NEWEST))],
+        posts=[_resp(201, {"intervention": _ROW})],
+    )
+    assert resp.status_code == 200, resp.json()
+    hinted, walked = (c.kwargs["params"] for c in inst.get.call_args_list)
+    assert hinted["session_id"] == _SID
+    assert "session_id" not in walked
+    assert inst.post.call_args.kwargs["json"]["supersedes"] == _NEWEST
+
+
+def test_a_hint_and_a_walk_that_both_miss_is_a_typed_404() -> None:
+    resp, inst = _drive(
+        {**_OK_BODY, "session_id": _SID},
+        gets=[_page((_OTHER_IID, _OTHER_NEWEST)), _page((_OTHER_IID, _OTHER_NEWEST))],
+    )
+    assert resp.status_code == 404
+    assert resp.json()["detail"]["error"] == "intervention_not_found"
+    assert inst.post.call_count == 0
+
+
+_CCSID = "4a7c6e2f-0000-4000-8000-00000000c0de"
+
+
+def test_a_claude_code_session_hint_serves_a_chain_with_no_session_id() -> None:
+    """Coord's session_id is nullable; the Claude Code session id is the next hint."""
+    resp, inst = _drive(
+        {**_OK_BODY, "claude_code_session_id": _CCSID},
+        gets=[_page((_IID, _NEWEST))],
+        posts=[_resp(201, {"intervention": _ROW})],
+    )
+    assert resp.status_code == 200, resp.json()
+    assert inst.get.call_count == 1
+    params = inst.get.call_args.kwargs["params"]
+    assert params["claude_code_session_id"] == _CCSID
+    assert "session_id" not in params
+    assert "claude_code_session_id" not in inst.post.call_args.kwargs["json"]
+
+
+def test_the_hints_are_tried_in_order_before_the_walk() -> None:
+    resp, inst = _drive(
+        {**_OK_BODY, "session_id": _SID, "claude_code_session_id": _CCSID},
+        gets=[
+            _page((_OTHER_IID, _OTHER_NEWEST)),
+            _page((_OTHER_IID, _OTHER_NEWEST)),
+            _page((_IID, _NEWEST)),
+        ],
+        posts=[_resp(201, {"intervention": _ROW})],
+    )
+    assert resp.status_code == 200, resp.json()
+    by_session, by_claude, walked = (
+        c.kwargs["params"] for c in inst.get.call_args_list
+    )
+    assert by_session["session_id"] == _SID
+    assert "claude_code_session_id" not in by_session
+    assert by_claude["claude_code_session_id"] == _CCSID
+    assert "session_id" not in by_claude
+    assert "session_id" not in walked and "claude_code_session_id" not in walked
+    assert inst.post.call_args.kwargs["json"]["supersedes"] == _NEWEST
+
+
+def test_a_claude_code_session_hint_that_is_not_a_uuid_is_refused_before_coord() -> (
+    None
+):
+    """Coord parses the filter as a UUID: a malformed hint must not reach it."""
+    resp, inst = _drive(
+        {**_OK_BODY, "claude_code_session_id": "not-a-uuid"},
+        gets=[_page((_IID, _NEWEST))],
+    )
+    assert resp.status_code == 422
+    assert inst.get.call_count == 0
+    assert inst.post.call_count == 0
+
+
+@pytest.mark.parametrize("hint", ["session_id", "claude_code_session_id"])
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_a_blank_hint_is_no_hint(hint: str, blank: str) -> None:
+    """Either hint, blank, is no hint: the label lands through the unfiltered walk."""
+    resp, inst = _drive(
+        {**_OK_BODY, hint: blank},
+        gets=[_page((_IID, _NEWEST))],
+        posts=[_resp(201, {"intervention": _ROW})],
+    )
+    assert resp.status_code == 200, resp.json()
+    assert inst.get.call_count == 1
+    params = inst.get.call_args.kwargs["params"]
+    assert "session_id" not in params
+    assert "claude_code_session_id" not in params
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "third", "want_status"),
+    [
+        # 409, then the note's evidence refused, then the label lands.
+        ("conflict", "too_large", "created", 200),
+        # The note's evidence refused, then 409, then the label lands.
+        ("too_large", "conflict", "created", 200),
+        # 409, note dropped, then a second 409: passed through, never a 4th POST.
+        ("conflict", "too_large", "conflict", 409),
+    ],
+)
+def test_a_label_is_never_posted_more_than_three_times(
+    first: str, second: str, third: str, want_status: int
+) -> None:
+    """The bound: one 409 re-read and one note drop, each once, whatever the order."""
+
+    def answer(kind: str) -> MagicMock:
+        if kind == "conflict":
+            return _resp(409, {"error": "supersedes_not_latest", "latest_id": _NEWER})
+        if kind == "too_large":
+            return _resp(
+                422,
+                {
+                    "error": "overlord_intervention_field_too_large",
+                    "field": "evidence",
+                    "size_bytes": 40000,
+                },
+            )
+        return _resp(201, {"intervention": _ROW})
+
+    evidence = {"executed": True}
+    never = _resp(201, {"intervention": _ROW})
+    resp, inst = _drive(
+        _NOTE_BODY,
+        gets=[
+            _evidence_page(evidence),
+            _evidence_page(evidence, _NEWEST, _NEWER),
+            _evidence_page(evidence, _NEWEST, _NEWER),
+            _evidence_page(evidence, _NEWEST, _NEWER),
+        ],
+        posts=[answer(first), answer(second), answer(third), never],
+    )
+    assert inst.post.call_count == 3
+    assert resp.status_code == want_status, resp.json()
+    third_body = inst.post.call_args_list[2].kwargs["json"]
+    # The note was refused once, so the third POST carries no evidence.
+    assert "evidence" not in third_body
+    if want_status == 200:
+        assert resp.json()["note_stored"] is False
+
+
+def test_a_padded_note_is_bounded_by_its_trimmed_length() -> None:
+    resp, inst = _drive(
+        {**_NOTE_BODY, "note": "  " + "x" * 500 + "   "},
+        gets=[_evidence_page({"executed": True})],
+        posts=[_resp(201, {"intervention": _ROW})],
+    )
+    assert resp.status_code == 200, resp.json()
+    assert inst.post.call_args.kwargs["json"]["evidence"]["label_note"] == "x" * 500
+
+
+def test_a_note_carrying_a_nul_is_refused_before_coord() -> None:
+    resp, inst = _drive(
+        {**_NOTE_BODY, "note": "owed" + chr(0) + "x"}, gets=[], posts=[]
+    )
+    assert resp.status_code == 422
+    assert inst.get.call_count == 0
+    assert inst.post.call_count == 0
+
+
+def test_the_label_lands_in_the_tenant_admin_was_checked_in() -> None:
+    """The REAL gate on the write: a slug selection is resolved web-side."""
+    instance = AsyncMock()
+    instance.get.side_effect = [_page((_IID, _NEWEST))]
+    instance.post.side_effect = [_resp(201, {"intervention": _ROW})]
+    ctor = MagicMock()
+    ctor.return_value.__aenter__.return_value = instance
+    sa = MagicMock()
+    sa._headers = AsyncMock(return_value=dict(_HEADERS))
+    with (
+        patch_ops(
+            "get_coord_identity",
+            new=AsyncMock(return_value=_identity_admin_in_other_only()),
+        ),
+        patch("app.api.v1.endpoints.overlord_labels.httpx.AsyncClient", ctor),
+        patch("app.api.v1.endpoints.overlord_labels.coord_service_account", sa),
+    ):
+        resp = _real_gate_client().post(
+            _URL, json=_OK_BODY, headers={"X-Qontinui-Active-Tenant": "other-t"}
+        )
+    assert resp.status_code == 200, resp.json()
+    sent = instance.post.call_args.kwargs["headers"]["X-Qontinui-Active-Tenant"]
+    assert sent == str(_GATE_OTHER)

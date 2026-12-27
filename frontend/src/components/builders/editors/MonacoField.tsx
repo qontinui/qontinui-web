@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 
-const MonacoEditor = dynamic(() => import("@monaco-editor/react"), {
+const MonacoEditor = dynamic(() => import("@/components/ui/code-editor"), {
   ssr: false,
   loading: () => (
     <div className="flex items-center justify-center h-full bg-surface-canvas/50 rounded border border-border-subtle/50 text-xs text-text-muted">

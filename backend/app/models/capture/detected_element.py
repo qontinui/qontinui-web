@@ -20,7 +20,6 @@ class CaptureDetectedElement(Base):
     Elements have bounding boxes, types (button, input, etc.), and confidence scores.
     Used for matching screenshots to known states during workflow learning.
 
-    Note: Different from DetectedElementModel which is used for state discovery analysis.
     This table is specifically for the capture-to-workflow learning pipeline.
     """
 

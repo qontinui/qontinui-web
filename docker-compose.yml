@@ -41,14 +41,16 @@
 # qontinui-stack/scripts/s3-migrate-from-minio.sh.
 
 services:
-  # Redis Cache & Queue
+  # Redis-protocol cache & queue: Valkey (BSD-3; Redis 7.4 is RSALv2/SSPLv1).
+  # The image keeps redis-cli under its old name. A `command:` here must start
+  # `valkey-server`: with `redis-server` the entrypoint leaves it running as root.
   redis:
-    image: redis:7-alpine
+    image: valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66 # released: 2026-12-05 pinned: 2026-12-24
     container_name: qontinui-redis
     ports:
       - "6379:6379"
     volumes:
-      - redis_data:/data
+      - valkey_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -106,12 +108,19 @@ services:
     restart: "no"
 
 volumes:
+  valkey_data:
+    driver: local
+  # Redis 7's data: declared but mounted by nothing. Compose leaves an unmounted
+  # volume alone, `down -v` included; `docker volume rm <project>_redis_data`
+  # removes it. Valkey 9 exits at startup on a volume Redis 7.4
+  # wrote ("Can't handle RDB format version 12"), so the cache starts empty. To
+  # revert, restore the redis:7-alpine image and this volume together.
   redis_data:
     driver: local
   object_store_data:
     driver: local
-  # The retired MinIO's data: declared but mounted by nothing, so it is kept
-  # (only `down -v` would remove it). Copy it into the object store with
+  # The retired MinIO's data: declared but mounted by nothing, so Compose keeps
+  # it, `down -v` included (see redis_data). Copy it into the object store with
   # qontinui-stack/scripts/s3-migrate-from-minio.sh (point --dest-endpoint at
   # http://127.0.0.1:9000 and --buckets at "qontinui").
   minio_data:

@@ -19,9 +19,8 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     ephemeral_database,
     load_revision_module,
     recorded_sql,
@@ -117,16 +116,6 @@ def test_every_op_execute_takes_a_static_string_literal() -> None:
             assert not call.in_autocommit_block, function
 
 
-def _admin_url_or_skip() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(
-            f"no reachable test Postgres at {url}; set QONTINUI_TEST_PG=host:port "
-            "or QONTINUI_TEST_PG_DSN (conftest.py derives DATABASE_URL from them)"
-        )
-    return url
-
-
 def _insert_policy_row(engine: Engine, tenant_id: str, consumers_sql: str) -> int:
     """A controls row whose consumer list is ``consumers_sql`` (a SQL literal)."""
     with engine.begin() as conn:
@@ -186,7 +175,7 @@ def _snapshot_sql(consumers_sql: str, version: int) -> str:
 
 
 def test_live_walk_refuses_a_nested_list_and_keeps_the_rows_before_it() -> None:
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "capmodel02") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
         before = {t: _constraints(engine, t) for t in (_PARENT, _VERSIONS)}

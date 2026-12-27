@@ -36,6 +36,7 @@ class _WS:
     def __init__(self, incoming: list[dict[str, Any]], cookies: dict | None = None):
         self._incoming = list(incoming)
         self.cookies = cookies or {}
+        self.query_params: dict[str, str] = {}
         self.sent: list[dict[str, Any]] = []
         self.closed: tuple[int | None, str | None] | None = None
         self.application_state = WebSocketState.CONNECTED
@@ -107,8 +108,10 @@ def _patch(
 
 
 async def _run(ws: _WS, runner_id: Any = None) -> None:
+    if "access_token" not in ws.cookies:
+        ws.query_params = {"token": "tok"}
     await runner_terminal_ws.websocket_runner_terminal_endpoint(
-        ws, runner_id or uuid4(), token=None if "access_token" in ws.cookies else "tok"
+        ws, runner_id or uuid4()
     )
 
 
@@ -248,9 +251,9 @@ async def test_connect_rejections_carry_typed_code_in_close_and_error_frame(
     no_token = kwargs.pop("no_token", False)
     _patch(monkeypatch, **kwargs)
     ws = _WS([])
-    await runner_terminal_ws.websocket_runner_terminal_endpoint(
-        ws, uuid4(), token=None if no_token else "tok"
-    )
+    if not no_token:
+        ws.query_params = {"token": "tok"}
+    await runner_terminal_ws.websocket_runner_terminal_endpoint(ws, uuid4())
     assert ws.closed is not None
     assert ws.closed[1].startswith(f"{code}: ")
     assert len(ws.closed[1].encode()) <= 123

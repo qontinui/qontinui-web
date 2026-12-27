@@ -1187,8 +1187,8 @@ export class HttpClient {
   }
 
   /**
-   * Get a token for authenticating browser WebSocket connections (passed as
-   * the `?token=` query param — the backend's `get_current_user_from_ws`
+   * Get a token for authenticating browser WebSocket connections (sent as
+   * the subprotocol bearer by `openBearerWebSocket` — the backend's `get_current_user_from_ws`
    * verifies the SAME bearer the HTTP `Authorization` header carries).
    *
    * Source order matters because prod has two session shapes:

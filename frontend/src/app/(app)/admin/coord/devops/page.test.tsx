@@ -323,6 +323,19 @@ interface Fixture {
   capacity?: unknown;
 }
 
+/**
+ * Resolves once the page holds the fleet health read. The cards, and the badges
+ * other reads fill, can render first, so a test that checks health data once
+ * must wait for this.
+ */
+async function healthReadLanded() {
+  await waitFor(() =>
+    expect(
+      screen.getByTestId("coord-devops-runner-database-badge")
+    ).not.toHaveTextContent("not read yet")
+  );
+}
+
 function mockRoutes(fixture: Fixture) {
   httpGet.mockImplementation((url: unknown) => {
     const u = String(url);
@@ -506,6 +519,7 @@ describe("/admin/coord/devops", () => {
     });
 
     render(<CoordDevOpsPage />);
+    await healthReadLanded();
 
     await waitFor(() =>
       expect(document.querySelector('[data-hostname="msi"]')).not.toBeNull()
@@ -1124,6 +1138,7 @@ describe("/admin/coord/devops — the saturation axis (Phase 5)", () => {
     });
 
     render(<CoordDevOpsPage />);
+    await healthReadLanded();
 
     await waitFor(() =>
       expect(
@@ -2524,6 +2539,7 @@ describe("/admin/coord/devops — the coord-credential axis", () => {
     });
 
     render(<CoordDevOpsPage />);
+    await healthReadLanded();
 
     await waitFor(() => expect(credentialBadge("msi")).not.toBeNull());
     const badge = credentialBadge("msi") as HTMLElement;
@@ -2565,6 +2581,7 @@ describe("/admin/coord/devops — the coord-credential axis", () => {
     });
 
     render(<CoordDevOpsPage />);
+    await healthReadLanded();
 
     await waitFor(() => expect(credentialBadge("msi")).not.toBeNull());
     const badge = credentialBadge("msi") as HTMLElement;
@@ -2603,6 +2620,7 @@ describe("/admin/coord/devops — the coord-credential axis", () => {
     });
 
     render(<CoordDevOpsPage />);
+    await healthReadLanded();
 
     await waitFor(() => expect(credentialBadge("msi")).not.toBeNull());
     const badge = credentialBadge("msi") as HTMLElement;
@@ -2812,6 +2830,7 @@ describe("/admin/coord/devops — the coord-credential axis", () => {
     });
 
     render(<CoordDevOpsPage />);
+    await healthReadLanded();
 
     await waitFor(() => expect(credentialBadge("msi")).not.toBeNull());
     expect(credentialBadge("msi")).toHaveAttribute(
@@ -3241,6 +3260,7 @@ describe("/admin/coord/devops — the operations-ratchet readout", () => {
   it("shows fault-to-visibility p90 AND the known-onset share, and build resolvability", async () => {
     mockReadout(knownFleetHealth, knownFaultToVisibility);
     render(<CoordDevOpsPage />);
+    await healthReadLanded();
 
     await waitFor(() =>
       expect(screen.getByTestId("coord-devops-f2v-badge")).toHaveTextContent(
@@ -3282,6 +3302,7 @@ describe("/admin/coord/devops — the operations-ratchet readout", () => {
   it("renders every absent readout as unknown — <reason>, never none or 0", async () => {
     mockReadout(unknownFleetHealth, unknownFaultToVisibility);
     render(<CoordDevOpsPage />);
+    await healthReadLanded();
 
     await waitFor(() =>
       expect(screen.getByTestId("coord-devops-f2v-badge")).toHaveTextContent(
@@ -3397,9 +3418,12 @@ describe("CoordDevOpsPage — the runner-database tally (plan 2026-11-27-devops-
       healthExtras: { by_runner_database: { ok: 1, degraded: 1, unknown: 2 } },
     });
     render(<CoordDevOpsPage />);
-    expect(
-      await screen.findByTestId("coord-devops-runner-database-badge")
-    ).toHaveTextContent("runner database 1 degraded · 2 unknown · 1 ok");
+    // The badge first says "not read yet", so wait for its text, not for it.
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("coord-devops-runner-database-badge")
+      ).toHaveTextContent("runner database 1 degraded · 2 unknown · 1 ok")
+    );
   });
 });
 

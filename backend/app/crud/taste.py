@@ -40,6 +40,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.driver_errors import violated_constraint
 from app.models.image_asset import ImageAsset
 from app.models.taste import (
     DEFAULT_WEEKLY_BUDGET,
@@ -78,13 +79,7 @@ ASSET_FKS: tuple[str, ...] = (
 
 
 def _is_asset_fk_violation(exc: IntegrityError) -> bool:
-    constraint = getattr(getattr(exc.orig, "__cause__", None), "constraint_name", None)
-    if constraint is None:
-        constraint = getattr(exc.orig, "constraint_name", None)
-    if constraint is not None:
-        return constraint in ASSET_FKS
-    text = str(exc.orig)
-    return any(f'"{name}"' in text for name in ASSET_FKS)
+    return violated_constraint(exc) in ASSET_FKS
 
 
 def week_start(now: datetime) -> datetime:

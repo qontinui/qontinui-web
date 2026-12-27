@@ -44,8 +44,8 @@ from sqlalchemy.engine import Connection, Engine, make_url
 from alembic import op
 from tests._alembic_harness import (
     admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     load_revision_module,
     run_alembic,
 )
@@ -192,14 +192,6 @@ def catalog_lines(engine: Engine, schemas: tuple[str, ...] = ("coord",)) -> set[
 # ---------------------------------------------------------------------------
 # Databases: one alembic build per module, a template clone per scenario.
 # ---------------------------------------------------------------------------
-
-
-def admin_url_or_skip() -> str:
-    """The test Postgres admin URL; skips the calling test when none is reachable."""
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no test Postgres reachable at {url}")
-    return url
 
 
 def revision_path(filename: str = REVISION_FILENAME) -> Path:

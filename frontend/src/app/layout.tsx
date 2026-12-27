@@ -77,8 +77,8 @@ export default function RootLayout({
         <CloudExtensionsBoot />
         <DevDebugInit />
         {/* Ξ_ClientTelemetry beacon. Pure no-op unless
-            NEXT_PUBLIC_TELEMETRY_BEACON_ENABLED==="1" (counsel-review gate —
-            see telemetry-beacon-init.tsx / beacon.ts). */}
+            NEXT_PUBLIC_TELEMETRY_BEACON_ENABLED==="1" (the operator's kill
+            switch — see telemetry-beacon-init.tsx / beacon.ts). */}
         <TelemetryBeaconInit />
         <SpecCiInit />
         <ErrorBoundary>

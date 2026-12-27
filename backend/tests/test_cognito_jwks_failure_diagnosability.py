@@ -122,8 +122,10 @@ async def test_non_200_and_bad_body_failures_also_name_the_url(monkeypatch):
         monkeypatch.setattr(
             "app.services.cognito_jwks.httpx.AsyncClient", _client_returning(resp)
         )
+        # Through the cache door, as the coord twin does: the body's shape is
+        # checked there (``_usable_cognito_jwks``), not in the fetch.
         with pytest.raises(CognitoJWKSUnavailableError) as excinfo:
-            await _client()._fetch_jwks()
+            await _client()._get_jwks(force_refresh=False)
         assert url_fragment in str(excinfo.value)
 
 

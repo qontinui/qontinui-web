@@ -45,6 +45,14 @@ vi.mock("ioredis", async (importOriginal) => {
       super(...args);
       created.clients.push(this);
     }
+    // ioredis builds a duplicate from its own base class, so without this the
+    // relay bus's subscriber (`pub.duplicate()`) is never torn down: it retries
+    // the closed port and its ECONNREFUSED takes a later test's one SDK warn.
+    override duplicate(
+      override?: Parameters<InstanceType<typeof real.default>["duplicate"]>[0]
+    ) {
+      return new Tracked({ ...this.options, ...override });
+    }
   }
   return { ...real, default: Tracked };
 });
@@ -209,6 +217,8 @@ describe.each(URL_CASES)("redis leak tripwire: $name", (urlCase) => {
       await (bus as { close: () => Promise<void> }).close();
     }
     if (urlCase.parseable) {
+      // Teardown sees the publisher AND the subscriber the SDK duplicates off it.
+      expect(created.clients).toHaveLength(2);
       // Control: a failing AUTH produced SDK output that is scanned below.
       expect(capture.text()).toMatch(/WRONGPASS/);
     } else {

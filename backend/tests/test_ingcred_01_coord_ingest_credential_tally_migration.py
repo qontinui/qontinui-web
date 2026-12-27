@@ -37,6 +37,7 @@ from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
     admin_database_url,
+    admin_url_or_skip,
     backend_root,
     can_connect,
     column_info,
@@ -259,9 +260,8 @@ def _primary_key_columns(engine: Engine) -> tuple[str, ...]:
 @pytest.fixture(scope="module")
 def upgraded() -> Iterator[Engine]:
     """One database migrated to this revision, shared by the read-mostly tests."""
-    if not can_connect(admin_database_url()):
-        pytest.skip("test Postgres unreachable (set QONTINUI_TEST_PG=host:port)")
-    with ephemeral_database(admin_database_url(), "ingcred01") as (engine, url):
+    admin_url = admin_url_or_skip()
+    with ephemeral_database(admin_url, "ingcred01") as (engine, url):
         run_alembic(backend_root(), url, "upgrade", _REVISION_ID)
         yield engine
 

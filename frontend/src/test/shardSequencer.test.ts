@@ -213,31 +213,37 @@ describe("assignShards", () => {
     expect(() => assignShards(["a.ts"], {}, [], 1.5)).toThrow(RangeError);
   });
 
-  it("balances the committed durations at 4 shards: the heaviest shard is at most 1.25 x the mean, or is the single heaviest unit", () => {
-    const groups = shardGroups();
-    const weights = fileWeights(SEEDED_FILES, SEEDED);
-    const loads = assignShards(SEEDED_FILES, SEEDED, groups, 4).map((shard) =>
-      load(shard, weights)
-    );
-    const heaviest = Math.max(...loads);
-    const mean = loads.reduce((sum, l) => sum + l, 0) / loads.length;
-    const grouped = new Set(groups.flat());
-    const heaviestUnit = Math.max(
-      ...groups.map((group) =>
-        load(
-          [...group].filter((file) => SEEDED_FILES.includes(file)).sort(),
-          weights
+  // 6 is the count both Frontend CI lanes pack at (frontend-ci.yml's
+  // `unit-oss` and `unit-composed` matrices); 4 is the count they packed at
+  // before the plan's Phase 3 re-size.
+  it.each([4, 6])(
+    "balances the committed durations at %i shards: the heaviest shard is at most 1.25 x the mean, or is the single heaviest unit",
+    (count) => {
+      const groups = shardGroups();
+      const weights = fileWeights(SEEDED_FILES, SEEDED);
+      const loads = assignShards(SEEDED_FILES, SEEDED, groups, count).map(
+        (shard) => load(shard, weights)
+      );
+      const heaviest = Math.max(...loads);
+      const mean = loads.reduce((sum, l) => sum + l, 0) / loads.length;
+      const grouped = new Set(groups.flat());
+      const heaviestUnit = Math.max(
+        ...groups.map((group) =>
+          load(
+            [...group].filter((file) => SEEDED_FILES.includes(file)).sort(),
+            weights
+          )
+        ),
+        ...SEEDED_FILES.filter((file) => !grouped.has(file)).map(
+          (file) => weights.get(file) ?? 0
         )
-      ),
-      ...SEEDED_FILES.filter((file) => !grouped.has(file)).map(
-        (file) => weights.get(file) ?? 0
-      )
-    );
-    expect(
-      heaviest <= 1.25 * mean || heaviest === heaviestUnit,
-      `shard loads ${loads.map((l) => l.toFixed(1)).join(", ")} s; mean ${mean.toFixed(1)} s; heaviest unit ${heaviestUnit.toFixed(1)} s`
-    ).toBe(true);
-  });
+      );
+      expect(
+        heaviest <= 1.25 * mean || heaviest === heaviestUnit,
+        `shard loads ${loads.map((l) => l.toFixed(1)).join(", ")} s; mean ${mean.toFixed(1)} s; heaviest unit ${heaviestUnit.toFixed(1)} s`
+      ).toBe(true);
+    }
+  );
 });
 
 describe("the readiness group", () => {

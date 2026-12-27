@@ -44,9 +44,8 @@ from sqlalchemy import CheckConstraint, Index, UniqueConstraint, text
 from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     declared_parent_revision_id,
     ephemeral_database,
     index_exists,
@@ -209,8 +208,9 @@ def test_upgrade_is_shaped_for_the_migration_classifier() -> None:
 
 
 #: The destructive tokens coord's alembic re-point refuses outside
-#: ``downgrade()`` (clause E6), as ``test_overview_05_page_sources_migration.py``
-#: copies them from qontinui-coord ``crates/coord/src/alembic_repoint_plan.rs``.
+#: ``downgrade()`` (clause E6), copied from qontinui-coord
+#: ``crates/coord/src/alembic_repoint_plan.rs``. Not ``_e6_mirror``'s shared scan:
+#: that one is stricter and refuses this revision's ``ON DELETE CASCADE``.
 _E6_DESTRUCTIVE_TOKENS = re.compile(
     r"\.drop_"
     r"|\bdrop_(?:table|column|index|constraint|schema)\("
@@ -306,10 +306,7 @@ def test_the_models_declare_the_same_schema() -> None:
 
 @pytest.fixture(scope="module")
 def _admin_url() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no test Postgres reachable at {url}")
-    return url
+    return admin_url_or_skip()
 
 
 def _columns(engine, table: str) -> dict[str, tuple[str, str, bool]]:

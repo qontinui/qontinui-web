@@ -53,6 +53,7 @@ from sqlalchemy.engine import Engine
 
 from tests._alembic_harness import (
     admin_database_url,
+    admin_url_or_skip,
     backend_root,
     can_connect,
     column_comment,
@@ -164,10 +165,9 @@ def _exec(engine: Engine, sql: str, **params: object) -> None:
 
 @pytest.fixture(scope="module")
 def db() -> Iterator[Engine]:
-    if not _PG_REACHABLE:
-        pytest.skip(_NO_POSTGRES_REASON)
+    admin_url = admin_url_or_skip()
     root = backend_root()
-    with ephemeral_database(admin_database_url(), "coord_wu_write_log_01_test") as (
+    with ephemeral_database(admin_url, "coord_wu_write_log_01_test") as (
         engine,
         url,
     ):

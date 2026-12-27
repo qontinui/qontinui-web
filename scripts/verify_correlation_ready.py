@@ -142,7 +142,10 @@ def fetch_ready(coord_url: str, correlation_id: str) -> dict:
     print to CI logs.
     """
     url = f"{coord_url.rstrip('/')}/coord/correlation/{correlation_id}?check=ready"
-    req = urllib.request.Request(url, method="GET")
+    # The edge in front of coord refuses urllib's default agent (403).
+    req = urllib.request.Request(
+        url, method="GET", headers={"User-Agent": "qontinui-web-verify-correlation-ready"}
+    )
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
             body = resp.read()

@@ -12,6 +12,8 @@ import {
   nextMilestone,
   normaliseName,
   phaseStateWord,
+  unknownWhy,
+  whereNow,
 } from "./schedule";
 import { PHASE_STATES, UNKNOWN_REASONS } from "./schedule-api";
 import { known, milestone, phase, unknown } from "./schedule-fixtures";
@@ -186,5 +188,38 @@ describe("the header's facts", () => {
       notConfirmed: 2,
       unavailable: 1,
     });
+  });
+});
+
+describe("whereNow", () => {
+  it("names the phases under way, and counts those with no confirmed state", () => {
+    const w = whereNow([
+      phase(1, "A", "Alpha", { state: "done" }),
+      phase(2, "B", "Beta", { state: "in_progress" }),
+      phase(3, "C", "Gamma"),
+    ]);
+    expect(w.headline).toBe("B Beta");
+    expect(w.detail).toBe("1 of 3 phases have no confirmed state yet.");
+  });
+
+  it("says Not confirmed when no phase has a confirmed state, never a count of zero done", () => {
+    expect(whereNow([phase(1, "A", "Alpha")]).headline).toBe("Not confirmed");
+  });
+
+  it("counts the phases done when none is under way", () => {
+    const w = whereNow([
+      phase(1, "A", "Alpha", { state: "done" }),
+      phase(2, "B", "Beta", { state: "planned" }),
+    ]);
+    expect(w).toEqual({ headline: "1 of 2 phases done", detail: "" });
+  });
+});
+
+describe("unknownWhy", () => {
+  it("words the reason, and says so when none was given", () => {
+    expect(unknownWhy({ unknown_reason: "not_recorded" })).toBe(
+      "it was not recorded"
+    );
+    expect(unknownWhy({ unknown_reason: null })).toBe("no reason was given");
   });
 });

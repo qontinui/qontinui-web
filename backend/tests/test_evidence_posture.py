@@ -14,7 +14,8 @@ Proved by mutation when this landed (recorded in the PR):
   ``get_audit_actor_user`` → the same test red, which proves the walk
   recurses (a one-level walk sees only the wrapper).
 * M6c — a wrapper that calls ``get_authenticated_device_user`` BY HAND in its
-  body (the ``get_runner_user`` shape, invisible to the dependency walk) →
+  body (the shape the since-deleted ``get_runner_user`` had, invisible to the
+  dependency walk) →
   ``test_every_device_jwt_verifier_is_an_admitting_dependency`` red.
 * M6d — the same with an attribute-form call (``deps._verify_device_jwt(...)``)
   → the same test red.
@@ -70,7 +71,10 @@ from app.core.evidence_posture import (
 #: * ``POST /plan-library/{artifact_id}/edges`` — the edge verbs (#1459);
 #: * ``PATCH /plan-library/edges/{edge_id}`` — the edge verbs (#1459);
 #: * ``POST /session-repository`` [identity] — this plan;
-#: * ``POST /testing/runs``, ``…/deficiencies``, ``…/screenshots`` — this plan.
+#: * ``POST /testing/runs``, ``…/deficiencies``, ``…/screenshots`` — this plan
+#:   (all three REMOVED with the route, plan
+#:   ``2026-11-06-verification-stores-nothing-writes-are-deleted-and-their-open-write-doors-close``
+#:   Phase 3: nothing ever wrote that store, so it was deleted, not corrected).
 #:
 #: Three more when every overview write began admitting a device JWT
 #: (2026-10-07, plan ``2026-10-07-agents-publish-documents-to-the-project-overview``):
@@ -81,13 +85,23 @@ from app.core.evidence_posture import (
 #:   phase progress and ids, this plan;
 #: * ``DELETE /overview/files/{record_id}`` — the stored bytes, this plan.
 #:
+#: Four more when the design-refs capture-job doors were given true
+#: correction stories (plan
+#: ``2026-11-19-design-surface-defects-and-stale-records-found-by-the-design-loop-study``):
+#: a job that ended ``done`` (or was cancelled or rejected) has no door back,
+#: on ``POST /design-refs/capture-jobs``, ``…/capture-jobs/batch``,
+#: ``PATCH …/capture-jobs/{job_id}`` and ``POST …/{job_id}/complete``; a
+#: fifth on ``POST …/{job_id}/retry``, whose re-queued job can end the same way.
+#:
 #: One more with the stakeholder reports (2026-11-08, plan
 #: ``2026-11-07-interactive-stakeholder-reports-in-the-project-overview``):
 #:
 #: * ``DELETE /overview/reports/{record_id}`` [what a re-create loses] — the
 #:   narrative's earlier versions and every snapshot's document, which cascade
 #:   with the report while the change log keeps neither, owned by that plan.
-GAP_COUNT_PIN = 11
+#:
+#: Then -3 when the testing-runs store and its three Gaps were deleted.
+GAP_COUNT_PIN = 13
 
 #: The number of declared closed fields whose schema serves no ``enum``.
 #: Same ratchet rules. At landing: ``POST /events/workflow`` ``event_type``;
@@ -95,8 +109,10 @@ GAP_COUNT_PIN = 11
 #: ``deficiencies[].severity``, ``deficiencies[].deficiency_type``, the
 #: completion ``status`` and the screenshot ``screenshot_type``. Then +1:
 #: ``POST /plan-library`` ``status``, closed per spec kind only
-#: (``2026-10-09-spec-front-end-of-the-software-factory``).
-UNSERVED_CLOSED_FIELD_PIN = 8
+#: (``2026-10-09-spec-front-end-of-the-software-factory``). Then -6: the six
+#: testing-report fields went with the deleted testing-runs store (plan
+#: ``2026-11-06-verification-stores-nothing-writes-are-deleted-and-their-open-write-doors-close``).
+UNSERVED_CLOSED_FIELD_PIN = 2
 
 #: A plan stem as the corpus spells one: ``YYYY-MM-DD-kebab-case``.
 _PLAN_STEM = re.compile(r"^\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -149,8 +165,20 @@ def test_the_population_is_not_vacuous(
     """
     assert ("POST", "/api/v1/plan-library") in population
     assert ("POST", "/api/v1/memory/records") in population
-    assert ("POST", "/api/v1/testing/runs") in population  # hand-delegating wrapper
+    # Admitted only through a nested wrapper (require_edit ->
+    # get_overview_access -> get_overview_principal).
+    assert ("POST", "/api/v1/overview/files") in population
     assert len(population) >= 24, sorted(population)
+
+
+def test_the_plan_library_upsert_is_admitted_through_the_claims_dependency(
+    population: dict[tuple[str, str], frozenset[str]],
+) -> None:
+    """``POST /plan-library`` reads the device claims (its tenant axis) via
+    ``get_audit_actor_context``. That dependency must be in the admitting set,
+    or the upsert silently drops out of the population and loses its row."""
+    admitted_by = population.get(("POST", "/api/v1/plan-library"), frozenset())
+    assert "get_audit_actor_context" in admitted_by, sorted(admitted_by)
 
 
 def test_the_walk_recurses_through_a_wrapper_dependency() -> None:
@@ -295,8 +323,8 @@ def _functions_verifying_a_device_jwt(admitting_names: frozenset[str]) -> set[st
     verify_token``, a root verifier, an admitting dependency BY HAND (a
     ``Depends()`` default is not a call and does not count), or any function
     already in the set — iterated to a fixpoint, so a wrapper that delegates
-    by hand (``get_runner_user`` calling ``get_authenticated_device_user``
-    in its body, invisible to the dependency walk) is found however deep.
+    by hand (a wrapper calling ``get_authenticated_device_user`` in its
+    body, invisible to the dependency walk) is found however deep.
     """
     functions: dict[str, tuple[str, set[str], bool]] = {}
     for path in sorted(_APP_DIR.rglob("*.py")):
@@ -343,8 +371,17 @@ _NOT_A_ROUTE_DEPENDENCY: dict[str, str] = {
         "a GET route (the runner's pending-redeem poll) — no write METHOD, so "
         "never in the population"
     ),
+    "app.api.deps._resolve_actor_context": (
+        "the claims-carrying plain coroutine _resolve_actor_principal and "
+        "get_audit_actor_context delegate to; never a Depends()"
+    ),
     "app.api.v1.endpoints.devices_ws.websocket_device_unified_endpoint": (
         "a WebSocket endpoint — no write METHOD, so never in the population"
+    ),
+    "app.api.v1.endpoints.client_telemetry.require_client_telemetry_observer": (
+        "admits coord's client-telemetry observer service token only (token_kind "
+        "coord_service, one subject) and refuses every device JWT; its one route "
+        "is the GET window — no write METHOD, so never in the population"
     ),
     "app.api.v1.endpoints.devices_ws._route_device_message": (
         "dispatches frames inside the device WebSocket session, not an HTTP route"

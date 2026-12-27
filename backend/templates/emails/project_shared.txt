@@ -1,0 +1,21 @@
+A project has been shared with you
+
+Hi {{ recipient_name }},
+
+{{ shared_by }} has shared {{ project_name }} with you on Qontinui.
+
+Project: {{ project_name }}
+Shared by: {{ shared_by }}
+Your permission: {{ permission }}
+
+Open your projects:
+{{ project_url }}
+
+If you were not expecting this, you can ignore this message - nothing is
+required of you.
+
+Best regards,
+The Qontinui Team
+
+Manage notification preferences:
+{{ settings_url }}

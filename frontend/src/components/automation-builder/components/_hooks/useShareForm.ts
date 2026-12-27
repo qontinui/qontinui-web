@@ -17,6 +17,11 @@ interface UseShareFormOptions {
   ) => Promise<void>;
 }
 
+/** The date input's own minimum limits the picker, not a typed date. */
+function isPastDate(date: string): boolean {
+  return date !== "" && date < new Date().toLocaleDateString("en-CA");
+}
+
 export function useShareForm({
   organizations,
   onAddUser,
@@ -33,6 +38,11 @@ export function useShareForm({
   const handleAddUser = async () => {
     if (!emailInput.trim()) {
       toast.error("Please enter an email address");
+      return;
+    }
+
+    if (isPastDate(expirationDate)) {
+      toast.error("The expiration date must not be in the past");
       return;
     }
 
@@ -58,6 +68,11 @@ export function useShareForm({
   const handleAddOrganization = async () => {
     if (!selectedOrg) {
       toast.error("Please select an organization");
+      return;
+    }
+
+    if (isPastDate(expirationDate)) {
+      toast.error("The expiration date must not be in the past");
       return;
     }
 

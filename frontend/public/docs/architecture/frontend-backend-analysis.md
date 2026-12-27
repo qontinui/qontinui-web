@@ -179,17 +179,21 @@ No query analysis or slow query logging
 # backend/app/middleware/database_timing.py
 import time
 from sqlalchemy import event
-from sqlalchemy.engine import Engine
+from app.db.session import async_engine, sync_engine
 
-@event.listens_for(Engine, "before_cursor_execute")
 def before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
     conn.info.setdefault('query_start_time', []).append(time.time())
 
-@event.listens_for(Engine, "after_cursor_execute")
 def after_cursor_execute(conn, cursor, statement, parameters, context, executemany):
     total = time.time() - conn.info['query_start_time'].pop()
     if total > 0.1:  # Log slow queries (>100ms)
         logger.warning("slow_query", duration_ms=total * 1000, query=statement)
+
+# Register on each engine, not on the Engine class: class-level listeners also
+# fire for these engines, so using both counts every query twice.
+for engine in (async_engine.sync_engine, sync_engine):
+    event.listen(engine, "before_cursor_execute", before_cursor_execute)
+    event.listen(engine, "after_cursor_execute", after_cursor_execute)
 ```
 
 **2. Enable Query Logging (Development)**

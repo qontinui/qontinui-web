@@ -112,13 +112,6 @@
     "kind": "no-path"
   },
   {
-    "file": "lib/api/runners.ts",
-    "method": "GET",
-    "path": "/api/v1/devices/sessions",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
     "file": "lib/api/snapshots.ts",
     "method": "POST",
     "path": "/api/v1/snapshots/import",

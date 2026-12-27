@@ -9,16 +9,65 @@
  * - Images from other sites are not loaded. An embedded remote image would
  *   tell its host who read the document and when; it is shown as a link
  *   the reader can choose to open instead.
+ *
+ * Live blocks (plan
+ * `2026-11-07-interactive-stakeholder-reports-in-the-project-overview` D2): a
+ * fenced code block whose language names a block — ` ```report-scorecard `,
+ * ` ```overview-kpi forecast-finish ` — renders that block's first-party
+ * component (`blocks/registry.ts`) in place of the code. Every other fence
+ * renders exactly as it always has. A block takes only its own validated
+ * settings from the document, never a URL, HTML or script, so blocks add no
+ * raw HTML path either. Page history turns blocks off (`liveBlocks={false}`),
+ * so a past version shows its block fences as the source that was written.
  */
 
 import React, { useMemo } from "react";
 import Link from "next/link";
-import ReactMarkdown, { type Components } from "react-markdown";
+import ReactMarkdown, {
+  type Components,
+  type ExtraProps,
+} from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { cn } from "@/lib/utils";
+import { LiveBlock } from "./blocks/LiveBlock";
+import { ReportSourceBoundary } from "./blocks/ReportContext";
+import { isBlockName } from "./blocks/registry";
+import { SharedReadsBoundary } from "./editing/sharedReads";
 import { remarkWikiLinks, type WikiLinkOptions } from "./wiki-links";
 
 type HeadingTag = "h1" | "h2" | "h3" | "h4" | "h5" | "h6";
+
+type HastElement = NonNullable<ExtraProps["node"]>;
+
+/**
+ * The live block a `<pre>` holds, or null: a fenced code block whose language
+ * names one. The language is the code element's `language-*` class; the rest
+ * of the fence's first line is its `data.meta` (Phase 9's
+ * ` ```overview-kpi forecast-finish `); the body is its text.
+ */
+export function blockInPre(
+  node: HastElement | undefined
+): { name: string; meta: string | null; body: string } | null {
+  const code = node?.children.find(
+    (child): child is HastElement =>
+      child.type === "element" && child.tagName === "code"
+  );
+  if (!code) return null;
+  const classes = code.properties?.className;
+  const language = (Array.isArray(classes) ? classes : [])
+    .map(String)
+    .find((name) => name.startsWith("language-"))
+    ?.slice("language-".length);
+  if (!language || !isBlockName(language)) return null;
+  const meta = (code.data as { meta?: unknown } | undefined)?.meta;
+  return {
+    name: language,
+    meta: typeof meta === "string" ? meta : null,
+    body: code.children
+      .map((child) => (child.type === "text" ? child.value : ""))
+      .join(""),
+  };
+}
 
 /** Same-origin (relative) sources only; anything with a scheme or a
  *  protocol-relative `//host` is remote. */
@@ -27,6 +76,8 @@ export function isLocalImageSrc(src: string | undefined): boolean {
   return !/^[a-z][a-z0-9+.-]*:/i.test(src) && !src.startsWith("//");
 }
 
+/** The overview's own links, tables and images. With no `pre` here,
+ *  react-markdown renders every fence as the code it is. */
 const components: Components = {
   // An in-app link (a wiki link, or one a writer typed as `/overview/...`)
   // navigates within the app instead of reloading it.
@@ -73,6 +124,18 @@ const components: Components = {
   },
 };
 
+/** The same, with live blocks on. */
+const componentsWithBlocks: Components = {
+  ...components,
+  // A fence naming a live block renders the block; any other `<pre>` renders
+  // as react-markdown's own would.
+  pre: ({ node, ...rest }) => {
+    const block = blockInPre(node);
+    if (block) return <LiveBlock {...block} />;
+    return <pre {...rest} />;
+  },
+};
+
 /**
  * Heading components per offset, built once. React compares element types by
  * reference, so rebuilding these per render would remount every heading in the
@@ -102,9 +165,17 @@ export function MarkdownView({
   className,
   headingOffset = 0,
   wikiLinks,
+  liveBlocks = true,
 }: {
   children: string;
   className?: string;
+  /**
+   * Render a fence that names a live block as that block (the default).
+   * False renders every fence as the code it is: page history shows a past
+   * version as it was written, and a live block there would show today's
+   * data inside it, and repeat the UI Bridge ids of the page's own blocks.
+   */
+  liveBlocks?: boolean;
   /**
    * Render `[[Page Title]]` as links to wiki pages: to the page when it
    * exists, and otherwise to write it (or as plain text for a reader who
@@ -143,12 +214,23 @@ export function MarkdownView({
         className
       )}
     >
-      <ReactMarkdown
-        remarkPlugins={remarkPlugins}
-        components={{ ...components, ...shifted }}
-      >
-        {children}
-      </ReactMarkdown>
+      {/* One report source per document: every block naming the same
+          report shares one read of it (`blocks/ReportContext.tsx`). And the
+          blocks share every other read too: N blocks make one read per
+          distinct request (`editing/sharedReads.tsx`). */}
+      <SharedReadsBoundary>
+        <ReportSourceBoundary>
+          <ReactMarkdown
+            remarkPlugins={remarkPlugins}
+            components={{
+              ...(liveBlocks ? componentsWithBlocks : components),
+              ...shifted,
+            }}
+          >
+            {children}
+          </ReactMarkdown>
+        </ReportSourceBoundary>
+      </SharedReadsBoundary>
     </div>
   );
 }

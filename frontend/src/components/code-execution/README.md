@@ -347,7 +347,7 @@ Potential improvements for future iterations:
 
 **Solutions:**
 
-- Check that @monaco-editor/react is installed
+- Check that `/monaco/<version>/vs/loader.js` loads (`scripts/copy-monaco.mjs` puts it under `public/`)
 - Verify component is wrapped in client boundary ("use client")
 - Check browser console for loading errors
 - Ensure adequate browser memory

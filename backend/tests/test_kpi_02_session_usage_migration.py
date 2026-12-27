@@ -25,6 +25,7 @@ from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
+    constraint_state,
     declared_parent_revision_id,
     ephemeral_database,
     index_exists,
@@ -93,16 +94,9 @@ def _session_usage_columns(engine: Engine) -> dict[str, tuple[str, str]]:
 
 
 def _constraint_def(engine: Engine, name: str, relation: str) -> str | None:
-    with engine.connect() as conn:
-        return conn.execute(
-            text(
-                """
-                SELECT pg_get_constraintdef(oid) FROM pg_constraint
-                 WHERE conname = :name AND conrelid = CAST(:rel AS regclass)
-                """
-            ),
-            {"name": name, "rel": relation},
-        ).scalar_one_or_none()
+    schema, table = relation.split(".")
+    state = constraint_state(engine, table, name, schema=schema)
+    return None if state is None else state.definition
 
 
 def _refused(engine: Engine, constraint: str, params: dict[str, object]) -> None:
@@ -154,7 +148,7 @@ _CHECK_DEFS: dict[str, str] = {
     not can_connect(admin_database_url()),
     reason=(
         "Postgres not reachable at the conftest URL. CI provisions a "
-        "postgres service; locally, point DATABASE_URL at a dev Postgres "
+        "postgres service; locally, point QONTINUI_TEST_PG_DSN at a throwaway Postgres "
         "before running this test."
     ),
 )

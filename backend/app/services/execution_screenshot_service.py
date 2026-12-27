@@ -20,6 +20,7 @@ from app.models.execution_screenshot import ExecutionScreenshot, ExecutionScreen
 from app.repositories.action_execution import ActionExecutionRepository
 from app.repositories.execution_screenshot import ExecutionScreenshotRepository
 from app.services.object_storage import object_storage
+from app.utils.png_save import save_png
 
 logger = structlog.get_logger(__name__)
 
@@ -138,7 +139,7 @@ class ExecutionScreenshotService:
             thumb = img.copy()
             thumb.thumbnail((200, 200), Image.Resampling.LANCZOS)
             thumb_buffer = io.BytesIO()
-            thumb.save(thumb_buffer, format="PNG")
+            save_png(thumb, thumb_buffer)
             thumb_buffer.seek(0)
             thumbnail_path = f"{storage_prefix}/{screenshot_id}_thumb.png"
             thumbnail_url = object_storage.backend.upload_file(

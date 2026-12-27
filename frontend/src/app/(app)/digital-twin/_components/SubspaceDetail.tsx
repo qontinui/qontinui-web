@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
 import {
   Dialog,
   DialogClose,
@@ -52,6 +52,11 @@ interface SubspaceDetailProps {
    */
   probe: ProbeAttempt;
   onOpenChange: (open: boolean) => void;
+  /**
+   * Where the focus goes on close when the element that had it at opening has
+   * left the page: the index passes its control, its pressed entry being gone.
+   */
+  fallbackFocusRef?: RefObject<HTMLElement | null>;
 }
 
 function Field({ label, value }: { label: string; value: ReactNode }) {
@@ -135,6 +140,7 @@ export function SubspaceDetail({
   row,
   probe,
   onOpenChange,
+  fallbackFocusRef,
 }: SubspaceDetailProps) {
   const { presenting } = usePresentationMode();
   const readsRaw = !!row && row.liveProbed && row.doorShape !== "envelope";
@@ -153,10 +159,36 @@ export function SubspaceDetail({
   // (`SubspaceDetailActions.tsx`), so the drawer holds no registration for a
   // button it is not showing.
   const navigation = useTwinNavigation();
-  // Close the drawer, then go. (The drawer has no DialogTrigger, so Radix
-  // returns focus nowhere on close and the destination keeps it.)
+  // The drawer has no DialogTrigger for Radix to give the focus back to, so
+  // it remembers what had the focus when it opened and returns it itself.
+  const openerRef = useRef<Element | null>(null);
+  // Closed by a button that leads elsewhere: the page moves the focus there
+  // (`TwinNavigation`).
+  const leftRef = useRef(false);
+  const rememberOpener = () => {
+    openerRef.current = document.activeElement;
+    leftRef.current = false;
+  };
+  const returnFocus = (event: Event) => {
+    event.preventDefault();
+    const taken =
+      document.activeElement !== null &&
+      document.activeElement !== document.body;
+    if (leftRef.current || taken) return;
+    const opener = openerRef.current;
+    const target =
+      opener instanceof HTMLElement &&
+      opener !== document.body &&
+      opener.isConnected
+        ? opener
+        : fallbackFocusRef?.current;
+    // It was in view when it was pressed, so the page stays where it is.
+    target?.focus({ preventScroll: true });
+  };
+  // Close the drawer, then go.
   const navigate = (go: (nav: NonNullable<typeof navigation>) => void) => {
     if (!navigation) return;
+    leftRef.current = true;
     onOpenChange(false);
     go(navigation);
   };
@@ -181,7 +213,12 @@ export function SubspaceDetail({
 
   return (
     <Dialog open={!!row} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg" showCloseButton={false}>
+      <DialogContent
+        className="max-w-lg"
+        showCloseButton={false}
+        onOpenAutoFocus={rememberOpener}
+        onCloseAutoFocus={returnFocus}
+      >
         {/* The shared close button, marked navigation-only: closing the
             drawer changes only what is displayed. */}
         <DialogClose

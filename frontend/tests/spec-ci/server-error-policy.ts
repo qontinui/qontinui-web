@@ -32,11 +32,11 @@
 
 /**
  * Captured same-origin HTTP-5xx response, attributed to the spec or crawl route
- * (and, when known, the transition) whose context was current when the harness
- * saw the REQUEST go out (see {@link createRequestAttributor}), not when the
- * response landed. Per-transition attribution is `null`/"initial-load" for the
- * same reason as `ConsoleErrorEntry`: the in-page transition walk runs inside
- * `page.evaluate`, opaque to the outer `page.on("response")` listener.
+ * (and, when known, the transition) whose document issued the REQUEST (see
+ * `createRequestAttributor`, capture-attribution.ts), not to the one current
+ * when the response landed. Per-transition attribution is `null`/"initial-load"
+ * for the same reason as `ConsoleErrorEntry`: the in-page transition walk runs
+ * inside `page.evaluate`, opaque to the outer `page.on("response")` listener.
  */
 export interface ServerErrorEntry {
   specId: string;
@@ -81,19 +81,16 @@ export function isSameOriginServerError(
  * can tell the harness's probe apart from a request the APP made.
  *
  * Without it the probe's own 502 is recorded as a fresh finding, attributed to
- * whatever route was current when the probe's request went out.
+ * whatever route's document the probe ran in.
  *
  * Spec CI run 48795118014 is the motivating incident, and it does not say which
  * request caused it. A registry 502 (GET /api/v1/agent-registry/admin/registry,
  * which /admin/coord/agent-registry waives) gated /admin/coord/agent-skills,
  * which never calls that endpoint. Two registry GETs were in flight at the
  * time: the page's own and this re-probe. Nothing in the run tells them apart.
- * This header closes the re-probe half. {@link assignToIssuer} closes the
- * page's own half when the page's `request` event reached the harness before
- * the crawl moved on, as it did there: the page's GET reached the backend about
- * 100 ms before the switch. A request the old document issues AFTER the switch
- * is still stamped with the next route ({@link createRequestAttributor}, coord
- * finding c342fe39).
+ * This header closes the re-probe half. Attribution to the issuing document
+ * (capture-attribution.ts) closes the page's own half; the bounds that remain
+ * are on `createRequestAttributor` there.
  */
 export const REPROBE_HEADER = "x-spec-ci-reprobe";
 
@@ -104,101 +101,6 @@ export const REPROBE_HEADER = "x-spec-ci-reprobe";
  */
 export function isHarnessReprobe(headers: Record<string, string>): boolean {
   return headers[REPROBE_HEADER] !== undefined;
-}
-
-/** The context a capture listener stamps on an entry. */
-export interface AttributionCtx {
-  specId: string | null;
-  transitionId: string | null;
-}
-
-/**
- * Remember the context each request went out under, so its response can be
- * attributed to that context even when Playwright delivers the `response`
- * event after the harness has moved on to the next spec or route.
- *
- * `noteRequest` takes its snapshot when the harness RECEIVES the `request`
- * event. That is the context current then, which is not always the one current
- * when the page issued the request: a request the previous document starts
- * after the context switch (a poller firing during the next `goto`) is still
- * stamped with the next route (coord finding c342fe39). A response whose
- * request was never noted falls back to the current context.
- */
-export function createRequestAttributor<Req extends object>(
-  getCtx: () => AttributionCtx
-): {
-  noteRequest(request: Req): void;
-  ctxFor(request: Req): AttributionCtx;
-} {
-  const issuedUnder = new WeakMap<Req, AttributionCtx>();
-  return {
-    noteRequest(request) {
-      issuedUnder.set(request, { ...getCtx() });
-    },
-    ctxFor(request) {
-      return issuedUnder.get(request) ?? { ...getCtx() };
-    },
-  };
-}
-
-/**
- * Split server-error entries by the crawl route that issued them.
- *
- * - `current` holds the entries issued under `currentSpecId`, plus every entry
- *   whose issuer is not in `earlierIssuers`: a spec-lane request answered
- *   during the crawl, or "(unattributed)". These stay with the current route,
- *   so they still gate.
- * - `late` holds the entries issued under an earlier crawl route that has
- *   already taken its slice, grouped by that route's specId. The caller hands
- *   each group back to its route. A late 5xx then gates the route that caused
- *   it, rather than the route that happened to be current, and is never
- *   dropped.
- *
- * Pass `currentSpecId: null` for the drain after the last route, where every
- * crawl issuer is earlier.
- */
-export function assignToIssuer(
-  entries: readonly ServerErrorEntry[],
-  currentSpecId: string | null,
-  earlierIssuers: ReadonlySet<string>
-): { current: ServerErrorEntry[]; late: Map<string, ServerErrorEntry[]> } {
-  const current: ServerErrorEntry[] = [];
-  const late = new Map<string, ServerErrorEntry[]>();
-  for (const e of entries) {
-    if (e.specId !== currentSpecId && earlierIssuers.has(e.specId)) {
-      const group = late.get(e.specId);
-      if (group) group.push(e);
-      else late.set(e.specId, [e]);
-    } else {
-      current.push(e);
-    }
-  }
-  return { current, late };
-}
-
-/**
- * Group what arrived after the last crawl route took its slice: each entry
- * goes back to the crawl route that issued it, and an entry with no crawl
- * issuer goes to `lastRouteSpecId`, as it would have in that route's own
- * slice. Nothing is dropped. Returns the groups for the caller to hand back.
- */
-export function groupTailByIssuer(
-  entries: readonly ServerErrorEntry[],
-  lastRouteSpecId: string,
-  crawlIssuers: ReadonlySet<string>
-): Map<string, ServerErrorEntry[]> {
-  const { current: noIssuer, late } = assignToIssuer(
-    entries,
-    null,
-    crawlIssuers
-  );
-  if (noIssuer.length > 0) {
-    late.set(lastRouteSpecId, [
-      ...(late.get(lastRouteSpecId) ?? []),
-      ...noIssuer,
-    ]);
-  }
-  return late;
 }
 
 /**

@@ -9,6 +9,7 @@ from uuid import UUID
 
 import structlog
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.notification import NotificationPreferences
@@ -35,17 +36,20 @@ class UserPreferencesService:
             NotificationPreferences object
         """
         try:
-            result = await db.execute(
-                select(NotificationPreferences).filter(
-                    NotificationPreferences.user_id == user_id
-                )
+            query = select(NotificationPreferences).filter(
+                NotificationPreferences.user_id == user_id
             )
-            preferences = result.scalar_one_or_none()
+            preferences = (await db.execute(query)).scalar_one_or_none()
 
             if not preferences:
                 # Create default preferences
                 preferences = NotificationPreferences.create_default(user_id)
-                db.add(preferences)
+                try:
+                    async with db.begin_nested():
+                        db.add(preferences)
+                except IntegrityError:
+                    # Another request created the row first; use that one.
+                    return (await db.execute(query)).scalar_one()
                 await db.commit()
                 await db.refresh(preferences)
                 logger.info("preferences_created", user_id=user_id)
@@ -55,7 +59,7 @@ class UserPreferencesService:
         except Exception as e:
             logger.error("get_preferences_failed", error=str(e))
             # Return default preferences without saving
-            return NotificationPreferences(user_id=user_id)
+            return NotificationPreferences.create_default(user_id)
 
     async def update_user_preferences(
         self,

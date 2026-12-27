@@ -118,6 +118,8 @@ describe("eslint config enforces the context-bound list", () => {
     "src/components/x.tsx",
     "src/lib/ui-bridge/x.ts",
     "src/app/x/page.tsx",
+    // Its own config entry, which lifts the Monaco restriction only.
+    "src/components/ui/code-editor.tsx",
   ])(
     "flags every context-bound name imported from the root in %s",
     async (filePath) => {

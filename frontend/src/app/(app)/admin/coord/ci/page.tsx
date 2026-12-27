@@ -26,6 +26,10 @@
  *     per-repo overrides (`CiModelAccessPanel`, plan
  *     `2026-10-13-ci-node-runs-model-dependent-eval-steps` D6), beside the
  *     hosted-CI panel and built the same way, with the same admin gating.
+ *  1c. **Actions spend MTD** — one tile against the monthly ceiling
+ *     (`ActionsBillingTile`, Phase 5b), absent in presentation mode. It shows
+ *     the spend collector's figure and links to `/overview/financials`, the
+ *     source of record; nothing on this page computes spend.
  *  2. **Pools** — one row per runner label set, expanding in place (R5) to
  *     each repo that uses it and its open alerts.
  *  3. **Repos** — main verdict, PR checks, candidate-CI p90, and the 24 h
@@ -45,13 +49,17 @@
  *   fallback poll), also page-level for the same reason.
  * - `/pr-merge/merge-economics` every 60 s, owned by the Repos panel's CHILD,
  *   so a closed Repos panel polls nothing; only its p90 column reads it.
+ * - `/overview/spend/summary` every 10 min, owned by `ActionsBillingTile`. The
+ *   strip does not depend on it: spend is not CI health.
  *
- * Every figure is a `CellText`: a number only on a measured row, otherwise an
+ * Every row figure is a `CellText`: a number only on a measured row, otherwise an
  * amber `–` whose title says why (D4, R6, the `LaneTable` per-field pattern).
+ * The Actions spend tile's money renders through `BilledFigure` instead, and
+ * reads UNKNOWN when it is not known.
  * Every number has a freshness stamp beside it (`ci-freshness-*`).
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ExternalLink } from "lucide-react";
 import {
@@ -94,6 +102,8 @@ import {
 import { useCiEconomics, useCiOverview } from "./_lib/useCiReads";
 import { GithubHostedCiPanel } from "./_components/GithubHostedCiPanel";
 import { CiModelAccessPanel } from "./_components/CiModelAccessPanel";
+import { OperatorOnly } from "@/components/presentation";
+import { ActionsBillingTile } from "./_components/ActionsBillingTile";
 
 /** A figure that may refuse to answer: amber `–` with the reason as its title. */
 function CellText({
@@ -133,6 +143,38 @@ function CellText({
     >
       {label ? <span className="text-muted-foreground">{label} </span> : null}
       <span className="text-amber-300">{DASH}</span>
+    </span>
+  );
+}
+
+/**
+ * On a row narrower than 45rem (a phone) the identity, badge and stamp leave
+ * the label slot no width at all, so the row line wraps and the figures take
+ * the next line. Same threshold at which `RecordRow` drops its reason.
+ */
+const NARROW_ROW_WRAPS =
+  "@max-[45rem]/record-row:[&>button]:flex-wrap @max-[45rem]/record-row:[&>button>*]:max-w-full";
+
+/**
+ * A row's figures. `RecordRow`'s label slot is one clipped line (`truncate`),
+ * so on a laptop-width console the figures past the slot's edge — and the
+ * stamp that dates them — were not on screen at all. The groups wrap onto a
+ * further line instead, and a figure too long for the slot breaks at its own
+ * spaces (`whitespace-normal`, undoing the slot's `nowrap`). A recorded
+ * exception to style guide R2's no-wrap rule.
+ */
+function RowFigures({ children }: { children: ReactNode }) {
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs whitespace-normal">
+      {children}
+    </span>
+  );
+}
+
+function FigureGroup({ children }: { children: ReactNode }) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5">
+      {children}
     </span>
   );
 }
@@ -215,17 +257,21 @@ function PoolRow({
   return (
     <RecordRow
       data-testid={`ci-pool-row-${group.pool}`}
+      className={NARROW_ROW_WRAPS}
       rowKey={group.pool}
       expanded={expanded}
       onToggle={onToggle}
       attention={status.attention}
       identity={
-        <span className="font-mono text-[11px]" title={poolLabel(group.pool)}>
+        <span
+          className="font-mono text-[11px] whitespace-normal"
+          title={poolLabel(group.pool)}
+        >
           {poolLabel(group.pool)}
         </span>
       }
       label={
-        <span className="inline-flex items-center gap-3 text-xs">
+        <RowFigures>
           <span className="text-muted-foreground">
             {group.members.length} repo{group.members.length === 1 ? "" : "s"}
           </span>
@@ -235,7 +281,7 @@ function PoolRow({
           <CellText reading={cells.queued} label="queued" />
           <CellText reading={cells.oldest} label="oldest" />
           <CellText reading={cells.p90} label="p90 wait" />
-        </span>
+        </RowFigures>
       }
       status={
         <span data-testid="ci-pool-status" data-status={status.kind}>
@@ -370,7 +416,7 @@ function PoolRow({
             {group.members
               .map(
                 (m) =>
-                  ` · ${m.repo} state=${m.state} poll_ok=${String(m.poll_ok)} poll_complete=${String(m.poll_complete)} stale_after_secs=${m.stale_after_secs ?? "null"} eligibility=${m.eligibility_state ?? "null"}`
+                  ` · ${m.repo} state=${m.state} poll_ok=${String(m.poll_ok)} poll_complete=${String(m.poll_complete)} stale_after_secs=${m.stale_after_secs ?? "null"} eligibility=${m.eligibility_state ?? "null"} eligibility_observed_at=${m.eligibility_observed_at ?? "null"}`
               )
               .join("")}
           </p>
@@ -395,6 +441,7 @@ function RepoRow({
   return (
     <RecordRow
       data-testid={`ci-repo-row-${row.repo}`}
+      className={NARROW_ROW_WRAPS}
       rowKey={row.repo}
       expanded={expanded}
       onToggle={onToggle}
@@ -405,25 +452,54 @@ function RepoRow({
         </span>
       }
       label={
-        <span className="inline-flex items-center gap-3 text-xs">
+        <RowFigures>
           <CellText
             reading={row.mainVerdict}
             label={row.mainVerdictSubject ?? undefined}
           />
-          <CellText reading={row.prChecks} label="PRs" />
-          <CellText reading={row.candidateP90} label="cand. p90" />
-          <CellText reading={outcomes.content_fail} label="content fail" />
-          <CellText reading={outcomes.infra_shaped} label="infra" />
-          <CellText
-            reading={outcomes.hosted}
-            label="hosted"
-            data-testid={`ci-repo-hosted-${row.repo}`}
-          />
-          <Freshness
-            at={row.outcomesObservedAt}
-            verb="Newest job outcome observed"
-            testId={`ci-freshness-repo-outcomes-${row.repo}`}
-          />
+          <FigureGroup>
+            <CellText reading={row.prChecks} label="PRs" />
+            {row.prChecks.known ? (
+              <Freshness
+                at={row.prChecksObservedAt}
+                verb="PR checks observed"
+                testId={`ci-freshness-prchecks-row-${row.repo}`}
+              />
+            ) : null}
+          </FigureGroup>
+          <FigureGroup>
+            <CellText reading={row.candidateP90} label="cand. p90" />
+            {row.candidateP90.known ? (
+              <Freshness
+                at={economicsAsOf}
+                verb="Merge economics computed"
+                testId={`ci-freshness-economics-row-${row.repo}`}
+              />
+            ) : null}
+          </FigureGroup>
+          <FigureGroup>
+            <CellText reading={outcomes.content_fail} label="content fail" />
+            <CellText reading={outcomes.infra_shaped} label="infra" />
+            <Freshness
+              at={row.outcomesObservedAt}
+              verb="Newest job outcome observed"
+              testId={`ci-freshness-repo-outcomes-${row.repo}`}
+            />
+          </FigureGroup>
+          <FigureGroup>
+            <CellText
+              reading={outcomes.hosted}
+              label="hosted"
+              data-testid={`ci-repo-hosted-${row.repo}`}
+            />
+            {outcomes.hosted.known ? (
+              <Freshness
+                at={row.overview?.hosted?.last_refused_at}
+                verb="Newest hosted refusal"
+                testId={`ci-freshness-hosted-row-${row.repo}`}
+              />
+            ) : null}
+          </FigureGroup>
           {row.poolsWatched === false ? (
             <span
               className="text-muted-foreground"
@@ -433,7 +509,7 @@ function RepoRow({
               no watched pools
             </span>
           ) : null}
-        </span>
+        </RowFigures>
       }
       status={
         <span data-testid="ci-repo-status" data-status={status.kind}>
@@ -499,7 +575,6 @@ function RepoRow({
               <CellText reading={outcomes.infra_shaped} label="infra-shaped" />
               <CellText reading={outcomes.neutral} label="neutral" />
               <CellText reading={outcomes.unknown} label="unclassified" />
-              <CellText reading={outcomes.hosted} label="hosted" />
             </dd>
             <dd className="m-0">
               <Freshness
@@ -507,6 +582,19 @@ function RepoRow({
                 verb="Newest job outcome observed"
                 testId={`ci-freshness-repo-outcomes-detail-${row.repo}`}
               />
+            </dd>
+            <dt className="text-muted-foreground">Hosted jobs refused</dt>
+            <dd className="m-0">
+              <CellText reading={outcomes.hosted} />
+            </dd>
+            <dd className="m-0">
+              {outcomes.hosted.known ? (
+                <Freshness
+                  at={row.overview?.hosted?.last_refused_at}
+                  verb="Newest hosted refusal"
+                  testId={`ci-freshness-hosted-detail-${row.repo}`}
+                />
+              ) : null}
             </dd>
           </dl>
         }
@@ -596,7 +684,12 @@ export default function CoordCiPage() {
   // the hosted-CI write. `useAuth().isCoordAdmin` is a union across tenants
   // and would offer an admin of project A a write that 403s on project B.
   const { user } = useAuth();
-  const { tenants, activeTenantId } = useTenant();
+  const {
+    tenants,
+    activeTenantId,
+    loading: tenantsLoading,
+    error: tenantsError,
+  } = useTenant();
   const canAdminActiveTenant = isActiveTenantCoordAdmin({
     user,
     tenants,
@@ -679,6 +772,14 @@ export default function CoordCiPage() {
       <GithubHostedCiPanel isAdmin={canAdminActiveTenant} />
 
       <CiModelAccessPanel isAdmin={canAdminActiveTenant} />
+
+      <OperatorOnly>
+        <ActionsBillingTile
+          key={activeTenantId ?? "none"}
+          hold={tenantsLoading || tenantsError !== null}
+          holdError={tenantsError}
+        />
+      </OperatorOnly>
 
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <RefreshButton

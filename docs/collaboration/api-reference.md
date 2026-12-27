@@ -307,8 +307,17 @@ GET /activity/export?project_id=123&format=csv
 ### Connection
 
 ```
-ws://localhost:8000/ws/projects/{project_id}?token={access_token}
+ws://localhost:8000/api/v1/ws/projects/{project_id}/collaboration
 ```
+
+Authenticate with the access token in a header, never in the URL, because
+proxies log URLs. A browser sends it as a WebSocket subprotocol:
+
+```ts
+new WebSocket(url, ["qontinui.bearer", accessToken]);
+```
+
+Other clients send `Authorization: Bearer <access_token>`.
 
 ### Message Types
 

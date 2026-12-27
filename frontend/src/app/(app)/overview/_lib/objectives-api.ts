@@ -318,3 +318,12 @@ export function isNotSharedRefusal(err: unknown): boolean {
     err.message.includes("not_shared_with_you")
   );
 }
+
+/**
+ * Whether a failed objectives read is a 404: a backend that predates the
+ * route. Only a 404 says so; every other failure is a failed read.
+ * `httpClient.get` throws `GET <url> failed: <status> - <body>`.
+ */
+export function isNotServed(err: unknown): boolean {
+  return err instanceof Error && / failed: 404\b/.test(err.message);
+}

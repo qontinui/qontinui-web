@@ -27,10 +27,10 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     column_info,
+    constraint_state,
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
@@ -58,10 +58,7 @@ def test_the_model_admits_the_same_connectors() -> None:
 
 @pytest.fixture(scope="module")
 def _admin_url() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no test Postgres reachable at {url}")
-    return url
+    return admin_url_or_skip()
 
 
 def _vendor(conn, tenant, name: str, connector: str | None) -> str:
@@ -77,13 +74,10 @@ def _vendor(conn, tenant, name: str, connector: str | None) -> str:
 
 
 def _check_validated(engine) -> bool | None:
-    with engine.connect() as conn:
-        return conn.execute(
-            text(
-                "SELECT convalidated FROM pg_constraint "
-                "WHERE conname = 'ck_overview_vendors_connector'"
-            )
-        ).scalar_one_or_none()
+    state = constraint_state(
+        engine, "vendors", "ck_overview_vendors_connector", schema="overview"
+    )
+    return None if state is None else state.validated
 
 
 def test_upgrade_shape_and_a_clean_round_trip(_admin_url: str) -> None:

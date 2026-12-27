@@ -33,6 +33,7 @@ degradation mode is reproducible exactly. Nothing here reads coord's Postgres;
 from __future__ import annotations
 
 import json
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -41,9 +42,10 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 import pytest_asyncio
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1.endpoints import operations, plan_library
 from app.api.v1.endpoints.plan_library import (
     _ADAPTER_STATUS_PREFIX,
     _AXIS_C_OFF_PAGE,
@@ -58,9 +60,10 @@ from app.crud import work_artifact as crud
 from app.models.work_artifact import WorkArtifact
 from app.schemas.plan_library import ReconciliationFacets, ReconciliationRow
 from app.services import plan_status
+from tests._ops_patch import patch_ops
 
 API_PREFIX = "/api/v1/plan-library"
-RECONCILIATION = f"{API_PREFIX}/reconciliation"
+RECONCILIATION = "/api/v1/plan-library/reconciliation"
 
 #: Applied per CLASS rather than per module: half the suite below is
 #: SYNCHRONOUS (the vendored-spec replay and the pure contract checks need no
@@ -1410,3 +1413,508 @@ class TestCustody:
             assert axis["custody_resolved"] is False, slug
             assert len(axis["live_sessions"]) == 1, slug
             assert axis["live_sessions"][0]["custody"] is None, slug
+
+
+# ===========================================================================
+# Cost — the request must not pay for the whole population every time
+# (plan 2026-12-06-plan-library-reconciliation-takes-seconds-…)
+# ===========================================================================
+
+
+def _list_calls(fake: AsyncMock) -> list[Any]:
+    return [
+        call
+        for call in fake.await_args_list
+        if call.args[0] in ("/coord/work-units", "/coord/agent-work-units")
+    ]
+
+
+@pytest.fixture()
+def _fresh_population_cache():
+    plan_library._reconcile_units_cache.clear()
+    yield
+    plan_library._reconcile_units_cache.clear()
+
+
+def _as_caller(identity: str | None):
+    return patch(
+        "app.api.v1.endpoints.plan_library.forwarded_identity_digest",
+        new=lambda: identity,
+    )
+
+
+@_ASYNC
+@pytest.mark.usefixtures("_fresh_population_cache")
+class TestPopulationIsBrieflyShared:
+    async def test_a_second_page_reuses_the_walk_and_states_its_age(
+        self, client: httpx.AsyncClient, async_db_session: AsyncSession
+    ) -> None:
+        stem = _stem("cached")
+        await _plan_artifact(async_db_session, org_id=None, slug=stem, status="draft")
+        fake = _coord([_unit(stem, status="vetted")])
+        with _patched(fake), _as_caller("caller-a"):
+            first = (await client.get(RECONCILIATION, params={"q": stem})).json()
+            second = (await client.get(RECONCILIATION, params={"q": stem})).json()
+        assert len(_list_calls(fake)) == 1
+        assert first["work_unit_population_age_s"] is not None
+        assert second["work_unit_population_age_s"] is not None
+        assert second["items"][0]["axis_a"]["status"] == "vetted"
+        # Axis C is never cached: one by-slug read per request.
+        assert fake.await_count == 3
+
+    async def test_two_callers_never_share_a_population(
+        self, client: httpx.AsyncClient, async_db_session: AsyncSession
+    ) -> None:
+        """The tenant boundary: each identity is answered from its own walk."""
+        stem = _stem("tenant")
+        await _plan_artifact(async_db_session, org_id=None, slug=stem, status="draft")
+        with _patched(_coord([_unit(stem, status="vetted")])), _as_caller("a"):
+            mine = (await client.get(RECONCILIATION, params={"q": stem})).json()
+        with _patched(_coord([])), _as_caller("b"):
+            theirs = (await client.get(RECONCILIATION, params={"q": stem})).json()
+        assert mine["items"][0]["axis_a"]["present"] is True
+        assert theirs["items"][0]["axis_a"]["present"] is False
+
+    async def test_an_unidentified_caller_is_never_cached(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        fake = _coord([])
+        with _patched(fake), _as_caller(None):
+            await client.get(RECONCILIATION)
+            await client.get(RECONCILIATION)
+        assert len(_list_calls(fake)) == 2
+
+    async def test_a_failed_walk_is_not_replayed(
+        self, client: httpx.AsyncClient, async_db_session: AsyncSession
+    ) -> None:
+        stem = _stem("recovers")
+        await _plan_artifact(async_db_session, org_id=None, slug=stem, status="draft")
+        down = AsyncMock(side_effect=RuntimeError("connection refused"))
+        with _patched(down), _as_caller("a"):
+            failed = (await client.get(RECONCILIATION, params={"q": stem})).json()
+        with _patched(_coord([_unit(stem, status="vetted")])), _as_caller("a"):
+            healed = (await client.get(RECONCILIATION, params={"q": stem})).json()
+        assert failed["work_unit_population_state"] == "unavailable"
+        assert failed["work_unit_population_age_s"] is None
+        assert failed["coord_available"] is False
+        assert healed["work_unit_population_state"] == "included"
+        assert healed["coord_available"] is True
+
+    async def test_unresolved_custody_is_not_replayed(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        fake = _coord([])  # never echoes ``resolve_session_names``
+        with _patched(fake), _as_caller("a"):
+            for _ in range(2):
+                await client.get(RECONCILIATION, params={"include_custody": "true"})
+        assert len(_list_calls(fake)) == 2
+
+    async def test_a_plain_read_never_answers_a_custody_read(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        """Each has its own walk, and a repeat of either shares it, age stated."""
+        fake = _coord([], list_extra={"resolve_session_names": True})
+        custody = {"include_custody": "true"}
+        with _patched(fake), _as_caller("a"):
+            for params in ({}, custody, custody, {}):
+                resp = await client.get(RECONCILIATION, params=params)
+                assert resp.status_code == 200
+                assert resp.json()["work_unit_population_age_s"] is not None
+        asked = [
+            "resolve_session_names" in call.kwargs["params"]
+            for call in _list_calls(fake)
+        ]
+        assert asked == [False, True]
+
+    async def test_the_two_actor_kinds_never_share_a_walk(self) -> None:
+        """They read different coord doors, so one is no answer for the other."""
+        fake = _coord([])
+        with _patched(fake), _as_caller("a"):
+            for kind in ("device", "operator", "device", "operator"):
+                await plan_library._reconciliation_population(
+                    None, actor_kind=kind, include_custody=False
+                )
+        assert [call.args[0] for call in _list_calls(fake)] == [
+            "/coord/agent-work-units",
+            "/coord/work-units",
+        ]
+
+
+#: The unpatched function: the module's autouse fixture replaces the attribute.
+_REAL_SOFT_TENANT_ID = plan_library._soft_tenant_id
+
+
+@_ASYNC
+class TestARealBearerReachesTheSharedWalk:
+    async def test_one_walk_per_bearer_and_active_tenant(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        """Nothing about the caller's identity is patched here: the bearer and
+        the tenant selection travel from the request headers, as in production.
+        """
+        fake = _coord([])
+        me, other = (f"Bearer {uuid4().hex}" for _ in range(2))
+
+        async def _read(bearer: str, tenant: str | None = None) -> None:
+            headers = {"Authorization": bearer}
+            if tenant is not None:
+                headers[operations.ACTIVE_TENANT_HEADER] = tenant
+            resp = await client.get(RECONCILIATION, headers=headers)
+            assert resp.status_code == 200, resp.text
+
+        with (
+            _patched(fake),
+            patch.object(plan_library, "_soft_tenant_id", new=_REAL_SOFT_TENANT_ID),
+            patch_ops(
+                "get_coord_identity",
+                new=AsyncMock(side_effect=RuntimeError("coord identity is down")),
+            ),
+        ):
+            await _read(me)
+            await _read(me)
+            assert len(_list_calls(fake)) == 1
+            await _read(other)
+            assert len(_list_calls(fake)) == 2
+            await _read(me, str(uuid4()))
+            assert len(_list_calls(fake)) == 3
+
+
+@_ASYNC
+class TestTheProxySendsOnACallersClient:
+    """``_proxy_coord_get(client=...)``: same request, same error mapping."""
+
+    @staticmethod
+    async def _send_with_client(handler: Any) -> Any:
+        # Not coord's timeout, so a dropped per-call one would show.
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(handler), timeout=60.0
+        ) as c:
+            token = operations._caller_bearer.set("tok-1")
+            try:
+                return await operations._proxy_coord_get(
+                    "/coord/x", params={"a": "1"}, forward_bearer=True, client=c
+                )
+            finally:
+                operations._caller_bearer.reset(token)
+                assert c.is_closed is False
+
+    async def test_it_carries_the_params_bearer_and_coord_timeout(self) -> None:
+        seen: list[httpx.Request] = []
+
+        def _ok(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(200, json={"ok": True})
+
+        assert await self._send_with_client(_ok) == {"ok": True}
+        (request,) = seen
+        assert request.url.params["a"] == "1"
+        assert request.headers["authorization"] == "Bearer tok-1"
+        assert (
+            request.extensions["timeout"]
+            == httpx.Timeout(operations._COORD_TIMEOUT).as_dict()
+        )
+
+    @pytest.mark.parametrize(
+        ("raised", "status"),
+        [(httpx.ConnectError("refused"), 502), (httpx.ReadTimeout("slow"), 504)],
+    )
+    async def test_transport_errors_map_as_without_a_client(
+        self, raised: Exception, status: int
+    ) -> None:
+        def _fail(request: httpx.Request) -> httpx.Response:
+            raise raised
+
+        with pytest.raises(HTTPException) as caught:
+            await self._send_with_client(_fail)
+        assert caught.value.status_code == status
+
+
+class TestForwardedIdentityDigest:
+    def test_it_separates_bearers_and_active_tenants_and_hides_both(self) -> None:
+        def _digest(bearer: str | None, tenant: str | None) -> str | None:
+            a = operations._caller_bearer.set(bearer)
+            b = operations._caller_active_tenant.set(tenant)
+            try:
+                return operations.forwarded_identity_digest()
+            finally:
+                operations._caller_active_tenant.reset(b)
+                operations._caller_bearer.reset(a)
+
+        digests = [
+            _digest("tok-1", None),
+            _digest("tok-2", None),
+            _digest("tok-1", "tenant-x"),
+            _digest("tok-1", "tenant-y"),
+        ]
+        assert len(set(digests)) == 4
+        assert all(d and "tok" not in d and "tenant" not in d for d in digests)
+        assert _digest("tok-1", None) == digests[0]
+        assert _digest(None, None) is None
+        assert _digest(None, "tenant-x") is None
+
+
+@_ASYNC
+class TestTheWalkRunsInWaves:
+    """Same rows as the serial walk, in fewer round-trip waits."""
+
+    @staticmethod
+    def _paged(units: list[dict[str, Any]], *, fail_at: int | None = None):
+        async def _fake(path: str, **kwargs: Any) -> Any:
+            offset = int(kwargs["params"]["offset"])
+            if fail_at is not None and offset == fail_at:
+                raise RuntimeError("connection reset")
+            limit = int(kwargs["params"]["limit"])
+            return {"work_units": units[offset : offset + limit]}
+
+        return AsyncMock(side_effect=_fake)
+
+    async def test_every_row_arrives_in_order_and_the_first_page_goes_alone(
+        self,
+    ) -> None:
+        units = [{"id": f"u{i}", "slug": f"s{i}"} for i in range(17)]
+        fake = self._paged(units)
+        with _patched(fake), patch.object(plan_library, "_COORD_UNIT_PAGE_LIMIT", 2):
+            async with plan_library._CoordProbe(None, actor_kind="device") as probe:
+                walk = await probe._unit_rows()
+        assert walk.rows == units
+        assert walk.truncated is False
+        # 1 + 6 + 6: nine pages hold rows, the over-read is inside the last wave.
+        assert fake.await_count == len(walk.page_ms) == 13
+        # One connection pool for the whole walk.
+        assert len({id(c.kwargs["client"]) for c in fake.await_args_list}) == 1
+        assert fake.await_args_list[0].kwargs["client"] is not None
+
+    async def test_a_population_that_fits_one_page_costs_one_request(self) -> None:
+        fake = self._paged([{"id": "u0", "slug": "s0"}])
+        with _patched(fake):
+            walk = await plan_library._CoordProbe(
+                None, actor_kind="device"
+            )._unit_rows()
+        assert fake.await_count == 1
+        assert walk.rows is not None and len(walk.rows) == 1
+
+    async def test_a_failure_past_the_end_of_the_list_is_not_evidence(self) -> None:
+        """Five units at two a page end on page three; the wave reads further."""
+        units = [{"id": f"u{i}", "slug": f"s{i}"} for i in range(5)]
+        with (
+            _patched(self._paged(units, fail_at=8)),
+            patch.object(plan_library, "_COORD_UNIT_PAGE_LIMIT", 2),
+        ):
+            probe = plan_library._CoordProbe(None, actor_kind="device")
+            walk = await probe._unit_rows()
+        assert walk.rows == units
+        assert probe.degraded is False
+
+    async def test_a_restamp_between_two_page_reads_loses_no_other_unit(self) -> None:
+        """Page 2 is served before a unit moves to the front, page 1 after it.
+
+        The move pushes the row at the boundary off page 1, and page 2 has
+        already been read without it: only the overlap still carries it.
+        """
+        before = [{"id": f"u{i}", "slug": f"s{i}"} for i in range(35)]
+        after = [before[33], *before[:33], before[34]]
+
+        async def _serve_restamped(path: str, **kwargs: Any) -> Any:
+            offset = int(kwargs["params"]["offset"])
+            limit = int(kwargs["params"]["limit"])
+            step = plan_library._coord_unit_page_step()
+            served = after if offset == step else before
+            return {"work_units": served[offset : offset + limit]}
+
+        with (
+            _patched(AsyncMock(side_effect=_serve_restamped)),
+            patch.object(plan_library, "_COORD_UNIT_PAGE_LIMIT", 10),
+        ):
+            walk = await plan_library._CoordProbe(
+                None, actor_kind="device"
+            )._unit_rows()
+        assert walk.rows is not None
+        ids = [row["id"] for row in walk.rows if isinstance(row, dict)]
+        assert len(ids) == len(set(ids))
+        assert set(ids) == {unit["id"] for unit in before}
+
+    async def test_one_failed_page_makes_the_whole_population_unknown(self) -> None:
+        units = [{"id": f"u{i}", "slug": f"s{i}"} for i in range(17)]
+        with (
+            _patched(self._paged(units, fail_at=6)),
+            patch.object(plan_library, "_COORD_UNIT_PAGE_LIMIT", 2),
+        ):
+            probe = plan_library._CoordProbe(None, actor_kind="device")
+            walk = await probe._unit_rows()
+        assert walk.rows is None
+        assert walk.reason
+        assert probe.degraded is True
+
+
+@_ASYNC
+class TestFacetsAreTalliedNotBuilt:
+    async def test_the_facets_count_every_stem_whatever_the_page_size(
+        self, client: httpx.AsyncClient, async_db_session: AsyncSession
+    ) -> None:
+        word = f"tally{uuid4().hex[:8]}"
+        shapes = [
+            ("draft", "vetted"),
+            ("draft", "vetted"),
+            ("shipped", "shipped"),
+            ("shipped", None),
+            (None, "shipped"),
+            (None, ""),
+        ]
+        units = []
+        for index, (document, unit) in enumerate(shapes):
+            stem = _stem(f"{word}-{index}")
+            if document is not None:
+                await _plan_artifact(
+                    async_db_session, org_id=None, slug=stem, status=document
+                )
+            if unit is not None:
+                units.append(_unit(stem, status=unit))
+
+        async def _facets(**params: Any) -> dict[str, Any]:
+            with _patched(_coord(units)):
+                resp = await client.get(RECONCILIATION, params={"q": word, **params})
+            assert resp.status_code == 200, resp.text
+            return resp.json()
+
+        no_coord = [
+            await _facets(limit=limit, include_coord="false") for limit in (1, 100)
+        ]
+        assert no_coord[0]["facets"]["by_class"] == no_coord[1]["facets"]["by_class"]
+        assert no_coord[0]["document_present_count"] == 4
+
+        paged = await _facets(limit=1)
+        assert paged["facets"]["denominator"] == 6
+        assert paged["document_present_count"] == 4
+        assert paged["document_missing_count"] == 2
+        assert sum(paged["facets"]["by_class"].values()) == 6
+        assert paged["facets"]["by_class"]["UNKNOWN_AXIS_UNREADABLE"] >= 5
+
+    async def test_the_tally_equals_building_every_row(self) -> None:
+        now = datetime.now(UTC)
+        chosen: dict[str, crud.ReconcileArtifact] = {}
+        unit_by_stem: dict[str, crud.CandidateWorkUnit] = {}
+        documents = (None, "", "draft", "shipped", "in progress", "marinating")
+        unit_states = (None, "", "vetted", "shipped", "in_progress")
+        for i in range(120):
+            stem = f"2026-01-01-s{i}"
+            document = documents[i % len(documents)]
+            unit_status = unit_states[(i // 3) % len(unit_states)]
+            if document is not None:
+                chosen[stem] = crud.ReconcileArtifact(
+                    id=uuid4(),
+                    slug=stem,
+                    title="t",
+                    status=document,
+                    source_repo=None,
+                    source_path=None if i % 2 else f"plans/{stem}.md",
+                    work_unit_slug=None,
+                    updated_at=now,
+                )
+            if unit_status is not None:
+                unit = plan_library._reconcile_work_unit(
+                    _unit(stem, status=unit_status)
+                )
+                assert unit is not None
+                unit_by_stem[stem] = unit
+        stems = [f"2026-01-01-s{i}" for i in range(120)]
+
+        def _build(stem: str) -> Any:
+            return plan_library._reconcile_row(
+                stem=stem,
+                artifact=chosen.get(stem),
+                variant_count=1,
+                unit=unit_by_stem.get(stem),
+                unit_extras=None,
+                custody_resolved=None,
+                units_readable=True,
+                population_reason=None,
+                delivery=None,
+                body=None,
+                on_page=False,
+            )
+
+        # The two statuses are in the key because the class alone cannot show a
+        # wrong grouping: with axis C unread every row is the same UNKNOWN.
+        def _key(row: Any) -> tuple[Any, ...]:
+            return (
+                row.classification,
+                row.verdict,
+                row.document_axis_complete,
+                row.axis_a.status,
+                row.axis_b.status,
+            )
+
+        full = Counter(_key(_build(stem)) for stem in stems)
+        tallied: Counter[tuple[Any, ...]] = Counter()
+        tally = plan_library._tally_off_page(
+            stems, chosen=chosen, unit_by_stem=unit_by_stem, build=_build
+        )
+        for row, count in tally:
+            tallied[_key(row)] += count
+        assert tallied == full
+        assert len(tally) < len(stems)
+
+    async def test_equal_shapes_are_built_once_and_counted_in_full(self) -> None:
+        now = datetime.now(UTC)
+        chosen = {
+            f"s{i}": crud.ReconcileArtifact(
+                id=uuid4(),
+                slug=f"s{i}",
+                title="t",
+                status="draft" if i % 2 else "shipped",
+                source_repo=None,
+                source_path=None,
+                work_unit_slug=None,
+                updated_at=now,
+            )
+            for i in range(10)
+        }
+        built: list[str] = []
+
+        def _build(stem: str) -> Any:
+            built.append(stem)
+            return stem
+
+        tally = plan_library._tally_off_page(
+            [*chosen, "ghost"], chosen=chosen, unit_by_stem={}, build=_build
+        )
+        assert tally == [("s0", 5), ("s1", 5), ("ghost", 1)]
+        assert built == ["s0", "s1", "ghost"]
+
+
+@_ASYNC
+class TestStageTiming:
+    async def test_every_stage_is_on_the_header_and_the_event(
+        self, client: httpx.AsyncClient, async_db_session: AsyncSession
+    ) -> None:
+        stem = _stem("timed")
+        await _plan_artifact(async_db_session, org_id=None, slug=stem, status="draft")
+        with (
+            _patched(_coord([_unit(stem, status="vetted")])),
+            patch.object(plan_library, "logger") as log,
+        ):
+            resp = await client.get(RECONCILIATION, params={"q": stem})
+        stages = {
+            part.split(";")[0] for part in resp.headers["server-timing"].split(", ")
+        }
+        assert stages == {
+            "auth_org",
+            "tenant",
+            "artifact_read",
+            "coord_walk",
+            "q_match",
+            "page_bodies",
+            "axis_c",
+            "row_build",
+            "response_build",
+            "total",
+        }
+        (event,) = [
+            call
+            for call in log.info.call_args_list
+            if call.args == ("plan_library.reconciliation_timing",)
+        ]
+        assert {f"{name}_ms" for name in stages} <= set(event.kwargs)
+        assert event.kwargs["coord_walk_pages"] == 1
+        assert event.kwargs["artifact_cap"] == crud.RECONCILE_MAX_ARTIFACTS
+        assert event.kwargs["axis_c_reads"] == 1

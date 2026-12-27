@@ -16,6 +16,7 @@ import {
   unwrapElementResponse,
 } from "@/lib/ui-bridge/link-extractor";
 import { unwrapSpecResponse } from "@/lib/ui-bridge/spec-parser";
+import { explicitRefusalReason } from "@/lib/ui-bridge/action-envelope";
 import { useAppBrowser, type UseAppBrowserReturn } from "@/hooks/useAppBrowser";
 
 // =============================================================================
@@ -210,6 +211,9 @@ export function useInspector(): UseInspectorReturn {
 
       await browser.refreshTargets();
     } catch (err) {
+      // The previous page's elements must not stay listed, or be acted on.
+      setElements([]);
+      setSelectedElement(null);
       setError(
         err instanceof Error ? err.message : "Failed to discover elements"
       );
@@ -276,7 +280,10 @@ export function useInspector(): UseInspectorReturn {
 
   const discoverSpecs = useCallback(async (): Promise<DiscoveredSpec[]> => {
     try {
-      const raw = await runnerApi.uiBridgeDiscover({ action: "getSpecs" });
+      // A refused discovery still leaves the snapshot to read specs from.
+      const raw = await runnerApi
+        .uiBridgeDiscover({ action: "getSpecs" })
+        .catch(() => null);
       const specs = unwrapSpecResponse(raw);
       if (specs.length > 0) {
         return specs.map((s) => {
@@ -318,10 +325,13 @@ export function useInspector(): UseInspectorReturn {
         );
         const duration = Date.now() - startTime;
         const data = await response.json();
+        // The runner refuses some of these over HTTP 200, with `success: false`.
+        const refusal = explicitRefusalReason(data);
         const result: CommandResult<T> = {
-          success: response.ok,
+          success: response.ok && refusal === null,
           data: data as T,
-          error: response.ok ? undefined : `HTTP ${response.status}`,
+          error:
+            refusal ?? (response.ok ? undefined : `HTTP ${response.status}`),
           duration,
         };
         const entry: CommandHistoryEntry = {

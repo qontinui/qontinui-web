@@ -28,9 +28,8 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     ephemeral_database,
     run_alembic,
 )
@@ -80,9 +79,7 @@ def _coord_views(conn: Connection) -> list[str]:
 
 @pytest.fixture(scope="module")
 def at_head() -> Iterator[Engine]:
-    admin_url = admin_database_url()
-    if not can_connect(admin_url):
-        pytest.skip(f"no test Postgres reachable at {admin_url}")
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "coord_views_head") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", "head")
         yield engine

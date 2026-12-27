@@ -48,6 +48,7 @@ from app.crud.work_artifact import _search_predicate
 from app.models.work_artifact import SEARCH_TSVECTOR_SQL, WorkArtifact
 from tests._alembic_harness import (
     admin_database_url,
+    admin_url_or_skip,
     backend_root,
     can_connect,
     declared_parent_revision_id,
@@ -352,9 +353,8 @@ def test_upgrade_downgrade_upgrade_round_trip() -> None:
 @pytest.fixture(scope="module")
 def head_engine() -> Iterator[Engine]:
     """One ephemeral database at alembic head, shared by the tests below."""
-    if not can_connect(admin_database_url()):
-        pytest.skip("Postgres not reachable at the conftest URL")
-    with ephemeral_database(admin_database_url(), "planlib_searchtsv_head") as (
+    admin_url = admin_url_or_skip()
+    with ephemeral_database(admin_url, "planlib_searchtsv_head") as (
         engine,
         db_url,
     ):

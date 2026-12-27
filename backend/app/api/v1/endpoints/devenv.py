@@ -890,8 +890,7 @@ async def set_auto_enroll_policy(
     """Set the caller's auto-enrollment policy, creating the row on first write.
 
     ``target_environment_id`` must be an environment the caller OWNS. The
-    column carries no FK (it is a soft reference, matching
-    ``machines.environment_id``), so nothing at the database level stops a
+    column carries no FK (it is a soft reference), so nothing at the database level stops a
     foreign or dangling id from being stored — and the engine already treats
     one defensively, falling back to the single-environment rule. That defence
     is a backstop for rows written before this route existed, not a licence to

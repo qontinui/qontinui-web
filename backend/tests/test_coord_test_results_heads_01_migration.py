@@ -61,6 +61,7 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     column_info,
+    constraint_state,
     ephemeral_database,
     index_exists,
     load_revision_module,
@@ -272,19 +273,9 @@ def _is_identity_always(engine: Engine) -> bool:
     return bool(row[0] == "YES" and row[1] == "ALWAYS")
 
 
-def _constraint_def(engine: Engine, name: str) -> str:
-    with engine.connect() as conn:
-        return str(
-            conn.execute(
-                text(
-                    "SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c "
-                    "JOIN pg_namespace n ON n.oid = c.connamespace "
-                    "WHERE n.nspname = 'coord' AND c.conname = :n"
-                ),
-                {"n": name},
-            ).scalar()
-            or ""
-        )
+def _constraint_def(engine: Engine, name: str) -> str | None:
+    state = constraint_state(engine, _TABLE, name)
+    return None if state is None else state.definition
 
 
 def _primary_key_def(engine: Engine) -> str:

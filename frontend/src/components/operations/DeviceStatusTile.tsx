@@ -18,6 +18,7 @@ import {
   RedactedText,
   usePresentationMode,
 } from "@/components/presentation";
+import { typedFieldReceivedAt } from "./coordCredentialStatus";
 import { formatStallAge, relativeTime } from "./utils";
 import type { DeviceStatus, StalledSession } from "./types";
 import type { UseDeviceStatusStreamResult } from "./useDeviceStatusStream";
@@ -50,6 +51,40 @@ function rowTextClass(staleness: Staleness): string {
   if (staleness === "stale") return "text-red-300";
   if (staleness === "warn") return "text-yellow-200";
   return "text-foreground";
+}
+
+/**
+ * How old the row's TASK is, which is not how old the row is: every runner
+ * heartbeat advances `updated_at` and keeps the stored task, so the task's age
+ * is its own receipt stamp. No stamp is an unknown age, never the row's.
+ */
+interface TaskAge {
+  at: string | null;
+  staleness: Staleness | "unknown";
+}
+
+function taskAge(row: DeviceStatus): TaskAge {
+  const at = typedFieldReceivedAt(row, "current_task");
+  return { at, staleness: at === null ? "unknown" : classifyAge(at) };
+}
+
+function taskTextClass(staleness: TaskAge["staleness"]): string {
+  switch (staleness) {
+    case "fresh":
+      return "text-foreground/90";
+    case "warn":
+      return "text-yellow-200";
+    case "stale":
+      return "text-muted-foreground";
+    case "unknown":
+      return UNKNOWN_AMBER;
+  }
+}
+
+function taskAgeTitle({ at }: TaskAge): string {
+  return at === null
+    ? "Task age unknown: no receipt time was recorded for it"
+    : `Task reported ${relativeTime(at)} (${new Date(at).toLocaleString()})`;
 }
 
 function identityLabel(row: DeviceStatus): string {
@@ -153,7 +188,7 @@ function StalledBadge({
   );
 }
 
-/** A row's staleness in plain words — the presented task descriptor's status. */
+/** A task's staleness in plain words — the presented descriptor's status. */
 const STALENESS_WORD: Record<Staleness, string> = {
   fresh: "current",
   warn: "quiet",
@@ -175,6 +210,7 @@ function PresentedStatusRow({
   row: DeviceStatus;
   staleness: Staleness;
 }) {
+  const task = row.current_task ? taskAge(row) : null;
   return (
     <li
       data-ui-bridge-id="operations.device-status-row"
@@ -190,22 +226,28 @@ function PresentedStatusRow({
         />
       </span>
       <span
-        className="truncate text-foreground/90"
+        className={`truncate ${taskTextClass(task?.staleness ?? "fresh")}`}
         data-ui-bridge-id="operations.device-status-task"
+        data-task-staleness={task?.staleness}
+        title={task ? taskAgeTitle(task) : undefined}
       >
-        {row.current_task ? (
+        {row.current_task && task ? (
           <RedactedText
             text={row.current_task}
             repo={row.current_repo}
             descriptor={{
               kind: "Task",
-              status: STALENESS_WORD[staleness],
-              at: row.updated_at,
+              status:
+                task.staleness === "unknown"
+                  ? null
+                  : STALENESS_WORD[task.staleness],
+              at: task.at,
             }}
           />
         ) : (
           <span className="text-muted-foreground italic">idle</span>
         )}
+        {task && <span className="sr-only"> {taskAgeTitle(task)}</span>}
       </span>
       <div className="flex items-center gap-3 text-xs text-muted-foreground shrink-0">
         <StalledBadge
@@ -519,6 +561,7 @@ export function DeviceStatusTile({
                   />
                 );
               }
+              const task = row.current_task ? taskAge(row) : null;
               const repoBranch = repoBranchLabel(row);
               const identity = identityLabel(row);
               return (
@@ -550,11 +593,16 @@ export function DeviceStatusTile({
                   </Tooltip>
 
                   <span
-                    className="truncate text-foreground/90"
+                    className={`truncate ${taskTextClass(task?.staleness ?? "fresh")}`}
                     data-ui-bridge-id="operations.device-status-task"
+                    data-task-staleness={task?.staleness}
+                    title={task ? taskAgeTitle(task) : undefined}
                   >
                     {row.current_task ?? (
                       <span className="text-muted-foreground italic">idle</span>
+                    )}
+                    {task && (
+                      <span className="sr-only"> {taskAgeTitle(task)}</span>
                     )}
                   </span>
 

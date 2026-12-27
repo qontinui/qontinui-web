@@ -35,7 +35,7 @@ class CollaborationNotifications:
         message = f"{actor_username} mentioned you: {comment_content[:100]}..."
 
         metadata = {
-            "project_id": project_id,
+            "project_id": str(project_id),
             "project_name": project_name,
             "comment_id": str(comment_id),
             "deep_link": f"/projects/{project_id}/comments/{comment_id}",
@@ -70,10 +70,10 @@ class CollaborationNotifications:
         message = f"You now have {permission_level} access to {project_name}"
 
         metadata = {
-            "project_id": project_id,
+            "project_id": str(project_id),
             "project_name": project_name,
             "permission_level": permission_level,
-            "deep_link": f"/projects/{project_id}",
+            "deep_link": "/tools/visual-automation",
         }
 
         return await self.create_notification(  # type: ignore[attr-defined, no-any-return]
@@ -87,7 +87,8 @@ class CollaborationNotifications:
             resource_type="project",
             resource_id=str(project_id),
             metadata=metadata,
-            send_email=True,
+            # The share route sends its own email, SharingService.send_project_share_email.
+            send_email=False,
         )
 
     async def send_comment_notification(
@@ -110,7 +111,7 @@ class CollaborationNotifications:
         message = f"{actor_username}: {comment_content[:100]}..."
 
         metadata = {
-            "project_id": project_id,
+            "project_id": str(project_id),
             "project_name": project_name,
             "comment_id": str(comment_id),
             "deep_link": f"/projects/{project_id}/comments/{comment_id}",
@@ -151,7 +152,7 @@ class CollaborationNotifications:
         message = f"{actor_username}: {reply_content[:100]}..."
 
         metadata = {
-            "project_id": project_id,
+            "project_id": str(project_id),
             "project_name": project_name,
             "comment_id": str(comment_id),
             "parent_comment_id": str(parent_comment_id),

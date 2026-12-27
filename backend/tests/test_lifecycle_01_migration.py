@@ -46,9 +46,9 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
+    constraint_state,
     declared_parent_revision_id,
     ephemeral_database,
     load_revision_module,
@@ -725,21 +725,8 @@ def _table_indexes(engine: Engine, table: str) -> dict[str, str]:
 
 
 def _constraint_def(engine: Engine, table: str, name: str) -> str | None:
-    with engine.begin() as conn:
-        conn.execute(text(_CATALOG_SEARCH_PATH))
-        return conn.execute(
-            text(
-                """
-                SELECT pg_get_constraintdef(c.oid)
-                  FROM pg_constraint c
-                  JOIN pg_class t ON t.oid = c.conrelid
-                  JOIN pg_namespace n ON n.oid = t.relnamespace
-                 WHERE n.nspname = 'coord' AND t.relname = :table
-                   AND c.conname = :name
-                """
-            ),
-            {"table": table, "name": name},
-        ).scalar_one_or_none()
+    state = constraint_state(engine, table, name)
+    return None if state is None else state.definition
 
 
 def _assert_revision_present(engine: Engine) -> None:
@@ -1160,15 +1147,8 @@ def _cell_delivered_evidence_check(engine: Engine, ids: dict[str, uuid.UUID]) ->
     )
 
 
-def _admin_url_or_skip() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no reachable Postgres at {url}; set QONTINUI_TEST_PG_DSN")
-    return url
-
-
 def test_up_behaviour_down_up() -> None:
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     root = backend_root()
     with ephemeral_database(admin_url, "lifecycle01") as (engine, db_url):
         run_alembic(root, db_url, "upgrade", _PARENT_REVISION_ID)
@@ -1288,7 +1268,7 @@ def test_an_invalid_leftover_index_is_dropped_and_rebuilt(name: str) -> None:
     EXISTS`` would keep. A re-run of the upgrade must drop and rebuild it,
     ending VALID with the stated definition. Each case drives a REAL failed
     build of the revision's own definition, not a catalog edit."""
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     root = backend_root()
     _, unique, definition = _CONCURRENT_INDEXES[name]
     with ephemeral_database(admin_url, "lifecycle01inv") as (engine, db_url):

@@ -104,7 +104,9 @@ vi.mock("next/navigation", () => ({
 }));
 
 // Gate actions: one button per row that reports an action, so the page's
-// after-action re-read is driven without the real dialogs and network.
+// after-action re-read is driven without the real dialogs and network. Each
+// render is counted: one per row each time the table is redrawn.
+const rowDrawn = vi.fn();
 vi.mock("./_components/GateActions", () => ({
   GateActions: ({
     gate,
@@ -112,11 +114,14 @@ vi.mock("./_components/GateActions", () => ({
   }: {
     gate: { gate_id: string };
     onActed: () => void;
-  }) => (
-    <button data-testid={`act-${gate.gate_id}`} onClick={() => onActed()}>
-      act
-    </button>
-  ),
+  }) => {
+    rowDrawn();
+    return (
+      <button data-testid={`act-${gate.gate_id}`} onClick={() => onActed()}>
+        act
+      </button>
+    );
+  },
 }));
 vi.mock("../_shared/useClearanceRuleSet", () => ({
   useClearanceRuleSet: () => null,
@@ -2480,6 +2485,30 @@ describe("review round 10: actions during reads, skew scope, Refresh focus, leav
     });
     await waitFor(() => expect(rowIds()).toHaveLength(400));
     expect(rowTitled("The target").textContent).toMatch(/Cleared/i);
+  });
+
+  it("52a: the 1 s label clock never redraws the rows; the 30 s one does", async () => {
+    // Break: hold the 1 s clock in the page. Every tick then redraws every
+    // row, and once a redraw takes over a second an async act() here never
+    // drains: 25d, 25g and 52 time out on a loaded runner.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    useServer([gate(1), gate(2)]);
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(2));
+    const label = () => screen.getByTestId("gates-updated-ago").textContent;
+    await act(async () => {
+      vi.advanceTimersByTime(1_000);
+    });
+    rowDrawn.mockClear();
+    await act(async () => {
+      vi.advanceTimersByTime(9_000);
+    });
+    expect(label()).toMatch(/^updated 1\ds ago$/);
+    expect(rowDrawn).not.toHaveBeenCalled();
+    await act(async () => {
+      vi.advanceTimersByTime(21_000);
+    });
+    expect(rowDrawn).toHaveBeenCalled();
   });
 
   it("52b: a row confirmed while a Needs-operator walk reads a later page keeps its new verdict", async () => {

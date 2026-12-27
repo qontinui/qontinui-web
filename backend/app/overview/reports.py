@@ -1741,7 +1741,8 @@ async def revert_report(
         **restored_source(report, target.source_sha),
     )
     try:
-        before, after = await store.update(ctx, report_id, payload, expected)
+        async with contract_http.refusable(db):
+            before, after = await store.update(ctx, report_id, payload, expected)
     except StaleVersion as exc:
         return contract_http.stale(exc)
     except StoreRefused as exc:

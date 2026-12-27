@@ -8,9 +8,9 @@
 # `composed-cloud-build` jobs and of its unit-test shards (`unit-oss` and
 # `unit-composed`), and .github/workflows/backend-ci.yml's `lint` job
 # plus that workflow's "Check OpenAPI snapshot is up to date" step. The Actions
-# lane splits each shape's `npm test` into four shards under one aggregate per
+# lane splits each shape's `npm test` into six shards under one aggregate per
 # shape (`Unit tests (OSS)`, `Unit tests (composed)`); this lane runs that same
-# `npm test` once per shape, which is the union of the four. When those gates
+# `npm test` once per shape, which is the union of the six. When those gates
 # change, update this file in the SAME PR. Actions steps are referenced by NAME
 # below, never by line number — line numbers in those files move constantly and
 # a stale citation makes the invariant unauditable.
@@ -39,9 +39,9 @@
 # announces why." A reviewer comparing this file against the workflows must be
 # able to tell a deliberate gap from an oversight.
 #
-# 1. backend-ci.yml's `test` job — THE POSTGRES/REDIS SUITE.
+# 1. backend-ci.yml's `test` job — THE POSTGRES/VALKEY SUITE.
 #    "Run tests with coverage" needs the job's `services:` block: a
-#    pgvector/pgvector:pg16 container and a redis:7-alpine container.
+#    pgvector/pgvector:pg16 container and a Valkey container (Redis protocol).
 #
 #    This lane CAN provide both. A `[[services]]` entry names one entry of the
 #    executor's CLOSED service registry — `postgres`, `postgres-pgvector` or
@@ -224,22 +224,6 @@ version = 1
 # `path = "../../qontinui-schemas"` resolves, and so cleanup stays a single
 # directory removal. An in-manifest `git clone` would pass argv validation but
 # would be unpinned and would leak.
-#
-# WHAT THIS LIST DELIBERATELY OMITS, and the open question attached to it:
-#
-#   `jspinak/qontinui` is cloned by all three backend-ci.yml jobs under a step
-#   whose comment reads "Backend's pyproject.toml has path-deps on sibling repos
-#   (qontinui-schemas, qontinui)". THAT COMMENT IS STALE. backend/pyproject.toml
-#   carries exactly ONE `path =` entry — `qontinui-schemas` — so
-#   `poetry install --no-root` never reads the qontinui clone, and no step below
-#   imports it. Declaring it here would provision a multi-gigabyte torch-pulling
-#   tree for nothing.
-#
-#   It is an OPEN QUESTION, not a settled one: the clone may still be load-
-#   bearing for the `test` job this manifest cannot express (see gap 1 above) —
-#   that job's "Free disk space" step exists specifically because "qontinui (a
-#   path-dep) pulls in torch". Whoever resolves gap 1 must re-check this before
-#   assuming the omission still holds, and fix the workflow comment either way.
 # ---------------------------------------------------------------------------
 
 [[siblings]]
@@ -270,12 +254,11 @@ pin = "declared-adaptation"
 # Public AGPL-3.0, plain clone — there is no access problem here, only a
 # provisioning one.
 #
-# `default-branch`: consumed as a published extension package, not co-evolved
-# with this repo through adaptation pairs, so there is no declaration protocol
-# to read. Matches the workflows, which clone it `--depth 1` at the default
-# branch.
+# `pin-file`: .github/sibling-pins.conf, which carries the sha of
+# frontend/cloud-control.pin, the commit qontinui.io ships and the one the
+# workflows check out.
 repo = "qontinui/qontinui-cloud-control"
-pin = "default-branch"
+pin = "pin-file"
 
 # NO [limits] TABLE, deliberately.
 #
@@ -418,8 +401,8 @@ command = ["python", "scripts/ci/check_fixed_sleeps_in_e2e.py"]
 # ---------------------------------------------------------------------------
 # FRONTEND — mirrors frontend-ci.yml's `lint-and-typecheck` job, step for step
 # and in its order, then its `unit-oss` shards as ONE `npm test`: the Actions
-# lane splits that suite four ways under the aggregate `Unit tests (OSS)`, and
-# the single run here is the union of the four. Cheapest gates first: lint and
+# lane splits that suite six ways under the aggregate `Unit tests (OSS)`, and
+# the single run here is the union of the six. Cheapest gates first: lint and
 # typecheck fail fast before the test suite is paid for.
 # ---------------------------------------------------------------------------
 
@@ -433,15 +416,16 @@ working_dir = "frontend"
 
 [[steps]]
 name = "frontend-lint"
-# frontend-ci.yml "Lint" → package.json `lint` = `next lint --max-warnings 0`.
+# frontend-ci.yml "Lint" → package.json `lint` = the ESLint CLI over `src/`
+# (`--max-warnings 0`), then `lint:config` (next.config.mjs, config/, scripts/).
 command = ["npm", "run", "lint"]
 working_dir = "frontend"
 
 [[steps]]
 name = "frontend-typecheck"
 # frontend-ci.yml "TypeScript check" -> package.json `type-check` =
-# `tsc --noEmit -p tsconfig.typecheck.json`. Both lanes invoke the SCRIPT, so
-# they cannot drift on which config is used.
+# tsc with `-p tsconfig.typecheck.json`. Both lanes invoke the SCRIPT, so
+# they cannot drift on which config is used or on its heap limit.
 #
 # THE `-p` IS LOAD-BEARING AND THIS COMMENT USED TO GET IT WRONG. It said the
 # workflow ran a bare `npx tsc --noEmit` and that the script was "the same
@@ -472,7 +456,7 @@ command = ["python", "scripts/ci/fetch_pinned_schemas_commits.py"]
 name = "frontend-test"
 # frontend-ci.yml's `unit-oss` shards ("Unit tests (this shard)", aggregate
 # `Unit tests (OSS)`) → package.json `test` = `vitest run`. The Actions lane
-# runs it as four `--shard=<k>/4` runs; this one run is their union. Reads the
+# runs it as six `--shard=<k>/6` runs; this one run is their union. Reads the
 # spawn contract and fleet-noun vocabulary at their pins, which the step above
 # made readable.
 command = ["npm", "test"]
@@ -482,7 +466,7 @@ working_dir = "frontend"
 # FRONTEND, COMPOSED CLOUD SHAPE — mirrors frontend-ci.yml's
 # `composed-cloud-build` job, step for step and in its order, with its
 # `unit-composed` shards (aggregate `Unit tests (composed)`) as ONE `npm test`
-# where that job's unit step used to run: the union of the four shards.
+# where that job's unit step used to run: the union of the six shards.
 #
 # ONE TREE, TWO SHAPES, IN SEQUENCE. The Actions lane needs two jobs for this
 # because each job gets a fresh checkout; this lane has one worktree, so it gets
@@ -497,11 +481,9 @@ working_dir = "frontend"
 #
 # THE SIBLING IS ALREADY DECLARED — the `qontinui/qontinui-cloud-control`
 # `[[siblings]]` entry above, provisioned for the BACKEND half of this same
-# composition, is the same tree the frontend half needs. `pin =
-# "default-branch"` also matches what the Actions jobs do (they check out the
-# default branch's head, which frontend-ci.yml's `cloud-control-head` job reads
-# once per run so the composed build and its shards share one commit), so the
-# two lanes gate the same pair.
+# composition, is the same tree the frontend half needs, at the same
+# pinned commit the Actions jobs check out (frontend-ci.yml's
+# `cloud-control-pin` job), so the two lanes gate the same pair.
 # ---------------------------------------------------------------------------
 
 [[steps]]
@@ -535,10 +517,12 @@ name = "composed-lint"
 # frontend-ci.yml "Lint (composed)" -> package.json `lint`.
 #
 # MIRRORED EVEN THOUGH IT IS A DUPLICATE OF `frontend-lint`, and the duplication
-# is a fact about the WORKFLOW, not about this lane. `.eslintrc.json`
-# `ignorePatterns` contains "node_modules/", which is exactly where the overlay
-# links cloud-control — and ESLint takes its file set from directory globs, not
-# from the module graph, so the `@cloud/*` alias cannot pull those sources in.
+# is a fact about the WORKFLOW, not about this lane. `lint` hands ESLint `src/`,
+# and `lint:config` hands it next.config.mjs, config/ and scripts/; the overlay
+# links cloud-control into node_modules/, which is none of those, and flat
+# config ignores `**/node_modules/` (eslint.config.mjs lists `node_modules/**`
+# too). ESLint takes its file set from directory globs, not from the module
+# graph, so the `@cloud/*` alias cannot pull those sources in.
 # Same files, same rules, no type-aware rules configured: the composed lint can
 # only ever report what the OSS lint already reported.
 #
@@ -568,7 +552,7 @@ working_dir = "frontend"
 name = "composed-test"
 # frontend-ci.yml's `unit-composed` shards ("Unit tests (this shard)", aggregate
 # `Unit tests (composed)`) -> package.json `test`. The Actions lane runs it as
-# four `--shard=<k>/4` runs; this one run is their union.
+# six `--shard=<k>/6` runs; this one run is their union.
 #
 # NOT a re-run of `frontend-test`: two suites change behaviour with the overlay
 # present. `cloud-extensions-boot.registration.test.tsx` has a composed half

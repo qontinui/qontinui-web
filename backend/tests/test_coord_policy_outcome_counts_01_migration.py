@@ -68,6 +68,7 @@ from sqlalchemy.pool import Pool
 
 from tests._alembic_harness import (
     admin_database_url,
+    admin_url_or_skip,
     backend_root,
     can_connect,
     ephemeral_database,
@@ -341,9 +342,8 @@ def migrated() -> Iterator[Engine]:
     Each test that writes calls ``_reset`` first: a TRUNCATE of the base table,
     whose own trigger empties the rollup (pinned by its own test below).
     """
-    if not can_connect(admin_database_url()):
-        pytest.skip("test Postgres unreachable")
-    with ephemeral_database(admin_database_url(), "poc01_shared") as (engine, url):
+    admin_url = admin_url_or_skip()
+    with ephemeral_database(admin_url, "poc01_shared") as (engine, url):
         run_alembic(backend_root(), url, "upgrade", _REVISION_ID)
         yield engine
 

@@ -82,6 +82,8 @@ function detail(
     intent_refs: [],
     authored_at: null,
     captured_by: "runner_scan",
+    tenant_id: null,
+    tenant_source: "unknown",
     current_version: 1,
     created_at: "2026-08-10T00:00:00Z",
     updated_at: "2026-08-10T00:00:00Z",
@@ -731,5 +733,53 @@ describe("ArtifactDetailPanel — the specification family boundary", () => {
     for (const kind of SPEC_ARTIFACT_KINDS) {
       expect(offered).not.toContain(KIND_LABELS[kind]);
     }
+  });
+});
+
+describe("<ArtifactDetailPanel> tenant line", () => {
+  it.each([
+    [null, "unknown", "tenant unattributed"],
+    ["t-1", "declared", "tenant t-1 (declared)"],
+    ["t-1", "ambiguous", "tenant contested"],
+    [undefined as unknown as null, "", "tenant unknown"],
+  ])("renders %s / %s", async (tenant_id, tenant_source, expected) => {
+    renderDialog(detail({ tenant_id, tenant_source }));
+    expect(
+      await screen.findByTestId("artifact-detail-tenant")
+    ).toHaveTextContent(expected);
+  });
+});
+
+describe("ArtifactDetailPanel — the head digest", () => {
+  it("shows the artifact's own digest, not the oldest version's", async () => {
+    renderDialog(
+      detail({
+        content_sha256: "headdigest222",
+        current_version: 2,
+        versions: [
+          {
+            id: "v-1",
+            document_id: "art-1",
+            version_number: 1,
+            content_sha256: "olddigest111",
+            change_description: null,
+            created_by: null,
+            created_at: "2026-08-10T00:00:00Z",
+          },
+          {
+            id: "v-2",
+            document_id: "art-1",
+            version_number: 2,
+            content_sha256: "headdigest222",
+            change_description: null,
+            created_by: null,
+            created_at: "2026-08-11T00:00:00Z",
+          },
+        ],
+      })
+    );
+    const raw = await screen.findByText(/head sha256:/);
+    expect(raw.textContent).toContain("head sha256: headdigest222");
+    expect(raw.textContent).not.toContain("olddigest111");
   });
 });

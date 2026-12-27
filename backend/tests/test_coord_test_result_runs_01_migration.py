@@ -62,9 +62,11 @@ from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
     admin_database_url,
+    admin_url_or_skip,
     backend_root,
     can_connect,
     column_info,
+    constraint_state,
     ephemeral_database,
     index_exists,
     load_revision_module,
@@ -336,17 +338,9 @@ def _scalar(engine: Engine, sql: str, **params: object) -> object:
         return conn.execute(text(sql), params).scalar()
 
 
-def _constraint_def(engine: Engine, name: str) -> str:
-    return str(
-        _scalar(
-            engine,
-            "SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c "
-            "JOIN pg_namespace n ON n.oid = c.connamespace "
-            "WHERE n.nspname = 'coord' AND c.conname = :n",
-            n=name,
-        )
-        or ""
-    )
+def _constraint_def(engine: Engine, name: str) -> str | None:
+    state = constraint_state(engine, _TABLE, name)
+    return None if state is None else state.definition
 
 
 def _index_def(engine: Engine, name: str) -> str:
@@ -400,9 +394,8 @@ def _refused(engine: Engine, **overrides: object) -> str:
 @pytest.fixture(scope="module")
 def ledger_db() -> Iterator[Engine]:
     """One ephemeral database upgraded to the revision, shared by tests 4-7."""
-    if not can_connect(admin_database_url()):
-        pytest.skip("Postgres not reachable at the conftest URL")
-    with ephemeral_database(admin_database_url(), "coord_trr01") as (engine, url):
+    admin_url = admin_url_or_skip()
+    with ephemeral_database(admin_url, "coord_trr01") as (engine, url):
         run_alembic(backend_root(), url, "upgrade", _REVISION_ID)
         yield engine
 

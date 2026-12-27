@@ -39,11 +39,10 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     alter_statement,
     assert_nullable_add_only,
     backend_root,
-    can_connect,
     column_comment,
     column_info,
     comment_body_from_source,
@@ -279,16 +278,9 @@ def _assert_columns_absent(engine: Engine) -> None:
         assert column_info(engine, _TABLE, name) is None, f"{name} survived downgrade"
 
 
-def _admin_url_or_skip() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no reachable Postgres at {url}; set QONTINUI_TEST_PG")
-    return url
-
-
 def test_an_older_runner_row_reads_null_and_a_reporting_row_round_trips() -> None:
     """A row omitting the field stays NULL; {} and a populated map round-trip."""
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "blane01") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         assert table_exists(engine, "coord", _TABLE)
@@ -352,7 +344,7 @@ def test_an_older_runner_row_reads_null_and_a_reporting_row_round_trips() -> Non
 
 def test_up_down_up_leaves_no_residue_and_keeps_the_sample_row() -> None:
     """Downgrade drops the one column and touches nothing else."""
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "blane01r") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
         device_id = uuid.uuid4()
@@ -394,7 +386,7 @@ def test_up_down_up_leaves_no_residue_and_keeps_the_sample_row() -> None:
 def test_upgrade_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> None:
     """Re-running the revision's own ADD is a no-op, not an error."""
     add = _add_statement(monkeypatch)
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "blane01i") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         _assert_columns_present(engine)

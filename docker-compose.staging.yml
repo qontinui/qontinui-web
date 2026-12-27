@@ -6,7 +6,7 @@ version: '3.8'
 services:
   # PostgreSQL Database (staging)
   postgres-staging:
-    image: postgres:16-alpine
+    image: postgres:16.16-alpine3.23@sha256:9cd3f3bf488bc5b8baa92709d87b7dfd903e6f479bddc87052ffc34adcedfa06 # released: 2026-11-22 pinned: 2026-12-24
     container_name: qontinui-postgres-staging
     environment:
       POSTGRES_USER: qontinui_staging
@@ -24,15 +24,17 @@ services:
     networks:
       - staging-network
 
-  # Redis Cache & Queue (staging)
+  # Redis-protocol cache & queue (staging): Valkey
   redis-staging:
-    image: redis:7-alpine
+    image: valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66 # released: 2026-12-05 pinned: 2026-12-24
     container_name: qontinui-redis-staging
     ports:
       - "6381:6379"  # Different port to not conflict with dev
     volumes:
-      - redis_staging_data:/data
-    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
+      - valkey_staging_data:/data
+    # valkey-server, not its redis-server alias: the image's entrypoint drops
+    # root only for that name.
+    command: valkey-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -175,6 +177,9 @@ networks:
 volumes:
   postgres_staging_data:
     driver: local
+  valkey_staging_data:
+    driver: local
+  # Redis 7's staging data, declared and kept (see docker-compose.yml).
   redis_staging_data:
     driver: local
   object_store_staging_data:

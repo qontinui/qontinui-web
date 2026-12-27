@@ -200,6 +200,31 @@ describe("RecordTable", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it("reopens a row holding a combined copy, even as the rows change", () => {
+    const onChange = vi.fn();
+    const props = {
+      table: ESTIMATE_ROLES,
+      onChange,
+      canEdit: true,
+      rowSchema: ROLE_SCHEMA,
+      uiBridgeId: "t.roles",
+    };
+    const { rerender } = render(<RecordTable {...props} rows={rows} />);
+    const next = [...rows];
+    const at = next.findIndex((r) => r.name === "Backend");
+    rerender(
+      <RecordTable
+        {...props}
+        rows={next}
+        reopen={{ at, row: { ...next[at]!, name: "Combined" } }}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    const [written, how] = onChange.mock.calls[0]!;
+    expect(how).toBe("edit");
+    expect(written[at]).toEqual({ ...next[at], name: "Combined" });
+  });
+
   describe("order and where a new row opens", () => {
     const bodyRows = () =>
       screen

@@ -15,6 +15,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { stripComments } from "@/test/stripComments";
 import { CAPTIONS } from "./captions";
 import {
   LENS_SURFACES,
@@ -49,10 +50,7 @@ function layoutChain(route: string): {
 }
 
 function mountsLens(layout: string): boolean {
-  const source = readFileSync(layout, "utf8").replace(
-    /\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
-    ""
-  );
+  const source = stripComments(layout, readFileSync(layout, "utf8"));
   return /<PresentationLens\b/.test(source);
 }
 

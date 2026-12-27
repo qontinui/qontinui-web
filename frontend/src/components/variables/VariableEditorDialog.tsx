@@ -36,7 +36,7 @@ import type {
   UpdateVariableRequest,
   VariableType,
 } from "@/types/variables";
-import Editor from "@monaco-editor/react";
+import Editor from "@/components/ui/code-editor";
 
 interface VariableEditorDialogProps {
   open: boolean;

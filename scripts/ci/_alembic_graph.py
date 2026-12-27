@@ -102,7 +102,7 @@ def parent_refs(down_rhs: str) -> list[str]:
 
     Every consumer that reads parents goes through here — the head set, the
     fork-root walk, the parent pin, :func:`repoint_sites` (via
-    :func:`split_comment`), ``migrate.yml``'s DAG snapshot, and the migration
+    :func:`split_comment`), ``alembic-graph-check.yml``'s DAG snapshot, and the migration
     tests that read their own parent at runtime — so they cannot disagree about
     what a parent is. Comments are skipped (see ``_RHS_TOKEN_RE``).
 

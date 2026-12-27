@@ -27,7 +27,7 @@ export const DEFAULT_TWIN_TAB: TwinTab = "twin-map";
 export interface TwinNavigation {
   /** Open the Completeness tab with `question` typed into Ask the Twin. */
   askTheTwin: (question: string) => void;
-  /** Switch the Explorer to `tab`. */
+  /** Switch the Explorer to `tab`, and move the focus to it. */
   openTab: (tab: TwinTab) => void;
 }
 
