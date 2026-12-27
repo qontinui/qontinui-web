@@ -51,6 +51,20 @@ class RunnerCommandTimeoutError(TimeoutError):
         self.timeout_s = timeout_s
 
 
+class RunnerResponseLostError(RunnerCommandTimeoutError):
+    """Raised when Redis reconnected while a dispatch waited for its response.
+
+    The response may have been published in between, so waiting on could only end
+    in the timeout this is a kind of.
+    """
+
+    def __str__(self) -> str:
+        return (
+            f"Redis reconnected during request {self.request_id!s} to runner "
+            f"{self.runner_id!s}; the response may be lost"
+        )
+
+
 class CommandRelayService:
     """
     Handles command/response routing via Redis pub/sub.
@@ -200,8 +214,9 @@ class CommandRelayService:
                 ``True``).
             RunnerCommandTimeoutError: No matching response arrived within
                 ``timeout_s``, or Redis did not accept the subscription.
-            redis.exceptions.ConnectionError: The Redis connection was lost
-                while waiting, so the response may have been missed.
+            RunnerResponseLostError: The Redis connection was lost while
+                waiting, so the response may have been missed. A kind of
+                ``RunnerCommandTimeoutError``.
         """
         if require_local_connection and not self._registry.can_send_to_runner(
             runner_id, path="dispatch", message_type=command.get("command")
@@ -244,16 +259,20 @@ class CommandRelayService:
                         raise TimeoutError
                     # Poll with a 1s cap so cancellation is responsive.
                     wait_s = min(1.0, remaining)
-                    msg = await pubsub.get_message(timeout=wait_s)
+                    try:
+                        msg = await pubsub.get_message(timeout=wait_s)
+                    except RedisConnectionError as e:
+                        raise RunnerResponseLostError(
+                            runner_id, request_id, timeout_s
+                        ) from e
                     if msg is None:
                         continue
                     if msg.get("type") == "subscribe":
                         if confirmed:
                             # Waiting out the timeout for a response that may
                             # already have been missed would only hide that.
-                            raise RedisConnectionError(
-                                "Redis reconnected during the dispatch; "
-                                "the response may be lost"
+                            raise RunnerResponseLostError(
+                                runner_id, request_id, timeout_s
                             )
                         confirmed = True
                     if msg.get("type") != "message":
@@ -282,6 +301,8 @@ class CommandRelayService:
                         return response
                     # Mismatched request_id — keep listening; the response is
                     # for some other in-flight dispatcher.
+        except RunnerCommandTimeoutError:
+            raise
         except TimeoutError as e:
             raise RunnerCommandTimeoutError(runner_id, request_id, timeout_s) from e
         finally:

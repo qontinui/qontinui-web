@@ -18,7 +18,6 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from redis.exceptions import ConnectionError as RedisConnectionError
 from starlette.websockets import WebSocketDisconnect
 
 from app.api.v1.endpoints.automation_ws import websocket_monitor_endpoint
@@ -30,6 +29,7 @@ from app.services import runner_websocket_manager, websocket_manager
 from app.services.runner.command_relay import (
     CommandRelayService,
     RunnerCommandTimeoutError,
+    RunnerResponseLostError,
 )
 from app.services.runner.remote_terminal_relay import RemoteTerminalRelay
 from app.services.runner_websocket_manager import get_runner_websocket_manager
@@ -250,11 +250,9 @@ async def test_a_stuck_dispatch_does_not_hold_up_other_subscriptions(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("unanswered", "error"), [(0, "response may be lost"), (1, "handshake not done")]
-)
+@pytest.mark.parametrize("unanswered", [0, 1])
 async def test_a_dispatch_fails_at_once_when_its_subscription_reconnected(
-    server: StandInRedis, monkeypatch: pytest.MonkeyPatch, unanswered: int, error: str
+    server: StandInRedis, monkeypatch: pytest.MonkeyPatch, unanswered: int
 ) -> None:
     monkeypatch.setattr(redis_pubsub, "HANDSHAKE_TIMEOUT_SECONDS", 0.2)
     relay = CommandRelayService(
@@ -276,8 +274,12 @@ async def test_a_dispatch_fails_at_once_when_its_subscription_reconnected(
     await server.start()
 
     async with asyncio.timeout(5):
-        with pytest.raises(RedisConnectionError, match=error):
+        with pytest.raises(
+            RunnerResponseLostError, match="response may be lost"
+        ) as lost:
             await dispatch
+    # What makes the HTTP callers answer 504 rather than 500.
+    assert isinstance(lost.value, RunnerCommandTimeoutError)
 
 
 def test_the_automation_monitor_is_refused_when_redis_is_disabled(
