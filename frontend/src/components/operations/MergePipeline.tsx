@@ -126,7 +126,12 @@ import {
 } from "./useMergePipelineData";
 import { useTrainHealth } from "./useTrainHealth";
 import { usePrCheckDetails } from "./usePrCheckDetails";
-import { buildRepoTrainRows, buildTrainSummary } from "./trainActivity";
+import {
+  buildRepoTrainRows,
+  buildTrainSummary,
+  deriveBacklogBadge,
+  type MergeFiguresRead,
+} from "./trainActivity";
 import { mergeTrainLine } from "./mergeTrainLine";
 import { standsInQueue } from "./prMergeStatus";
 import { redactSecrets } from "./mergeTypes";
@@ -275,17 +280,21 @@ const FF_LAND_CLOSE_CAUSE = "commits_landed_via_other_pr";
 function PipelineHealthStrip({
   rows,
   economicsByRepo,
+  figures,
   loaded,
   gateTotalBlocks,
   gateTotalEvals,
   onShowAttention,
+  onShowTrain,
 }: {
   rows: PipelineRow[];
   economicsByRepo: Record<string, MergeEconomics>;
+  figures: MergeFiguresRead;
   loaded: boolean;
   gateTotalBlocks: number | null;
   gateTotalEvals: number | null;
   onShowAttention: () => void;
+  onShowTrain: () => void;
 }) {
   const health = useMemo(
     () => derivePipelineHealth(rows, Date.now(), economicsByRepo),
@@ -374,6 +383,17 @@ function PipelineHealthStrip({
     key: "last-merged",
     label: `last merged ${relativeTime(health.lastMergedAt)}`,
     tone: "muted",
+  });
+  // Last, because it is the longest: it may wrap where a count must not.
+  const backlog = deriveBacklogBadge(economicsByRepo, figures);
+  badges.push({
+    key: "backlog",
+    label: <span className="whitespace-normal text-left">{backlog.text}</span>,
+    tone: backlog.tone,
+    title: backlog.title,
+    onClick: onShowTrain,
+    navigationOnly: true,
+    "data-testid": "pipeline-backlog",
   });
 
   return (
@@ -985,6 +1005,11 @@ export function MergePipeline() {
     includeMerged: filter === "merged" || filter === "all",
   });
 
+  const figures: MergeFiguresRead = {
+    readAt: economicsReadAt,
+    missed: economicsMissed,
+  };
+
   const [query, setQuery] = useState("");
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
 
@@ -1125,10 +1150,12 @@ export function MergePipeline() {
       <PipelineHealthStrip
         rows={rows}
         economicsByRepo={economicsByRepo}
+        figures={figures}
         loaded={loaded}
         gateTotalBlocks={gateTotalBlocks}
         gateTotalEvals={gateTotalEvals}
         onShowAttention={() => setFilter("attention")}
+        onShowTrain={() => setFilter("train")}
       />
 
       <p
@@ -1239,7 +1266,7 @@ export function MergePipeline() {
           rows={trainRows}
           loaded={loaded}
           healthLoaded={trainHealthLoaded}
-          figures={{ readAt: economicsReadAt, missed: economicsMissed }}
+          figures={figures}
           query={query}
           onActed={refetch}
         />

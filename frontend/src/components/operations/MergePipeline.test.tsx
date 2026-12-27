@@ -1809,6 +1809,130 @@ describe("MergePipeline green-CI-discarded badge", () => {
   });
 });
 
+describe("MergePipeline backlog badge", () => {
+  const READ_AT = new Date(2026, 11, 27, 14, 5).getTime();
+  const intake = (days: number | null, over = {}): MergeEconomics => ({
+    repo_intake: {
+      verdict: days === null ? "UNKNOWN" : days > 3 ? "HOLD" : "LAUNCH",
+      backlog_days: days,
+      open_nondraft_prs: 40,
+      lands_per_day: 4,
+      window_days: 7,
+      max_days: 3,
+      basis: "pr_backlog",
+      ...over,
+    },
+  });
+  const show = (over: Partial<MergePipelineData>) => {
+    hookData.current = {
+      ...hookData.current,
+      economicsByRepo: {},
+      economicsReadAt: READ_AT,
+      economicsMissed: 0,
+      ...over,
+    };
+    render(<MergePipeline />);
+    return within(screen.getByTestId("pipeline-health")).getByTestId(
+      "pipeline-backlog"
+    );
+  };
+
+  it("two over the limit and one below: names the two, longest first", () => {
+    const badge = show({
+      economicsByRepo: {
+        "qontinui/qontinui-web": intake(3.14),
+        "qontinui/qontinui-stack": intake(0.4),
+        "qontinui/qontinui-coord": intake(47.17),
+      },
+    });
+    expect(badge.textContent).toBe(
+      "backlog over the 3-day limit: qontinui-coord 47 days, qontinui-web 3.1 · read 14:05"
+    );
+    expect(badge.className).toContain("text-amber-200");
+    // The hover lists every repository, and what the limit asks for.
+    const title = badge.getAttribute("title");
+    expect(title).toContain(
+      "qontinui-stack: backlog takes 0.4 days, limit 3 days. 40 open pull requests"
+    );
+    expect(title).toContain(
+      "new work goes into shared branches, which this number does not count."
+    );
+  });
+
+  it("names at most four, and counts the rest", () => {
+    const days = [174.2, 47.2, 15.2, 9, 5, 4];
+    const badge = show({
+      economicsByRepo: Object.fromEntries(
+        days.map((d, i) => [`o/r${i}`, intake(d)])
+      ),
+    });
+    expect(badge.textContent).toBe(
+      "backlog over the 3-day limit: r0 174 days, r1 47, r2 15, r3 9, and 2 more · read 14:05"
+    );
+  });
+
+  it("nothing over the limit: muted, and says how many were not counted", () => {
+    const badge = show({
+      economicsByRepo: {
+        "o/a": intake(0.4),
+        "o/b": intake(null),
+        "o/c": {},
+        "o/d": intake(0, { basis: "lands_without_prs" }),
+      },
+    });
+    expect(badge.textContent).toBe(
+      "no backlog over the 3-day limit, 2 not counted · read 14:05"
+    );
+    expect(badge.className).toContain("text-muted-foreground");
+  });
+
+  it("a coord that sends no backlog reads unknown, never 'no backlog'", () => {
+    const badge = show({
+      economicsByRepo: { "o/a": { lands_in_window: 3 }, "o/b": {} },
+    });
+    expect(badge.textContent).toBe("backlog unknown");
+    expect(badge.className).toContain("text-muted-foreground");
+  });
+
+  it("tells a first reading on its way from one that failed", () => {
+    const badge = show({ economicsReadAt: null });
+    expect(badge.textContent).toBe("backlog: still reading");
+    expect(badge.className).toContain("text-muted-foreground");
+  });
+
+  it("a failed first reading says so, in the waiting colour", () => {
+    const badge = show({ economicsReadAt: null, economicsMissed: 1 });
+    expect(badge.textContent).toBe("backlog could not be read");
+    expect(badge.className).toContain("text-amber-200");
+  });
+
+  it("after two missed readings the last answer stays, dated and amber", () => {
+    const badge = show({
+      economicsByRepo: { "o/a": intake(0.4) },
+      economicsMissed: 2,
+    });
+    expect(badge.textContent).toBe(
+      "no backlog over the 3-day limit · not read since 14:05"
+    );
+    expect(badge.className).toContain("text-amber-200");
+  });
+
+  it("a press opens the tab Train, with the rows behind the badge", () => {
+    hookData.current.prs = [pr()];
+    const badge = show({
+      economicsByRepo: { "qontinui/qontinui-web": intake(47.17) },
+    });
+    fireEvent.click(badge);
+    expect(screen.getByTestId("merge-train-activity")).toBeInTheDocument();
+    expect(
+      screen.getByTestId("train-backlog-qontinui/qontinui-web")
+    ).toHaveTextContent("backlog takes 47 days, limit 3 days");
+    expect(screen.getByTestId("train-figures-read")).toHaveTextContent(
+      "merge figures read 14:05"
+    );
+  });
+});
+
 /**
  * Open the single rendered row. `RecordRow` puts its testid on the wrapper and
  * the click target on the `<button>` inside it (R5: the whole line is one
