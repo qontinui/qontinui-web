@@ -187,6 +187,22 @@ describe("deriveHomeStrip — never green over what it does not know", () => {
     expect(strip.allClear).toBe(false);
   });
 
+  it.each([
+    ["no final verdict", { verified: 0, survived: 0, refuted: 0 }],
+    [
+      "nothing shipped",
+      { population: 0, verified: 0, survived: 0, refuted: 0 },
+    ],
+  ])("never says correctness is measured over %s", (_label, d84) => {
+    const body = calmBody();
+    body.correctness = readCorrectness({ d84 });
+    const strip = deriveHomeStrip(parseProjectState(body), CALM_MACHINES);
+    expect(strip.allClear).toBe(true);
+    expect(strip.headline).toBe(
+      "Nothing needs you and nothing is degrading — no correctness verdict yet"
+    );
+  });
+
   it("is not all clear when does_not_know is absent", () => {
     const body = calmBody();
     delete body.does_not_know;

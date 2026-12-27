@@ -83,7 +83,7 @@ describe("/admin/coord/home — the Correct? row over coord's wire body", () => 
               method: "wilson+fpc",
               reason: "no verdicts in window",
               counts:
-                "standing INDEPENDENT verdicts on RANDOM draws (selection sampled|surge)",
+                "standing INDEPENDENT verdicts on RANDOM draws (selection sampled|surge): author-disjoint by lineage, or by time (verifier_postdates_land: a proven lane verifier coord first observed after every land the verdict judged); unverifiable excluded; requested/recheck verdicts are in non_random, outside the interval",
               non_random: { survived: 0, refuted: 0 },
             },
             independent_verification_coverage: {
@@ -112,7 +112,7 @@ describe("/admin/coord/home — the Correct? row over coord's wire body", () => 
               method: "wilson+fpc",
               reason: null,
               counts:
-                "standing INDEPENDENT verdicts on RANDOM draws (selection sampled|surge)",
+                "standing INDEPENDENT verdicts on RANDOM draws (selection sampled|surge): author-disjoint by lineage, or by time (verifier_postdates_land: a proven lane verifier coord first observed after every land the verdict judged); unverifiable excluded; requested/recheck verdicts are in non_random, outside the interval",
               non_random: { survived: 4, refuted: 1 },
             },
             independent_verification_coverage: {
@@ -128,6 +128,23 @@ describe("/admin/coord/home — the Correct? row over coord's wire body", () => 
             week_start: "2026-12-20T14:39:00+00:00",
             week_end: "2026-12-27T14:39:00+00:00",
             throughput: 0,
+            trust_calibration: {
+              value: null,
+              ci95_low: null,
+              ci95_high: null,
+              survived: 0,
+              refuted: 0,
+              n: 0,
+              population: 0,
+              method: "wilson+fpc",
+              reason: "no verdicts in window",
+            },
+            independent_verification_coverage: {
+              value: null,
+              verified_disjoint: 0,
+              population: 0,
+              reason: "no shipped units in window",
+            },
             n: 0,
             non_random: { survived: 0, refuted: 0 },
           },
@@ -140,7 +157,7 @@ describe("/admin/coord/home — the Correct? row over coord's wire body", () => 
     );
     expect(line("84d")).toHaveTextContent(/182 of 220 held \(83%/);
     expect(line("did-not-hold")).toHaveTextContent(
-      "38 of 220 final verdicts did not hold; 1 requested or rechecked check did not hold"
+      "84 days: 38 of 220 final verdicts did not hold; 1 requested or rechecked check did not hold"
     );
     expect(line("newest").querySelector("time")).toHaveAttribute(
       "datetime",
