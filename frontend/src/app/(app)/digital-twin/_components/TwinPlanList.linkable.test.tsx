@@ -103,7 +103,22 @@ describe("TwinPlanList — the link, once the work-unit page can be presented", 
         }),
         READY,
       ],
+      [
+        "a confidential term that only the title holds",
+        plan("2026-10-08-portal", OWN, {
+          title: "Roll out the portal for Acme Corp",
+        }),
+        READY,
+      ],
       ["bare repositories", plan("2026-10-03-bare-plan", BARE), READY],
+      [
+        "the security advisories' area",
+        plan("2026-10-05-bump-example-parser", {
+          ...OWN,
+          area: "dependency-advisories",
+        }),
+        READY,
+      ],
       [
         "an unknown scope",
         plan("2026-10-04-own-plan", OWN),
@@ -119,6 +134,26 @@ describe("TwinPlanList — the link, once the work-unit page can be presented", 
       expect(item.querySelector('[data-redacted="true"]'), why).not.toBeNull();
       expect(item.querySelector("a"), why).toBeNull();
       expect(document.body.innerHTML, why).not.toContain(withheld.slug);
+      view.unmount();
+    }
+  });
+
+  it("shows a title it clears without a link when the slug names what the title does not", () => {
+    for (const slug of [
+      "2026-10-06-acme-corp-portal",
+      "2026-10-07-cve-0000-0001-in-example-parser",
+    ]) {
+      const view = renderInPresentationMode(
+        <TwinPlanList
+          plans={[plan(slug, OWN, { title: "Roll out the portal" })]}
+          complete
+        />,
+        { scope: READY }
+      );
+      const item = onlyPlan();
+      expect(item, slug).toHaveTextContent("Roll out the portal");
+      expect(item.querySelector("a"), slug).toBeNull();
+      expect(document.body.innerHTML, slug).not.toContain(slug);
       view.unmount();
     }
   });

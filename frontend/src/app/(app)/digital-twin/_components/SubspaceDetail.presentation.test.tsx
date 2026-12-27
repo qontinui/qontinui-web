@@ -2,7 +2,8 @@
  * The sub-space drawer in presentation mode (plan
  * `2026-10-23-console-presentation-spaces` D3): what it says when the row's
  * live read fails, and the plan building a row, which is plain text while
- * its work-unit page cannot be presented. The Dialog is stubbed to render in
+ * its work-unit page cannot be presented, and has no name when it is about a
+ * security advisory. The Dialog is stubbed to render in
  * place, as in
  * `SubspaceDetail.navigation.test.tsx`, so the drawer is inside the view the
  * page check reads; the page proof (`page.presentation-proof.test.tsx`)
@@ -153,5 +154,45 @@ describe("SubspaceDetail — Planned in, while presenting", () => {
     expect(planned.closest("a")).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();
     expectPresentationSafe(view);
+  });
+
+  /** A row whose plan's own name says that it is about an advisory. */
+  const ADVISORY_PLAN = "2000-01-01-fix-cve-0000-0001-in-example-parser";
+  const advisoryRow = (): ResolvedSubspace => ({
+    ...manifestRow("flow"),
+    plan: ADVISORY_PLAN,
+    cellStatus: "planned",
+    liveProbed: false,
+  });
+
+  it("does not name a plan about a security advisory", () => {
+    const view = renderInPresentationMode(
+      <SubspaceDetail
+        row={advisoryRow()}
+        probe={PROBE}
+        onOpenChange={() => {}}
+      />,
+      { scope: SCOPE, uiBridge: UNOBSERVED }
+    );
+    expect(
+      screen.getByTestId("digital-twin-drawer-plan-withheld")
+    ).toHaveTextContent(/^name withheld$/);
+    expect(screen.queryByTestId("digital-twin-drawer-plan-link")).toBeNull();
+    expect(document.body.innerHTML).not.toContain("example-parser");
+    expectPresentationSafe(view, { forbidden: [ADVISORY_PLAN] });
+  });
+
+  it("(control) the operator reads that plan's name, as a link", () => {
+    render(
+      <SubspaceDetail
+        row={advisoryRow()}
+        probe={PROBE}
+        onOpenChange={() => {}}
+      />
+    );
+    expect(screen.getByRole("link", { name: ADVISORY_PLAN })).toHaveAttribute(
+      "href",
+      `/admin/coord/work-units/${ADVISORY_PLAN}`
+    );
   });
 });
