@@ -49,7 +49,6 @@ have no tenant store to land in.
 
 from __future__ import annotations
 
-import hashlib
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -69,11 +68,6 @@ logger = structlog.get_logger(__name__)
 
 # Importance assigned to bridged reference rows (the write-API default).
 BRIDGE_IMPORTANCE = 0.5
-
-
-def _content_hash(content: str) -> str:
-    """sha256 hex over the stored content (same rule as the write API)."""
-    return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
 def _bridge_source(name: str, version: int) -> dict[str, Any]:
@@ -175,7 +169,7 @@ async def bridge_sync_once(
                 kind="reference",
                 title=title,
                 content=content,
-                content_hash=_content_hash(content),
+                content_hash=store._content_hash(content),
                 embedding=None,
                 embedding_model=None,
                 importance=BRIDGE_IMPORTANCE,

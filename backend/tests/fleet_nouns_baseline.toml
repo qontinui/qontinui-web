@@ -249,12 +249,6 @@
 ["app/services/memory_retrieval.py".repo_layout]
 "qontinui-root" = 1
 
-["app/services/memory_store.py".machine_path]
-"D:/qontinui-root" = 1
-
-["app/services/memory_store.py".repo_layout]
-"qontinui-root" = 1
-
 ["app/services/memory_vectors.py".machine_path]
 "D:/qontinui-root" = 1
 
