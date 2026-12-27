@@ -188,18 +188,28 @@ describe("deriveHomeStrip — never green over what it does not know", () => {
   });
 
   it.each([
-    ["no final verdict", { verified: 0, survived: 0, refuted: 0 }],
+    [
+      "no final verdict",
+      { verified: 0, survived: 0, refuted: 0 },
+      "no final correctness verdict on work shipped in 84 days",
+    ],
+    [
+      "only requested checks, two of them refuted",
+      { verified: 2, survived: 0, refuted: 0, otherRefuted: 2 },
+      "but 2 correctness checks did not hold",
+    ],
     [
       "nothing shipped",
       { population: 0, verified: 0, survived: 0, refuted: 0 },
+      "no final correctness verdict on work shipped in 84 days",
     ],
-  ])("never says correctness is measured over %s", (_label, d84) => {
+  ])("never says correctness is measured over %s", (_label, d84, clause) => {
     const body = calmBody();
     body.correctness = readCorrectness({ d84 });
     const strip = deriveHomeStrip(parseProjectState(body), CALM_MACHINES);
     expect(strip.allClear).toBe(true);
     expect(strip.headline).toBe(
-      "Nothing needs you and nothing is degrading — no correctness verdict yet"
+      `Nothing needs you and nothing is degrading — ${clause}`
     );
   });
 
@@ -212,8 +222,8 @@ describe("deriveHomeStrip — never green over what it does not know", () => {
   });
 
   it("answers 'nothing needs you' on coord's real calm shape (correctness unknown), staying amber", () => {
-    // coord serves correctness as `unknown` and a not_implemented
-    // verification_metrics source on EVERY response until that door deploys.
+    // A coord build that does not read its verification door serves
+    // correctness as `unknown` and a not_implemented source on every response.
     const body = calmBody();
     body.correctness = {
       state: "unknown",
