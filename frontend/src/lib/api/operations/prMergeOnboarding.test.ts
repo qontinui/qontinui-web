@@ -304,7 +304,7 @@ describe("prMergeOnboarding", () => {
     await expect(
       acceptStarterProfile({
         repo: "a/b",
-        profile: { line_budget: 400 },
+        profile: { framework_signals: ["fastapi"] },
         github_remote: "https://github.com/a/b.git",
       })
     ).resolves.toEqual(ok);
@@ -313,7 +313,7 @@ describe("prMergeOnboarding", () => {
       {
         method: "POST",
         body:
-          '{"repo":"a/b","profile":{"line_budget":400},' +
+          '{"repo":"a/b","profile":{"framework_signals":["fastapi"]},' +
           '"github_remote":"https://github.com/a/b.git"}',
         idempotent: false,
       },

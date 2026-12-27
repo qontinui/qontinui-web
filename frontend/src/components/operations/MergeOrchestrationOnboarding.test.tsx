@@ -237,7 +237,10 @@ const AUDITED_REPO = "acme/widgets";
 const AUDITED_PROFILE = {
   framework_signals: ["fastapi"],
   escalate_paths: [],
+  // The audit still sends these three; coord keeps none of them.
   line_budget: 500,
+  line_budget_rationale: "Observed median PR size 250 lines.",
+  rulebook_addendum: "Use squash merges.",
 };
 
 /**
@@ -307,6 +310,20 @@ function errorAccept(status: number, body: unknown) {
       status,
     });
 }
+
+describe("<AuditStep> starter profile cards", () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+  });
+
+  it("offers no setting that coord does not keep", async () => {
+    installAuditFlow(okAccept({ repo: AUDITED_REPO }));
+    await reachStarterProfileCards();
+    expect(screen.queryByText("Line budget")).toBeNull();
+    expect(screen.queryByText("Rulebook addendum")).toBeNull();
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+  });
+});
 
 describe("<AuditStep> accept — github_remote", () => {
   beforeEach(() => {
