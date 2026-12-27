@@ -30,7 +30,7 @@ export const COORDINATION_OVERVIEW_CAPTIONS = {
     // judged. The all-clear headline needs every block read, the sources list
     // served with nothing unread, nothing needing the operator, nothing
     // degrading and a latest read that did not fail.
-    whyItMatters: copy`The headline says nothing needs attention only when the parts it judges were read, so a calm headline is a reading, never a default; when the ${term("coord", "coordination service")} could not read something the headline says so, and the line under it says what.`,
+    whyItMatters: copy`The headline says nothing needs attention only when the parts it judges were read, so a calm headline is a reading, never a default; anything the ${term("coord", "coordination service")} could not read is named in the line under it.`,
   },
   "coordination-overview.needs-you": {
     title: "Waiting on the operator",
