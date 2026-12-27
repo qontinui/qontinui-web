@@ -32,7 +32,8 @@ The columns are the interface
     ``#``, and an ordinal, or the key the improvement loop's own
     ``preregister`` op takes. The door checks the shape; the database does not.
 ``frozen_text``
-    The text as first registered. Never updated: a correction is an amendment.
+    The text as first registered, never blank. Never updated: a correction is
+    an amendment.
 ``frozen_digest``
     The sha256 of ``frozen_text`` as UTF-8, 64 lower-case hex. CHECKed against
     the text, so an import whose digest does not verify cannot be stored.
@@ -61,17 +62,24 @@ The columns are the interface
 
 What the schema does not enforce
 ================================
-The database cannot tell an amendment append from an edit, so the freeze is the
-door's: its only writes are an insert and an append to ``amendments``. Whether
-a row was registered before the work began is computed on read from the
+No trigger guards the freeze: it is the door's, whose only writes are an insert
+and an append to ``amendments``. Three more shapes are the door's to check: the
+form of ``subject_key``, the fields and digest of each amendment (the database
+checks only that ``amendments`` is an array), and that an import carries
+``payload.import_source``.
+
+Whether a row was registered before the work began is computed on read from the
 subject's pull-request citations and is stored nowhere, because a stored copy
 would drift from them.
 
 Posture
 =======
 A new table only, ``IF NOT EXISTS`` / ``IF EXISTS`` throughout, constraints
-inline so they ride the table's guard. The foreign key takes a brief lock on
-``coord.tenants``. Served policy ``production-and-cost``
+inline so they ride the table's guard. The foreign key takes SHARE ROW EXCLUSIVE
+on ``coord.tenants`` until the migration batch commits: it blocks writes to
+tenants, not reads. The downgrade takes ACCESS EXCLUSIVE there, which blocks
+both. The 3 s ``lock_timeout`` bounds each wait for a lock, not how long it is
+then held. Served policy ``production-and-cost``
 ``alembic-sole-authorship``: this revision is applied before any coord code
 that touches the table deploys.
 
@@ -98,6 +106,7 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     """Create the table, its comments and its index in ONE transaction."""
+    op.execute("SET LOCAL lock_timeout = '3s'")
     op.execute(
         """
         CREATE TABLE IF NOT EXISTS coord.registrations (
@@ -124,13 +133,20 @@ def upgrade() -> None:
 
             CONSTRAINT ck_registrations_subject_kind
                 CHECK (subject_kind IN ('promise', 'client_summary', 'preregister')),
+            CONSTRAINT ck_registrations_subject_key
+                CHECK (subject_key ~ '[^[:space:]]'),
+            CONSTRAINT ck_registrations_frozen_text
+                CHECK (frozen_text ~ '[^[:space:]]'),
             CONSTRAINT ck_registrations_frozen_digest
                 CHECK (frozen_digest
                        = encode(sha256(convert_to(frozen_text, 'UTF8')), 'hex')),
             CONSTRAINT ck_registrations_payload
                 CHECK (jsonb_typeof(payload) = 'object'),
             CONSTRAINT ck_registrations_grammar_version
-                CHECK (subject_kind <> 'promise' OR grammar_version IS NOT NULL),
+                CHECK ((subject_kind <> 'promise' OR grammar_version IS NOT NULL)
+                       AND grammar_version ~ '[^[:space:]]'),
+            CONSTRAINT ck_registrations_registered_by
+                CHECK (registered_by ~ '[^[:space:]]'),
             CONSTRAINT ck_registrations_amendments
                 CHECK (jsonb_typeof(amendments) = 'array'),
             CONSTRAINT ck_registrations_source
@@ -175,4 +191,5 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Drop the table and, with it, its index. Destructive (see the docstring)."""
+    op.execute("SET LOCAL lock_timeout = '3s'")
     op.execute("DROP TABLE IF EXISTS coord.registrations")
