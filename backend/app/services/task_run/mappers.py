@@ -47,10 +47,10 @@ def model_to_task_run_response(task_run: TaskRun) -> TaskRunResponse:
         runner_id=task_run.runner_id,
         task_name=task_run.task_name,
         prompt=task_run.prompt,
-        task_type=_get_enum_value(task_run.task_type),  # type: ignore[arg-type]
+        task_type=_get_enum_value(task_run.task_type),
         config_id=task_run.config_id,
         workflow_name=task_run.workflow_name,
-        status=_get_enum_value(task_run.status),  # type: ignore[arg-type]
+        status=_get_enum_value(task_run.status),
         sessions_count=task_run.sessions_count,
         max_sessions=task_run.max_sessions,
         auto_continue=task_run.auto_continue,

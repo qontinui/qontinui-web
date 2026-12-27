@@ -26029,7 +26029,7 @@ export interface paths {
         put?: never;
         /**
          * Create a new task run
-         * @description Create a new task run. Called by runner when starting a task. Posting a run you already own returns it.
+         * @description Create a new task run. Called by runner when starting a task. Posting a run you already own returns it, and a run stored without a project takes the posted one. 404 if you cannot edit that project.
          */
         post: operations["api_v1_task_runs_post"];
         delete?: never;
@@ -56835,12 +56835,14 @@ export interface components {
             sessions?: components["schemas"]["TaskRunSessionResponse"][];
             /** Sessions Count */
             sessions_count: number;
-            status: components["schemas"]["TaskRunStatus"];
+            /** Status */
+            status: components["schemas"]["TaskRunStatus"] | string;
             /** Summary */
             summary: string | null;
             /** Task Name */
             task_name: string;
-            task_type: components["schemas"]["TaskType"];
+            /** Task Type */
+            task_type: components["schemas"]["TaskType"] | string;
             /**
              * Updated At
              * Format: date-time
@@ -57021,6 +57023,9 @@ export interface components {
         /**
          * TaskRunResponse
          * @description Response for a task run.
+         *
+         *     ``task_type`` and ``status`` also admit other strings: the runner owns the
+         *     table and stores values the enums do not list, such as ``ai`` and ``paused``.
          */
         TaskRunResponse: {
             /** Auto Continue */
@@ -57063,12 +57068,14 @@ export interface components {
             runner_id: string | null;
             /** Sessions Count */
             sessions_count: number;
-            status: components["schemas"]["TaskRunStatus"];
+            /** Status */
+            status: components["schemas"]["TaskRunStatus"] | string;
             /** Summary */
             summary: string | null;
             /** Task Name */
             task_name: string;
-            task_type: components["schemas"]["TaskType"];
+            /** Task Type */
+            task_type: components["schemas"]["TaskType"] | string;
             /**
              * Updated At
              * Format: date-time

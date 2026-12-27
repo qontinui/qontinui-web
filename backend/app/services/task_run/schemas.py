@@ -189,7 +189,11 @@ class Pagination(BaseModel):
 
 
 class TaskRunResponse(BaseModel):
-    """Response for a task run."""
+    """Response for a task run.
+
+    ``task_type`` and ``status`` also admit other strings: the runner owns the
+    table and stores values the enums do not list, such as ``ai`` and ``paused``.
+    """
 
     id: UUID
     project_id: UUID | None
@@ -197,10 +201,10 @@ class TaskRunResponse(BaseModel):
     runner_id: str | None
     task_name: str
     prompt: str | None
-    task_type: TaskType
+    task_type: TaskType | str
     config_id: str | None
     workflow_name: str | None
-    status: TaskRunStatus
+    status: TaskRunStatus | str
     sessions_count: int
     max_sessions: int | None
     auto_continue: bool

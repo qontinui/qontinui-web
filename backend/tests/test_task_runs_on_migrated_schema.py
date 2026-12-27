@@ -11,6 +11,7 @@ The CI shard splitter reads that name to weigh this file as a migration test.
 
 from __future__ import annotations
 
+import asyncio
 import re
 import uuid
 from collections.abc import AsyncIterator
@@ -26,17 +27,18 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.api.deps import current_active_user, get_async_db
 from app.api.v1.endpoints import task_runs
 from app.main import app
+from app.models.organization import ProjectAccessControl
+from app.models.project import Project
+from app.models.task_run import TaskRun, TaskRunFinding
 from app.models.user import User
+from app.repositories.task_run import TaskRunFindingRepository, TaskRunRepository
+from app.services.task_run.task_run_service import TaskRunService
 
 SessionFactory = async_sessionmaker[AsyncSession]
 RUNS = "/api/v1/task-runs"
 
 
-@pytest_asyncio.fixture
-async def client(
-    session_factory: SessionFactory, monkeypatch: pytest.MonkeyPatch
-) -> AsyncIterator[httpx.AsyncClient]:
-    """The API on the migrated database, signed in as a new user."""
+async def _new_user(session_factory: SessionFactory) -> User:
     tag = uuid.uuid4().hex[:12]
     user = User(
         email=f"{tag}@example.com", username=tag, is_active=True, is_superuser=False
@@ -44,6 +46,28 @@ async def client(
     async with session_factory() as db:
         db.add(user)
         await db.commit()
+    return user
+
+
+async def _new_project(session_factory: SessionFactory, owner: User) -> str:
+    project = Project(name=uuid.uuid4().hex, owner_id=owner.id, configuration={})
+    async with session_factory() as db:
+        db.add(project)
+        await db.commit()
+    return str(project.id)
+
+
+@pytest_asyncio.fixture
+async def user(session_factory: SessionFactory) -> User:
+    """The user ``client`` is signed in as."""
+    return await _new_user(session_factory)
+
+
+@pytest_asyncio.fixture
+async def client(
+    session_factory: SessionFactory, user: User, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[httpx.AsyncClient]:
+    """The API on the migrated database, signed in as a new user."""
 
     async def _db() -> AsyncIterator[AsyncSession]:
         async with session_factory() as db:
@@ -261,13 +285,8 @@ async def test_every_route_of_a_run_refuses_a_user_who_does_not_own_it(
     client: httpx.AsyncClient, run: str, session_factory: SessionFactory
 ) -> None:
     run_id = run.rpartition("/")[2]
-    tag = uuid.uuid4().hex[:12]
-    owner = User(
-        email=f"{tag}@example.com", username=tag, is_active=True, is_superuser=False
-    )
+    owner = await _new_user(session_factory)
     async with session_factory() as db:
-        db.add(owner)
-        await db.flush()
         await db.execute(
             text("UPDATE project.task_runs SET created_by_user_id = :u WHERE id = :id"),
             {"u": owner.id, "id": run_id},
@@ -364,3 +383,201 @@ async def test_an_error_naming_an_unknown_run_is_refused(
 ) -> None:
     error = {"error_type": "e", "message": "m", "task_run_id": str(uuid.uuid4())}
     await _call(client, "POST", "/api/v1/error-monitor", 404, error)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("terminal", ["resolved", "wont_fix", "deferred"])
+async def test_a_runner_sync_does_not_reopen_a_finding_closed_here(
+    client: httpx.AsyncClient, run: str, terminal: str
+) -> None:
+    finding = {
+        "category": "code_bug",
+        "severity": "high",
+        "title": "t",
+        "description": "d",
+        "signature_hash": "h",
+        "detected_in_session": 1,
+    }
+    path = f"{run}/findings"
+    [added] = await _call(client, "POST", path, 201, {"findings": [finding]})
+    await _call(client, "PUT", f"{path}/{added['id']}", 200, {"status": terminal})
+
+    for still_open in ("detected", "in_progress", "needs_input"):
+        again = {"findings": [finding | {"status": still_open}]}
+        [synced] = await _call(client, "POST", path, 201, again)
+        assert synced["status"] == terminal, still_open
+
+    # A terminal status from the runner still counts.
+    closed = {"findings": [finding | {"status": "resolved"}]}
+    [synced] = await _call(client, "POST", path, 201, closed)
+    assert synced["status"] == "resolved"
+
+
+@pytest.mark.asyncio
+async def test_a_run_is_stored_only_with_a_project_its_user_can_edit(
+    client: httpx.AsyncClient, user: User, session_factory: SessionFactory
+) -> None:
+    owner = await _new_user(session_factory)
+    mine = await _new_project(session_factory, user)
+    theirs, viewed, edited = [
+        await _new_project(session_factory, owner) for _ in range(3)
+    ]
+    async with session_factory() as db:
+        for project_id, level in ((viewed, "view"), (edited, "edit")):
+            db.add(
+                ProjectAccessControl(
+                    project_id=uuid.UUID(project_id),
+                    user_id=user.id,
+                    permission_level=level,
+                    created_by=owner.id,
+                )
+            )
+        await db.commit()
+
+    for project_id in (theirs, viewed, str(uuid.uuid4())):
+        body = {"id": str(uuid.uuid4()), "task_name": "t", "project_id": project_id}
+        await _call(client, "POST", RUNS, 404, body)
+        await _call(client, "GET", f"{RUNS}/{body['id']}", 404)
+    for project_id in (mine, edited):
+        body = {"task_name": "t", "project_id": project_id}
+        created = await _call(client, "POST", RUNS, 201, body)
+        assert created["project_id"] == project_id
+
+
+@pytest.mark.asyncio
+async def test_a_run_without_a_project_takes_the_one_a_later_post_names(
+    client: httpx.AsyncClient, run: str, user: User, session_factory: SessionFactory
+) -> None:
+    mine, other = [await _new_project(session_factory, user) for _ in range(2)]
+    theirs = await _new_project(session_factory, await _new_user(session_factory))
+    body = {"id": run.rpartition("/")[2], "task_name": "task"}
+
+    await _call(client, "POST", RUNS, 404, body | {"project_id": theirs})
+    assert (await _call(client, "GET", run, 200))["project_id"] is None
+
+    await _call(client, "POST", RUNS, 201, body | {"project_id": mine})
+    assert (await _call(client, "GET", run, 200))["project_id"] == mine
+
+    # A stored project is kept, whatever a later post names.
+    for later in (other, theirs):
+        again = await _call(client, "POST", RUNS, 201, body | {"project_id": later})
+        assert again["project_id"] == mine
+
+
+@pytest.mark.asyncio
+async def test_two_posts_of_one_run_at_the_same_time_both_get_it(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    both_looked = asyncio.Barrier(2)
+    create = TaskRunRepository.create_task_run
+
+    async def create_once_both_looked(db: AsyncSession, task_run: TaskRun) -> TaskRun:
+        async with asyncio.timeout(10):
+            await both_looked.wait()
+        return await create(db, task_run)
+
+    monkeypatch.setattr(
+        TaskRunRepository, "create_task_run", staticmethod(create_once_both_looked)
+    )
+    body = {"id": str(uuid.uuid4()), "task_name": "task"}
+
+    answers = await asyncio.gather(
+        *(_call(client, "POST", RUNS, 201, body) for _ in range(2))
+    )
+
+    assert [a["id"] for a in answers] == [body["id"]] * 2
+
+
+@pytest.mark.asyncio
+async def test_a_superuser_reads_a_run_the_runner_stored_itself(
+    client: httpx.AsyncClient, user: User, session_factory: SessionFactory
+) -> None:
+    run_id = str(uuid.uuid4())
+    async with session_factory() as db:
+        await db.execute(
+            text(
+                "INSERT INTO project.task_runs (id, task_name, task_type, status) "
+                "VALUES (:id, 'workflow', 'ai', 'paused')"
+            ),
+            {"id": run_id},
+        )
+        await db.commit()
+    run = f"{RUNS}/{run_id}"
+    error = {"error_type": "e", "message": "m", "task_run_id": run_id}
+    await _call(client, "GET", run, 403)
+    await _call(client, "POST", "/api/v1/error-monitor", 404, error)
+
+    user.is_superuser = True
+
+    read = await _call(client, "GET", run, 200)
+    updated = await _call(client, "PUT", run, 200, {"output_summary": "seen"})
+    for answer in (read, updated):
+        assert (answer["task_type"], answer["status"]) == ("ai", "paused")
+        assert answer["created_by_user_id"] is None
+    entry = await _call(client, "POST", "/api/v1/error-monitor", 201, error)
+    assert entry["task_run_id"] == run_id
+
+
+@pytest.mark.asyncio
+async def test_a_close_made_while_the_runner_syncs_is_kept(
+    client: httpx.AsyncClient, run: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    finding = {
+        "category": "code_bug",
+        "severity": "high",
+        "title": "t",
+        "description": "d",
+        "signature_hash": "h",
+        "detected_in_session": 1,
+    }
+    path = f"{run}/findings"
+    [added] = await _call(client, "POST", path, 201, {"findings": [finding]})
+    look_up = TaskRunFindingRepository.get_finding_by_signature
+
+    async def closed_after_the_look_up(*args: Any) -> TaskRunFinding | None:
+        found = await look_up(*args)
+        closed = {"status": "resolved"}
+        await _call(client, "PUT", f"{path}/{added['id']}", 200, closed)
+        return found
+
+    monkeypatch.setattr(
+        TaskRunFindingRepository,
+        "get_finding_by_signature",
+        staticmethod(closed_after_the_look_up),
+    )
+    again = {"findings": [finding | {"status": "in_progress"}]}
+    [synced] = await _call(client, "POST", path, 201, again)
+    assert synced["status"] == "resolved"
+
+
+@pytest.mark.asyncio
+async def test_two_posts_at_the_same_time_keep_the_first_project(
+    client: httpx.AsyncClient,
+    run: str,
+    user: User,
+    session_factory: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    projects = [await _new_project(session_factory, user) for _ in range(2)]
+    both_checked = asyncio.Barrier(2)
+    check = TaskRunService._require_project_edit
+
+    async def check_with_the_other(*args: Any) -> None:
+        await check(*args)
+        async with asyncio.timeout(10):
+            await both_checked.wait()
+
+    monkeypatch.setattr(
+        TaskRunService, "_require_project_edit", staticmethod(check_with_the_other)
+    )
+    body = {"id": run.rpartition("/")[2], "task_name": "task"}
+
+    answers = await asyncio.gather(
+        *(
+            _call(client, "POST", RUNS, 201, body | {"project_id": project})
+            for project in projects
+        )
+    )
+
+    stored = (await _call(client, "GET", run, 200))["project_id"]
+    assert [a["project_id"] for a in answers] == [stored] * 2
