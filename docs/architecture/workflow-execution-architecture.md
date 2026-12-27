@@ -415,7 +415,6 @@ interface QontinuiConfig {
   transitions: Transition[];          // State transitions
   categories: string[];               // Workflow categories
   settings?: ConfigSettings;          // Execution settings
-  schedules?: Schedule[];             // Automated schedules
 }
 
 interface Workflow {

@@ -24,7 +24,6 @@ import {
   createTransitionSlice,
   createImageSlice,
   createScreenshotSlice,
-  createScheduleSlice,
   createSettingsSlice,
   createContextSlice,
 } from "./slices";
@@ -312,9 +311,6 @@ export const useAutomationStore = create<AutomationStore>()(
       // Screenshot slice
       ...createScreenshotSlice(set, get, api),
 
-      // Schedule slice
-      ...createScheduleSlice(set, get, api),
-
       // Settings slice
       ...createSettingsSlice(set, get, api),
 
@@ -335,7 +331,6 @@ export const useAutomationStore = create<AutomationStore>()(
           transitions: state.transitions,
           images: state.images,
           screenshots: state.screenshots,
-          schedules: state.schedules,
           settings: state.settings,
           categories: state.categories,
           contexts: state.contexts,
@@ -414,9 +409,6 @@ export const useAutomationStore = create<AutomationStore>()(
             if (config.screenshots)
               state.screenshots =
                 config.screenshots as AutomationStore["screenshots"];
-            if (config.schedules)
-              state.schedules =
-                config.schedules as AutomationStore["schedules"];
             if (config.settings)
               state.settings = config.settings as AutomationStore["settings"];
             if (categories) state.categories = categories;
@@ -444,8 +436,6 @@ export const useAutomationStore = create<AutomationStore>()(
           state.transitions = [];
           state.images = [];
           state.screenshots = [];
-          state.schedules = [];
-          state.executionRecords = [];
           state.contexts = [];
         });
 
@@ -678,8 +668,6 @@ export function resetStore(): void {
     state.transitions = [];
     state.images = [];
     state.screenshots = [];
-    state.schedules = [];
-    state.executionRecords = [];
     state.categories = [
       { name: "Main", automationEnabled: true },
       { name: "Incoming Transitions", automationEnabled: false },

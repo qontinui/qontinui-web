@@ -8,8 +8,8 @@
 /**
  * CODE_BLOCK - Execute inline Python code
  *
- * Executes Python code with access to ActionResult from previous actions,
- * workflow state, and automation context.
+ * Executes Python code with access to the result of the previous action, the
+ * workflow's variables and the active states.
  *
  * Security: Code runs in sandboxed environment with restricted imports
  * and resource limits (30s timeout, 512MB memory).
@@ -26,24 +26,30 @@ export interface CodeBlockActionConfig {
   /**
    * Python code to execute (when codeSource='inline')
    *
-   * Available variables in scope:
-   * - action_result: ActionResult from previous action
-   * - context: AutomationContext with state access
-   * - variables: Dict of workflow variables
+   * Names the code can use:
+   * - action_result: Dict describing the previous action's result, or None. Its keys
+   *   include success, text, matches and defined_regions
+   * - variables: Dict of the variables of all scopes, only for reading
+   * - execution_vars: Dict of the variables of this run of the workflow
+   * - workflow_vars, also called workflow_state: Dict of the process variables
+   * - global_vars: Dict of the global variables
+   * - active_states: Set of the names of the active states
+   * - function_inputs: Dict of the inputs; each is also available by its own name
    *
-   * Return value:
+   * Output: what the code assigns to the variable `result`. A `return` outside a
+   * function is a syntax error.
    * - Single value (int, str, bool, float)
    * - Dictionary with multiple outputs
-   * - None for side-effects only
+   * - Nothing assigned, for side-effects only
    *
    * Example:
    * ```python
    * # Extract price from OCR text
    * import re
-   * text = action_result.text
+   * text = action_result["text"] if action_result else ""
    * match = re.search(r'\$(\d+\.\d{2})', text)
    * price = float(match.group(1)) if match else 0.0
-   * return {"price": price, "success": match is not None}
+   * result = {"price": price, "success": match is not None}
    * ```
    */
   code?: string;
@@ -104,7 +110,7 @@ export interface CodeBlockActionConfig {
   /**
    * Output variable name(s)
    *
-   * Where to store the return value:
+   * Where to store the output:
    * - String: Single output variable name
    * - Array: Destructure dict return into multiple variables
    *
