@@ -354,6 +354,11 @@ export const PRESENTED_PARTS: Readonly<Record<string, PartWords>> = {
     name: "Vendor changes",
     sentence: "Which changes in outside vendors' interfaces affect our code.",
   },
+  performance_budgets: {
+    name: "Test time limits",
+    sentence:
+      "Which test runs a time limit stopped, and whether other changes were hitting the same limit.",
+  },
 };
 
 export const NO_PART_SENTENCE =
