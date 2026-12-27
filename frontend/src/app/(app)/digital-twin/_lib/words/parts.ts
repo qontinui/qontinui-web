@@ -75,7 +75,7 @@ export const PRESENTED_PARTS: Readonly<Record<string, PartWords>> = {
   deps: {
     name: "Dependencies",
     sentence:
-      "The versions of shared packages each project uses, and whether they are safe to update.",
+      "Which versions of each other our shared UI Bridge packages ask for.",
   },
   schema: {
     name: "Database structure",
