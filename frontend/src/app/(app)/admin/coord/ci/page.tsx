@@ -47,7 +47,7 @@
  *   fetch to the page").
  * - `/ci-status` over the existing `useCiStatusStream` WS (REST seed +
  *   fallback poll), also page-level for the same reason.
- * - `/pr-merge/merge-economics` every 60 s, owned by the Repos panel's CHILD,
+ * - `/pr-merge/merge-economics` every 5 min, owned by the Repos panel's CHILD,
  *   so a closed Repos panel polls nothing; only its p90 column reads it.
  * - `/overview/spend/summary` every 10 min, owned by `ActionsBillingTile`. The
  *   strip does not depend on it: spend is not CI health.
