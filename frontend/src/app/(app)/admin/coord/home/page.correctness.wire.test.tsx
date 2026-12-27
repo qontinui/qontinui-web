@@ -82,6 +82,8 @@ describe("/admin/coord/home — the Correct? row over coord's wire body", () => 
               population: 420,
               method: "wilson+fpc",
               reason: "no verdicts in window",
+              counts:
+                "standing INDEPENDENT verdicts on RANDOM draws (selection sampled|surge)",
               non_random: { survived: 0, refuted: 0 },
             },
             independent_verification_coverage: {
@@ -100,26 +102,36 @@ describe("/admin/coord/home — the Correct? row over coord's wire body", () => 
             generated_at: "2026-12-27T14:39:00+00:00",
             population: 1264,
             trust_calibration: {
-              value: 0.827,
-              ci95_low: 0.777,
-              ci95_high: 0.868,
+              value: 0.8272727272727273,
+              ci95_low: 0.7769230769230769,
+              ci95_high: 0.8680000000000001,
               survived: 182,
               refuted: 38,
               n: 220,
               population: 1264,
               method: "wilson+fpc",
               reason: null,
+              counts:
+                "standing INDEPENDENT verdicts on RANDOM draws (selection sampled|surge)",
               non_random: { survived: 4, refuted: 1 },
             },
             independent_verification_coverage: {
-              value: 0.1796,
+              value: 0.17958860759493672,
               verified_disjoint: 227,
               population: 1264,
               reason: null,
             },
           },
         },
-        series_28d: [],
+        series_28d: [
+          {
+            week_start: "2026-12-20T14:39:00+00:00",
+            week_end: "2026-12-27T14:39:00+00:00",
+            throughput: 0,
+            n: 0,
+            non_random: { survived: 0, refuted: 0 },
+          },
+        ],
         newest_verdict_at: "2026-12-26T09:00:00.123456+00:00",
       },
     });
