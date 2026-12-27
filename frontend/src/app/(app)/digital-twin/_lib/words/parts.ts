@@ -270,6 +270,11 @@ export const PRESENTED_PARTS: Readonly<Record<string, PartWords>> = {
     sentence:
       "Whether finished work held up when it was checked again independently.",
   },
+  observer_calibration: {
+    name: "Accuracy of checks",
+    sentence:
+      "At least how often a change that passed its checks still failed for the people who use it.",
+  },
   process_log: {
     name: "Event history",
     sentence:
