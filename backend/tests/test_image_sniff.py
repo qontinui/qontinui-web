@@ -21,6 +21,7 @@ from PIL import (
     Image,
     ImageFile,
     ImageOps,
+    PngImagePlugin,
     TiffImagePlugin,
     UnidentifiedImageError,
     features,
@@ -286,6 +287,52 @@ def test_no_orientation_and_an_impossible_one_are_both_none() -> None:
     assert plain.orientation is None and (plain.width, plain.height) == (40, 20)
     bogus = sniff_image(with_orientation("JPEG", (40, 20), 9))
     assert bogus.orientation is None and (bogus.width, bogus.height) == (40, 20)
+
+
+def _orientation_block(entry_type: int) -> bytes:
+    """A TIFF structure of one entry: orientation 6, of ``entry_type``."""
+    value = struct.pack(">HH", 6, 0) if entry_type == 3 else struct.pack(">I", 6)
+    entry = struct.pack(">HHI", 0x0112, entry_type, 1) + value
+    return b"MM\x00*" + struct.pack(">IH", 8, 1) + entry + struct.pack(">I", 0)
+
+
+def _png_raw_exif_profile() -> bytes:
+    block = b"Exif\x00\x00" + _orientation_block(3)
+    text = PngImagePlugin.PngInfo()
+    text.add_text("Raw profile type exif", f"\nexif\n{len(block):8}\n{block.hex()}\n")
+    return encode("PNG", (40, 20), pnginfo=text)
+
+
+def _png_exif_after_the_pixels() -> bytes:
+    block = _orientation_block(3)
+    chunk = struct.pack(">I", len(block)) + b"eXIf" + block
+    chunk += struct.pack(">I", zlib.crc32(b"eXIf" + block))
+    plain = encode("PNG", (40, 20))
+    return plain[:-12] + chunk + plain[-12:]  # the last 12 bytes are IEND
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(
+            encode("JPEG", (40, 20), xmp=b'<x tiff:Orientation="6"/>'), id="jpeg-xmp"
+        ),
+        pytest.param(_png_raw_exif_profile(), id="png-raw-profile"),
+        pytest.param(_png_exif_after_the_pixels(), id="png-exif-after-pixels"),
+        pytest.param(
+            encode("JPEG", (40, 20), exif=b"Exif\x00\x00" + _orientation_block(9)),
+            id="exif-slong",
+        ),
+    ],
+)
+def test_an_orientation_browsers_do_not_apply_is_not_read(data: bytes) -> None:
+    """Pillow turns each of these; Edge and Chrome show it 40x20 (measured
+    2026-12-26, see ``SniffedImage``), and the stored size is what they show."""
+    with Image.open(io.BytesIO(data)) as probe:
+        assert ImageOps.exif_transpose(probe).size == (20, 40)  # the tag is there
+    sniffed = sniff_image(data)
+    assert sniffed.orientation is None
+    assert (sniffed.width, sniffed.height) == (40, 20)
 
 
 def test_reading_the_orientation_decodes_nothing(
@@ -1516,7 +1563,7 @@ def test_the_reviews_png_floods_are_refused_before_pillow_reads_them(
 def test_a_png_with_normal_metadata_is_accepted() -> None:
     """Text, compressed and international text, an ICC profile, EXIF and a
     physical size — written by Pillow's own encoder."""
-    from PIL import ImageCms, PngImagePlugin
+    from PIL import ImageCms
 
     meta = PngImagePlugin.PngInfo()
     for i in range(20):

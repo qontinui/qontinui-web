@@ -27,6 +27,8 @@ from app.middleware.error_handler import (
 from app.models.organization import PermissionLevel
 from app.models.storage_usage import StorageUsage
 from app.models.user import User
+from app.services.image_decode_guard import open_upload
+from app.services.image_sniff import ImageRefused
 from app.services.object_storage import object_storage
 from app.services.permission_service import permission_service
 from app.services.storage_service import StorageService
@@ -236,6 +238,13 @@ async def upload_image(
 
     # Step 4: Validate magic bytes
     validate_image_magic_bytes(file_contents, content_type)
+
+    # The worker decodes the image later: refuse one too large to decode now,
+    # while the user can still be told and nothing is stored.
+    try:
+        open_upload(file_contents).close()
+    except ImageRefused as e:
+        raise validation_error(e.message, "file") from e
 
     # Step 7: Generate unique image ID and determine extension
     image_id = str(uuid.uuid4())

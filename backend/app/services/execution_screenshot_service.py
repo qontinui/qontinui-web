@@ -10,7 +10,6 @@ from datetime import datetime
 from uuid import UUID
 
 import structlog
-from PIL import Image
 
 # Import schemas from qontinui-schemas
 from qontinui_schemas.api.execution import ExecutionScreenshotResponse, ScreenshotType
@@ -19,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.execution_screenshot import ExecutionScreenshot, ExecutionScreenshotType
 from app.repositories.action_execution import ActionExecutionRepository
 from app.repositories.execution_screenshot import ExecutionScreenshotRepository
+from app.services.image_decode_guard import open_upload
 from app.services.object_storage import object_storage
 from app.utils.png_save import png_thumbnail, save_png
 
@@ -135,7 +135,7 @@ class ExecutionScreenshotService:
         # Generate and upload thumbnail (200px max)
         thumbnail_url = None
         try:
-            img = Image.open(io.BytesIO(content))
+            img = open_upload(content)
             thumb = png_thumbnail(img, (200, 200))
             thumb_buffer = io.BytesIO()
             save_png(thumb, thumb_buffer)

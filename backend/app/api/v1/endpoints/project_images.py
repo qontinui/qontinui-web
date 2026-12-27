@@ -30,6 +30,7 @@ from app.schemas.project_assets import (
     ProjectImageResponse,
     ProjectImageUpdate,
 )
+from app.services.image_sniff import ImageRefused
 from app.services.project_image_service import project_image_service
 from app.utils.permission_utils import check_project_permission
 
@@ -198,6 +199,8 @@ async def extract_image_from_screenshot(
             screenshot_data, x, y, width, height
         )
         cropped_size = len(cropped_data)
+    except ImageRefused as e:
+        raise validation_error(e.message, "screenshot") from e
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
