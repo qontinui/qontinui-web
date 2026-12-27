@@ -2118,7 +2118,8 @@ function CorrectnessReading({ inputs }: { inputs: CorrectnessInputs }) {
         ) : (
           <>
             <LensLink href={CORRECTNESS_DRILL_HREF} className={link}>
-              {didNotHoldText(days84)} →
+              {didNotHoldText(days84)}
+              {opens(CORRECTNESS_DRILL_HREF) ? " →" : ""}
             </LensLink>
             {pick84}
           </>

@@ -2046,6 +2046,18 @@ The same strip shows the other half of R1: beside a count that leaves some rows
 out ("11/16"), it names the rows left out, each a press away from its detail,
 from the function that counts them. The names cannot disagree with the number.
 
+### 3.20 The Correct? reading — recorded under §6.4
+
+`/admin/coord/home` (plan
+`2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers`
+Phase 2) composes `RecordRow`/`RecordDetail` and `HealthStrip`, and adds two
+patterns.
+
+| Pattern                                  | Where                                      | The rule it follows                                                                                                                                                                                                                                                        |
+| ---------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **A measurement no served bar grades**   | `CorrectSection`, `deriveHomeStrip`        | R3: a colour is a verdict, so a page that shows an ungraded measurement never turns green. Its calmest strip is amber, and the headline names the rows it judged: "Nothing needs you and nothing is degrading — correctness is measured, not judged".                      |
+| **An always-open reading under one row** | `CorrectnessReading` in `HomeSections.tsx` | R5 hides detail behind the row; this does not, because the figures ARE the answer the section exists for. At most five lines, each a count with what it is out of, linked to the page that breaks it down. A failed or malformed read shows the row alone, with no figure. |
+
 ---
 
 ## 4. The attention palette
