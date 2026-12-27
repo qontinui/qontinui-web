@@ -29,11 +29,12 @@ The columns are the interface
     What the text is about. For ``promise`` and ``client_summary``: the
     work-unit slug (a plan's stem), ``#``, and an ordinal, where ordinal ``0``
     is the explicit "none". For ``preregister``: the adopted plan's stem,
-    ``#``, and an ordinal, or the key the improvement loop's own
-    ``preregister`` op takes. The door checks the shape; the database does not.
+    ``#``, and an ordinal, or, once that op exists, the key the improvement
+    loop's ``preregister`` op will take. The door checks the shape; the database does not.
 ``frozen_text``
-    The text as first registered, never blank. Never updated: a correction is
-    an amendment.
+    The text as first registered, with at least one character that is not
+    whitespace in the database's locale. Never updated: a correction is an
+    amendment.
 ``frozen_digest``
     The sha256 of ``frozen_text`` as UTF-8, 64 lower-case hex. CHECKed against
     the text, so an import whose digest does not verify cannot be stored.
@@ -107,8 +108,9 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     """Create the table, its comments and its index in ONE transaction."""
     op.execute("SET LOCAL lock_timeout = '3s'")
+    # Raw, for the backslash. Not a [:space:] class: text() reads it as a bind.
     op.execute(
-        """
+        r"""
         CREATE TABLE IF NOT EXISTS coord.registrations (
             tenant_id        uuid         NOT NULL,
             registration_id  uuid         NOT NULL DEFAULT gen_random_uuid(),
@@ -134,9 +136,9 @@ def upgrade() -> None:
             CONSTRAINT ck_registrations_subject_kind
                 CHECK (subject_kind IN ('promise', 'client_summary', 'preregister')),
             CONSTRAINT ck_registrations_subject_key
-                CHECK (subject_key ~ '[^[:space:]]'),
+                CHECK (subject_key ~ '\S'),
             CONSTRAINT ck_registrations_frozen_text
-                CHECK (frozen_text ~ '[^[:space:]]'),
+                CHECK (frozen_text ~ '\S'),
             CONSTRAINT ck_registrations_frozen_digest
                 CHECK (frozen_digest
                        = encode(sha256(convert_to(frozen_text, 'UTF8')), 'hex')),
@@ -144,9 +146,9 @@ def upgrade() -> None:
                 CHECK (jsonb_typeof(payload) = 'object'),
             CONSTRAINT ck_registrations_grammar_version
                 CHECK ((subject_kind <> 'promise' OR grammar_version IS NOT NULL)
-                       AND grammar_version ~ '[^[:space:]]'),
+                       AND grammar_version ~ '\S'),
             CONSTRAINT ck_registrations_registered_by
-                CHECK (registered_by ~ '[^[:space:]]'),
+                CHECK (registered_by ~ '\S'),
             CONSTRAINT ck_registrations_amendments
                 CHECK (jsonb_typeof(amendments) = 'array'),
             CONSTRAINT ck_registrations_source
