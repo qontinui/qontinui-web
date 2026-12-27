@@ -2454,6 +2454,21 @@ export function deriveHomeStrip(
           : noLiveMachine(mc)
             ? "no_live"
             : null;
+  const rosterGapText = (gap: "no_verdict" | "cut" | "no_live"): string => {
+    const cut = `coord's roster ${machines?.cut.kind === "may_be_cut" ? "may be" : "is"} cut off`;
+    if (gap === "cut") return `no listed machine is degrading — ${cut}`;
+    if (gap === "no_live") {
+      return "no live machine reports — none can be called healthy";
+    }
+    const n = mc?.noVerdict ?? 0;
+    // The cut is named after the machines with no verdict, never dropped:
+    // "1 machine has no verdict" alone reads as the only thing unknown.
+    const alsoCut =
+      machines !== null && rosterCutHidesHealth(machines.cut)
+        ? `, and ${cut}`
+        : "";
+    return `${n} ${n === 1 ? "machine has" : "machines have"} no health verdict — ${n === 1 ? "its" : "their"} health is unknown${alsoCut}`;
+  };
   const somethingDegrading =
     (open !== null && open.length > 0) || machinesDegrading;
 
@@ -2512,11 +2527,15 @@ export function deriveHomeStrip(
     // It answers only the needs half: whatever else keeps the page from calm
     // — an unread block or source, a machine roster not read calm, a
     // degradations list served unreadable — is named, as the "Nothing needs
-    // you" headlines are gated on it.
+    // you" headlines are gated on it. A roster that WAS read is named by its
+    // own gap, never as not read.
+    if (rosterReadNotCalm !== null) {
+      headline += `; ${rosterGapText(rosterReadNotCalm)}`;
+    }
     if (
       unread.length > 0 ||
       unknownSources !== 0 ||
-      !machinesCalm ||
+      (!machinesCalm && rosterReadNotCalm === null) ||
       (degRowsServed && open === null)
     ) {
       headline += "; part of this view is not read";
@@ -2548,19 +2567,7 @@ export function deriveHomeStrip(
     // Coord's needs and degradations blocks were read and are empty, and so
     // was the roster: say what keeps it from calm, not "not read". Any other
     // gap is a clause, as above; the detail names it.
-    const noVerdict = mc?.noVerdict ?? 0;
-    // The cut is named after the machines with no verdict, never dropped:
-    // "1 machine has no verdict" alone reads as the only thing unknown.
-    const cutClause =
-      machines !== null && rosterCutHidesHealth(machines.cut)
-        ? `, and coord's roster ${machines.cut.kind === "may_be_cut" ? "may be" : "is"} cut off`
-        : "";
-    headline =
-      rosterReadNotCalm === "no_verdict"
-        ? `Nothing needs you, but ${noVerdict} ${noVerdict === 1 ? "machine has" : "machines have"} no health verdict — ${noVerdict === 1 ? "its" : "their"} health is unknown${cutClause}`
-        : rosterReadNotCalm === "no_live"
-          ? "Nothing needs you and no live machine reports — none can be called healthy"
-          : `Nothing needs you and no listed machine is degrading — coord's roster ${machines?.cut.kind === "may_be_cut" ? "may be" : "is"} cut off`;
+    headline = `Nothing needs you${rosterReadNotCalm === "no_verdict" ? ", but" : " and"} ${rosterGapText(rosterReadNotCalm)}`;
     if (
       unread.length > 0 ||
       unknownSources === null ||
