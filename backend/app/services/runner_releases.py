@@ -24,26 +24,35 @@ What is stored in Redis, under ``releases:runner:v1:``:
   on every refresh, which costs microseconds and means a changed key list or an
   edited tag takes effect without another download.
 * ``state:<key list fingerprint>`` - what requests serve.
-* ``high-water`` - the newest version ever verified, and its release id. That
-  release is read by id when the list does not show it, and checked before any
-  other, so a flood of bogus releases cannot push it out. When it is gone the
-  state says ``verified_release_withdrawn`` instead of offering an older one.
-  Publishing a newer signed release clears it. To accept an older one on
-  purpose, delete this key.
+* ``attempted:<key list fingerprint>`` - when the last refresh started; expires
+  when the next one is due.
 * ``link:<release id>:<asset id>:<updated_at>`` - the last answer about the
   download link, shared by every process.
 
-Failure is closed. Before the first refresh finishes, or while Redis is down,
-the answer is "unavailable" with the reason, never an unverified file. While
-GitHub is down the last verified state is still served, with its
-``checked_at``, but a download is refused because there is no link to give.
+All of that can be lost and is then rebuilt. What must not be lost is in
+Postgres (``web.runner_release_high_water``, one row per signing key): the newest
+version ever verified, and its release id. That release is read by id when the
+list does not show it, and checked before any other, so a flood of bogus
+releases cannot push it out. When it is gone the state says
+``verified_release_withdrawn`` instead of offering an older one. Publishing a
+newer signed release clears it. To accept an older one on purpose, delete the
+row of the key that signed the withdrawn release; the next refresh records what
+it then finds.
 
-GitHub allows 60 anonymous API calls an hour per address. Files are therefore
-fetched by their public URL, which costs none, and matched to the asset by the
-SHA-256 digest GitHub publishes for it. Worst case per hour, all replicas
-together: 15 refreshes of 2 calls (the list, the current release by id) and 12
-link answers of 2 calls (the release, the asset) make 54. With no current
+Failure is closed. Before the first refresh finishes, while Redis is down, or
+after a refresh that could not read or write the high-water mark, the answer is
+"unavailable" with the reason, never an unverified file. While GitHub is down the
+last verified state is still served, with its ``checked_at``, but a download is
+refused because there is no link to give.
+
+Unless a token is set, GitHub allows 60 API calls an hour per address. Files
+are therefore fetched by their public URL, which costs none, and matched to the
+asset by the SHA-256 digest GitHub publishes for it. Worst case per hour, all
+replicas together: 15 refreshes of 2 calls (the list, the current release by id)
+and 12 link answers of 2 calls (the release, the asset) make 54. With no current
 release there are no link answers, and 15 refreshes of 4 list pages make 60.
+That is this module alone: ``github_repo_visibility`` and the sign-in code in
+``api/v1/endpoints/auth/identities.py`` read GitHub from the same address.
 """
 
 from __future__ import annotations
@@ -66,6 +75,12 @@ from redis.exceptions import RedisError
 
 from app.config.redis_config import get_redis
 from app.core.config import settings
+from app.services.runner_release_marks import (
+    HighWater,
+    MarkUnavailable,
+    raise_marks,
+    read_mark,
+)
 from app.services.updater_signature import (
     SignatureRefused,
     TrustedKey,
@@ -92,18 +107,18 @@ TRUSTED_PUBKEYS: tuple[str, ...] = (
 GITHUB_REPO: Final = "qontinui/qontinui-runner"
 _API: Final = f"https://api.github.com/repos/{GITHUB_REPO}/releases"
 _DOWNLOADS: Final = f"https://github.com/{GITHUB_REPO}/releases/download"
-#: Where GitHub's API sends a request for a release file. The first is what it
-#: answered on 2026-12-27; the second is the host it used before that one.
+#: Where GitHub's API may send a request for a release file. The first is what
+#: it answered on 2026-12-27; the second is also accepted.
 _ASSET_HOSTS: Final = frozenset(
     {"release-assets.githubusercontent.com", "objects.githubusercontent.com"}
 )
 
 #: The scheduler's cadence.
 REFRESH_INTERVAL_SECONDS: Final = 300.0
-#: Every replica ticks on its own clock, so a tick this soon after a finished
-#: refresh has nothing to do. At most 15 refreshes an hour, however many
-#: replicas there are.
-_MIN_REFRESH_GAP_SECONDS: Final = 240.0
+#: Every replica ticks on its own clock, so a tick this soon after another
+#: refresh started does nothing, whether that one succeeded or failed. At most
+#: 15 refreshes an hour, however many replicas there are.
+_MIN_REFRESH_GAP_SECONDS: Final = 240
 #: How long one answer about the download link is reused, failures included.
 #: The link names the verified asset, not its file name, so reusing it cannot
 #: lead to other bytes; GitHub's links expire an hour after they are made
@@ -120,8 +135,8 @@ _PAGE_SIZE: Final = 30
 #: Pages read while no release has been verified yet. Once one has, a single
 #: page is enough: it is only there to find newer releases.
 _MAX_PAGES: Final = 4
-#: A page of ordinary releases is about 0.7 MB. Whoever can publish a release
-#: chooses how long its notes and file list are.
+#: The 15 releases there were on 2026-12-27 came to 0.26 MB. Whoever can publish
+#: a release chooses how long its notes and file list are.
 _MAX_JSON_BYTES: Final = 4 * 1024**2
 _MAX_SIGNATURE_BYTES: Final = 8 * 1024
 _MAX_INSTALLER_BYTES: Final = 512 * 1024**2
@@ -134,7 +149,6 @@ _API_TIMEOUT: Final = httpx.Timeout(10.0, connect=5.0)
 _DOWNLOAD_TIMEOUT: Final = httpx.Timeout(30.0, connect=5.0)
 
 _PREFIX: Final = "releases:runner:v1:"
-_HIGH_WATER_KEY: Final = f"{_PREFIX}high-water"
 
 Reason = Literal[
     # No refresh has finished yet, or one could not reach every file.
@@ -146,9 +160,9 @@ Reason = Literal[
     # Updater manifest only: a release is available, but none whose signature
     # carries ``version:``.
     "no_version_bound_release",
-    # The stored high-water mark is damaged. Nothing is offered until someone
-    # looks at it, because ignoring it could mean offering an older release.
-    "high_water_unreadable",
+    # Postgres did not give or take the high-water mark. Nothing is offered,
+    # because going on without it could mean offering an older release.
+    "high_water_unavailable",
     # Redis, where the results live, did not answer.
     "verification_store_unavailable",
     # TRUSTED_PUBKEYS holds no usable key.
@@ -205,12 +219,6 @@ class InstallerLink(BaseModel):
 
     url: str | None = None
     problem: Reason | None = None
-
-
-class _HighWater(BaseModel):
-    version: str = Field(pattern=r"^[0-9]+\.[0-9]+\.[0-9]+$")
-    key_id: str
-    release_id: int
 
 
 class _Digests(BaseModel):
@@ -281,12 +289,16 @@ def trusted_keys() -> list[TrustedKey]:
     return keys
 
 
-def _state_key(keys: Sequence[TrustedKey]) -> str:
-    """One state per key list, so a revoked key's verdicts are never served."""
+def _fingerprint(keys: Sequence[TrustedKey]) -> str:
     fingerprint = hashlib.sha256()
     for key in sorted(keys, key=lambda k: k.key_id):
         fingerprint.update(key.key_id_bytes + key.key.public_bytes_raw())
-    return f"{_PREFIX}state:{fingerprint.hexdigest()[:16]}"
+    return fingerprint.hexdigest()[:16]
+
+
+def _state_key(keys: Sequence[TrustedKey]) -> str:
+    """One state per key list, so a revoked key's verdicts are never served."""
+    return f"{_PREFIX}state:{_fingerprint(keys)}"
 
 
 def _nothing(reason: Reason, checked_at: datetime | None = None) -> ReleaseState:
@@ -435,27 +447,25 @@ async def refresh_verified_releases() -> dict[str, Any]:
     if not keys:
         return {"skipped": "no_trusted_key"}
     redis = await get_redis()
-    before = await _read_state(redis, keys)
     now = datetime.now(UTC)
-    if (
-        before is not None
-        and before.checked_at is not None
-        and (now - before.checked_at).total_seconds() < _MIN_REFRESH_GAP_SECONDS
+    if not await redis.set(
+        f"{_PREFIX}attempted:{_fingerprint(keys)}",
+        now.isoformat(),
+        nx=True,
+        ex=_MIN_REFRESH_GAP_SECONDS,
     ):
-        return {"skipped": "fresh"}
+        return {"skipped": "attempted_recently"}
     try:
-        mark = await _read_high_water(redis, keys)
-    except ValidationError as e:
-        logger.error("runner_release_high_water_unreadable", error=str(e))
-        await _write_state(redis, keys, _nothing("high_water_unreadable", now))
-        return {"failed": "high_water_unreadable"}
+        mark = await read_mark([key.key_id for key in keys])
+    except MarkUnavailable as e:
+        logger.error("runner_release_high_water_unavailable", error=str(e))
+        await _write_state(redis, keys, _nothing("high_water_unavailable", now))
+        return {"failed": "high_water_unavailable"}
+    before = await _read_state(redis, keys)
+    if before is not None and before.reason == "high_water_unavailable":
+        before = None  # The mark was just read, so that no longer holds.
     try:
         releases, complete = await _list_releases(1 if mark else _MAX_PAGES)
-        if mark and all(r.get("id") != mark.release_id for r in releases):
-            async with _client(_API_TIMEOUT) as client:
-                marked = await _get_json(client, f"{_API}/{mark.release_id}")
-            if marked is not None:
-                releases.append(marked)
     except (_Unsettled, httpx.HTTPError, ValueError) as e:
         # Whether the current release still stands is unknown, so what was
         # stored about it stays, with the time it was last checked.
@@ -463,22 +473,27 @@ async def refresh_verified_releases() -> dict[str, Any]:
         if before is None:
             await _write_state(redis, keys, _nothing("github_unreachable"))
         return {"failed": "github_unreachable"}
-    return await _Refresh(redis, keys, now, mark, settled=complete).run(releases)
-
-
-async def _read_high_water(
-    redis: Redis, keys: Sequence[TrustedKey]
-) -> _HighWater | None:
-    """The newest version ever verified by a key we still trust.
-
-    A mark left by a key that was since dropped is ignored, so a leaked key
-    cannot block every later release by signing a very high version.
-    """
-    raw = await redis.get(_HIGH_WATER_KEY)
-    if raw is None:
-        return None
-    mark = _HighWater.model_validate_json(raw)
-    return mark if mark.key_id in {key.key_id for key in keys} else None
+    mark_unread = False
+    if mark and all(r.get("id") != mark.release_id for r in releases):
+        try:
+            async with _client(_API_TIMEOUT) as client:
+                marked = await _get_json(client, f"{_API}/{mark.release_id}")
+        except (_Unsettled, httpx.HTTPError, ValueError) as e:
+            # The list is still good for finding a newer release.
+            logger.warning("runner_release_mark_lookup_failed", error=str(e))
+            mark_unread = True
+        else:
+            if marked is not None:
+                releases.append(marked)
+    return await _Refresh(
+        redis,
+        keys,
+        now,
+        mark,
+        before,
+        settled=complete and not mark_unread,
+        mark_unread=mark_unread,
+    ).run(releases)
 
 
 async def _list_releases(max_pages: int) -> tuple[list[dict[str, Any]], bool]:
@@ -491,13 +506,24 @@ async def _list_releases(max_pages: int) -> tuple[list[dict[str, Any]], bool]:
                     client, _API, {"per_page": _PAGE_SIZE, "page": page}
                 )
             except _Unsettled as e:
-                logger.warning("runner_release_list_cut_short", error=str(e))
+                logger.warning(
+                    "runner_release_list_cut_short",
+                    releases_read=len(releases),
+                    why=str(e),
+                )
                 return releases, False
             if not isinstance(found, list):
                 raise ValueError("GitHub did not answer with a list of releases")
             releases.extend(found)
             if len(found) < _PAGE_SIZE:
                 return releases, True
+    # While this lasts, a newer release may be out of sight, and a manifest with
+    # nothing to offer says "verification_pending" and not why.
+    logger.warning(
+        "runner_release_list_cut_short",
+        releases_read=len(releases),
+        why=f"only {max_pages} page(s) are read",
+    )
     return releases, False
 
 
@@ -555,14 +581,19 @@ class _Refresh:
         redis: Redis,
         keys: Sequence[TrustedKey],
         started_at: datetime,
-        mark: _HighWater | None,
+        mark: HighWater | None,
+        before: ReleaseState | None,
         *,
         settled: bool,
+        mark_unread: bool,
     ) -> None:
         self._redis = redis
         self._keys = keys
         self._started_at = started_at
         self._mark = mark
+        self._before = before
+        #: GitHub did not say whether the marked release still stands.
+        self._mark_unread = mark_unread
         #: False once anything went unchecked, so "we could not look" is never
         #: reported as "there is none".
         self._settled = settled
@@ -687,51 +718,70 @@ class _Refresh:
         return digests
 
     async def _publish(self, *, finished: bool) -> ReleaseState:
-        """Store what is known so far and raise the high-water mark."""
+        """Raise the high-water mark and store what is known so far."""
         newest = self._verified[0] if self._verified else None
-        mark = parse_version(self._mark.version) if self._mark else None
         settled = finished and self._settled
-        if newest is not None and (mark is None or _version(newest) >= mark):
-            updater = next((r for r in self._verified if r.version_bound), None)
-            state = ReleaseState(
-                checked_at=self._started_at,
-                current=newest,
-                updater=updater,
-                previous=self._verified[1 : PREVIOUS_LIMIT + 1],
-            )
-            if updater is None:
-                state.updater_reason = (
-                    "no_version_bound_release" if settled else "verification_pending"
-                )
+        try:
             # The mark first: if only one write lands, it must be the one that
-            # stops an older release from being offered later.
-            await self._redis.set(
-                _HIGH_WATER_KEY,
-                _HighWater(
-                    version=newest.version,
-                    key_id=newest.key_id,
-                    release_id=newest.release_id,
-                ).model_dump_json(),
+            # stops an older release from being offered later. One per key, so
+            # that a key's mark is right on its own if the other key is dropped.
+            await raise_marks(
+                {
+                    r.key_id: HighWater(_version(r), r.key_id, r.release_id)
+                    for r in reversed(self._verified)
+                }.values()
             )
+        except MarkUnavailable as e:
+            logger.error("runner_release_high_water_unavailable", error=str(e))
+            state = _nothing("high_water_unavailable", self._started_at)
         else:
-            reason: Reason
-            if self._mark is not None and finished and self._mark_settled:
-                # The marked release was asked for by id, so this holds even
-                # when the list was cut short.
-                reason = "verified_release_withdrawn"
-            elif settled:
-                reason = "no_verified_release"
+            if newest is not None and (
+                self._mark is None or _version(newest) >= self._mark.version
+            ):
+                state = self._offer(newest, settled=settled)
+            elif self._mark_unread and self._before is not None:
+                # Nothing newer, and no news of the marked release, so what was
+                # stored stays, with the time it was last checked.
+                return self._before
             else:
-                reason = "verification_pending"
-            state = _nothing(reason, self._started_at)
-            state.previous = self._verified[:PREVIOUS_LIMIT]
+                state = self._withhold(finished=finished, settled=settled)
         await _write_state(self._redis, self._keys, state)
         if finished and state.reason is not None:
             logger.error(
                 "runner_release_unavailable",
                 reason=state.reason,
-                high_water=self._mark.version if self._mark else None,
+                high_water=format_version(self._mark.version) if self._mark else None,
             )
+        return state
+
+    def _offer(self, newest: VerifiedRelease, *, settled: bool) -> ReleaseState:
+        updater = next((r for r in self._verified if r.version_bound), None)
+        state = ReleaseState(
+            checked_at=self._started_at,
+            current=newest,
+            updater=updater,
+            previous=self._verified[1 : PREVIOUS_LIMIT + 1],
+        )
+        if updater is None:
+            state.updater_reason = (
+                "no_version_bound_release" if settled else "verification_pending"
+            )
+        return state
+
+    def _withhold(self, *, finished: bool, settled: bool) -> ReleaseState:
+        reason: Reason
+        if self._mark_unread:
+            reason = "github_unreachable"
+        elif self._mark is not None and finished and self._mark_settled:
+            # The marked release was asked for by id, so this holds even when
+            # the list was cut short.
+            reason = "verified_release_withdrawn"
+        elif settled:
+            reason = "no_verified_release"
+        else:
+            reason = "verification_pending"
+        state = _nothing(reason, self._started_at)
+        state.previous = self._verified[:PREVIOUS_LIMIT]
         return state
 
 

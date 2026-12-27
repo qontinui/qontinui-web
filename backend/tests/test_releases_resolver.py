@@ -5,7 +5,8 @@ it latest, so the property under test is that GitHub's word decides nothing: a
 release is offered only when our updater key signed its installer and the
 version that key signed is the release's tag.
 
-GitHub is an ``httpx.MockTransport``; Redis is a dict. The signatures come from
+GitHub is an ``httpx.MockTransport``; Redis is a dict, and so is the high-water
+mark, except in the tests that name the ``postgres`` fixture. The signatures come from
 ``fixtures/updater_signature`` (made by ``tauri signer sign``) and, for shapes
 that tool cannot produce, from :class:`Signer`.
 """
@@ -15,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+from collections.abc import AsyncGenerator, Collection
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -22,15 +24,27 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+import pytest_asyncio
+import structlog
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from redis.exceptions import ConnectionError as RedisConnectionError
+from sqlalchemy import delete, text
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 from app.api.v1.endpoints import releases as endpoint
 from app.core.config import settings
 from app.core.scheduler import SchedulerService, install_default_tasks
+from app.models.runner_release import RunnerReleaseHighWater
+from app.services import runner_release_marks as mark_store
 from app.services import runner_releases as resolver
+from app.services.runner_release_marks import HighWater, MarkUnavailable
 from app.services.updater_signature import (
     SignatureRefused,
     parse_public_key,
@@ -57,9 +71,9 @@ UNTRUSTED = vector("untrusted-key-1.0.15.bin")
 class Signer:
     """Makes minisign signatures, including ones ``tauri`` never would."""
 
-    def __init__(self) -> None:
+    def __init__(self, key_id: bytes = b"testkey!") -> None:
         self._key = Ed25519PrivateKey.generate()
-        self._id = b"testkey!"
+        self._id = key_id
         raw = b"Ed" + self._id + self._key.public_key().public_bytes_raw()
         self.pubkey = _wrap("untrusted comment: test key", _b64(raw))
 
@@ -93,6 +107,8 @@ def _wrap(*lines: str) -> str:
 class FakeRedis:
     def __init__(self) -> None:
         self.data: dict[str, str] = {}
+        #: The expiry each key was last set with.
+        self.ex: dict[str, int | None] = {}
         self.down = False
 
     async def get(self, key: str) -> str | None:
@@ -105,7 +121,9 @@ class FakeRedis:
         self._check()
         if nx and key in self.data:
             return None
-        self.data[key] = value
+        self.ex[key] = ex
+        if ex != 0:
+            self.data[key] = value
         return True
 
     async def expire(self, key: str, seconds: int) -> None:
@@ -120,6 +138,27 @@ class FakeRedis:
             raise RedisConnectionError("down")
 
 
+class FakeMarks:
+    """``runner_release_marks`` without a database."""
+
+    def __init__(self) -> None:
+        self.rows: dict[str, HighWater] = {}
+        self.unreadable = False
+        self.unwritable = False
+
+    async def read_mark(self, key_ids: Collection[str]) -> HighWater | None:
+        if self.unreadable:
+            raise MarkUnavailable
+        rows = [row for key, row in self.rows.items() if key in key_ids]
+        return max(rows, default=None)
+
+    async def raise_marks(self, marks: Collection[HighWater]) -> None:
+        if self.unwritable:
+            raise MarkUnavailable
+        for mark in marks:
+            self.rows[mark.key_id] = max(self.rows.get(mark.key_id, mark), mark)
+
+
 class FakeGitHub:
     def __init__(self) -> None:
         self.releases: list[dict[str, Any]] = []
@@ -127,6 +166,8 @@ class FakeGitHub:
         self.latest_tag = ""
         self.down = False
         self.broken_downloads = False
+        #: Reading one release by its id answers 502.
+        self.broken_by_id = False
         #: Releases the list leaves out; they can still be read by id.
         self.unlisted: list[dict[str, Any]] = []
         #: Assets whose next download answers 200 with no body.
@@ -192,6 +233,10 @@ class FakeGitHub:
         old = release["assets"][0]
         release["assets"][0] = self._asset(release["tag_name"], old["name"], data)
 
+    def swap(self, asset: dict[str, Any]) -> None:
+        """Other bytes of the same length, while the listing stays as it was."""
+        self.files[asset["id"]] = bytes(b ^ 1 for b in self.files[asset["id"]])
+
     def installer_downloads(self) -> int:
         return sum(
             "/releases/download/" in url and url.endswith(".exe")
@@ -241,6 +286,8 @@ class FakeGitHub:
             return httpx.Response(
                 302, headers={"location": f"https://{self.asset_host}/{asset_id}"}
             )
+        if self.broken_by_id:
+            return httpx.Response(502)
         for release in self.releases:
             wanted = path in (f"/{release['id']}", f"/tags/{release['tag_name']}")
             if wanted or (path == "/latest" and release["tag_name"] == self.latest_tag):
@@ -258,6 +305,34 @@ def github(monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
 
     monkeypatch.setattr(httpx, "AsyncClient", client)
     return fake
+
+
+@pytest.fixture(autouse=True)
+def marks(monkeypatch: pytest.MonkeyPatch) -> FakeMarks:
+    fake = FakeMarks()
+    monkeypatch.setattr(resolver, "read_mark", fake.read_mark)
+    monkeypatch.setattr(resolver, "raise_marks", fake.raise_marks)
+    return fake
+
+
+@pytest_asyncio.fixture
+async def postgres(
+    test_engine: AsyncEngine, marks: FakeMarks, monkeypatch: pytest.MonkeyPatch
+) -> AsyncGenerator[async_sessionmaker[AsyncSession], None]:
+    """The real mark store, on an empty table."""
+    sessions = async_sessionmaker(test_engine, expire_on_commit=False)
+    monkeypatch.setattr(mark_store, "AsyncSessionLocal", sessions)
+    use_the_real_mark_store(monkeypatch)
+    async with sessions.begin() as db:
+        await db.execute(delete(RunnerReleaseHighWater))
+    yield sessions
+    async with sessions.begin() as db:
+        await db.execute(delete(RunnerReleaseHighWater))
+
+
+def use_the_real_mark_store(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(resolver, "read_mark", mark_store.read_mark)
+    monkeypatch.setattr(resolver, "raise_marks", mark_store.raise_marks)
 
 
 @pytest.fixture
@@ -574,6 +649,22 @@ async def test_a_newer_signed_release_ends_the_withdrawn_state(
 
 
 @pytest.mark.asyncio
+async def test_losing_redis_does_not_bring_back_an_older_release(
+    github: FakeGitHub, web: TestClient, redis: FakeRedis
+) -> None:
+    """Production's Redis keeps nothing across a restart."""
+    github.publish("v1.0.13", LEGACY)
+    newest = github.publish("v1.0.14", BOUND)
+    await refresh()
+    github.withdraw(newest)
+    await refresh()
+    assert_unavailable(web, "verified_release_withdrawn")
+    redis.data.clear()
+    await refresh()
+    assert_unavailable(web, "verified_release_withdrawn")
+
+
+@pytest.mark.asyncio
 async def test_an_installer_replaced_after_verification_is_not_redirected_to(
     github: FakeGitHub, web: TestClient
 ) -> None:
@@ -665,6 +756,22 @@ async def test_processes_that_ask_at_once_share_one_answer(
 
 
 @pytest.mark.asyncio
+async def test_the_link_and_the_claim_on_asking_for_it_expire(
+    github: FakeGitHub, web: TestClient, redis: FakeRedis
+) -> None:
+    github.publish("v1.0.14", BOUND)
+    await refresh()
+    assert web.get(DOWNLOAD).status_code == 302
+    expiries = {
+        key.rsplit("Z", 1)[1]: seconds
+        for key, seconds in redis.ex.items()
+        if ":link:" in key
+    }
+    # GitHub's own address dies after an hour.
+    assert expiries == {"": 300, ":claim": 30}
+
+
+@pytest.mark.asyncio
 async def test_an_unanswered_claim_does_not_hang_or_offer_a_link(
     github: FakeGitHub, redis: FakeRedis, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -743,6 +850,22 @@ async def test_a_truncated_download_is_pending_not_a_verdict(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("position", [0, 1], ids=["installer", "signature"])
+async def test_bytes_swapped_for_others_of_the_same_size_are_not_accepted(
+    github: FakeGitHub, web: TestClient, redis: FakeRedis, position: int
+) -> None:
+    asset = github.publish("v1.0.14", BOUND)["assets"][position]
+    github.swap(asset)
+    await refresh()
+    # Pending, not refused: these were never the bytes of the listed file.
+    assert_unavailable(web, "verification_pending")
+    assert not any(f":{asset['id']}:" in key for key in redis.data)
+    github.swap(asset)
+    await refresh()
+    assert web.get(LATEST).json()["tag"] == "v1.0.14"
+
+
+@pytest.mark.asyncio
 async def test_an_empty_signature_download_is_not_remembered(
     github: FakeGitHub, web: TestClient
 ) -> None:
@@ -796,6 +919,26 @@ async def test_the_current_release_stays_when_the_list_leaves_it_out(
     await refresh()
     body = web.get(LATEST).json()
     assert (body["reason"], body["tag"]) == (None, "v1.0.14")
+
+
+@pytest.mark.asyncio
+async def test_a_newer_release_is_served_while_the_current_one_cannot_be_read(
+    github: FakeGitHub, web: TestClient, signer: Signer
+) -> None:
+    current = github.publish("v1.0.1", signer.installer("1.0.1"))
+    await refresh()
+    github.unlisted.append(current)
+    github.publish("v1.0.0", signer.installer("1.0.0"))
+    github.broken_by_id = True
+    stored = await resolver.load_state()
+    await refresh()
+    # Only an older one is in reach, so what was known stays as it was.
+    assert await resolver.load_state() == stored
+
+    github.publish("v1.0.2", signer.installer("1.0.2"))
+    await refresh()
+    body = web.get(LATEST).json()
+    assert (body["reason"], body["version"]) == (None, "1.0.2")
 
 
 @pytest.mark.asyncio
@@ -873,18 +1016,154 @@ async def test_a_damaged_digest_is_computed_again(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "stored", ["{", '{"version": "newest", "key_id": "k", "release_id": 1}']
-)
-async def test_a_damaged_high_water_mark_fails_closed_and_is_kept(
-    github: FakeGitHub, web: TestClient, redis: FakeRedis, stored: str
+@pytest.mark.parametrize("fault", ["unreadable", "unwritable"])
+async def test_nothing_is_offered_without_the_high_water_mark(
+    github: FakeGitHub, web: TestClient, marks: FakeMarks, fault: str
 ) -> None:
     github.publish("v1.0.14", BOUND)
     await refresh()
-    redis.data[resolver._HIGH_WATER_KEY] = stored
+    setattr(marks, fault, True)
     await refresh()
-    assert_unavailable(web, "high_water_unreadable")
-    assert redis.data[resolver._HIGH_WATER_KEY] == stored
+    assert_unavailable(web, "high_water_unavailable")
+    # GitHub being down as well does not turn that into something else.
+    github.down = True
+    await refresh()
+    assert web.get(LATEST).json()["available"] is False
+    github.down = False
+    setattr(marks, fault, False)
+    await refresh()
+    assert web.get(LATEST).json()["tag"] == "v1.0.14"
+
+
+# --- the high-water mark in Postgres -------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_stored_mark_outlives_redis_until_an_operator_deletes_it(
+    github: FakeGitHub,
+    web: TestClient,
+    redis: FakeRedis,
+    postgres: async_sessionmaker[AsyncSession],
+) -> None:
+    github.publish("v1.0.13", LEGACY)
+    newest = github.publish("v1.0.14", BOUND)
+    await refresh()
+    github.withdraw(newest)
+    redis.data.clear()
+    await refresh()
+    assert_unavailable(web, "verified_release_withdrawn")
+
+    async with postgres.begin() as db:
+        await db.execute(delete(RunnerReleaseHighWater))
+    await refresh()
+    assert web.get(LATEST).json()["tag"] == "v1.0.13"
+
+
+@pytest.mark.asyncio
+async def test_a_stored_mark_never_goes_down(
+    postgres: async_sessionmaker[AsyncSession],
+) -> None:
+    a, b = "A" * 16, "B" * 16
+    first = HighWater((1, 10, 0), a, 1)
+    await mark_store.raise_marks([first])
+    for lower in ((1, 9, 99), (0, 99, 99), (1, 2, 0)):
+        await mark_store.raise_marks([HighWater(lower, a, 2)])
+        assert await mark_store.read_mark([a]) == first
+    # The same version published again, under another release id.
+    again = first._replace(release_id=3)
+    await mark_store.raise_marks([again])
+    assert await mark_store.read_mark([a]) == again
+
+    other = HighWater((1, 9, 0), b, 4)
+    await mark_store.raise_marks([HighWater((1, 10, 1), a, 5), other])
+    assert await mark_store.read_mark([a, b]) == ((1, 10, 1), a, 5)
+    assert await mark_store.read_mark([b]) == other
+    assert await mark_store.read_mark(["C" * 16]) is None
+
+
+@pytest.mark.asyncio
+async def test_a_process_without_the_new_key_does_not_lower_its_mark(
+    github: FakeGitHub,
+    web: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    postgres: async_sessionmaker[AsyncSession],
+) -> None:
+    """A key rotation: old and new processes run side by side."""
+    old, new = Signer(b"old key!"), Signer(b"new key!")
+    github.publish("v1.0.1", old.installer("1.0.1"))
+    rotated = github.publish("v1.1.0", new.installer("1.1.0"))
+    trust(monkeypatch, old.pubkey, new.pubkey)
+    await refresh()
+    assert web.get(LATEST).json()["version"] == "1.1.0"
+    trust(monkeypatch, old.pubkey)
+    await refresh()
+    assert web.get(LATEST).json()["version"] == "1.0.1"
+
+    github.withdraw(rotated)
+    trust(monkeypatch, old.pubkey, new.pubkey)
+    await refresh()
+    assert_unavailable(web, "verified_release_withdrawn")
+
+
+@pytest.mark.asyncio
+async def test_each_keys_mark_is_recorded_even_when_the_other_signed_the_newest(
+    github: FakeGitHub,
+    web: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    postgres: async_sessionmaker[AsyncSession],
+) -> None:
+    kept, dropped = Signer(b"kept key"), Signer(b"leaked k")
+    github.publish("v1.0.0", kept.installer("1.0.0"))
+    newest_kept = github.publish("v1.0.1", kept.installer("1.0.1"))
+    github.publish("v1.1.0", dropped.installer("1.1.0"))
+    trust(monkeypatch, kept.pubkey, dropped.pubkey)
+    await refresh()
+
+    trust(monkeypatch, kept.pubkey)
+    github.withdraw(newest_kept)
+    await refresh()
+    assert_unavailable(web, "verified_release_withdrawn")
+
+
+@pytest.mark.asyncio
+async def test_a_missing_mark_table_fails_closed(
+    github: FakeGitHub,
+    web: TestClient,
+    postgres: async_sessionmaker[AsyncSession],
+) -> None:
+    github.publish("v1.0.14", BOUND)
+    await refresh()
+    table = "web.runner_release_high_water"
+    async with postgres.begin() as db:
+        await db.execute(text(f"ALTER TABLE {table} RENAME TO moved_away"))
+    try:
+        with pytest.raises(MarkUnavailable):
+            await mark_store.read_mark(["A" * 16])
+        await refresh()
+        assert_unavailable(web, "high_water_unavailable")
+    finally:
+        async with postgres.begin() as db:
+            await db.execute(
+                text(f"ALTER TABLE web.moved_away RENAME TO {table.split('.')[1]}")
+            )
+    await refresh()
+    assert web.get(LATEST).json()["tag"] == "v1.0.14"
+
+
+@pytest.mark.asyncio
+async def test_an_unreachable_database_fails_closed(
+    github: FakeGitHub, web: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Port 1 refuses the connection.
+    engine = create_async_engine("postgresql+asyncpg://u:p@127.0.0.1:1/none")
+    monkeypatch.setattr(mark_store, "AsyncSessionLocal", async_sessionmaker(engine))
+    use_the_real_mark_store(monkeypatch)
+    with pytest.raises(MarkUnavailable):
+        await mark_store.read_mark(["A" * 16])
+    github.publish("v1.0.14", BOUND)
+    await refresh()
+    assert_unavailable(web, "high_water_unavailable")
+    await engine.dispose()
 
 
 # --- keys ---------------------------------------------------------------------
@@ -950,8 +1229,46 @@ async def test_a_second_worker_soon_after_does_nothing(
     github.publish("v1.0.14", BOUND)
     await refresh()
     before = len(github.requests)
-    assert await refresh() == {"skipped": "fresh"}
+    assert await refresh() == {"skipped": "attempted_recently"}
     assert len(github.requests) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("verified_before", [True, False])
+async def test_a_failed_refresh_also_waits_before_the_next_one(
+    github: FakeGitHub,
+    redis: FakeRedis,
+    monkeypatch: pytest.MonkeyPatch,
+    verified_before: bool,
+) -> None:
+    github.publish("v1.0.14", BOUND)
+    if verified_before:
+        await refresh()
+    monkeypatch.setattr(resolver, "_MIN_REFRESH_GAP_SECONDS", 240)
+    github.down = True
+    assert await refresh() == {"failed": "github_unreachable"}
+    before = len(github.requests)
+    assert await refresh() == {"skipped": "attempted_recently"}
+    assert len(github.requests) == before
+    assert 240 in redis.ex.values()
+
+
+@pytest.mark.asyncio
+async def test_a_list_that_was_cut_short_is_logged(
+    github: FakeGitHub, redis: FakeRedis
+) -> None:
+    github.publish("v1.0.13", LEGACY)
+    with structlog.testing.capture_logs() as logs:
+        await refresh()
+    assert "runner_release_list_cut_short" not in [log["event"] for log in logs]
+
+    flood(github)
+    with structlog.testing.capture_logs() as logs:
+        await refresh()
+    # The manifest's reason stays "pending" while this lasts; this says why.
+    assert (await resolver.load_state()).updater_reason == "verification_pending"
+    [cut] = [log for log in logs if log["event"] == "runner_release_list_cut_short"]
+    assert (cut["log_level"], cut["releases_read"]) == ("warning", 30)
 
 
 @pytest.mark.asyncio

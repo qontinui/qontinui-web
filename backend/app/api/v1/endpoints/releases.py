@@ -115,7 +115,7 @@ _MESSAGES: Final[dict[Reason, str]] = {
     "no_verified_release": "No published release has a signature that passes every check.",
     "verified_release_withdrawn": "The newest verified release was withdrawn.",
     "no_version_bound_release": "No verified release has a signed version field yet.",
-    "high_water_unreadable": "The record of the newest verified release is damaged.",
+    "high_water_unavailable": "The record of the newest verified release could not be used.",
     "verification_store_unavailable": "The stored check results could not be read.",
     "no_trusted_key": "This server has no usable signing key to check against.",
     "asset_changed": "The installer changed after it was checked.",
