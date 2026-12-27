@@ -41,6 +41,23 @@ function fromArray(arr: unknown[]): Record<string, MergeEconomics> {
 /** Keys of a wrapper that are metadata, never a repo slug. */
 const WRAPPER_KEYS = new Set(["as_of", "window_hours", "repo_count", "note"]);
 
+/**
+ * The same, for a page that keeps its last answer: throws where the body lists
+ * no repositories. The web backend turns a coord that did not answer into a
+ * bare `{}`, which is a failed reading and not "coord has no figures".
+ */
+export function readMergeEconomics(body: unknown): NormalizedMergeEconomics {
+  const read = normalizeMergeEconomics(body);
+  const repos = Array.isArray(body)
+    ? body
+    : (body as { repos?: unknown } | null)?.repos;
+  const listed = repos !== null && typeof repos === "object";
+  if (!listed && Object.keys(read.byRepo).length === 0) {
+    throw new Error("the answer held no merge figures");
+  }
+  return read;
+}
+
 export function normalizeMergeEconomics(
   body: unknown
 ): NormalizedMergeEconomics {

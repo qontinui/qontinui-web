@@ -10,6 +10,7 @@
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import {
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -1871,7 +1872,7 @@ describe("MergePipeline backlog badge", () => {
     );
   });
 
-  it("nothing over the limit: muted, and says how many were not counted", () => {
+  it("nothing over the limit: muted, and says how many are unknown", () => {
     const badge = show({
       economicsByRepo: {
         "o/a": intake(0.4),
@@ -1881,9 +1882,35 @@ describe("MergePipeline backlog badge", () => {
       },
     });
     expect(badge.textContent).toBe(
-      "no backlog over the 3-day limit, 2 not counted · read 14:05"
+      "no backlog over the 3-day limit; 2 unknown · read 14:05"
     );
     expect(badge.className).toContain("text-muted-foreground");
+  });
+
+  it("over the limit: names those that are, and counts the unknown ones", () => {
+    const badge = show({
+      economicsByRepo: { "o/a": intake(47.17), "o/b": intake(null) },
+    });
+    expect(badge.textContent).toBe(
+      "backlog over the 3-day limit: a 47 days; 1 unknown · read 14:05"
+    );
+  });
+
+  it("the badge of discarded CI does not blame coord before it answered", () => {
+    show({ economicsReadAt: null });
+    const churn = () => screen.getByTestId("pipeline-green-discarded");
+    expect(churn().textContent).toBe("green CI discarded: still reading");
+    expect(churn().title).toContain("Coord has not answered yet");
+    cleanup();
+
+    show({ economicsReadAt: null, economicsMissed: 1 });
+    expect(churn().textContent).toBe("green CI discarded could not be read");
+    expect(churn().title).toContain("Coord did not answer");
+    cleanup();
+
+    show({ economicsByRepo: { "o/a": {} } });
+    expect(churn().textContent).toBe("green CI discarded unknown");
+    expect(churn().title).toContain("did not measure");
   });
 
   it("a coord that sends no backlog reads unknown, never 'no backlog'", () => {

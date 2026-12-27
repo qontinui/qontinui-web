@@ -46,7 +46,7 @@ vi.mock("@/contexts/auth-context", () => ({
 }));
 
 import { MergeTrainActivity } from "./MergeTrainActivity";
-import { expectRowKeyedReveal } from "@/test/recordRowSlot";
+import { VIEWPORT_VARIANT, expectRowKeyedReveal } from "@/test/recordRowSlot";
 import {
   buildRepoTrainRows,
   buildTrainSummary,
@@ -110,12 +110,17 @@ function renderTab(opts: {
   onActed?: () => void;
   figures?: MergeFiguresRead;
 }) {
+  const figures = opts.figures ?? {
+    readAt: opts.economics ? NOW : null,
+    missed: 0,
+  };
   const rows: RepoTrainRow[] = buildRepoTrainRows(
     opts.proposals ?? [],
     opts.prs ?? [],
     opts.health ?? null,
     NOW,
-    opts.economics
+    opts.economics,
+    figures
   );
   const summary: TrainSummary = buildTrainSummary(
     opts.health ?? null,
@@ -130,7 +135,7 @@ function renderTab(opts: {
       loaded={opts.loaded ?? true}
       query={opts.query ?? ""}
       onActed={opts.onActed}
-      figures={opts.figures}
+      figures={figures}
     />
   );
 }
@@ -543,7 +548,7 @@ describe("MergeTrainActivity candidate-CI churn", () => {
     const cluster = screen.getByTestId(`train-churn-${WEB}`);
     // Keyed to the row line's own container, never the viewport: a narrowed
     // column drops it too.
-    expectRowKeyedReveal(cluster, "@min-[94rem]/train-row:flex");
+    expectRowKeyedReveal(cluster, "@min-[128rem]/train-row:flex");
     const line = within(screen.getByTestId(`train-row-${WEB}`)).getByRole(
       "button"
     );
@@ -622,8 +627,35 @@ describe("MergeTrainActivity candidate-CI churn", () => {
     expect(cell).toHaveTextContent(/—$/);
     expect(cell).toHaveAttribute(
       "title",
-      expect.stringContaining("Still reading")
+      expect.stringContaining("Coord has not answered yet")
     );
+  });
+
+  it("the two totals say 'did not measure' only once coord has answered", () => {
+    const totals = ["train-green-discarded", "train-base-move-discards"];
+    for (const [figures, value, why] of [
+      [
+        { readAt: null, missed: 0 },
+        "still reading",
+        "Coord has not answered yet",
+      ],
+      [{ readAt: null, missed: 1 }, "could not be read", "did not answer"],
+    ] as const) {
+      const { unmount } = renderTab({ prs: [pr()], figures });
+      for (const id of totals) {
+        const total = screen.getByTestId(id);
+        expect(total).toHaveTextContent(value);
+        expect(total.title).toContain(why);
+        expect(total.title).not.toContain("did not measure");
+      }
+      unmount();
+    }
+    renderTab({ prs: [pr()], economics: {} });
+    for (const id of totals) {
+      const total = screen.getByTestId(id);
+      expect(total).toHaveTextContent("—");
+      expect(total.title).toContain("did not measure");
+    }
   });
 
   it("all unknown / no row: every reading and both totals read —, never 0", () => {
@@ -661,7 +693,7 @@ describe("MergeTrainActivity backlog and merge pace", () => {
   const DETAIL =
     "13 changes merged by the train in the last 24 hours. 9 of 10 merge test runs finished within 57 min (40 runs).";
 
-  it("merge pace: on the row from 58rem on, and whole in the opened row", () => {
+  it("merge pace: whole on the row and in the opened row", () => {
     renderTab({
       prs: [pr()],
       economics: {
@@ -676,14 +708,14 @@ describe("MergeTrainActivity backlog and merge pace", () => {
     const pace = screen.getByTestId(`train-pace-${WEB}`);
     expect(pace).toHaveTextContent(TEXT);
     expect(pace).toHaveAttribute("title", `${TEXT}. ${DETAIL}`);
-    expectRowKeyedReveal(pace, "@min-[58rem]/train-row:inline");
+    expect(pace.className).not.toMatch(/truncate|hidden/);
     expandRow(WEB);
     expect(screen.getByTestId(`train-pace-detail-${WEB}`)).toHaveTextContent(
       `${TEXT}. ${DETAIL}`
     );
   });
 
-  it("backlog: amber over the limit, on the row from 45rem on and in the opened row", () => {
+  it("backlog: amber over the limit, on the row and in the opened row", () => {
     const text = "backlog takes 47 days, limit 3 days";
     const economics = (verdict: string) => ({
       [WEB]: {
@@ -709,7 +741,7 @@ describe("MergeTrainActivity backlog and merge pace", () => {
       "title",
       expect.stringContaining("155 open pull requests")
     );
-    expectRowKeyedReveal(backlog, "@min-[45rem]/train-row:inline");
+    expect(backlog.className).not.toMatch(/truncate|hidden/);
     expandRow(WEB);
     expect(screen.getByTestId(`train-backlog-detail-${WEB}`)).toHaveTextContent(
       `${text}. 155 open pull requests`
@@ -722,6 +754,55 @@ describe("MergeTrainActivity backlog and merge pace", () => {
     );
   });
 
+  it("the row's sentence keeps its width; the figures move to a second line", () => {
+    renderTab({ prs: [pr()], economics: {} });
+    const sentence = screen.getByTestId(`train-sentence-${WEB}`);
+    expect(sentence.className.split(/\s+/)).toContain("min-w-[12.5rem]");
+    expect(sentence).toHaveAttribute("title", sentence.textContent);
+
+    const figures = screen.getByTestId(`train-figures-${WEB}`);
+    expect(figures.parentElement?.className.split(/\s+/)).toContain(
+      "flex-wrap"
+    );
+    expect(figures.className.split(/\s+/)).toEqual(
+      expect.arrayContaining([
+        "order-last",
+        "basis-full",
+        "@min-[128rem]/train-row:order-none",
+        "@min-[128rem]/train-row:basis-auto",
+      ])
+    );
+    expect(figures.className).not.toMatch(VIEWPORT_VARIANT);
+  });
+
+  it("after a failed first reading the rows say so, not that they still read", () => {
+    renderTab({ prs: [pr()], figures: { readAt: null, missed: 1 } });
+    const row = screen.getByTestId(`train-row-${WEB}`);
+    expect(row).toHaveTextContent("backlog could not be read");
+    expect(row).toHaveTextContent("merge pace could not be read");
+    const detail = expandRow(WEB);
+    expect(detail).toHaveTextContent(
+      "backlog could not be read. Coord did not answer."
+    );
+    expect(detail).not.toHaveTextContent(/still reading|not answered yet/i);
+  });
+
+  it("an opened row dates its numbers once two readings were missed", () => {
+    const readAt = new Date(2026, 6, 25, 14, 5).getTime();
+    const open = (missed: number) => {
+      const { unmount } = renderTab({
+        prs: [pr()],
+        economics: {},
+        figures: { readAt, missed },
+      });
+      const text = expandRow(WEB).textContent;
+      unmount();
+      return text;
+    };
+    expect(open(1)).not.toContain("not read since");
+    expect(open(2)).toContain("merge figures not read since 14:05");
+  });
+
   it("says still reading before the first answer, and unknown only after one", () => {
     const { unmount } = renderTab({ prs: [pr()] });
     expect(screen.getByTestId(`train-pace-${WEB}`)).toHaveTextContent(
@@ -729,6 +810,10 @@ describe("MergeTrainActivity backlog and merge pace", () => {
     );
     expect(screen.getByTestId(`train-backlog-${WEB}`)).toHaveTextContent(
       "backlog: still reading"
+    );
+    expandRow(WEB);
+    expect(screen.getByTestId(`train-backlog-detail-${WEB}`).textContent).toBe(
+      "backlog: still reading. Coord has not answered yet. The page asks again every 5 minutes."
     );
     unmount();
     renderTab({ prs: [pr()], economics: {} });
