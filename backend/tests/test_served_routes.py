@@ -27,10 +27,10 @@ from fastapi.testclient import TestClient
 
 from app.api.v1.endpoints import served_routes
 from app.api.v1.endpoints.served_routes import (
-    BUILD_SHA_ENV,
     build_served_route_inventory,
     etag_matches,
 )
+from app.core.build_info import BUILD_SHA_ENV
 
 _OPENAPI_METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 
