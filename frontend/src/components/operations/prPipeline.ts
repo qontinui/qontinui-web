@@ -596,8 +596,9 @@ export function deriveCandidateChurn(
  *
  * - `green CI discarded 15`
  * - `green CI discarded 15 (2 repos unknown)` — some repo served null
- * - `green CI discarded unknown` — NO repo measured it, or the economics read
- *   failed entirely. Shown, not omitted: honesty about uncertainty is the rule.
+ * - `green CI discarded unknown` — coord answered and NO repo measured it.
+ *   Shown, not omitted: honesty about uncertainty is the rule. Before the first
+ *   answer the strip says so itself and does not ask here.
  */
 export function candidateChurnBadgeLabel(churn: CandidateChurn): string {
   if (churn.greenDiscarded === null) return "green CI discarded unknown";
@@ -614,8 +615,8 @@ export function candidateChurnBadgeTitle(churn: CandidateChurn): string {
   if (churn.basis) return churn.basis;
   if (churn.greenDiscarded === null) {
     return (
-      "coord did not measure green-candidate discards for any repo — the " +
-      "economics read was unavailable or served null. Unknown, not zero."
+      "coord did not measure green-candidate discards for any repo. " +
+      "Unknown, not zero."
     );
   }
   return (

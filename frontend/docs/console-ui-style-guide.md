@@ -266,9 +266,9 @@ branch, `QuestionRow`'s plan phase): it gets a `max-w-[…ch]` cap and an inner
 out stays readable in the detail panel. A row hand-built without `RecordRow`
 follows the same rule by naming its own line as the container: the agent
 registry's line is `@container/agent-row`, and the merge train's row button is
-`@container/train-row` (its backlog sits at 45rem, its merge pace at 58rem and
-its churn group at 94rem, all three this row's own estimates, being wider than
-a reason).
+`@container/train-row` (its backlog and merge pace take a second line below
+128rem, where its churn group drops out, so that the row's own sentence keeps at
+least 12.5rem).
 `components/console/recordRowSlots.test.ts` scans every `<RecordRow>`'s slots
 for a viewport variant.
 
@@ -276,12 +276,16 @@ Overflow is **truncation with a `title`**, never wrapping. Wrapping is what make
 list unscannable: a wrapped row changes height, so the eye cannot use vertical
 rhythm to skim.
 
-> **One recorded exception: `/admin/coord/ci`'s pool and repo rows**
+> **A recorded exception: `/admin/coord/ci`'s pool and repo rows**
 > (`ci/page.tsx` `RowFigures`). A repo row carries up to five separately dated
 > figures. At a 1440px viewport its label slot was 319px for 713px of them, so
 > truncation hid the infra count and the stamp dating it, with nothing on
 > screen to say so. There the figures wrap, each beside its own stamp, and the
 > price is uneven row height. A label that is text still truncates.
+>
+> A second one: **the merge train's row** (`MergeTrainActivity.tsx` `RepoRow`).
+> Beside three reason chips its backlog and merge pace pushed the row's own
+> sentence out, so below 128rem they take a second line, on every row alike.
 
 ✅ `src/components/operations/MergePipeline.tsx:812-878` — `PipelineRowDisplay`. All
 six slots, one line (the label and reason samples below now quote `RecordRow.tsx`,

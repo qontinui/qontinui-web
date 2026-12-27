@@ -129,6 +129,7 @@ import { usePrCheckDetails } from "./usePrCheckDetails";
 import {
   buildRepoTrainRows,
   buildTrainSummary,
+  unreadFigure,
   deriveBacklogBadge,
   type MergeFiguresRead,
 } from "./trainActivity";
@@ -343,19 +344,22 @@ function PipelineHealthStrip({
   // Candidate-CI waste (plan
   // 2026-07-27-coord-green-candidates-discarded-always-zero): merge candidates
   // whose CI went green and were then discarded. ALWAYS rendered — when no
-  // repo measured it (or the economics read failed) the badge reads
-  // "unknown" rather than disappearing, because an absent number on a page
+  // repo measured it, or coord never answered, the badge says so rather than disappearing, because an absent number on a page
   // about waste reads as "no waste", which is the failure mode the plan
   // documented. `attention` only when there IS measured waste; unknown is not
   // an alarm, it is an admission.
+  const unreadChurn =
+    figures.readAt === null
+      ? unreadFigure("green CI discarded", figures)
+      : null;
   badges.push({
     key: "green-discarded",
-    label: candidateChurnBadgeLabel(churn),
+    label: unreadChurn?.text ?? candidateChurnBadgeLabel(churn),
     tone:
       churn.greenDiscarded !== null && churn.greenDiscarded > 0
         ? "attention"
         : "muted",
-    title: candidateChurnBadgeTitle(churn),
+    title: unreadChurn?.detail ?? candidateChurnBadgeTitle(churn),
     "data-testid": "pipeline-green-discarded",
   });
   // The blast-radius gate's tenant-wide reading. This is the SIGNAL half of
@@ -1072,9 +1076,17 @@ export function MergePipeline() {
         trainHealth,
         Date.now(),
         // Without it a row says "still reading": coord has not answered yet.
-        economicsReadAt === null ? undefined : economicsByRepo
+        economicsReadAt === null ? undefined : economicsByRepo,
+        { readAt: economicsReadAt, missed: economicsMissed }
       ),
-    [proposals, prs, trainHealth, economicsByRepo, economicsReadAt]
+    [
+      proposals,
+      prs,
+      trainHealth,
+      economicsByRepo,
+      economicsReadAt,
+      economicsMissed,
+    ]
   );
   const trainSummary = useMemo(
     () =>
