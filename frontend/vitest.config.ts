@@ -1,6 +1,7 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import fs from "fs";
+import os from "os";
 import path from "path";
 import { presentationReadiness } from "./src/test/readinessReporter";
 import { ShardSequencer } from "./src/test/shardSequencer";
@@ -27,6 +28,11 @@ const cloudAliasTarget = path.resolve(
     : "./src/cloud-absent"
 );
 
+// vitest starts one worker per core less one. On a 128-core build box the
+// workers starve each other and component tests then fail on their own wait
+// limits. The full suite passed there with 24 workers.
+const LOCAL_WORKER_CAP = 24;
+
 export default defineConfig({
   // `presentationReadiness()` arms the end-of-run step that fails a run which
   // executes the readiness test without proving every presentation-ready
@@ -51,6 +57,12 @@ export default defineConfig({
     // isolation. 20s absorbs the contention slowdown; a real hang still fails.
     testTimeout: 20_000,
     hookTimeout: 20_000,
+    // Only machines above the cap are limited; the others keep vitest's default.
+    // VITEST_MAX_WORKERS (CI sets 3) still overrides this.
+    maxWorkers:
+      os.availableParallelism() > LOCAL_WORKER_CAP
+        ? LOCAL_WORKER_CAP
+        : undefined,
     setupFiles: ["./src/test/setup.ts"],
     include: [
       "src/**/*.{test,spec}.{ts,tsx}",
