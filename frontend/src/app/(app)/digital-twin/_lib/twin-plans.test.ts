@@ -502,17 +502,18 @@ describe("the manifest's areas (manifest 2.2.0)", () => {
     expect(major! > 2 || (major === 2 && minor! >= 2)).toBe(true);
   });
 
-  it("brings most of the rows that reach a plan to one through their areas alone", () => {
+  it("brings rows that name no plan to one through their areas", () => {
     // Counted from the manifest, never pinned: 8 rows named a plan when the
     // areas were mapped (2026-10-23), and main's secrets_broker row, which
     // names its own, made it 9 (2026-10-27) without the mapping changing.
+    // Never a share either: it falls with every row that names its own.
     const named = manifest.subspaces.filter((s) => s.plan).length;
     const covered = manifest.subspaces.filter((s) => s.plan || s.areas).length;
     // Rows that reach a plan only because the manifest maps their areas.
     const throughAreasAlone = covered - named;
     expect(named).toBeGreaterThan(0);
     expect(withAreas.length).toBeGreaterThanOrEqual(30);
-    expect(throughAreasAlone).toBeGreaterThan(covered / 2);
+    expect(throughAreasAlone).toBeGreaterThan(0);
   });
 
   it("spells every area as coord's filter matches it, sorted and once per row", () => {
