@@ -64,7 +64,7 @@ def _kept(read: dict[str, Any]) -> tuple[Any, Any]:
 async def test_it_reads_as_the_columns_say(
     async_db_session: AsyncSession, workflow: uuid.UUID
 ) -> None:
-    read = await _SERVICE.get_workflow(async_db_session, workflow)
+    read = await _SERVICE.get_workflow(async_db_session, workflow, uuid.uuid4())
     general = await _SERVICE.list_workflows(async_db_session, category="general")
     found = await _SERVICE.search_workflows(async_db_session, category="general")
 
@@ -112,7 +112,7 @@ async def test_a_later_edit_by_the_runner_is_read_and_survives_an_update(
     )
     async_db_session.expire_all()
 
-    read = await _SERVICE.get_workflow(async_db_session, workflow)
+    read = await _SERVICE.get_workflow(async_db_session, workflow, user)
     updated = await _SERVICE.update_workflow(
         async_db_session, workflow, {"description": "e"}, user
     )
@@ -134,7 +134,7 @@ async def test_a_copy_keeps_the_steps(
 
 @pytest.mark.asyncio
 async def test_a_field_sent_under_its_column_name_is_stored_once(
-    async_db_session: AsyncSession, client: httpx.AsyncClient
+    async_db_session: AsyncSession, client: httpx.AsyncClient, test_user: Any
 ) -> None:
     workflow = await _insert(async_db_session, 7, "general")
     await async_db_session.execute(
@@ -144,7 +144,7 @@ async def test_a_field_sent_under_its_column_name_is_stored_once(
         ),
         {"id": workflow},
     )
-    read = await _SERVICE.get_workflow(async_db_session, workflow)
+    read = await _SERVICE.get_workflow(async_db_session, workflow, test_user.id)
     response = await client.put(
         f"/api/v1/unified-workflows/{workflow}", json={"max_iterations": 5}
     )

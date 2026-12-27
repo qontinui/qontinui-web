@@ -30,7 +30,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config.redis_config import get_redis
 from app.models.app_deploy_state import AppDeploymentFreshness, AppDeployState
 from app.models.device import Device
-from app.models.unified_workflow import UnifiedWorkflow
 from app.schemas.device_resolve import (
     AllCapableAtCapacityOutcome,
     AllCapableDrainedOutcome,
@@ -48,6 +47,7 @@ from app.schemas.device_resolve import (
 from app.schemas.workflow_dispatch import WorkflowDispatchResponse
 from app.services.coord_device_resolve import CoordCaller, resolve_device
 from app.services.runner_websocket_manager import get_runner_websocket_manager
+from app.services.workflow_access import get_accessible_workflow
 
 logger = structlog.get_logger(__name__)
 
@@ -455,27 +455,6 @@ async def _get_runner_by_id(db: AsyncSession, runner_id: UUID) -> Device | None:
     return result.scalar_one_or_none()
 
 
-async def _get_owned_workflow(
-    db: AsyncSession, workflow_id: UUID, user_id: UUID
-) -> UnifiedWorkflow | None:
-    """Fetch the workflow and enforce per-user ownership.
-
-    Collapses not-found and not-owned into ``None`` to avoid leaking the
-    existence of arbitrary workflow ids.
-    """
-    query = select(UnifiedWorkflow).where(UnifiedWorkflow.id == workflow_id)
-    result = await db.execute(query)
-    workflow = result.scalar_one_or_none()
-    if workflow is None:
-        return None
-    if (
-        workflow.created_by_user_id is not None
-        and workflow.created_by_user_id != user_id
-    ):
-        return None
-    return workflow
-
-
 # ---------------------------------------------------------------------------
 # Public entry point
 # ---------------------------------------------------------------------------
@@ -510,9 +489,9 @@ async def dispatch_workflow_to_runner(
         The successful dispatch response shape.
     """
     # ------------------------------------------------------------------
-    # 1. Verify the workflow exists and the user owns it.
+    # 1. Verify the workflow exists and the user may open it.
     # ------------------------------------------------------------------
-    workflow = await _get_owned_workflow(db, workflow_id, user_id)
+    workflow = await get_accessible_workflow(db, workflow_id, user_id)
     if workflow is None:
         raise DispatchError(
             status_code=404,

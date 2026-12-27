@@ -153626,6 +153626,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "format": "uuid",
                   "type": "string"
                 },
                 {
@@ -153715,7 +153716,7 @@
         ]
       },
       "post": {
-        "description": "Create a workflow from a full canonical (camelCase) ``UnifiedWorkflow``.\n\nThe complete payload is stored losslessly; no field is dropped. Returns the\ncanonical object augmented with server-authoritative fields.",
+        "description": "Create a workflow from a full canonical (camelCase) ``UnifiedWorkflow``.\n\nEvery field is kept, unknown ones included. A workflow the runner could not parse\nis a 422. Returns the canonical object with the fields the server sets.",
         "operationId": "api_v1_unified_workflows_post",
         "requestBody": {
           "content": {
