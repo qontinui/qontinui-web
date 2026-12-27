@@ -44,7 +44,8 @@ A ``description=`` string is PUBLISHED, and is flagged deliberately.
     false positive. The other **26 across 4 files** are in
     ``WRITE_PATH_FOLLOWUP`` (``models/device.py``,
     ``models/device_connection.py``, ``models/test_target.py``,
-    ``services/memory_store.py``), which ``test_read_boundary_is_closed``
+    and the module that is now the ``services/memory_store/`` package), which
+    ``test_read_boundary_is_closed``
     skips wholesale before it parses anything — so a ``coord.<table>`` token
     in a ``description=`` there trips nothing, and the "relocating it fails
     CI" claim does NOT hold for them.
@@ -156,9 +157,15 @@ WRITE_PATH_FOLLOWUP: frozenset[str] = frozenset(
         # (`coord_memory_records`) and the /api/v1/memory API is its sole
         # reader/writer (same shared-Postgres posture as `Device` /
         # `TestTarget`). Every memory_records / tenant_policies-quota SQL
-        # literal is concentrated in this one module so the allowlist stays
-        # a single entry.
-        "services/memory_store.py",
+        # literal is concentrated in this one package, with one entry per
+        # submodule that holds any. `__init__.py` and `_sql.py` hold none, so
+        # they have no entry and stay under the read boundary.
+        "services/memory_store/bridge.py",
+        "services/memory_store/corruption.py",
+        "services/memory_store/jobs.py",
+        "services/memory_store/lifecycle.py",
+        "services/memory_store/links.py",
+        "services/memory_store/records.py",
     }
 )
 # NOTE: files that mention `coord.*` only in DOCSTRINGS/comments (e.g.

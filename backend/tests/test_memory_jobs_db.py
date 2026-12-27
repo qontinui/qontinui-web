@@ -41,6 +41,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app.services import memory_store as store
+from app.services.memory_lifecycle import job_input_hash
 from app.services.memory_vectors import EMBEDDING_MODEL_TAG
 from tests.conftest import pgvector_test_engine
 from tests.test_memory_api_db import _SETUP_SQL, _client_vector, _exec, _scalar
@@ -147,7 +148,7 @@ def _seed_job(
         # `kind` is part of the live-input dedupe key, so the same targets
         # under both kinds are still distinct rows. Targetless seeds get a
         # per-job hash so several can coexist in one test.
-        hash=store.job_input_hash(target_ids) if target_ids else f"h-{job_id}",
+        hash=job_input_hash(target_ids) if target_ids else f"h-{job_id}",
     )
     return job_id
 
@@ -272,7 +273,7 @@ class TestEnqueue:
             ],
             tenant=tenant,
             ids=[str(m) for m in members],
-            hash=store.job_input_hash(members),
+            hash=job_input_hash(members),
         )
         inserted = _run(
             db,

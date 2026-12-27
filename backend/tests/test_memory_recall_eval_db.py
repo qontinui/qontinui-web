@@ -73,7 +73,8 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app.api.deps import get_async_db
-from app.api.v1.endpoints.memory import MemoryPrincipal, get_memory_tenant, router
+from app.api.v1.endpoints.memory import get_memory_tenant, router
+from app.services.memory_principal import MemoryPrincipal
 from app.services.memory_store import ARM_LIMIT as _ARM_LIMIT
 from app.services.memory_vectors import EMBEDDING_MODEL_TAG
 from tests.conftest import pgvector_test_engine
@@ -302,7 +303,7 @@ def _seed_corpus(
     # Edges are declared by fixture KEY and sent as the target's
     # content_hash. One pass is enough because the write endpoint inserts
     # every record BEFORE resolving any ref ("sibling records written above
-    # are visible", `endpoints/memory.py` step 7), so an edge may point at a
+    # are visible", `services/memory_write.py` step 7), so an edge may point at a
     # record later in the same batch and the positional key<->memory_id
     # mapping below stays intact.
     content_by_key = {r.key: r.content for r in golden.records}
@@ -363,7 +364,7 @@ def _seed_corpus(
 
     # Positional mapping is sound because the write endpoint emits
     # "per-record responses, in request order"
-    # (`app/api/v1/endpoints/memory.py`, step 5). If that guarantee ever
+    # (`app/services/memory_write.py`, step 5). If that guarantee ever
     # changed, every score in this module would be silently wrong rather
     # than failing — so the two assertions above (one row per record, zero
     # dedup) are the tripwires: any reordering that also collapsed or
@@ -838,7 +839,7 @@ class TestLinkArmIntegrity:
         assert hybrid_link.suite.mrr >= hybrid.suite.mrr - tolerance, (
             f"link expansion dropped MRR from {hybrid.suite.mrr:.4f} to "
             f"{hybrid_link.suite.mrr:.4f}. Check ARM_WEIGHTS['link'] in "
-            "endpoints/memory.py — at an equal vote this lands near 0.29."
+            "services/memory_query.py — at an equal vote this lands near 0.29."
         )
         assert hybrid_link.suite.ndcg_at_10 >= hybrid.suite.ndcg_at_10 - tolerance, (
             f"link expansion dropped nDCG@10 from {hybrid.suite.ndcg_at_10:.4f} "
