@@ -717,7 +717,18 @@ function RepoDetail({
         </Section>
       )}
 
-      <Section title="Merge pace">
+      <Section title="Backlog and merge pace">
+        {row.queueTime && (
+          <p
+            className="mb-1 text-xs text-muted-foreground"
+            data-testid={`train-backlog-detail-${row.repo}`}
+          >
+            <span className={row.queueTime.over ? "text-amber-200" : undefined}>
+              {row.queueTime.text}.
+            </span>{" "}
+            {row.queueTime.detail}
+          </p>
+        )}
         <p
           className="text-xs text-muted-foreground"
           data-testid={`train-pace-detail-${row.repo}`}
@@ -1035,6 +1046,18 @@ function RepoRow({
           {row.activity.kind !== "idle" ? row.activity.detail : row.headline}
         </span>
 
+        {row.queueTime && (
+          <span
+            className={`hidden @min-[45rem]/train-row:inline shrink-0 whitespace-nowrap text-[11px] ${
+              row.queueTime.over ? "text-amber-200" : "text-muted-foreground"
+            }`}
+            title={row.queueTime.detail}
+            data-testid={`train-backlog-${row.repo}`}
+          >
+            {row.queueTime.text}
+          </span>
+        )}
+
         {/* 58rem, this row's own estimate: a 1280 px window leaves the row
             about 939 px. The text yields before the row scrolls sideways; the
             detail repeats it whole. */}
@@ -1097,7 +1120,7 @@ export interface MergeTrainActivityProps {
    * observed. False here renders a neutral "not read yet" instead.
    */
   healthLoaded?: boolean;
-  /** Dates the merge figures (pace, churn), which are read on their own. */
+  /** Dates the merge figures (backlog, pace, churn), which are read on their own. */
   figures?: MergeFiguresRead;
   /** Free-text filter shared with the other tabs (matches repo name). */
   query?: string;

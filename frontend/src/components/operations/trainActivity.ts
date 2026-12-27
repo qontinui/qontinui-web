@@ -534,6 +534,21 @@ export interface RepoTrainRow {
   churn: RepoCandidateChurn;
   /** How often the train merges here, beside how long its tests take. */
   pace: MergePace;
+  /** The backlog against coord's limit; `null` where a backlog says nothing. */
+  queueTime: QueueTime | null;
+}
+
+/** How long a repository's open pull requests take to land at today's pace. */
+export interface QueueTime {
+  text: string;
+  /** The numbers behind the text, or why there are none. */
+  numbers: string;
+  /** `numbers`, and what the limit means. */
+  detail: string;
+  over: boolean;
+  /** Rounded as shown; `null` is unknown. */
+  days: number | null;
+  limit: number | null;
 }
 
 /** A short text for the row, with the sentence that explains it. */
@@ -1565,6 +1580,9 @@ export function buildRepoTrainRows(
       pace: economicsByRepo
         ? deriveMergePace(economicsFor(repo, economicsByRepo))
         : { text: "merge pace: still reading", detail: STILL_READING },
+      queueTime: economicsByRepo
+        ? deriveQueueTime(economicsFor(repo, economicsByRepo))
+        : unknownQueueTime("backlog: still reading", STILL_READING),
     });
   }
 
@@ -1714,6 +1732,84 @@ export function deriveMergePace(econ: MergeEconomics | undefined): MergePace {
       test === null
         ? `${count} Coord measured no merge test run in that time.`
         : `${count} 9 of 10 merge test runs finished within ${test}${backing}.`,
+  };
+}
+
+function unknownQueueTime(text: string, why: string): QueueTime {
+  return {
+    text,
+    numbers: why,
+    detail: why,
+    over: false,
+    days: null,
+    limit: null,
+  };
+}
+
+const daysText = (n: number): string => `${n} ${n === 1 ? "day" : "days"}`;
+
+/** `47`, `3.3`; two decimals only where one would hide which side of the limit
+ *  it is on. */
+function roundedDays(days: number, limit: number): number {
+  const shown = days >= 10 ? Math.round(days) : Number(days.toFixed(1));
+  return shown === limit && days !== limit ? Number(days.toFixed(2)) : shown;
+}
+
+/** What coord's limit asks for, in the hover text of every backlog. */
+const limitMeaning = (limit: number): string =>
+  `Above ${daysText(limit)} coord asks for no new pull requests here; new work ` +
+  `goes into shared branches, which this number does not count.`;
+
+/**
+ * A repository's backlog in days, beside the limit coord sets itself. `null`
+ * where changes land without pull requests, so that a backlog says nothing.
+ */
+export function deriveQueueTime(
+  econ: MergeEconomics | undefined
+): QueueTime | null {
+  const q = econ?.repo_intake;
+  if (!q) {
+    return unknownQueueTime(
+      "backlog unknown",
+      "Coord sent no backlog for this repository."
+    );
+  }
+  if (q.basis === "lands_without_prs") return null;
+  const days = measured(q.backlog_days);
+  const limit = measured(q.max_days);
+  const open = measured(q.open_nondraft_prs);
+  const perDay = measured(q.lands_per_day);
+  const window = measured(q.window_days);
+  if (
+    q.verdict === "UNKNOWN" ||
+    days === null ||
+    limit === null ||
+    open === null ||
+    perDay === null ||
+    window === null
+  ) {
+    const reason = note(q.reason)?.replaceAll("_", " ");
+    return unknownQueueTime(
+      "backlog unknown",
+      `Coord could not count the open pull requests or the landed changes of ` +
+        `this repository${reason ? ` (${reason})` : ""}.`
+    );
+  }
+  const shown = roundedDays(days, limit);
+  const numbers =
+    `${open} open pull ${open === 1 ? "request" : "requests"}, ` +
+    `${Number(perDay.toFixed(1))} landed a day over the last ${daysText(window)}.` +
+    // Coord divides by this floor, so the two numbers do not give the days.
+    (perDay < 1 ? " Coord counts at least one landing a day." : "");
+  return {
+    text:
+      `${perDay === 0 ? `nothing landed in ${daysText(window)}, ` : ""}` +
+      `backlog takes ${daysText(shown)}, limit ${daysText(limit)}`,
+    numbers,
+    detail: `${numbers} ${limitMeaning(limit)}`,
+    over: q.verdict === "HOLD",
+    days: shown,
+    limit,
   };
 }
 
