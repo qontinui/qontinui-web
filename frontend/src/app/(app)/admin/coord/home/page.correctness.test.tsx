@@ -120,7 +120,7 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
   it("shows 28 days as counts only while it holds under 30 final verdicts", async () => {
     await renderPage(readCorrectness());
     expect(line("28d")).toHaveTextContent(
-      /^Last 28 days so far: 2 of 600 checked, 1 of 2 held$/
+      /^Last 28 days, checked so far: 2 of 600, 1 of 2 held$/
     );
     expect(line("28d")).not.toHaveTextContent(/%|interval/);
   });
@@ -152,13 +152,11 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
       "Independently checked 0 of 1273 shipped; 0 have a final verdict — no verdicts in window"
     );
     expect(line("28d")).toHaveTextContent(
-      "Last 28 days so far: 0 of 600 checked, 0 of 0 held — no verdicts in window"
+      "Last 28 days, checked so far: 0 of 600, 0 of 0 held — no verdicts in window"
     );
-    expect(line("did-not-hold")).toHaveTextContent(
-      /^No final verdict to hold or not$/
-    );
+    expect(line("did-not-hold")).toHaveTextContent(/^No final verdicts yet$/);
     expect(line("newest")).toHaveTextContent(
-      "Newest independent verdict: not served"
+      "Newest independent verdict: none recorded"
     );
     expect(screen.getByTestId("coord-home.correct")).not.toHaveTextContent("%");
   });
@@ -168,19 +166,50 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
     await renderPage(readCorrectness({ d84: none }));
     expect(
       within(line("did-not-hold")).getByRole("link", {
-        name: "No final verdict to hold or not; 2 requested or rechecked checks did not hold →",
+        name: "No final verdicts yet; 2 requested or rechecked checks did not hold →",
       })
     ).toHaveAttribute("href", DRILL);
   });
 
   it("rounds no share to an end it did not reach", async () => {
     await renderPage(
-      readCorrectness({ d84: { verified: 2, survived: 1, refuted: 1 } })
+      readCorrectness({
+        d84: {
+          verified: 2,
+          survived: 1,
+          refuted: 1,
+          rate: 0.5,
+          ci: [0.095, 0.905],
+        },
+      })
     );
     expect(line("84d")).toHaveTextContent("checked 2 of 1273 shipped (≤1%)");
   });
 
+  it("says nothing shipped, never 0 of 0", async () => {
+    const empty = { population: 0, verified: 0, survived: 0, refuted: 0 };
+    await renderPage(readCorrectness({ d28: empty, d84: empty }));
+    expect(row()).toHaveTextContent("Nothing shipped in 84 days to check");
+    expect(line("84d")).toHaveTextContent(/^84 days: nothing shipped/);
+    expect(line("28d")).toHaveTextContent(/^Last 28 days: nothing shipped$/);
+    expect(screen.getByTestId("coord-home.correct")).not.toHaveTextContent(
+      "0 of 0"
+    );
+  });
+
   const good = readCorrectness();
+  /** `good` with `over` replacing fields of its 84-day window. */
+  const with84 = (over: Record<string, unknown>) => ({
+    ...good,
+    inputs: {
+      ...good.inputs,
+      windows: {
+        ...good.inputs.windows,
+        "84d": { ...good.inputs.windows["84d"], ...over },
+      },
+    },
+  });
+  const cal84 = good.inputs.windows["84d"].trust_calibration;
   it.each([
     ["no inputs", { state: "read", reason: null }],
     ["null inputs", { ...good, inputs: null }],
@@ -209,6 +238,19 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
           },
         },
       },
+    ],
+    ["a population its coverage disagrees with", with84({ population: 9 })],
+    [
+      "no count outside the random draws",
+      with84({ trust_calibration: { ...cal84, non_random: undefined } }),
+    ],
+    [
+      "a rate its counts disagree with",
+      with84({ trust_calibration: { ...cal84, value: 0.1 } }),
+    ],
+    [
+      "no newest-verdict field",
+      { ...good, inputs: { ...good.inputs, newest_verdict_at: undefined } },
     ],
     [
       "a newest verdict that is no time",
@@ -260,7 +302,9 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
       await renderPage({ state: "could_not_read", reason, inputs: null });
       expect(row()).toHaveTextContent(words);
       expect(row()).not.toHaveTextContent(reason);
-      expect(within(row()).getByTitle(reason)).toBeInTheDocument();
+      expect(
+        within(row()).getByTitle(new RegExp(`\\(${reason}\\)$`))
+      ).toBeInTheDocument();
       expectNoReading();
       // …and on the detail's last line.
       fireEvent.click(within(row()).getByRole("button"));

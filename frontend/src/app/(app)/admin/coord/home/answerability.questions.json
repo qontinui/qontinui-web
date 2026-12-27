@@ -159,7 +159,7 @@
         "correctness.state",
         "correctness.inputs.newest_verdict_at"
       ],
-      "answer": "The time of the newest independent verdict, matching correctness.inputs.newest_verdict_at; 'not served' only when that field is null.",
+      "answer": "The time of the newest independent verdict, matching correctness.inputs.newest_verdict_at; 'none recorded' only when that field is null.",
       "unknown_is_an_answer_only_when": "correctness.state != \"read\""
     }
   ]

@@ -152,7 +152,7 @@ describe("deriveHomeStrip — never green over what it does not know", () => {
   );
 
   it.each(cases)(
-    "is not green when $block is $state",
+    "is not all clear when $block is $state",
     ({ block, state }: { block: HomeBlock; state: BlockState }) => {
       const body = calmBody();
       body[BLOCK_KEY[block]] = {
@@ -168,7 +168,7 @@ describe("deriveHomeStrip — never green over what it does not know", () => {
   );
 
   it.each(["", "fine", "READ", null, 3, undefined])(
-    "reads an unrecognised block state (%p) as unknown, and so not green",
+    "reads an unrecognised block state (%p) as unknown, and so not all clear",
     (raw) => {
       expect(parseBlockState(raw)).toBe("unknown");
       const body = calmBody();
@@ -179,7 +179,7 @@ describe("deriveHomeStrip — never green over what it does not know", () => {
     }
   );
 
-  it("is not green when a does_not_know source is not read", () => {
+  it("is not all clear when a does_not_know source is not read", () => {
     const body = calmBody();
     body.does_not_know = [{ source: "fleet_health roster", state: "stale" }];
     const strip = deriveHomeStrip(parseProjectState(body), CALM_MACHINES);
@@ -187,7 +187,7 @@ describe("deriveHomeStrip — never green over what it does not know", () => {
     expect(strip.allClear).toBe(false);
   });
 
-  it("is not green when does_not_know is absent", () => {
+  it("is not all clear when does_not_know is absent", () => {
     const body = calmBody();
     delete body.does_not_know;
     const strip = deriveHomeStrip(parseProjectState(body), CALM_MACHINES);
@@ -397,7 +397,7 @@ describe("the surface's palette", () => {
 });
 
 describe("review fixes — the strip over a partly-known view", () => {
-  it("is not green when the latest poll failed over a calm last-good view (R6)", () => {
+  it("is not all clear when the latest poll failed over a calm last-good view (R6)", () => {
     const view = parseProjectState(calmBody());
     expect(deriveHomeStrip(view, CALM_MACHINES).allClear).toBe(true);
     const strip = deriveHomeStrip(view, { ...CALM_MACHINES, stale: true });
@@ -422,7 +422,7 @@ describe("review fixes — the strip over a partly-known view", () => {
     expect(strip.headline).toMatch(/at the last good read/);
   });
 
-  it("is not green and shows a dash when a read degradations block has no open list", () => {
+  it("is not all clear and shows a dash when a read degradations block has no open list", () => {
     const body = calmBody();
     body.degradations = {
       state: "read",
@@ -440,7 +440,7 @@ describe("review fixes — the strip over a partly-known view", () => {
     );
   });
 
-  it("is not green when needs_me is read with no total", () => {
+  it("is not all clear when needs_me is read with no total", () => {
     const body = calmBody();
     body.needs_me = { state: "read", items: [] };
     const strip = deriveHomeStrip(parseProjectState(body), CALM_MACHINES);

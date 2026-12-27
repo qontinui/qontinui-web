@@ -2132,7 +2132,7 @@ function CorrectnessReading({ inputs }: { inputs: CorrectnessInputs }) {
       <p className="m-0" data-testid="coord-home.correct.newest">
         Newest independent verdict:{" "}
         {newestVerdictAt === null ? (
-          "not served"
+          "none recorded"
         ) : (
           <time dateTime={newestVerdictAt}>
             {absoluteTime(newestVerdictAt)} ({relativeTime(newestVerdictAt)})
@@ -2200,7 +2200,9 @@ export function CorrectSection({
       <h2 className={HEADING}>Correct?</h2>
       <RecordRow
         identity="verified work"
-        label={<span title={reason ?? label}>{label}</span>}
+        label={
+          <span title={reason ? `${label} (${reason})` : label}>{label}</span>
+        }
         // The label says what a reading leaves unchecked; a "read" badge
         // beside it would look like a verdict.
         status={

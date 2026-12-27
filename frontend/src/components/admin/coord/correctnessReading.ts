@@ -7,8 +7,10 @@
  * `2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers`
  * Phase 2. Coord copies its verification-metrics door's own objects verbatim,
  * once per window (28 and 84 days), so they are typed here with the types the
- * trust tiles already use (`verificationMetrics.ts`), and every figure on the
- * row is one the drill-down page shows for the same window.
+ * trust tiles already use (`verificationMetrics.ts`), and the coverage and
+ * calibration figures are the ones the drill-down page shows for the same
+ * window. That page does not state the count of requested or rechecked checks
+ * that did not hold, nor the newest verdict's time.
  *
  * A block that says `read` but whose inputs are absent or malformed parses to
  * `null`: the caller renders it as not read, never as a zero.
@@ -45,7 +47,7 @@ export interface CorrectnessWindow {
 export interface CorrectnessInputs {
   days28: CorrectnessWindow;
   days84: CorrectnessWindow;
-  /** The newest independent verdict's time; null when the door serves none. */
+  /** The newest independent verdict's time; null when there is none. */
   newestVerdictAt: string | null;
 }
 
@@ -71,7 +73,10 @@ function isReason(v: unknown): v is string | null | undefined {
   return v === null || v === undefined || typeof v === "string";
 }
 
-/** Counts that agree with each other, and a rate exactly when there is one. */
+/** How far a served rate may sit from its own counts: coord may round it. */
+const RATE_TOLERANCE = 0.01;
+
+/** Counts and a rate that agree, and a rate exactly when there is one. */
 function isCalibration(v: unknown): v is TrustCalibration {
   if (
     !isObject(v) ||
@@ -85,7 +90,10 @@ function isCalibration(v: unknown): v is TrustCalibration {
   }
   return v.n === 0
     ? v.value === null
-    : isRate(v.value) && isRate(v.ci95_low) && isRate(v.ci95_high);
+    : isRate(v.value) &&
+        Math.abs(v.value - v.survived / v.n) <= RATE_TOLERANCE &&
+        isRate(v.ci95_low) &&
+        isRate(v.ci95_high);
 }
 
 function isCoverage(v: unknown): v is VerificationCoverage {
@@ -128,7 +136,8 @@ export function parseCorrectnessInputs(raw: unknown): CorrectnessInputs | null {
   if (!isObject(raw) || !isObject(raw.windows)) return null;
   const days28 = parseWindow(raw.windows["28d"], 28);
   const days84 = parseWindow(raw.windows["84d"], 84);
-  const newest = raw.newest_verdict_at ?? null;
+  // Null says no independent verdict stands; an absent key says nothing.
+  const newest = raw.newest_verdict_at;
   if (days28 === null || days84 === null) return null;
   if (newest !== null && !isTime(newest)) return null;
   return { days28, days84, newestVerdictAt: newest };
@@ -170,6 +179,7 @@ export function windowText(
   reason: string | null = w.calibration.reason
 ): string {
   const { calibration: c, coverage } = w;
+  if (w.population === 0) return "nothing shipped";
   const checked = `Independently checked ${coverage.verified_disjoint} of ${w.population} shipped${coverageShare(coverage)}`;
   if (c.value === null) {
     return `${checked}; 0 have a final verdict${reason ? ` — ${reason}` : ""}`;
@@ -188,7 +198,7 @@ export function didNotHoldText(w: CorrectnessWindow): string {
   const other = w.otherRefuted;
   const final =
     n === 0
-      ? "No final verdict to hold or not"
+      ? "No final verdicts yet"
       : `${refuted} of ${n} final ${n === 1 ? "verdict" : "verdicts"} did not hold`;
   return other === 0
     ? final
@@ -202,10 +212,11 @@ export function recentWindowText(
 ): string {
   const { calibration: c, coverage } = w;
   const lead = `Last ${w.window.days} days`;
+  if (w.population === 0) return `${lead}: nothing shipped`;
   if (c.n >= MIN_VERDICTS_FOR_A_RATE) {
     return `${lead}: ${windowText(w, reason)}`;
   }
-  return `${lead} so far: ${coverage.verified_disjoint} of ${w.population} checked, ${c.survived} of ${c.n} held${c.n === 0 && reason ? ` — ${reason}` : ""}`;
+  return `${lead}, checked so far: ${coverage.verified_disjoint} of ${w.population}, ${c.survived} of ${c.n} held${c.n === 0 && reason ? ` — ${reason}` : ""}`;
 }
 
 /** Why the final-verdict count differs from the checked count. */
