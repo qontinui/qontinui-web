@@ -25,7 +25,6 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { AlertTriangle, CheckCircle2, Info, Loader2 } from "lucide-react";
 import { createLogger } from "@/lib/logger";
 import { resolveRunnerRoute, useRunnerTarget } from "@/lib/runner";
@@ -739,16 +738,6 @@ export function AuditStep({ ready }: AuditStepProps) {
     [editedProfile]
   );
 
-  const updateLineBudget = useCallback(
-    (v: string) => {
-      if (!editedProfile) return;
-      const n = Number.parseInt(v, 10);
-      if (Number.isNaN(n)) return;
-      setEditedProfile({ ...editedProfile, line_budget: n });
-    },
-    [editedProfile]
-  );
-
   if (!ready) {
     return (
       <p className="text-sm text-muted-foreground">
@@ -912,45 +901,6 @@ export function AuditStep({ ready }: AuditStepProps) {
           );
         })}
       </div>
-
-      <div className="border border-border rounded-md p-3 space-y-2">
-        <h5 className="text-xs font-semibold uppercase tracking-wide">
-          Line budget
-        </h5>
-        <div className="flex gap-2 items-center">
-          <Input
-            type="number"
-            value={editedProfile.line_budget ?? 500}
-            onChange={(e) => updateLineBudget(e.target.value)}
-            className="w-24 font-mono"
-          />
-          <span className="text-xs text-muted-foreground">lines</span>
-        </div>
-        {editedProfile.line_budget_rationale && (
-          <p className="text-[11px] text-muted-foreground">
-            {editedProfile.line_budget_rationale}
-          </p>
-        )}
-      </div>
-
-      {editedProfile.rulebook_addendum && (
-        <div className="border border-border rounded-md p-3 space-y-2">
-          <h5 className="text-xs font-semibold uppercase tracking-wide">
-            Rulebook addendum
-          </h5>
-          <Textarea
-            value={editedProfile.rulebook_addendum}
-            onChange={(e) =>
-              setEditedProfile({
-                ...editedProfile,
-                rulebook_addendum: e.target.value,
-              })
-            }
-            rows={3}
-            className="font-mono text-xs"
-          />
-        </div>
-      )}
 
       <div className="border border-border rounded-md p-3 space-y-2">
         <h5 className="text-xs font-semibold uppercase tracking-wide">
