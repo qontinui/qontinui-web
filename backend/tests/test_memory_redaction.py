@@ -547,9 +547,17 @@ def test_redaction_is_linear_on_a_pathological_run(head: str, unit: str) -> None
     # there depends on the character after it.
     for tail in ("", "x", "(", "[", '"'):
         text = head + unit * (120_000 // len(unit)) + tail
-        started = time.perf_counter()
-        redact_text(text)
-        assert time.perf_counter() - started < 2.5, tail
+        # This thread's CPU time, and the best of three attempts: a loaded
+        # machine can make one reading slow, a quadratic pattern makes all of
+        # them slow.
+        best = float("inf")
+        for _ in range(3):
+            started = time.thread_time()
+            redact_text(text)
+            best = min(best, time.thread_time() - started)
+            if best < 2.5:
+                break
+        assert best < 2.5, tail
 
 
 # ---------------------------------------------------------------------------
