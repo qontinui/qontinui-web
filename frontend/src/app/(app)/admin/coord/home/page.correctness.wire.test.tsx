@@ -103,8 +103,8 @@ describe("/admin/coord/home — the Correct? row over coord's wire body", () => 
             population: 1264,
             trust_calibration: {
               value: 0.8272727272727273,
-              ci95_low: 0.7769230769230769,
-              ci95_high: 0.8680000000000001,
+              ci95_low: 0.77729,
+              ci95_high: 0.86795,
               survived: 182,
               refuted: 38,
               n: 220,
@@ -157,7 +157,11 @@ describe("/admin/coord/home — the Correct? row over coord's wire body", () => 
     );
     expect(line("84d")).toHaveTextContent(/182 of 220 held \(83%/);
     expect(line("did-not-hold")).toHaveTextContent(
-      "84 days: 38 of 220 final verdicts did not hold; 1 requested or rechecked check did not hold"
+      "Shipped in 84 days: 38 of 220 final verdicts did not hold; 1 requested or rechecked check did not hold"
+    );
+    // A verdict from yesterday, on work shipped before the 28-day window.
+    expect(line("28d")).toHaveTextContent(
+      /^Shipped in the last 28 days, checked so far: 0 of 420, /
     );
     expect(line("newest").querySelector("time")).toHaveAttribute(
       "datetime",
