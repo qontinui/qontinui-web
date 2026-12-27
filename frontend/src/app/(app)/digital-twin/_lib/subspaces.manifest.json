@@ -970,12 +970,13 @@
       "layer": "coord",
       "twin": "intent",
       "stages": ["intent", "learn"],
-      "description": "Moments an agent stops short and a human acts — questions, gates, permission prompts, merge escalations; coord has the write door, no read side yet.",
+      "description": "Moments an agent stops short and a human acts — questions, gates, permission prompts, merge escalations; coord records each one and says how it ended.",
       "research_status": "partial",
       "research_doc": "theory/intent-twin.md",
-      "query_kind": "none",
-      "coord_query_tool": null,
+      "query_kind": "parameterized",
+      "coord_query_tool": "coord_operator_touches",
       "observer_module": "operator_touches.rs",
+      "ask_via": "ask-the-twin",
       "areas": ["operator-escalation", "operator-touch"]
     },
     {
