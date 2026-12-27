@@ -75,6 +75,12 @@ export interface CapacityDevice {
   sampleAgeSecs: number | null;
   freeCpuCores: Known<number>;
   freeMemBytes: Known<number>;
+  /** Open terminal sessions, also those that wait for an answer. */
+  activeSessions: Known<number>;
+  /** Those plus the free places coord counts. */
+  sessionRoom: Known<number>;
+  /** What to say when coord does not start sessions here; null means it may. */
+  sessionLaneNote: string | null;
   /** The binding resource for sessions (class S), the panel's headline. */
   sessionBinding: string | null;
   /** The box-level condition under which it takes no new session, if any. */
@@ -180,6 +186,15 @@ function parseParity(raw: unknown): ParityRow[] | null {
   });
 }
 
+/** Free places help nobody on a computer that is closed to sessions. */
+function sessionLaneNote(raw: unknown): string | null {
+  const state = isObject(raw) ? raw.state : null;
+  if (state === "open") return null;
+  return state === "closed"
+    ? "coord starts no sessions here"
+    : "whether coord starts sessions here is unknown";
+}
+
 function parseDevice(raw: unknown): CapacityDevice | null {
   if (!isObject(raw) || typeof raw.device_id !== "string") return null;
   const binding = isObject(raw.binding) ? raw.binding : {};
@@ -211,6 +226,12 @@ function parseDevice(raw: unknown): CapacityDevice | null {
     sampleAgeSecs: finiteNumber(raw.sample_age_s),
     freeCpuCores: parseKnownNumber(raw.free_cpu_cores, "free CPU"),
     freeMemBytes: parseKnownNumber(raw.free_mem_bytes, "free memory"),
+    activeSessions: parseKnownNumber(
+      raw.active_sessions,
+      "count of open sessions"
+    ),
+    sessionRoom: parseKnownNumber(raw.session_target, "room for sessions"),
+    sessionLaneNote: sessionLaneNote(raw.agent_lane),
     sessionBinding: classes.S.binding,
     sessionGate: stringOrNull(raw.session_gate),
     classes,
