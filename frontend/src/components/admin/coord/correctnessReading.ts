@@ -8,7 +8,7 @@
  * Phase 2. Coord copies its verification-metrics door's own objects verbatim,
  * once per window (28 and 84 days), so they are typed here with the types the
  * trust tiles already use (`verificationMetrics.ts`), and the coverage and
- * calibration figures are the ones the drill-down page shows for the same
+ * calibration counts are the ones the drill-down page shows for the same
  * window. That page does not state the count of requested or rechecked checks
  * that did not hold, nor the newest independent verdict's time.
  *
@@ -209,9 +209,10 @@ export function didNotHoldText(w: CorrectnessWindow): string {
     n === 0
       ? "No final verdicts yet"
       : `${refuted} of ${n} final ${n === 1 ? "verdict" : "verdicts"} did not hold`;
+  const lead = `${w.window.days} days: `;
   return other === 0
-    ? final
-    : `${final}; ${other} requested or rechecked ${other === 1 ? "check" : "checks"} did not hold`;
+    ? `${lead}${final}`
+    : `${lead}${final}; ${other} requested or rechecked ${other === 1 ? "check" : "checks"} did not hold`;
 }
 
 /** The 28-day line: counts only until it holds enough final verdicts. */
@@ -233,7 +234,7 @@ export function recentWindowText(
 
 /** Why the final-verdict count differs from the checked count. */
 export const CORRECTNESS_LEGEND =
-  "A final verdict is a check drawn at random that ended survived or refuted. The checked count also holds unverifiable checks, and those requested or rechecked. All repositories in this project.";
+  "A final verdict is a check drawn at random that ended survived or refuted. The checked count also holds unverifiable checks, and those requested or rechecked; a check not proven independent is not in it. All repositories in this project.";
 
 /**
  * Why there is no reading, for a `could_not_read` block: coord's sub-read
