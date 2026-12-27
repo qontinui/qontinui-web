@@ -426,13 +426,13 @@ describe("what the operator reads", () => {
     expect(result.current.data).toBeNull();
   });
 
-  it("worktree slots: a route_disabled 404 reads as disabled by operator", async () => {
+  it("worktree slots: a route_disabled 404 reads as switched off in coord", async () => {
     stubFetch(404, { error: "route_disabled" });
     const { result } = renderHook(() => useFleetWorktreeSlots());
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(result.current.error).toBe("disabled by operator");
+    expect(result.current.error).toBe("switched off in coord");
   });
 
   it("worktree slots: a plain 404 keeps the not-shipped wording", async () => {
@@ -477,7 +477,18 @@ describe("what the operator reads", () => {
     );
   });
 
-  it("volumes: a route_disabled 404 says disabled by operator", async () => {
+  it("worktree slots: a dial_unreadable 503 reads as unknown", async () => {
+    stubFetch(503, { error: "dial_unreadable" });
+    const { result } = renderHook(() => useFleetWorktreeSlots());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.error).toBe(
+      "coord could not read whether this is switched on — unknown"
+    );
+  });
+
+  it("volumes: a route_disabled 404 says switched off in coord", async () => {
     stubFetch(404, { error: "route_disabled" });
     const { result } = renderHook(() => useFleetVolumes());
     await act(async () => {
@@ -485,7 +496,7 @@ describe("what the operator reads", () => {
     });
     expect(
       result.current.state === "unavailable" && result.current.reason
-    ).toContain("disabled by operator");
+    ).toContain("switched off in coord");
   });
 
   it("volumes: a 200 still parses into the same ok read as before", async () => {

@@ -172,6 +172,16 @@ describe("readers and failure readings", () => {
         rejection(403, { message: "not_coord_tenant_admin" })
       )
     ).toEqual({ kind: "forbidden" });
+    const dial = classifySessionLoadError(
+      rejection(503, { error: "dial_unreadable" })
+    );
+    expect(dial).toEqual({ kind: "dial_unreadable" });
+    expect(sessionLoadIssueText(dial, "x")).toContain(
+      "could not read whether this is switched on"
+    );
+    expect(sessionLoadIssueText({ kind: "route_disabled" }, "x")).toContain(
+      "switched off in coord, so x is unknown"
+    );
     expect(
       classifySessionLoadError(rejection(404, { error: "no_such_route" }))
     ).toEqual({

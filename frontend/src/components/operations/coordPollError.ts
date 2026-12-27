@@ -16,7 +16,7 @@
  * passes {@link COORD_DASHBOARD_POLL_OPTIONS}: one request, and the next poll
  * is the retry.
  *
- * ## Two coord answers that are not "the route failed"
+ * ## Three coord answers that are not "the route failed"
  *
  * - **`503 {"error":"deadline","budget_ms":N,"loader":"census",…}`** — coord
  *   gave up on its own read at its route budget (D2). Nothing was measured, so
@@ -25,10 +25,13 @@
  *   `pool_acquire` a coord with no free connection: different faults the same
  *   503 would otherwise hide). Never zero, never empty, never healthy
  *   ([policy: `unknown-must-not-render-as-a-default`]).
- * - **`404 {"error":"route_disabled"}`** — an operator switched the route off
- *   (D4's kill switch or tenant dial). That is a deliberate state, not a
- *   route this build lacks, and saying "not shipped yet" about it would be a
- *   false reason.
+ * - **`404 {"error":"route_disabled"}`** — the route is switched off (D4's kill
+ *   switch or tenant dial). That is a deliberate state, not a route this build
+ *   lacks, and saying "not shipped yet" about it would be a false reason. The
+ *   text names no actor: coord may let an agent turn the dial too.
+ * - **`503 {"error":"dial_unreadable"}`** — coord could not read that dial and
+ *   has no earlier reading of it, so it did not run the route. Whether the
+ *   route is on is UNKNOWN, which is neither "off" nor "failed".
  *
  * The body is read only through the anchored `httpBodyOf` / from a `Response`
  * the caller already holds, and it is parsed as JSON and checked field by
@@ -46,6 +49,7 @@ export const COORD_DASHBOARD_POLL_OPTIONS: HttpOptions = { maxRetries: 0 };
 export type CoordErrorKind =
   | { kind: "deadline"; budgetMs: number | null; loader: string | null }
   | { kind: "route_disabled" }
+  | { kind: "dial_unreadable" }
   | { kind: "route_unavailable" }
   | { kind: "other" };
 
@@ -100,6 +104,9 @@ export function classifyCoordError(
         typeof loader === "string" && LOADER_NAME.test(loader) ? loader : null,
     };
   }
+  if (status === 503 && body?.error === "dial_unreadable") {
+    return { kind: "dial_unreadable" };
+  }
   if (status === 404 && body?.error === "route_disabled") {
     return { kind: "route_disabled" };
   }
@@ -122,8 +129,12 @@ export function deadlineText(
   return `coord read deadline (${budget}) exceeded${where} — unknown`;
 }
 
-/** The wording for a route an operator switched off. */
-export const ROUTE_DISABLED_TEXT = "disabled by operator";
+/** The wording for a route switched off in coord. It names no actor. */
+export const ROUTE_DISABLED_TEXT = "switched off in coord";
+
+/** The wording for a route whose on/off dial coord could not read. */
+export const DIAL_UNREADABLE_TEXT =
+  "coord could not read whether this is switched on — unknown";
 
 /**
  * Banner text for an `httpClient` rejection from a coord-proxied poll.
@@ -142,6 +153,8 @@ export function describeCoordPollError(
       return deadlineText(verdict.budgetMs, verdict.loader);
     case "route_disabled":
       return ROUTE_DISABLED_TEXT;
+    case "dial_unreadable":
+      return DIAL_UNREADABLE_TEXT;
     case "route_unavailable":
       if (options.routeUnavailableText) return options.routeUnavailableText;
       break;
