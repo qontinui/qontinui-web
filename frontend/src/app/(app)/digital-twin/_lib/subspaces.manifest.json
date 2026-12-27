@@ -56,12 +56,14 @@
       "layer": "coord",
       "twin": "environment",
       "stages": ["implement", "operate"],
-      "description": "Process tree and listening ports.",
+      "description": "Whose each process and listening port is: which session, service or container caused it, and what the evidence left on the machine can say.",
       "research_status": "partial",
-      "research_doc": "theory/observation-space.md",
+      "research_doc": "theory/process-ownership.md",
       "query_kind": "none",
       "coord_query_tool": null,
-      "observer_module": "health_observer.rs (folded)"
+      "observer_module": "computers.rs, device_resource_samples.rs (folded)",
+      "plan": "2026-12-27-the-twin-cannot-say-whose-process-or-port-this-is",
+      "areas": ["process-ownership"]
     },
     {
       "id": "coord",
