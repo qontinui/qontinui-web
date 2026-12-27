@@ -2630,8 +2630,10 @@ is not a safety control — the co-pilot banner's "Disable for this account" is 
   on the coordination overview also a question or an approval, a recommendation, a
   degradation's headline and subject, an initiative item, coord's own reasons and
   the tenant's name — §3.14)
-  renders only when every repository it belongs to has a first-party owner and it
-  holds none of the confidential terms; otherwise the descriptor
+  renders only when every repository it belongs to has a first-party owner, it
+  holds none of the confidential terms and it is not about a security advisory (an
+  advisory id, words such as "advisory", "vulnerable" or "security update", or the
+  area `dependency-advisories`); otherwise the descriptor
   `kind · area · status · age`, with `withheld` for a field that may name someone
   the scope cannot clear, and without a field the item's KIND does not have
   (`notApplicable` — a tenant's name has no area, status or age of its own;
