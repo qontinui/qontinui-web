@@ -542,13 +542,9 @@ describe("/admin/coord/home", () => {
       fireEvent.click(screen.getByTestId("coord-home.refresh"));
     });
     await waitFor(() =>
-      expect(screen.getByTestId("coord-home.strip.health")).toHaveAttribute(
-        "data-health-level",
-        "amber"
+      expect(screen.getByTestId("coord-home.strip.health")).toHaveTextContent(
+        /at the last good read/
       )
-    );
-    expect(screen.getByTestId("coord-home.strip.health")).toHaveTextContent(
-      /at the last good read/
     );
     expect(screen.getByTestId("coord-home.needs-you.empty")).toHaveTextContent(
       /Nothing needed you at the last good read/

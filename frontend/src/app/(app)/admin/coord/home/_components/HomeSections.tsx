@@ -107,6 +107,7 @@ import {
   couldNotLookText,
   recentWindowText,
   uncheckedText,
+  didNotHoldText,
   windowText,
   type CorrectnessInputs,
 } from "@/components/admin/coord/correctnessReading";
@@ -2084,7 +2085,7 @@ function CorrectnessReading({ inputs }: { inputs: CorrectnessInputs }) {
   const { presenting } = usePresentationMode();
   const opens = useLinkOpens();
   const { days28, days84, newestVerdictAt } = inputs;
-  const refuted = days84.calibration.refuted;
+  const anyRefuted = days84.calibration.refuted + days84.otherRefuted > 0;
   const noVerdict = (reason: string | null) =>
     presenting || reason === null
       ? PRESENTED_NO_VERDICT
@@ -2112,12 +2113,12 @@ function CorrectnessReading({ inputs }: { inputs: CorrectnessInputs }) {
         {CORRECTNESS_LEGEND}
       </p>
       <p className="m-0" data-testid="coord-home.correct.did-not-hold">
-        {refuted === 0 ? (
-          "0 did not hold"
+        {!anyRefuted ? (
+          didNotHoldText(days84)
         ) : (
           <>
             <LensLink href={CORRECTNESS_DRILL_HREF} className={link}>
-              {refuted} did not hold →
+              {didNotHoldText(days84)} →
             </LensLink>
             {pick84}
           </>

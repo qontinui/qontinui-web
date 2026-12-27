@@ -190,9 +190,9 @@ describe("deriveHomeStrip — never green over what it does not know", () => {
   it("is not green when does_not_know is absent", () => {
     const body = calmBody();
     delete body.does_not_know;
-    expect(deriveHomeStrip(parseProjectState(body), CALM_MACHINES).level).toBe(
-      "amber"
-    );
+    const strip = deriveHomeStrip(parseProjectState(body), CALM_MACHINES);
+    expect(strip.level).toBe("amber");
+    expect(strip.allClear).toBe(false);
   });
 
   it("answers 'nothing needs you' on coord's real calm shape (correctness unknown), staying amber", () => {
@@ -254,9 +254,10 @@ describe("deriveHomeStrip — never green over what it does not know", () => {
       headline: "degraded",
       open: [{ id: "alert:1", plane: "runner", declared: false }],
     };
-    expect(deriveHomeStrip(parseProjectState(body), CALM_MACHINES).level).toBe(
-      "amber"
-    );
+    const strip = deriveHomeStrip(parseProjectState(body), CALM_MACHINES);
+    expect(strip.level).toBe("amber");
+    expect(strip.allClear).toBe(false);
+    expect(strip.headline).toBe("Something is degrading");
 
     const drained = calmBody();
     drained.degradations = {
@@ -442,9 +443,9 @@ describe("review fixes — the strip over a partly-known view", () => {
   it("is not green when needs_me is read with no total", () => {
     const body = calmBody();
     body.needs_me = { state: "read", items: [] };
-    expect(deriveHomeStrip(parseProjectState(body), CALM_MACHINES).level).toBe(
-      "amber"
-    );
+    const strip = deriveHomeStrip(parseProjectState(body), CALM_MACHINES);
+    expect(strip.level).toBe("amber");
+    expect(strip.allClear).toBe(false);
   });
 
   it("is red when needs_me lists items even without a total", () => {
