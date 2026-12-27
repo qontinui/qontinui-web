@@ -116,7 +116,7 @@ class TestMergeEconomicsProxyPath:
     def test_handler_gives_coord_the_long_read_timeout(
         self, client: TestClient
     ) -> None:
-        """Coord needs 12 to 20 seconds; the default limit cut every read."""
+        """Coord often needs far more than the default limit of 5 seconds."""
         with _patch_proxy() as proxy:
             proxy.return_value = _COORD_ROWS
             client.get(WEB_ROUTE)

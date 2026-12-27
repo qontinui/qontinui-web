@@ -656,6 +656,8 @@ export interface SlotSaturation {
    * the configured cap. Absent from an older coord.
    */
   cap_basis?: string | null;
+  /** Coord's sentence for a fallback: what it means and what to do. */
+  cap_basis_reason?: string | null;
   /** Online (idle+busy) CI runners; `null` when the cap is static. */
   online_ci_runners?: number | null;
   occupied: number;

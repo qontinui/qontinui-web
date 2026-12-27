@@ -59,9 +59,9 @@
 //     (`mergedReadRef`, see `readMergedIfStale`), with no client retry, so it
 //     is single-flight too — just not behind the hot batch, which a 20 s
 //     merged read would otherwise starve.
-//   - `readEconomics` runs every 5 minutes on its own (`useSingleFlightPoll`),
-//     because inside the batch it would hold back the next read of the queue
-//     for up to 20 seconds.
+//   - `readEconomics` runs on its own (`useSingleFlightPoll`), every 5 minutes
+//     and every minute until the first answer, because inside the batch it
+//     would hold back the next read of the queue for as long as it takes.
 //   - `onSuggestionAction`'s `fetchSuggestions` re-read runs once per
 //     operator click, right after that click's POST, so the acted-on row
 //     leaves the list at once. It is operator-triggered and bounded by the
@@ -169,8 +169,13 @@ export const MERGED_POLL_INTERVAL_MS = 60_000;
  * enough that a burst of events cannot start a burst of 14-21s reads.
  */
 const MERGED_MIN_AGE_MS = MERGED_POLL_INTERVAL_MS / 2;
-/** A 24 hour figure that costs coord 12 to 20 seconds per read: read it seldom. */
+/** A 24 hour figure that is slow for coord, often far more than 5 seconds and
+ *  over 20 has been seen: read it seldom. */
 export const ECONOMICS_POLL_INTERVAL_MS = 300_000;
+/** Until coord first answers, the page has nothing to show and asks sooner. */
+export const ECONOMICS_RETRY_INTERVAL_MS = 60_000;
+/** Timers fire a little early or late; a tick this close to due is due. */
+const ECONOMICS_TICK_SLACK_MS = 5_000;
 const REFETCH_DEBOUNCE_MS = 250;
 const MAX_RECONNECT_ATTEMPTS = 5;
 
@@ -473,12 +478,20 @@ export function useMergePipelineData(
   // figures of the Train tab. A missed reading keeps the last answer and its
   // time, and is counted, so the page can say how old its figures are.
   const economicsAskedAtRef = useRef(0);
+  const economicsAnsweredRef = useRef(false);
   const readEconomics = useCallback(async (isCurrent: () => boolean) => {
     if (document.hidden) return; // rule 3: hidden tabs do not poll
+    // The timer ticks every minute; after the first answer most ticks pass.
+    const every = economicsAnsweredRef.current
+      ? ECONOMICS_POLL_INTERVAL_MS
+      : ECONOMICS_RETRY_INTERVAL_MS;
+    const age = Date.now() - economicsAskedAtRef.current;
+    if (age < every - ECONOMICS_TICK_SLACK_MS) return;
     economicsAskedAtRef.current = Date.now();
     try {
       const { byRepo } = readMergeEconomics(await fetchMergeEconomics());
       if (!isCurrent()) return;
+      economicsAnsweredRef.current = true;
       setEconomicsByRepo(byRepo);
       setEconomicsReadAt(Date.now());
       setEconomicsMissed(0);
@@ -489,17 +502,13 @@ export function useMergePipelineData(
   }, []);
   const { refresh: refreshEconomics } = useSingleFlightPoll(
     readEconomics,
-    ECONOMICS_POLL_INTERVAL_MS
+    ECONOMICS_RETRY_INTERVAL_MS
   );
   // A tab that was hidden skipped its readings: catch up when it is seen.
+  // `readEconomics` itself passes when the last reading is recent enough.
   useEffect(() => {
     const onVisibility = () => {
-      if (
-        !document.hidden &&
-        Date.now() - economicsAskedAtRef.current >= ECONOMICS_POLL_INTERVAL_MS
-      ) {
-        void refreshEconomics();
-      }
+      if (!document.hidden) void refreshEconomics();
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);

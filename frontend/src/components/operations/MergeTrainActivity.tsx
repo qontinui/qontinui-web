@@ -57,16 +57,17 @@ import {
 import { createLogger } from "@/lib/logger";
 import { httpBodyOf, httpStatusOf } from "@/components/admin/coord/httpStatus";
 import { fireKillSwitch } from "@/lib/api/operations/prMerge";
+import { usePresentationMode } from "@/components/presentation";
 import { CiRepoStrip } from "./CiRepoStrip";
 import { relativeTime } from "./utils";
 import type { MergeEnabledResponse } from "./mergeTypes";
 import {
-  SLOTS_FREE_THEMSELVES,
   formatChurnValue,
   formatDuration,
   mergeFiguresLine,
   perRepoCapHint,
   slotScopeNote,
+  slotsBusy,
   unreadFigure,
   type ChurnReading,
   type MergeFiguresRead,
@@ -172,6 +173,7 @@ function BannerIcon({ severity }: { severity: PauseSeverity }) {
 }
 
 function BannerRow({ banner }: { banner: TrainBanner }) {
+  const { presenting } = usePresentationMode();
   return (
     <div
       className="flex items-start gap-2 rounded-md border border-border bg-card/50 px-2.5 py-2"
@@ -188,6 +190,11 @@ function BannerRow({ banner }: { banner: TrainBanner }) {
           {banner.label}
         </p>
         <p className="text-xs text-muted-foreground">{banner.detail}</p>
+        {banner.coordReason && !presenting && (
+          <p className="text-xs text-muted-foreground">
+            Reason from coord: {banner.coordReason}
+          </p>
+        )}
       </div>
     </div>
   );
@@ -274,12 +281,14 @@ function TrainHeader({
               value={`${summary.slots.occupied}/${summary.slots.effective_cap}`}
               tone={
                 summary.slots.saturated && summary.slots.queued_depth > 0
-                  ? "text-amber-200"
+                  ? SEVERITY_TEXT[slotsBusy(summary.slots).severity]
                   : undefined
               }
               hint={
                 `${summary.slots.occupied} of ${summary.slots.effective_cap} merge slots are taken.` +
-                (summary.slots.saturated ? ` ${SLOTS_FREE_THEMSELVES}` : "") +
+                (summary.slots.saturated
+                  ? ` ${slotsBusy(summary.slots).meaning}`
+                  : "") +
                 // Through `perRepoCapHint`, so this stat does not assert the
                 // configured cap while the dequeue enforces a narrower one for
                 // some repo in the breakdown below.

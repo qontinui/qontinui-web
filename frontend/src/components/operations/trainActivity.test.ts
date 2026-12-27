@@ -1049,6 +1049,22 @@ describe("slot-cap saturation", () => {
     expect(dynamic?.detail).toBe(b?.detail);
   });
 
+  it.each([
+    ["fleet_offline_fallback", "Coord counts no CI runner online."],
+    ["capacity_unknown", "Coord cannot tell whether a CI runner is online."],
+  ])("asks for attention when the cap basis is %s", (cap_basis, says) => {
+    const b = buildTrainSummary(
+      { slots: slots({ cap_basis, cap_basis_reason: "why coord fell back" }) },
+      [],
+      NOW
+    ).banners.find((x) => x.code === "slots-saturated");
+    expect(b?.severity).toBe("blocking");
+    expect(b?.detail).toContain(says);
+    expect(b?.detail).not.toContain("not a fault");
+    expect(b?.detail).not.toContain("a slot frees up");
+    expect(b?.coordReason).toBe("why coord fell back");
+  });
+
   it("does not alarm when the queue drains quickly", () => {
     const s = buildTrainSummary(
       { slots: slots({ oldest_queued_wait_seconds: 20 }) },
@@ -2216,6 +2232,15 @@ describe("candidate-CI churn — per-repo rows", () => {
       value: null,
       note: "Unknown: nothing landed in the time coord looked at.",
     });
+    // Equal rounded figures do not prove that nothing was started early.
+    const equal = minutes({
+      candidate_ci_minutes_per_land: 47.4,
+      second_slot: { total_ci_minutes_per_land: 47.4 },
+    });
+    expect(equal.note).toContain(
+      "test runs started early have no measurable part"
+    );
+    expect(equal.note).not.toContain("no test run was started early");
   });
 
   it("proposal→land p90: null (nothing landed) stays null with coord's basis, never 0", () => {
