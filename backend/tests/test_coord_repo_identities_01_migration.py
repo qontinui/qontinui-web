@@ -321,16 +321,11 @@ def _assert_bare_dir_contract(engine: Engine) -> None:
         conn.execute(upsert, {"repo": "acme/original.1a2b3c4d"})
     with engine.begin() as conn:
         conn.execute(upsert, {"repo": "acme/existing"})
-    with engine.connect() as conn:
-        deferrable = conn.execute(
-            text(
-                "SELECT condeferrable AND NOT condeferred FROM pg_constraint "
-                "WHERE conname = :name "
-                "AND conrelid = to_regclass('coord.canonical_repos')"
-            ),
-            {"name": _BARE_DIR_INDEX},
-        ).scalar_one()
-    assert deferrable is True
+    # DEFERRABLE INITIALLY IMMEDIATE, which coord's concurrent
+    # ON CONFLICT (repo) registration depends on (not exercised here).
+    unique = constraint_state(engine, "canonical_repos", _BARE_DIR_INDEX)
+    assert unique is not None
+    assert unique.definition == "UNIQUE (effective_dir) DEFERRABLE"
     # Only a safe relative owner/name is accepted.
     for unsafe in (
         "../escape",
