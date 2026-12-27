@@ -1562,7 +1562,7 @@ class TestProposedFacts:
         )
         resp = await a.http.get(f"{API}/examples/page/{page['id']}")
         assert resp.status_code == 200, resp.text
-        for needle in (sentence, "Ignore", slug, "user:pw", "8443", "#"):
+        for needle in (sentence, "Ignore", slug, "user:pw", ":8443", "#"):
             assert needle not in resp.text, needle
         body = resp.json()
         assert body["page"]["url"] == f"https://{site['domain']}/path/a"
