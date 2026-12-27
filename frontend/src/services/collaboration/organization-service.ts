@@ -36,7 +36,6 @@ export interface OrganizationService {
   updateMemberRole(...args: unknown[]): Promise<any>;
   transferOwnership(...args: unknown[]): Promise<any>;
   listInvitations(...args: unknown[]): Promise<any>;
-  acceptInvitation(...args: unknown[]): Promise<any>;
   cancelInvitation(...args: unknown[]): Promise<any>;
   switchOrganization(...args: unknown[]): Promise<any>;
   getCurrentOrganization(...args: unknown[]): unknown;
