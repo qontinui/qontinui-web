@@ -61,6 +61,9 @@ describe("CoordVerificationPage", () => {
         .getAttribute("data-health-level")
     ).toBe("green");
     expect(
+      screen.getByTestId("coord-verification-health").textContent
+    ).toContain("20 of 52 checked (38%), the rule asks for 100%");
+    expect(
       screen.getByTestId("coord-verification-unknowns").textContent
     ).toContain("no_stated_criteria: 9 · surface_unreachable: 3");
     // Pre-land review is its own block, beside coverage — never inside it.
