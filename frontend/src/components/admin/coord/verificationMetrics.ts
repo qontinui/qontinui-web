@@ -86,7 +86,8 @@ export interface VerificationUnknowns {
   oldest_unverified_age_secs: number | null;
   /**
    * Selected, not yet checked, and first shipped more than 7 days ago. Absent
-   * or null is unknown.
+   * or null is unknown. A window of 7 days or less holds no such unit, so its
+   * 0 says nothing.
    */
   selected_overdue_7d?: number | null;
   recheck_pending: number;
@@ -520,7 +521,10 @@ export function perDay(n: number, days: number): string {
 
 export interface CheckedView {
   line: string;
-  /** True when finished work waited over 7 days, or when that is unknown. */
+  /**
+   * True when finished work waited over 7 days, or when that is unknown. In a
+   * window too short to show it: when less was checked than the rule asks for.
+   */
   attention: boolean;
 }
 
@@ -534,12 +538,16 @@ export function checkedAgainstRule(m: PopulatedMetrics): CheckedView | null {
   });
   const asks = m.sampling?.effective_rate_bp;
   const overdue = m.unknowns.selected_overdue_7d;
-  const waited =
-    overdue == null
+  const tooShort = m.window.days <= 7;
+  const waited = tooShort
+    ? "waiting over 7 days is not visible in this window"
+    : overdue == null
       ? "waiting over 7 days: unknown"
       : overdue > 0
         ? `${overdue} waited over 7 days`
         : null;
+  const belowRule =
+    asks == null || cov.verified_disjoint * 10_000 < asks * cov.population;
   return {
     line: [
       `${cov.verified_disjoint} of ${cov.population} checked (${share}), ${
@@ -550,7 +558,7 @@ export function checkedAgainstRule(m: PopulatedMetrics): CheckedView | null {
       `${perDay(cov.verified_disjoint, m.window.days)} checked a day, ${perDay(m.population, m.window.days)} landed a day`,
       ...(waited ? [waited] : []),
     ].join(" · "),
-    attention: waited !== null,
+    attention: tooShort ? belowRule : waited !== null,
   };
 }
 
@@ -1047,7 +1055,8 @@ export interface VerificationHealth {
 /**
  * Green only when coord looked, something was verified, the checker is
  * demonstrably keeping up, and nothing selected has waited over 7 days (an
- * unknown count is not "nothing"). Everything else is amber — "waiting, or we
+ * unknown count is not "nothing"; a window too short to show such work is
+ * green only when the share the rule asks for was checked). Everything else is amber — "waiting, or we
  * do not know" (style guide R3's two amber cases). Never red: a refutation is
  * an INFORM to the operator, and the fix is an agent's to make.
  */
