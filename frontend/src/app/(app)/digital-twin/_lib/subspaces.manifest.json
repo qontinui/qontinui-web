@@ -730,13 +730,15 @@
       "layer": "coord",
       "twin": "process",
       "stages": ["operate"],
-      "description": "The tenant's fleet machines as first-class entities — report freshness, resource headroom, watched services, attributed CI runners and identity conflicts.",
-      "research_status": "implemented",
-      "research_doc": "theory/process-twin.md",
+      "description": "The tenant's machines: report freshness, resource headroom, watched services, CI runners, identity conflicts. How far load slows work is not recorded yet.",
+      "research_status": "partial",
+      "research_doc": "theory/machine-load.md",
       "query_kind": "parameterized",
       "coord_query_tool": "coord_query_computers",
       "observer_module": "computers.rs",
-      "ask_via": "ask-the-twin"
+      "ask_via": "ask-the-twin",
+      "plan": "2026-12-26-nothing-records-how-much-slower-a-loaded-server-runs-its-sessions",
+      "areas": ["machine-resources"]
     },
     {
       "id": "action_expectations",
