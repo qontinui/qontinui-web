@@ -751,8 +751,10 @@ def install_default_tasks(service: SchedulerService) -> None:
     # call; a release not seen before is downloaded and hashed (~140 MB each,
     # up to six on an empty Redis), hence the timeout. Kill switch:
     # QONTINUI_SCHEDULER_RUNNER_RELEASE_VERIFY_ENABLED=0, which freezes the
-    # served release at the last verified one.
-    if settings.REDIS_ENABLED:
+    # served release at the last verified one. Not in development (the literal
+    # value; production reports "staging"): a dev or CI boot must not download
+    # installers, so there the download page says no release was checked yet.
+    if settings.REDIS_ENABLED and settings.ENVIRONMENT != "development":
         from app.services.runner_releases import REFRESH_INTERVAL_SECONDS
 
         service.register(

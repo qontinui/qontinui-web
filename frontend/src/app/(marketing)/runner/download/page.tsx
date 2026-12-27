@@ -13,6 +13,7 @@ import {
 import Link from "next/link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { runnerUnavailableSentence } from "@/lib/runner-release";
 
 type Platform = "windows" | "macos" | "linux" | "unknown";
 type AssetKind = "msi" | "exe" | "dmg" | "appimage" | "deb";
@@ -48,7 +49,6 @@ interface LatestRelease {
 // at a version-free redirect.
 const LATEST_ENDPOINT = "/api/v1/releases/runner/latest";
 const DOWNLOAD_ENDPOINT = "/api/v1/releases/runner/download";
-const RELEASES_PAGE = "https://github.com/qontinui/qontinui-runner/releases";
 
 function detectPlatform(): Platform {
   if (typeof window === "undefined") return "unknown";
@@ -196,7 +196,8 @@ export default function DownloadPage() {
     setTimeout(() => setDownloading(null), 2000);
   };
 
-  const releaseUrl = release?.html_url ?? RELEASES_PAGE;
+  const releaseUrl = release?.available ? release.html_url : null;
+  const unavailable = loadError || (release !== null && !release.available);
   const detectedAssets =
     platform !== "unknown" ? assetsByPlatform[platform] : [];
   const recommended = detectedAssets[0];
@@ -216,8 +217,8 @@ export default function DownloadPage() {
                 <span className="font-semibold">{release.version}</span>
                 {release.prerelease ? " (Beta)" : ""}
               </>
-            ) : loadError || release ? (
-              "Browse all releases on GitHub below."
+            ) : unavailable ? (
+              runnerUnavailableSentence(release?.reason)
             ) : (
               "Loading latest version…"
             )}
@@ -236,7 +237,7 @@ export default function DownloadPage() {
       </section>
 
       {/* Detected Platform Callout */}
-      {platform !== "unknown" && (
+      {platform !== "unknown" && !unavailable && (
         <section className="container mx-auto px-4 pb-8">
           <div className="max-w-4xl mx-auto">
             <div className="bg-primary/10 border border-primary/30 rounded-lg p-6">
@@ -322,64 +323,68 @@ export default function DownloadPage() {
       </section>
 
       {/* Downloads */}
-      <section className="container mx-auto px-4 pb-16">
-        <div className="max-w-4xl mx-auto space-y-8">
-          <PlatformDownloads
-            platform="windows"
-            icon="🪟"
-            currentPlatform={platform}
-            assets={assetsByPlatform.windows}
-            loading={!release && !loadError}
-            downloading={downloading}
-            onDownload={handleDownload}
-          />
-          <PlatformDownloads
-            platform="macos"
-            icon="🍎"
-            currentPlatform={platform}
-            assets={assetsByPlatform.macos}
-            loading={!release && !loadError}
-            downloading={downloading}
-            onDownload={handleDownload}
-          />
-          <PlatformDownloads
-            platform="linux"
-            icon="🐧"
-            currentPlatform={platform}
-            assets={assetsByPlatform.linux}
-            loading={!release && !loadError}
-            downloading={downloading}
-            onDownload={handleDownload}
-          />
-        </div>
-      </section>
+      {!unavailable && (
+        <section className="container mx-auto px-4 pb-16">
+          <div className="max-w-4xl mx-auto space-y-8">
+            <PlatformDownloads
+              platform="windows"
+              icon="🪟"
+              currentPlatform={platform}
+              assets={assetsByPlatform.windows}
+              loading={!release}
+              downloading={downloading}
+              onDownload={handleDownload}
+            />
+            <PlatformDownloads
+              platform="macos"
+              icon="🍎"
+              currentPlatform={platform}
+              assets={assetsByPlatform.macos}
+              loading={!release}
+              downloading={downloading}
+              onDownload={handleDownload}
+            />
+            <PlatformDownloads
+              platform="linux"
+              icon="🐧"
+              currentPlatform={platform}
+              assets={assetsByPlatform.linux}
+              loading={!release}
+              downloading={downloading}
+              onDownload={handleDownload}
+            />
+          </div>
+        </section>
+      )}
 
       {/* GitHub Releases */}
-      <section className="container mx-auto px-4 pb-16">
-        <div className="max-w-4xl mx-auto">
-          <div className="bg-card rounded-lg border border-border p-6">
-            <div className="flex items-center gap-3 mb-4">
-              <Github className="w-6 h-6 text-muted-foreground" />
-              <h2 className="text-xl font-semibold text-foreground">
-                GitHub Releases
-              </h2>
+      {releaseUrl && (
+        <section className="container mx-auto px-4 pb-16">
+          <div className="max-w-4xl mx-auto">
+            <div className="bg-card rounded-lg border border-border p-6">
+              <div className="flex items-center gap-3 mb-4">
+                <Github className="w-6 h-6 text-muted-foreground" />
+                <h2 className="text-xl font-semibold text-foreground">
+                  GitHub Releases
+                </h2>
+              </div>
+              <p className="text-muted-foreground mb-4">
+                All releases are available on GitHub with checksums and release
+                notes.
+              </p>
+              <a
+                href={releaseUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 bg-foreground hover:bg-foreground/90 text-background px-4 py-2 rounded-lg font-semibold transition-colors"
+              >
+                <Github className="w-4 h-4" />
+                View on GitHub
+              </a>
             </div>
-            <p className="text-muted-foreground mb-4">
-              All releases are available on GitHub with checksums and release
-              notes.
-            </p>
-            <a
-              href={releaseUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 bg-foreground hover:bg-foreground/90 text-background px-4 py-2 rounded-lg font-semibold transition-colors"
-            >
-              <Github className="w-4 h-4" />
-              View on GitHub
-            </a>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* Installation Instructions */}
       <section className="container mx-auto px-4 py-16">

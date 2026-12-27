@@ -16,6 +16,7 @@ import {
   HardDrive,
   Loader2,
 } from "lucide-react";
+import { runnerUnavailableSentence } from "@/lib/runner-release";
 
 type Platform = "windows" | "macos" | "linux";
 
@@ -324,6 +325,15 @@ export default function DownloadPage() {
                     </div>
                   );
                 })
+              ) : !release?.available ? (
+                <div className="p-4 rounded-lg border border-border bg-muted/40">
+                  <div className="flex items-start gap-3">
+                    <AlertCircle className="w-5 h-5 text-muted-foreground flex-shrink-0 mt-0.5" />
+                    <p className="text-sm text-muted-foreground">
+                      {runnerUnavailableSentence(release?.reason)}
+                    </p>
+                  </div>
+                </div>
               ) : (
                 <div className="p-4 rounded-lg border border-border bg-muted/40">
                   <div className="flex items-start gap-3">
@@ -349,16 +359,18 @@ export default function DownloadPage() {
                 </div>
               )}
 
-              <div className="pt-4 border-t border-border">
-                <Link
-                  href={RELEASES_PAGE}
-                  target="_blank"
-                  className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
-                >
-                  <ExternalLink className="w-4 h-4" />
-                  View all releases on GitHub
-                </Link>
-              </div>
+              {release?.available && (
+                <div className="pt-4 border-t border-border">
+                  <Link
+                    href={RELEASES_PAGE}
+                    target="_blank"
+                    className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                    View all releases on GitHub
+                  </Link>
+                </div>
+              )}
             </CardContent>
           </Card>
 

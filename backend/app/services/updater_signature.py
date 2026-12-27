@@ -18,7 +18,7 @@ carry only the file name, which holds the version too.
 
 Only the prehashed algorithm ``ED`` (Ed25519 over BLAKE2b-512) is accepted. The
 older ``Ed`` signs the whole file at once, so checking it would need the whole
-installer in memory; ``tauri`` never writes it.
+installer in memory; current ``tauri`` writes ``ED``.
 """
 
 from __future__ import annotations
@@ -67,7 +67,8 @@ class VerifiedSignature:
     signature: bytes
     #: The signed ``version:`` field; ``None`` on a legacy signature.
     version: Version | None
-    #: The version inside the signed file name, when it is a Runner installer.
+    #: The version inside the signed file name, when that is the name of the x64
+    #: Windows installer.
     file_version: Version | None
 
     def covers(self, blake2b_digest: bytes) -> bool:
@@ -101,6 +102,10 @@ def _b64(text: str, what: str, length: int | None = None) -> bytes:
         raw = base64.b64decode(text, validate=True)
     except (binascii.Error, ValueError) as e:
         raise SignatureRefused(f"{what} is not base64") from e
+    if base64.b64encode(raw).decode() != text:
+        # Unused bits set: another spelling of the same bytes, which other
+        # readers may refuse.
+        raise SignatureRefused(f"{what} is not canonical base64")
     if length is not None and len(raw) != length:
         raise SignatureRefused(f"{what} has the wrong length")
     return raw
