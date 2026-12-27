@@ -444,7 +444,7 @@ _UNTRACED: dict[str, tuple[str, frozenset[str]]] = {
     ),
     "app.api.v1.endpoints.fleet_targets": (
         "device-owner scoped reads and the platform-admin-only project.apps "
-        "config read/edit (project.apps is not partitioned by tenant yet); only "
+        "config read/edit (project.apps has no tenant column by decision); only "
         "the designation PUT/DELETE resolve a tenant (they forward it to coord's "
         "binding-checked test-targets writer)",
         frozenset(
