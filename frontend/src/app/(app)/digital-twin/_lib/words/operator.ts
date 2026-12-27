@@ -516,12 +516,13 @@ export const operatorWords: TwinWords = {
         case "unavailable":
           return "unavailable — a live serving element is gone";
         case "unknown":
-          return "unknown — the observer could not read this for your tenant";
+          return "unknown — the observer gave no usable verdict for your tenant";
         default:
           return driftClass ? `classified “${driftClass}”` : "unclassified";
       }
     },
-    nothingRead: "unknown — the reading covered none of it",
+    nothingRead:
+      "unknown — the observer reports no drift, but at least one part was not read",
     headline: (name, drift) => `${name} is ${drift}.`,
     trust: ({ coverage, credibility, age, bucket, provenance }) => {
       const trust = `Coverage ${coverage ?? "—"}, credibility ${credibility ?? "—"}`;
