@@ -12,6 +12,8 @@ import structlog
 from PIL import Image, ImageOps
 from PIL.Image import Image as PILImage
 
+from app.services.image_decode_guard import open_upload
+
 logger = structlog.get_logger(__name__)
 
 # Thumbnail size presets (width, height)
@@ -42,7 +44,7 @@ def _generate_single_thumbnail(
     """
     try:
         # Open image from bytes
-        img: PILImage = Image.open(io.BytesIO(image_data))
+        img: PILImage = open_upload(image_data)
 
         # Convert RGBA to RGB with white background if needed
         if img.mode == "RGBA":
@@ -131,6 +133,9 @@ class ImageProcessingService:
             )
             thumbnails = {}
 
+            # Refuse an image too large to decode before starting a process
+            open_upload(image_data).close()
+
             # Use ProcessPoolExecutor for CPU-bound thumbnail generation
             with ProcessPoolExecutor(max_workers=max_workers) as executor:
                 # Submit all thumbnail generation tasks
@@ -199,7 +204,7 @@ class ImageProcessingService:
         """
         try:
             # Open image from bytes
-            img: PILImage = Image.open(io.BytesIO(image_data))
+            img: PILImage = open_upload(image_data)
 
             # Convert RGBA to RGB with white background if needed
             if img.mode == "RGBA":
@@ -316,7 +321,7 @@ class ImageProcessingService:
         """
         try:
             # Open image from bytes
-            img: PILImage = Image.open(io.BytesIO(image_data))
+            img: PILImage = open_upload(image_data)
 
             # Convert RGBA to RGB with white background if needed
             if img.mode == "RGBA" and target_format.lower() in ("jpeg", "jpg"):

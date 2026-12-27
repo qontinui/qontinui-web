@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import structlog
 from PIL import Image
 
+from app.services.image_decode_guard import open_upload
 from app.services.storage import S3Backend, object_storage
 
 if TYPE_CHECKING:
@@ -58,7 +59,7 @@ class TemplateCandidateStorageService:
             WebP-encoded thumbnail bytes
         """
         try:
-            image: Image.Image = Image.open(io.BytesIO(image_data))
+            image = open_upload(image_data)
 
             # Convert to RGB if necessary (WebP doesn't support all modes)
             if image.mode in ("RGBA", "LA") or (

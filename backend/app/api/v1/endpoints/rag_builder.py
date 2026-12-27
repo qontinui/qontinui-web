@@ -5,13 +5,11 @@ and transitions stored in project rag_config.
 """
 
 import base64
-import io
 from typing import Any
 from uuid import UUID
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, status
-from PIL import Image
 from pydantic import BaseModel
 from qontinui_schemas.api.rag import EmbeddingResultsRequest, EmbeddingResultsResponse
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +20,7 @@ from app.crud.runner_session import get_active_session_for_project
 from app.middleware.error_handler import not_found_error
 from app.models.organization import PermissionLevel
 from app.models.user import User
+from app.services.image_decode_guard import open_upload
 from app.services.permission_service import permission_service
 from app.services.rag_builder import rag_builder_service
 
@@ -41,7 +40,7 @@ def extract_dimensions_from_data_url(data_url: str) -> tuple[int, int] | None:
             return None
 
         image_data = base64.b64decode(encoded)
-        with Image.open(io.BytesIO(image_data)) as img:
+        with open_upload(image_data) as img:
             return (img.size[0], img.size[1])
     except Exception as e:
         logger.debug(

@@ -7,7 +7,6 @@ in captured screenshots. Delegates to:
 - RegionAnalyzer: Fallback region detection (DEPRECATED - removed)
 """
 
-import io
 from uuid import UUID
 
 import structlog
@@ -17,7 +16,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.middleware.error_handler import validation_error
 from app.models.capture import CaptureDetectedElement, CaptureScreenshot, CaptureSession
+from app.services.image_decode_guard import open_upload
+from app.services.image_sniff import ImageRefused
 from app.services.object_storage import object_storage
 
 # DEPRECATED: CV-heavy service removed - moved to qontinui library
@@ -75,10 +77,12 @@ class ElementDetectionService:
 
         # Download the screenshot
         try:
-            # Extract key from URL
-            image_key = screenshot.image_url.split("/")[-1]
-            image_data = object_storage.download_file(image_key)
-            image = Image.open(io.BytesIO(image_data))
+            image_key = object_storage.backend.key_from_object_url(screenshot.image_url)
+            if image_key is None:
+                raise ValueError("image_url is not an object of this storage")
+            image = open_upload(object_storage.download_file(image_key))
+        except ImageRefused as e:
+            raise validation_error(e.message, "screenshot") from e
         except Exception as e:
             logger.error(
                 "failed_to_load_screenshot",

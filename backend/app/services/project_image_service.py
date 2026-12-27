@@ -17,6 +17,8 @@ from app.core.error_codes import ErrorCode
 from app.middleware.error_handler import validation_error
 from app.models.project_assets import ProjectImage
 from app.schemas.project_assets import ProjectImageResponse
+from app.services.image_decode_guard import open_upload
+from app.services.image_sniff import ImageRefused
 from app.services.object_storage import object_storage
 from app.services.storage_service import StorageService
 from app.utils.png_save import save_png
@@ -231,8 +233,14 @@ class ProjectImageService:
 
         Returns:
             Tuple of (width, height, PIL Image)
+
+        Raises:
+            HTTPException: If the image is unreadable or too large to decode
         """
-        img = Image.open(io.BytesIO(file_data))
+        try:
+            img = open_upload(file_data)
+        except ImageRefused as e:
+            raise validation_error(e.message, "file") from e
         width, height = img.size
         return width, height, img
 
@@ -256,8 +264,11 @@ class ProjectImageService:
 
         Returns:
             Tuple of (cropped_bytes, width, height, cropped PIL Image)
+
+        Raises:
+            ImageRefused: If the image is unreadable or too large to decode
         """
-        img = Image.open(io.BytesIO(image_data))
+        img = open_upload(image_data)
         cropped = img.crop((x, y, x + width, y + height))
 
         # Convert to PNG bytes
