@@ -25,6 +25,10 @@ import { EditorPanel } from "./EditorPanel";
 import { ResultsPanel } from "./ResultsPanel";
 import { SaveImageDialog } from "./SaveImageDialog";
 import { MaskEditor } from "@/components/mask-editor";
+import {
+  areaInStateImage,
+  placeNewStateImage,
+} from "@/lib/extraction-placement";
 import { prepareStateImageCreation } from "@/lib/state-image-creator";
 import { createImageAsset, findImageByData } from "@/lib/image-library-utils";
 import { projectService } from "@/services/service-factory";
@@ -155,6 +159,7 @@ export const ImageExtractionPage: React.FC = () => {
   // Handle saving the image
   const handleSaveImage = useCallback(async () => {
     if (!extractedResult) return;
+    const { bounds, placement } = extractedResult;
 
     try {
       // First, check if this image already exists in the library
@@ -174,7 +179,7 @@ export const ImageExtractionPage: React.FC = () => {
           extractedResult.croppedImage,
           saveDialog.imageName,
           "image_extraction",
-          { monitors: extractedResult.monitors }
+          { monitors: placement?.monitors.map((m) => m.index) }
         );
 
         // Add mask to imageAsset if present
@@ -231,6 +236,10 @@ export const ImageExtractionPage: React.FC = () => {
           return;
         }
 
+        const area = placement
+          ? areaInStateImage(placement, targetStateImage.monitors)
+          : bounds;
+
         // Create the new pattern
         const newPattern = {
           id: `pattern_${Date.now()}`,
@@ -238,15 +247,15 @@ export const ImageExtractionPage: React.FC = () => {
           imageId: imageAsset.id,
           fixed: saveDialog.fixedLocation,
           searchRegions:
-            saveDialog.fixedLocation && extractedResult.bounds
+            saveDialog.fixedLocation && area
               ? [
                   {
                     id: `search_region_${Date.now()}`,
                     name: "Extraction Region",
-                    x: extractedResult.bounds.x,
-                    y: extractedResult.bounds.y,
-                    width: extractedResult.bounds.width,
-                    height: extractedResult.bounds.height,
+                    x: area.x,
+                    y: area.y,
+                    width: area.width,
+                    height: area.height,
                   },
                 ]
               : [],
@@ -274,19 +283,29 @@ export const ImageExtractionPage: React.FC = () => {
         toast.success(
           isNewImage
             ? `Added pattern to ${targetStateImage.name} (image saved to library)`
-            : `Added pattern to ${targetStateImage.name}`
+            : `Added pattern to ${targetStateImage.name}`,
+          saveDialog.fixedLocation && !area
+            ? {
+                description:
+                  "No search region was saved: the extraction is not on " +
+                  `the monitor of ${targetStateImage.name} alone.`,
+              }
+            : undefined
         );
       } else {
         // createStateImage mode
+        const { monitors, area } = placement
+          ? placeNewStateImage(placement)
+          : { monitors: undefined, area: bounds };
         const searchRegion =
-          saveDialog.fixedLocation && extractedResult.bounds
+          saveDialog.fixedLocation && area
             ? {
                 id: `search_region_${Date.now()}`,
                 name: "Extraction Region",
-                x: extractedResult.bounds.x,
-                y: extractedResult.bounds.y,
-                width: extractedResult.bounds.width,
-                height: extractedResult.bounds.height,
+                x: area.x,
+                y: area.y,
+                width: area.width,
+                height: area.height,
               }
             : undefined;
 
@@ -297,6 +316,7 @@ export const ImageExtractionPage: React.FC = () => {
             source: "image-extraction",
             fixed: saveDialog.fixedLocation,
             searchRegion: searchRegion,
+            monitors,
           },
           saveDialog.selectedStateId,
           states,
