@@ -275,7 +275,12 @@ export interface ActionConfig {
   };
 
   // === Find/Search Options (BaseFindOptions) ===
-  similarity?: number; // Minimum similarity threshold (0.0-1.0)
+  // A find action's own search options. The library reads them here, not flat.
+  searchOptions?: {
+    similarity?: number; // Minimum similarity threshold (0.0-1.0)
+    timeout?: number; // Maximum search time in milliseconds
+    [key: string]: unknown;
+  };
   searchRegions?: Region[]; // Regions to search within
   captureImage?: boolean; // Capture image of match for logging
   useDefinedRegion?: boolean; // Use defined regions instead of searching
@@ -284,7 +289,6 @@ export interface ActionConfig {
   searchType?: "FIRST" | "ALL" | "BEST" | "EACH"; // Type of search
   maxMatches?: number; // Maximum matches to return
   minMatches?: number; // Minimum matches required for success
-  timeout?: number; // Maximum search time in seconds
   pollInterval?: number; // Time between search attempts
 
   // === Match Adjustment Options ===
