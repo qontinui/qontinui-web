@@ -1485,6 +1485,9 @@ describe("repo rows", () => {
       failed: false,
     });
     expect(row.candidateP90.text).toBe(DASH);
+    expect(row.candidateP90.reason).toBe(
+      "coord's merge economics has no row for this repo"
+    );
   });
 
   it("vacuously green main renders – and is amber", () => {
