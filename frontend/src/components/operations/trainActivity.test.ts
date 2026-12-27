@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   buildRepoTrainRows,
   buildTrainSummary,
+  deriveMergePace,
   deriveRepoChurn,
   effectiveMergeStatus,
   fallbackMergeStatus,
@@ -2302,7 +2303,11 @@ describe("candidate-CI churn — per-repo rows", () => {
   });
 
   it("all unknown / no economics row: every reading is null and says why", () => {
-    for (const econ of [{}, undefined]) {
+    for (const [econ, why] of [
+      [{}, "coord served no merge economics for this repo"],
+      // No map at all: coord has not answered yet, which is not "served none".
+      [undefined, expect.stringContaining("Still reading")],
+    ] as const) {
       const [row] = buildRepoTrainRows(
         [],
         [pr({ repo: WEB })],
@@ -2317,9 +2322,7 @@ describe("candidate-CI churn — per-repo rows", () => {
         row.churn.proposalAgeAtLandP90,
       ]) {
         expect(reading.value).toBeNull();
-        expect(reading.note).toBe(
-          "coord served no merge economics for this repo"
-        );
+        expect(reading.note).toEqual(why);
       }
     }
   });
@@ -2343,6 +2346,46 @@ describe("candidate-CI churn — per-repo rows", () => {
     expect(formatChurnValue(15)).toBe("15");
     expect(formatChurnValue(47.4)).toBe("47.4");
     expect(formatChurnValue(47.44)).toBe("47.4");
+  });
+});
+
+describe("deriveMergePace", () => {
+  const day = { window_hours: 24, lands_in_window: 3 };
+
+  it("says how often the train merges and how long most tests take", () => {
+    expect(
+      deriveMergePace({
+        ...day,
+        candidate_ci_p90_secs: 14_150.6,
+        sample_size: 13,
+      })
+    ).toEqual({
+      text: "train merges every 8 h, most tests take under 3 h 56 min",
+      detail:
+        "3 changes merged by the train in the last 24 hours. 9 of 10 merge test runs finished within 3 h 56 min (13 runs).",
+    });
+  });
+
+  it("nothing merged is a fact, not an unknown", () => {
+    expect(
+      deriveMergePace({
+        ...day,
+        lands_in_window: 0,
+        candidate_ci_p90_secs: 3_400,
+      }).text
+    ).toBe("train merged nothing in 24 h, most tests take under 57 min");
+  });
+
+  it("names an unmeasured test time and an unknown pace", () => {
+    for (const p90 of [null, undefined, 0]) {
+      expect(deriveMergePace({ ...day, candidate_ci_p90_secs: p90 }).text).toBe(
+        "train merges every 8 h, test time unknown"
+      );
+    }
+    expect(deriveMergePace(undefined).text).toBe("merge pace unknown");
+    expect(deriveMergePace({ lands_in_window: 3 }).text).toBe(
+      "merge pace unknown"
+    );
   });
 });
 
