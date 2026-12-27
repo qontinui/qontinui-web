@@ -650,6 +650,12 @@ export interface SlotSaturation {
   /** The cap actually applied, whatever set it. Never 0. */
   effective_cap: number;
   dynamic: boolean;
+  /**
+   * Why `effective_cap` is that number: `static`, `clamped` (to the online CI
+   * runners), `model` (from the free CI places), or one of the fallbacks to
+   * the configured cap. Absent from an older coord.
+   */
+  cap_basis?: string | null;
   /** Online (idle+busy) CI runners; `null` when the cap is static. */
   online_ci_runners?: number | null;
   occupied: number;

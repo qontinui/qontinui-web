@@ -1896,6 +1896,19 @@ describe("slot-cap saturation", () => {
     expect(note).toContain("YOUR TENANT's");
   });
 
+  it("names the CI runners only when coord says the cap comes from them", () => {
+    for (const cap_basis of ["clamped", "model"]) {
+      expect(
+        slotScopeNote(slots({ tenant_scoped: true, cap_basis }))
+      ).toContain("your own CI runners");
+    }
+    for (const cap_basis of ["static", "capacity_unknown", undefined]) {
+      expect(
+        slotScopeNote(slots({ tenant_scoped: true, cap_basis }))
+      ).not.toContain("CI runners");
+    }
+  });
+
   it("says both are fleet-wide only when coord reports an untenanted read", () => {
     const note = slotScopeNote(slots({ tenant_scoped: false }));
     expect(note).toContain("both fleet-wide");
@@ -2293,7 +2306,7 @@ describe("candidate-CI churn — per-repo rows", () => {
     for (const [econ, why] of [
       [{}, "coord served no merge economics for this repo"],
       // No map at all: coord has not answered yet, which is not "served none".
-      [undefined, expect.stringContaining("Still reading")],
+      [undefined, expect.stringContaining("Coord has not answered yet")],
     ] as const) {
       const [row] = buildRepoTrainRows(
         [],
