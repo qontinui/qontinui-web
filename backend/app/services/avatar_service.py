@@ -10,6 +10,8 @@ from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.services.image_decode_guard import open_upload
+from app.services.image_sniff import ImageRefused
 from app.services.object_storage import object_storage
 from app.services.storage_service import StorageService
 
@@ -125,14 +127,14 @@ class AvatarService:
 
         # Process image
         try:
-            image = Image.open(file.file)
+            image = open_upload(file.file)
 
             # Validate it's actually an image
             image.verify()
 
             # Reopen for processing (verify closes the file)
             await file.seek(0)
-            image = Image.open(file.file)
+            image = open_upload(file.file)
 
             # Resize image
             processed_image = self._resize_image(image)
@@ -196,6 +198,10 @@ class AvatarService:
                 # Return URL path
                 return f"/uploads/avatars/{filename}"
 
+        except ImageRefused as e:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=e.message
+            ) from e
         except Exception as e:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
