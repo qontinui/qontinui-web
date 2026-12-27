@@ -1,7 +1,7 @@
 """prwatch token 01 — drop project.pr_watch_state.github_token
 
 Revision ID: prwatch_token_01
-Revises: cinode_06_ci_node_directives
+Revises: push_devices_client_build_01
 Create Date: 2026-11-28
 
 ``project.pr_watch_state.github_token`` (``text NOT NULL DEFAULT ''``) was a
@@ -22,7 +22,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "prwatch_token_01"
-down_revision: str = "cinode_06_ci_node_directives"
+down_revision: str = "push_devices_client_build_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
