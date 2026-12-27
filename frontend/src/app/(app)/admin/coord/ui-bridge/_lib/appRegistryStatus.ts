@@ -28,7 +28,7 @@
  * every row of `project.apps` to an active platform admin (anyone else gets a
  * 403), and the runner's own `GET /apps` lists every row of its database's
  * apps table (qontinui-runner `spec_api/apps.rs` `handle_list_apps`), which
- * on a runner bound to the shared database is that same table. Each half is
+ * on a runner using the web backend's database is that same table. Each half is
  * then a {@link RegistryRead} of `not-read`, and the panel renders its reason
  * as a labelled UNKNOWN.
  *
