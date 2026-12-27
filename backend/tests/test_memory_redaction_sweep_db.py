@@ -20,9 +20,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from structlog.testing import capture_logs
 
+from app.api.v1.api import api_router
 from app.api.v1.endpoints.memory import MemoryPrincipal
-from app.api.v1.endpoints.memory_redaction_sweep import router as sweep_router
-from app.services import memory_redaction_sweep as sweep
 from app.services import memory_store as store
 from app.services.memory_vectors import EMBEDDING_MODEL_TAG
 from tests.conftest import pgvector_test_engine
@@ -53,7 +52,9 @@ class Planted:
     def __init__(self, engine: AsyncEngine) -> None:
         self.engine = engine
         self.mc = MemoryClient(engine)
-        self.mc.client.app.include_router(sweep_router, prefix="/api/v1/memory")  # type: ignore[attr-defined]
+        # The whole API as `app.main` mounts it, so these tests also prove that
+        # the route is registered.
+        self.mc.client.app.include_router(api_router, prefix="/api/v1")  # type: ignore[attr-defined]
         self.tenant = self.mc.tenant_id
         self.secrets: list[str] = []
 
@@ -261,8 +262,18 @@ class TestDryRun:
                 "held": state == "deleted",
                 "lines": [1],
             } in page["rows"]
-        listed = planted.mc.client.get("/api/v1/memory/records").json()["records"]
-        assert len(listed) == 2, "the list route hides the other three"
+
+    def test_counts_rows_the_list_route_hides(self, planted: Planted) -> None:
+        live = planted.memory(planted.url())
+        planted.memory(planted.url(), is_tombstone=True)
+        client = planted.mc.client
+
+        listed = client.get("/api/v1/memory/records").json()["records"]
+        response = client.post("/api/v1/memory/redaction-sweep", json={})
+
+        assert [r["memory_id"] for r in listed] == [str(live)]
+        assert response.status_code == 200
+        assert response.json()["rows_matched"] == 2
 
     def test_names_the_title_as_line_0(self, planted: Planted) -> None:
         planted.memory(f"one\ntwo\n{planted.url()}", title=f"pw {planted.url()}")
@@ -435,6 +446,8 @@ class TestApply:
     def test_an_edit_after_the_count_is_kept(
         self, planted: Planted, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        from app.services import memory_redaction_sweep as sweep
+
         kept, cleaned = (planted.memory(f"{i} {planted.url()}") for i in range(2))
         edited = f"rewritten by hand, {planted.url()}"
         apply = sweep._apply
