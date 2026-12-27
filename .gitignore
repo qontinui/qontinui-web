@@ -35,6 +35,7 @@ poetry.lock
 # frontend/scripts block below.
 backend/scripts/*
 !backend/scripts/backfill_github_identities.py
+!backend/scripts/check_compiled_bytecode.py
 !backend/scripts/dev_local_idp.py
 !backend/scripts/export_openapi.py
 !backend/scripts/export_test_coverage.py

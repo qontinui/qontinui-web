@@ -1,3 +1,17 @@
+import contextlib
+import faulthandler
+import signal
+
+# First, so that a start stuck in one of the imports below can still be asked
+# where it is: `docker kill -s USR1` prints every thread's stack to stderr and
+# the process goes on. The image label org.qontinui.web-candidate=1 (Dockerfile)
+# tells qontinui-stack's deploy.sh that this handler is here; without it the
+# signal ends the process. Windows has no SIGUSR1, and a stderr replaced by an
+# object without a file descriptor (pytest --capture=sys) cannot take a dump.
+if hasattr(signal, "SIGUSR1"):
+    with contextlib.suppress(AttributeError, OSError, RuntimeError, ValueError):
+        faulthandler.register(signal.SIGUSR1)
+
 import asyncio
 import os
 import time
@@ -394,6 +408,23 @@ def _boot_side_effects_disabled() -> bool:
     return os.getenv("TESTING") == "1"
 
 
+def _is_deploy_candidate() -> bool:
+    """True when this process only proves that its image can start.
+
+    ``QONTINUI_WEB_CANDIDATE=1`` is set by qontinui-stack's ``deploy.sh`` on a
+    second container, started beside the serving one against the same database
+    and coord. So a candidate runs every startup step that can end a real start,
+    and writes nothing: it reads the superuser row without creating it, mints one
+    coord token without keeping it fresh, and starts no scheduler, no
+    wrapper-registry sync and no recording-pipeline recovery.
+
+    Separate from :func:`_boot_side_effects_disabled`, which skips the very
+    steps a candidate has to prove. Only the literal ``"1"`` counts: a serving
+    process that took itself for a candidate would run no scheduled task.
+    """
+    return os.getenv("QONTINUI_WEB_CANDIDATE") == "1"
+
+
 def _suppress_proactor_connection_lost(loop, context):
     exc = context.get("exception")
     transport = context.get("transport")
@@ -413,6 +444,7 @@ async def startup_event():
     # Test runs skip the boot steps that mutate shared rows, reach the network,
     # or spawn session-long background loops — see _boot_side_effects_disabled.
     skip_side_effects = _boot_side_effects_disabled()
+    candidate = _is_deploy_candidate()
 
     logger.info(
         "application_starting",
@@ -420,6 +452,7 @@ async def startup_event():
         environment=settings.ENVIRONMENT,
         project=settings.PROJECT_NAME,
         boot_side_effects_skipped=skip_side_effects,
+        deploy_candidate=candidate,
     )
 
     # Announce a device-identity split before anything depends on it. Pure
@@ -493,7 +526,7 @@ async def startup_event():
     else:
         try:
             async with AsyncSessionLocal() as db:
-                await init_db(db)
+                await init_db(db, seed=not candidate)
             logger.info("database_initialized", status="success")
         except (ConnectionRefusedError, TimeoutError) as e:
             logger.error(
@@ -561,7 +594,10 @@ async def startup_event():
     try:
         from app.core.scheduler import scheduler
 
-        await scheduler.start()
+        if candidate:
+            logger.info("scheduler_skipped", reason="QONTINUI_WEB_CANDIDATE=1")
+        else:
+            await scheduler.start()
     except Exception as e:  # noqa: BLE001 - a dead schedule must not kill boot
         logger.error(
             "scheduler_start_failed",
@@ -586,11 +622,18 @@ async def startup_event():
         logger.info("wrapper_registry_sync_skipped", reason="TESTING=1")
     else:
         try:
+            # Imported by a candidate too: only the two errors below are
+            # survivable, so any other fault in this module ends a real start.
             from app.services.wrapper_sync_service import start_sync_job
 
-            global _wrapper_sync_task
-            _wrapper_sync_task = start_sync_job()
-            logger.info("wrapper_registry_sync_started", interval_seconds=3600)
+            if candidate:
+                logger.info(
+                    "wrapper_registry_sync_skipped", reason="QONTINUI_WEB_CANDIDATE=1"
+                )
+            else:
+                global _wrapper_sync_task
+                _wrapper_sync_task = start_sync_job()
+                logger.info("wrapper_registry_sync_started", interval_seconds=3600)
         except (ImportError, RuntimeError) as e:
             logger.warning(
                 "wrapper_registry_sync_failed_to_start",
@@ -618,7 +661,10 @@ async def startup_event():
     else:
         from app.services.coord_service_account import coord_service_account
 
-        await coord_service_account.startup()
+        if candidate:
+            await coord_service_account.check()
+        else:
+            await coord_service_account.startup()
 
     # Recording-pipeline async-run recovery (Phase 4 of plan
     # 2026-05-17-web-runner-ws-bridge-plan-b.md). Flips stale
@@ -634,6 +680,10 @@ async def startup_event():
     # `recover_running_runs_on_boot()` itself.
     if skip_side_effects:
         logger.info("recording_pipeline_recovery_skipped", reason="TESTING=1")
+    elif candidate:
+        logger.info(
+            "recording_pipeline_recovery_skipped", reason="QONTINUI_WEB_CANDIDATE=1"
+        )
     else:
         try:
             from app.services.recording_pipeline_subscriber import (
