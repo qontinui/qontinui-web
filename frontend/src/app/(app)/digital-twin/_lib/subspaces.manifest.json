@@ -70,13 +70,14 @@
       "layer": "coord",
       "twin": "process",
       "stages": ["implement", "integrate"],
-      "description": "Multi-agent coordination state: claims, declared intents, devices.",
-      "research_status": "implemented",
-      "research_doc": "theory/observation-space.md",
+      "description": "Multi-agent coordination state: claims, declared intents, devices. Modelled only: which open changes git cannot put together.",
+      "research_status": "partial",
+      "research_doc": "theory/process-twin.md",
       "query_kind": "none",
       "coord_query_tool": null,
       "observer_module": "coord (internal state)",
-      "areas": ["coord-claims"]
+      "plan": "2026-12-25-a-collision-between-two-unfinished-changes-is-found-only-when-one-lands",
+      "areas": ["coord-claims", "pre-merge-coordination"]
     },
     {
       "id": "ast",

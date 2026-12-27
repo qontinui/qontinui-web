@@ -98,6 +98,19 @@ const UNITS: CoordPlanRow[] = [
   unit("2026-10-01-gates-blocked", "blocked", "gate-continuations"),
 ];
 
+/**
+ * A process part whose plans can come only from the units read: it names no
+ * plan of its own, and no fixture unit carries one of its areas. Read off the
+ * manifest, never pinned: a pinned row breaks these tests when it gains a plan.
+ */
+const NO_PLAN_READ = manifest.subspaces.find(
+  (s) =>
+    s.twin === "process" &&
+    !s.plan &&
+    s.areas?.length &&
+    !UNITS.some((u) => s.areas?.includes(String(u.metadata?.area)))
+)!.id;
+
 function walk(rows: CoordPlanRow[]): WalkOutcome {
   return { kind: "complete", rows, bodySignal: null, pages: 1 };
 }
@@ -270,7 +283,7 @@ describe("TwinMap — each aspect with its fidelity and the plans moving it", ()
       within(detail).getByTestId("digital-twin-part-merge_train")
     ).toHaveTextContent(/· 1 plan$/);
     expect(
-      within(detail).getByTestId("digital-twin-part-coord")
+      within(detail).getByTestId(`digital-twin-part-${NO_PLAN_READ}`)
     ).toHaveTextContent(/· 0 plans$/);
     await user.click(
       within(detail).getByTestId("digital-twin-part-merge_train")
@@ -488,8 +501,8 @@ describe("TwinMap — a failed source is a labelled UNKNOWN, never zero", () => 
     // Maps areas; one shipped unit found on the pages read.
     expect(part("merge_train")).toHaveTextContent(/· at least 1 plan$/);
     // Maps an area no unit read carries: unknown, not zero.
-    expect(part("coord")).toHaveTextContent(/· plans unknown$/);
-    expect(part("coord")).not.toHaveTextContent(/0 plans/);
+    expect(part(NO_PLAN_READ)).toHaveTextContent(/· plans unknown$/);
+    expect(part(NO_PLAN_READ)).not.toHaveTextContent(/0 plans/);
     // Maps no area, only its explicit plan: exact whatever was read.
     expect(part("process_log")).toHaveTextContent(/· 1 plan$/);
     expect(part("cascade")).toHaveTextContent(/· 0 plans$/);
@@ -504,7 +517,7 @@ describe("TwinMap — a failed source is a labelled UNKNOWN, never zero", () => 
 
   it("carries an incomplete read into the drill-down: an unread plan is UNKNOWN, an empty part may be missing plans", async () => {
     // The walk stopped before the event-log plan's page: its explicit slug
-    // was not read, and neither were the units of the coordination part.
+    // was not read, and neither were the units of the part opened below.
     state.workUnits = {
       ...idle,
       data: {
@@ -530,7 +543,9 @@ describe("TwinMap — a failed source is a labelled UNKNOWN, never zero", () => 
     expect(within(eventLog).getByText("UNKNOWN")).toBeInTheDocument();
     expect(within(eventLog).queryByText("Not a work unit")).toBeNull();
 
-    await user.click(within(detail).getByTestId("digital-twin-part-coord"));
+    await user.click(
+      within(detail).getByTestId(`digital-twin-part-${NO_PLAN_READ}`)
+    );
     expect(
       within(detail).getByTestId("digital-twin-plans-empty")
     ).toHaveTextContent(
