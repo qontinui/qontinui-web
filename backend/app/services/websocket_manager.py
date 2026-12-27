@@ -16,7 +16,8 @@ import structlog
 from fastapi import WebSocket
 from redis import asyncio as aioredis
 
-from app.core.redis_pubsub import release_pubsub
+from app.config.redis_config import RedisConfig
+from app.core.redis_pubsub import listen, release_pubsub, subscribe
 from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS
 
 logger = structlog.get_logger(__name__)
@@ -33,14 +34,16 @@ class WebSocketManager:
     - Session-specific channels: ws:session:{session_id}
     """
 
-    def __init__(self, redis_client: aioredis.Redis):
+    def __init__(self, redis_client: aioredis.Redis, subscriber_client: aioredis.Redis):
         """
         Initialize WebSocket manager.
 
         Args:
-            redis_client: Redis client for Pub/Sub
+            redis_client: Redis client that publishes
+            subscriber_client: Redis client that subscribes
         """
         self.redis = redis_client
+        self.subscriber = subscriber_client
         # session_id -> set of WebSocket connections
         self.connections: dict[str, set[WebSocket]] = defaultdict(set)
         # session_id -> asyncio.Task (listener task)
@@ -70,8 +73,10 @@ class WebSocketManager:
             total_connections=len(self.connections[session_id]),
         )
 
-        # Start listener for this session if not already running
-        if session_id not in self.listeners:
+        # Start a listener unless one is running. One that ended on an error is
+        # still registered, so its presence alone does not mean events arrive.
+        listener = self.listeners.get(session_id)
+        if listener is None or listener.done():
             listener_task = asyncio.create_task(self._listen_for_events(session_id))
             self.listeners[session_id] = listener_task
             logger.info(
@@ -199,7 +204,8 @@ class WebSocketManager:
         sent_count = 0
         failed_connections = []
 
-        for websocket in connections:
+        # A viewer can join or leave while a send is awaited.
+        for websocket in list(connections):
             try:
                 await websocket.send_json(message)
                 sent_count += 1
@@ -247,10 +253,10 @@ class WebSocketManager:
         # Mark channel as active
         self._active_channels.add(channel)
 
-        pubsub = self.redis.pubsub()
+        pubsub = self.subscriber.pubsub()
 
         try:
-            await pubsub.subscribe(channel)
+            await subscribe(pubsub, channel)
             logger.info(
                 "subscribed_to_redis_channel",
                 session_id=session_id,
@@ -258,7 +264,7 @@ class WebSocketManager:
             )
 
             # Listen for messages
-            async for message in pubsub.listen():
+            async for message in listen(pubsub):
                 # Skip non-message types (subscribe confirmation, etc.)
                 if message["type"] != "message":
                     continue
@@ -400,7 +406,7 @@ async def get_websocket_manager(redis_client: aioredis.Redis) -> WebSocketManage
     Get or create the global WebSocket manager instance.
 
     Args:
-        redis_client: Redis client for Pub/Sub
+        redis_client: Redis client that publishes
 
     Returns:
         WebSocketManager instance
@@ -408,7 +414,9 @@ async def get_websocket_manager(redis_client: aioredis.Redis) -> WebSocketManage
     global _websocket_manager
 
     if _websocket_manager is None:
-        _websocket_manager = WebSocketManager(redis_client)
+        _websocket_manager = WebSocketManager(
+            redis_client, await RedisConfig.get_subscriber_client()
+        )
         logger.info("global_websocket_manager_created")
 
     return _websocket_manager

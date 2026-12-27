@@ -459,7 +459,7 @@ async def test_a_relayed_chat_frame_is_published_on_its_own_devices_chat_channel
     None
 ):
     redis = _Redis()
-    manager = RunnerWebSocketManager(redis)  # type: ignore[arg-type]
+    manager = RunnerWebSocketManager(redis, redis)  # type: ignore[arg-type]
     device = uuid4()
     frame = {"type": "chat_created", "id": "run-1", "state": "initializing"}
 

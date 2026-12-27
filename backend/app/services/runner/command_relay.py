@@ -7,14 +7,14 @@ Handles command/response routing via Redis pub/sub channels.
 import asyncio
 import json
 import time
-from collections.abc import Callable, Coroutine
 from typing import Any
 
 import structlog
 from fastapi import WebSocket
 from redis import asyncio as aioredis
+from redis.exceptions import ConnectionError as RedisConnectionError
 
-from app.core.redis_pubsub import release_pubsub
+from app.core.redis_pubsub import listen, release_pubsub, subscribe
 from app.services.runner.connection_registry import WebSocketConnectionRegistry
 from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS
 
@@ -63,12 +63,13 @@ class CommandRelayService:
     def __init__(
         self,
         redis_client: aioredis.Redis,
+        subscriber_client: aioredis.Redis,
         registry: WebSocketConnectionRegistry,
     ):
         self._redis = redis_client
+        self._subscriber = subscriber_client
         self._registry = registry
-        # runner_id -> asyncio.Task (listener tasks)
-        self._runner_listeners: dict[str, asyncio.Task] = {}
+        # listener key -> asyncio.Task
         self._frontend_listeners: dict[str, asyncio.Task] = {}
 
     @staticmethod
@@ -198,7 +199,9 @@ class CommandRelayService:
                 dispatch time (only when ``require_local_connection`` is
                 ``True``).
             RunnerCommandTimeoutError: No matching response arrived within
-                ``timeout_s``.
+                ``timeout_s``, or Redis did not accept the subscription.
+            redis.exceptions.ConnectionError: The Redis connection was lost
+                while waiting, so the response may have been missed.
         """
         if require_local_connection and not self._registry.can_send_to_runner(
             runner_id, path="dispatch", message_type=command.get("command")
@@ -209,101 +212,80 @@ class CommandRelayService:
         command_channel = f"runner:commands:{runner_id}"
 
         # Subscribe BEFORE publishing to avoid losing a fast response.
-        pubsub = self._redis.pubsub()
+        pubsub = self._subscriber.pubsub()
+        deadline = time.monotonic() + timeout_s
+        confirmed = False
         try:
-            await pubsub.subscribe(response_channel)
-            logger.debug(
-                "dispatch_subscribed",
-                runner_id=runner_id,
-                request_id=request_id,
-                channel=response_channel,
-            )
-
-            payload = {**command, "request_id": request_id}
-            try:
-                await self._redis.publish(command_channel, json.dumps(payload))
-            except Exception as e:
-                logger.error(
-                    "dispatch_publish_failed",
+            # Covers the subscribe too, which has a shorter bound of its own.
+            async with asyncio.timeout(timeout_s):
+                await subscribe(pubsub, response_channel)
+                logger.debug(
+                    "dispatch_subscribed",
                     runner_id=runner_id,
                     request_id=request_id,
-                    error=str(e),
+                    channel=response_channel,
                 )
-                raise
 
-            deadline = time.monotonic() + timeout_s
-            while True:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    break
-                # Poll with a 1s cap so cancellation is responsive.
-                wait_s = min(1.0, remaining)
-                msg = await pubsub.get_message(
-                    ignore_subscribe_messages=True,
-                    timeout=wait_s,
-                )
-                if msg is None:
-                    continue
-                if msg.get("type") != "message":
-                    continue
+                payload = {**command, "request_id": request_id}
                 try:
-                    data = msg["data"]
-                    if isinstance(data, bytes | bytearray):
-                        data = data.decode("utf-8")
-                    response = json.loads(data)
-                except (TypeError, ValueError) as e:
-                    logger.warning(
-                        "dispatch_response_parse_failed",
+                    await self._redis.publish(command_channel, json.dumps(payload))
+                except Exception as e:
+                    logger.error(
+                        "dispatch_publish_failed",
                         runner_id=runner_id,
                         request_id=request_id,
                         error=str(e),
                     )
-                    continue
-                if not isinstance(response, dict):
-                    continue
-                if response.get("request_id") == request_id:
-                    logger.debug(
-                        "dispatch_response_matched",
-                        runner_id=runner_id,
-                        request_id=request_id,
-                    )
-                    return response
-                # Mismatched request_id — keep listening; the response is
-                # for some other in-flight dispatcher.
+                    raise
 
-            raise RunnerCommandTimeoutError(runner_id, request_id, timeout_s)
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError
+                    # Poll with a 1s cap so cancellation is responsive.
+                    wait_s = min(1.0, remaining)
+                    msg = await pubsub.get_message(timeout=wait_s)
+                    if msg is None:
+                        continue
+                    if msg.get("type") == "subscribe":
+                        if confirmed:
+                            # Waiting out the timeout for a response that may
+                            # already have been missed would only hide that.
+                            raise RedisConnectionError(
+                                "Redis reconnected during the dispatch; "
+                                "the response may be lost"
+                            )
+                        confirmed = True
+                    if msg.get("type") != "message":
+                        continue
+                    try:
+                        data = msg["data"]
+                        if isinstance(data, bytes | bytearray):
+                            data = data.decode("utf-8")
+                        response = json.loads(data)
+                    except (TypeError, ValueError) as e:
+                        logger.warning(
+                            "dispatch_response_parse_failed",
+                            runner_id=runner_id,
+                            request_id=request_id,
+                            error=str(e),
+                        )
+                        continue
+                    if not isinstance(response, dict):
+                        continue
+                    if response.get("request_id") == request_id:
+                        logger.debug(
+                            "dispatch_response_matched",
+                            runner_id=runner_id,
+                            request_id=request_id,
+                        )
+                        return response
+                    # Mismatched request_id — keep listening; the response is
+                    # for some other in-flight dispatcher.
+        except TimeoutError as e:
+            raise RunnerCommandTimeoutError(runner_id, request_id, timeout_s) from e
         finally:
             await release_pubsub(pubsub)
-
-    async def start_runner_listener(
-        self,
-        runner_id: str,
-        runner_websocket: WebSocket,
-        send_fn: Callable[[dict[str, Any]], Coroutine[Any, Any, None]] | None = None,
-    ) -> asyncio.Task:
-        """
-        Start listening for commands from frontend and forward to runner.
-
-        Args:
-            runner_id: Runner connection ID.
-            runner_websocket: Runner's WebSocket connection.
-            send_fn: Optional synchronized send function. If provided, used instead
-                of calling runner_websocket.send_json directly, to avoid concurrent
-                sends from multiple relay services on the same WebSocket.
-
-        Returns the listener task.
-        """
-        listener_task = asyncio.create_task(
-            self._listen_for_commands(runner_id, runner_websocket, send_fn=send_fn)
-        )
-        self._runner_listeners[runner_id] = listener_task
-        return listener_task
-
-    async def stop_runner_listener(self, runner_id: str) -> None:
-        """Stop the runner command listener."""
-        if runner_id in self._runner_listeners:
-            self._runner_listeners[runner_id].cancel()
-            del self._runner_listeners[runner_id]
 
     async def start_frontend_listener(
         self, runner_id: str, frontend_websocket: WebSocket
@@ -346,86 +328,22 @@ class CommandRelayService:
         for ws in failed:
             self._registry.unregister_frontend(runner_id, ws)
 
-    async def _listen_for_commands(
-        self,
-        runner_id: str,
-        runner_websocket: WebSocket,
-        send_fn: Callable[[dict[str, Any]], Coroutine[Any, Any, None]] | None = None,
-    ) -> None:
-        """Listen for commands from frontend and forward to runner."""
-        channel = f"runner:commands:{runner_id}"
-        pubsub = self._redis.pubsub()
-
-        async def _send(data: dict[str, Any]) -> None:
-            if send_fn is not None:
-                await send_fn(data)
-            else:
-                await runner_websocket.send_json(data)
-
-        try:
-            await pubsub.subscribe(channel)
-            logger.info(
-                "runner_command_listener_started",
-                runner_id=runner_id,
-                channel=channel,
-            )
-
-            async for message in pubsub.listen():
-                if message["type"] == "message":
-                    try:
-                        command = json.loads(message["data"])
-                        await _send(command)
-                        logger.debug(
-                            "command_forwarded_to_runner",
-                            runner_id=runner_id,
-                            command_type=command.get("type"),
-                        )
-                    except BENIGN_SEND_EXCEPTIONS as e:
-                        logger.info(
-                            "runner_ws_disconnected_during_command_forward",
-                            runner_id=runner_id,
-                            error=str(e),
-                        )
-                        break
-                    except Exception as e:
-                        logger.error(
-                            "command_forward_failed",
-                            runner_id=runner_id,
-                            error=str(e),
-                        )
-                        # Continue processing — don't break on transient errors
-                        continue
-
-        except asyncio.CancelledError:
-            logger.info(
-                "runner_command_listener_cancelled",
-                runner_id=runner_id,
-            )
-        except Exception as e:
-            logger.error(
-                "runner_command_listener_error",
-                runner_id=runner_id,
-                error=str(e),
-            )
-        finally:
-            await release_pubsub(pubsub)
-
     async def _listen_for_responses(
         self, runner_id: str, frontend_websocket: WebSocket, listener_key: str
     ) -> None:
         """Listen for responses from runner and forward to frontend."""
         channel = f"runner:responses:{runner_id}"
-        pubsub = self._redis.pubsub()
+        pubsub = self._subscriber.pubsub()
 
         try:
-            await pubsub.subscribe(channel)
+            await subscribe(pubsub, channel)
             logger.info(
                 "frontend_response_listener_started",
                 runner_id=runner_id,
                 channel=channel,
             )
 
-            async for message in pubsub.listen():
+            async for message in listen(pubsub):
                 if message["type"] == "message":
                     try:
                         response = json.loads(message["data"])

@@ -6,7 +6,9 @@ the next viewer got every event twice.
 """
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from redis import asyncio as aioredis
@@ -19,6 +21,7 @@ CHANNEL = "ws:session:s"
 
 class Viewer:
     def __init__(self, gone: bool = False) -> None:
+        self.on_send: Callable[[], Awaitable[None]] | None = None
         self.gone = gone
         self.received: list[Any] = []
 
@@ -26,6 +29,8 @@ class Viewer:
         if self.gone:
             raise RuntimeError("close already sent")
         self.received.append(message)
+        if self.on_send:
+            await self.on_send()
 
 
 @pytest.mark.asyncio
@@ -39,7 +44,7 @@ async def test_a_failed_send_ends_the_listener_and_the_next_viewer_gets_one_copy
                 await asyncio.sleep(0.01)
 
         redis = aioredis.from_url(server.url, decode_responses=True)
-        manager = WebSocketManager(redis)
+        manager = WebSocketManager(redis, redis)
         await manager.connect("s", Viewer(gone=True))  # type: ignore[arg-type]
         await subscribers(1)
 
@@ -58,3 +63,45 @@ async def test_a_failed_send_ends_the_listener_and_the_next_viewer_gets_one_copy
         assert viewer.received == [{"n": 2}]
         await subscribers(0)
         await redis.aclose()
+
+
+@pytest.mark.asyncio
+async def test_a_viewer_joining_during_a_send_breaks_nothing() -> None:
+    manager = WebSocketManager(MagicMock(), MagicMock())
+    viewers = [Viewer(), Viewer()]
+    manager.connections["s"] = set(viewers)  # type: ignore[arg-type]
+
+    async def another_joins() -> None:
+        manager.connections["s"].add(Viewer())  # type: ignore[arg-type]
+
+    for viewer in viewers:
+        viewer.on_send = another_joins
+
+    sent = await manager._send_to_local_connections("s", {"n": 1})
+
+    assert sent == 2
+    assert [viewer.received for viewer in viewers] == [[{"n": 1}]] * 2
+
+
+@pytest.mark.asyncio
+async def test_a_listener_that_ended_is_replaced_and_a_live_one_is_kept() -> None:
+    subscriber = MagicMock()
+    pubsub = subscriber.pubsub.return_value
+    pubsub.aclose = AsyncMock()
+    pubsub.subscribe = AsyncMock(side_effect=ConnectionError("redis is away"))
+    manager = WebSocketManager(MagicMock(), subscriber)
+
+    await manager.connect("s", Viewer())  # type: ignore[arg-type]
+    ended = manager.listeners["s"]
+    await ended
+
+    pubsub.subscribe = AsyncMock(side_effect=asyncio.Event().wait)
+    await manager.connect("s", Viewer())  # type: ignore[arg-type]
+    live = manager.listeners["s"]
+    assert live is not ended
+    await asyncio.sleep(0)
+    await manager.connect("s", Viewer())  # type: ignore[arg-type]
+    assert manager.listeners["s"] is live
+
+    live.cancel()
+    await asyncio.gather(live, return_exceptions=True)
