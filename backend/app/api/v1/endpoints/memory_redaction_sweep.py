@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+from uuid import UUID
+
 import structlog
+from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Depends, status
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_async_db
@@ -13,7 +19,9 @@ from app.api.v1.endpoints.memory import (
     get_memory_tenant,
     scope_visibility,
 )
+from app.core.config import settings
 from app.core.refusal import NextActionKind, RefusalCode, refusal_error
+from app.db.driver_errors import sqlstate
 from app.schemas.memory_redaction_sweep import (
     RedactionSweepRequest,
     RedactionSweepResponse,
@@ -23,6 +31,38 @@ from app.services.memory_redaction_sweep import RowCountChanged, sweep_page
 logger = structlog.get_logger(__name__)
 
 router = APIRouter(route_class=StrictQueryRoute)
+
+_DEADLOCK_DETECTED = "40P01"
+
+
+def _cursor_cipher() -> Fernet:
+    key = hashlib.sha256(
+        b"memory-redaction-sweep-cursor:" + settings.SECRET_KEY.encode()
+    )
+    return Fernet(base64.urlsafe_b64encode(key.digest()))
+
+
+def _seal_cursor(tenant_id: UUID, last: UUID) -> str:
+    """The id a page ended at, encrypted. It can belong to a row the caller may
+    not read, and a caller free to choose where a page starts could find such
+    ids by watching the counts change."""
+    return _cursor_cipher().encrypt(tenant_id.bytes + last.bytes).decode()
+
+
+def _open_cursor(tenant_id: UUID, cursor: str) -> UUID:
+    try:
+        opened = _cursor_cipher().decrypt(cursor.encode())
+    except InvalidToken:
+        opened = b""
+    if opened[:16] != tenant_id.bytes:
+        raise refusal_error(
+            status.HTTP_400_BAD_REQUEST,
+            RefusalCode.invalid_request,
+            NextActionKind.fix_request,
+            "`after` is not a `next_after` this route gave this tenant.",
+            discriminator="memory_redaction_sweep_cursor_invalid",
+        )
+    return UUID(bytes=opened[16:])
 
 
 @router.post("/redaction-sweep", response_model=RedactionSweepResponse)
@@ -43,14 +83,18 @@ async def redaction_sweep(
     names the recorded answer. The server cannot check it.
 
     Page with `next_after` until it is null. An apply answers 409, with nothing
-    written, when the page does not hold `expect_rows` matching rows.
+    written, when the page does not hold `expect_rows` matching rows or when
+    another write was in its way.
     """
+    after = (
+        None if body.after is None else _open_cursor(principal.tenant_id, body.after)
+    )
     try:
-        result = await sweep_page(
+        result, last = await sweep_page(
             db,
             principal.tenant_id,
             limit=body.limit,
-            after=body.after,
+            after=after,
             expect_rows=body.expect_rows if body.apply else None,
             visibility=scope_visibility(principal),
         )
@@ -63,6 +107,19 @@ async def redaction_sweep(
             "Nothing was written. Run the dry run of this page again.",
             discriminator="memory_redaction_sweep_row_count_changed",
         ) from exc
+    except DBAPIError as exc:
+        if sqlstate(exc) != _DEADLOCK_DETECTED:
+            raise
+        raise refusal_error(
+            status.HTTP_409_CONFLICT,
+            RefusalCode.conflict,
+            NextActionKind.retry_later,
+            "Another write held rows of this page. Nothing was written.",
+            retry_after_s=1,
+            discriminator="memory_redaction_sweep_deadlock",
+        ) from exc
+    if last is not None:
+        result.next_after = _seal_cursor(principal.tenant_id, last)
     # Committed here, so that the log line below never reports a lost write.
     await db.commit()
     if result.applied is not None:

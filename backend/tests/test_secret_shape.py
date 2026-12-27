@@ -14,6 +14,7 @@ from app.services.secret_shape import secret_shape
     [
         "<your-key>",
         "$DB_PASSWORD",
+        "$db_password",
         "${API_KEY:-none}",
         "%TOKEN%",
         "{{ api_key }}",
@@ -37,10 +38,11 @@ def test_an_expression_is_code(value: str) -> None:
 def test_a_long_random_value_is_likely() -> None:
     # `g` is no hex digit, so no example word can appear by chance.
     assert secret_shape(f"ghp_a1{secrets.token_hex(16)}") == "likely"
+    assert secret_shape("$tr0ngPhraseValue99") == "likely"
 
 
 @pytest.mark.parametrize(
-    "value", ["hunter2", "correct-horse-battery", "abc123" * 3, ""]
+    "value", ["hunter2", "$uperS3cretXy9", "correct-horse-battery", "abc123" * 3, ""]
 )
 def test_anything_else_is_unclear(value: str) -> None:
     assert secret_shape(value) == "unclear"

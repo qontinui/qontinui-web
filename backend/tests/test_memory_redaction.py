@@ -1273,3 +1273,12 @@ def test_one_hit_is_located_for_each_marker_written() -> None:
     assert counts == redact_text(text).counts
     assert len(counts) >= 4
     assert locate_secrets("an ordinary sentence") == []
+
+
+def test_a_located_value_holds_all_of_a_value_an_earlier_stage_hid() -> None:
+    jwt = f"eyJ{_random(12)}.{_random(12)}.{_random(12)}"
+
+    hits = {h.cls: h.value for h in locate_secrets(f"a\n?sig=abc-{jwt}&x=1")}
+
+    assert hits["jwt"] == jwt
+    assert hits["keyed_secret"] == f"abc-{jwt}"

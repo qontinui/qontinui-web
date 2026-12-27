@@ -49224,14 +49224,14 @@
           "after": {
             "anyOf": [
               {
-                "format": "uuid",
+                "maxLength": 500,
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Start after this id: the `next_after` of the page before.",
+            "description": "The `next_after` of the page before. No other value is accepted.",
             "title": "After"
           },
           "apply": {
@@ -49327,14 +49327,13 @@
           "next_after": {
             "anyOf": [
               {
-                "format": "uuid",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Pass as `after` for the next page. Null on the last one.",
+            "description": "Pass as `after` for the next page. Null on the last one. Encrypted, because a page can end at a row the caller may not read.",
             "title": "Next After"
           },
           "rows": {
@@ -65221,6 +65220,12 @@
             },
             "title": "Unresolved",
             "type": "array"
+          },
+          "vectors_cleared": {
+            "default": 0,
+            "description": "Rows whose vector was cleared because a finished job had made it from text that held a match. Rows of other owners are included.",
+            "title": "Vectors Cleared",
+            "type": "integer"
           }
         },
         "title": "SweepApplied",
@@ -107931,7 +107936,7 @@
     },
     "/api/v1/memory/redaction-sweep": {
       "post": {
-        "description": "Count, or rewrite, the stored text today's redaction rules would hide.\n\nA write redacts what it stores, so a rule added later never reaches older\nrows. This reads one page of the caller's tenant: memories in every state,\nthe copies of their text in jobs, and link descriptions. It answers with\ncounts, ids and line numbers, never text.\n\n**Applying needs an operator's yes.** `apply: true` replaces stored text in\nplace and no copy is kept, so a wrong match is lost for good. `approval_ref`\nnames the recorded answer. The server cannot check it.\n\nPage with `next_after` until it is null. An apply answers 409, with nothing\nwritten, when the page does not hold `expect_rows` matching rows.",
+        "description": "Count, or rewrite, the stored text today's redaction rules would hide.\n\nA write redacts what it stores, so a rule added later never reaches older\nrows. This reads one page of the caller's tenant: memories in every state,\nthe copies of their text in jobs, and link descriptions. It answers with\ncounts, ids and line numbers, never text.\n\n**Applying needs an operator's yes.** `apply: true` replaces stored text in\nplace and no copy is kept, so a wrong match is lost for good. `approval_ref`\nnames the recorded answer. The server cannot check it.\n\nPage with `next_after` until it is null. An apply answers 409, with nothing\nwritten, when the page does not hold `expect_rows` matching rows or when\nanother write was in its way.",
         "operationId": "api_v1_memory_redaction_sweep_post",
         "requestBody": {
           "content": {

@@ -17,6 +17,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from structlog.testing import capture_logs
 
@@ -213,6 +214,18 @@ def planted(memory_engine: AsyncEngine) -> Planted:
     return Planted(memory_engine)
 
 
+def _job_and_link_ids(planted: Planted) -> list[UUID]:
+    """The ids of the jobs and links, which a page can end at too."""
+    return [
+        UUID(str(row[0]))
+        for sql in (
+            "SELECT job_id FROM coord.memory_jobs WHERE tenant_id = :t",
+            "SELECT link_id FROM coord.memory_links WHERE tenant_id = :t",
+        )
+        for row in planted.query(sql, t=planted.tenant)
+    ]
+
+
 def _pair(
     planted: Planted, first: dict[str, Any], second: dict[str, Any]
 ) -> list[UUID]:
@@ -326,6 +339,7 @@ class TestDryRun:
         planted.link(ids[0], ids[1], planted.url())
 
         rows, jobs, links, after, pages = [], 0, 0, None, 0
+        every_id = [*ids, *_job_and_link_ids(planted)]
         while True:
             page = planted.dry(limit=2, after=after)
             assert page["rows_matched"] <= 2 and page["jobs"]["read"] <= 2
@@ -335,6 +349,8 @@ class TestDryRun:
             pages += 1
             if (after := page["next_after"]) is None:
                 break
+            # A page can end at a row the caller may not read.
+            assert not [i for i in every_id if str(i) in after or i.hex in after]
 
         assert sorted(rows) == sorted(map(str, ids))
         assert (jobs, links) == (10, 1)
@@ -342,6 +358,21 @@ class TestDryRun:
 
 
 class TestRefusals:
+    def test_a_page_starts_only_at_a_cursor_this_tenant_was_given(
+        self, planted: Planted
+    ) -> None:
+        # Free choice of `after` would let a caller find the ids of rows it may
+        # not read, by watching where the counts change.
+        for i in range(2):
+            planted.memory(f"{i} {planted.url()}")
+        cursor = planted.dry(limit=1)["next_after"]
+        assert planted.dry(limit=1, after=cursor)["rows_matched"] == 1
+
+        planted.mc.as_tenant(uuid4())
+        for after in (cursor, str(UUID(int=0)), "é"):
+            response = planted.post(after=after)
+            assert response.status_code == 400, after
+
     @pytest.mark.parametrize("missing", ["approval_ref", "expect_rows"])
     def test_an_apply_needs_an_approval_and_a_count(
         self, planted: Planted, missing: str
@@ -433,15 +464,116 @@ class TestApply:
     def test_another_tenants_rows_do_not_move(self, planted: Planted) -> None:
         mine, planted.tenant = planted.tenant, uuid4()
         a = planted.memory(planted.url())
+        # What the caller's own row becomes: not its twin, in another tenant.
+        planted.memory("see postgres://app:[REDACTED:url_userinfo]@db/x")
         planted.job([a], [planted.url()], status="done")
         planted.link(a, a, planted.url())
         before = planted.everything()
         planted.tenant = mine
+        own = planted.memory(planted.url())
 
-        page = planted.apply(0)
+        page = planted.apply(1)
 
-        assert planted.everything() == before
+        assert page["applied"]["rows_rewritten"] == 1
+        assert page["applied"]["rows_merged"] == 0
         assert page["jobs"]["read"] == page["links"]["read"] == 0
+        assert planted.row(own).superseded_by is None
+        _exec(
+            planted.engine,
+            ["DELETE FROM coord.memory_records WHERE memory_id = :id"],
+            id=own,
+        )
+        assert planted.everything() == before
+
+    def test_a_row_whose_new_content_another_write_takes_is_left(
+        self, planted: Planted
+    ) -> None:
+        lost, other = (planted.memory(f"{i} {planted.url()}") for i in range(2))
+        before = planted.row(lost)
+        redacted = "0 see postgres://app:[REDACTED:url_userinfo]@db/x"
+
+        async def race() -> httpx.Response:
+            async with async_sessionmaker(planted.engine)() as writer:
+                await writer.execute(
+                    text(
+                        "INSERT INTO coord.memory_records "
+                        "(tenant_id, scope, kind, title, content, content_hash) "
+                        "VALUES (:t, 'tenant', 'fact', 'new', :c, :h)"
+                    ),
+                    {
+                        "t": planted.tenant,
+                        "c": redacted,
+                        "h": store._content_hash(redacted),
+                    },
+                )
+                ref = str(uuid4())
+                sweeping = asyncio.create_task(
+                    asyncio.to_thread(
+                        planted.post, apply=True, expect_rows=2, approval_ref=ref
+                    )
+                )
+                # Commit only once the sweep waits for this insert.
+                async with async_sessionmaker(planted.engine)() as watcher:
+                    async with asyncio.timeout(30):
+                        while not await watcher.scalar(
+                            text(
+                                "SELECT count(*) FROM pg_stat_activity "
+                                "WHERE wait_event_type = 'Lock' "
+                                "AND datname = current_database() "
+                                "AND query LIKE '%UPDATE coord.memory_records%'"
+                            )
+                        ):
+                            await watcher.rollback()
+                            await asyncio.sleep(0.05)
+                await writer.commit()
+                return await sweeping
+
+        response = asyncio.run(race())
+
+        assert response.status_code == 200, response.text
+        applied = response.json()["applied"]
+        assert (applied["rows_contended"], applied["rows_rewritten"]) == (1, 1)
+        assert planted.row(lost) == before
+        assert "[REDACTED:" in planted.row(other).content
+        # The next run finds the twin that is there now.
+        assert planted.apply(1)["applied"]["rows_merged"] == 1
+
+    @pytest.mark.parametrize(
+        ("code", "status"), [("40P01", 409), ("23514", None)], ids=["deadlock", "other"]
+    )
+    def test_a_deadlock_is_a_retryable_refusal_that_wrote_nothing(
+        self,
+        planted: Planted,
+        monkeypatch: pytest.MonkeyPatch,
+        code: str,
+        status: int | None,
+    ) -> None:
+        from app.services import memory_redaction_sweep as sweep
+
+        a, b = (planted.memory(f"{i} {planted.url()}") for i in range(2))
+        planted.job([a, b], [planted.url(), "x"], status="done")
+        before = planted.everything()
+        rewrite, calls = sweep._rewrite_memory, []
+
+        async def fail_second(session: AsyncSession, *args: Any) -> None:
+            calls.append(1)
+            if len(calls) == 2:
+                raise_it = f"DO $$ BEGIN RAISE SQLSTATE '{code}'; END $$"
+                await session.execute(text(raise_it))
+            await rewrite(session, *args)
+
+        monkeypatch.setattr(sweep, "_rewrite_memory", fail_second)
+        body = {"apply": True, "expect_rows": 2, "approval_ref": str(uuid4())}
+        if status is None:
+            with pytest.raises(DBAPIError):
+                planted.post(**body)
+        else:
+            response = planted.post(**body)
+            assert response.status_code == status
+            assert response.headers["Retry-After"] == "1"
+
+        assert len(calls) == 2
+        assert planted.everything() == before
 
     def test_an_edit_after_the_count_is_kept(
         self, planted: Planted, monkeypatch: pytest.MonkeyPatch
@@ -559,8 +691,9 @@ class TestJobsAndLinks:
         a, b = planted.memory("[REDACTED:jwt] a"), planted.memory("clean b")
         planted.job([a, b], [planted.url(), "clean b"], status="done")
 
-        planted.apply(0)
+        applied = planted.apply(0)["applied"]
 
+        assert applied["vectors_cleared"] == 1
         assert planted.row(a).embedding is None
         assert planted.row(b).embedding is not None
 
@@ -599,6 +732,19 @@ class TestRowsThatBecomeEqual:
         assert gone.superseded_by == kept.memory_id and gone.valid_until is not None
         assert kept.content == gone.content and "[REDACTED:" in kept.content
         assert planted.dry()["rows_matched"] == 0
+
+    @pytest.mark.parametrize("anchored", [0, 1])
+    def test_the_survivor_takes_over_the_anchors(
+        self, planted: Planted, anchored: int
+    ) -> None:
+        columns: list[dict[str, Any]] = [{}, {}]
+        columns[anchored] = {"anchors": '[{"type": "flag", "name": "f"}]'}
+        kept, gone = _pair(planted, *columns)
+
+        assert planted.apply(2)["applied"]["rows_merged"] == 1
+
+        assert planted.row(gone).superseded_by == kept
+        assert planted.row(kept).anchors == [{"type": "flag", "name": "f"}]
 
     @pytest.mark.parametrize("twin_is_older", [True, False])
     def test_a_row_can_equal_one_that_was_already_redacted(

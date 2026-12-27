@@ -10125,7 +10125,8 @@ export interface paths {
          *     names the recorded answer. The server cannot check it.
          *
          *     Page with `next_after` until it is null. An apply answers 409, with nothing
-         *     written, when the page does not hold `expect_rows` matching rows.
+         *     written, when the page does not hold `expect_rows` matching rows or when
+         *     another write was in its way.
          */
         post: operations["api_v1_memory_redaction_sweep_post"];
         delete?: never;
@@ -50749,7 +50750,7 @@ export interface components {
         RedactionSweepRequest: {
             /**
              * After
-             * @description Start after this id: the `next_after` of the page before.
+             * @description The `next_after` of the page before. No other value is accepted.
              */
             after?: string | null;
             /**
@@ -50793,7 +50794,7 @@ export interface components {
             memories_latest: components["schemas"]["CopyCounts"];
             /**
              * Next After
-             * @description Pass as `after` for the next page. Null on the last one.
+             * @description Pass as `after` for the next page. Null on the last one. Encrypted, because a page can end at a row the caller may not read.
              */
             next_after: string | null;
             /** Rows */
@@ -56975,6 +56976,12 @@ export interface components {
              * @description The unresolved pairs of which this caller may read both rows.
              */
             unresolved?: components["schemas"]["UnresolvedPair"][];
+            /**
+             * Vectors Cleared
+             * @description Rows whose vector was cleared because a finished job had made it from text that held a match. Rows of other owners are included.
+             * @default 0
+             */
+            vectors_cleared: number;
         };
         /**
          * SyncLockReleaseRequest

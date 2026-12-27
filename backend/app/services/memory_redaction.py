@@ -917,28 +917,36 @@ def locate_secrets(text: str) -> list[SecretHit]:
     be part of a longer one a later stage hides.
     """
     current = text
-    # origin[i] is where character i of `current` stands in `text`.
-    origin = list(range(len(text) + 1))
+    # Character i of `current` stands for text[starts[i]:ends[i]]. Each character
+    # of a marker stands for the whole value the marker replaced.
+    starts = list(range(len(text)))
+    ends = list(range(1, len(text) + 1))
     hits: list[SecretHit] = []
     for rules in _STAGES:
         spans = _find(current, rules)
         if not spans:
             continue
-        moved: list[int] = []
-        pos = 0
+        new_starts: list[int] = []
+        new_ends: list[int] = []
+        pos = counted_to = 0
+        line = 1
         for span in spans:
-            start = origin[span.start]
+            start, end = starts[span.start], ends[span.end - 1]
+            line += text.count("\n", counted_to, start)
+            counted_to = start
             hits.append(
                 SecretHit(
                     cls=span.cls,
-                    line=text.count("\n", 0, start) + 1,
-                    value=text[start : origin[span.end]],
+                    line=line,
+                    value=text[start:end],
                 )
             )
-            moved += origin[pos : span.start]
-            moved += [start] * len(_marker(span.cls))
+            size = len(_marker(span.cls))
+            new_starts += [*starts[pos : span.start], *[start] * size]
+            new_ends += [*ends[pos : span.start], *[end] * size]
             pos = span.end
-        origin = moved + origin[pos:]
+        starts = new_starts + starts[pos:]
+        ends = new_ends + ends[pos:]
         current = _replace(current, spans)
     return hits
 

@@ -16,7 +16,7 @@ SecretShape = Literal["likely", "unclear", "code", "example"]
 SECRET_SHAPES: tuple[SecretShape, ...] = get_args(SecretShape)
 
 _LIKELY_MIN_LENGTH = 16
-#: Bits per character. Sixteen random hex digits have about 3.3 and a repeated
+#: Bits per character. Sixteen random hex digits have about 3.2 and a repeated
 #: `abc123` has 2.6.
 _LIKELY_MIN_ENTROPY = 3.0
 
@@ -25,9 +25,11 @@ _EXAMPLE_WORD = re.compile(
     r"|password|passwd|secret|token|your[-_ ]|x{4}|\*{3}|\.{3}",
     re.IGNORECASE,
 )
-# `<name>`, `$NAME`, `${NAME}`, `%NAME%` or `{{ name }}`.
+# `<name>`, `$NAME`, `$name`, `${NAME}`, `%NAME%` or `{{ name }}`. A bare `$` name
+# that mixes cases, or has digits in lower case, can be a password.
 _VARIABLE = re.compile(
-    r"<[^<>]+>|\$\{?\w+(?::[^}]*)?\}?|%\w+%|\{\{?[\w. -]+\}?\}", re.ASCII
+    r"<[^<>]+>|\$(?:[A-Z_][A-Z0-9_]*|[a-z_]+|\{[^{}]+\})|%\w+%|\{\{?[\w. -]+\}?\}",
+    re.ASCII,
 )
 # A call, a subscript or a dotted name: `get_key()`, `env["KEY"]`, `self.key`.
 _CODE = re.compile(

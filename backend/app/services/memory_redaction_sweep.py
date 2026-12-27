@@ -12,10 +12,11 @@ the data made from the text in step:
   is left, with every row it targets: its runner has the old text, and the
   vector it sends back would land on the rewritten row.
 * Two live rows can become equal, which ``uq_memory_records_tenant_content_hash_live``
-  forbids. One then supersedes the other (:func:`_survivor`).
+  forbids. One then supersedes the other (:func:`_survivor`) and takes over
+  its anchors.
 
-``superseded_by``, ``consolidated_from``, ``source`` and ``anchors`` stay as they
-are. The bridge finds its rows by ``source.memory_name``, so a changed name would
+Otherwise ``superseded_by``, ``consolidated_from``, ``source`` and ``anchors`` stay
+as they are. The bridge finds its rows by ``source.memory_name``, so a changed name would
 make it import them again. Matches in ``source``, ``anchors`` and
 ``coord.memories_latest``, which coord owns, are only counted.
 
@@ -35,6 +36,7 @@ from sqlalchemy import CursorResult, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.driver_errors import violated_constraint
 from app.schemas.memory_redaction_sweep import (
     CopyCounts,
     JobCounts,
@@ -52,6 +54,7 @@ from app.services.secret_shape import secret_shape
 
 _MAX_LINES = 20
 _NIL = UUID(int=0)
+_LIVE_CONTENT_INDEX = "uq_memory_records_tenant_content_hash_live"
 
 #: Redacting redacted text can hide a little more where two markers touch. The
 #: rewrite repeats until nothing changes, so that a second sweep finds nothing.
@@ -95,8 +98,11 @@ async def sweep_page(
     after: UUID | None,
     expect_rows: int | None,
     visibility: store.ScopeVisibility,
-) -> RedactionSweepResponse:
+) -> tuple[RedactionSweepResponse, UUID | None]:
     """Count the matches on one page, and rewrite them if ``expect_rows`` is given.
+
+    Also returns the id the next page starts after. That can be the id of a row
+    the caller may not read, so it is not in the response.
 
     Raises :class:`RowCountChanged`, before any write, when the page holds
     another number of matching rows. The caller commits.
@@ -146,14 +152,13 @@ async def sweep_page(
     )
     found = await asyncio.to_thread(_count, memories, jobs, links, latest, visibility)
     response = found.response
-    response.next_after = page.last
     if expect_rows is None:
-        return response
+        return response, page.last
     if response.rows_matched != expect_rows:
         raise RowCountChanged(found=response.rows_matched, expected=expect_rows)
     response.apply = True
     response.applied = await _apply(session, tenant_id, found, visibility)
-    return response
+    return response, page.last
 
 
 async def _page(
@@ -370,7 +375,9 @@ async def _apply(
                 await _rewrite_memory(
                     session, tenant_id, row, title, content, applied, visibility
                 )
-        except IntegrityError:
+        except IntegrityError as exc:
+            if violated_constraint(exc) != _LIVE_CONTENT_INDEX:
+                raise
             # A write that was not committed when the twin was looked for has
             # taken the new content. The next run finds that twin.
             applied.rows_contended += 1
@@ -459,7 +466,7 @@ async def _rewrite_jobs(
                 for target, old, new in zip(targets, old_inputs, inputs, strict=False)
                 if old != new
             ]
-            await _execute(
+            applied.vectors_cleared += await _execute(
                 session,
                 """
                 UPDATE coord.memory_records
@@ -517,7 +524,13 @@ async def _rewrite_memory(
             return
         if survivor is twin:
             superseded_by = twin.memory_id
+            await _take_over_anchors(
+                session, tenant_id, survivor=twin.memory_id, loser=row.memory_id
+            )
         else:
+            await _take_over_anchors(
+                session, tenant_id, survivor=row.memory_id, loser=twin.memory_id
+            )
             # First, because the index allows one live row with this content.
             await store.mark_superseded(
                 session,
@@ -559,6 +572,28 @@ async def _rewrite_memory(
         raise RuntimeError(f"memory {row.memory_id} changed under its lock")
     applied.rows_rewritten += 1
     applied.rows_merged += twin is not None
+
+
+async def _take_over_anchors(
+    session: AsyncSession, tenant_id: UUID, *, survivor: UUID, loser: UUID
+) -> None:
+    """Add the anchors of ``loser`` to ``survivor``, as a deduplicated write does:
+    anchored search leaves out superseded rows."""
+    await _execute(
+        session,
+        """
+        UPDATE coord.memory_records AS kept
+           SET anchors = (SELECT jsonb_agg(DISTINCT elem ORDER BY elem)
+                            FROM jsonb_array_elements(kept.anchors || gone.anchors)
+                              AS elem),
+               updated_at = now()
+          FROM coord.memory_records AS gone
+         WHERE kept.tenant_id = :tenant_id AND kept.memory_id = :survivor
+           AND gone.tenant_id = :tenant_id AND gone.memory_id = :loser
+           AND gone.anchors <> '[]'::jsonb
+        """,
+        {"tenant_id": tenant_id, "survivor": survivor, "loser": loser},
+    )
 
 
 def _survivor(row: Any, twin: Any) -> Any | None:

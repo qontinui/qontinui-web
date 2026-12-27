@@ -37,9 +37,10 @@ class RedactionSweepRequest(BaseModel):
             "The most memories, jobs, links and bridge sources to read, each."
         ),
     )
-    after: UUID | None = Field(
+    after: str | None = Field(
         default=None,
-        description="Start after this id: the `next_after` of the page before.",
+        max_length=500,
+        description="The `next_after` of the page before. No other value is accepted.",
     )
     expect_rows: int | None = Field(
         default=None,
@@ -141,6 +142,13 @@ class SweepApplied(BaseModel):
         default=0,
         description="Rows left because another write took the same content first.",
     )
+    vectors_cleared: int = Field(
+        default=0,
+        description=(
+            "Rows whose vector was cleared because a finished job had made it "
+            "from text that held a match. Rows of other owners are included."
+        ),
+    )
     unresolved: list[UnresolvedPair] = Field(
         default_factory=list,
         description="The unresolved pairs of which this caller may read both rows.",
@@ -151,8 +159,11 @@ class SweepApplied(BaseModel):
 
 class RedactionSweepResponse(BaseModel):
     apply: bool
-    next_after: UUID | None = Field(
-        description="Pass as `after` for the next page. Null on the last one."
+    next_after: str | None = Field(
+        description=(
+            "Pass as `after` for the next page. Null on the last one. Encrypted, "
+            "because a page can end at a row the caller may not read."
+        )
     )
     rows_matched: int = Field(
         description="Memories with a match in title or content, hidden ones too."
