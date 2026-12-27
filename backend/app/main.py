@@ -34,6 +34,7 @@ from app.api.v1.endpoints import image_assets as image_assets_endpoints
 from app.api.v1.endpoints.session_repository import EXPORT_PROVENANCE_HEADERS
 from app.config.logging_config import configure_logging, get_logger
 from app.core import cors as cors_config
+from app.core.build_info import build_sha
 from app.core.config import settings
 from app.core.log_sanitizer import CLIENT_TELEMETRY_INGEST_PATH
 from app.core.refusal import REFUSAL_ORIGIN_HEADER
@@ -710,11 +711,14 @@ def root():
 @app.get("/health")
 async def health_check():
     """Health check endpoint with database connectivity check"""
+    # Anybody may read this, so a failure is named by its exception class only.
+    # The text can carry hosts, users and values; the log line keeps it.
     health_status = {
         "status": "healthy",
         "timestamp": time.time(),
         "version": settings.VERSION,
         "environment": settings.ENVIRONMENT,
+        "build_sha": build_sha(),
     }
 
     # Check async database connectivity
@@ -730,7 +734,7 @@ async def health_check():
         logger.debug("health_check_success", database="connected", driver="asyncpg")
     except Exception as e:
         health_status["status"] = "degraded"
-        health_status["database"] = f"error: {str(e)}"
+        health_status["database"] = f"error: {type(e).__name__}"
         logger.error("health_check_database_error", error=str(e))
 
     # Check Redis connectivity (if enabled)
@@ -749,7 +753,7 @@ async def health_check():
                     redis_client.connection_pool
                 )
             except Exception as e:  # noqa: BLE001 - a gauge is not an outage
-                health_status["redis_pool"] = {"error": str(e)}
+                health_status["redis_pool"] = {"error": type(e).__name__}
                 logger.warning("health_check_redis_pool_error", error=str(e))
             try:
                 from app.core.redis_pool_metrics import observe_redis_subscriber_pool
@@ -759,7 +763,7 @@ async def health_check():
                     subscriber_client.connection_pool
                 )
             except Exception as e:  # noqa: BLE001 - a gauge is not an outage
-                health_status["redis_subscriber_pool"] = {"error": str(e)}
+                health_status["redis_subscriber_pool"] = {"error": type(e).__name__}
                 logger.warning("health_check_redis_subscriber_pool_error", error=str(e))
             await redis_client.ping()
             redis_ok = True
@@ -767,7 +771,7 @@ async def health_check():
             logger.debug("health_check_redis_success")
         except Exception as e:
             health_status["status"] = "degraded"
-            health_status["redis"] = f"error: {str(e)}"
+            health_status["redis"] = f"error: {type(e).__name__}"
             logger.warning("health_check_redis_error", error=str(e))
         # Coord reads a bare "degraded" as down. Naming the failed dependency
         # makes it read as degraded, which is right only while the database is up.
@@ -784,7 +788,7 @@ async def health_check():
 
         health_status["db_pool"] = observe_async_engine_pool()
     except Exception as e:  # noqa: BLE001 - health must never 500
-        health_status["db_pool"] = {"error": str(e)}
+        health_status["db_pool"] = {"error": type(e).__name__}
         logger.warning("health_check_db_pool_error", error=str(e))
 
     # In-process scheduler. Every registered task is reported even if it has
@@ -796,7 +800,7 @@ async def health_check():
 
         health_status["scheduler"] = scheduler_status()
     except Exception as e:  # noqa: BLE001 - health must never 500
-        health_status["scheduler"] = {"error": str(e)}
+        health_status["scheduler"] = {"error": type(e).__name__}
         logger.warning("health_check_scheduler_error", error=str(e))
 
     return health_status
