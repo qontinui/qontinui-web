@@ -1,8 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { DeviceStatusTile } from "./DeviceStatusTile";
 import { UNKNOWN_AMBER } from "@/components/console";
-import { FixedPresentationMode } from "@/components/presentation";
+import {
+  FixedPresentationMode,
+  PresentationScopeProvider,
+} from "@/components/presentation";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { DEVICE_STATUS_POLL_FALLBACK_MS } from "./utils";
 import type { DeviceStatus, StalledSession } from "./types";
@@ -41,6 +44,7 @@ function mockStream(rows: DeviceStatus[]): UseDeviceStatusStreamResult {
     error: null,
     seeded: true,
     everSeeded: true,
+    answeredAtMs: Date.now() - 180_000,
     refetch: async () => {},
   } as unknown as UseDeviceStatusStreamResult;
 }
@@ -117,19 +121,40 @@ describe("DeviceStatusTile stalled badge", () => {
 describe("DeviceStatusTile — a failed read is never an empty list", () => {
   /** Failure text naming a machine, so its absence is checkable. */
   const FAILURE = "network error: device-host-4471 refused the connection";
-  const NEVER_ANSWERED = { error: FAILURE, seeded: true, everSeeded: false };
+  const NEVER_ANSWERED = {
+    error: FAILURE,
+    seeded: true,
+    everSeeded: false,
+    answeredAtMs: null,
+  };
   const ANSWERED_THEN_FAILED = {
     error: FAILURE,
     seeded: true,
     everSeeded: true,
+    get answeredAtMs() {
+      return Date.now() - 180_000;
+    },
   };
-  const ANSWERED = { error: null, seeded: true, everSeeded: true };
-  const LOADING = { error: null, seeded: false, everSeeded: false };
+  const ANSWERED = {
+    error: null,
+    seeded: true,
+    everSeeded: true,
+    answeredAtMs: Date.now(),
+  };
+  const LOADING = {
+    error: null,
+    seeded: false,
+    everSeeded: false,
+    answeredAtMs: null,
+  };
 
   function renderTileIn(
     presenting: boolean,
     rows: DeviceStatus[],
-    read: Pick<UseDeviceStatusStreamResult, "error" | "seeded" | "everSeeded">
+    read: Pick<
+      UseDeviceStatusStreamResult,
+      "error" | "seeded" | "everSeeded" | "answeredAtMs"
+    >
   ) {
     const stream = {
       ...mockStream(rows),
@@ -215,10 +240,46 @@ describe("DeviceStatusTile — a failed read is never an empty list", () => {
     expect(screen.queryByTestId("device-status-unknown")).toBeNull();
   });
 
+  it.each([
+    [true, "The latest read failed, so these are the last reports received"],
+    [
+      false,
+      `The latest read failed (${FAILURE}), so these are the last reports received`,
+    ],
+  ])(
+    "rows kept through a failed read say they are last-known (presenting=%s)",
+    (presenting, sentence) => {
+      renderTileIn(presenting, [baseRow()], {
+        ...ANSWERED_THEN_FAILED,
+        answeredAtMs: Date.now() - 180_000,
+      });
+      expect(screen.getByTestId("device-status-last-known")).toHaveTextContent(
+        sentence
+      );
+      if (presenting) {
+        expect(
+          screen.getByTestId("device-status-last-known").textContent
+        ).not.toContain(FAILURE);
+      }
+    }
+  );
+
+  it.each([
+    ["answered", ANSWERED],
+    ["never answered", NEVER_ANSWERED],
+    ["loading", LOADING],
+  ])(
+    "rows from a read that %s carry no last-known sentence",
+    (_state, read) => {
+      renderTileIn(true, [baseRow()], read);
+      expect(screen.queryByTestId("device-status-last-known")).toBeNull();
+    }
+  );
+
   it("presenting, a read answered empty and the latest one failed: past tense, qualified by the failure — never the present-tense sentence", () => {
     renderTileIn(true, [], ANSWERED_THEN_FAILED);
     expect(screen.getByTestId("device-status-stale-empty")).toHaveTextContent(
-      "No machine had reported what it is working on at the last read that succeeded. The latest read failed, so whether one has reported since is not known."
+      "No machine had reported what it is working on at the last read that succeeded, 3m ago. The latest read failed, so whether one has reported since is not known."
     );
     expect(screen.queryByTestId("device-status-empty")).toBeNull();
     expect(screen.queryByTestId("device-status-unknown")).toBeNull();
@@ -231,7 +292,7 @@ describe("DeviceStatusTile — a failed read is never an empty list", () => {
     renderTileIn(false, [], ANSWERED_THEN_FAILED);
     const stale = screen.getByTestId("device-status-stale-empty");
     expect(stale).toHaveTextContent(
-      "No devices were reporting status at the last read that answered."
+      "No devices were reporting status at the last read that answered, 3m ago."
     );
     expect(stale).toHaveTextContent(FAILURE);
     expect(screen.queryByTestId("device-status-empty")).toBeNull();
@@ -293,5 +354,130 @@ describe("DeviceStatusTile — a failed read is never an empty list", () => {
 describe("DeviceStatusTile — the presented connection line", () => {
   it("'re-read every few seconds' holds: the fallback poll re-reads the list in under ten seconds", () => {
     expect(DEVICE_STATUS_POLL_FALLBACK_MS).toBeLessThan(10_000);
+  });
+});
+
+/**
+ * The task's own age (plan
+ * `2026-11-27-coord-status-upsert-blanks-omitted-typed-columns` Phase 6): a
+ * runner heartbeat keeps the stored task and advances `updated_at`, so the
+ * task is dated by its receipt stamp and the row by its heartbeat.
+ */
+describe("DeviceStatusTile — the task carries its own age", () => {
+  const minutesAgo = (min: number) =>
+    new Date(Date.now() - min * 60_000).toISOString();
+
+  /** A row whose heartbeat is now; `stamp` undefined means no stamp for it. */
+  function rowWithTaskStamp(stamp: unknown): DeviceStatus {
+    return baseRow({
+      details: {
+        _coord_typed_received_at: {
+          current_repo: minutesAgo(0),
+          ...(stamp === undefined ? {} : { current_task: stamp }),
+        },
+      },
+    });
+  }
+
+  function renderRow(presenting: boolean, row: DeviceStatus) {
+    render(
+      <FixedPresentationMode presenting={presenting}>
+        <TooltipProvider>
+          <DeviceStatusTile stream={mockStream([row])} />
+        </TooltipProvider>
+      </FixedPresentationMode>
+    );
+    const byId = (id: string) =>
+      document.querySelector(
+        `[data-ui-bridge-id='operations.device-status-${id}']`
+      ) as HTMLElement;
+    return { row: byId("row"), task: byId("task") };
+  }
+
+  it.each([
+    ["50 min old", 50, "stale", "stale · 50m ago"],
+    ["10 min old", 10, "warn", "quiet · 10m ago"],
+    ["1 min old", 1, "fresh", "current · 1m ago"],
+  ])(
+    "a task %s under a fresh heartbeat is dated by its own stamp",
+    (_label, min, staleness, words) => {
+      const presented = renderRow(true, rowWithTaskStamp(minutesAgo(min)));
+      expect(presented.task).toHaveTextContent(words);
+      expect(presented.task.dataset.taskStaleness).toBe(staleness);
+      // The row's own staleness stays the heartbeat's.
+      expect(presented.row.dataset.staleness).toBe("fresh");
+      cleanup();
+
+      const operator = renderRow(false, rowWithTaskStamp(minutesAgo(min)));
+      expect(operator.task.dataset.taskStaleness).toBe(staleness);
+      expect(operator.task.title).toContain(`${min}m ago`);
+      // In the accessible text too: a `title` is not an accessible name.
+      expect(operator.task).toHaveTextContent(`Task reported ${min}m ago`);
+      expect(operator.row.dataset.staleness).toBe("fresh");
+    }
+  );
+
+  it("presenting, a task shown verbatim still carries its own age", () => {
+    render(
+      <FixedPresentationMode presenting>
+        <PresentationScopeProvider
+          state={{
+            status: "ready",
+            scope: { firstPartyOwners: ["qontinui"], confidentialTerms: [] },
+          }}
+        >
+          <TooltipProvider>
+            <DeviceStatusTile
+              stream={mockStream([
+                {
+                  ...rowWithTaskStamp(minutesAgo(50)),
+                  current_repo: "qontinui/qontinui-coord",
+                },
+              ])}
+            />
+          </TooltipProvider>
+        </PresentationScopeProvider>
+      </FixedPresentationMode>
+    );
+    const task = document.querySelector(
+      "[data-ui-bridge-id='operations.device-status-task']"
+    ) as HTMLElement;
+    // Verbatim, so no descriptor states the age for it.
+    expect(task).toHaveTextContent(/^finish deploy Task reported 50m ago/);
+    expect(task).toHaveClass("text-muted-foreground");
+    expect(task.title).toContain("50m ago");
+  });
+
+  it("a stale task is dimmed, and a current one is not", () => {
+    expect(renderRow(false, rowWithTaskStamp(minutesAgo(50))).task).toHaveClass(
+      "text-muted-foreground"
+    );
+    cleanup();
+    expect(
+      renderRow(false, rowWithTaskStamp(minutesAgo(1))).task
+    ).not.toHaveClass("text-muted-foreground");
+  });
+
+  it.each([
+    ["no stamp", undefined],
+    ["an unreadable stamp", "not a time"],
+    ["a stamp of the wrong type", 1_789_000_000],
+  ])("%s is an unknown age, never the heartbeat's", (_label, stamp) => {
+    const presented = renderRow(true, rowWithTaskStamp(stamp));
+    expect(presented.task).toHaveTextContent("status unknown · age unknown");
+    cleanup();
+
+    const operator = renderRow(false, rowWithTaskStamp(stamp));
+    expect(operator.task.dataset.taskStaleness).toBe("unknown");
+    expect(operator.task).toHaveClass(...UNKNOWN_AMBER.split(" "));
+    expect(operator.task.title).toMatch(/age unknown/);
+    expect(operator.task).toHaveTextContent(/Task age unknown/);
+  });
+
+  it("an idle row makes no claim about a task's age", () => {
+    const { task } = renderRow(false, baseRow({ current_task: null }));
+    expect(task).toHaveTextContent("idle");
+    expect(task).not.toHaveAttribute("data-task-staleness");
+    expect(task).not.toHaveAttribute("title");
   });
 });

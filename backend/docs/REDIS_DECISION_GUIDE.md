@@ -59,8 +59,6 @@ sudo systemctl enable redis
 # REDIS_HOST=localhost
 ```
 
-**See:** `docs/REDIS_ON_EC2_SETUP.md`
-
 ---
 
 ### Option 3: AWS ElastiCache (Production - Managed)

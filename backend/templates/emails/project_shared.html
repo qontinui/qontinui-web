@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; }
+        .container { max-width: 600px; margin: 0 auto; padding: 20px; }
+        .header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 30px; border-radius: 10px 10px 0 0; }
+        .content { background: #f7f7f7; padding: 30px; border-radius: 0 0 10px 10px; }
+        .details { background: white; padding: 20px; border-radius: 8px; margin: 20px 0; }
+        .button { display: inline-block; padding: 12px 30px; background: #667eea; color: white; text-decoration: none; border-radius: 5px; margin-top: 20px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>A project has been shared with you</h1>
+        </div>
+        <div class="content">
+            <p>Hi {{ recipient_name }},</p>
+            <p>{{ shared_by }} has shared <strong>{{ project_name }}</strong> with you on Qontinui.</p>
+
+            <div class="details">
+                <h3>Your access</h3>
+                <p><strong>Project:</strong> {{ project_name }}</p>
+                <p><strong>Shared by:</strong> {{ shared_by }}</p>
+                <p><strong>Your permission:</strong> {{ permission }}</p>
+            </div>
+
+            <a href="{{ project_url }}" class="button">Open your projects</a>
+
+            <p>
+                If the button does not work, open this link:<br>
+                <a href="{{ project_url }}">{{ project_url }}</a>
+            </p>
+
+            <p style="margin-top: 30px; color: #666;">
+                If you were not expecting this, you can ignore this message —
+                nothing is required of you.<br><br>
+                Best regards,<br>
+                The Qontinui Team
+            </p>
+
+            <p style="color: #666; font-size: 12px;">
+                <a href="{{ settings_url }}">Manage notification preferences</a>
+            </p>
+        </div>
+    </div>
+</body>
+</html>

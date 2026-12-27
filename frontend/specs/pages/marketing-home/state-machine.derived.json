@@ -2,88 +2,185 @@
   "version": "1.0",
   "id": "marketing-home",
   "name": "Marketing homepage (/)",
-  "description": "Public marketing homepage. Adoption-sweep port of marketing.spec.ts 'Homepage (/)' describe block (the structural half: branding heading, key-features section, the How-It-Works section (now 'How the factory works'), hero download/sign-in CTAs). The 'loads without 500' assertion is already covered by the C8 crawl + the run-level same-origin HTTP-500 invariant; this spec adds the structural element-presence assertions the e2e test made (getByRole heading / feature cards / CTA buttons) so the structural coverage survives the nightly-Playwright cutover. Element ids are the ui-bridge SDK auto-assigned ids captured from a ci-bot CI element-dump (the real render): heading-1 is the hero H1 ('State the intent. The factory builds it.'), the key-features section H2 + feature-card H3s, the 'How the factory works' H2, and the hero CTA buttons. Public page: `/` renders this marketing homepage for ANONYMOUS visitors only — as of web #390 an authenticated user who lands on `/` is forwarded to the co-pilot Home (`/co-pilot`) by useLandingPage, so the default authed spec lane would land on co-pilot and never see this content. Tagged `requiresUnauthenticated` so the spec runs through the logged-out lane where `/` still serves the marketing page (the redirect does not fire for an anonymous user). Read-only; structural only.",
-  "provenance": { "source": "ai-generated", "appId": "qontinui-web" },
-  "metadata": { "tags": ["marketing", "public", "smoke-parity", "adoption-sweep"], "requiresUnauthenticated": true, "expectedConsoleErrors": ["getCurrentUser failed: 401"] },
+  "description": "Public landing page: Qontinui as a software producer, shown through two products the factory built (plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products, which replaced the previous open-source product landing and its spec). Element ids are the page's own stable data-ui-bridge-id values (landing-*), not SDK auto-ids, so copy changes do not break the spec. Public page: `/` renders this landing for ANONYMOUS visitors only; an authenticated user who lands on `/` is forwarded to /admin/coord by src/app/_landing/signed-in-redirect.tsx, so the spec is tagged `requiresUnauthenticated` and runs through the logged-out lane. Read-only; structural only.",
+  "provenance": {
+    "source": "ai-generated",
+    "appId": "qontinui-web"
+  },
+  "metadata": {
+    "tags": [
+      "marketing",
+      "public",
+      "smoke-parity",
+      "adoption-sweep"
+    ],
+    "requiresUnauthenticated": true,
+    "expectedConsoleErrors": [
+      "getCurrentUser failed: 401"
+    ]
+  },
   "states": [
     {
       "id": "marketing-home-hero",
-      "name": "Hero section",
-      "description": "Top-of-page hero: the H1 headline. Ports marketing.spec.ts:22/37 (loads + branding heading). NOTE: the header Sign In / Download CTA buttons carry ui-bridge auto-IDs with a render-order index suffix (e.g. button-sign-in-3) that is NOT deterministic across auth states, so we anchor the hero on the stable, unique H1 heading only rather than an index-suffixed button; the unauth Sign-In flow is already covered by the dedicated `login` spec + unauth lane.",
+      "name": "Hero",
+      "description": "What Qontinui does, and the way to start a project.",
       "assertions": [
         {
           "id": "marketing-home-hero-elem-0",
-          "description": "Hero H1 headline anchors the page.",
+          "description": "The H1 says what Qontinui does.",
           "category": "element-presence",
           "severity": "critical",
           "assertionType": "exists",
-          "target": { "type": "search", "criteria": { "id": "heading-1-state-the-intent-the-factory-b", "role": "heading" }, "label": "Hero headline" },
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "landing-hero-title",
+              "role": "heading"
+            },
+            "label": "Hero headline"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "marketing-home-hero-elem-1",
+          "description": "The hero's 'Start a project' call to action is present.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "landing-hero-start-project"
+            },
+            "label": "Hero call to action"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "marketing-home-hero-elem-2",
+          "description": "An existing user can open sign-in from the header.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "landing-sign-in"
+            },
+            "label": "Header sign-in"
+          },
           "source": "ai-generated",
           "reviewed": false,
           "enabled": true
         }
-      ],
-      "provenance": { "source": "ai-generated" }
+      ]
     },
     {
-      "id": "marketing-home-sections",
-      "name": "Content sections",
-      "description": "The key narrative section headings rendered down the page: the AI-assisted-development features H2, the 'How the factory works' H2 (formerly How It Works), and a representative feature-card H3. Ports marketing.spec.ts:73/118 (feature cards + that section).",
+      "id": "marketing-home-evidence",
+      "name": "Production tape",
+      "description": "The record of one product being built, hour by hour.",
       "assertions": [
         {
-          "id": "marketing-home-sections-elem-0",
-          "description": "'Built for AI-assisted development' features section H2.",
+          "id": "marketing-home-evidence-elem-0",
+          "description": "The production tape chart is present.",
           "category": "element-presence",
           "severity": "critical",
           "assertionType": "exists",
-          "target": { "type": "search", "criteria": { "id": "heading-2-built-for-ai-assisted-developm", "role": "heading" }, "label": "Features section heading" },
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "landing-production-tape"
+            },
+            "label": "Production tape"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "id": "marketing-home-sections",
+      "name": "Products, method and contact",
+      "description": "The two product spreads, the method and the contact section.",
+      "assertions": [
+        {
+          "id": "marketing-home-sections-elem-0",
+          "description": "Portofino's section heading is present.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "landing-portofino-title",
+              "role": "heading"
+            },
+            "label": "Portofino heading"
+          },
           "source": "ai-generated",
           "reviewed": false,
           "enabled": true
         },
         {
           "id": "marketing-home-sections-elem-1",
-          "description": "'How the factory works' section H2 (it replaced the How-It-Works section in plan 2026-10-09-qontinui-marketing-studio-animated-process-explainers Phase 4).",
+          "description": "The B2B portal's section heading is present.",
           "category": "element-presence",
           "severity": "critical",
           "assertionType": "exists",
-          "target": { "type": "search", "criteria": { "id": "heading-2-how-the-factory-works", "role": "heading" }, "label": "How the factory works heading" },
-          "source": "ai-generated",
-          "reviewed": false,
-          "enabled": true
-        }
-      ],
-      "provenance": { "source": "ai-generated" }
-    },
-    {
-      "id": "marketing-home-hero-scene",
-      "name": "Hero scene (S1)",
-      "description": "The hero's animated S1 'Plan lifecycle' scene (plan 2026-10-09-qontinui-marketing-studio-animated-process-explainers Phase 4) and its plan-D2 mode label. Ids are pinned with data-testid in src/components/studio/scene-embed.tsx: scene-embed-<scene> on the figure and scene-mode-<mode>-<scene> on the label, so the label's id says the trace is ILLUSTRATIVE (no replay trace exists yet). The poster frame is server-rendered and the player loads only after the visitor interacts, so this asserts the poster-first structure, not the player.",
-      "assertions": [
-        {
-          "id": "marketing-home-hero-scene-elem-0",
-          "description": "S1 scene embed in the hero.",
-          "category": "element-presence",
-          "severity": "critical",
-          "assertionType": "exists",
-          "target": { "type": "search", "criteria": { "id": "scene-embed-s1-plan-lifecycle" }, "label": "Hero S1 scene" },
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "landing-b2b-title",
+              "role": "heading"
+            },
+            "label": "B2B portal heading"
+          },
           "source": "ai-generated",
           "reviewed": false,
           "enabled": true
         },
         {
-          "id": "marketing-home-hero-scene-elem-1",
-          "description": "S1's mode label reads ILLUSTRATIVE.",
+          "id": "marketing-home-sections-elem-2",
+          "description": "The method section heading is present.",
           "category": "element-presence",
           "severity": "critical",
           "assertionType": "exists",
-          "target": { "type": "search", "criteria": { "id": "scene-mode-illustrative-s1-plan-lifecycle" }, "label": "Hero S1 illustrative label" },
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "landing-method-title",
+              "role": "heading"
+            },
+            "label": "Method heading"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "marketing-home-sections-elem-3",
+          "description": "The contact section heading is present.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "landing-contact-title",
+              "role": "heading"
+            },
+            "label": "Contact heading"
+          },
           "source": "ai-generated",
           "reviewed": false,
           "enabled": true
         }
-      ],
-      "provenance": { "source": "ai-generated" }
+      ]
     }
   ],
   "transitions": []

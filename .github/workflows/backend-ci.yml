@@ -6,6 +6,22 @@ on:
     paths:
       - 'backend/**'
       - '.github/workflows/backend-ci.yml'
+      # Read by tests/test_compose_images_pinned.py: every image in them is
+      # pinned by digest. A glob, so adding or deleting one needs no edit here.
+      - 'docker-compose*.yml'
+      # Read by tests/test_vercel_deploys_main_only.py: Vercel reads
+      # frontend/vercel.json, the Root Directory's file, for
+      # git.deploymentEnabled, and the repo-root copy only when that file is absent.
+      - 'vercel.json'
+      - 'frontend/vercel.json'
+      # Read by tests/test_secret_scan_download_guard.py and
+      # tests/test_gitleaks_harness_guard.py: the gitleaks fetch script, its
+      # harness-diff guard and the workflow that pins and runs them.
+      - '.github/workflows/secret-scan.yml'
+      - '.github/scripts/fetch-gitleaks.sh'
+      - '.github/scripts/fetch-pinned-binary.sh'
+      - '.github/scripts/relocate-trivy-sarif.py'
+      - '.github/scripts/harness-guarded.sh'
       # The pinned fleet-noun vocabulary tests/test_fleet_nouns_ratchet.py
       # reads: a pin bump must run the ratchet it re-seeds.
       - 'fleet-nouns.pin.toml'
@@ -17,6 +33,14 @@ on:
       # most likely to break the image — and the frontend half redeploys on
       # every push regardless, so the two halves would drift silently.
       - 'frontend/cloud-control.pin'
+      # Its copy for the runner's CI lane and its reader:
+      # tests/test_cloud_control_pin.py fails when the copy differs.
+      - '.github/sibling-pins.conf'
+      - '.github/scripts/cloud-control-pin.sh'
+      # Files that test scans and no entry here already covers.
+      - '.qontinui/ci.toml'
+      - '.github/workflows/coord-repair.yml'
+      - '.github/workflows/deploy-web.yml'
       # The frontend interfaces that tests/test_coord_down_envelope_contract.py
       # reads as the contract for the hand-written coord-down fallback
       # envelopes. A frontend-only commit adding a REQUIRED property is exactly
@@ -26,6 +50,8 @@ on:
       # _CONTRACT_FILES; it asserts every entry appears in BOTH filters.
       - 'frontend/src/services/admin-dev-service.ts'
       - 'frontend/src/app/(app)/digital-twin/_lib/types.ts'
+      # The page the project-share email links to: tests/services/test_email_templates_exist.py.
+      - 'frontend/src/app/(app)/tools/visual-automation/page.tsx'
       # The ACTIVE_TENANT_URL_PREFIXES allowlist that
       # tests/test_active_tenant_prefix_drift_guard.py parses: a frontend-only
       # PR that drops a prefix must run the guard that catches it. The module
@@ -87,6 +113,16 @@ on:
       # `test_ci_timeout_marker.py` asserts every MARKER_WORKFLOWS entry
       # appears in BOTH filters, so adding a marker workflow without adding it
       # here is now a test failure rather than a silent hole.
+      #
+      # The same module also censuses the soft-budget tripwire, the "Warn if
+      # the job is approaching its budget" step (its TRIPWIRE_WORKFLOWS), and
+      # pins each carrier's `run:` body, `if:`, labels and budget against its
+      # own job, so every tripwire carrier is listed here too. frontend-ci.yml
+      # carries the tripwire and no marker (plan
+      # 2026-12-08-web-frontend-ci-unit-tests-outrun-their-job-bounds-on-a-loaded-runner-so-both-jobs-are-cancelled,
+      # F3): without this entry a PR that edits only Frontend CI runs no
+      # Backend CI, and the census would first fail after the merge, the
+      # `62ffe43ee` hole above. backend-coverage-producer.yml carries both.
       - '.github/workflows/backend-coverage-producer.yml'
       - '.github/workflows/cross-browser-survey.yml'
       # e2e-playwright-stack.yml carries the marker; e2e-tests.yml calls it,
@@ -98,6 +134,17 @@ on:
       - '.github/workflows/spec-ci.yml'
       - '.github/workflows/style-gate.yml'
       - '.github/workflows/verify-frontend-run.yml'
+      # Carries the soft-budget tripwire, not the marker (see above).
+      - '.github/workflows/frontend-ci.yml'
+      # The setup-death declarer (plan
+      # 2026-11-11-web-setup-step-deaths-declare-not-a-verdict), and the one
+      # carrier workflow no entry above covers. tests/test_declare_setup_death.py
+      # executes the script arm by arm and pins every carrier job's rows, so a
+      # PR that edits only the script or a carrier must run that module. The
+      # module asserts every file it reads appears in BOTH filters.
+      - '.github/scripts/declare-setup-death.sh'
+      - '.github/scripts/harness-diff-guard.sh'
+      - '.github/workflows/memory-recall-eval.yml'
   push:
     # main is intentionally NOT here: the per-test coverage producer that used to
     # ride this gating workflow on push-to-main now lives in the standalone,
@@ -108,6 +155,20 @@ on:
     paths:
       - 'backend/**'
       - '.github/workflows/backend-ci.yml'
+      - 'docker-compose*.yml'
+      # Read by tests/test_vercel_deploys_main_only.py: Vercel reads
+      # frontend/vercel.json, the Root Directory's file, for
+      # git.deploymentEnabled, and the repo-root copy only when that file is absent.
+      - 'vercel.json'
+      - 'frontend/vercel.json'
+      # Read by tests/test_secret_scan_download_guard.py and
+      # tests/test_gitleaks_harness_guard.py: the gitleaks fetch script, its
+      # harness-diff guard and the workflow that pins and runs them.
+      - '.github/workflows/secret-scan.yml'
+      - '.github/scripts/fetch-gitleaks.sh'
+      - '.github/scripts/fetch-pinned-binary.sh'
+      - '.github/scripts/relocate-trivy-sarif.py'
+      - '.github/scripts/harness-guarded.sh'
       # The pinned fleet-noun vocabulary tests/test_fleet_nouns_ratchet.py
       # reads: a pin bump must run the ratchet it re-seeds.
       - 'fleet-nouns.pin.toml'
@@ -115,6 +176,8 @@ on:
       # See the pull_request filter above.
       - 'frontend/src/services/admin-dev-service.ts'
       - 'frontend/src/app/(app)/digital-twin/_lib/types.ts'
+      # The page the project-share email links to: tests/services/test_email_templates_exist.py.
+      - 'frontend/src/app/(app)/tools/visual-automation/page.tsx'
       - 'frontend/src/services/http-client.ts'
       - 'frontend/image-slots/**'
       # Read by tests/test_fleet_apps_platform_admin_gate.py; see the
@@ -136,11 +199,17 @@ on:
       - '.github/workflows/spec-ci.yml'
       - '.github/workflows/style-gate.yml'
       - '.github/workflows/verify-frontend-run.yml'
+      # See the pull_request filter above (the soft-budget tripwire).
+      - '.github/workflows/frontend-ci.yml'
+      # See the pull_request filter above (the setup-death declarer).
+      - '.github/scripts/declare-setup-death.sh'
+      - '.github/scripts/harness-diff-guard.sh'
+      - '.github/workflows/memory-recall-eval.yml'
   # Nightly run with NO path filter. The "Check OpenAPI snapshot is up to date"
-  # step regenerates the snapshot with the sibling repos installed — notably
-  # qontinui-cloud-control, which is git-cloned + `pip install -e`'d in the test
-  # job but lives OUTSIDE backend/**. A cloud-control (or other sibling) route
-  # change therefore never triggers the path-filtered PR/push runs above, so it
+  # step regenerates the snapshot with the sibling repos installed.
+  # qontinui-cloud-control is pinned, but qontinui-schemas is cloned at its
+  # default branch and lives OUTSIDE backend/**. A schemas change that moves
+  # the snapshot therefore never triggers the path-filtered PR/push runs above, so it
   # would SILENTLY stale the committed openapi-schema.json that coord's
   # external-surface observer reads as the api's declared-route source. The
   # nightly run makes that drift loud (the drift-check fails) instead of silent.
@@ -234,7 +303,8 @@ jobs:
     # (2026-10-04 amendment). Poetry installs under $RUNNER_TEMP, never the
     # shared runner HOME. Plan
     # 2026-11-05-web-merge-candidate-ci-runs-entirely-on-the-nawa-self-hosted-pools.
-    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_BACKEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui"]' || '"ubuntu-latest"') }}
+    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-2g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_BACKEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
 
     defaults:
       run:
@@ -245,11 +315,13 @@ jobs:
         with:
           persist-credentials: false
 
-      # Backend's pyproject.toml has path-deps on sibling repos
-      # (qontinui-schemas, qontinui). actions/checkout@v5 refuses
-      # `path:` outside the workspace, so clone them via git directly.
-      # qontinui-cloud-control is now AGPL/public — plain clone so the test
-      # harness can side-effect-import it (see backend/tests/conftest.py).
+      # backend/pyproject.toml has one path-dep, qontinui-schemas, and the test
+      # harness side-effect-imports qontinui-cloud-control (see
+      # backend/tests/conftest.py). actions/checkout refuses `path:` outside
+      # the workspace, so both are cloned via git. cloud-control comes at
+      # frontend/cloud-control.pin, the commit that ships. The step's name
+      # still lists the `qontinui` core repo, which nothing reads and which is
+      # no longer cloned: run records and tests key on the name.
       # The `rm -rf` predates this job's move to ubuntu-latest, where the
       # workspace is fresh per run and the clones cannot be stale. It is kept
       # deliberately: it costs nothing on a clean runner and is what makes the
@@ -257,14 +329,15 @@ jobs:
       # light lane (WEB_CI_LIGHT_LANE), which DOES reuse $GITHUB_WORKSPACE/..
       # between runs.
       - name: Checkout sibling repos (qontinui-schemas, qontinui, qontinui-cloud-control)
+        id: siblings
         run: |
           cd "$GITHUB_WORKSPACE/.."
-          rm -rf qontinui-schemas qontinui qontinui-cloud-control
+          rm -rf qontinui-schemas qontinui-cloud-control
           git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git
-          git clone --depth 1 https://github.com/jspinak/qontinui.git
-          git clone --depth 1 https://github.com/qontinui/qontinui-cloud-control.git
+          bash "$GITHUB_WORKSPACE/.github/scripts/cloud-control-pin.sh" --clone qontinui-cloud-control
 
       - name: Set up Python
+        id: setup_python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -298,10 +371,22 @@ jobs:
       # $RUNNER_TEMP: on the
       # self-hosted light lane every runner shares one unix user's HOME, so the
       # default ~/.local and ~/.cache/pypoetry would be written by concurrent jobs.
+      #
+      # The installer RUNS from $RUNNER_TEMP too, not this job's ./backend,
+      # under `python3 -P` (Python 3.11+; PYTHON_VERSION is 3.12). A Python
+      # reading its program from stdin puts its cwd first on sys.path, so from
+      # ./backend a module the PR adds there (a `backend/email.py`, say) would
+      # be imported in place of the standard one, and this SETUP step's death
+      # would be titled not a verdict on the PR. -P alone is not enough: the
+      # installer runs `python -m pip` in a child, which inherits the cwd but
+      # not the flag. backend/tests/test_declare_setup_death.py pins both.
       - name: Install Poetry
+        id: poetry_install
+        working-directory: ${{ runner.temp }}
         run: |
           export POETRY_HOME="$RUNNER_TEMP/poetry"
-          curl -sSL https://install.python-poetry.org | python3 -
+          set -o pipefail
+          curl -fsSL https://install.python-poetry.org | python3 -P -
           echo "$POETRY_HOME/bin" >> "$GITHUB_PATH"
           echo "POETRY_CACHE_DIR=$RUNNER_TEMP/poetry-cache" >> "$GITHUB_ENV"
           echo "POETRY_VIRTUALENVS_PATH=$RUNNER_TEMP/poetry-venvs" >> "$GITHUB_ENV"
@@ -321,19 +406,65 @@ jobs:
         run: poetry run pip install -e ../../qontinui-cloud-control
 
       - name: Run ruff (linting)
+        id: ruff_check
         run: poetry run ruff check .
 
       - name: Run ruff format (formatting)
+        id: ruff_format
         run: poetry run ruff format --check .
 
       - name: Run mypy (type checking)
+        id: mypy
         run: poetry run mypy app/ --ignore-missing-imports
 
+      # Setup-death declarer (plan 2026-11-11-web-setup-step-deaths-declare-not-a-verdict):
+      # titles this check's red "SETUP FAILED", with the not-a-verdict phrase
+      # coord re-runs on, ONLY when a SETUP row concluded failure, no VERDICT row
+      # did, and this PR's diff misses HARNESS_PATHS_RE. It always exits 0, so it
+      # never changes the job's colour. The workspace `working-directory` is
+      # load-bearing: a job default does not exist when the checkout failed.
+      # Logic: .github/scripts/declare-setup-death.sh. Rows, the SETUP/VERDICT
+      # split and this step's shape: backend/tests/test_declare_setup_death.py.
+      - name: Declare a setup death
+        if: failure()
+        working-directory: ${{ github.workspace }}
+        timeout-minutes: 3
+        env:
+          DECLARE_JOB: Lint & Format Check
+          SETUP_STEPS: |
+            Checkout sibling repos (qontinui-schemas, qontinui, qontinui-cloud-control)|${{ steps.siblings.outcome }}|${{ steps.siblings.conclusion }}
+            Set up Python|${{ steps.setup_python.outcome }}|${{ steps.setup_python.conclusion }}
+            Install Poetry|${{ steps.poetry_install.outcome }}|${{ steps.poetry_install.conclusion }}
+          VERDICT_STEPS: |
+            Run ruff (linting)|${{ steps.ruff_check.outcome }}|${{ steps.ruff_check.conclusion }}
+            Run ruff format (formatting)|${{ steps.ruff_format.outcome }}|${{ steps.ruff_format.conclusion }}
+            Run mypy (type checking)|${{ steps.mypy.outcome }}|${{ steps.mypy.conclusion }}
+          HARNESS_PATHS_RE: '^\.github/workflows/backend-ci\.yml$|^\.github/actions/|^\.github/scripts/declare-setup-death\.sh$|^\.github/scripts/harness-diff-guard\.sh$|^\.github/scripts/fetch-pinned-binary\.sh$|^backend/poetry\.toml$'
+        run: |
+          if [ ! -f .github/scripts/declare-setup-death.sh ]; then
+            echo "declare-setup-death.sh is absent from this checkout, so no setup death can be declared."
+            exit 0
+          fi
+          bash .github/scripts/declare-setup-death.sh || echo "declare-setup-death.sh exited $?; nothing was declared."
+
   test:
-    name: Run Tests (shard ${{ matrix.shard }}/6)
-    runs-on: ${{ fromJSON(((vars.WEB_CI_DB_LANE_BACKEND_CI || vars.WEB_CI_DB_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","docker-rootless","qontinui-host-nawa"]' || '"ubuntu-latest"') }}
-    # SHARDED SIX WAYS (plan
+    name: Run Tests (shard ${{ matrix.shard }}/10)
+    # coord-pools: [self-hosted, docker-rootless, qontinui-host-nawa, ram-4g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_DB_LANE_BACKEND_CI || vars.WEB_CI_DB_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","docker-rootless","qontinui-host-nawa","ram-4g"]' || '"ubuntu-latest"') }}
+    # SHARDED TEN WAYS (six from plan
     # 2026-09-12-web-gating-run-tests-fills-its-budget-so-the-suite-is-sharded).
+    #
+    # 6 -> 10 on 2026-12-02 (coord finding 3b41cf85): the scheduled run
+    # 46833483959 on main went red on `Run Tests shard headroom` with shard
+    # walls of 22.3-34.2 min against the 70% margin of this job's 45-min budget
+    # (31.5 min), and forced run 46898346048 measured 33.8-42.0 min (shard 2 at
+    # 93.4%) with the shards balanced (skew 1.24x) -- the headroom job's own
+    # "the suite has outgrown the matrix" verdict. Sized from the WORSE run:
+    # 224.3 min of job wall, of which ~4.3 min a shard is fixed setup that more
+    # shards do not divide (~199 min of pytest). Worst shard ~= 4.3 +
+    # 199 * 1.24 / N: ~35 min at N=8 (still over the margin), ~29 min at N=10.
+    # A projection, not a measurement: the next nightly's headroom line
+    # settles it. The rationale below was written for six and holds per shard.
     #
     # Why: this job's wall time was O(total tests) with a fixed ceiling, and the
     # suite grows ~600 tests/week. Measured on main's nightly runs 09-01..09-12,
@@ -346,18 +477,17 @@ jobs:
     # change, so the growth is absorbed instead of postponed.
     #
     # Why ACROSS JOBS and not `pytest-xdist -n 6` in one job -- xdist IS already
-    # a dev dependency, so this is a choice, not a missing tool. conftest.py
-    # builds a SESSION-scoped engine (`test_engine`, conftest.py:225-226) that
-    # runs `create_all` at session start (:304) and `drop_all` at session END
-    # (:308) against ONE hardcoded database name (:40-43; only host:port is
-    # overridable, via QONTINUI_TEST_PG). Six xdist workers are six processes
-    # sharing that database, so the first worker to finish drops the tables out
-    # from under the other five. Matrix shards get their OWN service containers,
-    # so inside a shard the suite runs exactly as it always did -- same process
-    # model, same DSN, same create_all/drop_all -- and nothing about test
-    # semantics changes. The cost is ~25% more runner minutes (N*(4.0 setup +
-    # 75/N) = 4N+75, i.e. ~99 min at N=6 against ~79 today) for ~4.5x less wall
-    # time; that trade is the point.
+    # a dev dependency, so this is a choice, not a missing tool. conftest.py's
+    # session-scoped `test_engine` runs `create_all` when a pytest session starts
+    # and `drop_all` when it ends. Each xdist worker is its own session, and all
+    # of them share one database, so the first to finish would drop the tables
+    # out from under the rest. conftest.py's `test_database_lock` refuses that:
+    # one worker takes the database, and any other stops the whole run.
+    # Matrix shards get their OWN service containers, so inside a shard the
+    # suite runs exactly as it always did -- same process model, same DSN, same
+    # create_all/drop_all -- and nothing about test semantics changes. The cost
+    # is ~25% more runner minutes (N*(4.0 setup + 75/N) = 4N+75, i.e. ~99 min at
+    # N=6 against ~79 today) for ~4.5x less wall time; that trade is the point.
     strategy:
       # fail-fast OFF, and it is load-bearing rather than a preference: a
       # sibling shard's failure must never CANCEL the others. A cancelled shard
@@ -369,9 +499,9 @@ jobs:
       matrix:
         # Kept in lockstep with the `--shards` value the select step passes;
         # backend/tests/test_pytest_shard_split.py asserts they are equal,
-        # because a 5-entry matrix against `--shards 6` silently never runs a
-        # sixth of the suite and every job still reports green.
-        shard: [1, 2, 3, 4, 5, 6]
+        # because a 9-entry matrix against `--shards 10` silently never runs a
+        # tenth of the suite and every job still reports green.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     # This job holds an apt-dependent step and, until now, declared no
     # job-level bound at all -- so its ceiling was GitHub's DEFAULT 360
     # minutes, a number this repo never chose. Plan Phase 1 asks for a cap on
@@ -424,7 +554,7 @@ jobs:
         #   asyncpg.exceptions.UndefinedObjectError: type "vector" does not exist
         # for any model that has a pgvector.sqlalchemy.Vector column (see
         # alembic/versions/05a366f58455_initial_schema_squashed.py:13,26).
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30 # released: 2026-12-08 pinned: 2026-12-24
         # Credentials must match backend/tests/conftest.py, which hardcodes
         # postgresql://qontinui_user:qontinui_dev_password@localhost:5432/qontinui_test
         # for both DATABASE_URL and TEST_DATABASE_URL. Mismatched values
@@ -452,7 +582,7 @@ jobs:
           - 5432:5432
 
       redis:
-        image: redis:7-alpine
+        image: valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66 # released: 2026-12-05 pinned: 2026-12-24
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 10s
@@ -493,39 +623,28 @@ jobs:
       # what they install. Plan
       # 2026-11-04-web-services-jobs-run-on-a-rootless-docker-self-hosted-pool D4.
       - name: "Self-hosted: host provisioned"
+        id: host_provisioned
         if: runner.environment == 'self-hosted'
         uses: ./.github/actions/self-hosted-host-provisioned
         with:
           tools: git curl python3
           pg-major: 16
 
-      # qontinui (a path-dep) pulls in torch from pytorch-cu128 — wheels
-      # are large enough to overflow the runner's default disk. Remove
-      # preinstalled SDKs/runtimes that this workflow doesn't use.
-      - name: Free disk space
-        if: runner.environment == 'github-hosted'
-        uses: jlumbroso/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
-        with:
-          tool-cache: false
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: false
-          swap-storage: false
-
-      # Backend's pyproject.toml has path-deps on sibling repos
-      # (qontinui-schemas, qontinui). actions/checkout@v5 refuses
-      # `path:` outside the workspace, so clone them via git directly.
-      # qontinui-cloud-control is now AGPL/public — plain clone so the test
-      # harness can side-effect-import it (see backend/tests/conftest.py).
+      # backend/pyproject.toml has one path-dep, qontinui-schemas, and the test
+      # harness side-effect-imports qontinui-cloud-control (see
+      # backend/tests/conftest.py). actions/checkout refuses `path:` outside
+      # the workspace, so both are cloned via git. cloud-control comes at
+      # frontend/cloud-control.pin, the commit that ships. The step's name
+      # still lists the `qontinui` core repo, which nothing reads and which is
+      # no longer cloned: run records and tests key on the name.
       - name: Checkout sibling repos (qontinui-schemas, qontinui, qontinui-cloud-control)
+        id: siblings
         run: |
           cd "$GITHUB_WORKSPACE/.."
           # The self-hosted workspace parent persists between jobs.
-          rm -rf qontinui-schemas qontinui qontinui-cloud-control
+          rm -rf qontinui-schemas qontinui-cloud-control
           git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git
-          git clone --depth 1 https://github.com/jspinak/qontinui.git
-          git clone --depth 1 https://github.com/qontinui/qontinui-cloud-control.git
+          bash "$GITHUB_WORKSPACE/.github/scripts/cloud-control-pin.sh" --clone qontinui-cloud-control
 
       # The pinned fleet-noun vocabulary (fleet-nouns.pin.toml) for
       # backend/tests/test_fleet_nouns_ratchet.py and the frontend rule's
@@ -535,6 +654,7 @@ jobs:
         uses: ./.github/actions/fleet-nouns-vocab
 
       - name: Set up Python
+        id: setup_python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -543,10 +663,15 @@ jobs:
       # Poetry, its config, its cache and its virtualenvs live under
       # $RUNNER_TEMP, the same block as `lint` (whose light lane shares one HOME);
       # on this job's db lane it is merely harmless. pip's cache stays put.
+      # The installer runs from $RUNNER_TEMP under `python3 -P`, as in `lint`,
+      # whose comment says why.
       - name: Install Poetry
+        id: poetry_install
+        working-directory: ${{ runner.temp }}
         run: |
           export POETRY_HOME="$RUNNER_TEMP/poetry"
-          curl -sSL https://install.python-poetry.org | python3 -
+          set -o pipefail
+          curl -fsSL https://install.python-poetry.org | python3 -P -
           echo "$POETRY_HOME/bin" >> "$GITHUB_PATH"
           echo "POETRY_CACHE_DIR=$RUNNER_TEMP/poetry-cache" >> "$GITHUB_ENV"
           echo "POETRY_VIRTUALENVS_PATH=$RUNNER_TEMP/poetry-venvs" >> "$GITHUB_ENV"
@@ -574,6 +699,7 @@ jobs:
       # so a drift failure surfaces fast; the env mirrors the test step so the
       # app imports cleanly offline (no DB is contacted).
       - name: Check OpenAPI snapshot is up to date
+        id: openapi_snapshot
         env:
           DATABASE_URL: postgresql://qontinui_user:qontinui_dev_password@localhost:5432/qontinui_test
           ENVIRONMENT: development
@@ -584,9 +710,9 @@ jobs:
           # Two snapshots, two processes (the app is built at import time, so
           # one process cannot re-import with different env): the extended spec
           # (with the cloud-control sibling CI installs) and the BASE spec
-          # (QONTINUI_DISABLE_CLOUD_EXTENSIONS=1 — the surface prod
-          # api.qontinui.io actually serves; coord's route-serving observer
-          # reads this one).
+          # (QONTINUI_DISABLE_CLOUD_EXTENSIONS=1 — the OSS surface). Prod
+          # serves the extended spec, and coord's route-serving observer reads
+          # the extended one (route_serving_observer.rs OPENAPI_RAW_URL).
           poetry run python scripts/export_openapi.py
           poetry run python scripts/export_openapi.py --base
           if ! git -C "$GITHUB_WORKSPACE" diff --exit-code \
@@ -672,10 +798,12 @@ jobs:
       #   asyncpg.exceptions.InvalidSchemaNameError: schema "project"
       #   does not exist
       - name: Create test schemas and extensions
-        # Deliberately UNBOUNDED and deliberately WITHOUT an `id:`. This is
-        # psql/DDL against this job's own postgres service, not the external
-        # mirror, so a failure here IS a verdict on the change -- it must never
-        # reach the infrastructure marker's APT_STEP_OUTCOMES.
+        # Deliberately UNBOUNDED. This is psql/DDL against this job's own
+        # postgres service, not the external mirror, so a failure here IS a
+        # verdict on the change. Its `id:` exists only for the declarer's
+        # VERDICT row; it must never appear in APT_STEP_OUTCOMES
+        # (backend/tests/test_declare_setup_death.py asserts that).
+        id: test_schemas
         env:
           PGPASSWORD: qontinui_dev_password
         run: |
@@ -707,6 +835,7 @@ jobs:
       # overwrite. `--no-cov` stays as belt-and-braces if a future addopts change
       # re-adds coverage by another route.
       - name: Collect the test suite
+        id: collect
         env:
           DATABASE_URL: postgresql://qontinui_user:qontinui_dev_password@localhost:5432/qontinui_test
           REDIS_HOST: localhost
@@ -737,8 +866,8 @@ jobs:
           # The floor is the on-disk FILE COUNT, not a constant. A hardcoded
           # node-id floor is decoration: measured on this tree, 32 of 231 test
           # files already clear 500 node ids, so a collection truncated to a
-          # seventh of the suite would pass it and six green shards would cover
-          # ~14% of the tests. Deriving it means it cannot go stale as the suite
+          # seventh of the suite would pass it and every green shard together
+          # would cover ~14% of the tests. Deriving it means it cannot go stale as the suite
           # grows, and it makes the invariant the honest one: every `test_*.py`
           # pytest would collect must actually appear in the collection.
           expected_files=$(find tests -name 'test_*.py' -type f | wc -l)
@@ -753,16 +882,17 @@ jobs:
           # implausible value is UNKNOWN and stops the job, never a silent pass.
           if [ -z "${expected_files}" ] || [ -n "${expected_files//[0-9]/}" ] \
               || [ "${expected_files}" -lt 100 ]; then
-            echo "::error title=Truncation floor UNKNOWN::find reported '${expected_files}' test files under tests/, which cannot be right for this suite (226 collectable of 231 on disk today). The floor was NOT applied and the collection was NOT checked, so this job stops rather than sharding an unverified collection."
+            echo "::error title=Truncation floor UNKNOWN::find reported '${expected_files}' test files under tests/, which cannot be right for this suite (over 500 on disk on 2026-11-09). The floor was NOT applied and the collection was NOT checked, so this job stops rather than sharding an unverified collection."
             exit 1
           fi
           # TWO floors, because one is not enough and the reason is measured.
           #
           # FILES: three quarters of the on-disk count. An EXACT floor is wrong -
-          # conftest.py sets `collect_ignore` (today `["integration"]`, 5 of 231
-          # test files), so requiring every `test_*.py` to appear reds a
-          # perfectly correct collection. Duplicating that ignore list here is
-          # the drift this design removed, so the floor absorbs it by ratio.
+          # conftest.py may set `collect_ignore` (it set `["integration"]`, 5 of
+          # 231 test files, until that suite was deleted), so
+          # requiring every `test_*.py` to appear would red a correct collection.
+          # Duplicating that ignore list here is the drift this design removed,
+          # so the floor absorbs it by ratio.
           #
           # NODE IDS: the file floor alone is materially loose, and by a number -
           # dropping the 53 heaviest collectable files keeps 173 of 231 files and
@@ -791,7 +921,7 @@ jobs:
           fi
 
       # The split is a pure function of the collected set (see the script's
-      # docstring): complete, disjoint and order-independent, so the six shards
+      # docstring): complete, disjoint and order-independent, so the ten shards
       # partition the suite exactly. backend/tests/test_pytest_shard_split.py
       # pins those properties AND pins `--shards` against the matrix length.
       #
@@ -815,15 +945,17 @@ jobs:
       # step takes the flag -- the collect step above is a pure collection
       # check, and the splitter refuses `--durations` with `--count-only`.
       - name: Select this shard's test files
+        id: select_shard
         run: |
           python ../scripts/ci/split_pytest_shards.py \
             --nodeids collected-nodeids.txt \
-            --shards 6 \
+            --shards 10 \
             --shard ${{ matrix.shard }} \
             --durations tests/shard-durations.json \
             --out shard-files.txt
 
       - name: Run tests with coverage
+        id: pytest
         env:
           # conftest.py overrides this anyway, but keep aligned with the
           # postgres service creds for clarity.
@@ -847,7 +979,7 @@ jobs:
             echo "::error::shard-files.txt is empty; refusing to invoke pytest without an explicit file list."
             exit 1
           fi
-          echo "shard ${{ matrix.shard }}/6 runs ${#SHARD_FILES[@]} test files"
+          echo "shard ${{ matrix.shard }}/10 runs ${#SHARD_FILES[@]} test files"
           poetry run pytest "${SHARD_FILES[@]}" -v \
             --cov=app \
             --cov-context=test \
@@ -901,7 +1033,7 @@ jobs:
           # sites would start the same drift over again at a smaller scale.
           JOB_LABEL: Backend CI tests
           BUDGET_STAKES: >-
-            This is the GATING lane, so a timeout here does not just red a baseline - it blocks every PR behind it.
+            This is the GATING lane, so a timeout here does not just red a baseline - it blocks every PR behind it. This repo has already paid for a budget set below this suite's own median: every main push then produced a 'cancelled' run and no coverage export, which coord discards without writing, so main's baseline froze on its last conclusive verdict and no later run could clear it. To make the suite faster, sharding is the obvious lever.
         run: |
           set -uo pipefail
 
@@ -930,34 +1062,8 @@ jobs:
           echo "Job wall-clock: ${elapsed_min} min (soft budget ${SOFT_BUDGET_MINUTES} min, job budget ${JOB_TIMEOUT_MINUTES} min)."
 
           if [ "$elapsed_min" -ge "$SOFT_BUDGET_MINUTES" ]; then
-            echo "::warning title=${JOB_LABEL} is approaching its job budget::This job took ${elapsed_min} min, at or past the ${SOFT_BUDGET_MINUTES}-minute soft budget and closing on the ${JOB_TIMEOUT_MINUTES}-minute job budget. This run PASSED - this is an early warning, not a failure. ${BUDGET_STAKES} Act on it before it becomes a timeout: this repo has already paid for a budget set below this suite's own median - every main push then produced a 'cancelled' run and no coverage export, which coord discards without writing, so main's baseline froze on its last conclusive verdict and no later run could clear it. Either make the suite faster (sharding is the obvious lever) or raise BOTH 'timeout-minutes' and 'JOB_TIMEOUT_MINUTES' together."
+            echo "::warning title=${JOB_LABEL} is approaching its job budget::This job took ${elapsed_min} min, at or past the ${SOFT_BUDGET_MINUTES}-minute soft budget and closing on the ${JOB_TIMEOUT_MINUTES}-minute job budget. This run PASSED - this is an early warning, not a failure. ${BUDGET_STAKES} Act on it before it becomes a timeout: either make the job faster or raise BOTH 'timeout-minutes' and 'JOB_TIMEOUT_MINUTES' together."
           fi
-
-      - name: Upload coverage to Codecov
-        # `continue-on-error`, not only `fail_ci_if_error: false` below: that
-        # input covers an UPLOAD the uploader reports as failed, but NOT the
-        # action crashing before it uploads. Measured on the 2026-10-05 nightly
-        # (run 37280089560): Codecov's endpoint refused the TLS handshake
-        # (`write EPROTO ... SSL alert number 40`), the action threw, and all
-        # six shards concluded `failure` with every test passing -- which reds
-        # the `Run Tests` aggregate and turns the `shard-headroom` alarm to
-        # `unknown` (a failed shard is not a measurement). This upload is
-        # coverage telemetry, never a verdict on the suite, so it must not be
-        # able to fail the job. Pinned by
-        # backend/tests/test_codecov_upload_cannot_red_a_shard.py.
-        continue-on-error: true
-        uses: codecov/codecov-action@b9fd7d16f6d7d1b5d2bec1a2887e65ceed900238 # v4.6.0
-        with:
-          files: ./backend/coverage.xml
-          # One flag, six partial uploads: Codecov merges uploads per commit, so
-          # the flag stays `backend` and the union is the suite's coverage. The
-          # NAME is shard-scoped so the six uploads are distinguishable in
-          # Codecov's own UI rather than six rows called the same thing.
-          # `fail_ci_if_error: false` (below), together with `continue-on-error`
-          # above, is why a merge surprise here cannot red the lane.
-          flags: backend
-          name: backend-coverage-shard-${{ matrix.shard }}
-          fail_ci_if_error: false
 
       - name: Upload coverage artifacts
         if: always()
@@ -1328,12 +1434,47 @@ jobs:
           # state says what it knows instead of falling through silently.
           echo "::notice title=No infrastructure verdict::Job status '$JOB_STATUS', no apt-dependent step red the job, none mid-flight. This marker has nothing to add about the code under test. $ref"
 
+      # Setup-death declarer (plan 2026-11-11-web-setup-step-deaths-declare-not-a-verdict):
+      # titles this check's red "SETUP FAILED", with the not-a-verdict phrase
+      # coord re-runs on, ONLY when a SETUP row concluded failure, no VERDICT row
+      # did, and this PR's diff misses HARNESS_PATHS_RE. It always exits 0, so it
+      # never changes the job's colour. The workspace `working-directory` is
+      # load-bearing: a job default does not exist when the checkout failed.
+      # Logic: .github/scripts/declare-setup-death.sh. Rows, the SETUP/VERDICT
+      # split and this step's shape: backend/tests/test_declare_setup_death.py.
+      - name: Declare a setup death
+        if: failure()
+        working-directory: ${{ github.workspace }}
+        timeout-minutes: 3
+        env:
+          DECLARE_JOB: Run Tests (shard ${{ matrix.shard }}/10)
+          SETUP_STEPS: |
+            Self-hosted: host provisioned|${{ steps.host_provisioned.outcome }}|${{ steps.host_provisioned.conclusion }}
+            Checkout sibling repos (qontinui-schemas, qontinui, qontinui-cloud-control)|${{ steps.siblings.outcome }}|${{ steps.siblings.conclusion }}
+            Set up Python|${{ steps.setup_python.outcome }}|${{ steps.setup_python.conclusion }}
+            Install Poetry|${{ steps.poetry_install.outcome }}|${{ steps.poetry_install.conclusion }}
+            Install postgresql-client|${{ steps.apt_psql.outcome }}|${{ steps.apt_psql.conclusion }}
+          VERDICT_STEPS: |
+            Check OpenAPI snapshot is up to date|${{ steps.openapi_snapshot.outcome }}|${{ steps.openapi_snapshot.conclusion }}
+            Create test schemas and extensions|${{ steps.test_schemas.outcome }}|${{ steps.test_schemas.conclusion }}
+            Collect the test suite|${{ steps.collect.outcome }}|${{ steps.collect.conclusion }}
+            Select this shard's test files|${{ steps.select_shard.outcome }}|${{ steps.select_shard.conclusion }}
+            Run tests with coverage|${{ steps.pytest.outcome }}|${{ steps.pytest.conclusion }}
+          HARNESS_PATHS_RE: '^\.github/workflows/backend-ci\.yml$|^\.github/actions/|^\.github/scripts/declare-setup-death\.sh$|^\.github/scripts/harness-diff-guard\.sh$|^\.github/scripts/fetch-pinned-binary\.sh$|^backend/poetry\.toml$'
+        run: |
+          if [ ! -f .github/scripts/declare-setup-death.sh ]; then
+            echo "declare-setup-death.sh is absent from this checkout, so no setup death can be declared."
+            exit 0
+          fi
+          bash .github/scripts/declare-setup-death.sh || echo "declare-setup-death.sh exited $?; nothing was declared."
+
   security-scan:
     # Job cap (plan 2026-09-07-nothing-escalates-a-pr-wedged-on-one-block-reason Phase 2): 40 green runs measured 2026-09-23,
     # p50 2.42 / p90 4.03 / max 7.20 min; cap = max(5, 2x max). Replaces the 360-min default.
     timeout-minutes: 15
     name: Security Scanning
-    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_BACKEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui"]' || '"ubuntu-latest"') }}
+    # coord-pools: [self-hosted, Linux, X64, qontinui-host-nawa, qontinui, ram-2g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_BACKEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
     permissions:
       contents: read
       security-events: write
@@ -1346,17 +1487,33 @@ jobs:
         with:
           persist-credentials: false
 
-      # Trivy's binary goes under runner.temp, not setup-trivy's default
-      # $HOME/.local/bin: on the self-hosted light lane every runner shares one
-      # HOME. The same setup-trivy pin trivy-action v0.36.0 calls internally.
+      # Trivy's binary goes under runner.temp: on the self-hosted light lane
+      # every runner shares one HOME. It used to come from setup-trivy, which
+      # downloads from the release CDN on every run with no sha256 pin (a CDN 504
+      # on 2026-11-08 failed this check without ever scanning). Now
+      # .github/scripts/fetch-pinned-binary.sh resolves it from the runner's tool
+      # cache first and checks the pinned sha256 on every path; its failure is
+      # exit 75 with a `DID NOT RUN` annotation naming the cache state and the CDN
+      # status. This step stays a SETUP row of `Declare a setup death` below, the
+      # one writer of the not-a-verdict phrase, which skips a PR editing the script.
+      # The sha256 is the release's own trivy_0.75.0_checksums.txt entry for
+      # trivy_0.75.0_Linux-64bit.tar.gz. Plan
+      # 2026-11-08-ci-tool-binaries-survive-a-github-release-cdn-outage.
       - name: Install Trivy
-        uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514 # v0.2.6
-        with:
-          version: v0.75.0
-          path: ${{ runner.temp }}/trivy
-          cache: false
+        id: trivy_install
+        working-directory: ${{ github.workspace }}
+        timeout-minutes: 8
+        env:
+          FPB_TOOL: trivy
+          FPB_VERSION: 0.75.0
+          FPB_SHA256: c6e65abddb348e25f10549df887045629cf28cc72453cd1c63acb717316b3f3f
+          FPB_URL: https://github.com/aquasecurity/trivy/releases/download/v0.75.0/trivy_0.75.0_Linux-64bit.tar.gz
+          FPB_MEMBER: trivy
+          FPB_ADD_TO_PATH: '1'
+        run: bash .github/scripts/fetch-pinned-binary.sh
 
       - name: Run Trivy vulnerability scanner
+        id: trivy_scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           skip-setup-trivy: true
@@ -1370,6 +1527,13 @@ jobs:
           # scanner (master defaulted to v0.75.0 when this was pinned).
           version: v0.75.0
 
+      # Trivy's paths are relative to backend/ and its lock findings all sit on
+      # line 1, so code scanning showed them on the ROOT poetry.lock and called
+      # old alerts new when that file's header changed (#2661).
+      - name: Make Trivy's alert locations repo-relative
+        working-directory: ${{ github.workspace }}
+        run: python3 -B .github/scripts/relocate-trivy-sarif.py trivy-results.sarif backend
+
       - name: Upload Trivy results to GitHub Security
         uses: github/codeql-action/upload-sarif@1190a975f95ce23525efb6a3fc21ea29567c1b52 # v3.38.2
         if: always()
@@ -1381,6 +1545,7 @@ jobs:
           sarif_file: 'trivy-results.sarif'
 
       - name: Free disk space
+        id: free_disk
         if: runner.environment == 'github-hosted'
         uses: jlumbroso/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
         with:
@@ -1392,15 +1557,16 @@ jobs:
           swap-storage: false
 
       - name: Checkout sibling repos (qontinui-schemas, qontinui, qontinui-cloud-control)
+        id: siblings
         run: |
           cd "$GITHUB_WORKSPACE/.."
           # The self-hosted workspace parent persists between jobs.
-          rm -rf qontinui-schemas qontinui qontinui-cloud-control
+          rm -rf qontinui-schemas qontinui-cloud-control
           git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git
-          git clone --depth 1 https://github.com/jspinak/qontinui.git
-          git clone --depth 1 https://github.com/qontinui/qontinui-cloud-control.git
+          bash "$GITHUB_WORKSPACE/.github/scripts/cloud-control-pin.sh" --clone qontinui-cloud-control
 
       - name: Set up Python
+        id: setup_python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -1409,10 +1575,15 @@ jobs:
       # $RUNNER_TEMP: on the
       # self-hosted light lane every runner shares one unix user's HOME, so the
       # default ~/.local and ~/.cache/pypoetry would be written by concurrent jobs.
+      # The installer runs from $RUNNER_TEMP under `python3 -P`, as in `lint`,
+      # whose comment says why.
       - name: Install Poetry
+        id: poetry_install
+        working-directory: ${{ runner.temp }}
         run: |
           export POETRY_HOME="$RUNNER_TEMP/poetry"
-          curl -sSL https://install.python-poetry.org | python3 -
+          set -o pipefail
+          curl -fsSL https://install.python-poetry.org | python3 -P -
           echo "$POETRY_HOME/bin" >> "$GITHUB_PATH"
           echo "POETRY_CACHE_DIR=$RUNNER_TEMP/poetry-cache" >> "$GITHUB_ENV"
           echo "POETRY_VIRTUALENVS_PATH=$RUNNER_TEMP/poetry-venvs" >> "$GITHUB_ENV"
@@ -1431,14 +1602,76 @@ jobs:
         # ./backend (one level deeper than the repo root the clone sits beside).
         run: poetry run pip install -e ../../qontinui-cloud-control
 
-      - name: Run safety check (dependency vulnerabilities)
+      # Split out of the safety check (plan
+      # 2026-11-11-web-setup-step-deaths-declare-not-a-verdict): this is a tool
+      # download from PyPI, a SETUP step for the setup-death declarer below,
+      # while the check itself is a VERDICT step. Fused, a PyPI outage read as
+      # a failed scan and could never be declared.
+      #
+      # The venv's own interpreter, by path, never `poetry run pip`. `poetry
+      # run` runs a `[tool.poetry.scripts]` entry of the PR's pyproject.toml
+      # in place of an installed command of the same name (measured on Poetry
+      # 2.5.1: a `pip` script there ran instead of pip), so the PR could kill
+      # this SETUP step with its own file; and it execs `<venv>/bin/python -m
+      # pip` with no interpreter flag, which puts this job's ./backend first
+      # on sys.path. `-P` keeps the checkout off sys.path for the interpreter
+      # started here. PYTHONSAFEPATH stays as the backstop for any Python
+      # started in turn (pip can start children, to build an sdist say): a
+      # child inherits the variable and the cwd, but not the flag. It is
+      # harmless to poetry itself, an entry-point script that imports from
+      # its own venv (measured: `poetry env info --executable` answers the
+      # same under it).
+      - name: Install safety
+        id: safety_install
+        env:
+          PYTHONSAFEPATH: '1'
+        # This row still reads the PR's backend/poetry.toml through poetry
+        # (`create = false` empties `poetry env info -e`; `no-pip = true`
+        # leaves the venv without pip), so every backend-ci carrier's
+        # HARNESS_PATHS_RE lists ^backend/poetry\.toml$: a PR that edits it
+        # is never declared not a verdict.
         run: |
-          poetry run pip install safety
-          poetry run safety check --json || true
+          "$(poetry env info --executable)" -P -m pip install safety
+
+      - name: Run safety check (dependency vulnerabilities)
+        id: safety_check
+        run: poetry run safety check --json || true
+
+      # Setup-death declarer (plan 2026-11-11-web-setup-step-deaths-declare-not-a-verdict):
+      # titles this check's red "SETUP FAILED", with the not-a-verdict phrase
+      # coord re-runs on, ONLY when a SETUP row concluded failure, no VERDICT row
+      # did, and this PR's diff misses HARNESS_PATHS_RE. It always exits 0, so it
+      # never changes the job's colour. The workspace `working-directory` is
+      # load-bearing: a job default does not exist when the checkout failed.
+      # Logic: .github/scripts/declare-setup-death.sh. Rows, the SETUP/VERDICT
+      # split and this step's shape: backend/tests/test_declare_setup_death.py.
+      - name: Declare a setup death
+        if: failure()
+        working-directory: ${{ github.workspace }}
+        timeout-minutes: 3
+        env:
+          DECLARE_JOB: Security Scanning
+          SETUP_STEPS: |
+            Install Trivy|${{ steps.trivy_install.outcome }}|${{ steps.trivy_install.conclusion }}
+            Free disk space|${{ steps.free_disk.outcome }}|${{ steps.free_disk.conclusion }}
+            Checkout sibling repos (qontinui-schemas, qontinui, qontinui-cloud-control)|${{ steps.siblings.outcome }}|${{ steps.siblings.conclusion }}
+            Set up Python|${{ steps.setup_python.outcome }}|${{ steps.setup_python.conclusion }}
+            Install Poetry|${{ steps.poetry_install.outcome }}|${{ steps.poetry_install.conclusion }}
+            Install safety|${{ steps.safety_install.outcome }}|${{ steps.safety_install.conclusion }}
+          VERDICT_STEPS: |
+            Run Trivy vulnerability scanner|${{ steps.trivy_scan.outcome }}|${{ steps.trivy_scan.conclusion }}
+            Run safety check (dependency vulnerabilities)|${{ steps.safety_check.outcome }}|${{ steps.safety_check.conclusion }}
+          HARNESS_PATHS_RE: '^\.github/workflows/backend-ci\.yml$|^\.github/actions/|^\.github/scripts/declare-setup-death\.sh$|^\.github/scripts/harness-diff-guard\.sh$|^\.github/scripts/fetch-pinned-binary\.sh$|^backend/poetry\.toml$'
+        run: |
+          if [ ! -f .github/scripts/declare-setup-death.sh ]; then
+            echo "declare-setup-death.sh is absent from this checkout, so no setup death can be declared."
+            exit 0
+          fi
+          bash .github/scripts/declare-setup-death.sh || echo "declare-setup-death.sh exited $?; nothing was declared."
 
   # Keeps `backend/tests/shard-durations.json` from rotting (plan
   # 2026-09-20-web-run-tests-shards-are-balanced-by-test-count-so-one-shard-carries-the-migration-tests-back-to-the-budget,
-  # Phase 2). On the nightly (and a manual dispatch), it turns the six shards'
+  # Phase 2). On the nightly (and a manual dispatch), it turns the ten shards'
   # junit timings into a proposed replacement map and uploads it, so a refresh
   # is a download and a reviewed commit. It writes nothing to the tree itself.
   #
@@ -1462,7 +1695,7 @@ jobs:
     env:
       # The `test` job's matrix length, pinned equal by
       # backend/tests/test_pytest_shard_split.py.
-      EXPECTED_SHARDS: '6'
+      EXPECTED_SHARDS: '10'
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -1523,7 +1756,7 @@ jobs:
 
   # The `Run Tests` check name, preserved across the shard split.
   #
-  # The suite's work now runs as `Run Tests (shard N/6)`, six separate check
+  # The suite's work now runs as `Run Tests (shard N/10)`, ten separate check
   # runs. This job keeps the ORIGINAL context name on every head, because the
   # name is load-bearing independently of the work: coord waits on every check
   # run it has observed on a head, and anything keyed on this specific context
@@ -1538,8 +1771,23 @@ jobs:
     # shard SKIPS this job, and a skipped check is not a red check -- the
     # aggregate would go MISSING at exactly the moment it needs to say no.
     if: always()
-    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_BACKEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui"]' || '"ubuntu-latest"') }}
+    # coord-pools: [self-hosted, Linux, X64, qontinui, ram-2g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_BACKEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
     timeout-minutes: 5
+    # Job-level, replacing the workflow default for this job only. `checks:
+    # read` is the setup-death declarer's read of the shards' check-run
+    # annotations (the same read coord makes); `actions: read` its listing of
+    # this run attempt's jobs. Plan
+    # 2026-11-11-web-setup-step-deaths-declare-not-a-verdict, D4.
+    permissions:
+      contents: read  # the failure-only sparse checkout of scripts/ci
+      actions: read  # this run attempt's job listing
+      checks: read  # the shards' check-run annotations
+    env:
+      # The `test` job's matrix length, pinned equal by
+      # backend/tests/test_shard_headroom.py and
+      # backend/tests/test_aggregate_setup_death.py.
+      EXPECTED_SHARDS: '10'
     steps:
       - name: Assert every shard succeeded
         env:
@@ -1550,7 +1798,7 @@ jobs:
           echo "Run Tests shard matrix result: ${SHARDS_RESULT}"
           case "${SHARDS_RESULT}" in
             success)
-              echo "All six Run Tests shards passed."
+              echo "All ten Run Tests shards passed."
               ;;
             skipped)
               # A skipped matrix with a green aggregate would be a vacuous
@@ -1559,10 +1807,57 @@ jobs:
               exit 1
               ;;
             *)
-              echo "::error title=A Run Tests shard did not pass::The shard matrix concluded '${SHARDS_RESULT}'. Open the 'Run Tests (shard N/6)' checks to see which shard, and read its own budget/cancel marker before assuming a test regression - a shard cancelled at its job budget concludes 'cancelled' with zero failing steps."
+              echo "::error title=A Run Tests shard did not pass::The shard matrix concluded '${SHARDS_RESULT}'. Open the 'Run Tests (shard N/10)' checks to see which shard, and read its own budget/cancel marker before assuming a test regression - a shard cancelled at its job budget concludes 'cancelled' with zero failing steps."
               exit 1
               ;;
           esac
+
+      # The aggregate's setup-death declarer (plan
+      # 2026-11-11-web-setup-step-deaths-declare-not-a-verdict, Phase 3). coord
+      # never lets a declared shard outvote this undeclared red aggregate, so
+      # when EVERY failed shard titled its own setup death, this titles the
+      # `Run Tests` red the same way; one undeclared or cancelled shard leaves
+      # it unmarked. Both steps run on failure only, and the checkout cannot
+      # fail the job, so a green `Run Tests` gains no failure mode. Logic:
+      # scripts/ci/aggregate_setup_death.py; pinned by
+      # backend/tests/test_aggregate_setup_death.py.
+      - name: Check out the declarer
+        id: declarer_checkout
+        if: failure()
+        continue-on-error: true
+        # A one-minute bound on the sparse checkout: one it cuts off does not
+        # succeed, and the declarer below then does not run.
+        timeout-minutes: 1
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+          sparse-checkout-cone-mode: true
+
+      # Only from a checkout that SUCCEEDED. A failed or timed-out one reads
+      # `outcome: failure` under continue-on-error, and can leave a stale tree
+      # behind (a self-hosted workspace keeps an earlier run's scripts/ci)
+      # whose copy of the script would otherwise run here.
+      - name: Declare a setup death
+        if: failure() && steps.declarer_checkout.outcome == 'success'
+        timeout-minutes: 3
+        env:
+          DECLARE_JOB: Run Tests
+          MEMBER_NEED: test
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          EXPECTED_MEMBERS: ${{ env.EXPECTED_SHARDS }}
+          # The shards' own harness plus ALL of scripts/ci: the script runs
+          # with scripts/ci first on sys.path, so a module a PR adds there
+          # runs inside it. A PR touching any of it gets no title (rule 5,
+          # the harness-diff guard).
+          HARNESS_PATHS_RE: '^\.github/workflows/backend-ci\.yml$|^\.github/actions/|^\.github/scripts/declare-setup-death\.sh$|^\.github/scripts/harness-diff-guard\.sh$|^\.github/scripts/fetch-pinned-binary\.sh$|^backend/poetry\.toml$|^scripts/ci/'
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f scripts/ci/aggregate_setup_death.py ]; then
+            echo "aggregate_setup_death.py is absent from this checkout, so no setup death can be declared."
+            exit 0
+          fi
+          python3 scripts/ci/aggregate_setup_death.py || echo "aggregate_setup_death.py exited $?; nothing was declared."
 
   build-test:
     # Job cap (plan 2026-09-07-nothing-escalates-a-pr-wedged-on-one-block-reason Phase 2): 40 green runs measured 2026-09-23,
@@ -1575,7 +1870,8 @@ jobs:
     # Own override first: WEB_CI_DB_LANE_BACKEND_CI_BUILD_TEST=hosted sends only this job back to
     # hosted. On #2091's run it started in the PR's fan-out burst and hit its 15-min cap (job 127450115878)
     # while the shards on the same pool stayed in budget.
-    runs-on: ${{ fromJSON(((vars.WEB_CI_DB_LANE_BACKEND_CI_BUILD_TEST || vars.WEB_CI_DB_LANE_BACKEND_CI || vars.WEB_CI_DB_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","docker-rootless","qontinui-host-nawa"]' || '"ubuntu-latest"') }}
+    # coord-pools: [self-hosted, docker-rootless, qontinui-host-nawa, ram-2g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_DB_LANE_BACKEND_CI_BUILD_TEST || vars.WEB_CI_DB_LANE_BACKEND_CI || vars.WEB_CI_DB_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","docker-rootless","qontinui-host-nawa","ram-2g"]' || '"ubuntu-latest"') }}
     defaults:
       run:
         working-directory: ./backend
@@ -1616,14 +1912,7 @@ jobs:
         id: cloudcontrol
         working-directory: ${{ github.workspace }}
         run: |
-          PIN_FILE=frontend/cloud-control.pin
-          if [ ! -f "$PIN_FILE" ]; then
-            echo "::error::$PIN_FILE is missing — the composed backend cannot be pinned"; exit 1
-          fi
-          SHA=$(grep -vE '^\s*(#|$)' "$PIN_FILE" | head -n1 | tr -d '[:space:]')
-          if [ -z "$SHA" ]; then
-            echo "::error::$PIN_FILE has no pin line"; exit 1
-          fi
+          SHA="$(bash .github/scripts/cloud-control-pin.sh)"
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "qontinui-cloud-control pin = $SHA"
 
@@ -1668,7 +1957,8 @@ jobs:
     # `always()` so a failed or budget-cancelled shard still gets measured --
     # a shard cancelled AT its budget is the loudest over_margin there is.
     if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_BACKEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui-host-nawa","qontinui"]' || '"ubuntu-latest"') }}
+    # coord-pools: [self-hosted, Linux, X64, qontinui, ram-2g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_BACKEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
     timeout-minutes: 5
     # Same scopes as the workflow-level `permissions:` today; restated here so
     # the jobs read this job makes (`actions: read`) survives any later
@@ -1682,7 +1972,7 @@ jobs:
       # backend/tests/test_shard_headroom.py.
       JOB_TIMEOUT_MINUTES: '45'
       # The `test` job's matrix length, pinned equal by the same test.
-      EXPECTED_SHARDS: '6'
+      EXPECTED_SHARDS: '10'
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:

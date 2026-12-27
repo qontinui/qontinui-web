@@ -38,6 +38,10 @@ class BuildRecordPublicSlug(Base):
     """One public address, owned by the first tenant that published it."""
 
     __tablename__ = "build_record_public_slugs"
+    # Every unique index on this table must include ``public_slug``: the
+    # publish path claims a slug with a bare ON CONFLICT DO NOTHING and then
+    # reads the owner row back by slug, so a conflict on any other key would
+    # be skipped silently and leave no row to read.
     __table_args__ = (
         UniqueConstraint(
             "public_slug",

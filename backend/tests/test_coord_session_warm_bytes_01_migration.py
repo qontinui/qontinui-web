@@ -44,6 +44,7 @@ from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
+    constraint_state,
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
@@ -210,28 +211,6 @@ def _counter(engine: Engine, session_id: uuid.UUID) -> int | None:
     return None if value is None else int(value)
 
 
-def _check_exists(engine: Engine) -> bool:
-    with engine.connect() as conn:
-        return bool(
-            conn.execute(
-                text(
-                    """
-                    SELECT EXISTS(
-                        SELECT 1
-                          FROM pg_constraint c
-                          JOIN pg_class t ON t.oid = c.conrelid
-                          JOIN pg_namespace n ON n.oid = t.relnamespace
-                         WHERE n.nspname = 'coord'
-                           AND t.relname = 'session_warm_bytes'
-                           AND c.conname = :name
-                    )
-                    """
-                ),
-                {"name": _CHECK_NAME},
-            ).scalar()
-        )
-
-
 @_PG_SKIP
 def test_coord_session_warm_bytes_01_backfills_cascades_and_downgrades() -> None:
     """Seed the parent revision, apply the counter table, assert the seed."""
@@ -247,7 +226,7 @@ def test_coord_session_warm_bytes_01_backfills_cascades_and_downgrades() -> None
 
         run_alembic(root, url, "upgrade", _REVISION_ID)
         assert table_exists(engine, "coord", "session_warm_bytes")
-        assert _check_exists(engine)
+        assert constraint_state(engine, "session_warm_bytes", _CHECK_NAME) is not None
 
         # -- 1. backfill arithmetic, per session --------------------------
         assert _counter(engine, sessions["s1"]) == _EXPECT_S1
@@ -303,7 +282,9 @@ def test_coord_session_warm_bytes_01_backfills_cascades_and_downgrades() -> None
         run_alembic(root, url, "stamp", _PARENT_REVISION_ID)
         run_alembic(root, url, "upgrade", _REVISION_ID)
         assert _counter(engine, sessions["s2"]) == _EXPECT_S2
-        assert _check_exists(engine), "the guard re-attaches the CHECK after repair"
+        assert (
+            constraint_state(engine, "session_warm_bytes", _CHECK_NAME) is not None
+        ), "the guard re-attaches the CHECK after repair"
 
         # -- 3. FK ON DELETE CASCADE --------------------------------------
         with engine.begin() as conn:

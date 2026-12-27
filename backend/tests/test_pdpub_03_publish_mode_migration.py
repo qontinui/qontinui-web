@@ -105,6 +105,7 @@ from tests._alembic_harness import (
     column_comment,
     column_info,
     comment_body_from_source,
+    constraint_state,
     declared_parent_revision_id,
     ephemeral_database,
     load_revision_module,
@@ -221,24 +222,6 @@ def _snapshot_mode_of(engine: Engine, document_id: uuid.UUID) -> str | None:
     return _mode_column_of(engine, _VERSIONS_TABLE, "document_id", document_id)
 
 
-def _has_constraint(engine: Engine, table: str, name: str) -> bool:
-    with engine.connect() as conn:
-        return bool(
-            conn.execute(
-                text(
-                    """
-                    SELECT EXISTS(
-                        SELECT 1 FROM pg_constraint
-                         WHERE conrelid = to_regclass('coord.' || :t)
-                           AND conname = :n
-                    )
-                    """
-                ),
-                {"t": table, "n": name},
-            ).scalar()
-        )
-
-
 # ---------------------------------------------------------------------------
 # 1. source-only: the pin, the drop guard, and the schema-arg rule
 # ---------------------------------------------------------------------------
@@ -336,7 +319,7 @@ def test_both_tables_get_the_column_with_no_default() -> None:
                 "a default rules on every document nobody has ruled on"
             )
 
-            assert _has_constraint(engine, table, _CHECKS[table])
+            assert constraint_state(engine, table, _CHECKS[table]) is not None
 
 
 @_needs_pg
@@ -519,7 +502,7 @@ def test_up_down_up_keeps_every_row_and_loses_only_the_documented_state() -> Non
 
         for table in _TABLES:
             assert column_info(engine, table, _PUBLISH_MODE_COLUMN) is None
-            assert not _has_constraint(engine, table, _CHECKS[table])
+            assert constraint_state(engine, table, _CHECKS[table]) is None
 
         # The downgrade touches COLUMNS, never rows.
         with engine.connect() as conn:
@@ -545,7 +528,7 @@ def test_up_down_up_keeps_every_row_and_loses_only_the_documented_state() -> Non
 
         for table in _TABLES:
             assert column_info(engine, table, _PUBLISH_MODE_COLUMN) is not None
-            assert _has_constraint(engine, table, _CHECKS[table])
+            assert constraint_state(engine, table, _CHECKS[table]) is not None
 
         # Lossy in exactly the documented DIRECTION: an 'auto' document comes
         # back UNDECIDED, not 'auto'. Every row returning as undecided

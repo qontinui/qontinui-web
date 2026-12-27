@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
+import structlog
 from fastapi import (
     APIRouter,
     Depends,
@@ -11,6 +12,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
@@ -48,6 +50,9 @@ from app.schemas.user import (
 from app.services.avatar_service import avatar_service
 from app.services.coord_operator_activation import apply_activation_transition
 from app.services.storage_service import StorageService
+from app.utils.delete_conflicts import blocking_constraint, delete_blocked_error
+
+logger = structlog.get_logger(__name__)
 
 router = APIRouter()
 
@@ -142,8 +147,9 @@ async def update_user_me(
     # SELF-SERVICE: gated on ``get_current_active_user_async`` — any
     # authenticated user. ``update_user_self`` applies fastapi-users'
     # ``create_update_dict()``, which drops ``is_superuser`` / ``is_active`` /
-    # ``is_verified``. It previously shared the permissive helper with the
-    # superuser writer below, which let any caller self-promote via
+    # ``is_verified``, and ``UserUpdate`` drops ``email`` and ``username``. It
+    # previously shared the permissive helper with the superuser writer below,
+    # which let any caller self-promote via
     # ``PUT /api/v1/users/me {"is_superuser": true}``. Plan:
     # 2026-07-29-web-put-users-me-self-privilege-escalation.
     user = await update_user_self(db, current_user, user_update)
@@ -303,22 +309,30 @@ async def delete_user_by_id(
         "full_name": user_to_delete.full_name,
     }
 
-    success = await delete_user(db, user_id=user_id)
+    # Audit log first, in the delete's own transaction: once the user is gone the
+    # row's foreign key can no longer name them. The database then clears
+    # ``target_user_id``; ``resource_id`` keeps the id.
+    try:
+        await audit_logger.log_account_modification(
+            db=db,
+            user_id=current_user.id,
+            target_user_id=user_id,
+            changes_dict={"before": deleted_user_info, "after": {"deleted": True}},
+            action="delete_account",
+            request=request,
+        )
+        success = await delete_user(db, user_id=user_id)
+    except IntegrityError as e:
+        await db.rollback()
+        logger.warning(
+            "user_delete_blocked", user_id=str(user_id), **blocking_constraint(e)
+        )
+        raise delete_blocked_error("User", e) from e
     if not success:
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
         )
-
-    # Audit log: account deletion
-    await audit_logger.log_account_modification(
-        db=db,
-        user_id=current_user.id,
-        target_user_id=user_id,
-        changes_dict={"before": deleted_user_info, "after": {"deleted": True}},
-        action="delete_account",
-        request=request,
-    )
-    await db.commit()
 
     return {"message": "User deleted successfully"}
 

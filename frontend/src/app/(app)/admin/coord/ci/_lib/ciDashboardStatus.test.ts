@@ -13,7 +13,8 @@
 
 import { describe, expect, it } from "vitest";
 import { paletteDisagreements } from "@/components/console";
-import type { RepoCiRow } from "@/components/operations/types";
+import type { MainCiVerdict, RepoCiRow } from "@/components/operations/types";
+import { MAIN_VERDICT_WORDING } from "@/components/operations/ciVerdictStatus";
 import {
   CI_POOL_ATTENTION_BY_KIND,
   CI_POOL_PALETTE,
@@ -261,6 +262,18 @@ describe("pool cells", () => {
     expect(cells.queued.text).toBe("0");
   });
 
+  it.each(["2026-10-04T11:56:59Z", null])(
+    "a frozen eligibility reading (observed %s) does not print a runner count",
+    (at) => {
+      const cells = poolMemberCells(pool({ eligibility_observed_at: at }));
+      for (const c of [cells.eligible, cells.registered, cells.drained]) {
+        expect(c.text).toBe(DASH);
+        expect(c.reason).toContain("not current");
+      }
+      expect(cells.queued.text).toBe("0");
+    }
+  );
+
   it("oldest age is rendered against its bound", () => {
     const cells = poolMemberCells(
       pool({
@@ -328,6 +341,8 @@ describe("poolRowStatus — colour means who must act", () => {
         pool({ ...over, open_alerts: [alertFx("ci_job_queue_stalled")] })
       );
       expect(s.kind).toBe("alert_contradicted");
+      // A current verdict adds nothing after the closing bracket.
+      expect(s.reason).toMatch(/eligibility eligible\)$/);
       expect(s.attention).toBe("waiting");
       expect(s.label).toBe("alert open · reading clear");
       expect(s.reason).toContain("fired 2026-10-03T09:00:00Z");
@@ -358,6 +373,195 @@ describe("poolRowStatus — colour means who must act", () => {
       expect(s.reason).toContain("fired 2026-10-03T09:00:00Z");
     }
   );
+
+  it.each([
+    ["online but wedged", {}],
+    ["required unknown", { required: null }],
+    ["not required", { required: false }],
+    [
+      "below a longer stall bound",
+      { oldest_queued_age_secs: 2400, threshold_secs: 7200 },
+    ],
+    ["at the starvation bound", { oldest_queued_age_secs: 1800 }],
+    ["no stall bound reported", { threshold_secs: null }],
+  ] as const)(
+    "a starved alert with jobs queued past 30 min is red pool_starved: %s",
+    (_label, over) => {
+      const s = poolRowStatus(
+        pool({
+          queued_jobs: 14,
+          oldest_queued_age_secs: 11520,
+          open_alerts: [alertFx("ci_pool_starved")],
+          ...over,
+        })
+      );
+      expect(s.kind).toBe("pool_starved");
+      expect(s.attention).toBe("author");
+      expect(s.label).toBe("pool starved");
+      expect(s.reason).toContain("14 queued");
+      expect(s.reason).toContain("2 eligible runners");
+      expect(s.reason).toContain("fired 2026-10-03T09:00:00Z");
+    }
+  );
+
+  it.each([
+    ["eligible", "2026-10-04T11:56:59Z"],
+    ["eligible", null],
+    ["no_eligible_runner", "2026-10-04T11:56:59Z"],
+  ] as const)(
+    "a frozen eligibility verdict (%s, observed %s) is UNKNOWN: never red, never clear",
+    (eligibility, at) => {
+      const over = {
+        eligibility_state: eligibility,
+        eligibility_observed_at: at,
+      };
+      const plain = poolRowStatus(pool(over));
+      expect(plain.kind).toBe("eligibility_unknown");
+      expect(plain.reason).toContain("eligibility reading is not current");
+      const starved = poolRowStatus(
+        pool({
+          ...over,
+          queued_jobs: 14,
+          oldest_queued_age_secs: 11520,
+          open_alerts: [alertFx("ci_pool_starved")],
+        })
+      );
+      expect(starved.kind).toBe("alert_incomplete");
+      expect(starved.reason).toContain("the eligibility verdict");
+      expect(starved.reason).toContain("not current");
+    }
+  );
+
+  it("a disproved stall says why eligibility reads unknown when the verdict aged out", () => {
+    const s = poolRowStatus(
+      pool({
+        eligibility_observed_at: null,
+        open_alerts: [alertFx("ci_job_queue_stalled")],
+      })
+    );
+    expect(s.kind).toBe("alert_contradicted");
+    expect(s.reason).toContain("eligibility reading is not current");
+  });
+
+  it("an eligibility verdict coord could not resolve is not blamed on age", () => {
+    const s = poolRowStatus(
+      pool({ eligibility_state: "unknown", eligibility_observed_at: null })
+    );
+    expect(s.kind).toBe("eligibility_unknown");
+    expect(s.reason).not.toContain("not current");
+  });
+
+  it.each([
+    ["unknown", "could not resolve"],
+    [null, "coord has no eligibility verdict"],
+  ] as const)(
+    "a runner-count cell names why there is none (stored verdict %s)",
+    (eligibility, why) => {
+      const cells = poolMemberCells(
+        pool({ eligibility_state: eligibility, eligibility_observed_at: null })
+      );
+      expect(cells.eligible.known).toBe(false);
+      expect(cells.eligible.reason).toContain(why);
+    }
+  );
+
+  it("eligibility exactly ten minutes behind the queue reading still counts", () => {
+    const s = poolRowStatus(
+      pool({ eligibility_observed_at: "2026-10-04T11:57:00Z" })
+    );
+    expect(s.kind).toBe("clear");
+  });
+
+  it("a starved alert outranks a confirmed stall on the same pool", () => {
+    const s = poolRowStatus(
+      pool({
+        queued_jobs: 14,
+        oldest_queued_age_secs: 11520,
+        open_alerts: [
+          alertFx("ci_job_queue_stalled"),
+          alertFx("ci_pool_starved"),
+        ],
+      })
+    );
+    expect(s.kind).toBe("pool_starved");
+  });
+
+  it.each([
+    [
+      "a queue younger than 30 min",
+      { queued_jobs: 3, oldest_queued_age_secs: 1799 },
+      "whether a job has started since",
+    ],
+    [
+      "no oldest age",
+      { queued_jobs: 3, oldest_queued_age_secs: null },
+      "the oldest queued job's age",
+    ],
+    ["no queued count", { queued_jobs: null }, "the queued-job count"],
+    [
+      "an old queue but eligibility unknown",
+      {
+        queued_jobs: 3,
+        oldest_queued_age_secs: 2400,
+        eligibility_state: "unknown",
+      },
+      "the eligibility verdict",
+    ],
+    [
+      "nothing queued and eligibility unknown",
+      { queued_jobs: 0, eligibility_state: "unknown" },
+      "the eligibility verdict",
+    ],
+  ] as const)(
+    "a starved alert with %s is amber alert_incomplete, never queued or clear",
+    (_label, over, missing) => {
+      const s = poolRowStatus(
+        pool({ ...over, open_alerts: [alertFx("ci_pool_starved")] })
+      );
+      expect(s.kind).toBe("alert_incomplete");
+      expect(s.attention).toBe("waiting");
+      expect(s.reason).toContain(missing);
+    }
+  );
+
+  it("a starved alert on an eligible pool with nothing queued is amber alert_contradicted", () => {
+    const s = poolRowStatus(
+      pool({ queued_jobs: 0, open_alerts: [alertFx("ci_pool_starved")] })
+    );
+    expect(s.kind).toBe("alert_contradicted");
+    expect(s.attention).toBe("waiting");
+  });
+
+  it.each([0, 3])(
+    "a starved alert on a not-required pool with no runner and %s queued is amber, never calm",
+    (queued) => {
+      const s = poolRowStatus(
+        pool({
+          queued_jobs: queued,
+          oldest_queued_age_secs: queued ? 9000 : null,
+          eligibility_state: "no_eligible_runner",
+          eligible_runners: 0,
+          required: false,
+          open_alerts: [alertFx("ci_pool_starved")],
+        })
+      );
+      expect(s.kind).toBe("alert_incomplete");
+      expect(s.attention).toBe("waiting");
+      expect(s.reason).toContain("fired 2026-10-03T09:00:00Z");
+    }
+  );
+
+  it("a starved alert on a required pool with no runner and an empty queue is red no_eligible_runner", () => {
+    const s = poolRowStatus(
+      pool({
+        queued_jobs: 0,
+        eligibility_state: "no_eligible_runner",
+        eligible_runners: 0,
+        open_alerts: [alertFx("ci_pool_starved")],
+      })
+    );
+    expect(s.kind).toBe("no_eligible_runner");
+  });
 
   it.each(["unknown", null] as const)(
     "a no-eligible-runner alert with eligibility_state %s is alert_incomplete",
@@ -399,6 +603,7 @@ describe("poolRowStatus — colour means who must act", () => {
       for (const kind of [
         "ci_job_queue_stalled",
         "ci_pool_no_eligible_runner",
+        "ci_pool_starved",
       ]) {
         const s = poolRowStatus(
           unmeasuredPool(state, {
@@ -809,6 +1014,98 @@ describe("deriveCiHealth — green is unreachable on ignorance", () => {
     expect(h.level).toBe("unknown");
   });
 
+  it("a deploy_red main is red, named, and scopes its merge claim to the deploy", () => {
+    const h = deriveCiHealth(
+      read(overview()),
+      status([ciRow({ main_verdict: "deploy_red" })]),
+      NOW
+    );
+    expect(h.level).toBe("red");
+    expect(h.headline).toMatch(/^Deploy workflow red on /);
+    expect(h.headline).toMatch(/this deploy failure does not block merges$/);
+    // The count's tooltip is scoped to the count, never the per-repo sentence.
+    expect(h.badges.find((b) => b.key === "deploy-red")?.title).toBe(
+      "1 repo with a push-only deploy workflow red on main; that deploy " +
+        "failure does not block merges, and its fix may be outside that repo"
+    );
+    // Never an unscoped "merges are not blocked": the ignorance-floor arms
+    // below this one have not been asked.
+    expect(h.headline).not.toMatch(/— merges are not blocked/);
+    expect(h.badges.some((b) => b.key === "deploy-red")).toBe(true);
+    expect(h.badges.some((b) => b.key === "main-red")).toBe(false);
+  });
+
+  it("a deploy_red main on a failed CI-status refresh is UNKNOWN, not red", () => {
+    const h = deriveCiHealth(
+      read(overview()),
+      status([ciRow({ main_verdict: "deploy_red" })], { error: "boom" }),
+      NOW
+    );
+    expect(h.level).toBe("unknown");
+    expect(h.headline).toMatch(/not current/);
+  });
+
+  it("a deploy_red main on an unseeded CI-status read is UNKNOWN, not red", () => {
+    const h = deriveCiHealth(
+      read(overview()),
+      status([ciRow({ main_verdict: "deploy_red" })], { seeded: false }),
+      NOW
+    );
+    expect(h.level).toBe("unknown");
+    expect(h.headline).toMatch(/deploy workflow red .* not current/);
+  });
+
+  it("names the count when several repos are deploy red", () => {
+    const h = deriveCiHealth(
+      read(overview()),
+      status([
+        ciRow({ main_verdict: "deploy_red" }),
+        ciRow({ repo: "qontinui/qontinui-coord", main_verdict: "deploy_red" }),
+      ]),
+      NOW
+    );
+    expect(h.headline).toBe(
+      "Deploy workflow red on 2 repos — these deploy failures do not block merges"
+    );
+    expect(h.badges.find((b) => b.key === "deploy-red")?.title).toBe(
+      "2 repos with a push-only deploy workflow red on main; those deploy " +
+        "failures do not block merges, and their fixes may be outside those repos"
+    );
+  });
+
+  it("a red main, which counts toward merging, outranks a deploy_red main", () => {
+    const h = deriveCiHealth(
+      read(overview()),
+      status([
+        ciRow({ main_verdict: "deploy_red" }),
+        ciRow({ repo: "qontinui/qontinui-coord", main_verdict: "red" }),
+      ]),
+      NOW
+    );
+    expect(h.level).toBe("red");
+    expect(h.headline).toMatch(/^Main is red on /);
+    expect(h.badges.some((b) => b.key === "main-red")).toBe(true);
+    expect(h.badges.some((b) => b.key === "deploy-red")).toBe(true);
+  });
+
+  it("a main verdict this build does not know is UNKNOWN, never green", () => {
+    const h = deriveCiHealth(
+      read(overview()),
+      status([
+        ciRow({ main_verdict: "future_token" as unknown as MainCiVerdict }),
+      ]),
+      NOW
+    );
+    expect(h.level).toBe("unknown");
+    expect(
+      repoRowStatus(
+        "a/b",
+        ciRow({ main_verdict: "future_token" as unknown as MainCiVerdict }),
+        repo()
+      ).kind
+    ).toBe("main_unknown");
+  });
+
   it("a vacuously-green main disqualifies green", () => {
     const h = deriveCiHealth(
       read(overview()),
@@ -891,6 +1188,29 @@ describe("deriveCiHealth — an open alert drives red only on a measured pool", 
     );
     expect(h.level).toBe("red");
     expect(h.headline).toMatch(/^Stuck: \[qontinui-ccfg, self-hosted\]/);
+  });
+
+  it("a starved pool whose runners read online is RED and named 'Stuck'", () => {
+    const h = deriveCiHealth(
+      read(
+        overview({
+          pools: [
+            pool({
+              pool: CCFG_POOL,
+              queued_jobs: 14,
+              oldest_queued_age_secs: 11520,
+              open_alerts: [alertFx("ci_pool_starved")],
+            }),
+          ],
+        })
+      ),
+      status(),
+      NOW
+    );
+    expect(h.level).toBe("red");
+    expect(h.headline).toMatch(
+      /^Stuck: \[qontinui-ccfg, self-hosted\] on \S+ is starting no jobs — 14 queued/
+    );
   });
 
   it("a stall alert the reading contradicts never drives the strip red", () => {
@@ -1181,6 +1501,81 @@ describe("repo rows", () => {
       ECON
     );
     expect(row.mainVerdict.text).toBe(DASH);
+  });
+
+  it("deploy_red main is an author row with a known verdict, not unknown", () => {
+    const s = repoRowStatus(
+      "a/b",
+      ciRow({ main_verdict: "deploy_red" }),
+      repo()
+    );
+    expect(s.kind).toBe("main_deploy_red");
+    expect(s.attention).toBe("author");
+    expect(s.reason).toMatch(/merges are not blocked/);
+    const [row] = buildRepoRows(
+      overview(),
+      [ciRow({ main_verdict: "deploy_red" })],
+      ECON
+    );
+    expect(row.mainVerdict).toEqual({
+      text: "deploy: red",
+      known: true,
+      reason: null,
+    });
+    // No muted "main" before it: "main deploy red" reads as "main is red".
+    expect(row.mainVerdictSubject).toBeNull();
+  });
+
+  it("takes the verdict cell's knownness from one table, unknown tokens included", () => {
+    const cell = (main_verdict: MainCiVerdict) =>
+      buildRepoRows(overview(), [ciRow({ main_verdict })], ECON)[0].mainVerdict;
+    expect(cell("red")).toEqual({ text: "red", known: true, reason: null });
+    expect(cell("unknown").known).toBe(false);
+    expect(cell("unknown").text).toBe(DASH);
+    const future = cell("future_token" as unknown as MainCiVerdict);
+    expect(future.known).toBe(false);
+    expect(future.text).toBe(DASH);
+    // Coord read main and sent it; only this build has no words for it.
+    expect(future.reason).toContain("no words for");
+    expect(cell("unknown").reason).toContain("could not read");
+    expect(
+      repoRowStatus(
+        "a/b",
+        ciRow({ main_verdict: "future_token" as unknown as MainCiVerdict }),
+        repo()
+      ).reason
+    ).toContain("no words for");
+    // An inherited key is not a token.
+    expect(cell("toString" as unknown as MainCiVerdict).known).toBe(false);
+    // The SAME words `CiRepoStrip`'s badge reads (one table, two surfaces).
+    expect(cell("deploy_red").text).toBe(MAIN_VERDICT_WORDING.deploy_red.badge);
+    expect(cell("vacuously_green").reason).toBe(
+      MAIN_VERDICT_WORDING.vacuously_green.reason
+    );
+    expect(cell("vacuously_green").reason).not.toContain("vacuously");
+  });
+
+  it("a red main's reason does not claim a required check it may not have read", () => {
+    // Coord counts ANY workflow red when the required set is empty or
+    // unreadable (`CountedBecause::RequiredSetEmptyOrUnreadable`), and with a
+    // readable set it still counts a failure whose jobs it cannot read
+    // (`JobsUnreadable`) or pin to a named job (`FailureNotAttributable`), so
+    // "failing a required check" over-claims.
+    const s = repoRowStatus("a/b", ciRow({ main_verdict: "red" }), repo());
+    expect(s.kind).toBe("main_red");
+    expect(s.reason).toContain("red for merging");
+    expect(s.reason).toContain("the required set is empty or unreadable");
+    // A workflow coord HAS proven push-only is moved out (it reads deploy_red).
+    expect(s.reason).toContain("a failing workflow is not proven push-only");
+    expect(s.reason).toContain(
+      "a failure's jobs cannot be read or pinned to a named job"
+    );
+    expect(s.reason).not.toMatch(/failing a required check/);
+    // Not a land freeze: a candidate whose own rebased CI is green lands.
+    expect(s.reason).toContain("PRs read main-red");
+    expect(s.reason).not.toMatch(
+      /cannot land|nothing lands|until it is fixed|only a fix|blocked behind|while it is red/i
+    );
   });
 
   it("main green with unmeasured outcomes is amber, not healthy", () => {

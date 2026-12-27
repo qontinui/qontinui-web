@@ -300,7 +300,7 @@ The middleware should be added in the correct order for proper execution:
 2. Security Headers Middleware
 3. Request ID Middleware
 4. **API Version Middleware** (new)
-5. Metrics Middleware
+5. DbPoolSampler Middleware
 6. Rate Limiting
 
 ## Future Enhancements

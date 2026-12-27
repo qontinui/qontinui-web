@@ -44,6 +44,8 @@ import {
   type RunnerRouteState,
   type RunnerTarget,
 } from "./target";
+import { timeoutAbortReason } from "@/lib/abort-reasons";
+import { explicitRefusalReason } from "@/lib/ui-bridge/action-envelope";
 
 export type { RunnerTarget, RunnerRoute } from "./target";
 
@@ -254,7 +256,7 @@ export interface RunnerRequestInit extends RequestInit {
    * The caller's budget — the ONE deadline concept for a runner request.
    * Over loopback: the deadline for the whole exchange, headers AND the
    * caller's body read (a body still being read when it expires rejects with
-   * an AbortError). Over the relay: `relayWaitMs(budget)` (floored at
+   * the deadline's TimeoutError). Over the relay: `relayWaitMs(budget)` (floored at
    * RELAY_FLOOR_WAIT_MS, clamped to the backend's [1 s, 120 s]) is sent as
    * `X-Qontinui-Timeout-Ms` and the client gives up RELAY_DEADLINE_MARGIN_MS
    * after it, so the backend's structured 504 arrives first. Omitted: no
@@ -346,14 +348,14 @@ export async function runnerRequest(
       ? undefined
       : setTimeout(() => {
           timedOut = true;
-          controller.abort();
+          controller.abort(timeoutAbortReason());
         }, timeoutMs);
   try {
     // The budget covers the WHOLE loopback exchange, body included: the
     // timer is deliberately NOT cleared when the headers arrive, so a runner
     // that sends headers and then stalls the body cannot hang a caller's
-    // `res.json()` / `res.text()` — the read rejects with an AbortError once
-    // the budget is spent. A body read to completion inside the budget makes
+    // `res.json()` / `res.text()` — the read rejects with the deadline's
+    // TimeoutError once the budget is spent. A body read to completion inside the budget makes
     // the later abort a no-op. Likewise the caller's abort stays linked after
     // the headers (`once` detaches it on abort).
     return await fetch(url, { ...rest, signal: controller.signal });
@@ -390,6 +392,18 @@ export interface RunnerFetchOptions extends RequestInit {
   timeoutMs?: number;
   /** Send over this route instead of resolving one (shared-poll pinning). */
   route?: RunnerRoute;
+  /**
+   * Hand back the whole `{ success, data }` envelope instead of `data`. For a
+   * caller that must read `success`: a UI Bridge element action is refused over
+   * HTTP 200, with `success: false` beside `data`.
+   */
+  keepEnvelope?: boolean;
+  /**
+   * Throw when the answer says `success: false`. The runner refuses a UI Bridge
+   * navigation, discovery, connect or switch over HTTP 200, often with no `data`
+   * to unwrap.
+   */
+  rejectRefusal?: boolean;
 }
 
 export async function runnerFetch<T>(
@@ -400,6 +414,8 @@ export async function runnerFetch<T>(
   const {
     route: pinnedRoute,
     timeoutMs: requestedTimeoutMs,
+    keepEnvelope,
+    rejectRefusal,
     ...options
   } = runnerOptions ?? {};
 
@@ -433,7 +449,7 @@ export async function runnerFetch<T>(
   let timedOut = false;
   const timeoutId = setTimeout(() => {
     timedOut = true;
-    controller.abort();
+    controller.abort(timeoutAbortReason());
   }, timeoutMs);
   const timeoutError = () =>
     new RunnerApiError(
@@ -476,6 +492,10 @@ export async function runnerFetch<T>(
     }
     if (!text) return undefined as T;
     const json = JSON.parse(text);
+    if (rejectRefusal) {
+      const reason = explicitRefusalReason(json);
+      if (reason !== null) throw new Error(reason);
+    }
     // Unwrap the ApiResponse envelope ({ success, data }) used by some
     // endpoints. This is the ONLY envelope unwrapped here: other endpoints
     // that return a named object — e.g. `/task-runs/running` ->
@@ -483,6 +503,7 @@ export async function runnerFetch<T>(
     // unwrapping; a generic fetch helper that guesses at payload shapes is how
     // a shape change goes unnoticed.
     if (
+      !keepEnvelope &&
       json &&
       typeof json === "object" &&
       "success" in json &&

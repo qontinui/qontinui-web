@@ -141,8 +141,9 @@ curl -I https://d123abc456def.cloudfront.net/images/test.webp
 # Local development
 poetry run python run.py
 
-# Production (Elastic Beanstalk)
-eb deploy qontinui-prod-py
+# Production: set it in the `web` ECS service's task-definition environment,
+# then redeploy (workflow_dispatch of deploy-web.yml). deploy-web.yml copies
+# the live task definition's environment; it never reads backend/.env.
 ```
 
 ### Step 6: Verify (5 min)
@@ -494,9 +495,9 @@ USE_CLOUDFRONT=false
 # Restart backend
 poetry run python run.py
 
-# Or for production:
-eb setenv USE_CLOUDFRONT=false
-eb deploy
+# Production: set it in the `web` ECS service's task-definition environment,
+# then redeploy (workflow_dispatch of deploy-web.yml). deploy-web.yml copies
+# the live task definition's environment; it never reads backend/.env.
 ```
 
 ### Step 2: Verify Rollback

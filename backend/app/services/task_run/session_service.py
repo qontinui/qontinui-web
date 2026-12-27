@@ -57,7 +57,7 @@ class TaskRunSessionService:
             return None
 
         session = TaskRunSession(
-            task_run_id=task_run_id,
+            task_run_id=str(task_run_id),
             session_number=session_data.session_number,
             started_at=session_data.started_at or datetime.now(UTC),
         )

@@ -19,6 +19,7 @@ from app.models.library import Macro  # noqa
 from app.models.machine_display_name import MachineDisplayName  # noqa
 from app.models.phase_result import PhaseResult  # noqa
 from app.models.project import Project  # noqa
+from app.models.saved_session_list import SavedSessionList  # noqa
 from app.models.device import Device  # noqa
 from app.models.device_connection import DeviceConnection  # noqa
 from app.models.scheduled_workflow_run import ScheduledWorkflowRun  # noqa
@@ -34,5 +35,4 @@ from app.models.ui_bridge_state import DomainKnowledge  # noqa
 from app.models.ui_bridge_transition import UIBridgeTransition  # noqa
 from app.models.usage_metric import UsageMetric  # noqa
 from app.models.user import User  # noqa
-from app.models.video_capture import FrameIndex  # noqa
 from app.models.wrapper_entry import WrapperEntry  # noqa

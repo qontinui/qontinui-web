@@ -27,7 +27,9 @@ vi.mock("sonner", () => ({ toast: toastMock }));
 
 import {
   CiNodeConfigPanel,
+  canResendUnchanged,
   configsEqual,
+  consentRelayHeadline,
   dispatchRefusalCopy,
   parseConcurrencyInput,
   reachabilityCopy,
@@ -670,6 +672,8 @@ describe("CiNodeConfigPanel — model access", () => {
     expect(label.textContent).toMatch(
       /keeps the last value it received, from here or set on the machine/
     );
+    // Nothing is sent for "leave as set", so there is no re-send to warn of.
+    expect(label.textContent).not.toMatch(/sends this choice again/);
 
     fireEvent.click(screen.getByTestId("ci-node-enabled"));
     expect((await saveAndReadBody()).model_access ?? null).toBeNull();
@@ -709,6 +713,33 @@ describe("CiNodeConfigPanel — model access", () => {
     expect((await saveAndReadBody()).model_access).toBe(false);
   });
 
+  it.each([
+    ["on", true],
+    ["off", false],
+  ] as const)(
+    "an explicit model-access %s says every later save re-sends it, and that Leave as set stops that",
+    async (choice, stored) => {
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse(
+          state({
+            requested: { ...state().requested, model_access: stored },
+            configured: true,
+          })
+        )
+      );
+      render(<CiNodeConfigPanel machine={MACHINE} />);
+      await screen.findByTestId("ci-node-panel");
+      expect(pressed(choice)).toBe("true");
+      const label = screen.getByTestId("ci-node-model-access-state");
+      expect(label.textContent).toMatch(
+        /Every save from this panel sends this choice again, overriding a change made on the machine since; choose Leave as set on the machine to stop sending it\./
+      );
+      // And it is true: an unrelated edit re-sends the stored choice.
+      fireEvent.click(screen.getByTestId("ci-node-enabled"));
+      expect((await saveAndReadBody()).model_access).toBe(stored);
+    }
+  );
+
   it("a stored false reads back as Off; choosing On saves an explicit true", async () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse(
@@ -745,6 +776,8 @@ describe("CiNodeConfigPanel — model access", () => {
       /does not carry the model-access choice/
     );
     expect(refusal).toHaveAttribute("data-fixable-here", "false");
+    // Its detail says to apply again once the coordinator is updated.
+    expect(screen.getByTestId("ci-node-apply")).not.toBeDisabled();
   });
 
   it("an answer that could not confirm the value is UNKNOWN, not 'older coordinator'", async () => {
@@ -769,11 +802,874 @@ describe("CiNodeConfigPanel — model access", () => {
     expect(refusal.textContent).not.toMatch(/does not carry/);
   });
 
+  it("settings the coordinator stored for the next connect read as deferred, not refused", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          configured: true,
+          reachability: "offline",
+          dispatched: false,
+          dispatch_status: 502,
+          dispatch_error: "stored_for_next_connect",
+          // What a real PUT answers: saved now, never accepted for sending.
+          requested_at: "2026-11-22T12:00:00Z",
+          dispatched_at: null,
+          dispatch_detail:
+            "A runner that fetches saved settings on connect receives them the next time it connects; otherwise apply them again once it is connected.",
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const box = await screen.findByTestId("ci-node-dispatch-refusal");
+    expect(box.textContent).toMatch(/Not sent yet: the coordinator saved/);
+    expect(box.textContent).toMatch(/fetches saved settings on connect/);
+    expect(box.textContent).not.toMatch(/did not send them/);
+    expect(box).toHaveAttribute("data-deferred", "true");
+    expect(box.className).not.toMatch(/text-destructive/);
+    expect(box).toHaveAttribute("data-fixable-here", "false");
+    // The detail says to apply again, so Apply stays usable on a clean draft.
+    expect(screen.getByTestId("ci-node-apply")).not.toBeDisabled();
+  });
+
+  it("a save the coordinator superseded with a newer change reads as not sent, not refused, and is not re-sendable", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          configured: true,
+          reachability: "online",
+          dispatched: false,
+          dispatch_status: 200,
+          dispatch_error: "superseded_by_newer",
+          requested_at: "2026-11-22T12:00:00Z",
+          dispatched_at: "2026-11-22T11:00:00Z",
+          dispatch_detail:
+            "The coordinator already holds a newer settings change for this machine and will use it instead of this one, so the settings saved here may not be what the machine is using.",
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const box = await screen.findByTestId("ci-node-dispatch-refusal");
+    expect(box.textContent).toMatch(
+      /holds a newer settings change for this machine and will use that instead/
+    );
+    expect(box.textContent).not.toMatch(/did not send them/);
+    expect(box).toHaveAttribute("data-superseded", "true");
+    expect(box).toHaveAttribute("data-deferred", "false");
+    expect(box.className).not.toMatch(/text-destructive/);
+    expect(box).toHaveAttribute("data-fixable-here", "false");
+    // Re-sending this save unchanged would undo the newer change.
+    expect(screen.getByTestId("ci-node-apply")).toBeDisabled();
+  });
+
+  it("settings the coordinator accepted but did not send, for no named reason, read as not sent rather than refused", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          configured: true,
+          reachability: "online",
+          dispatched: false,
+          dispatch_status: 200,
+          dispatch_error: "coord_not_dispatched",
+          requested_at: "2026-11-22T12:00:00Z",
+          dispatched_at: null,
+          dispatch_detail:
+            "The coordinator accepted these settings but did not send them to the machine.",
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const box = await screen.findByTestId("ci-node-dispatch-refusal");
+    expect(box.textContent).toMatch(/Not sent: the coordinator accepted/);
+    expect(box).toHaveAttribute("data-superseded", "false");
+    expect(box.className).not.toMatch(/text-destructive/);
+    expect(box).toHaveAttribute("data-fixable-here", "false");
+    // No newer change is known, so re-sending unchanged is offered.
+    expect(screen.getByTestId("ci-node-apply")).not.toBeDisabled();
+  });
+
+  it("a plain coordinator refusal keeps the destructive tone", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          configured: true,
+          dispatched: false,
+          dispatch_status: 404,
+          dispatch_error: "device_not_found_in_tenant",
+          dispatch_detail: "device d-1 is not registered to your tenant",
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const box = await screen.findByTestId("ci-node-dispatch-refusal");
+    expect(box).toHaveAttribute("data-deferred", "false");
+    expect(box.className).toMatch(/text-destructive/);
+  });
+
+  it("a value refusal the owner can fix keeps Apply disabled until an edit", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          ...WILDCARD_REFUSAL,
+          configured: true,
+          requested_at: "2026-11-22T12:00:00Z",
+          dispatched_at: null,
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    await screen.findByTestId("ci-node-dispatch-refusal");
+    expect(screen.getByTestId("ci-node-apply")).toBeDisabled();
+  });
+
+  it("settings saved after the last send stay re-sendable after a reload, and say so", async () => {
+    // GET-shaped: a read carries no dispatched verdict.
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          configured: true,
+          dispatched: null,
+          requested_at: "2026-11-22T12:00:00Z",
+          dispatched_at: "2026-11-21T12:00:00Z",
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const panel = await screen.findByTestId("ci-node-panel");
+    expect(screen.getByTestId("ci-node-apply")).not.toBeDisabled();
+    expect(panel.textContent).toMatch(
+      /Saved again since then, and not sent from qontinui\.io since\./
+    );
+  });
+
+  it("after coord could not be reached, Apply retries the unchanged settings", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          configured: true,
+          dispatched: false,
+          dispatch_status: null,
+          dispatch_error: null,
+          dispatch_detail:
+            "Coord is temporarily unavailable (likely a rolling deploy); retry shortly.",
+          requested_at: "2026-11-22T12:00:00Z",
+          dispatched_at: null,
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    await screen.findByTestId("ci-node-dispatch-refusal");
+    expect(screen.getByTestId("ci-node-apply")).not.toBeDisabled();
+  });
+
+  it("a machine with no runner cannot re-send unchanged settings", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          configured: true,
+          reachability: "unlinked",
+          dispatched: null,
+          requested_at: "2026-11-22T12:00:00Z",
+          dispatched_at: null,
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    await screen.findByTestId("ci-node-panel");
+    expect(screen.getByTestId("ci-node-apply")).toBeDisabled();
+  });
+
+  it("settings already sent since they were saved cannot be re-sent unchanged", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          configured: true,
+          dispatched: null,
+          requested_at: "2026-11-21T12:00:00Z",
+          dispatched_at: "2026-11-22T12:00:00Z",
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const panel = await screen.findByTestId("ci-node-panel");
+    expect(screen.getByTestId("ci-node-apply")).toBeDisabled();
+    expect(panel.textContent).not.toMatch(/Saved again since then/);
+  });
+
   it("configsEqual treats a config predating the field as unset, not as a change", () => {
     const base = state().requested;
     const legacy = { ...base };
     delete legacy.model_access;
     expect(configsEqual({ ...base, model_access: null }, legacy)).toBe(true);
     expect(configsEqual({ ...base, model_access: false }, legacy)).toBe(false);
+  });
+});
+
+describe("CiNodeConfigPanel — role-controlled switch", () => {
+  it("shows the switch off and disabled, with a link to the Roles panel, when the role closes ci", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          role_closes_ci_lane: true,
+          configured: true,
+          // The stored row may still say on; the role decides.
+          requested: {
+            enabled: true,
+            max_concurrent_builds: null,
+            repo_allowlist: ["qontinui/a"],
+            min_free_disk_gb: 20,
+          },
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+
+    const toggle = await screen.findByTestId("ci-node-enabled");
+    expect(toggle).toBeDisabled();
+    expect(toggle).not.toBeChecked();
+    expect(screen.getByTestId("ci-node-role-controlled").textContent).toMatch(
+      /controlled by the role/i
+    );
+    expect(screen.getByTestId("ci-node-role-link")).toHaveAttribute(
+      "href",
+      "/admin/coord/devops"
+    );
+    // Reading the panel is not an unsaved change.
+    expect(screen.getByTestId("ci-node-apply")).toBeDisabled();
+  });
+
+  it("keeps the stored enabled flag when saving while the role is closed", async () => {
+    const stored = {
+      enabled: true,
+      max_concurrent_builds: null,
+      repo_allowlist: ["qontinui/a"],
+      min_free_disk_gb: 20,
+    };
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          role_closes_ci_lane: true,
+          configured: true,
+          requested: stored,
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    await screen.findByTestId("ci-node-enabled");
+    fireEvent.change(screen.getByTestId("ci-node-repo-input"), {
+      target: { value: "qontinui/b" },
+    });
+    fireEvent.click(screen.getByTestId("ci-node-repo-add"));
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          configured: true,
+          requested: {
+            ...stored,
+            repo_allowlist: ["qontinui/a", "qontinui/b"],
+          },
+          dispatched: true,
+        })
+      )
+    );
+    fireEvent.click(screen.getByTestId("ci-node-apply"));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    const sent = JSON.parse(fetchMock.mock.calls[1][1].body as string);
+    expect(sent.enabled).toBe(true);
+    expect(sent.repo_allowlist).toEqual(["qontinui/a", "qontinui/b"]);
+  });
+
+  it("leaves the switch usable when the role opens ci", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(state({ role_closes_ci_lane: false }))
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const toggle = await screen.findByTestId("ci-node-enabled");
+    expect(toggle).not.toBeDisabled();
+    expect(screen.queryByTestId("ci-node-role-controlled")).toBeNull();
+  });
+
+  it("says the role is unknown, and does not claim it is open, when it could not be read", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(state({ role_closes_ci_lane: null }))
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    expect(await screen.findByTestId("ci-node-role-unknown")).toBeTruthy();
+    expect(screen.queryByTestId("ci-node-role-controlled")).toBeNull();
+  });
+});
+
+/**
+ * A read carries the verdict recorded for the last save (plan
+ * `2026-11-25-ci-node-dispatch-verdict-survives-reload`, Phase 3): GET keeps
+ * `dispatched: null` — it attempted nothing — and returns the save's outcome in
+ * `dispatch_status` / `dispatch_error` / `dispatch_detail`. Every response
+ * below is GET-shaped, i.e. what the panel mounts from after a page reload.
+ */
+describe("CiNodeConfigPanel — recorded verdict after a reload", () => {
+  const SUPERSEDED_READ = {
+    configured: true,
+    reachability: "online" as const,
+    dispatched: null,
+    dispatch_status: 200,
+    dispatch_error: "superseded_by_newer",
+    dispatch_detail:
+      "The coordinator already holds a newer settings change for this machine and will use it instead of this one, so the settings saved here may not be what the machine is using.",
+    // A superseded save never moves dispatched_at, so the save reads as
+    // "saved after the last send" — the fallback alone would offer a re-send.
+    requested_at: "2026-11-22T12:00:00Z",
+    dispatched_at: "2026-11-22T11:00:00Z",
+  };
+
+  it("a superseded save keeps its card and a disabled Apply after a reload", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(state(SUPERSEDED_READ)));
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const box = await screen.findByTestId("ci-node-dispatch-refusal");
+    expect(box).toHaveAttribute("data-dispatch-error", "superseded_by_newer");
+    expect(box).toHaveAttribute("data-superseded", "true");
+    expect(box).toHaveAttribute("data-recorded-verdict", "true");
+    expect(box.textContent).toMatch(
+      /holds a newer settings change for this machine and will use that instead/
+    );
+    // Re-sending this save unchanged would undo the newer change.
+    expect(screen.getByTestId("ci-node-apply")).toBeDisabled();
+  });
+
+  it("editing the draft after a superseded reload enables Apply", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(state(SUPERSEDED_READ)));
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    await screen.findByTestId("ci-node-dispatch-refusal");
+    expect(screen.getByTestId("ci-node-apply")).toBeDisabled();
+    fireEvent.change(screen.getByTestId("ci-node-repo-input"), {
+      target: { value: "qontinui/qontinui-web" },
+    });
+    fireEvent.click(screen.getByTestId("ci-node-repo-add"));
+    // A changed draft is a new save, not a re-send of the superseded one.
+    expect(screen.getByTestId("ci-node-apply")).not.toBeDisabled();
+  });
+
+  it("a fixable value refusal keeps its card, its hint and a disabled Apply after a reload, until the draft changes", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          ...WILDCARD_REFUSAL,
+          dispatched: null,
+          configured: true,
+          requested_at: "2026-11-22T12:00:00Z",
+          dispatched_at: null,
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const box = await screen.findByTestId("ci-node-dispatch-refusal");
+    expect(box).toHaveAttribute("data-dispatch-status", "400");
+    expect(box).toHaveAttribute("data-fixable-here", "true");
+    expect(box.className).toMatch(/text-destructive/);
+    expect(screen.getByTestId("ci-node-dispatch-fixable")).toBeInTheDocument();
+    expect(screen.getByTestId("ci-node-dispatch-detail").textContent).toMatch(
+      /contains a wildcard/
+    );
+    // An unchanged re-send would be refused again.
+    expect(screen.getByTestId("ci-node-apply")).toBeDisabled();
+    fireEvent.change(screen.getByTestId("ci-node-repo-input"), {
+      target: { value: "qontinui/qontinui-web" },
+    });
+    fireEvent.click(screen.getByTestId("ci-node-repo-add"));
+    expect(screen.getByTestId("ci-node-apply")).not.toBeDisabled();
+  });
+
+  it("a refusal recorded with no machine code keeps its card and a disabled Apply after a reload", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          configured: true,
+          reachability: "online",
+          dispatched: null,
+          dispatch_status: 400,
+          dispatch_error: null,
+          dispatch_detail: "The coordinator refused these settings.",
+          requested_at: "2026-11-22T12:00:00Z",
+          dispatched_at: "2026-11-22T11:00:00Z",
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const box = await screen.findByTestId("ci-node-dispatch-refusal");
+    expect(box).toHaveAttribute("data-dispatch-status", "400");
+    expect(box).toHaveAttribute("data-recorded-verdict", "true");
+    // saved after the last send, so the fallback alone would offer a re-send
+    // that coord would refuse again.
+    expect(screen.getByTestId("ci-node-apply")).toBeDisabled();
+  });
+
+  it("settings stored for the next connect stay deferred and re-sendable after a reload", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          configured: true,
+          reachability: "offline",
+          dispatched: null,
+          dispatch_status: 502,
+          dispatch_error: "stored_for_next_connect",
+          dispatch_detail:
+            "A runner that fetches saved settings on connect receives them the next time it connects; otherwise apply them again once it is connected.",
+          requested_at: "2026-11-22T12:00:00Z",
+          dispatched_at: null,
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const box = await screen.findByTestId("ci-node-dispatch-refusal");
+    expect(box).toHaveAttribute("data-deferred", "true");
+    expect(box.textContent).toMatch(/Not sent yet: the coordinator saved/);
+    expect(screen.getByTestId("ci-node-apply")).not.toBeDisabled();
+  });
+
+  it("stamps a recorded verdict with the save it is about, not as a reading of now", async () => {
+    const requestedAt = "2026-11-22T12:00:00Z";
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          configured: true,
+          reachability: "online",
+          dispatched: null,
+          dispatch_status: 502,
+          dispatch_error: "stored_for_next_connect",
+          dispatch_detail: null,
+          requested_at: requestedAt,
+          dispatched_at: null,
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const stamp = await screen.findByTestId("ci-node-dispatch-recorded-at");
+    expect(stamp.textContent).toContain(
+      `As of the save at ${new Date(requestedAt).toLocaleString()}`
+    );
+    expect(stamp.textContent).toMatch(/not a reading of the machine now/);
+  });
+
+  it("a verdict this request produced (a PUT answer) carries no recorded-at stamp", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          ...SUPERSEDED_READ,
+          dispatched: false,
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const box = await screen.findByTestId("ci-node-dispatch-refusal");
+    expect(box).toHaveAttribute("data-recorded-verdict", "false");
+    expect(
+      screen.queryByTestId("ci-node-dispatch-recorded-at")
+    ).not.toBeInTheDocument();
+  });
+
+  it("a read with no recorded verdict, saved after the last send, still enables Apply", async () => {
+    // Transport failure, unpaired, or a row older than the record: all three
+    // null, so the savedButUnsent fallback decides.
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          configured: true,
+          dispatched: null,
+          dispatch_status: null,
+          dispatch_error: null,
+          dispatch_detail: null,
+          requested_at: "2026-11-22T12:00:00Z",
+          dispatched_at: "2026-11-21T12:00:00Z",
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    await screen.findByTestId("ci-node-panel");
+    expect(
+      screen.queryByTestId("ci-node-dispatch-refusal")
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("ci-node-apply")).not.toBeDisabled();
+  });
+
+  it("dispatchRefusalCopy and canResendUnchanged classify a recorded verdict as the PUT answer that produced it", () => {
+    const read = state(SUPERSEDED_READ);
+    const put = state({ ...SUPERSEDED_READ, dispatched: false });
+    expect(dispatchRefusalCopy(read)).toEqual(dispatchRefusalCopy(put));
+    expect(canResendUnchanged(read)).toBe(false);
+    expect(canResendUnchanged(put)).toBe(false);
+    // An unconfigured machine has no save for a verdict to be about.
+    expect(
+      dispatchRefusalCopy(state({ ...SUPERSEDED_READ, configured: false }))
+    ).toBeNull();
+  });
+});
+
+/**
+ * "Let CI dispatches converge this machine's toolchains" — the device's
+ * canonical-convergence grant (plan
+ * `2026-11-28-a-coord-relayed-ci-node-directive-revokes-the-canonical-convergence-grant`
+ * Phase 3). Three choices; "Leave as set on the machine" is the default and
+ * sends nothing, because this page cannot see the machine's current grant.
+ */
+describe("CiNodeConfigPanel — toolchain-convergence grant", () => {
+  function putBody(call = 1): Record<string, unknown> {
+    const [, init] = fetchMock.mock.calls[call] as [string, RequestInit];
+    expect(init.method).toBe("PUT");
+    return JSON.parse(String(init.body));
+  }
+
+  function pressed(choice: string): string | null {
+    return screen
+      .getByTestId(`ci-node-canonical-converge-${choice}`)
+      .getAttribute("aria-pressed");
+  }
+
+  async function saveAndReadBody(): Promise<Record<string, unknown>> {
+    fetchMock.mockResolvedValueOnce(jsonResponse(state({ dispatched: true })));
+    fireEvent.click(screen.getByTestId("ci-node-apply"));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    return putBody();
+  }
+
+  it("renders three choices, says what the grant does before the control, and defaults to leaving it as set", async () => {
+    // The real backend's GET shape: the field present, as null.
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          requested: { ...state().requested, canonical_converge: null },
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const field = await screen.findByTestId("ci-node-canonical-converge");
+
+    expect(
+      within(field).getByTestId("ci-node-canonical-converge-machine")
+        .textContent
+    ).toBe("Leave as set on the machine");
+    expect(
+      within(field).getByTestId("ci-node-canonical-converge-on").textContent
+    ).toBe("Grant");
+    expect(
+      within(field).getByTestId("ci-node-canonical-converge-off").textContent
+    ).toBe("Revoke");
+    expect(pressed("machine")).toBe("true");
+    expect(pressed("on")).toBe("false");
+    expect(pressed("off")).toBe("false");
+
+    // What it does on this machine, stated before the control.
+    const residual = within(field).getByTestId(
+      "ci-node-canonical-converge-residual"
+    );
+    expect(field.textContent).toMatch(/\[canonical\]/);
+    expect(field.textContent).toMatch(/rustup, volta, pyenv/);
+    expect(field.textContent).toMatch(/refused with the drift named/);
+    expect(residual.textContent).toMatch(/not one per repository/);
+    expect(
+      residual.compareDocumentPosition(
+        within(field).getByTestId("ci-node-canonical-converge-on")
+      ) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+
+    // "Leave as set" says the page cannot see the machine's value.
+    const label = screen.getByTestId("ci-node-canonical-converge-state");
+    expect(label).toHaveAttribute("data-state", "machine");
+    expect(label.textContent).toMatch(
+      /cannot see whether this machine holds the grant right now/
+    );
+    expect(label.textContent).toMatch(/sends nothing for it/);
+    // A runner predating the keep-on-absent change revokes a grant nothing
+    // was sent for; the copy must not promise "kept" there.
+    expect(label.textContent).toMatch(
+      /older runner .* turns it off on any settings change; choose Grant to keep it on there/
+    );
+    // ...and Grant only keeps it on there once the coordinator carries the
+    // grant: an older coordinator drops it and the older runner revokes
+    // anyway, which the save then reports. The copy promises no more.
+    expect(label.textContent).toMatch(
+      /choose Grant to keep it on there once the coordinator carries the grant — until then, a save with Grant reports that the grant did not reach the machine\.$/
+    );
+
+    // The model-access field is still its own control, unchanged.
+    expect(screen.getByTestId("ci-node-model-access-machine")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+  });
+
+  it("a grant-only change enables Apply, and Grant saves an explicit true", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(state()));
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    await screen.findByTestId("ci-node-panel");
+    expect(screen.getByTestId("ci-node-apply")).toBeDisabled();
+
+    fireEvent.click(screen.getByTestId("ci-node-canonical-converge-on"));
+    expect(pressed("on")).toBe("true");
+    expect(
+      screen.getByTestId("ci-node-canonical-converge-state")
+    ).toHaveAttribute("data-state", "on");
+    expect(screen.getByTestId("ci-node-apply")).toBeEnabled();
+
+    const body = await saveAndReadBody();
+    expect(body.canonical_converge).toBe(true);
+    // The grant does not speak for the other consent.
+    expect(body.model_access ?? null).toBeNull();
+  });
+
+  it("Revoke saves an explicit false", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(state()));
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    await screen.findByTestId("ci-node-panel");
+
+    fireEvent.click(screen.getByTestId("ci-node-canonical-converge-off"));
+    expect(screen.getByTestId("ci-node-apply")).toBeEnabled();
+    expect((await saveAndReadBody()).canonical_converge).toBe(false);
+  });
+
+  it.each([
+    ["on", true],
+    ["off", false],
+  ] as const)(
+    "an explicit %s says every later save re-sends it, and that Leave as set stops that",
+    async (choice, stored) => {
+      // A delivered choice is stored, so the next save of ANY setting sends
+      // it again — overriding whatever was set on the machine since.
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse(
+          state({
+            requested: { ...state().requested, canonical_converge: stored },
+            configured: true,
+          })
+        )
+      );
+      render(<CiNodeConfigPanel machine={MACHINE} />);
+      await screen.findByTestId("ci-node-panel");
+      expect(pressed(choice)).toBe("true");
+      const label = screen.getByTestId("ci-node-canonical-converge-state");
+      expect(label).toHaveAttribute("data-state", choice);
+      expect(label.textContent).toMatch(
+        /Every save from this panel sends this choice again, overriding a change made on the machine since; choose Leave as set on the machine to stop sending it\./
+      );
+
+      // And it is true: an unrelated edit re-sends the stored choice.
+      fireEvent.click(screen.getByTestId("ci-node-enabled"));
+      expect((await saveAndReadBody()).canonical_converge).toBe(stored);
+    }
+  );
+
+  it("Leave as set does not claim a re-send it does not make", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(state()));
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    await screen.findByTestId("ci-node-panel");
+    expect(
+      screen.getByTestId("ci-node-canonical-converge-state").textContent
+    ).not.toMatch(/sends this choice again/);
+  });
+
+  it("returning to Leave as set disables Apply again, and a save left there sends nothing for the grant", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(state()));
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    await screen.findByTestId("ci-node-panel");
+
+    fireEvent.click(screen.getByTestId("ci-node-canonical-converge-on"));
+    fireEvent.click(screen.getByTestId("ci-node-canonical-converge-machine"));
+    expect(pressed("machine")).toBe("true");
+    expect(screen.getByTestId("ci-node-apply")).toBeDisabled();
+
+    // An unrelated save must not grant or revoke.
+    fireEvent.click(screen.getByTestId("ci-node-enabled"));
+    expect((await saveAndReadBody()).canonical_converge ?? null).toBeNull();
+  });
+
+  it("a stored grant reads back as Grant; choosing Leave as set from it is a change that sends nothing", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          requested: { ...state().requested, canonical_converge: true },
+          configured: true,
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    await screen.findByTestId("ci-node-panel");
+    expect(pressed("on")).toBe("true");
+
+    fireEvent.click(screen.getByTestId("ci-node-canonical-converge-machine"));
+    expect(screen.getByTestId("ci-node-apply")).toBeEnabled();
+    expect((await saveAndReadBody()).canonical_converge ?? null).toBeNull();
+  });
+
+  it("a coordinator that predates the grant is reported as not delivered, and Apply can re-send", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          requested: { ...state().requested, canonical_converge: true },
+          configured: true,
+          dispatched: false,
+          dispatch_status: 200,
+          dispatch_error: "coord_predates_canonical_converge",
+          dispatch_detail:
+            "The coordinator accepted the other settings, but it does not yet carry the toolchain-convergence grant, so that choice did not reach the machine.",
+          requested_at: "2026-11-28T12:00:00Z",
+          dispatched_at: "2026-11-28T12:00:01Z",
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const refusal = await screen.findByTestId("ci-node-dispatch-refusal");
+    const headline = refusal.querySelector("p.font-medium")?.textContent;
+    expect(headline).toMatch(
+      /does not carry the toolchain-convergence grant yet/
+    );
+    // The directive that did arrive carried no grant, which an older runner
+    // reads as a revoke: "did not reach the machine" alone would hide that.
+    expect(headline).toMatch(
+      /on an older runner the settings that did arrive turned toolchain convergence off/
+    );
+    expect(refusal).toHaveAttribute("data-fixable-here", "false");
+    expect(screen.getByTestId("ci-node-apply")).not.toBeDisabled();
+  });
+
+  it("an answer that could not confirm the grant is UNKNOWN, not 'older coordinator', and Apply can re-send", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          requested: { ...state().requested, canonical_converge: false },
+          configured: true,
+          dispatched: false,
+          dispatch_status: 200,
+          dispatch_error: "canonical_converge_unconfirmed",
+          dispatch_detail:
+            "whether the toolchain-convergence grant reached the machine is unknown",
+          requested_at: "2026-11-28T12:00:00Z",
+          dispatched_at: "2026-11-28T12:00:01Z",
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const refusal = await screen.findByTestId("ci-node-dispatch-refusal");
+    const headline = refusal.querySelector("p.font-medium")?.textContent;
+    expect(headline).toMatch(/did not confirm the toolchain-convergence grant/);
+    expect(headline).toMatch(
+      /if it did not, an older runner turned toolchain convergence off/
+    );
+    expect(refusal.textContent).not.toMatch(/does not carry/);
+    expect(screen.getByTestId("ci-node-apply")).not.toBeDisabled();
+  });
+
+  it("when both choices failed to arrive, the headline names both and so does the detail", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          requested: {
+            ...state().requested,
+            model_access: false,
+            canonical_converge: true,
+          },
+          configured: true,
+          dispatched: false,
+          dispatch_status: 200,
+          dispatch_error: "coord_predates_model_access",
+          consent_relay_errors: [
+            "coord_predates_model_access",
+            "coord_predates_canonical_converge",
+          ],
+          dispatch_detail:
+            "The coordinator accepted the other settings, but it does not yet carry the model-access choice and the toolchain-convergence grant, so those choices did not reach the machine. They are saved here; apply again once the coordinator is updated.",
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const refusal = await screen.findByTestId("ci-node-dispatch-refusal");
+    expect(refusal.querySelector("p.font-medium")?.textContent).toBe(
+      "Sent, but the coordinator does not carry the model-access choice and the toolchain-convergence grant yet, so those choices did not reach the machine. On an older runner the settings that did arrive turned toolchain convergence off."
+    );
+    expect(screen.getByTestId("ci-node-dispatch-detail").textContent).toMatch(
+      /the model-access choice and the toolchain-convergence grant/
+    );
+    expect(screen.getByTestId("ci-node-apply")).not.toBeDisabled();
+  });
+
+  it("a backend that sends only the first code still gets that code's own headline", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          configured: true,
+          dispatched: false,
+          dispatch_status: 200,
+          dispatch_error: "coord_predates_model_access",
+          dispatch_detail: "detail",
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const refusal = await screen.findByTestId("ci-node-dispatch-refusal");
+    expect(refusal.querySelector("p.font-medium")?.textContent).toBe(
+      "Sent, but the coordinator does not carry the model-access choice yet, so that choice did not reach the machine."
+    );
+  });
+
+  it.each([
+    ["model_access_echo_mismatch", "model-access choice"],
+    ["canonical_converge_echo_mismatch", "toolchain-convergence grant"],
+  ])(
+    "an echo carrying another value (%s) is said as such, not as an older coordinator, and can be re-sent",
+    async (code, noun) => {
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse(
+          state({
+            configured: true,
+            dispatched: false,
+            dispatch_status: 200,
+            dispatch_error: code,
+            consent_relay_errors: [code],
+            dispatch_detail: "detail",
+            requested_at: "2026-11-28T12:00:00Z",
+            dispatched_at: "2026-11-28T12:00:01Z",
+          })
+        )
+      );
+      render(<CiNodeConfigPanel machine={MACHINE} />);
+      const refusal = await screen.findByTestId("ci-node-dispatch-refusal");
+      const headline = refusal.querySelector("p.font-medium")?.textContent;
+      expect(headline).toBe(
+        `Sent, but the coordinator answered with a different ${noun} than this save sent, so the machine may hold a choice you did not make.`
+      );
+      expect(headline).not.toMatch(/does not carry/);
+      expect(screen.getByTestId("ci-node-apply")).not.toBeDisabled();
+    }
+  );
+
+  it("consentRelayHeadline names every choice for mixed or all-unconfirmed codes", () => {
+    expect(
+      consentRelayHeadline([
+        "model_access_unconfirmed",
+        "canonical_converge_unconfirmed",
+      ])
+    ).toBe(
+      "Sent, but the coordinator's answer did not confirm the model-access choice and the toolchain-convergence grant, so whether those choices reached the machine is unknown. If the grant was dropped, an older runner turned toolchain convergence off."
+    );
+    expect(
+      consentRelayHeadline([
+        "coord_predates_model_access",
+        "canonical_converge_echo_mismatch",
+      ])
+    ).toBe(
+      "Sent, but the model-access choice and the toolchain-convergence grant did not reach the machine as chosen."
+    );
+    expect(consentRelayHeadline(["not_a_relay_code"])).toBeUndefined();
+  });
+
+  it("configsEqual treats a config predating the grant as unset, not as a change", () => {
+    const base = state().requested;
+    const legacy = { ...base };
+    delete legacy.canonical_converge;
+    expect(configsEqual({ ...base, canonical_converge: null }, legacy)).toBe(
+      true
+    );
+    expect(configsEqual({ ...base, canonical_converge: true }, legacy)).toBe(
+      false
+    );
+    expect(configsEqual({ ...base, canonical_converge: false }, legacy)).toBe(
+      false
+    );
   });
 });

@@ -2,9 +2,9 @@
  * Every UI Bridge registration in the twin's views below exists only with
  * its element, in both modes, under the REAL SDK: the Completeness matrix,
  * the Lifecycle view and the Delivery card, and Ask the Twin and the UI
- * Bridge tab with no runner, the state CI and these tests render them in.
- * The Twin map and the page's tabs register only elements they always
- * render.
+ * Bridge tab with no runner, the state CI and these tests render them in;
+ * and the "All parts" index and the Ask the Twin control beside the tabs. The Twin map
+ * and the page's tabs register only elements they always render.
  *
  * `useUIElement` looks for a registration whose ref is not attached right
  * after mount. It polls the DOM for `[data-ui-bridge-id="<id>"]`, 3 tries
@@ -30,7 +30,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UIBridgeProvider } from "@qontinui/ui-bridge/react";
-import { FixedPresentationMode } from "@/components/presentation";
+import { FixedPresentationMode, OperatorOnly } from "@/components/presentation";
 import type { DispatchTarget } from "@/contexts/active-runner-context";
 import type { RunnerTarget } from "@/lib/runner/target";
 import { renderInPresentationMode } from "@/test/presentation";
@@ -121,6 +121,8 @@ import { AskTheTwin } from "./AskTheTwin";
 import { CoverageMatrix } from "./CoverageMatrix";
 import { DeliveryVerdictCard } from "./DeliveryVerdictCard";
 import { LifecycleView } from "./LifecycleView";
+import { OpenAskTheTwinButton } from "./OpenAskTheTwinButton";
+import { SubspaceIndex } from "./SubspaceIndex";
 import { UiBridgePanel } from "./UiBridgePanel";
 
 /** The selector the SDK's poll queries. */
@@ -163,6 +165,15 @@ const VIEWS = [
   ["the Delivery card", () => <DeliveryVerdictCard />],
   ["Ask the Twin, with no runner to take a question", () => <AskTheTwin />],
   ["the UI Bridge tab, with no runner connected", () => <UiBridgePanel />],
+  ["the closed index of all parts", () => <SubspaceIndex />],
+  [
+    "the page's Ask the Twin control",
+    () => (
+      <OperatorOnly>
+        <OpenAskTheTwinButton onClick={() => {}} />
+      </OperatorOnly>
+    ),
+  ],
 ] as const;
 
 /** Let every effect's queued microtask run: the poll's first try is in one. */
@@ -250,6 +261,47 @@ describe("the twin's views register no UI Bridge element they do not render", ()
 });
 
 describe("a control the twin's views do render is registered with its element", () => {
+  it("the index's control, close button and entries, while it is open", async () => {
+    render(<SubspaceIndex />, { wrapper: Operator });
+    fireEvent.click(screen.getByTestId("digital-twin-open-index"));
+    await settle();
+    for (const id of [
+      "digital-twin-open-index",
+      "digital-twin-close-index",
+      "digital-twin-index-schema",
+      "digital-twin-index-scheduler_trace",
+    ]) {
+      expect(screen.getByTestId(id).getAttribute("data-ui-bridge-id")).toBe(id);
+    }
+    expect(polled).toEqual([]);
+  });
+
+  it("the page's Ask the Twin control", async () => {
+    render(<OpenAskTheTwinButton onClick={() => {}} />, { wrapper: Operator });
+    await settle();
+    const id = "digital-twin-open-ask-the-twin";
+    expect(screen.getByTestId(id).getAttribute("data-ui-bridge-id")).toBe(id);
+    expect(polled).toEqual([]);
+  });
+
+  it("the strip's button for a part that does not respond", async () => {
+    const probe = state.probe as { data: SubspacesProbeResponse };
+    state.probe = {
+      ...probe,
+      data: {
+        ...probe.data,
+        subspaces: probe.data.subspaces.map((s) =>
+          s.id === "deps" ? { ...s, status: "blind" as const } : s
+        ),
+      },
+    };
+    render(<CoverageMatrix />, { wrapper: Operator });
+    await settle();
+    const id = "digital-twin-not-responding-deps";
+    expect(screen.getByTestId(id).getAttribute("data-ui-bridge-id")).toBe(id);
+    expect(polled).toEqual([]);
+  });
+
   it("the drawer's open-Delivery, ask and raw-data buttons, for the rows that show them", async () => {
     render(<CoverageMatrix />, { wrapper: Operator });
     await settle();

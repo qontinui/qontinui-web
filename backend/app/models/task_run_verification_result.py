@@ -15,6 +15,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    Text,
     UniqueConstraint,
     text,
 )
@@ -47,8 +48,8 @@ class TaskRunVerificationResult(Base):
     )
 
     # Foreign key to task_runs
-    task_run_id: Mapped[UUID] = mapped_column(
-        PGUUID(as_uuid=True),
+    task_run_id: Mapped[str] = mapped_column(
+        Text,
         ForeignKey("project.task_runs.id", ondelete="CASCADE"),
         nullable=False,
         index=True,

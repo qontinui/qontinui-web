@@ -1,13 +1,11 @@
 import asyncio
 import os
 import time
-from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.staticfiles import StaticFiles
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
@@ -21,8 +19,10 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 # QONTINUI_DISABLE_CLOUD_EXTENSIONS=1 skips the import even where the package
 # IS installed (e.g. CI installs the sibling for tests) — used by
 # scripts/export_openapi.py --base to compute the BASE (OSS-only) declared
-# surface, which is what prod api.qontinui.io actually serves and what coord's
-# route-serving observer reads as its declared-route source.
+# surface. Production composes cloud-control and serves the EXTENDED spec,
+# which is also what coord's route-serving observer reads as its
+# declared-route source (route_serving_observer.rs OPENAPI_RAW_URL names
+# openapi-schema.json, not the .base variant).
 if os.environ.get("QONTINUI_DISABLE_CLOUD_EXTENSIONS") != "1":
     try:
         import qontinui_cloud_control  # noqa: F401  -- side-effect: registers extension hooks
@@ -37,7 +37,9 @@ from app.api.v1.endpoints.plan_library import (
 )
 from app.api.v1.endpoints.session_repository import EXPORT_PROVENANCE_HEADERS
 from app.config.logging_config import configure_logging, get_logger
+from app.core import cors as cors_config
 from app.core.config import settings
+from app.core.log_sanitizer import CLIENT_TELEMETRY_INGEST_PATH
 from app.core.refusal import REFUSAL_ORIGIN_HEADER
 from app.db.init_db import init_db
 from app.db.session import AsyncSessionLocal
@@ -56,10 +58,15 @@ from app.middleware.error_handler import (
     validation_exception_handler,
 )
 from app.middleware.logging_middleware import LoggingMiddleware
-from app.middleware.metrics_middleware import MetricsMiddleware
-from app.middleware.rate_limit import limiter, rate_limit_exceeded_handler
+from app.middleware.metrics_middleware import DbPoolSamplerMiddleware
+from app.middleware.rate_limit import (
+    limiter,
+    log_trusted_proxy_ranges,
+    rate_limit_exceeded_handler,
+)
 from app.middleware.request_id import RequestIDMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
+from app.middleware.upstream_refusal import RouteScopeMiddleware
 from app.overview import files as overview_files
 from app.overview.router import (
     CONTRACT_RESPONSE_HEADERS as OVERVIEW_CONTRACT_HEADERS,
@@ -68,6 +75,8 @@ from app.overview.router import (
 # Configure structured logging
 configure_logging(environment=settings.ENVIRONMENT)
 logger = get_logger(__name__)
+# After configure_logging: logged at rate_limit import it would be dropped.
+log_trusted_proxy_ranges()
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
@@ -106,11 +115,11 @@ if settings.ENVIRONMENT == "development":
 #
 # Registered FIRST, so it is the INNERMOST user middleware — the one nearest
 # the routes. Every layer outside it (trusted-host, query timing, logging,
-# metrics, request-id, security headers, gzip, CORS) passes the body stream
+# pool sampler, request-id, security headers, gzip, CORS) passes the body stream
 # through without reading it, so the cap still runs before anything parses the
 # body. And every one of them wraps it: the request-id layer adds X-Request-ID
-# to its 413 and binds the id its log line carries, and the logging and
-# metrics layers record the 413 the client receives — outside them, a chunked
+# to its 413 and binds the id its log line carries, and the logging layer
+# records the 413 the client receives — outside it, a chunked
 # overflow was recorded as the 400 their inner ExceptionGroup produced while
 # the client got a 413. CORS stays outermost, so the 413 still carries the
 # CORS headers a browser needs to read it.
@@ -138,13 +147,26 @@ app.add_middleware(
             ),
             max_file_bytes=image_assets_endpoints.MAX_IMAGE_BYTES,
         ),
+        # The client-telemetry ingest takes one small event per request (plan
+        # 2026-12-07-the-client-telemetry-beacon-reports-to-qontinui-web-not-sentry,
+        # D9): the cap holds before anything parses a public body.
+        ("POST", CLIENT_TELEMETRY_INGEST_PATH): BodyLimit(
+            max_bytes=16 * 1024,
+            error="telemetry_event_too_large",
+            message="A telemetry event can be at most 16 KiB.",
+        ),
     },
 )
 
-# Add rate limiting
+# Add rate limiting. The 429 handler is registered whatever RATE_LIMIT_ENABLED
+# says: `user_limiter` has no `enabled=` and limits regardless, and every 429
+# must name its lane (`rate_limit_exceeded_handler`).
+app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)  # type: ignore
+# Lets a coord/runner 429 passed through deep inside a route name the route it
+# refused (`app.middleware.upstream_refusal`). Pure ASGI; changes no traffic.
+app.add_middleware(RouteScopeMiddleware)
 if settings.RATE_LIMIT_ENABLED:
     app.state.limiter = limiter
-    app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)  # type: ignore
 
 # Add trusted host middleware for production
 # Custom implementation that exempts health check endpoints from host validation
@@ -173,29 +195,12 @@ if settings.ENVIRONMENT == "production":
         exempt_paths=["/health"],
     )
 
-# Set up CORS
-if settings.BACKEND_CORS_ORIGINS:
-    # Convert AnyHttpUrl objects to strings and strip trailing slashes
-    origins = [str(origin).rstrip("/") for origin in settings.BACKEND_CORS_ORIGINS]
+# Set up CORS. The list lives in app.core.cors, which the client-telemetry
+# ingest's Origin rule reads too (one allow-list for both).
+origins = cors_config.cors_allowed_origins()
+if cors_config.cors_origins_from_settings():
     logger.info("Using CORS origins from settings", origins=origins)
 else:
-    origins = [
-        "http://localhost:3001",
-        "http://localhost:3000",
-        "http://localhost:3002",
-        "http://localhost:3003",
-        "http://localhost:3004",
-        "http://localhost:3011",  # dev-local-auth verify-web frontend (/verify-web on-ramp)
-        "http://localhost:1420",  # qontinui-runner Tauri app
-        "tauri://localhost",  # Tauri custom protocol
-        "https://tauri.localhost",  # Tauri HTTPS protocol
-        # Allow frontend on Windows to access WSL backend
-        # Note: WSL IP may change, consider using localhost instead
-        "http://172.27.67.252:3001",
-        "http://172.27.67.252:3000",
-        "http://172.24.89.15:3001",
-        "http://172.24.89.15:3000",
-    ]
     logger.info("Using development CORS origins", origins=origins)
 
 # Add database query timing middleware (if enabled)
@@ -211,8 +216,8 @@ if settings.ENABLE_QUERY_LOGGING:
 app.add_middleware(LoggingMiddleware)
 logger.info("http_request_logging_enabled")
 
-# Add metrics tracking middleware
-app.add_middleware(MetricsMiddleware)
+# Sample DB pool occupancy on every request
+app.add_middleware(DbPoolSamplerMiddleware)
 
 # NOTE: the sliding-window session middleware was removed with the local
 # FastAPI-Users token stack — it re-minted local HS256 access tokens
@@ -227,10 +232,10 @@ app.add_middleware(RequestIDMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 logger.info("security_headers_middleware_enabled", environment=settings.ENVIRONMENT)
 
-# Response compression. Nothing else in the stack does it: the Elastic
-# Beanstalk nginx overlay (`backend/.platform/nginx/conf.d/`) sets timeouts
-# only, an ALB does not compress at all, and the CloudFront distribution's
-# `Compress` behaviour is scoped to `images/*` served from S3 — not this API.
+# Response compression. Nothing else in the stack does it: the backend runs
+# as the `web` ECS service behind an ALB, which does not compress at all;
+# and the CloudFront distribution's `Compress` behaviour is scoped to
+# `images/*` served from S3 — not this API.
 #
 # It earns its place on the fleet's `.claude/` corpus, which the runner fetches
 # on the spawn critical path inside a 4 s budget and resolves FAIL-SOFT, so a
@@ -288,6 +293,15 @@ CORS_EXPOSE_HEADERS: list[str] = list(
             # withholding it leaves a client able to see THAT it was limited and not
             # for how long.
             "Retry-After",
+            # Also emitted by `rate_limit_exceeded_handler` on every 429: WHICH
+            # limiter and limit refused (`<limiter>:<scope or route
+            # template>`) and WHAT its bucket is keyed on
+            # (`user|bearer|peer|ip`). A browser that cannot
+            # read them sees a 429 it cannot attribute — the defect they exist
+            # to close (plan 2026-11-23-an-exec-mode-pass-draws-an-unattributed-
+            # load-time-429, Phase 2).
+            "X-RateLimit-Lane",
+            "X-RateLimit-Key-Kind",
             # The session-repository export's provenance set.
             *EXPORT_PROVENANCE_HEADERS,
             # The plan-library exports' provenance sets. `X-Content-Sha256` overlaps
@@ -317,7 +331,7 @@ CORS_EXPOSE_HEADERS: list[str] = list(
 )
 
 # CORS middleware must be added LAST so it executes FIRST (middleware order is reversed)
-cors_origin_regex = settings.BACKEND_CORS_ORIGIN_REGEX or None
+cors_origin_regex = cors_config.cors_origin_regex()
 if cors_origin_regex:
     logger.info("Using CORS origin regex", regex=cors_origin_regex)
 app.add_middleware(
@@ -346,10 +360,12 @@ from app.api.v1.endpoints.wrappers import router as wrappers_router  # noqa: E40
 
 app.include_router(wrappers_router, prefix="/api/wrappers", tags=["wrappers"])
 
-# Mount static files for avatars
-uploads_dir = Path("uploads")
-uploads_dir.mkdir(exist_ok=True)
-app.mount("/uploads", StaticFiles(directory=str(uploads_dir)), name="uploads")
+# Local-storage read doors: signed, expiring object URLs plus the public avatar
+# path. Replaces a StaticFiles mount that served all of uploads/ to anyone; see
+# app/api/local_storage.py for what is reachable and why.
+from app.api.local_storage import router as local_storage_router  # noqa: E402
+
+app.include_router(local_storage_router, tags=["local-storage"])
 
 # Background task handle for the wrapper-registry sync loop. The stale-
 # connection / clipboard / file cleanups and the cron dispatch now run inside
@@ -596,8 +612,7 @@ async def startup_event():
     # box that exports it for coord work would have the test process mint a real
     # token against coord over the network at boot (fail-fast → raises and kills
     # the whole session) and then keep a `_refresh_loop` task alive for the rest
-    # of it. Device-pairing route tests build their own client and mock the mint;
-    # the live-coord ones live under tests/integration/, which conftest ignores.
+    # of it. Device-pairing route tests build their own client and mock the mint.
     if skip_side_effects:
         logger.info("coord_service_account_startup_skipped", reason="TESTING=1")
     else:
@@ -679,20 +694,6 @@ async def shutdown_event():
         except (ConnectionError, OSError) as e:
             logger.warning("arq_close_error", error=str(e), error_type=type(e).__name__)
 
-    # Flush any pending metrics before shutdown
-    from app.db.session import AsyncSessionLocal
-    from app.services.metrics_service import metrics_service
-
-    if AsyncSessionLocal is not None:
-        async with AsyncSessionLocal() as db:
-            try:
-                await metrics_service.force_flush(db)
-                logger.info("metrics_flushed")
-            except (ConnectionError, TimeoutError) as e:
-                logger.error(
-                    "error_flushing_metrics", error=str(e), error_type=type(e).__name__
-                )
-
 
 @app.get("/")
 def root():
@@ -727,21 +728,39 @@ async def health_check():
 
     # Check Redis connectivity (if enabled)
     if settings.REDIS_ENABLED:
+        database_ok = health_status["status"] == "healthy"
+        redis_ok = False
         try:
             from app.config.redis_config import RedisConfig
 
             redis_client = await RedisConfig.get_client()
+            # Read before the ping, which raises when the pool is full.
+            try:
+                from app.core.redis_pool_metrics import observe_redis_pool
+
+                health_status["redis_pool"] = observe_redis_pool(
+                    redis_client.connection_pool
+                )
+            except Exception as e:  # noqa: BLE001 - a gauge is not an outage
+                health_status["redis_pool"] = {"error": str(e)}
+                logger.warning("health_check_redis_pool_error", error=str(e))
             await redis_client.ping()
+            redis_ok = True
             health_status["redis"] = "connected"
             logger.debug("health_check_redis_success")
         except Exception as e:
+            health_status["status"] = "degraded"
             health_status["redis"] = f"error: {str(e)}"
             logger.warning("health_check_redis_error", error=str(e))
+        # Coord reads a bare "degraded" as down. Naming the failed dependency
+        # makes it read as degraded, which is right only while the database is up.
+        if database_ok:
+            health_status["checks"] = {"redis": redis_ok}
     else:
         health_status["redis"] = "disabled"
 
     # DB connection-pool gauges (checked-out / overflow / capacity /
-    # occupancy) — the same snapshot MetricsMiddleware samples per request,
+    # occupancy) — the same snapshot DbPoolSamplerMiddleware samples per request,
     # exposed here for pollers (ELB health checks, CloudWatch scrapes).
     try:
         from app.core.db_pool_metrics import observe_async_engine_pool

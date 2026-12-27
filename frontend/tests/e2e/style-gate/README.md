@@ -42,12 +42,12 @@ tests/e2e/style-gate/.artifacts/frames/<id>.png       # 1280x800 viewport screen
 ```
 
 Seed route ids — relay lane (authed): `co-pilot`, `build-workflows`,
-`library`. Injected lane (public): `login`.
+`library`, `coord-ci`. Injected lane (public): `login`.
 
 > **Captured is not the same as scored.** `.github/workflows/style-gate.yml`
 > audits a HARDCODED route list (`ROUTES="co-pilot build-workflows library"`).
-> `login` is captured and uploaded with the other artifacts, but not yet run
-> through the analyzer. Adding it to that list also requires `specs/login.json` —
+> `login` and `coord-ci` are captured and uploaded with the other artifacts, but
+> not yet run through the analyzer. Adding `login` to that list also requires `specs/login.json` —
 > a missing spec is an INFRA error that reds the job in **both** shadow and
 > enforce — so the spec ships first.
 
@@ -67,8 +67,11 @@ write (see `normalize.ts` + `normalizeSnapshotForAnalyzer` in the spec):
 - **analyzer visual/interactivity fields** — `interactable` (forced
   `false` first for an **inert** element — `state.disabled`/`ariaDisabled`,
   `state.enabled === false`, computed `pointer-events: none`, or opacity 0 —
-  then from category/actions/tag/role; an _absent_ inert signal is UNKNOWN and
-  never suppresses, see `inertReason`), `fg_color`/`bg_color` (parsed from
+  then from category/customActions/tag/role — the built-in `actions` list is
+  the element kind's verb table, which media rows advertise too since SDK
+  0.46, so it is not a handler signal, see `deriveInteractable`; an _absent_
+  inert signal is UNKNOWN and never suppresses, see `inertReason`),
+  `fg_color`/`bg_color` (parsed from
   `state.computedStyles.color`/`backgroundColor`), `font_size_px`/
   `line_height_px` (parsed from computed px), `font_family` (if the SDK ever
   exposes it), `text`/`role` (visible text / a11y role). Absent fields are

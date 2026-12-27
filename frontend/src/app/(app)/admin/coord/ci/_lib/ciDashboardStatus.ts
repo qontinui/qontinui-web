@@ -24,10 +24,11 @@
  * 2. **Green is unreachable on ignorance.** The strip is never green while
  *    ANY pool is not `measured` (required or not — an unmeasured pool's
  *    required-ness is itself unknown), while any pool's `required` is `null`,
- *    while any repo lacks a CI-status row, a green/red main or a measured
- *    outcome split, while any open alert has no current pool reading
- *    (`unattached_alerts`), or while either read the strip is built from failed,
- *    never landed, or is older than three polls.
+ *    while any repo lacks a CI-status row, a green, red or deploy-red main
+ *    (any other verdict, including a token this build does not know, is
+ *    UNKNOWN) or a measured outcome split, while any open alert has no
+ *    current pool reading (`unattached_alerts`), or while either read the
+ *    strip is built from failed, never landed, or is older than three polls.
  *    UNKNOWN renders UNKNOWN — not "stuck" and not "healthy"
  *    (`[policy: an-unknown-input-must-not-fire-a-detector]`).
  * 3. **Infra-shaped is never folded into content red.** A job that failed
@@ -51,9 +52,15 @@
  *
  * - **Red** — on a CURRENT, measured reading only: a REQUIRED pool with no
  *   eligible runner, a `ci_job_queue_stalled` alert the reading confirms
- *   (jobs queued, oldest past its bound), or red main. An alert the reading
- *   does not confirm is amber (`alert_contradicted` / `alert_unconfirmed`),
- *   and a stuck pool on a stale read is UNKNOWN ("Last read showed …").
+ *   (jobs queued, oldest past its bound), a `ci_pool_starved` alert the
+ *   reading confirms (an eligible pool, oldest job past coord's 30 min
+ *   starvation bound), red main, or — ranked below a red
+ *   main, because it does not count toward merging — a `deploy_red` main
+ *   (a push-only deploy workflow failing; the verdict comes from the
+ *   CI-status read, so a failed or unseeded read makes it UNKNOWN). An alert
+ *   the reading does not confirm is amber (`alert_contradicted` /
+ *   `alert_unconfirmed`), and a stuck pool on a stale read is UNKNOWN ("Last
+ *   read showed …").
  * - **Amber** — waiting (a queue past its bound, jobs queued with no
  *   eligibility answer) or UNKNOWN (the ignorance floor).
  * - **Green** — only when every pool is measured, every pool's `required` is
@@ -77,6 +84,11 @@ import {
 } from "@/components/console";
 import type { MergeEconomics } from "@/components/operations/mergeTypes";
 import type { RepoCiRow } from "@/components/operations/types";
+import {
+  MAIN_VERDICT_WORDING,
+  mainVerdictWording,
+  unknownVerdictReason,
+} from "@/components/operations/ciVerdictStatus";
 
 // ---------------------------------------------------------------------------
 // Wire — coord `GET /coord/ci/overview`, field for field (plan Phase 2)
@@ -242,6 +254,20 @@ export const CI_OVERVIEW_STALE_AFTER_SECS = (3 * CI_OVERVIEW_POLL_MS) / 1000;
 export const QUEUE_STALLED_ALERT = "ci_job_queue_stalled";
 /** Coord's no-eligible-runner alert kind (`ci_pool_alerts.rs`). */
 export const NO_ELIGIBLE_RUNNER_ALERT = "ci_pool_no_eligible_runner";
+/**
+ * Coord's starved-pool alert kind (`ci_pool_alerts/starvation.rs`): the pool
+ * started no queued job, or had no online runner, for 30 minutes.
+ */
+export const POOL_STARVED_ALERT = "ci_pool_starved";
+/** Coord's `STARVATION_SECS`: how long the oldest job must wait to confirm it. */
+export const POOL_STARVED_AFTER_SECS = 30 * 60;
+/**
+ * How far eligibility may lag the row's queue reading and still count. Coord's
+ * two halves come from separate passes and `state` ages only the queue one.
+ * The eligibility pass runs every minute by default; ten minutes is where
+ * coord itself stops treating passes as continuous (`MIN_CONTINUITY_GAP_SECS`).
+ */
+export const ELIGIBILITY_MAX_LAG_SECS = 10 * 60;
 
 // ---------------------------------------------------------------------------
 // Readings — one cell, which either carries a number or says why not
@@ -342,6 +368,7 @@ export function cell(
 // ---------------------------------------------------------------------------
 
 export type PoolKind =
+  | "pool_starved"
   | "queue_stalled"
   | "alert_unconfirmed"
   | "alert_contradicted"
@@ -361,6 +388,13 @@ export type PoolKind =
 /**
  * The audit, one line per kind:
  *
+ * - `pool_starved` — AUTHOR. Coord's `ci_pool_starved` row is open AND the
+ *   measured pool reads eligible with a job queued past coord's 30 min
+ *   starvation bound: runners online but wedged. Coord holds the row on an
+ *   eligible pool only while its last pass found work queued and no start
+ *   seen for 30 min (`starvation.rs` `decide`), whichever arm raised it.
+ *   With eligibility unknown or not current, or a younger queue, that is not established
+ *   (`alert_incomplete`); an empty queue on an eligible pool disproves it.
  * - `queue_stalled` — AUTHOR. Coord raised `ci_job_queue_stalled` for this
  *   `(repo, pool)` AND the pool currently reads `measured`: jobs have waited
  *   past the bound and nothing is taking them. The 130-jobs-vs-2-runners and
@@ -372,7 +406,10 @@ export type PoolKind =
  *   coord's to close; the reading says nothing is stuck now, so it is not red.
  * - `alert_incomplete` — WAITING (ignorance floor). An alert is open on a
  *   MEASURED pool but the reading lacks the figure that would confirm or
- *   disprove it (no stall bound, no oldest age, eligibility unresolved).
+ *   disprove it (no stall bound, no oldest age, eligibility unresolved, or
+ *   whether a starved pool has started a job since). Also a starved alert on
+ *   a pool with no eligible runner that no required check uses: nothing is
+ *   blocked, but an open critical alert must not sit under a green strip.
  *   The reason names the missing figure.
  * - `alert_unconfirmed` — WAITING (ignorance floor). An alert is open, but
  *   the pool does not currently read `measured`, so nothing confirms the
@@ -403,6 +440,7 @@ export type PoolKind =
  * - `stale` / `never_observed` / `unknown` — WAITING, the ignorance floor.
  */
 export const CI_POOL_ATTENTION_BY_KIND = {
+  pool_starved: "author",
   queue_stalled: "author",
   alert_unconfirmed: "waiting",
   alert_contradicted: "waiting",
@@ -423,6 +461,7 @@ export const CI_POOL_ATTENTION_BY_KIND = {
 const CLEAR_GREEN = "bg-green-500/15 text-green-200 border-green-500/30";
 
 export const CI_POOL_BADGE_CLASS: Record<PoolKind, string> = {
+  pool_starved: AUTHOR_RED,
   queue_stalled: AUTHOR_RED,
   alert_unconfirmed: UNKNOWN_AMBER,
   alert_contradicted: WAITING_AMBER,
@@ -441,7 +480,7 @@ export const CI_POOL_BADGE_CLASS: Record<PoolKind, string> = {
 };
 
 export const CI_POOL_AUTHOR_GLYPH_KINDS: ReadonlySet<PoolKind> =
-  new Set<PoolKind>(["queue_stalled", "no_eligible_runner"]);
+  new Set<PoolKind>(["pool_starved", "queue_stalled", "no_eligible_runner"]);
 
 export const CI_POOL_PALETTE: StatusPalette<PoolKind> = {
   badgeClass: CI_POOL_BADGE_CLASS,
@@ -457,10 +496,36 @@ export function poolLabel(pool: string): string {
   return labels.length ? `[${labels.join(", ")}]` : `[${pool}]`;
 }
 
-function stalledAlert(row: CiPoolWire): CiPoolAlertWire | null {
-  return (
-    (row.open_alerts ?? []).find((a) => a.kind === QUEUE_STALLED_ALERT) ?? null
-  );
+/**
+ * The eligibility verdict as of the queue reading, or `"unknown"` when it is
+ * undated or lags that reading: a frozen verdict never drives red or green.
+ */
+function currentEligibility(row: CiPoolWire): string {
+  const lagSecs =
+    (Date.parse(row.observed_at ?? "") -
+      Date.parse(row.eligibility_observed_at ?? "")) /
+    1000;
+  // NaN (either stamp missing or unparseable) fails the comparison.
+  return lagSecs <= ELIGIBILITY_MAX_LAG_SECS
+    ? (row.eligibility_state ?? "not reported")
+    : "unknown";
+}
+
+/**
+ * Why {@link currentEligibility} set a stored verdict aside for its age, or
+ * `null` when it did not: the reading is current, or coord stored no verdict.
+ */
+function eligibilityAgeReason(row: CiPoolWire): string | null {
+  const stored =
+    row.eligibility_state === "eligible" ||
+    row.eligibility_state === "no_eligible_runner";
+  return stored && currentEligibility(row) === "unknown"
+    ? "the eligibility reading is not current — older than the queue reading by more than 10 minutes, or undated"
+    : null;
+}
+
+function openAlertOf(row: CiPoolWire, kind: string): CiPoolAlertWire | null {
+  return (row.open_alerts ?? []).find((a) => a.kind === kind) ?? null;
 }
 
 function queueSummary(row: CiPoolWire): string {
@@ -523,10 +588,33 @@ export function poolRowStatus(row: CiPoolWire): RowStatus<PoolKind> {
     return make(state, label, stateReason(state, row.state_reason));
   }
   const queue = queueSummary(row);
+  const eligibility = currentEligibility(row);
+  const ageReason = eligibilityAgeReason(row);
+  const verdictMissing = `the eligibility verdict (${ageReason ?? `reads ${eligibility}`})`;
+  // Starvation is judged first: it says no job is starting at all, which a
+  // stall ("the oldest job waited too long") does not.
+  const starved = openAlertOf(row, POOL_STARVED_ALERT);
+  if (
+    starved &&
+    eligibility === "eligible" &&
+    (row.queued_jobs ?? 0) > 0 &&
+    row.oldest_queued_age_secs !== null &&
+    row.oldest_queued_age_secs >= POOL_STARVED_AFTER_SECS
+  ) {
+    const runners =
+      row.eligible_runners !== null
+        ? `, ${row.eligible_runners} eligible runner${row.eligible_runners === 1 ? "" : "s"}`
+        : "";
+    return make(
+      "pool_starved",
+      "pool starved",
+      `${queue} now${runners}, and coord's last pass had seen no job start for at least 30 minutes; ${alertAgeText(starved)}`
+    );
+  }
   // A stall alert drives red only when the CURRENT reading confirms it: jobs
   // queued and the oldest past its bound. Its fire-time summary is never the
   // reason on its own — the reason says when it fired and what it saw.
-  const stall = stalledAlert(row);
+  const stall = openAlertOf(row, QUEUE_STALLED_ALERT);
   const stallConfirmed =
     stall !== null &&
     (row.queued_jobs ?? 0) > 0 &&
@@ -540,7 +628,7 @@ export function poolRowStatus(row: CiPoolWire): RowStatus<PoolKind> {
       `${queue} now, past the ${formatDuration(row.threshold_secs ?? 0)} bound; ${alertAgeText(stall)}`
     );
   }
-  if (row.eligibility_state === "no_eligible_runner") {
+  if (eligibility === "no_eligible_runner") {
     const what = `0 eligible runners${queue ? `, ${queue}` : ""}`;
     if (row.required === true) {
       return make(
@@ -556,6 +644,13 @@ export function poolRowStatus(row: CiPoolWire): RowStatus<PoolKind> {
         `${what} — whether this pool is on a required path is unknown${row.required_note ? ` (${row.required_note})` : ""}`
       );
     }
+    if (starved) {
+      return make(
+        "alert_incomplete",
+        "alert open · not required",
+        `${what}; no required check runs here, so no merge is blocked, but coord's alert is open: ${alertAgeText(starved)}`
+      );
+    }
     return make(
       "no_runner_not_required",
       "no runner (not required)",
@@ -566,11 +661,24 @@ export function poolRowStatus(row: CiPoolWire): RowStatus<PoolKind> {
   // answers: the reading DISPROVES it (`alert_contradicted`, "reading
   // clear"), or the reading lacks the figure that would decide it
   // (`alert_incomplete`) — the second is ignorance, never "clear".
-  const noRunnerAlert =
-    (row.open_alerts ?? []).find((a) => a.kind === NO_ELIGIBLE_RUNNER_ALERT) ??
-    null;
+  const noRunnerAlert = openAlertOf(row, NO_ELIGIBLE_RUNNER_ALERT);
   const incomplete: { alert: CiPoolAlertWire; missing: string }[] = [];
   const disproved: CiPoolAlertWire[] = [];
+  if (starved) {
+    if (row.queued_jobs === 0 && eligibility === "eligible") {
+      disproved.push(starved);
+    } else {
+      const missing =
+        eligibility !== "eligible"
+          ? verdictMissing
+          : row.queued_jobs === null
+            ? "the queued-job count"
+            : row.oldest_queued_age_secs === null
+              ? "the oldest queued job's age"
+              : `any sign of whether a job has started since (${queue}, under the ${formatDuration(POOL_STARVED_AFTER_SECS)} starvation bound)`;
+      incomplete.push({ alert: starved, missing });
+    }
+  }
   if (stall) {
     const disprovesStall =
       row.queued_jobs === 0 ||
@@ -591,12 +699,12 @@ export function poolRowStatus(row: CiPoolWire): RowStatus<PoolKind> {
     }
   }
   if (noRunnerAlert) {
-    if (row.eligibility_state === "eligible") {
+    if (eligibility === "eligible") {
       disproved.push(noRunnerAlert);
     } else {
       incomplete.push({
         alert: noRunnerAlert,
-        missing: `the eligibility verdict (reads ${row.eligibility_state ?? "not reported"})`,
+        missing: verdictMissing,
       });
     }
   }
@@ -605,7 +713,7 @@ export function poolRowStatus(row: CiPoolWire): RowStatus<PoolKind> {
     return make(
       "alert_incomplete",
       "alert open · reading incomplete",
-      `${alertAgeText(firstIncomplete.alert)}; the current reading cannot confirm or clear it — coord did not report ${firstIncomplete.missing}`
+      `${alertAgeText(firstIncomplete.alert)}; the current reading cannot confirm or clear it: it lacks ${firstIncomplete.missing}`
     );
   }
   const firstDisproved = disproved[0];
@@ -613,7 +721,7 @@ export function poolRowStatus(row: CiPoolWire): RowStatus<PoolKind> {
     return make(
       "alert_contradicted",
       "alert open · reading clear",
-      `${alertAgeText(firstDisproved)}; the current reading disproves it (${queue || "nothing queued"}, eligibility ${row.eligibility_state ?? "not reported"})`
+      `${alertAgeText(firstDisproved)}; the current reading disproves it (${queue || "nothing queued"}, eligibility ${eligibility})${ageReason ? ` — ${ageReason}` : ""}`
     );
   }
   if (
@@ -627,11 +735,11 @@ export function poolRowStatus(row: CiPoolWire): RowStatus<PoolKind> {
       `${queue} — past the ${formatDuration(row.threshold_secs)} bound; coord has not raised a stall yet`
     );
   }
-  if (row.eligibility_state !== "eligible") {
+  if (eligibility !== "eligible") {
     return make(
       "eligibility_unknown",
       "eligibility unknown",
-      `queue measured${queue ? ` (${queue})` : ""}, but whether any runner can take this pool's jobs is unknown`
+      `queue measured${queue ? ` (${queue})` : ""}, but whether any runner can take this pool's jobs is unknown${ageReason ? ` — ${ageReason}` : ""}`
     );
   }
   if (row.required === null) {
@@ -763,15 +871,18 @@ export interface PoolCells {
 export function poolMemberCells(row: CiPoolWire): PoolCells {
   const state = normalizeState(row.state);
   const reason = row.state_reason;
-  // Eligibility is its own measurement: a measured queue with an unknown
-  // eligibility verdict must not print a runner count.
+  // Eligibility is its own measurement: a measured queue whose eligibility
+  // verdict is unknown or not current must not print a runner count.
   const eligState: ObservationState =
-    state === "measured" && row.eligibility_state === "unknown"
+    state === "measured" && currentEligibility(row) === "unknown"
       ? "unknown"
       : state;
   const eligReason =
     eligState === "unknown" && state === "measured"
-      ? "the eligibility pass could not resolve this pool's runners"
+      ? (eligibilityAgeReason(row) ??
+        (row.eligibility_state === "unknown"
+          ? "the eligibility pass could not resolve this pool's runners"
+          : "coord has no eligibility verdict for this pool"))
       : reason;
   let oldest: CellReading;
   if (state === "measured" && row.queued_jobs === 0) {
@@ -879,6 +990,7 @@ export function poolGroupCells(group: PoolGroup): PoolCells {
 
 export type RepoKind =
   | "main_red"
+  | "main_deploy_red"
   | "main_unknown"
   | "main_vacuous"
   | "outcomes_unknown"
@@ -886,8 +998,14 @@ export type RepoKind =
   | "healthy";
 
 /**
- * - `main_red` — AUTHOR. Main is failing its required checks; every PR on the
- *   repo is blocked behind it and only a fix lands it green.
+ * - `main_red` — AUTHOR. Main is red for merging (`MAIN_VERDICT_WORDING.red`
+ *   says on what): PRs read main-red, and a candidate lands only if its own
+ *   rebased CI is green. Not a land freeze, but someone has to look at it.
+ * - `main_deploy_red` — AUTHOR. Coord's `deploy_red`: main is green FOR
+ *   MERGING, but a push-only (deploy-side) workflow no pull request can run
+ *   is failing on it. Merges are not blocked, and the fix may live outside
+ *   the repo (plan
+ *   `2026-09-13-a-push-only-deploy-workflow-reds-main-and-no-pr-can-clear-it`).
  * - `main_unknown` — WAITING (ignorance floor): coord could not read main's
  *   verdict, or the CI-status read never landed for this repo.
  * - `main_vacuous` — WAITING (ignorance floor): `vacuously_green` — no
@@ -901,6 +1019,7 @@ export type RepoKind =
  */
 export const CI_REPO_ATTENTION_BY_KIND = {
   main_red: "author",
+  main_deploy_red: "author",
   main_unknown: "waiting",
   main_vacuous: "waiting",
   outcomes_unknown: "waiting",
@@ -910,6 +1029,7 @@ export const CI_REPO_ATTENTION_BY_KIND = {
 
 export const CI_REPO_BADGE_CLASS: Record<RepoKind, string> = {
   main_red: AUTHOR_RED,
+  main_deploy_red: AUTHOR_RED,
   main_unknown: UNKNOWN_AMBER,
   main_vacuous: UNKNOWN_AMBER,
   outcomes_unknown: UNKNOWN_AMBER,
@@ -918,7 +1038,7 @@ export const CI_REPO_BADGE_CLASS: Record<RepoKind, string> = {
 };
 
 export const CI_REPO_AUTHOR_GLYPH_KINDS: ReadonlySet<RepoKind> =
-  new Set<RepoKind>(["main_red"]);
+  new Set<RepoKind>(["main_red", "main_deploy_red"]);
 
 export const CI_REPO_PALETTE: StatusPalette<RepoKind> = {
   badgeClass: CI_REPO_BADGE_CLASS,
@@ -952,6 +1072,12 @@ export interface RepoRowModel {
   ci: RepoCiRow | null;
   overview: CiRepoOverviewWire | null;
   mainVerdict: CellReading;
+  /**
+   * The muted subject before {@link RepoRowModel.mainVerdict} on the row:
+   * `main`, or null when the wording table gives the verdict its own badge
+   * (`deploy: red`), since "main deploy red" reads as "main is red".
+   */
+  mainVerdictSubject: string | null;
   mainObservedAt: string | null;
   prChecks: CellReading;
   prChecksObservedAt: string | null;
@@ -970,13 +1096,6 @@ export interface RepoRowModel {
 export function trainHref(repo: string): string {
   return `/admin/coord/pipeline?tab=train&repo=${encodeURIComponent(repo)}`;
 }
-
-const MAIN_VERDICT_TEXT: Record<string, string> = {
-  green: "green",
-  red: "red",
-  unknown: DASH,
-  vacuously_green: DASH,
-};
 
 /** The proven cause, in an operator's words. */
 export const BILLING_REFUSAL_TEXT =
@@ -1099,27 +1218,33 @@ export function repoRowStatus(
     return make(
       "main_red",
       "main red",
-      `${repo}'s main is failing a required check; PRs cannot land until it is fixed`
+      `${repo}'s ${MAIN_VERDICT_WORDING.red.reason}`
     );
   }
-  if (
-    ci === null ||
-    ci.main_verdict === "unknown" ||
-    !Object.hasOwn(MAIN_VERDICT_TEXT, ci.main_verdict)
-  ) {
+  if (ci?.main_verdict === "deploy_red") {
+    return make(
+      "main_deploy_red",
+      "deploy red",
+      `${repo}'s ${MAIN_VERDICT_WORDING.deploy_red.reason}`
+    );
+  }
+  if (ci?.main_verdict === "vacuously_green") {
+    return make(
+      "main_vacuous",
+      "no main baseline",
+      MAIN_VERDICT_WORDING.vacuously_green.reason
+    );
+  }
+  // Only a literal `green` reaches the arms below, which all assume a green
+  // main. `unknown`, a token this build does not know, and a token added to
+  // `MainCiVerdict` without an arm above all stop here — never green (rule 2).
+  if (ci === null || ci.main_verdict !== "green") {
     return make(
       "main_unknown",
       "main unknown",
       ci === null
         ? "no CI-status row for this repo — main's verdict is unknown"
-        : "coord could not read main's verdict — unknown, not green"
-    );
-  }
-  if (ci.main_verdict === "vacuously_green") {
-    return make(
-      "main_vacuous",
-      "no main baseline",
-      "no required check has ever reported on main — green would be an absence of evidence, not a pass"
+        : unknownVerdictReason(ci.main_verdict)
     );
   }
   const outcomesState = overview
@@ -1186,19 +1311,19 @@ export function buildRepoRows(
     const ci = ciByRepo.get(key) ?? null;
     const ov = ovByRepo.get(key) ?? null;
     const status = repoRowStatus(repo, ci, ov);
-    const verdict = ci?.main_verdict;
+    // Words AND knownness from the one wording table `CiRepoStrip`'s badge
+    // reads too (`ciVerdictStatus`), so a verdict reads alike on both.
+    const wording = ci === null ? null : mainVerdictWording(ci.main_verdict);
     const mainVerdict: CellReading =
-      verdict === "green" || verdict === "red"
-        ? { text: verdict, known: true, reason: null }
+      wording?.known === true
+        ? { text: wording.badge ?? wording.label, known: true, reason: null }
         : {
             text: DASH,
             known: false,
             reason:
-              verdict === "vacuously_green"
-                ? "vacuously green — no required check has reported on main"
-                : ci === null
-                  ? "no CI-status row for this repo"
-                  : "coord could not read main's verdict",
+              wording === null
+                ? "no CI-status row for this repo"
+                : (wording.reason ?? wording.label),
           };
     const prChecks: CellReading =
       ci === null
@@ -1214,6 +1339,7 @@ export function buildRepoRows(
       ci,
       overview: ov,
       mainVerdict,
+      mainVerdictSubject: wording?.badge === undefined ? "main" : null,
       mainObservedAt: ci?.main_verdict_observed_at ?? null,
       prChecks,
       prChecksObservedAt: ci?.pr_checks_observed_at ?? null,
@@ -1275,6 +1401,20 @@ export interface CiHealth {
  */
 export function stripLevel(level: CiHealthLevel): HealthStripLevel {
   return level === "unknown" ? "amber" : level;
+}
+
+/**
+ * The fleet strip's deploy-red count tooltip, scoped to the count: it can sit
+ * under any headline, so it names its repos rather than borrowing the
+ * per-repo sentence (`MAIN_VERDICT_WORDING.deploy_red.reason`), whose "main"
+ * and "this repo" would have no referent here.
+ */
+export function deployRedCountTitle(n: number): string {
+  return n === 1
+    ? "1 repo with a push-only deploy workflow red on main; that deploy " +
+        "failure does not block merges, and its fix may be outside that repo"
+    : `${n} repos with a push-only deploy workflow red on main; those deploy ` +
+        "failures do not block merges, and their fixes may be outside those repos";
 }
 
 function countBadge(
@@ -1465,6 +1605,9 @@ function deriveCiHealthCore(
     ({ status }) => status.attention === "waiting"
   );
   const mainRed = ciStatus.rows.filter((r) => r.main_verdict === "red");
+  const deployRed = ciStatus.rows.filter(
+    (r) => r.main_verdict === "deploy_red"
+  );
 
   const contentFail = sumOutcome(data, "content_fail");
   const infra = sumOutcome(data, "infra_shaped");
@@ -1506,6 +1649,16 @@ function deriveCiHealthCore(
   if (mainRed.length > 0)
     badges.push(
       countBadge("main-red", "main red", mainRed.length, "attention")
+    );
+  if (deployRed.length > 0)
+    badges.push(
+      countBadge(
+        "deploy-red",
+        "deploy red",
+        deployRed.length,
+        "attention",
+        deployRedCountTitle(deployRed.length)
+      )
     );
   // Content and infra are ALWAYS separate badges (rule 3). Each dashes when
   // any repo's split is unmeasured — a partial sum is not the total.
@@ -1566,7 +1719,7 @@ function deriveCiHealthCore(
     const what =
       s.kind === "no_eligible_runner"
         ? `has 0 eligible runners${m.queued_jobs !== null ? `, ${m.queued_jobs} queued` : ""}${m.oldest_queued_age_secs !== null ? `, oldest ${formatDuration(m.oldest_queued_age_secs)}` : ""}`
-        : `queue stalled${queueSummary(m) ? ` — ${queueSummary(m)}` : ""}`;
+        : `${s.kind === "pool_starved" ? "is starting no jobs" : "queue stalled"}${queueSummary(m) ? ` — ${queueSummary(m)}` : ""}`;
     if (staleRead) {
       return {
         level: "unknown",
@@ -1603,6 +1756,36 @@ function deriveCiHealthCore(
     return {
       level: "red",
       headline: `Main is red on ${where}`,
+      detail: qualifiers || null,
+      badges,
+      pools,
+    };
+  }
+  // A push-only deploy workflow red on main: someone must fix it (red), but
+  // it does not count toward merging, so it ranks below a red main.
+  if (deployRed.length > 0) {
+    const where =
+      deployRed.length === 1 && deployRed[0]
+        ? deployRed[0].repo
+        : `${deployRed.length} repos`;
+    if (ciStatus.error || !ciStatus.seeded) {
+      return {
+        level: "unknown",
+        headline: `Last read showed a deploy workflow red on ${where} — not current`,
+        detail: qualifiers || null,
+        badges,
+        pools,
+      };
+    }
+    return {
+      level: "red",
+      // Scoped to this failure: this arm answers before the ignorance-floor
+      // arms below, so it cannot vouch for merging as a whole.
+      headline: `Deploy workflow red on ${where} — ${
+        deployRed.length === 1
+          ? "this deploy failure does not block merges"
+          : "these deploy failures do not block merges"
+      }`,
       detail: qualifiers || null,
       badges,
       pools,
@@ -1668,7 +1851,8 @@ function deriveCiHealthCore(
     };
   }
   // Repos: green also needs every repo's own row to be known — a CI-status
-  // row, a green/red main, and a measured outcome split. A repo the strip
+  // row, a green main (red and deploy-red returned above), and a measured
+  // outcome split. A repo the strip
   // cannot vouch for would otherwise sit as a `–` badge beside a green dot.
   const repoNames = new Map<string, string>();
   for (const r of ciStatus.rows) repoNames.set(r.repo.toLowerCase(), r.repo);

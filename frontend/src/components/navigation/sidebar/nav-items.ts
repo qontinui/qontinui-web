@@ -10,6 +10,7 @@ import {
   Scissors,
   Search,
   ImageIcon,
+  Images,
   Camera,
   Box,
   GitBranch,
@@ -78,9 +79,11 @@ function coordLeafItem(leaf: NavLeaf, group?: string): NavItem {
     route: leaf.href,
     color: COORD_COLOR,
     // Console pages have detail routes (`/admin/coord/work-units/<slug>`)
-    // that should keep their section highlighted. No two console hrefs prefix
-    // one another, so this cannot double-highlight.
-    matchPrefix: true,
+    // that should keep their section highlighted. The one href that prefixes
+    // another (`/admin/coord/overlord`, before Session Flow's
+    // `/admin/coord/overlord/flow`) is an `exactMatch` leaf, matched on its
+    // own path only, so this cannot double-highlight.
+    matchPrefix: leaf.exactMatch !== true,
     adminOnly: leaf.operatorOnly,
     coordAdminOnly: leaf.coordAdminOnly,
     group,
@@ -228,7 +231,8 @@ export const devNavItems: NavItem[] = [
   // Runners — the ONE runners entry. The unified /runners page covers online
   // runners, session history, and auth tokens; the shared registry's own
   // `runners` item (same route) is hidden on web so it is not listed twice.
-  // The console's drain-and-rebuild page is "Runner Drain" under Dev Ops.
+  // The console's restart-prep page (pause agent work and CI on one machine)
+  // is "Maintenance" under Dev Ops.
   {
     id: "runner-fleet",
     label: "Runners",
@@ -291,6 +295,18 @@ export const devNavItems: NavItem[] = [
     route: "/scheduled-runs",
     color: "#0EA5E9",
     group: "Automation",
+  },
+
+  // The design reference library's intake (Add and Jobs). A product route for
+  // every tenant, so it is visible to all authenticated users.
+  {
+    id: "design-refs",
+    label: "Design References",
+    description: "Add web pages to the design library and follow captures",
+    icon: React.createElement(Images, { className: "size-5" }),
+    route: "/design-refs",
+    color: "#F59E0B",
+    group: "Tools",
   },
 
   // Model Cost Comparison — static, admin-maintained dataset (refreshed via

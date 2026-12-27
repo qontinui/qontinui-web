@@ -39,14 +39,16 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
+    alter_statement,
+    assert_nullable_add_only,
     backend_root,
-    can_connect,
     column_comment,
     column_info,
     comment_body_from_source,
     ephemeral_database,
     load_revision_module,
+    recorded_sql,
     run_alembic,
     table_exists,
 )
@@ -168,28 +170,27 @@ def test_the_revision_docstring_states_the_retention_posture() -> None:
 
 def _recorded_sql(monkeypatch: pytest.MonkeyPatch, step: str) -> list[str]:
     """Run ``upgrade`` or ``downgrade`` against a recording ``op`` stub."""
-    module = _revision_module()
-    executed: list[str] = []
-
-    class _RecordingOp:
-        @staticmethod
-        def execute(sql: object) -> None:
-            executed.append(str(sql))
-
-    monkeypatch.setattr(module, "op", _RecordingOp)
-    getattr(module, step)()
-    return executed
+    return recorded_sql(_revision_module(), step, monkeypatch)
 
 
 def _add_statement(monkeypatch: pytest.MonkeyPatch) -> str:
     """The one ``ALTER TABLE … ADD COLUMN`` statement ``upgrade()`` emits."""
-    adds = [
-        sql
-        for sql in _recorded_sql(monkeypatch, "upgrade")
-        if "ADD COLUMN" in sql.upper()
-    ]
-    assert len(adds) == 1, f"expected one ADD COLUMN statement, got {len(adds)}"
-    return adds[0]
+    return alter_statement(
+        _recorded_sql(monkeypatch, "upgrade"), "coord", _TABLE, "ADD"
+    )
+
+
+def test_upgrade_never_drops_defaults_or_constrains(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Nullable, no DEFAULT / CHECK / constraint, no DROP, no backfill — static.
+
+    The DB walk below checks nullability and default only where a Postgres is
+    reachable; this reads the WHOLE recorded ADD statement, whitespace-collapsed
+    (``_alembic_harness.assert_nullable_add_only``), so it also runs locally and
+    catches a clause on a continuation line.
+    """
+    assert_nullable_add_only(_recorded_sql(monkeypatch, "upgrade"), "coord", _TABLE)
 
 
 def test_the_static_add_and_drop_cover_exactly_the_one_list(
@@ -293,16 +294,9 @@ def _assert_columns_absent(engine: Engine) -> None:
         assert column_info(engine, _TABLE, name) is None, f"{name} survived downgrade"
 
 
-def _admin_url_or_skip() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no reachable Postgres at {url}; set QONTINUI_TEST_PG")
-    return url
-
-
 def test_an_older_runner_row_reads_unknown_and_a_wind_down_row_round_trips() -> None:
     """A row omitting the fields stays NULL; a draining row keeps NULL vs []."""
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "drr01") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         assert table_exists(engine, "coord", _TABLE)
@@ -383,7 +377,7 @@ def test_an_older_runner_row_reads_unknown_and_a_wind_down_row_round_trips() -> 
 
 def test_up_down_up_leaves_no_residue_and_keeps_the_sample_row() -> None:
     """Downgrade drops seven columns and touches nothing else."""
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "drr01r") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
         device_id = uuid.uuid4()
@@ -425,7 +419,7 @@ def test_up_down_up_leaves_no_residue_and_keeps_the_sample_row() -> None:
 def test_upgrade_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> None:
     """Re-running the revision's own ADD is a no-op, not an error."""
     add = _add_statement(monkeypatch)
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "drr01i") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         _assert_columns_present(engine)

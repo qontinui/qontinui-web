@@ -25,7 +25,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import ENUM as PG_ENUM
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, backref, mapped_column, relationship
 
 from app.db.base import Base
 
@@ -106,8 +106,10 @@ class ProjectLock(Base):
     lock_metadata: Mapped[dict] = mapped_column("metadata", JSON, nullable=True)
 
     # Relationships
-    project = relationship("Project", backref="locks")
-    user = relationship("User", backref="locks")
+    # The database deletes the locks (ON DELETE CASCADE). Without
+    # ``passive_deletes`` the ORM first nulls ``project_id``, which is NOT NULL.
+    project = relationship("Project", backref=backref("locks", passive_deletes=True))
+    user = relationship("User", backref=backref("locks", passive_deletes=True))
 
     def __init__(self, **kwargs):
         """Initialize lock with default expiration if not provided."""
@@ -194,7 +196,9 @@ class ProjectComment(Base):
     )  # Additional metadata (attachments, reactions, etc.)
 
     # Relationships
-    project = relationship("Project", backref="comments")
+    project = relationship("Project", backref=backref("comments", passive_deletes=True))
+    # Not passive on purpose: deleting a user must not silently delete what they
+    # wrote in other people's projects, so their comments refuse the delete.
     author = relationship("User", foreign_keys=[author_id], backref="comments")
     resolver = relationship(
         "User", foreign_keys=[resolved_by], backref="resolved_comments"
@@ -289,8 +293,10 @@ class ActivityLog(Base):
     )
 
     # Relationships
-    project = relationship("Project", backref="activities")
-    user = relationship("User", backref="activities")
+    project = relationship(
+        "Project", backref=backref("activities", passive_deletes=True)
+    )
+    user = relationship("User", backref=backref("activities", passive_deletes=True))
 
     @classmethod
     def create_activity(
@@ -393,10 +399,14 @@ class ConflictLog(Base):
 
     # Relationships
     local_user = relationship(
-        "User", foreign_keys=[local_user_id], backref="local_conflicts"
+        "User",
+        foreign_keys=[local_user_id],
+        backref=backref("local_conflicts", passive_deletes=True),
     )
     remote_user = relationship(
-        "User", foreign_keys=[remote_user_id], backref="remote_conflicts"
+        "User",
+        foreign_keys=[remote_user_id],
+        backref=backref("remote_conflicts", passive_deletes=True),
     )
 
     def resolve(self, resolution_type: str, resolved_data: dict) -> None:

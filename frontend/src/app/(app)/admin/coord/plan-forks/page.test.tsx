@@ -106,6 +106,9 @@ const RESPONSE: DivergentResponse = {
     },
   ],
   kind_fork_total: 1,
+  contested_tenants: [],
+  contested_tenant_total: 0,
+  tenant_unattributed_count: 0,
 };
 
 beforeEach(() => {
@@ -222,6 +225,9 @@ describe("/admin/coord/plan-forks consumes /plan-library/divergent", () => {
       total: 0,
       kind_forks: [],
       kind_fork_total: 0,
+      contested_tenants: [],
+      contested_tenant_total: 0,
+      tenant_unattributed_count: 0,
     });
     render(<CoordPlanForksPage />);
 
@@ -369,5 +375,41 @@ describe("/admin/coord/plan-forks consumes /plan-library/divergent", () => {
         expect(v).toHaveAttribute("data-captured-by", "unknown");
       }
     });
+  });
+});
+
+describe("/admin/coord/plan-forks — tenant contests", () => {
+  it("renders a contested row and the truncation", async () => {
+    get.mockResolvedValue({
+      ...RESPONSE,
+      contested_tenants: [
+        {
+          id: "55555555-5555-5555-5555-555555555555",
+          kind: "plan",
+          slug: "2026-09-22-shared-stem",
+          source_repo: "qontinui-dev-notes/plans",
+          tenant_id: "66666666-6666-6666-6666-666666666666",
+          tenant_source: "ambiguous",
+          updated_at: "2026-09-23T00:00:00Z",
+        },
+      ],
+      contested_tenant_total: 3,
+    });
+    render(<CoordPlanForksPage />);
+
+    const row = await screen.findByTestId("coord-fork-tenant-row");
+    expect(row).toHaveTextContent("2026-09-22-shared-stem");
+    expect(screen.getByTestId("coord-fork-tenant-truncated")).toHaveTextContent(
+      "Showing 1 of 3"
+    );
+  });
+
+  it("does not call an empty list clean while rows are unattributed", async () => {
+    get.mockResolvedValue({ ...RESPONSE, tenant_unattributed_count: 4 });
+    render(<CoordPlanForksPage />);
+
+    expect(
+      await screen.findByTestId("coord-fork-tenant-empty")
+    ).toHaveTextContent("4 rows have no tenant attributed");
   });
 });

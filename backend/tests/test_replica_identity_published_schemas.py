@@ -4,7 +4,7 @@ Plan ``2026-10-15-coord-and-web-data-move-off-aws-by-logical-replication``
 replicates production with a schema publication (D1)::
 
     FOR TABLES IN SCHEMA coord, coord_parts, agent, project, devenv, auth,
-                         overview, web, cloud,
+                         overview, web, cloud, design_refs,
         TABLE public.alembic_version
 
 A schema publication picks up a table the moment it is created, and once a
@@ -48,9 +48,8 @@ from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import DBAPIError
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     ephemeral_database,
     run_alembic,
 )
@@ -66,6 +65,9 @@ PUBLISHED_SCHEMAS: tuple[str, ...] = (
     "overview",
     "web",
     "cloud",
+    # The design reference library (revision ``design_refs_01``): every table
+    # has a primary key so the schema can join the publication at cutover.
+    "design_refs",
 )
 
 #: The plan's D1 publication scope, single tables outside those schemas.
@@ -227,9 +229,7 @@ def publication_refusals(conn: Connection) -> list[str]:
 
 @pytest.fixture(scope="module")
 def at_head() -> Iterator[Engine]:
-    admin_url = admin_database_url()
-    if not can_connect(admin_url):
-        pytest.skip(f"no test Postgres reachable at {admin_url}")
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "replident_head") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", "head")
         yield engine

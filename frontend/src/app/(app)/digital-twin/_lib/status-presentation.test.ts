@@ -46,6 +46,26 @@ describe("presentStatus", () => {
     expect(style.meaning).not.toContain("ask it in Ask the Twin");
   });
 
+  it("says a row coord grants only the system tenant's devices is answered only from a runner of Qontinui's own tenant, and why", () => {
+    const style = presentStatus({
+      cellStatus: "interactive",
+      ask_via: "ask-the-twin",
+      ask_scope: "system-tenant",
+    });
+    expect(style.meaning).toBe(
+      "Built — a coord tool answers it; ask it in Ask the Twin (Completeness tab), only from a runner registered to Qontinui's own tenant. Ask the Twin runs on your connected runner's device session, and coord withholds that tool from the devices of every other tenant. Not probed on this page."
+    );
+    // The page does not see the tenant of the runner Ask the Twin uses, and
+    // from a runner of Qontinui's own tenant the row is askable: the cell
+    // keeps its label and its claim ring.
+    expect(style.label).toBe(STATUS_STYLES.interactive.label);
+    expect(style.dot).toBe(STATUS_STYLES.interactive.dot);
+    expect(style.border).toBe(STATUS_STYLES.interactive.border);
+    // A row every tenant's devices can ask keeps the generic meaning, which
+    // limits it to no runner.
+    expect(STATUS_STYLES.interactive.meaning).not.toMatch(/runner|tenant/);
+  });
+
   it("leaves every other status as STATUS_STYLES renders it", () => {
     expect(
       presentStatus({ cellStatus: "unprobed", ask_via: "not-on-this-page" })
@@ -137,6 +157,32 @@ describe("pageAccessLabel", () => {
     );
   });
 
+  it("says where Ask the Twin answers a row coord grants only the system tenant's devices", () => {
+    expect(
+      pageAccessLabel({
+        query_kind: "parameterized",
+        ask_via: "ask-the-twin",
+        ask_scope: "system-tenant",
+      })
+    ).toBe(
+      "Ask the Twin (Completeness tab), only from a runner registered to Qontinui's own tenant"
+    );
+    // Off the manifest: exactly its scoped rows say so, and there are some.
+    const scopedByLabel = manifest.subspaces
+      .filter((s) =>
+        pageAccessLabel(s).endsWith(
+          ", only from a runner registered to Qontinui's own tenant"
+        )
+      )
+      .map((s) => s.id);
+    expect(scopedByLabel.length).toBeGreaterThan(0);
+    expect(scopedByLabel).toEqual(
+      manifest.subspaces
+        .filter((s) => s.ask_scope === "system-tenant")
+        .map((s) => s.id)
+    );
+  });
+
   it("lets coord's declaration outrank the manifest's query kind", () => {
     // coord declares a row the manifest calls parameterized: live-probed.
     expect(
@@ -146,6 +192,17 @@ describe("pageAccessLabel", () => {
         liveProbed: true,
       })
     ).toBe("Live-probed");
+    // A scoped one keeps its scope: the drawer still offers its ask.
+    expect(
+      pageAccessLabel({
+        query_kind: "parameterized",
+        ask_via: "ask-the-twin",
+        ask_scope: "system-tenant",
+        liveProbed: true,
+      })
+    ).toBe(
+      "Live-probed; Ask the Twin (Completeness tab), only from a runner registered to Qontinui's own tenant"
+    );
     // A manifest snapshot row coord does not declare: drift, said as drift.
     expect(pageAccessLabel({ query_kind: "snapshot", liveProbed: false })).toBe(
       "Not served by coord"
@@ -154,10 +211,12 @@ describe("pageAccessLabel", () => {
 
   it("never shows the raw query kind, which contradicts coord's catalog for some tools", () => {
     // coord's catalog lists these tools as kind `snapshot`; on this page
-    // `parameterized` only means "not probed here".
+    // `parameterized` only means "not probed here". (coord classes
+    // coord_query_twin_fidelity `SystemTenant`, so only a runner registered to
+    // Qontinui's own tenant can ask it.)
     const byId = new Map(manifest.subspaces.map((s) => [s.id, s]));
     expect(pageAccessLabel(byId.get("twin_fidelity")!)).toBe(
-      "Ask the Twin (Completeness tab)"
+      "Ask the Twin (Completeness tab), only from a runner registered to Qontinui's own tenant"
     );
     expect(pageAccessLabel(byId.get("cost")!)).toBe("Not askable here");
     for (const s of manifest.subspaces) {

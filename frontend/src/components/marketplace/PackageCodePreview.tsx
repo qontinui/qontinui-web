@@ -5,10 +5,10 @@ import { Copy, Check, Maximize2, Minimize2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import dynamic from "next/dynamic";
-import type { Monaco } from "@monaco-editor/react";
+import type { Monaco } from "@/components/ui/code-editor";
 
 // Dynamically import Monaco editor to avoid SSR issues
-const Editor = dynamic(() => import("@monaco-editor/react"), {
+const Editor = dynamic(() => import("@/components/ui/code-editor"), {
   ssr: false,
   loading: () => (
     <div className="flex items-center justify-center h-full bg-surface-canvas border border-border-subtle rounded-lg">

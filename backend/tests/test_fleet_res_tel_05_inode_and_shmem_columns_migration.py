@@ -71,14 +71,14 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     column_comment,
     column_info,
     comment_body_from_source,
     ephemeral_database,
     load_revision_module,
+    recorded_sql,
     run_alembic,
     table_exists,
 )
@@ -265,15 +265,7 @@ def test_the_revision_generates_its_drops_from_the_same_list(
     module = _revision_module()
     adds = module._add_columns(_QUALIFIED)
 
-    executed: list[str] = []
-
-    class _RecordingOp:
-        @staticmethod
-        def execute(sql: object) -> None:
-            executed.append(str(sql))
-
-    monkeypatch.setattr(module, "op", _RecordingOp)
-    module.downgrade()
+    executed = recorded_sql(module, "downgrade", monkeypatch)
 
     drops = "\n".join(executed)
     assert executed, "downgrade() emitted no SQL at all"
@@ -365,13 +357,6 @@ def _seed_sample_row(engine: Engine, device_id: uuid.UUID) -> None:
         )
 
 
-def _admin_url_or_skip() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no reachable Postgres at {url}; set QONTINUI_TEST_PG")
-    return url
-
-
 def test_a_sample_row_carries_the_incident_reading() -> None:
     """The 2026-09-04 numbers must round-trip through the real columns.
 
@@ -379,7 +364,7 @@ def test_a_sample_row_carries_the_incident_reading() -> None:
     §1's readings must produce a row from which 747,696 / 1,048,576 is
     recoverable as its OWN axis rather than folded into the memory ratio.
     """
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "frt05") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         assert table_exists(engine, "coord", _TABLE)
@@ -439,7 +424,7 @@ def test_a_null_inode_reading_is_distinguishable_from_an_exhausted_one() -> None
     the two readings a naive publisher conflates, and conflating them
     reintroduces the blind spot this revision closes.
     """
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "frt05n") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
 
@@ -484,7 +469,7 @@ def test_a_null_inode_reading_is_distinguishable_from_an_exhausted_one() -> None
 
 def test_up_down_up_leaves_no_residue_and_keeps_the_sample_row() -> None:
     """Downgrade drops three columns and touches nothing else."""
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "frt05r") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
         device_id = uuid.uuid4()
@@ -521,7 +506,7 @@ def test_upgrade_is_idempotent() -> None:
     ADD COLUMN IF NOT EXISTS guards are only exercised by invoking the module
     directly.
     """
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "frt05i") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         _assert_columns_present(engine)

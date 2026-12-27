@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
+import { canonicalRunnerCallback } from "@/app/(app)/connect-runner/callback-redirect";
 import { FORMATS } from "@/lib/image-slots/manifest";
 import { config, middleware } from "./middleware";
 
@@ -130,5 +131,28 @@ describe("middleware — the login bounce's next", () => {
       "next"
     );
     expect(next).toBe("/elsewhere.example/build/workflows?x=1");
+  });
+});
+
+describe("middleware — a pairing link opened while signed out", () => {
+  // The runner opens /connect-runner with its loopback callback in the query.
+  // Next's NextURL rewrites the first loopback literal anywhere in the URL,
+  // the query included, so the callback can come back from the sign-in bounce
+  // spelled `localhost`. Whatever Next does to the query, the page must still
+  // be able to redirect to the runner's 127.0.0.1 address after sign-in.
+  it("still yields the runner's 127.0.0.1 callback after the login bounce", () => {
+    const res = anonymous(
+      "/connect-runner?callback=http%3A%2F%2F127.0.0.1%3A9876%2Fauth%2Frunner-token-callback"
+    );
+    expect(res.status).toBe(307);
+    const location = new URL(res.headers.get("location") ?? "");
+    expect(location.pathname).toBe("/login");
+
+    const next = location.searchParams.get("next") ?? "";
+    const callback =
+      new URL(next, "https://qontinui.io").searchParams.get("callback") ?? "";
+    expect(canonicalRunnerCallback(decodeURIComponent(callback))).toBe(
+      "http://127.0.0.1:9876/auth/runner-token-callback"
+    );
   });
 });

@@ -17,8 +17,8 @@ reviewable diff rather than churn in every line.
 ONE lane invokes it:
 
 * ``.github/workflows/backend-ci.yml``, job ``shard-durations-proposal`` — on
-  the nightly ``schedule`` run only, it downloads the six
-  ``junit-results-shard-*`` artifacts, runs this script, and uploads the result
+  the nightly ``schedule`` run only, it downloads every
+  shard's ``junit-results-shard-*`` artifact, runs this script, and uploads the result
   as ``shard-durations-proposed.json``. A refresh is then a download and a
   reviewed commit; nothing writes the committed file automatically.
 

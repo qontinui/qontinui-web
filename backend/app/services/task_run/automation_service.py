@@ -58,7 +58,7 @@ class TaskRunAutomationService:
             return None
 
         automation = TaskRunAutomation(
-            task_run_id=task_run_id,
+            task_run_id=str(task_run_id),
             workflow_name=automation_data.workflow_name,
             iteration_number=automation_data.iteration_number,
             started_at=automation_data.started_at or datetime.now(UTC),
