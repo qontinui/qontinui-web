@@ -1050,15 +1050,16 @@ describe("slot-cap saturation", () => {
   });
 
   it.each([
-    ["fleet_offline_fallback", "Coord counts no CI runner online."],
-    ["capacity_unknown", "Coord cannot tell whether a CI runner is online."],
-  ])("asks for attention when the cap basis is %s", (cap_basis, says) => {
+    ["fleet_offline_fallback", "blocking", "Coord counts no CI runner online."],
+    ["capacity_unknown", "waiting", "Coord cannot tell whether a CI runner"],
+    ["device_read_failed", "waiting", "Coord cannot tell whether a CI runner"],
+  ])("cap basis %s is %s, never 'not a fault'", (cap_basis, severity, says) => {
     const b = buildTrainSummary(
       { slots: slots({ cap_basis, cap_basis_reason: "why coord fell back" }) },
       [],
       NOW
     ).banners.find((x) => x.code === "slots-saturated");
-    expect(b?.severity).toBe("blocking");
+    expect(b?.severity).toBe(severity);
     expect(b?.detail).toContain(says);
     expect(b?.detail).not.toContain("not a fault");
     expect(b?.detail).not.toContain("a slot frees up");
