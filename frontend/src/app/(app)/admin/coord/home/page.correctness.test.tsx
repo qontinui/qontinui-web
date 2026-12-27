@@ -163,7 +163,14 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
 
   it("names a refuted check outside the random draws, with its link, over no final verdict", async () => {
     const none = { verified: 2, survived: 0, refuted: 0, otherRefuted: 2 };
-    await renderPage(readCorrectness({ d84: none }));
+    await renderPage(readCorrectness({ d28: none, d84: none }));
+    // The checks are counted, so no line may say there were none.
+    expect(line("84d")).toHaveTextContent(
+      "Independently checked 2 of 1273 shipped (≤1%); none has a final verdict yet"
+    );
+    expect(line("28d")).toHaveTextContent(
+      /^Last 28 days, checked so far: 2 of 600, none with a final verdict yet$/
+    );
     expect(
       within(line("did-not-hold")).getByRole("link", {
         name: "No final verdicts yet; 2 requested or rechecked checks did not hold →",
@@ -245,6 +252,15 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
       with84({ trust_calibration: { ...cal84, non_random: undefined } }),
     ],
     [
+      "a share its counts disagree with",
+      with84({
+        independent_verification_coverage: {
+          ...good.inputs.windows["84d"].independent_verification_coverage,
+          value: 0.9,
+        },
+      }),
+    ],
+    [
       "a rate its counts disagree with",
       with84({ trust_calibration: { ...cal84, value: 0.1 } }),
     ],
@@ -317,6 +333,7 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
       verified: 0,
       survived: 0,
       refuted: 0,
+      otherRefuted: 1,
       reason: "globex probe found nothing",
     };
     serve(readCorrectness({ d84: none }));
@@ -326,6 +343,7 @@ describe("/admin/coord/home — the Correct? row over coord's reading", () => {
       "0 have a final verdict — none recorded in this window"
     );
     const section = screen.getByTestId("coord-home.correct");
+    expect(section).not.toHaveTextContent("→");
     expect(section).not.toHaveTextContent(/globex|pick 84d there/);
     expect(section.querySelector(`a[href="${DRILL}"]`)).toBeNull();
   });

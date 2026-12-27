@@ -10,7 +10,7 @@
  * trust tiles already use (`verificationMetrics.ts`), and the coverage and
  * calibration figures are the ones the drill-down page shows for the same
  * window. That page does not state the count of requested or rechecked checks
- * that did not hold, nor the newest verdict's time.
+ * that did not hold, nor the newest independent verdict's time.
  *
  * A block that says `read` but whose inputs are absent or malformed parses to
  * `null`: the caller renders it as not read, never as a zero.
@@ -73,7 +73,7 @@ function isReason(v: unknown): v is string | null | undefined {
   return v === null || v === undefined || typeof v === "string";
 }
 
-/** How far a served rate may sit from its own counts: coord may round it. */
+/** How far a served rate may sit from its own counts, so rounding passes. */
 const RATE_TOLERANCE = 0.01;
 
 /** Counts and a rate that agree, and a rate exactly when there is one. */
@@ -103,7 +103,11 @@ function isCoverage(v: unknown): v is VerificationCoverage {
     isCount(v.population) &&
     v.verified_disjoint <= v.population &&
     isReason(v.reason) &&
-    (v.population === 0 ? v.value === null : isRate(v.value))
+    (v.population === 0
+      ? v.value === null
+      : isRate(v.value) &&
+        Math.abs(v.value - v.verified_disjoint / v.population) <=
+          RATE_TOLERANCE)
   );
 }
 
@@ -181,6 +185,11 @@ export function windowText(
   const { calibration: c, coverage } = w;
   if (w.population === 0) return "nothing shipped";
   const checked = `Independently checked ${coverage.verified_disjoint} of ${w.population} shipped${coverageShare(coverage)}`;
+  if (c.n === 0 && coverage.verified_disjoint > 0) {
+    // Checks exist, and none was a random draw with a final verdict: coord's
+    // "no verdicts" speaks of those draws, and here would deny the checks.
+    return `${checked}; none has a final verdict yet`;
+  }
   if (c.value === null) {
     return `${checked}; 0 have a final verdict${reason ? ` — ${reason}` : ""}`;
   }
@@ -215,6 +224,9 @@ export function recentWindowText(
   if (w.population === 0) return `${lead}: nothing shipped`;
   if (c.n >= MIN_VERDICTS_FOR_A_RATE) {
     return `${lead}: ${windowText(w, reason)}`;
+  }
+  if (c.n === 0 && coverage.verified_disjoint > 0) {
+    return `${lead}, checked so far: ${coverage.verified_disjoint} of ${w.population}, none with a final verdict yet`;
   }
   return `${lead}, checked so far: ${coverage.verified_disjoint} of ${w.population}, ${c.survived} of ${c.n} held${c.n === 0 && reason ? ` — ${reason}` : ""}`;
 }
