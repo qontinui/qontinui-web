@@ -748,6 +748,48 @@ describe("RegisteredDevicesList credential panel", () => {
     }
   );
 
+  it.each(["absent", "expiring"])(
+    "says a clicked authorization on an %s runner cannot be checked while the overview is unreadable",
+    async (postureKind) => {
+      statusRows = new Map([
+        [
+          "box-a",
+          statusRow(
+            DEVICE_A,
+            "box-a",
+            { ok: postureKind === "expiring", posture: postureKind },
+            new Date().toISOString()
+          ),
+        ],
+      ]);
+      getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
+      overviewMock.mockResolvedValueOnce({ devices: [overviewRow(DEVICE_A)] });
+      overviewMock.mockRejectedValue(new Error("overview down"));
+      authorizeMock.mockResolvedValue({
+        device_id: DEVICE_A,
+        expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
+      });
+
+      renderList();
+      const panel = await panelFor(DEVICE_A);
+      await userEvent.click(
+        await within(panel).findByTestId("device-authenticate-button")
+      );
+      await waitFor(() =>
+        expect(within(panel).getByTestId("device-machine-key")).toHaveAttribute(
+          "data-machine-key-state",
+          "unknown"
+        )
+      );
+
+      const note = within(panel).getByTestId("device-authenticate-pending");
+      expect(note).toHaveTextContent(
+        /^Authorization recorded.+whether the runner has used it is unknown.+lapses in (29|30)m/
+      );
+      expect(note).not.toHaveTextContent(/pending|next check-in/);
+    }
+  );
+
   it("keeps reading the overview after a read fails", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
