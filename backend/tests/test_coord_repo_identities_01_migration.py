@@ -434,6 +434,14 @@ def test_coord_repo_identities_01_creates_the_table_and_enforces_its_contract() 
         _assert_absent(engine)
         assert _bare_dir_state(engine) == (None, False, None)
         assert _retired_state(engine) == (False, False)
+        with engine.connect() as conn:
+            survivors = conn.execute(
+                text(
+                    "SELECT count(*) FROM coord.canonical_repos "
+                    "WHERE repo = 'acme/existing'"
+                )
+            ).scalar_one()
+        assert survivors == 1
 
         # 8. Re-apply: the downgrade left no residue.
         run_alembic(root, url, "upgrade", _REVISION_ID)
