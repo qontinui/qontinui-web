@@ -209,7 +209,7 @@ export function didNotHoldText(w: CorrectnessWindow): string {
     n === 0
       ? "No final verdicts yet"
       : `${refuted} of ${n} final ${n === 1 ? "verdict" : "verdicts"} did not hold`;
-  const lead = `${w.window.days} days: `;
+  const lead = `Shipped in ${w.window.days} days: `;
   return other === 0
     ? `${lead}${final}`
     : `${lead}${final}; ${other} requested or rechecked ${other === 1 ? "check" : "checks"} did not hold`;
@@ -223,18 +223,21 @@ export function recentWindowText(
   const { calibration: c, coverage } = w;
   const lead = `Last ${w.window.days} days`;
   if (w.population === 0) return `${lead}: nothing shipped`;
+  // A window holds the work that shipped in it, whenever it was checked: a
+  // line that said only "last 28 days" would deny a verdict given yesterday.
+  const cohort = `Shipped in the last ${w.window.days} days`;
   if (c.n >= MIN_VERDICTS_FOR_A_RATE) {
-    return `${lead}: ${windowText(w, reason)}`;
+    return `${cohort}: ${windowText(w, reason)}`;
   }
   if (c.n === 0 && coverage.verified_disjoint > 0) {
-    return `${lead}, checked so far: ${coverage.verified_disjoint} of ${w.population}, none with a final verdict yet`;
+    return `${cohort}, checked so far: ${coverage.verified_disjoint} of ${w.population}, none with a final verdict yet`;
   }
-  return `${lead}, checked so far: ${coverage.verified_disjoint} of ${w.population}, ${c.survived} of ${c.n} held${c.n === 0 && reason ? ` — ${reason}` : ""}`;
+  return `${cohort}, checked so far: ${coverage.verified_disjoint} of ${w.population}, ${c.survived} of ${c.n} final ${c.n === 1 ? "verdict" : "verdicts"} held${c.n === 0 && reason ? ` — ${reason}` : ""}`;
 }
 
 /** Why the final-verdict count differs from the checked count. */
 export const CORRECTNESS_LEGEND =
-  "A final verdict is a check drawn at random that ended survived or refuted. The checked count also holds unverifiable checks, and those requested or rechecked; a check not proven independent is not in it. All repositories in this project.";
+  "A final verdict is a check drawn at random that ended survived or refuted. The checked count also holds unverifiable checks, and those requested or rechecked; a check not proven independent is not in it. Each window holds the work that shipped in it, whenever that was checked. All repositories in this project.";
 
 /**
  * Why there is no reading, for a `could_not_read` block: coord's sub-read

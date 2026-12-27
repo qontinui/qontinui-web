@@ -137,6 +137,7 @@ import {
   HOME_STATUS_PALETTE,
   UNIT_CLASSES,
   boundText,
+  CORRECTNESS_UNUSABLE,
   correctnessHasNoSource,
   degradationRawLine,
   degradationsGapPhrase,
@@ -2074,7 +2075,7 @@ export function OnTrackSection({
 // ---------------------------------------------------------------------------
 
 /** Words for a window with no final verdict while presenting: coord's are its own. */
-const PRESENTED_NO_VERDICT = "none recorded in this window";
+const PRESENTED_NO_VERDICT = "none yet on work shipped in this window";
 
 /**
  * The reading under the Correct? row, always visible: 84 days, what its
@@ -2185,7 +2186,9 @@ export function CorrectSection({
       ? "Not measured — no trust-calibration source"
       : state === "could_not_read"
         ? couldNotLookText(correctness.reason)
-        : notReadSentence("trust calibration", state);
+        : correctness.reason === CORRECTNESS_UNUSABLE
+          ? "Not known — coord served a reading this page could not use."
+          : notReadSentence("trust calibration", state);
   const why = inputs
     ? "Coord serves no bar for how much checking is enough, so this is a measurement, not a pass or a fail."
     : noSource
