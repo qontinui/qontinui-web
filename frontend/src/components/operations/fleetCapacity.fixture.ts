@@ -29,6 +29,8 @@ export function capacityDevice(
     agent_lane: { state: "open" },
     latest_row_source: "runner",
     sample_age_s: 42,
+    active_sessions: { state: "known", value: 2 },
+    session_target: { state: "known", value: 5 },
     free_cpu_cores: { state: "known", value: 6.5 },
     free_mem_bytes: { state: "known", value: 12 * 1024 ** 3 },
     binding: { S: "cpu", C3: "memory", C1: "cpu", C2: "cpu", B: null },
