@@ -29,6 +29,7 @@ import type {
 import { Screenshot } from "../types/Screenshot";
 import type { ProjectSettings } from "../types/project-settings";
 import { createLogger } from "@/lib/logger";
+import { moveFlatFindOverrides } from "@/lib/action-schema/shared/find-overrides";
 
 const log = createLogger("ConfigExporter");
 
@@ -439,6 +440,9 @@ export class ConfigExporter {
     const config = action.config
       ? (structuredClone(action.config) as Record<string, unknown>)
       : ({} as Record<string, unknown>);
+
+    // Projects saved before the overrides moved still hold them flat
+    moveFlatFindOverrides(action.type, config);
 
     // Handle GO_TO_STATE action: convert 'states' array to 'stateIds' array and add stateNames
     if (action.type === "GO_TO_STATE") {
