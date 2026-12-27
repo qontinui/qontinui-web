@@ -138,6 +138,16 @@ describe("subspaces manifest integrity", () => {
     }
   });
 
+  it("names the coord tool that reads operator_touches", () => {
+    const row = manifest.subspaces.find((s) => s.id === "operator_touches");
+    expect(row).toMatchObject({
+      query_kind: "parameterized",
+      coord_query_tool: "coord_operator_touches",
+      ask_via: "ask-the-twin",
+    });
+    expect(row?.description).not.toContain("no read side");
+  });
+
   it("scopes no row outside parameterized: only those name a tool Ask the Twin can ask", () => {
     for (const s of manifest.subspaces) {
       if (s.query_kind !== "parameterized") {
