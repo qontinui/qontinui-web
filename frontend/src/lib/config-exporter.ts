@@ -19,6 +19,7 @@ import { CURRENT_VERSION } from "./config-migration/migrations";
 
 // Import types from new action schema
 import { Action, Workflow } from "./action-schema";
+import { withEveryBranch } from "./branch-connections";
 
 // Import types from automation context
 import type {
@@ -287,6 +288,8 @@ export class ConfigExporter {
         ? structuredClone(workflow.connections)
         : {};
 
+      let generated: WorkflowConnections | undefined;
+
       // Ensure all actions have connection entries
       workflow.actions.forEach((action) => {
         if (!connections[action.id]) {
@@ -308,11 +311,10 @@ export class ConfigExporter {
           (outputs: ActionOutputs) => {
             if (!outputs || typeof outputs !== "object") return false;
             // Check if any output has non-empty connection arrays
-            return Object.values(outputs).some((conns) => {
-              if (!Array.isArray(conns) || conns.length === 0) return false;
-              const firstConn = conns[0];
-              return firstConn && firstConn.length > 0;
-            });
+            return Object.values(outputs).some(
+              (conns) =>
+                Array.isArray(conns) && conns.some((list) => list?.length > 0)
+            );
           }
         );
 
@@ -350,8 +352,20 @@ export class ConfigExporter {
 
           log.debug("Generated connections:", generatedConnections);
           connections = generatedConnections;
+          generated = generatedConnections;
         } else {
           log.debug("Skipping generation - connections already exist");
+        }
+      }
+
+      // Outside a graph a single list under "main" means the next action, whichever
+      // branch was taken. A stored one is the first branch, as the canvas draws it.
+      if (connections !== generated) {
+        for (const action of workflow.actions) {
+          const outputs = connections[action.id];
+          if (outputs?.main) {
+            outputs.main = withEveryBranch(action, outputs.main);
+          }
         }
       }
 

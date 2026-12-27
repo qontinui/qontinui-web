@@ -157,7 +157,11 @@ export function validateWorkflow(workflow: Workflow): ValidationResult {
   }
 
   // Check for orphans (this is an error in our clean design)
-  const orphans = findOrphanedActions(workflow);
+  // A list without connections has none: its order says what comes next
+  const isUnconnectedList =
+    workflow.metadata?.viewMode === "sequential" &&
+    Object.keys(workflow.connections ?? {}).length === 0;
+  const orphans = isUnconnectedList ? [] : findOrphanedActions(workflow);
   if (orphans.length > 0) {
     errors.push({
       type: "orphaned_action",

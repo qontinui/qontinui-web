@@ -8,6 +8,5 @@ export { createStateSlice } from "./state-slice";
 export { createTransitionSlice } from "./transition-slice";
 export { createImageSlice } from "./image-slice";
 export { createScreenshotSlice } from "./screenshot-slice";
-export { createScheduleSlice } from "./schedule-slice";
 export { createSettingsSlice } from "./settings-slice";
 export { createContextSlice } from "./context-slice";

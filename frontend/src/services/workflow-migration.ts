@@ -281,7 +281,11 @@ function migrateV09ToV10(
     connections: {},
     variables: sourceData.variables as Workflow["variables"],
     settings: sourceData.settings as Workflow["settings"],
-    metadata: (sourceData.metadata || {}) as Record<string, unknown>,
+    // A list of actions has no connections: its order says what comes next
+    metadata: {
+      ...(sourceData.metadata as Record<string, unknown> | undefined),
+      viewMode: "sequential",
+    },
     tags: sourceData.tags as string[] | undefined,
   };
 
@@ -300,22 +304,9 @@ function migrateV09ToV10(
       }
     );
 
-    // Create sequential connections
-    for (let i = 0; i < workflow.actions.length - 1; i++) {
-      const currentAction = workflow.actions[i];
-      const nextAction = workflow.actions[i + 1];
-
-      if (currentAction?.id && nextAction?.id) {
-        workflow.connections[currentAction.id] = {
-          main: [[{ action: nextAction.id, type: "main", index: 0 }]],
-        };
-      }
-    }
-
     warnings.push(
       `Converted ${workflow.actions.length} sequential actions to graph format`
     );
-    warnings.push("Created linear connections between actions");
   }
 
   return workflow;
@@ -390,7 +381,7 @@ export function getMigrationSummary(from: string, to: string): string[] {
     summary.push("v0.9.0 -> v1.0.0:");
     summary.push("  - Convert sequential format to graph format");
     summary.push("  - Add positions to all actions");
-    summary.push("  - Create linear connections between sequential actions");
+    summary.push("  - Keep the actions as a list, run in their order");
     summary.push("  - Enable non-linear workflow capabilities");
   }
 
