@@ -166,7 +166,10 @@ export function CodeBlockActionProperties({
             />
           </div>
           <p className="text-xs text-text-muted">
-            Available variables: action_result, context, variables
+            Available names: action_result, variables, execution_vars,
+            workflow_vars, workflow_state, global_vars, active_states,
+            function_inputs, and each input by its own name. Assign the output
+            to the variable result.
           </p>
         </div>
       )}

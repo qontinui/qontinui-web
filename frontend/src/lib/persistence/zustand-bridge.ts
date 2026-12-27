@@ -126,17 +126,6 @@ export function useAutomationBridge(): AutomationContextType {
     settings: store.settings,
     updateSettings: store.updateSettings,
 
-    // Schedules
-    schedules: store.schedules,
-    addSchedule: store.addSchedule,
-    updateSchedule: store.updateSchedule,
-    deleteSchedule: store.deleteSchedule,
-    getSchedulerStatistics: store.getSchedulerStatistics,
-
-    // Execution records
-    executionRecords: store.executionRecords,
-    getScheduleExecutions: store.getScheduleExecutions,
-
     // Configuration
     getConfiguration: store.getConfiguration,
     loadConfiguration,
