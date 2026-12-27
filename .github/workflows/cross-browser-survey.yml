@@ -672,11 +672,11 @@ jobs:
           COGNITO_USER_POOL_ID: spec-ci-local-pool
           COGNITO_ISSUER: http://127.0.0.1:8770
           COGNITO_ALLOWED_AUDIENCES: spec-ci-local
-          # Authenticate the backend's GitHub Releases fetch
-          # (backend/app/services/runner_releases.py reads GITHUB_TOKEN). Shared
-          # runner IPs exhaust the 60/hr anonymous api.github.com limit, which
-          # empties the release payload and fails the Download Page specs; the
-          # token lifts that anonymous limit. Mirrors e2e-playwright-stack.yml.
+          # Raises GitHub's anonymous API limit for a backend that checks runner
+          # releases (backend/app/services/runner_releases.py reads GITHUB_TOKEN).
+          # The backend here does not: it runs in development with Redis off, so
+          # that check is never scheduled and no request asks GitHub. The Download
+          # Page specs stub the answer. Mirrors e2e-playwright-stack.yml.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BROWSER: ${{ matrix.browser }}
         # Advisory test verdict: capture Playwright's exit code instead of

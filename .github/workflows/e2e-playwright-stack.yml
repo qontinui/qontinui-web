@@ -1018,13 +1018,11 @@ jobs:
           COGNITO_USER_POOL_ID: spec-ci-local-pool
           COGNITO_ISSUER: http://127.0.0.1:8770
           COGNITO_ALLOWED_AUDIENCES: spec-ci-local
-          # Authenticate the backend's GitHub Releases fetch
-          # (backend/app/services/runner_releases.py reads GITHUB_TOKEN and
-          # sends it as a Bearer). Shared Actions runner IPs exhaust the 60/hr
-          # anonymous api.github.com limit, silently degrading the release
-          # payload to an empty asset list and timing out download-page
-          # assertions (runs 29859706423 + 29696362417). The token lifts the
-          # limit to 5000/hr; read-only, public-repo metadata only.
+          # Raises GitHub's anonymous API limit for a backend that checks runner
+          # releases (backend/app/services/runner_releases.py reads GITHUB_TOKEN
+          # and sends it as a Bearer). The backend here does not: it runs in
+          # development with Redis off, so that check is never scheduled and no
+          # request asks GitHub. The download-page specs stub the answer.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         # Self-describing on purpose: the changed-specs lane is read off CI by
         # a session that cannot run Playwright locally, so the log names the
