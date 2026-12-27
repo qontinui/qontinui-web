@@ -82,14 +82,25 @@ function instanceClause(
       return null;
     }
     case "schema": {
-      const head = comp.alembic_head ?? comp.stamped_head;
-      if (head !== undefined) return words.verdict.schemaHead(String(head));
-      return null;
+      const head = comp.applied_head;
+      return typeof head === "string" ? words.verdict.schemaHead(head) : null;
     }
     case "dependency": {
-      const eco = comp.ecosystem ?? comp.ecosystems;
-      if (eco !== undefined) return words.verdict.ecosystems(String(eco));
-      return null;
+      // A block for every root coord looks at, so an ecosystem can have several;
+      // coverage 0 is a root it could not read.
+      type Block = { ecosystem?: unknown; coverage?: unknown } | null;
+      const blocks: Block[] = Array.isArray(comp.ecosystems)
+        ? comp.ecosystems
+        : [];
+      const names = new Set<string>();
+      for (const block of blocks) {
+        const { ecosystem, coverage } = block ?? {};
+        if (typeof ecosystem !== "string") continue;
+        if (typeof coverage === "number" && coverage > 0) names.add(ecosystem);
+      }
+      return names.size > 0
+        ? words.verdict.ecosystems([...names].join(", "))
+        : null;
     }
     case "delivery": {
       // The anchor noun is generic over plan vs work-unit (coord generalized
