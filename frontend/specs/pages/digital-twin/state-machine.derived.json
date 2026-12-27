@@ -92,7 +92,7 @@
             "provenance": "live_rds_catalog",
             "credibility": 0.9,
             "carve_out": [],
-            "components": { "alembic_head": "spec-ci-head-0001", "chain_head": null }
+            "components": { "applied_head": "spec-ci-head-0001", "chain_head": null }
           }
         }
       },
