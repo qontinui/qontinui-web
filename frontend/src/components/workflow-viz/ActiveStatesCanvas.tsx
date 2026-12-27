@@ -63,6 +63,7 @@ export function ActiveStatesCanvas({
   // Compute which monitors have elements (needed by useMonitorCanvas)
   const monitorsWithElements = useMonitorsWithElements(
     states,
+    monitors,
     mode,
     activeStateIds
   );
