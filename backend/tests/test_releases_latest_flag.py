@@ -3,6 +3,11 @@
 Kept apart from ``test_releases_resolver.py``, whose imports are the resolver
 itself: this file needs only the route and the network, so it still runs, and
 fails on its assertion, against an endpoint that believes GitHub.
+
+It does NOT cover verification: Redis is off here, so nothing would be offered
+even if this release were signed. That a properly signed release is served, and
+one signed by another key or for another version is not, is tested in
+``test_releases_resolver.py``.
 """
 
 from __future__ import annotations

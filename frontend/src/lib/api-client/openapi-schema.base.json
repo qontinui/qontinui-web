@@ -33823,6 +33823,8 @@
                   "github_unreachable",
                   "no_verified_release",
                   "verified_release_withdrawn",
+                  "no_version_bound_release",
+                  "high_water_unreadable",
                   "verification_store_unavailable",
                   "no_trusted_key",
                   "asset_changed",
@@ -54252,6 +54254,8 @@
               "github_unreachable",
               "no_verified_release",
               "verified_release_withdrawn",
+              "no_version_bound_release",
+              "high_water_unreadable",
               "verification_store_unavailable",
               "no_trusted_key",
               "asset_changed",
@@ -143688,7 +143692,7 @@
     },
     "/api/v1/releases/runner/updater/latest.json": {
       "get": {
-        "description": "The Tauri updater manifest for the newest version-bound release.\n\nPublic, no auth. Only a release whose signature carries ``version:`` is\nannounced: an installed runner refuses any other. 503 rather than 204 when\nthere is none, because 204 tells the updater \"you are up to date\" while a\n503 sends it to its next endpoint.",
+        "description": "The Tauri updater manifest for the newest version-bound release.\n\nPublic, no auth. Only a release whose signature carries ``version:`` is\nannounced: runners that require a signed version refuse any other. 503 rather than 204 when\nthere is none, because 204 tells the updater \"you are up to date\" while a\n503 sends it to its next endpoint.",
         "operationId": "api_v1_releases_runner_updater_latest_json_get",
         "responses": {
           "200": {

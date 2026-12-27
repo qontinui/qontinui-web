@@ -1,26 +1,23 @@
 # Updater signature test vectors
 
-Shared bytes for testing updater-signature verification. qontinui-runner's
-`scripts/verify-updater-signature.py` tests use the same files. Change them in
-both repositories or in neither.
+Bytes for testing updater-signature verification.
 
-**These are test keys.** They have never signed a release and nothing trusts
-them outside the tests.
+**These are test keys.** Neither is the updater key the Runner ships.
 
 | File | What it is |
 |------|------------|
 | `test-key.pub` | The trusted test key, spelled as `plugins.updater.pubkey` spells one. Key id `3A7460BBA70AFF60`. |
 | `bound-1.0.14.bin` + `.sig` | Signed by the test key with `--app-version 1.0.14`. |
-| `legacy-1.0.13.bin` + `.sig` | Signed by the test key without `--app-version`, like every release up to v1.0.13. |
-| `untrusted-key-1.0.15.bin` + `.sig` | Signed with `--app-version 1.0.15` by a second key, which no test trusts. |
+| `legacy-1.0.13.bin` + `.sig` | Signed by the test key without `--app-version`: no `version:` field. |
+| `untrusted-key-1.0.15.bin` + `.sig` | Signed with `--app-version 1.0.15` by a second key, whose public half is not here. |
 
 The `.bin` files are a line of text and the 256 byte values, not installers. The
-signed file name is the real installer's (`Qontinui Runner_1.0.14_x64-setup.exe`)
-because each file carried that name when it was signed.
+signed `file:` field has the installer's name, `Qontinui Runner_1.0.14_x64-setup.exe`
+for the first: each file had that name when it was signed.
 
 ## How they were made
 
-With `@tauri-apps/cli` 2.12.4, on 2026-12-27:
+As recorded when they were made, on 2026-12-27 with `@tauri-apps/cli` 2.12.4:
 
 ```bash
 tauri signer generate --ci -p "" -w test.key      # and again for the second key

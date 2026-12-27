@@ -28,7 +28,7 @@ from app.services.runner_releases import (
     Reason,
     ReleaseState,
     VerifiedRelease,
-    installer_problem,
+    installer_link,
     load_state,
 )
 
@@ -36,7 +36,8 @@ router = APIRouter()
 
 #: The one installer the updater key signs, and so the only one offered.
 _PLATFORM: Final = "windows"
-#: Through our own redirect, which re-checks the file, never straight to GitHub.
+#: Our own redirect, which leads to the verified file. GitHub's public URL leads
+#: to whatever file has that name now.
 _DOWNLOAD_PATH: Final = (
     "/api/v1/releases/runner/download?platform=windows&kind=exe&arch=x64"
 )
@@ -113,6 +114,8 @@ _MESSAGES: Final[dict[Reason, str]] = {
     "github_unreachable": "GitHub, which hosts the releases, could not be reached.",
     "no_verified_release": "No published release has a signature that passes every check.",
     "verified_release_withdrawn": "The newest verified release was withdrawn.",
+    "no_version_bound_release": "No verified release has a signed version field yet.",
+    "high_water_unreadable": "The record of the newest verified release is damaged.",
     "verification_store_unavailable": "The stored check results could not be read.",
     "no_trusted_key": "This server has no usable signing key to check against.",
     "asset_changed": "The installer changed after it was checked.",
@@ -232,12 +235,12 @@ async def download_latest_runner(
                 f"in release {release.tag}."
             ),
         )
-    problem = await installer_problem(release)
-    if problem is not None:
-        return _unavailable(problem, state.checked_at)
+    link = await installer_link(release)
+    if link.url is None:
+        return _unavailable(link.problem or "asset_recheck_failed", state.checked_at)
     # 302 (not 301) so the redirect target follows future releases.
     return RedirectResponse(
-        release.asset_url, status_code=302, headers={"Cache-Control": "no-store"}
+        link.url, status_code=302, headers={"Cache-Control": "no-store"}
     )
 
 
@@ -251,14 +254,16 @@ async def get_runner_updater_manifest() -> UpdaterManifest | JSONResponse:
     """The Tauri updater manifest for the newest version-bound release.
 
     Public, no auth. Only a release whose signature carries ``version:`` is
-    announced: an installed runner refuses any other. 503 rather than 204 when
+    announced: runners that require a signed version refuse any other. 503 rather than 204 when
     there is none, because 204 tells the updater "you are up to date" while a
     503 sends it to its next endpoint.
     """
     state = await load_state()
     release = state.updater
     if release is None:
-        return _unavailable(state.reason or "no_verified_release", state.checked_at)
+        return _unavailable(
+            state.updater_reason or "verification_pending", state.checked_at
+        )
     return UpdaterManifest(
         version=release.version,
         notes=f"See {release.html_url} for release notes.",
