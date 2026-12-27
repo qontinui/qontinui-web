@@ -121,7 +121,8 @@ export const STATUS_STYLES = statusStyles(operatorWords);
 /**
  * `partial` is two answers to the backend (`digital_twin.py` `_classify`): a
  * coverage between none and full, or an answer carrying no coverage at all,
- * which it cannot grade. "Below 100%" is true only of the first. A predicate
+ * which it cannot grade. "Below 100%" is true only of the first, where coord
+ * saw only part of the sub-space or answered from its cache. A predicate
  * of coord's live probe, in the past tense, so it reads the same after
  * "Coord's live probe" and after "it" (a last answer kept after a failed
  * refresh).

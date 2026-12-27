@@ -272,7 +272,7 @@ const graded = (
 const FOUND_FULL =
   "found this observer answering with full coverage for this tenant.";
 const FOUND_BLIND =
-  "found this observer answering but unable to determine the state: disabled, unconfigured, out of date, or unable to read its source.";
+  "found this observer answering but unable to determine the state: disabled, unconfigured, out of date, or unable to read or judge its source.";
 /**
  * What a reading's envelope says of its age: the age its door served, or
  * UNKNOWN on the ignorance floor, with why, where none was served.
@@ -313,7 +313,7 @@ const PARTIAL = graded(
   "partial",
   "partial",
   "Partial",
-  "found this observer answering, but with some dimensions unconfigured (coverage below 100%).",
+  "found this observer answering, but from an incomplete or older reading (coverage below 100%).",
   verdictMetrics(0.6),
   {
     label: "Read in part",
