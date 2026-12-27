@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   AGREEMENT_INSUFFICIENT_TEXT,
   NO_VERIFICATIONS_TEXT,
+  checkedAgainstRule,
   choiceLabel,
   couldNotLookReason,
   interval,
   kappaText,
+  pct,
+  perDay,
   ratePct,
   deriveLabelSampleView,
   deriveTrustView,
@@ -214,6 +217,86 @@ describe("deriveVerificationHealth", () => {
     const h = deriveVerificationHealth(dg);
     expect(h.level).toBe("amber");
     expect(h.headline).toBe("Could not look");
+  });
+});
+
+describe("checkedAgainstRule", () => {
+  const behind = (overdue: number | null | undefined) =>
+    populated({
+      population: 550,
+      independent_verification_coverage: {
+        value: 26 / 550,
+        verified_disjoint: 26,
+        population: 550,
+        reason: null,
+      },
+      unknowns: { ...populated().unknowns, selected_overdue_7d: overdue },
+    });
+  const health = (metrics: VerificationMetrics) =>
+    deriveVerificationHealth(
+      deriveTrustView({ status: "ok", metrics }, null, NOW)
+    );
+
+  it("puts the checked share beside the one the rule asks for", () => {
+    expect(checkedAgainstRule(populated())).toEqual({
+      line: "20 of 52 checked (38%), the rule asks for 100% · 0.7 checked a day, 1.9 landed a day",
+      attention: false,
+    });
+  });
+
+  it("turns the strip amber when finished work waited over 7 days", () => {
+    const h = health(behind(381));
+    expect(h.level).toBe("amber");
+    expect(h.detail).toBe(
+      "26 of 550 checked (5%), the rule asks for 100% · 0.9 checked a day, 20 landed a day · 381 waited over 7 days · Checker: last verdict 3h ago · last cycle ok · canary passed"
+    );
+  });
+
+  it("keeps the strip amber when coord sent no overdue count", () => {
+    for (const overdue of [null, undefined]) {
+      const h = health(behind(overdue));
+      expect(h.level).toBe("amber");
+      expect(h.detail).toContain("waiting over 7 days: unknown");
+    }
+  });
+
+  it("says so when the share the rule asks for is unknown", () => {
+    const m = populated({
+      sampling: { ...populated().sampling, effective_rate_bp: null },
+    });
+    expect(checkedAgainstRule(m)?.line).toContain(
+      "20 of 52 checked (38%), the share the rule asks for is unknown"
+    );
+  });
+
+  it("says nothing about checking when nothing landed", () => {
+    const m = populated({
+      independent_verification_coverage: {
+        value: null,
+        verified_disjoint: 0,
+        population: 0,
+        reason: "no population",
+      },
+    });
+    expect(checkedAgainstRule(m)).toBeNull();
+    expect(health(m).detail).toBe(
+      "Checker: last verdict 3h ago · last cycle ok · canary passed"
+    );
+  });
+
+  it("never rounds a small daily number down to zero", () => {
+    expect(perDay(550, 28)).toBe("20");
+    expect(perDay(26, 28)).toBe("0.9");
+    expect(perDay(1, 28)).toBe("under 0.1");
+    expect(perDay(0, 28)).toBe("0");
+  });
+});
+
+describe("pct", () => {
+  it("prints 0% only for a real zero", () => {
+    expect(pct(2 / 597)).toBe("≤1%");
+    expect(pct(0)).toBe("0%");
+    expect(pct(0.38)).toBe("38%");
   });
 });
 
