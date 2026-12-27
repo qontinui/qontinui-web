@@ -347,7 +347,7 @@ describe("/admin/coord/home?present=1 — the 2026-10-31 UX pass", () => {
         fullBody({ correctness: { state: "could_not_read" } })
       );
       expect(screen.getByTestId("coord-home.correct")).toHaveTextContent(
-        "Not known — coord could not read trust calibration this time"
+        "Coord could not look — the independent checks were not read this time"
       );
       // The section is shown, so the strip still names it.
       const strip = screen.getByTestId("coord-home.strip.health");

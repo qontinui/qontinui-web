@@ -12,8 +12,9 @@
  * and say why truthfully.
  *
  * Every case starts from {@link calmBody}. The control test shows that body
- * renders GREEN with "Nothing needs you". So an amber, labelled result below
- * comes from the one thing each case takes away, not from the fixture.
+ * renders the all-clear, "Nothing needs you and nothing is degrading", with
+ * no "not read" clause. So a labelled unknown below comes from the one thing
+ * each case takes away, not from the fixture.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -78,6 +79,7 @@ vi.mock("next/link", () => ({
 }));
 
 import { UNIT_CLASSES } from "@/components/admin/coord/coordHomeStatus";
+import { readCorrectness } from "@/components/admin/coord/__fixtures__/correctnessInputs";
 import CoordHomePage from "./page";
 
 const REGIONS = [
@@ -100,7 +102,7 @@ const CLASSES = Object.fromEntries(
   UNIT_CLASSES.map((c) => [c, c === "stalled" ? 0 : 1])
 );
 
-/** Every block read and calm: the one body the page paints green. */
+/** Every block read and calm: the one body the page gives its all-clear. */
 function calmBody(): Record<string, unknown> {
   return {
     schema: 1,
@@ -119,7 +121,7 @@ function calmBody(): Record<string, unknown> {
         reason: null,
       },
     },
-    correctness: { state: "read", reason: null, inputs: {} },
+    correctness: readCorrectness(),
     needs_me: {
       state: "read",
       total: 0,
@@ -229,12 +231,13 @@ describe("/admin/coord/home renders every read failure as a labelled UNKNOWN", (
     vi.useRealTimers();
   });
 
-  it("paints the calm body green, with both calm sentences (the control)", async () => {
+  it("gives the calm body its all-clear, amber because correctness is only measured, with both calm sentences (the control)", async () => {
     await renderView(calmBody());
-    expect(strip()).toHaveAttribute("data-health-level", "green");
+    expect(strip()).toHaveAttribute("data-health-level", "amber");
     expect(strip()).toHaveTextContent(
-      "Nothing needs you and nothing is degrading"
+      "Nothing needs you and nothing is degrading — correctness is measured, not judged"
     );
+    expect(strip()).not.toHaveTextContent(/not read/);
     expect(screen.getByTestId("coord-home.needs-you.empty")).toHaveTextContent(
       /^Nothing needs you$/
     );
@@ -396,7 +399,7 @@ describe("/admin/coord/home renders every read failure as a labelled UNKNOWN", (
     it.each([
       [
         "could_not_read",
-        "Not known — coord could not read trust calibration this time; nothing here is a zero.",
+        "Timed out — coord did not finish reading the independent checks this time; nothing here is a zero.",
         /^could not be read$/,
       ],
       [
