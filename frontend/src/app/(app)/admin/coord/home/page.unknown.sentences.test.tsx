@@ -47,6 +47,7 @@ vi.mock("next/navigation", async (importOriginal) => ({
   usePathname: () => "/admin/coord/home",
 }));
 
+import { readCorrectness } from "@/components/admin/coord/__fixtures__/correctnessInputs";
 import CoordHomePage from "./page";
 
 const SCOPE = {
@@ -74,7 +75,7 @@ function calmBody(): Body {
     },
     degradations: degradations({}),
     on_track: onTrack({}),
-    correctness: { state: "read", reason: null },
+    correctness: readCorrectness(),
     does_not_know: [{ source: "work_units", state: "read", as_of: NOW() }],
   };
 }
