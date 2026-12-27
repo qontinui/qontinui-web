@@ -14,16 +14,17 @@ Backs the fleet UI's three write/read surfaces (see plan
 The app-config read and write are for ACTIVE platform admins only
 (:func:`app.api.admin_deps.require_admin`), and that is the permanent rule. A
 stored ``build_command`` / ``start_command`` is run with ``sh -c`` / ``cmd /C``
-by the auto-fresh engine on every machine whose runner uses this same database,
-so a write here is code execution on those machines; the read returns every row
-of this database, whoever registered it. Coord finding
-``b27adf71-4de5-49bc-ad89-7a8acd372035``: both routes used to accept any
-signed-in user.
+by the auto-fresh engine on every machine whose runner uses this same database
+and auto-freshes the app, so a write here is code execution on those machines;
+the read returns every row of this database, whoever registered it. Coord
+finding ``b27adf71-4de5-49bc-ad89-7a8acd372035``: both routes used to accept
+any signed-in user.
 
 ``project.apps`` is a runner's registry of the apps on its own machine. This
-backend sees only the rows of the database it is connected to. In production
-that table is separate from every runner's own, and it had 0 rows on
-2026-12-26. It has no tenant column by decision (plan
+backend sees only the rows of the database it is connected to. A runner uses
+its own bundled database unless one is configured for it, so production's table
+is expected to hold no runner's rows; it read 0 rows on 2026-12-26. It has no
+tenant column by decision (plan
 ``2026-12-26-project-apps-is-a-machine-registry-not-a-tenant-table``): a row
 describes a machine, not an organisation. Reconsider that only if a row appears
 in production's ``project.apps``, or a runner is deliberately given a database
