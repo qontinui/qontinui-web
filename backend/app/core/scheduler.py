@@ -554,6 +554,12 @@ async def _job_followup_reconcile() -> Any:
     return await run_followup_reconcile()
 
 
+async def _job_runner_release_verify() -> Any:
+    from app.services.runner_releases import refresh_verified_releases
+
+    return await refresh_verified_releases()
+
+
 async def _job_spend_collect() -> Any:
     from app.spend.collect import collect_all_tenants
 
@@ -735,6 +741,26 @@ def install_default_tasks(service: SchedulerService) -> None:
                 name="connection_cleanup",
                 coro=_job_connection_cleanup,
                 interval_seconds=60.0,
+                run_at_boot=True,
+            )
+        )
+    # Verify the runner's releases for the download page and the updater
+    # manifest (app.services.runner_releases). The advisory lock this scheduler
+    # takes per task is what keeps it to one verifying worker. Its results live
+    # in Redis, so without Redis there is nothing to run. Usually one GitHub
+    # call; a release not seen before is downloaded and hashed (~140 MB each,
+    # up to six on an empty Redis), hence the timeout. Kill switch:
+    # QONTINUI_SCHEDULER_RUNNER_RELEASE_VERIFY_ENABLED=0, which freezes the
+    # served release at the last verified one.
+    if settings.REDIS_ENABLED:
+        from app.services.runner_releases import REFRESH_INTERVAL_SECONDS
+
+        service.register(
+            ScheduledTask(
+                name="runner_release_verify",
+                coro=_job_runner_release_verify,
+                interval_seconds=REFRESH_INTERVAL_SECONDS,
+                timeout_seconds=1800.0,
                 run_at_boot=True,
             )
         )

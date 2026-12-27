@@ -1,0 +1,783 @@
+"""The runner download and updater routes serve only a key-verified release.
+
+Anyone with push access to the runner repository can publish a release and mark
+it latest, so the property under test is that GitHub's word decides nothing: a
+release is offered only when our updater key signed its installer and the
+version that key signed is the release's tag.
+
+GitHub is an ``httpx.MockTransport``; Redis is a dict. The signatures come from
+``fixtures/updater_signature`` (made by ``tauri signer sign``) and, for shapes
+that tool cannot produce, from :class:`Signer`.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from redis.exceptions import ConnectionError as RedisConnectionError
+
+from app.api.v1.endpoints import releases as endpoint
+from app.core.config import settings
+from app.core.scheduler import SchedulerService, install_default_tasks
+from app.services import runner_releases as resolver
+from app.services.updater_signature import (
+    SignatureRefused,
+    parse_public_key,
+    read_signature,
+)
+
+VECTORS = Path(__file__).parent / "fixtures" / "updater_signature"
+REPO = "qontinui/qontinui-runner"
+API = f"/repos/{REPO}/releases"
+LATEST = "/releases/runner/latest"
+DOWNLOAD = "/releases/runner/download?platform=windows"
+MANIFEST = "/releases/runner/updater/latest.json"
+
+
+def vector(name: str) -> tuple[bytes, str]:
+    return (VECTORS / name).read_bytes(), (VECTORS / f"{name}.sig").read_text()
+
+
+BOUND = vector("bound-1.0.14.bin")
+LEGACY = vector("legacy-1.0.13.bin")
+UNTRUSTED = vector("untrusted-key-1.0.15.bin")
+
+
+class Signer:
+    """Makes minisign signatures, including ones ``tauri`` never would."""
+
+    def __init__(self) -> None:
+        self._key = Ed25519PrivateKey.generate()
+        self._id = b"testkey!"
+        raw = b"Ed" + self._id + self._key.public_key().public_bytes_raw()
+        self.pubkey = _wrap("untrusted comment: test key", _b64(raw))
+
+    def sign(self, data: bytes, comment: str, *, algorithm: bytes = b"ED") -> str:
+        signature = self._key.sign(hashlib.blake2b(data).digest())
+        return _wrap(
+            "untrusted comment: x",
+            _b64(algorithm + self._id + signature),
+            f"trusted comment: {comment}",
+            _b64(self._key.sign(signature + comment.encode())),
+        )
+
+    def installer(self, version: str) -> tuple[bytes, str]:
+        """A version-bound installer for ``version``."""
+        data = f"installer {version}".encode()
+        return data, self.sign(data, comment_for(version) + f"\tversion:{version}")
+
+
+def comment_for(version: str) -> str:
+    return f"timestamp:1\tfile:Qontinui Runner_{version}_x64-setup.exe"
+
+
+def _b64(raw: bytes) -> str:
+    return base64.b64encode(raw).decode()
+
+
+def _wrap(*lines: str) -> str:
+    return _b64(("\n".join(lines) + "\n").encode())
+
+
+class FakeRedis:
+    def __init__(self) -> None:
+        self.data: dict[str, str] = {}
+        self.down = False
+
+    async def get(self, key: str) -> str | None:
+        self._check()
+        return self.data.get(key)
+
+    async def set(self, key: str, value: str, ex: int | None = None) -> None:
+        self._check()
+        self.data[key] = value
+
+    async def expire(self, key: str, seconds: int) -> None:
+        self._check()
+
+    def _check(self) -> None:
+        if self.down:
+            raise RedisConnectionError("down")
+
+
+class FakeGitHub:
+    def __init__(self) -> None:
+        self.releases: list[dict[str, Any]] = []
+        self.files: dict[int, bytes] = {}
+        self.latest_tag = ""
+        self.down = False
+        self.broken_downloads = False
+        self.requests: list[str] = []
+        self._next_id = 100
+
+    def _asset(self, tag: str, name: str, data: bytes) -> dict[str, Any]:
+        self._next_id += 1
+        self.files[self._next_id] = data
+        return {
+            "id": self._next_id,
+            "name": name,
+            "state": "uploaded",
+            "size": len(data),
+            "digest": f"sha256:{hashlib.sha256(data).hexdigest()}",
+            "content_type": "application/x-msdownload",
+            "updated_at": f"2026-12-01T00:00:{self._next_id % 60:02d}Z",
+            "browser_download_url": (
+                f"https://github.com/{REPO}/releases/download/{tag}/{name}"
+            ),
+        }
+
+    def publish(
+        self,
+        tag: str,
+        signed: tuple[bytes, str],
+        *,
+        latest: bool = False,
+        extra: tuple[str, ...] = (),
+        **fields: Any,
+    ) -> dict[str, Any]:
+        self._next_id += 1
+        installer = f"Qontinui.Runner_{tag.removeprefix('v')}_x64-setup.exe"
+        data, signature = signed
+        release = {
+            "id": self._next_id,
+            "tag_name": tag,
+            "name": f"Qontinui Runner {tag}",
+            "draft": False,
+            "prerelease": False,
+            "published_at": "2026-12-01T00:00:00Z",
+            "html_url": f"https://github.com/{REPO}/releases/tag/{tag}",
+            "assets": [
+                self._asset(tag, installer, data),
+                self._asset(tag, f"{installer}.sig", signature.encode()),
+                *(self._asset(tag, name, b"unsigned") for name in extra),
+            ],
+            **fields,
+        }
+        self.releases.insert(0, release)
+        if latest:
+            self.latest_tag = tag
+        return release
+
+    def withdraw(self, release: dict[str, Any]) -> None:
+        self.releases.remove(release)
+
+    def replace_installer(self, release: dict[str, Any], data: bytes) -> None:
+        """Delete the installer and upload other bytes under the same name."""
+        old = release["assets"][0]
+        release["assets"][0] = self._asset(release["tag_name"], old["name"], data)
+
+    def installer_downloads(self) -> int:
+        return sum("/releases/assets/" in url for url in self.requests)
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(str(request.url))
+        if self.down:
+            raise httpx.ConnectError("down", request=request)
+        path = request.url.path
+        if request.url.host == "api.github.com":
+            return self._api(path.removeprefix(API))
+        if self.broken_downloads:
+            return httpx.Response(502)
+        for release in self.releases:
+            for asset in release["assets"]:
+                if asset["browser_download_url"] == str(request.url):
+                    return httpx.Response(200, content=self.files[asset["id"]])
+        return httpx.Response(404)
+
+    def _api(self, path: str) -> httpx.Response:
+        if path == "":
+            return httpx.Response(200, json=self.releases)
+        if path.startswith("/assets/"):
+            if self.broken_downloads:
+                return httpx.Response(502)
+            return httpx.Response(200, content=self.files[int(path[8:])])
+        for release in self.releases:
+            wanted = path in (f"/{release['id']}", f"/tags/{release['tag_name']}")
+            if wanted or (path == "/latest" and release["tag_name"] == self.latest_tag):
+                return httpx.Response(200, json=release)
+        return httpx.Response(404, json={"message": "Not Found"})
+
+
+@pytest.fixture
+def github(monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
+    fake = FakeGitHub()
+    real = httpx.AsyncClient
+
+    def client(**kwargs: Any) -> httpx.AsyncClient:
+        return real(**kwargs, transport=httpx.MockTransport(fake.handle))
+
+    monkeypatch.setattr(httpx, "AsyncClient", client)
+    return fake
+
+
+@pytest.fixture
+def redis(monkeypatch: pytest.MonkeyPatch) -> FakeRedis:
+    fake = FakeRedis()
+
+    async def get_redis() -> FakeRedis:
+        return fake
+
+    monkeypatch.setattr(resolver, "get_redis", get_redis)
+    monkeypatch.setattr(settings, "REDIS_ENABLED", True)
+    return fake
+
+
+@pytest.fixture(autouse=True)
+def trust_the_test_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    trust(monkeypatch, (VECTORS / "test-key.pub").read_text())
+    monkeypatch.setattr(resolver, "_MIN_REFRESH_GAP_SECONDS", 0)
+    resolver._rechecks.clear()
+
+
+def trust(monkeypatch: pytest.MonkeyPatch, *pubkeys: str) -> None:
+    monkeypatch.setattr(resolver, "TRUSTED_PUBKEYS", pubkeys)
+
+
+@pytest.fixture
+def signer(monkeypatch: pytest.MonkeyPatch) -> Signer:
+    made = Signer()
+    trust(monkeypatch, made.pubkey)
+    return made
+
+
+@pytest.fixture
+def web(github: FakeGitHub, redis: FakeRedis) -> TestClient:
+    app = FastAPI()
+    app.include_router(endpoint.router, prefix="/releases")
+    return TestClient(app, follow_redirects=False)
+
+
+refresh = resolver.refresh_verified_releases
+
+
+def assert_unavailable(web: TestClient, reason: str) -> None:
+    """Every route says so, and none of them offers a link."""
+    page = web.get(LATEST)
+    assert page.status_code == 200
+    body = page.json()
+    assert (body["available"], body["verified"]) == (False, False)
+    assert body["reason"] == reason
+    assert body["assets"] == body["platforms"] == []
+    assert body["html_url"] is None
+    for route in (DOWNLOAD, MANIFEST):
+        response = web.get(route)
+        assert response.status_code == 503, route
+        assert "location" not in response.headers
+        assert response.json()["available"] is False
+        assert response.json()["reason"] == reason
+
+
+# --- the grant: "latest" decided what was served -----------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_release_signed_by_another_key_is_not_served_though_latest(
+    github: FakeGitHub, web: TestClient
+) -> None:
+    good = github.publish("v1.0.14", BOUND)
+    github.publish("v1.0.15", UNTRUSTED, latest=True)
+    await refresh()
+
+    body = web.get(LATEST).json()
+    assert body["tag"] == "v1.0.14"
+    assert body["version"] == "1.0.14"
+    assert (body["available"], body["verified"], body["reason"]) == (True, True, None)
+    assert body["sha256"] == hashlib.sha256(BOUND[0]).hexdigest()
+    assert body["authenticode"] is None
+    assert body["checked_at"]
+    assert body["platforms"] == ["windows"]
+    assert body["html_url"].endswith("/releases/tag/v1.0.14")
+
+    download = web.get(DOWNLOAD)
+    assert download.status_code == 302
+    assert download.headers["location"] == good["assets"][0]["browser_download_url"]
+
+    manifest = web.get(MANIFEST)
+    assert manifest.status_code == 200
+    assert manifest.json() == {
+        "version": "1.0.14",
+        "notes": f"See https://github.com/{REPO}/releases/tag/v1.0.14 for release notes.",
+        "pub_date": "2026-12-01T00:00:00Z",
+        "platforms": {
+            "windows-x86_64": {
+                "signature": BOUND[1],
+                "url": good["assets"][0]["browser_download_url"],
+            }
+        },
+    }
+
+
+@pytest.mark.asyncio
+async def test_the_page_link_goes_through_the_rechecking_redirect(
+    github: FakeGitHub, web: TestClient
+) -> None:
+    github.publish("v1.0.14", BOUND)
+    await refresh()
+
+    [asset] = web.get(LATEST).json()["assets"]
+    assert asset["url"].startswith("/api/v1/releases/runner/download?")
+    assert web.get(asset["url"].removeprefix("/api/v1")).status_code == 302
+
+
+@pytest.mark.asyncio
+async def test_an_untrusted_release_costs_no_installer_download(
+    github: FakeGitHub, redis: FakeRedis
+) -> None:
+    github.publish("v1.0.15", UNTRUSTED, latest=True)
+    await refresh()
+    assert github.installer_downloads() == 0
+
+
+# --- the version rule ---------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_an_old_signed_installer_under_a_newer_tag_is_refused(
+    github: FakeGitHub, web: TestClient
+) -> None:
+    github.publish("v9.9.9", BOUND, latest=True)
+    github.publish("v9.9.8", LEGACY)
+    await refresh()
+    assert_unavailable(web, "no_verified_release")
+
+
+@pytest.mark.asyncio
+async def test_a_verified_release_whose_tag_is_edited_stops_being_served(
+    github: FakeGitHub, web: TestClient
+) -> None:
+    release = github.publish("v1.0.14", BOUND)
+    await refresh()
+    release["tag_name"] = "v2.0.0"
+    for asset in release["assets"]:
+        for field in ("browser_download_url", "name"):
+            asset[field] = asset[field].replace("1.0.14", "2.0.0")
+    await refresh()
+    assert_unavailable(web, "verified_release_withdrawn")
+
+
+@pytest.mark.asyncio
+async def test_a_legacy_release_is_on_the_page_but_not_in_the_manifest(
+    github: FakeGitHub, web: TestClient
+) -> None:
+    github.publish("v1.0.13", LEGACY)
+    await refresh()
+
+    body = web.get(LATEST).json()
+    assert (body["tag"], body["verified"]) == ("v1.0.13", True)
+    assert web.get(DOWNLOAD).status_code == 302
+    manifest = web.get(MANIFEST)
+    assert manifest.status_code == 503
+    assert manifest.json()["reason"] == "no_verified_release"
+
+
+@pytest.mark.asyncio
+async def test_the_manifest_names_the_newest_bound_release_below_a_legacy_one(
+    github: FakeGitHub, web: TestClient, signer: Signer
+) -> None:
+    data = b"legacy 1.0.16"
+    github.publish("v1.0.16", (data, signer.sign(data, comment_for("1.0.16"))))
+    github.publish("v1.0.15", signer.installer("1.0.15"))
+    await refresh()
+    assert web.get(LATEST).json()["version"] == "1.0.16"
+    assert web.get(MANIFEST).json()["version"] == "1.0.15"
+
+
+@pytest.mark.asyncio
+async def test_versions_are_ordered_as_numbers_and_earlier_ones_are_listed(
+    github: FakeGitHub, web: TestClient, signer: Signer
+) -> None:
+    for version in ("1.0.9", "1.0.10", "1.0.2"):
+        github.publish(f"v{version}", signer.installer(version))
+    await refresh()
+
+    body = web.get(LATEST).json()
+    assert body["version"] == "1.0.10"
+    assert [entry["version"] for entry in body["previous"]] == ["1.0.9", "1.0.2"]
+    assert body["previous"][0] == {
+        "version": "1.0.9",
+        "published_at": "2026-12-01T00:00:00Z",
+        "asset_name": "Qontinui.Runner_1.0.9_x64-setup.exe",
+        "sha256": hashlib.sha256(b"installer 1.0.9").hexdigest(),
+        "notes_url": f"https://github.com/{REPO}/releases/tag/v1.0.9",
+    }
+
+
+@pytest.mark.asyncio
+async def test_the_list_of_earlier_releases_is_bounded(
+    github: FakeGitHub, web: TestClient, signer: Signer
+) -> None:
+    for patch in range(12):
+        github.publish(f"v1.0.{patch}", signer.installer(f"1.0.{patch}"))
+    await refresh()
+    assert len(web.get(LATEST).json()["previous"]) == resolver.PREVIOUS_LIMIT
+    assert github.installer_downloads() == resolver.PREVIOUS_LIMIT + 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "fields", [{"draft": True}, {"prerelease": True}, {"tag_name": "v1.0.14-rc.1"}]
+)
+async def test_drafts_and_prereleases_are_skipped(
+    github: FakeGitHub, web: TestClient, fields: dict[str, Any]
+) -> None:
+    github.publish("v1.0.14", BOUND, latest=True, **fields)
+    await refresh()
+    assert_unavailable(web, "no_verified_release")
+
+
+@pytest.mark.asyncio
+async def test_other_platforms_are_never_offered(
+    github: FakeGitHub, web: TestClient
+) -> None:
+    github.publish(
+        "v1.0.14",
+        BOUND,
+        extra=("Qontinui.Runner_1.0.14_aarch64.dmg", "Qontinui.Runner_1.0.14_x64.msi"),
+    )
+    await refresh()
+
+    body = web.get(LATEST).json()
+    assert [asset["kind"] for asset in body["assets"]] == ["exe"]
+    assert body["platforms"] == ["windows"]
+    for platform in ("macos", "linux"):
+        response = web.get(f"/releases/runner/download?platform={platform}")
+        assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_a_signature_for_other_bytes_is_refused(
+    github: FakeGitHub, web: TestClient
+) -> None:
+    github.publish("v1.0.14", (b"not what was signed", BOUND[1]), latest=True)
+    await refresh()
+    assert_unavailable(web, "no_verified_release")
+
+
+# --- withdrawn, replaced, unreachable -----------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_deleted_verified_release_is_reported_not_silently_replaced(
+    github: FakeGitHub, web: TestClient
+) -> None:
+    github.publish("v1.0.13", LEGACY)
+    newest = github.publish("v1.0.14", BOUND)
+    await refresh()
+    github.withdraw(newest)
+    await refresh()
+
+    assert_unavailable(web, "verified_release_withdrawn")
+    previous = web.get(LATEST).json()["previous"]
+    assert [entry["version"] for entry in previous] == ["1.0.13"]
+
+
+@pytest.mark.asyncio
+async def test_a_newer_signed_release_ends_the_withdrawn_state(
+    github: FakeGitHub, web: TestClient, signer: Signer
+) -> None:
+    withdrawn = github.publish("v1.0.1", signer.installer("1.0.1"))
+    await refresh()
+    github.withdraw(withdrawn)
+    await refresh()
+    assert_unavailable(web, "verified_release_withdrawn")
+    github.publish("v1.0.2", signer.installer("1.0.2"))
+    await refresh()
+    assert web.get(LATEST).json()["version"] == "1.0.2"
+
+
+@pytest.mark.asyncio
+async def test_an_installer_replaced_after_verification_is_not_redirected_to(
+    github: FakeGitHub, web: TestClient
+) -> None:
+    release = github.publish("v1.0.14", BOUND)
+    await refresh()
+    github.replace_installer(release, b"something else")
+
+    response = web.get(DOWNLOAD)
+    assert response.status_code == 503
+    assert response.json()["reason"] == "asset_changed"
+    await refresh()
+    assert_unavailable(web, "verified_release_withdrawn")
+
+
+@pytest.mark.asyncio
+async def test_a_renamed_original_does_not_hide_a_replacement(
+    github: FakeGitHub, web: TestClient
+) -> None:
+    """The verified asset still exists; its NAME now belongs to other bytes."""
+    release = github.publish("v1.0.14", BOUND)
+    await refresh()
+    original = dict(release["assets"][0])
+    github.replace_installer(release, b"something else")
+    release["assets"].append({**original, "name": "old.exe"})
+    assert web.get(DOWNLOAD).json()["reason"] == "asset_changed"
+
+
+@pytest.mark.asyncio
+async def test_a_link_github_cannot_confirm_is_not_followed(
+    github: FakeGitHub, web: TestClient
+) -> None:
+    github.publish("v1.0.14", BOUND)
+    await refresh()
+    github.down = True
+
+    response = web.get(DOWNLOAD)
+    assert response.status_code == 503
+    assert response.json()["reason"] == "asset_recheck_failed"
+    # The page and the manifest keep the last verified answer: a runner checks
+    # the signature itself, and the page says when it was checked.
+    await refresh()
+    assert web.get(LATEST).json()["tag"] == "v1.0.14"
+    assert web.get(MANIFEST).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_one_recheck_answer_is_reused(
+    github: FakeGitHub, web: TestClient
+) -> None:
+    github.publish("v1.0.14", BOUND)
+    await refresh()
+    before = len(github.requests)
+    for _ in range(5):
+        assert web.get(DOWNLOAD).status_code == 302
+    assert len(github.requests) == before + 1
+
+
+def test_before_the_first_refresh_nothing_is_offered(
+    github: FakeGitHub, web: TestClient
+) -> None:
+    github.publish("v1.0.14", BOUND, latest=True)
+    assert_unavailable(web, "verification_pending")
+    assert github.requests == []
+
+
+@pytest.mark.asyncio
+async def test_github_down_from_the_start(github: FakeGitHub, web: TestClient) -> None:
+    github.down = True
+    await refresh()
+    assert_unavailable(web, "github_unreachable")
+
+
+@pytest.mark.asyncio
+async def test_a_failed_download_is_pending_not_a_verdict(
+    github: FakeGitHub, web: TestClient
+) -> None:
+    github.publish("v1.0.14", BOUND)
+    github.broken_downloads = True
+    await refresh()
+    assert_unavailable(web, "verification_pending")
+    github.broken_downloads = False
+    await refresh()
+    assert web.get(LATEST).json()["tag"] == "v1.0.14"
+
+
+@pytest.mark.asyncio
+async def test_a_truncated_download_is_pending_not_a_verdict(
+    github: FakeGitHub, web: TestClient
+) -> None:
+    release = github.publish("v1.0.14", BOUND)
+    github.files[release["assets"][0]["id"]] = BOUND[0][:-1]
+    await refresh()
+    assert_unavailable(web, "verification_pending")
+
+
+@pytest.mark.asyncio
+async def test_redis_down_fails_closed_without_an_error(
+    github: FakeGitHub, web: TestClient, redis: FakeRedis
+) -> None:
+    github.publish("v1.0.14", BOUND)
+    await refresh()
+    redis.down = True
+    assert_unavailable(web, "verification_store_unavailable")
+
+
+@pytest.mark.asyncio
+async def test_redis_disabled_fails_closed(
+    web: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "REDIS_ENABLED", False)
+    assert_unavailable(web, "verification_store_unavailable")
+
+
+# --- keys ---------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_bad_key_entry_does_not_disable_a_good_one(
+    github: FakeGitHub, web: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trust(monkeypatch, "not a key", (VECTORS / "test-key.pub").read_text())
+    github.publish("v1.0.14", BOUND)
+    await refresh()
+    assert web.get(LATEST).json()["tag"] == "v1.0.14"
+
+
+@pytest.mark.asyncio
+async def test_no_usable_key_only_makes_these_routes_unavailable(
+    github: FakeGitHub, web: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trust(monkeypatch, "not a key")
+    github.publish("v1.0.14", BOUND)
+    await refresh()
+    assert_unavailable(web, "no_trusted_key")
+
+
+@pytest.mark.asyncio
+async def test_dropping_a_key_drops_its_verdicts_and_its_high_water_mark(
+    github: FakeGitHub, web: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    github.publish("v1.0.14", BOUND)
+    await refresh()
+    replacement = Signer()
+    trust(monkeypatch, replacement.pubkey)
+    assert_unavailable(web, "verification_pending")
+    github.publish("v1.0.2", replacement.installer("1.0.2"))
+    await refresh()
+    assert web.get(LATEST).json()["version"] == "1.0.2"
+
+
+def test_the_shipped_key_is_the_updater_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.undo()
+    assert [key.key_id for key in resolver.trusted_keys()] == ["C130B2A9508E8629"]
+
+
+# --- the refresh itself -------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_each_installer_is_downloaded_once(
+    github: FakeGitHub, redis: FakeRedis
+) -> None:
+    github.publish("v1.0.14", BOUND)
+    await refresh()
+    await refresh()
+    assert github.installer_downloads() == 1
+
+
+@pytest.mark.asyncio
+async def test_a_second_worker_soon_after_does_nothing(
+    github: FakeGitHub, redis: FakeRedis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(resolver, "_MIN_REFRESH_GAP_SECONDS", 240)
+    github.publish("v1.0.14", BOUND)
+    await refresh()
+    before = len(github.requests)
+    assert await refresh() == {"skipped": "fresh"}
+    assert len(github.requests) == before
+
+
+@pytest.mark.asyncio
+async def test_the_newest_release_is_served_while_earlier_ones_are_hashed(
+    github: FakeGitHub, web: TestClient, signer: Signer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for version in ("1.0.1", "1.0.2"):
+        github.publish(f"v{version}", signer.installer(version))
+    seen: list[str | None] = []
+    hash_installer = resolver._Refresh._hash_installer
+
+    async def spy(self: Any, asset: dict[str, Any]) -> Any:
+        seen.append((await resolver.load_state()).reason)
+        return await hash_installer(self, asset)
+
+    monkeypatch.setattr(resolver._Refresh, "_hash_installer", spy)
+    await refresh()
+    assert seen == ["verification_pending", None]
+
+
+def test_the_scheduler_runs_the_refresh_only_with_redis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for enabled in (True, False):
+        monkeypatch.setattr(settings, "REDIS_ENABLED", enabled)
+        service = SchedulerService()
+        install_default_tasks(service)
+        task = service._tasks.get("runner_release_verify")
+        assert (task is not None) is enabled
+        if task is not None:
+            assert task.run_at_boot
+            assert task.interval_seconds == timedelta(minutes=5).total_seconds()
+
+
+# --- the signature format -----------------------------------------------------
+
+
+def test_the_shared_vectors_verify() -> None:
+    keys = [parse_public_key((VECTORS / "test-key.pub").read_text())]
+    bound = read_signature(BOUND[1], keys)
+    assert bound.version == bound.file_version == (1, 0, 14)
+    assert bound.covers(hashlib.blake2b(BOUND[0]).digest())
+    assert not bound.covers(hashlib.blake2b(LEGACY[0]).digest())
+    legacy = read_signature(LEGACY[1], keys)
+    assert (legacy.version, legacy.file_version) == (None, (1, 0, 13))
+    assert legacy.covers(hashlib.blake2b(LEGACY[0]).digest())
+    with pytest.raises(SignatureRefused, match="trusted key"):
+        read_signature(UNTRUSTED[1], keys)
+
+
+def test_an_edited_trusted_comment_is_refused() -> None:
+    keys = [parse_public_key((VECTORS / "test-key.pub").read_text())]
+    text = base64.b64decode(BOUND[1]).replace(b"version:1.0.14", b"version:9.9.9")
+    with pytest.raises(SignatureRefused, match="trusted key"):
+        read_signature(_b64(text), keys)
+
+
+@pytest.mark.parametrize(
+    "comment",
+    [
+        comment_for("1.0.1") + "\tversion:1.0.1\tversion:9.9.9",
+        comment_for("1.0.1") + "\tversion:",
+        comment_for("1.0.1") + "\tversion:v1.0.1",
+        comment_for("1.0.1") + "\tversion:1.0.01",
+        comment_for("1.0.1") + "\tversion:1.0.1-rc.1",
+        comment_for("1.0.1") + "\tversion:1.0.1\r",
+        comment_for("1.0.1") + "\tversion:1.0.1\u2028",
+        comment_for("1.0.1") + "\t",
+        "file:Qontinui Runner_1.0.1_x64-setup.exe",
+        "timestamp:1\tversion:1.0.1",
+        "timestamp:soon\tfile:a",
+        "",
+    ],
+)
+def test_a_malformed_trusted_comment_is_refused_even_when_signed(comment: str) -> None:
+    signer = Signer()
+    with pytest.raises(SignatureRefused):
+        read_signature(signer.sign(b"x", comment), [parse_public_key(signer.pubkey)])
+
+
+@pytest.mark.parametrize("text", ["", "%%%", _b64(b"\xff\xfe"), _wrap("a", "b")])
+def test_a_file_that_is_not_a_signature_is_refused(text: str) -> None:
+    with pytest.raises(SignatureRefused):
+        read_signature(text, [parse_public_key(Signer().pubkey)])
+
+
+def test_the_unhashed_algorithm_is_refused() -> None:
+    signer = Signer()
+    text = signer.sign(b"x", comment_for("1.0.1"), algorithm=b"Ed")
+    with pytest.raises(SignatureRefused, match="prehashed"):
+        read_signature(text, [parse_public_key(signer.pubkey)])
+
+
+@pytest.mark.parametrize(
+    "file",
+    [
+        "Qontinui Runner_1.0.1_aarch64.app.tar.gz",
+        "Evil Qontinui Runner_1.0.1_x64-setup.exe",
+        "Qontinui Runner_1.0.1_x64-setup.exe.bak",
+    ],
+)
+def test_a_legacy_file_name_of_another_shape_gives_no_version(file: str) -> None:
+    signer = Signer()
+    signature = read_signature(
+        signer.sign(b"x", f"timestamp:1\tfile:{file}"),
+        [parse_public_key(signer.pubkey)],
+    )
+    assert (signature.version, signature.file_version) == (None, None)

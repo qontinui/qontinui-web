@@ -33,18 +33,19 @@ interface LatestRelease {
   tag: string | null;
   name: string | null;
   published_at: string | null;
-  html_url: string;
+  // Null when no release is available.
+  html_url: string | null;
   prerelease: boolean;
   assets: ReleaseAsset[];
-  // False when GitHub couldn't be reached; the page degrades to the GitHub
-  // releases link rather than showing a version.
+  // False when the backend has no release whose signature it verified; `reason`
+  // says why.
   available?: boolean;
   reason?: string | null;
 }
 
-// Resolved dynamically against the latest GitHub release. The version is never
-// hardcoded — the backend endpoint reads the GitHub Releases API and the
-// download buttons point at a version-free redirect.
+// The newest release whose installer the backend verified against the updater
+// signing key. The version is never hardcoded, and the download buttons point
+// at a version-free redirect.
 const LATEST_ENDPOINT = "/api/v1/releases/runner/latest";
 const DOWNLOAD_ENDPOINT = "/api/v1/releases/runner/download";
 const RELEASES_PAGE = "https://github.com/qontinui/qontinui-runner/releases";

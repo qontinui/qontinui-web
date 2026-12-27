@@ -34277,6 +34277,168 @@
         "title": "LaterReportNotice",
         "type": "object"
       },
+      "LatestRunnerRelease": {
+        "properties": {
+          "assets": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RunnerReleaseAsset"
+            },
+            "title": "Assets",
+            "type": "array"
+          },
+          "authenticode": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authenticode"
+          },
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "html_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Html Url"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "platforms": {
+            "default": [],
+            "items": {
+              "enum": [
+                "windows",
+                "macos",
+                "linux"
+              ],
+              "type": "string"
+            },
+            "title": "Platforms",
+            "type": "array"
+          },
+          "prerelease": {
+            "default": false,
+            "title": "Prerelease",
+            "type": "boolean"
+          },
+          "previous": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PreviousRunnerRelease"
+            },
+            "title": "Previous",
+            "type": "array"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "verification_pending",
+                  "github_unreachable",
+                  "no_verified_release",
+                  "verified_release_withdrawn",
+                  "verification_store_unavailable",
+                  "no_trusted_key",
+                  "asset_changed",
+                  "asset_recheck_failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "available",
+          "verified"
+        ],
+        "title": "LatestRunnerRelease",
+        "type": "object"
+      },
       "LearnedWorkflowResponse": {
         "description": "Schema for learned workflow response.",
         "properties": {
@@ -45120,6 +45282,46 @@
         "title": "PresignedUrlResponse",
         "type": "object"
       },
+      "PreviousRunnerRelease": {
+        "properties": {
+          "asset_name": {
+            "title": "Asset Name",
+            "type": "string"
+          },
+          "notes_url": {
+            "title": "Notes Url",
+            "type": "string"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "published_at",
+          "asset_name",
+          "sha256",
+          "notes_url"
+        ],
+        "title": "PreviousRunnerRelease",
+        "type": "object"
+      },
       "PriceTierRead": {
         "properties": {
           "id": {
@@ -54710,6 +54912,129 @@
           }
         },
         "title": "RunnerRelay",
+        "type": "object"
+      },
+      "RunnerReleaseAsset": {
+        "properties": {
+          "arch": {
+            "enum": [
+              "x64",
+              "arm64",
+              "unknown"
+            ],
+            "title": "Arch",
+            "type": "string"
+          },
+          "content_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Type"
+          },
+          "kind": {
+            "enum": [
+              "msi",
+              "exe",
+              "dmg",
+              "appimage",
+              "deb"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "windows",
+              "macos",
+              "linux"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "signature_url": {
+            "title": "Signature Url",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "url",
+          "size",
+          "content_type",
+          "platform",
+          "kind",
+          "arch",
+          "sha256",
+          "signature_url"
+        ],
+        "title": "RunnerReleaseAsset",
+        "type": "object"
+      },
+      "RunnerReleaseUnavailable": {
+        "properties": {
+          "available": {
+            "const": false,
+            "default": false,
+            "title": "Available",
+            "type": "boolean"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "verification_pending",
+              "github_unreachable",
+              "no_verified_release",
+              "verified_release_withdrawn",
+              "verification_store_unavailable",
+              "no_trusted_key",
+              "asset_changed",
+              "asset_recheck_failed"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "message"
+        ],
+        "title": "RunnerReleaseUnavailable",
         "type": "object"
       },
       "RunnerStatus": {
@@ -73652,6 +73977,61 @@
         ],
         "title": "UpdateStrategyEnum",
         "type": "string"
+      },
+      "UpdaterManifest": {
+        "properties": {
+          "notes": {
+            "title": "Notes",
+            "type": "string"
+          },
+          "platforms": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/UpdaterPlatform"
+            },
+            "title": "Platforms",
+            "type": "object"
+          },
+          "pub_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pub Date"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "notes",
+          "platforms"
+        ],
+        "title": "UpdaterManifest",
+        "type": "object"
+      },
+      "UpdaterPlatform": {
+        "properties": {
+          "signature": {
+            "title": "Signature",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "signature",
+          "url"
+        ],
+        "title": "UpdaterPlatform",
+        "type": "object"
       },
       "UploadIntent": {
         "additionalProperties": false,
@@ -145494,7 +145874,7 @@
     },
     "/api/v1/releases/runner/download": {
       "get": {
-        "description": "302-redirect to the best matching installer in the latest release.\n\nPublic, no auth. Used directly as the ``href`` for download buttons so the\nURL is permanent and version-free.",
+        "description": "302-redirect to the verified installer.\n\nPublic, no auth. Used as the ``href`` of download buttons, so the URL is\npermanent and version-free. ``kind`` and ``arch`` are preferences: the one\nverified Windows installer is handed out whatever they say.",
         "operationId": "api_v1_releases_runner_download_get",
         "parameters": [
           {
@@ -145543,12 +145923,7 @@
           }
         ],
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
+          "302": {
             "description": "Successful Response"
           },
           "422": {
@@ -145560,6 +145935,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerReleaseUnavailable"
+                }
+              }
+            },
+            "description": "Nothing verified can be handed out; `reason` says why."
           }
         },
         "summary": "Download Latest Runner",
@@ -145570,19 +145955,53 @@
     },
     "/api/v1/releases/runner/latest": {
       "get": {
-        "description": "Return metadata + classified installer assets for the latest release.\n\nPublic, no auth. The download page renders the version and per-platform\nbuttons from this payload instead of hardcoding a version.",
+        "description": "The newest verified release and its installer.\n\nPublic, no auth. Always 200: a public page must not turn an upstream outage\ninto a server error, so an unavailable release is stated in the body.",
         "operationId": "api_v1_releases_runner_latest_get",
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/LatestRunnerRelease"
+                }
               }
             },
             "description": "Successful Response"
           }
         },
         "summary": "Get Latest Runner Release",
+        "tags": [
+          "releases"
+        ]
+      }
+    },
+    "/api/v1/releases/runner/updater/latest.json": {
+      "get": {
+        "description": "The Tauri updater manifest for the newest version-bound release.\n\nPublic, no auth. Only a release whose signature carries ``version:`` is\nannounced: an installed runner refuses any other. 503 rather than 204 when\nthere is none, because 204 tells the updater \"you are up to date\" while a\n503 sends it to its next endpoint.",
+        "operationId": "api_v1_releases_runner_updater_latest_json_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdaterManifest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerReleaseUnavailable"
+                }
+              }
+            },
+            "description": "Nothing verified can be handed out; `reason` says why."
+          }
+        },
+        "summary": "Get Runner Updater Manifest",
         "tags": [
           "releases"
         ]
