@@ -109,24 +109,80 @@ describe("calibration summary", () => {
     });
   });
 
-  it("lists the distinct recorded sources, sorted", () => {
+  const threadStop = (
+    provenance: Record<string, string>,
+    severity = "warn"
+  ): ResourceStopRow =>
+    row({
+      lane: "thread_pressure",
+      severity,
+      calibration: {
+        thread_ceilings: { warn: 362, critical: 506, provenance },
+      },
+    });
+
+  it("says where a thread limit comes from", () => {
+    const provenance = { warn: "scaled", critical: "local" };
+    expect(calibrationSummary(threadStop(provenance)).effective).toBe(
+      "this machine's default, sized from its cores and memory"
+    );
+    expect(
+      calibrationSummary(threadStop(provenance, "critical")).effective
+    ).toBe("set by hand on this machine");
+  });
+
+  it.each([
+    ["floor", "built-in default"],
+    ["fleet", "set for the whole fleet"],
+    [
+      "clamp_min",
+      "raised to the lowest limit this machine can still work with",
+    ],
+    ["clamp_max", "cut to the highest limit allowed"],
+    ["ladder", "raised to the warning limit"],
+    [
+      "census_misread",
+      "built-in default, because the thread count and the session count did not match",
+    ],
+  ])("says %s in plain words", (word, text) => {
+    expect(calibrationSummary(threadStop({ warn: word })).effective).toBe(text);
+  });
+
+  it("keeps an unread block unknown, with the machine's reason", () => {
+    const calibration = { state: "unknown", reason: "not read" };
+    for (const lane of ["thread_pressure", "memory_free_commit"]) {
+      expect(calibrationSummary(row({ lane, calibration }))).toEqual({
+        effective: "unknown",
+        reason: "not read",
+        fleet: "unknown",
+      });
+    }
     expect(
       calibrationSummary(
         row({
-          calibration: {
-            thread_ceilings: { source: "machine_scaled", warn: 400 },
-            floors: { host: { source: "default" }, wsl: { source: "default" } },
-          },
+          lane: "thread_pressure",
+          calibration: { thread_ceilings: calibration },
         })
-      ).effective
-    ).toBe("sources: default, machine_scaled");
+      )
+    ).toMatchObject({ effective: "unknown", reason: "not read" });
   });
 
-  it("counts the fields when none carries a source", () => {
+  it("says that no origin is recorded for a memory limit", () => {
     expect(
       calibrationSummary(row({ calibration: { baseline: 12, per_session: 3 } }))
         .effective
-    ).toBe("2 fields recorded");
+    ).toBe("not recorded for memory limits");
+  });
+
+  it("names a word it does not know only in the reason", () => {
+    expect(calibrationSummary(threadStop({ warn: "tuned_v2" }))).toMatchObject({
+      effective: "unknown",
+      reason: 'this page does not know the word "tuned_v2"',
+    });
+    expect(calibrationSummary(threadStop({}))).toMatchObject({
+      effective: "unknown",
+      reason: "the machine did not say where this limit comes from",
+    });
   });
 
   it("reads the fleet calibration's own typed state", () => {

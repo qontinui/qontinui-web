@@ -122,26 +122,70 @@ export function formatSessions(row: ResourceStopRow): string {
   )} claude`;
 }
 
-/**
- * The distinct `source` labels the runner recorded beside each effective
- * ceiling or floor (`default`, `machine_scaled`, `policy`, …), depth-limited
- * because the object is the runner's own shape and this surface must not
- * assume more of it than a `source` string.
- */
-function collectSources(value: unknown, depth: number, out: Set<string>): void {
-  if (depth < 0 || typeof value !== "object" || value === null) return;
-  if (Array.isArray(value)) {
-    for (const item of value) collectSources(item, depth - 1, out);
-    return;
+/** The runner's word for where a thread limit comes from, in plain words. */
+const LIMIT_ORIGIN = new Map<string, string>([
+  ["local", "set by hand on this machine"],
+  ["scaled", "this machine's default, sized from its cores and memory"],
+  ["floor", "built-in default"],
+  ["fleet", "set for the whole fleet"],
+  ["clamp_min", "raised to the lowest limit this machine can still work with"],
+  ["clamp_max", "cut to the highest limit allowed"],
+  ["ladder", "raised to the warning limit"],
+  [
+    "census_misread",
+    "built-in default, because the thread count and the session count did not match",
+  ],
+]);
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** Where the limit of this row comes from; `reason` says why that is unknown. */
+function limitOrigin(row: ResourceStopRow): {
+  effective: string;
+  reason?: string;
+} {
+  const { calibration } = row;
+  if (calibration == null || Object.keys(calibration).length === 0) {
+    return { effective: "none recorded" };
   }
-  for (const [key, child] of Object.entries(value)) {
-    if (key === "source" && typeof child === "string") out.add(child);
-    else collectSources(child, depth - 1, out);
+  const unread = (block: Record<string, unknown>) => ({
+    effective: "unknown",
+    reason:
+      typeof block.reason === "string"
+        ? block.reason
+        : "the machine gave no reason",
+  });
+  if (calibration.state === "unknown") return unread(calibration);
+  // The runner records no origin for a memory limit.
+  if (row.lane === "memory_free_commit") {
+    return { effective: "not recorded for memory limits" };
   }
+  const ceilings =
+    row.lane === "thread_pressure" ? calibration.thread_ceilings : null;
+  const threads = isObject(ceilings) ? ceilings : {};
+  if (threads.state === "unknown") return unread(threads);
+  const word = isObject(threads.provenance)
+    ? threads.provenance[row.severity]
+    : undefined;
+  if (typeof word !== "string") {
+    return {
+      effective: "unknown",
+      reason: "the machine did not say where this limit comes from",
+    };
+  }
+  const label = LIMIT_ORIGIN.get(word);
+  return label === undefined
+    ? {
+        effective: "unknown",
+        reason: `this page does not know the word "${word}"`,
+      }
+    : { effective: label };
 }
 
 /**
- * What the row says about the box's calibration at refusal time.
+ * Where the limit comes from, and the fleet tuning at refusal time.
  *
  * `calibration` is always recorded by the runner; an empty object is "none
  * recorded", not a calm box. `fleet_calibration` is null until the
@@ -151,20 +195,9 @@ function collectSources(value: unknown, depth: number, out: Set<string>): void {
  */
 export function calibrationSummary(row: ResourceStopRow): {
   effective: string;
+  reason?: string;
   fleet: string;
 } {
-  const calibration = row.calibration;
-  let effective: string;
-  if (calibration == null || Object.keys(calibration).length === 0) {
-    effective = "none recorded";
-  } else {
-    const sources = new Set<string>();
-    collectSources(calibration, 3, sources);
-    effective =
-      sources.size > 0
-        ? `sources: ${[...sources].sort().join(", ")}`
-        : `${Object.keys(calibration).length} fields recorded`;
-  }
   const fleetState = row.fleet_calibration?.state;
   const fleet =
     row.fleet_calibration == null
@@ -172,7 +205,7 @@ export function calibrationSummary(row: ResourceStopRow): {
       : typeof fleetState === "string"
         ? fleetState
         : "recorded";
-  return { effective, fleet };
+  return { ...limitOrigin(row), fleet };
 }
 
 /**
