@@ -30,6 +30,11 @@ from app.services.task_run.schemas import (
 
 logger = structlog.get_logger(__name__)
 
+# The runner's own list (``FindingStatus::is_terminal`` in its findings/types.rs).
+_TERMINAL_STATUSES = frozenset(
+    {FindingStatus.resolved, FindingStatus.wont_fix, FindingStatus.deferred}
+)
+
 
 class TaskRunFindingService:
     """Service for task run finding operations."""
@@ -78,8 +83,14 @@ class TaskRunFindingService:
                     )
 
             if existing:
-                # Update existing finding
-                if finding_data.status:
+                # Update existing finding. The runner sends its own status until it
+                # learns of one set here, so an open one does not undo a terminal one.
+                # Locked, so that a status set here meanwhile is seen.
+                await db.refresh(existing, with_for_update=True)
+                if finding_data.status and not (
+                    existing.status in _TERMINAL_STATUSES
+                    and finding_data.status not in _TERMINAL_STATUSES
+                ):
                     existing.status = FindingStatus(finding_data.status)
                 if finding_data.resolution:
                     existing.resolution = finding_data.resolution
