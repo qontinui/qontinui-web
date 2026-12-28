@@ -46,7 +46,9 @@ def test_the_upgrade_only_adds_nullable_columns(
     module = load_revision_module(_PATH, "plan_library_14_under_test")
     assert module.revision == _REVISION
     statements = recorded_sql(module, "upgrade", monkeypatch)
-    [add] = statements
+    timeout, add = statements
+    assert timeout == "SET LOCAL lock_timeout = '5s'"
+    assert recorded_sql(module, "downgrade", monkeypatch)[0] == timeout
     # The one named CHECK rides inside its own ADD COLUMN; nothing else may.
     allowed = {"CHECK", "CONSTRAINT"}
     assert set(forbidden_add_clauses(add)) <= allowed, add
