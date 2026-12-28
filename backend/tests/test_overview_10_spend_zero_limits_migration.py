@@ -22,13 +22,14 @@ from sqlalchemy.exc import IntegrityError
 from tests._alembic_harness import (
     admin_url_or_skip,
     backend_root,
+    constraint_state,
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
 )
 
 _REVISION_ID = "overview_10_spend_zero_limits"
-_PARENT_REVISION_ID = "plan_library_tenant_axis_01"
+_PARENT_REVISION_ID = "push_devices_client_build_01"
 _REVISION_FILENAME = "overview_10_spend_zero_limits.py"
 _CHECKS = (
     "ck_overview_spend_rules_ceiling",
@@ -67,12 +68,10 @@ def _refused(engine, ceiling: int | None, daily: int | None) -> None:
 
 
 def _all_validated(engine) -> bool:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text("SELECT convalidated FROM pg_constraint WHERE conname = ANY(:names)"),
-            {"names": list(_CHECKS)},
-        ).scalars()
-        return list(rows) == [True] * len(_CHECKS)
+    states = [
+        constraint_state(engine, "spend_rules", name, "overview") for name in _CHECKS
+    ]
+    return all(state is not None and state.validated for state in states)
 
 
 def test_upgrade_downgrade_upgrade(_admin_url: str) -> None:
