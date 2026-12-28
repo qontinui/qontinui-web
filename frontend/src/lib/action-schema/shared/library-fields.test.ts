@@ -44,6 +44,22 @@ describe("toLibraryFields", () => {
       { target: { type: "image", imageIds: ["i"] } },
     ],
     [
+      "CLICK",
+      { target: { type: "StateImage", stateId: "s" } },
+      { target: { type: "stateImage", stateId: "s", imageIds: [] } },
+    ],
+    [
+      "DRAG",
+      {
+        source: { type: "StateImage", stateImageId: "i" },
+        destination: { type: "StateImage", imageIds: ["j"] },
+      },
+      {
+        source: { type: "stateImage", imageIds: ["i"] },
+        destination: { type: "stateImage", imageIds: ["j"] },
+      },
+    ],
+    [
       "TYPE",
       {
         text: "hello",
@@ -126,7 +142,9 @@ describe("toLibraryFields", () => {
 });
 
 describe("withStateImages", () => {
-  const states = [{ id: "s", stateImages: [{ id: "i" }, { id: "j" }] }];
+  const states = [
+    { id: "s", stateImages: [{ id: "i" }, { id: "j" }, { id: "i" }] },
+  ];
   const target = { type: "stateImage", stateId: "s", imageIds: [] };
 
   it("names the images of the state in each target without any", () => {
