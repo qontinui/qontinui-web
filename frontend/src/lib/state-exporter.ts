@@ -92,15 +92,23 @@ interface PlacedOnImage {
   percentH?: number;
 }
 
+/** A cleared field of the location form holds NaN, which is no percentage */
+function percentOr(value: number | undefined, fallback: number): number {
+  return Number.isFinite(value) ? (value as number) : fallback;
+}
+
 function positionFromPercentages(
   source: PlacedOnImage | undefined
 ): Position | undefined {
-  if (source?.percentW === undefined && source?.percentH === undefined) {
+  if (
+    !Number.isFinite(source?.percentW) &&
+    !Number.isFinite(source?.percentH)
+  ) {
     return undefined;
   }
   return {
-    percentW: source.percentW ?? DEFAULT_PERCENT,
-    percentH: source.percentH ?? DEFAULT_PERCENT,
+    percentW: percentOr(source?.percentW, DEFAULT_PERCENT),
+    percentH: percentOr(source?.percentH, DEFAULT_PERCENT),
   };
 }
 
@@ -108,7 +116,8 @@ function positionFromPercentages(
  * Where a location sits on the image it is linked to.
  *
  * A state's copy of an annotated location does not carry the percentages of
- * the annotation, so they are read from the annotation of the same id.
+ * the annotation, so they are read from the annotation of the same id, as long
+ * as that is linked to the same image.
  */
 function positionOnImage(
   location: PlacedOnImage & {
@@ -122,7 +131,11 @@ function positionOnImage(
   return (
     positionFromPercentages(location) ??
     positionFromPercentages(
-      annotatedLocations.find((annotated) => annotated.id === location.id)
+      annotatedLocations.find(
+        (annotated) =>
+          annotated.id === location.id &&
+          annotated.referenceImageId === location.referenceImageId
+      )
     )
   );
 }
@@ -390,6 +403,7 @@ export function generatePythonStateCode(state: QontinuiState): string {
         `name=${name}`,
         ...monitorsArgument(img.monitors),
       ];
+      lines.push(`# Image id, for reference_image_id: ${pythonString(img.id)}`);
       lines.push(
         `state_image = StateImage(${params.join(", ")}).set_fixed(${pythonBoolean(img.fixed)})`
       );
@@ -438,8 +452,8 @@ export function generatePythonStateCode(state: QontinuiState): string {
       if (loc.referenceImageId) {
         params.push(`reference_image_id=${pythonString(loc.referenceImageId)}`);
         // Without a position the library ignores the image
-        const percentW = loc.position?.percentW ?? DEFAULT_PERCENT;
-        const percentH = loc.position?.percentH ?? DEFAULT_PERCENT;
+        const percentW = percentOr(loc.position?.percentW, DEFAULT_PERCENT);
+        const percentH = percentOr(loc.position?.percentH, DEFAULT_PERCENT);
         params.push(
           `position=Position(percent_w=${percentW}, percent_h=${percentH})`
         );
