@@ -5,6 +5,8 @@ import {
 } from "../../../types/Screenshot";
 import {
   StateRegion as ContextStateRegion,
+  StateLocation as ContextStateLocation,
+  SearchRegion as ContextSearchRegion,
   State,
   StateImage,
   Pattern,
@@ -34,6 +36,23 @@ interface AnnotationStateValues {
   openLocations: ScreenshotLocation[];
   activeRegionTab: string | null;
   activeLocationTab: string | null;
+}
+
+/**
+ * Lay a converted annotation over the state's item of the same id, so that
+ * what is set only on the state's item (monitors, action history, ...) stays.
+ *
+ * `stale` names the fields of the state's item that the annotation makes out
+ * of date and the converter may not return. A field that the converter returns
+ * always wins, also when it is undefined: that is how removing a link arrives.
+ */
+function layOverExisting<T extends { id: string }>(
+  existingItems: T[] | undefined,
+  converted: T,
+  stale: Partial<T> = {}
+): T {
+  const existing = existingItems?.find((item) => item.id === converted.id);
+  return existing ? { ...existing, ...stale, ...converted } : converted;
 }
 
 export function useAnnotationOperations(
@@ -103,7 +122,12 @@ export function useAnnotationOperations(
     );
 
     // Convert StateRegions
-    const screenshotContextRegions = stateRegions.map(convertToContextRegion);
+    const screenshotContextRegions = stateRegions.map((region) =>
+      layOverExisting(state.regions, convertToContextRegion(region), {
+        // The rectangle is in x, y, width and height now
+        bounds: undefined,
+      })
+    );
 
     // Get existing StateRegions that are NOT from screenshots (keep them)
     const screenshotRegionIds = new Set(
@@ -134,15 +158,16 @@ export function useAnnotationOperations(
           if (idx === 0) {
             // Convert screenshot SearchRegions to Pattern SearchRegions
             const patternSearchRegions = searchRegionsForImage.map(
-              (r: ScreenshotRegion) => ({
-                id: r.id,
-                name: r.name,
-                x: r.bounds.x,
-                y: r.bounds.y,
-                width: r.bounds.width,
-                height: r.bounds.height,
-                referenceImageId: r.linkedStateObjectId, // Link to the StateImage that defines position
-              })
+              (r: ScreenshotRegion) =>
+                layOverExisting<ContextSearchRegion>(pattern.searchRegions, {
+                  id: r.id,
+                  name: r.name,
+                  x: r.bounds.x,
+                  y: r.bounds.y,
+                  width: r.bounds.width,
+                  height: r.bounds.height,
+                  referenceImageId: r.linkedStateObjectId, // Link to the StateImage that defines position
+                })
             );
 
             // Merge with existing search regions
@@ -179,7 +204,19 @@ export function useAnnotationOperations(
     // Convert screenshot locations for this state
     const screenshotContextLocations = locations
       .filter((l: ScreenshotLocation) => l.stateId === stateId)
-      .map(convertToContextLocation);
+      .map((location) =>
+        layOverExisting<ContextStateLocation>(
+          state.locations,
+          convertToContextLocation(location),
+          {
+            // The annotation owns the place on the image
+            position: undefined,
+            anchorType: undefined,
+            percentW: undefined,
+            percentH: undefined,
+          }
+        )
+      );
 
     // Get existing locations that are NOT from screenshots (keep them)
     const screenshotLocationIds = new Set(
