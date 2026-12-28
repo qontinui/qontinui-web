@@ -12,8 +12,6 @@ import {
   buildDeviceEntries,
   erroredReason,
   isLeftover,
-  keyWarning,
-  needsAuthentication,
   nextStep,
   orderDevices,
   rowAttention,
@@ -25,7 +23,7 @@ import {
   DEVICE_STATUS_PALETTE,
   tallyDevices,
 } from "./registeredDeviceStatus";
-import type { DevicePosture } from "./deviceCredentialPosture";
+import { credentialView, type DevicePosture } from "./deviceCredentialPosture";
 
 const NOW = Date.parse("2026-12-28T12:00:00Z");
 const HOUR = 3_600_000;
@@ -85,13 +83,28 @@ function overview(
 interface Facts {
   posture?: Record<string, CoordCredentialPosture>;
   overview?: Record<string, DeviceCredentialOverviewRow>;
+  /** An authorization for every device is waiting for its runner. */
+  pending?: boolean;
 }
 
 const entriesOf = (devices: RegisteredDevice[], facts: Facts = {}) =>
   buildDeviceEntries(
     devices,
     (d) => posture(facts.posture?.[d.id] ?? "live"),
-    (d) => facts.overview?.[d.id],
+    (d, p) =>
+      credentialView(
+        p,
+        facts.overview?.[d.id],
+        "ok",
+        facts.pending
+          ? {
+              expires_at: new Date(NOW + HOUR).toISOString(),
+              overview: facts.overview?.[d.id],
+              kind: p.credential.kind,
+            }
+          : null,
+        NOW
+      ),
     NOW
   );
 const only = (d: RegisteredDevice, facts?: Facts): DeviceEntry =>
@@ -123,10 +136,10 @@ describe("orderDevices", () => {
       "healthy",
       "never",
     ];
-    expect(ids(orderDevices(entriesOf(devices, facts), NOW))).toEqual(want);
-    expect(
-      ids(orderDevices(entriesOf([...devices].reverse(), facts), NOW))
-    ).toEqual(want);
+    expect(ids(orderDevices(entriesOf(devices, facts)))).toEqual(want);
+    expect(ids(orderDevices(entriesOf([...devices].reverse(), facts)))).toEqual(
+      want
+    );
   });
 
   it("counts a revoked, expired or soon-to-expire key as credential attention", () => {
@@ -141,7 +154,7 @@ describe("orderDevices", () => {
         "d-revoked": overview({ credential_revoked_at: ago(HOUR) }),
       },
     });
-    expect(ids(orderDevices(entries, NOW))).toEqual([
+    expect(ids(orderDevices(entries))).toEqual([
       "b-soon",
       "c-expired",
       "d-revoked",
@@ -151,11 +164,8 @@ describe("orderDevices", () => {
 
   it("does not raise a device whose key state was never read", () => {
     const entries = entriesOf([device("b"), device("a")]);
-    expect(entries.map((e) => keyWarning(e.overview, NOW))).toEqual([
-      null,
-      null,
-    ]);
-    expect(ids(orderDevices(entries, NOW))).toEqual(["a", "b"]);
+    expect(entries.map((e) => e.view.warning)).toEqual([null, null]);
+    expect(ids(orderDevices(entries))).toEqual(["a", "b"]);
   });
 
   it("sorts a device registered today with Offline, not with Never seen", () => {
@@ -165,7 +175,7 @@ describe("orderDevices", () => {
       offline("new", { lastHeartbeat: null, createdAt: ago(HOUR) }),
       offline("undated", { lastHeartbeat: null, createdAt: "" }),
     ]);
-    expect(ids(orderDevices(entries, NOW))).toEqual([
+    expect(ids(orderDevices(entries))).toEqual([
       "new",
       "undated",
       "healthy",
@@ -183,10 +193,24 @@ describe("older registrations", () => {
   it("marks an offline row whose host a newer reachable row also has", () => {
     const older = offline("older", { hostname: "box" });
     expect(isOlder(older, [newer])).toBe(true);
-    expect(ids(orderDevices(entriesOf([older, newer]), NOW))).toEqual([
+    expect(ids(orderDevices(entriesOf([older, newer])))).toEqual([
       "newer",
       "older",
     ]);
+  });
+
+  it("keeps one registered today out of the group that can be bulk-removed", () => {
+    const today = offline("today", {
+      hostname: "box",
+      lastHeartbeat: null,
+      createdAt: ago(5 * HOUR),
+    });
+    const entry = entriesOf([
+      today,
+      device("newest", { hostname: "box", createdAt: ago(HOUR) }),
+    ])[0]!;
+    expect(entry.olderRegistration).toBe(true);
+    expect(isLeftover(entry)).toBe(false);
   });
 
   it.each([
@@ -257,7 +281,7 @@ describe("duplicate names", () => {
 });
 
 describe("the reason and the next step", () => {
-  const step = (e: DeviceEntry, pending = false) => nextStep(e, NOW, pending);
+  const step = nextStep;
   const errored = (over: Partial<RegisteredDevice>) =>
     only(
       device("box", { derivedStatus: "errored", wsConnected: false, ...over })
@@ -310,13 +334,25 @@ describe("the reason and the next step", () => {
     const entry = only(device("box"), { posture: { box: "unrefreshable" } });
     expect(step(entry)?.text).toBe("needs you: Authenticate this runner");
     expect(rowAttention(entry, step(entry))).toBe("author");
-    expect(step(entry, true)?.kind).toBe("self");
-    expect(rowAttention(entry, step(entry, true))).toBe("none");
+    const waiting = only(device("box"), {
+      posture: { box: "unrefreshable" },
+      pending: true,
+    });
+    expect(step(waiting)?.kind).toBe("self");
+    expect(rowAttention(waiting, step(waiting))).toBe("none");
+  });
+
+  it("does not say a connected runner reconnects while its credential works", () => {
+    const facts = { overview: { box: overview({}, -DAY) } };
+    expect(step(only(device("box"), facts))?.text).toBe(
+      "needs you: Authenticate this runner"
+    );
+    expect(step(only(device("box"), { ...facts, pending: true }))).toBeNull();
   });
 
   it("does not ask for Authenticate when the posture is only unread", () => {
     const entry = only(device("box"), { posture: { box: "unknown" } });
-    expect(needsAuthentication(entry.posture, undefined, NOW)).toBe(false);
+    expect(entry.view.needsAuthentication).toBe(false);
     expect(step(entry)).toBeNull();
   });
 });

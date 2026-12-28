@@ -6,15 +6,9 @@
  */
 
 import type { Attention } from "@/components/console/attention";
-import type { DeviceCredentialOverviewRow } from "@/lib/api/device_credentials";
 import { isReachable } from "@/lib/runners/reachability";
 import type { RegisteredDevice } from "@/types/runner";
-import {
-  holdsActiveMachineKey,
-  isCredentialRevoked,
-  isMachineKeyExpired,
-  type DevicePosture,
-} from "./deviceCredentialPosture";
+import type { CredentialView, DevicePosture } from "./deviceCredentialPosture";
 import {
   DEVICE_ATTENTION_BY_STATUS,
   deviceStatusKind,
@@ -23,65 +17,8 @@ import {
 
 const DAY_MS = 86_400_000;
 
-/** A key this close to its expiry is worth a warning. */
-export const KEY_EXPIRING_WITHIN_MS = 7 * DAY_MS;
-
 /** A never-seen device younger than this may still be mid-setup. */
 export const NEWLY_REGISTERED_MS = DAY_MS;
-
-// ---------------------------------------------------------------------------
-// Credential
-// ---------------------------------------------------------------------------
-
-const POSTURES_NEEDING_A_PERSON: ReadonlySet<string> = new Set([
-  "expired",
-  "absent",
-  "unrefreshable",
-  "dark",
-]);
-
-export interface KeyWarning {
-  /** `soon` is a warning; the others stop the runner renewing. */
-  kind: "revoked" | "expired" | "soon";
-  text: string;
-}
-
-/** What is wrong with the device's key, from its overview row alone. */
-export function keyWarning(
-  overview: DeviceCredentialOverviewRow | undefined,
-  now: number
-): KeyWarning | null {
-  if (isCredentialRevoked(overview))
-    return { kind: "revoked", text: "credentials revoked" };
-  if (overview?.machine_key.revoked_at)
-    return { kind: "revoked", text: "key revoked" };
-  if (isMachineKeyExpired(overview, now))
-    return { kind: "expired", text: "key expired" };
-  if (!holdsActiveMachineKey(overview)) return null;
-  const ms = Date.parse(overview?.machine_key.expires_at ?? "");
-  if (!Number.isFinite(ms) || ms - now > KEY_EXPIRING_WITHIN_MS) return null;
-  const days = Math.floor((ms - now) / DAY_MS);
-  return {
-    kind: "soon",
-    text: days < 1 ? "key expires today" : `key expires in ${days}d`,
-  };
-}
-
-/**
- * The credential is measured as unusable, or can no longer be renewed. This is
- * when Authenticate belongs on the row itself.
- */
-export function needsAuthentication(
-  posture: DevicePosture,
-  overview: DeviceCredentialOverviewRow | undefined,
-  now: number
-): boolean {
-  const warning = keyWarning(overview, now);
-  return (
-    POSTURES_NEEDING_A_PERSON.has(posture.credential.kind) ||
-    (warning !== null && warning.kind !== "soon")
-  );
-}
 
 // ---------------------------------------------------------------------------
 // Rows and their order
@@ -91,7 +28,8 @@ export function needsAuthentication(
 export interface DeviceEntry {
   device: RegisteredDevice;
   posture: DevicePosture;
-  overview: DeviceCredentialOverviewRow | undefined;
+  /** Every credential fact the row and its panel state. */
+  view: CredentialView;
   status: DeviceStatusKind;
   /** An unreachable row whose hostname a newer, reachable row also carries. */
   olderRegistration: boolean;
@@ -107,9 +45,7 @@ const hostKey = (d: RegisteredDevice) => d.hostname?.trim().toLowerCase() || "";
 export function buildDeviceEntries(
   devices: readonly RegisteredDevice[],
   postureOf: (device: RegisteredDevice) => DevicePosture,
-  overviewOf: (
-    device: RegisteredDevice
-  ) => DeviceCredentialOverviewRow | undefined,
+  viewOf: (device: RegisteredDevice, posture: DevicePosture) => CredentialView,
   now: number
 ): DeviceEntry[] {
   const names = new Map<string, number>();
@@ -127,11 +63,12 @@ export function buildDeviceEntries(
   }
   return devices.map((device) => {
     const status = deviceStatusKind(device);
+    const posture = postureOf(device);
     const created = Date.parse(device.createdAt);
     return {
       device,
-      posture: postureOf(device),
-      overview: overviewOf(device),
+      posture,
+      view: viewOf(device, posture),
       status,
       olderRegistration:
         (status === "offline" || status === "never_seen") &&
@@ -144,23 +81,22 @@ export function buildDeviceEntries(
   });
 }
 
-/** The "Never seen" group: rows that are likely leftovers. */
+/**
+ * The collapsed group: never seen, or replaced by a newer registration. A row
+ * registered within the last day is never in it, so never bulk-removed.
+ */
 export function isLeftover(entry: DeviceEntry): boolean {
   return (
-    entry.olderRegistration ||
-    (entry.status === "never_seen" && !entry.newlyRegistered)
+    !entry.newlyRegistered &&
+    (entry.olderRegistration || entry.status === "never_seen")
   );
 }
 
-function attentionRank(entry: DeviceEntry, now: number): number {
+function attentionRank(entry: DeviceEntry): number {
   if (entry.status === "errored") return 0;
   if (entry.status === "degraded") return 1;
   if (isLeftover(entry)) return 7;
-  if (
-    needsAuthentication(entry.posture, entry.overview, now) ||
-    keyWarning(entry.overview, now) !== null
-  )
-    return 2;
+  if (entry.view.needsAuthentication || entry.view.warning !== null) return 2;
   switch (entry.status) {
     case "offline":
     case "never_seen":
@@ -186,12 +122,9 @@ function lastSign({ device }: DeviceEntry): number {
  * the most recent sign of life for Offline, then name, then id, so a poll that
  * changes nothing moves nothing.
  */
-export function orderDevices(
-  entries: readonly DeviceEntry[],
-  now: number
-): DeviceEntry[] {
+export function orderDevices(entries: readonly DeviceEntry[]): DeviceEntry[] {
   return entries
-    .map((entry) => ({ entry, rank: attentionRank(entry, now) }))
+    .map((entry) => ({ entry, rank: attentionRank(entry) }))
     .sort(
       (a, b) =>
         a.rank - b.rank ||
@@ -257,20 +190,15 @@ const you = (step: string): NextStep => ({
  * - Offline: only starting the runner brings it back.
  * - Degraded without a socket: the runner redials on its own.
  * - A credential that needs a person: Authenticate, unless an authorization is
- *   already waiting for the runner to collect it.
+ *   already waiting. The runner collects that by itself once its own credential
+ *   stops working; until then there is nothing to do.
  * - A key close to expiry should have renewed already, so why it has not is
  *   unknown.
  */
-export function nextStep(
-  entry: DeviceEntry,
-  now: number,
-  authorizationPending: boolean
-): NextStep | null {
-  const { device, status } = entry;
+export function nextStep(entry: DeviceEntry): NextStep | null {
+  const { device, status, view } = entry;
   const host = device.hostname || device.name || "its computer";
-  const authenticate =
-    needsAuthentication(entry.posture, entry.overview, now) &&
-    !authorizationPending;
+  const authenticate = view.needsAuthentication && view.pending === null;
 
   switch (status) {
     case "errored":
@@ -287,9 +215,9 @@ export function nextStep(
       return UNKNOWN;
     default:
       if (authenticate) return you("Authenticate this runner");
-      if (needsAuthentication(entry.posture, entry.overview, now)) return SELF;
       if (status === "degraded") return device.wsConnected ? UNKNOWN : SELF;
-      return keyWarning(entry.overview, now) ? UNKNOWN : null;
+      if (view.needsAuthentication) return view.stillWorks ? null : SELF;
+      return view.warning ? UNKNOWN : null;
   }
 }
 

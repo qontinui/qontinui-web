@@ -211,6 +211,49 @@ export interface RecordedAuthorization {
   kind: CoordCredentialStatus["kind"];
 }
 
+const DAY_MS = 86_400_000;
+
+/** A key this close to its expiry is worth a warning. */
+export const KEY_EXPIRING_WITHIN_MS = 7 * DAY_MS;
+
+const POSTURES_NEEDING_A_PERSON: ReadonlySet<string> = new Set([
+  "expired",
+  "absent",
+  "unrefreshable",
+  "dark",
+]);
+
+export interface KeyWarning {
+  /** `soon` is a warning; the others stop the runner renewing. */
+  kind: "revoked" | "expired" | "soon";
+  text: string;
+}
+
+/** What is wrong with a key coord's last successful read described. */
+function keyWarning(
+  overview: DeviceCredentialOverviewRow | undefined,
+  authorizedSince: boolean,
+  now: number
+): KeyWarning | null {
+  // Authorizing lifts a revocation the overview may still show.
+  if (!authorizedSince) {
+    if (isCredentialRevoked(overview))
+      return { kind: "revoked", text: "credentials revoked" };
+    if (overview?.machine_key.revoked_at)
+      return { kind: "revoked", text: "key revoked" };
+  }
+  if (isMachineKeyExpired(overview, now))
+    return { kind: "expired", text: "key expired" };
+  if (!holdsActiveMachineKey(overview)) return null;
+  const ms = Date.parse(overview?.machine_key.expires_at ?? "");
+  if (!Number.isFinite(ms) || ms - now > KEY_EXPIRING_WITHIN_MS) return null;
+  const days = Math.floor((ms - now) / DAY_MS);
+  return {
+    kind: "soon",
+    text: days < 1 ? "key expires within 24h" : `key expires in ${days}d`,
+  };
+}
+
 /** What a device's credential controls and lines say right now. */
 export interface CredentialView {
   keyHeld: boolean;
@@ -224,6 +267,10 @@ export interface CredentialView {
   lapsed: { expires_at: string } | null;
   /** The runner's current credential can still be used. */
   stillWorks: boolean;
+  /** What is wrong with the key. Null also when the key state is unknown. */
+  warning: KeyWarning | null;
+  /** The credential is measured as unusable, or can no longer be renewed. */
+  needsAuthentication: boolean;
 }
 
 /** One rule for the row and its expanded panel, so they cannot disagree. */
@@ -250,7 +297,16 @@ export function credentialView(
   // Authorizing lifts a revocation, so the click outranks the overview it was
   // made against. A posture change does not bring the revocation back.
   const revoked = isCredentialRevoked(overview) && !sinceOverview;
+  // A failed read keeps the last overview, which may no longer be true.
+  const warning =
+    overviewState === "ok"
+      ? keyWarning(overview, sinceOverview !== null, now)
+      : null;
   return {
+    warning,
+    needsAuthentication:
+      POSTURES_NEEDING_A_PERSON.has(credential.kind) ||
+      (warning !== null && warning.kind !== "soon"),
     keyHeld: holdsActiveMachineKey(overview),
     keyExpired,
     revoked,

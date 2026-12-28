@@ -90,7 +90,7 @@ export function ConnectionHistoryTable() {
       <Card className="bg-surface-raised border-border-subtle p-12">
         <div className="text-center">
           <WifiOff className="w-16 h-16 mx-auto text-text-muted mb-4" />
-          <h3 className="text-xl font-semibold text-text-muted mb-2">
+          <h3 className="text-[14px] font-semibold text-text-muted mb-2">
             {isConnectionError
               ? "Unable to Connect to Server"
               : "Failed to Load History"}

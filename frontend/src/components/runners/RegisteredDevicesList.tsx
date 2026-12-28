@@ -58,6 +58,7 @@ import {
   type DeviceStatusKind,
 } from "./registeredDeviceStatus";
 import {
+  credentialView,
   indexCredentialOverview,
   normalizeDeviceId,
   resolveDevicePosture,
@@ -181,10 +182,44 @@ function NameAndId({ name, id }: { name: string; id: string }) {
   );
 }
 
+function RemovalResults({
+  results,
+  onDismiss,
+}: {
+  results: readonly RemovalResult[];
+  onDismiss: () => void;
+}) {
+  return (
+    <div
+      className="rounded-md border border-border bg-card/30 p-3 text-xs"
+      role="status"
+      data-testid="devices-removal-results"
+    >
+      <ul className="space-y-1">
+        {results.map((r) => (
+          <li key={r.id}>
+            <NameAndId name={r.name} id={r.id} />
+            {": "}
+            {r.refused === null ? (
+              "removed"
+            ) : (
+              <span className="text-destructive">
+                not removed — {r.refused}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+      <Button size="sm" variant="ghost" className="mt-2" onClick={onDismiss}>
+        Dismiss
+      </Button>
+    </div>
+  );
+}
+
 export function RegisteredDevicesList() {
   const {
     data: devices,
-    isLoading,
     error,
     refetch,
     isRefetching,
@@ -207,11 +242,13 @@ export function RegisteredDevicesList() {
     () => indexCredentialOverview(overviewQuery.data?.devices ?? []),
     [overviewQuery.data]
   );
-  const overviewState: OverviewState = overviewQuery.isLoading
-    ? "loading"
-    : overviewQuery.error
-      ? "error"
-      : "ok";
+  // A read that is paused while the browser is offline has neither data nor an
+  // error, and is still not a read.
+  const overviewState: OverviewState = overviewQuery.error
+    ? "error"
+    : overviewQuery.data
+      ? "ok"
+      : "loading";
   const queryClient = useQueryClient();
   const credentials = useDeviceCredentialActions(() => {
     void queryClient.invalidateQueries({ queryKey: CREDENTIAL_OVERVIEW_KEY });
@@ -221,6 +258,24 @@ export function RegisteredDevicesList() {
     const t = setInterval(() => setNowMs(Date.now()), POSTURE_CLOCK_MS);
     return () => clearInterval(t);
   }, []);
+
+  const overviewOf = (device: RegisteredDevice) =>
+    overviewById.get(normalizeDeviceId(device.id));
+  const buildEntries = (rows: readonly RegisteredDevice[]) =>
+    buildDeviceEntries(
+      rows,
+      (device) =>
+        resolveDevicePosture(deviceStatus, device, activeTenantId, nowMs),
+      (device, posture) =>
+        credentialView(
+          posture,
+          overviewOf(device),
+          overviewState,
+          credentials.actionOf(device.id).authorized,
+          nowMs
+        ),
+      nowMs
+    );
 
   const [tab, setTab] = useState<TallyTab>("all");
   // One open row across both groups, by device id, so a poll that re-sorts the
@@ -247,13 +302,27 @@ export function RegisteredDevicesList() {
   const confirmRemoval = async () => {
     if (!removing) return;
     setRemovingBusy(true);
+    // The rows were fixed when the dialog opened. Read again, so a device that
+    // came online since is not removed.
+    const fresh = await refetch();
+    const stillLeftover = new Set(
+      buildEntries(fresh.data ?? [])
+        .filter(isLeftover)
+        .map((e) => e.device.id)
+    );
     const results: RemovalResult[] = [];
     for (const device of removing) {
-      const refused = await deleteMany.mutateAsync(device.id).then(
-        () => null,
-        (err: unknown) =>
-          err instanceof Error && err.message ? err.message : "request failed"
-      );
+      const refused = fresh.isError
+        ? "the device list could not be read again"
+        : !stillLeftover.has(device.id)
+          ? "it has changed since you selected it"
+          : await deleteMany.mutateAsync(device.id).then(
+              () => null,
+              (err: unknown) =>
+                err instanceof Error && err.message
+                  ? err.message
+                  : "request failed"
+            );
       results.push({ id: device.id, name: nameOf(device), refused });
     }
     setRemovals(results);
@@ -262,12 +331,22 @@ export function RegisteredDevicesList() {
     setRemovingBusy(false);
   };
 
+  // Each automatic retry of a first read clears its error. Keep showing the
+  // last one until a read succeeds.
+  const [lastError, setLastError] = useState<Error | null>(null);
+  if (error && error !== lastError) setLastError(error);
+  const failure = devices ? null : (error ?? lastError);
+
+  const removalResults = removals.length > 0 && (
+    <RemovalResults results={removals} onDismiss={() => setRemovals([])} />
+  );
+
   const asOf = dataUpdatedAt
     ? relativeTime(new Date(dataUpdatedAt).toISOString(), { now: nowMs })
     : null;
   const stale = error !== null && devices !== undefined;
 
-  if (error && !devices) {
+  if (failure) {
     return (
       <div className="space-y-3">
         <FilterTabs
@@ -286,7 +365,7 @@ export function RegisteredDevicesList() {
               Failed to Load Devices
             </h2>
             <p className="break-words text-xs text-muted-foreground">
-              {error.message || "An unexpected error occurred."} Trying again
+              {failure.message || "An unexpected error occurred."} Trying again
               automatically.
             </p>
           </div>
@@ -299,22 +378,24 @@ export function RegisteredDevicesList() {
     );
   }
 
-  if (devices?.length === 0 && !stale) return <NoDevices />;
+  if (devices?.length === 0 && !stale)
+    return (
+      <div className="space-y-3">
+        {removalResults}
+        <NoDevices />
+      </div>
+    );
 
-  const entries = orderDevices(
-    buildDeviceEntries(
-      devices ?? [],
-      (device) =>
-        resolveDevicePosture(deviceStatus, device, activeTenantId, nowMs),
-      (device) => overviewById.get(normalizeDeviceId(device.id)),
-      nowMs
-    ),
-    nowMs
-  );
+  const entries = orderDevices(buildEntries(devices ?? []));
   const noReportsAtAll =
     deviceStatus.everSeeded &&
     deviceStatus.error === null &&
-    entries.every((e) => e.posture.source !== "reported");
+    entries.every((e) => e.posture.source === "none");
+  // A tick does not outlive its row's place in the group: a device that comes
+  // back later must be ticked again.
+  const removable = new Set(entries.filter(isLeftover).map((e) => e.device.id));
+  if ([...selected].some((id) => !removable.has(id)))
+    setSelected(new Set([...selected].filter((id) => removable.has(id))));
   const shown =
     tab === "all" ? entries : entries.filter((e) => e.status === tab);
   const leftovers = shown.filter(isLeftover);
@@ -328,6 +409,7 @@ export function RegisteredDevicesList() {
     return (
       <DeviceRow
         entry={entry}
+        overview={overviewOf(entry.device)}
         overviewState={overviewState}
         now={nowMs}
         noReportsAtAll={noReportsAtAll}
@@ -335,7 +417,7 @@ export function RegisteredDevicesList() {
         onAuthenticate={() =>
           void credentials.authenticate(
             id,
-            entry.overview,
+            overviewOf(entry.device),
             entry.posture.credential.kind
           )
         }
@@ -377,43 +459,13 @@ export function RegisteredDevicesList() {
         )}
       </div>
 
-      {removals.length > 0 && (
-        <div
-          className="rounded-md border border-border bg-card/30 p-3 text-xs"
-          role="status"
-          data-testid="devices-removal-results"
-        >
-          <ul className="space-y-1">
-            {removals.map((r) => (
-              <li key={r.id}>
-                <NameAndId name={r.name} id={r.id} />
-                {": "}
-                {r.refused === null ? (
-                  "removed"
-                ) : (
-                  <span className="text-destructive">
-                    not removed — {r.refused}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="mt-2"
-            onClick={() => setRemovals([])}
-          >
-            Dismiss
-          </Button>
-        </div>
-      )}
+      {removalResults}
 
-      {(isLoading || current.length > 0 || leftovers.length === 0) && (
+      {(!devices || current.length > 0 || leftovers.length === 0) && (
         <RecordList
           items={current}
           itemKey={(e) => e.device.id}
-          loaded={!isLoading}
+          loaded={devices !== undefined}
           expandedKey={expandedKey}
           onExpandedKeyChange={setExpandedKey}
           renderRow={renderDevice}
@@ -429,7 +481,7 @@ export function RegisteredDevicesList() {
 
       {leftovers.length > 0 && (
         <CollapsiblePanel
-          title="Never seen"
+          title="Never seen or replaced"
           icon={<Monitor className="h-4 w-4 text-muted-foreground" />}
           summary={
             <span className="font-mono text-xs text-muted-foreground">

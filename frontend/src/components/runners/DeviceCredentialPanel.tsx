@@ -43,6 +43,7 @@ import type { CredentialAction } from "./useDeviceCredentialActions";
 
 export interface DeviceCredentialPanelProps {
   deviceId: string;
+  deviceLabel: string;
   posture: DevicePosture;
   /** This device's overview row, or undefined when the read had none. */
   overview: DeviceCredentialOverviewRow | undefined;
@@ -136,11 +137,14 @@ function MachineKeyLine({
 
 export function AuthenticateButton({
   deviceId,
+  deviceLabel,
   authorizing,
   again,
   onClick,
 }: {
   deviceId: string;
+  /** Names the device to a reader who hears only the button. */
+  deviceLabel: string;
   authorizing: boolean;
   /** An authorization is already waiting. */
   again: boolean;
@@ -152,6 +156,7 @@ export function AuthenticateButton({
       size="sm"
       onClick={onClick}
       disabled={authorizing}
+      aria-label={`${again ? "Authenticate again" : "Authenticate"}: ${deviceLabel}`}
       className="border-brand-primary/50 text-brand-primary hover:bg-brand-primary/10"
       data-testid="device-authenticate-button"
       data-ui-bridge-id={`runners.device.${deviceId}.authenticate`}
@@ -168,6 +173,7 @@ export function AuthenticateButton({
 
 export function DeviceCredentialPanel({
   deviceId,
+  deviceLabel,
   posture,
   overview,
   overviewState,
@@ -296,6 +302,7 @@ export function DeviceCredentialPanel({
           {offerAuthenticate && (
             <AuthenticateButton
               deviceId={deviceId}
+              deviceLabel={deviceLabel}
               authorizing={authorizing}
               again={pending !== null}
               onClick={onAuthenticate}

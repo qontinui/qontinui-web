@@ -889,6 +889,40 @@ describe("RegisteredDevicesList credential panel", () => {
     expect(await buttons(DEVICE_B)).toHaveLength(1);
   });
 
+  it("withdraws the row's key facts when a later overview read fails", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      getRunnersMock.mockResolvedValue([
+        { ...device(DEVICE_A, "box-a"), derivedStatus: "healthy" },
+      ]);
+      overviewMock.mockResolvedValueOnce({
+        devices: [
+          overviewRow(DEVICE_A, {
+            credential_revoked_at: "2026-12-01T00:00:00Z",
+          }),
+        ],
+      });
+      overviewMock.mockRejectedValue(new Error("overview down"));
+      renderList();
+      const row = await rowFor(DEVICE_A);
+      await within(row).findByText("credentials revoked");
+      expect(row).toHaveTextContent("needs you: Authenticate this runner");
+      expect(
+        within(row).getByTestId("device-authenticate-button")
+      ).toHaveAccessibleName(/^Authenticate: runner-box-a /);
+
+      await act(() => vi.advanceTimersByTimeAsync(31_000));
+      expect(screen.getByTestId("devices-key-unknown")).toBeInTheDocument();
+      expect(within(row).queryByTestId("device-key-warning")).toBeNull();
+      expect(row).not.toHaveTextContent("needs you");
+      expect(
+        within(row).queryByTestId("device-authenticate-button")
+      ).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("says once that key state is unknown when the overview cannot be read", async () => {
     getRunnersMock.mockResolvedValue([
       device(DEVICE_A, "box-a"),

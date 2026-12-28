@@ -12,7 +12,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  onlineManager,
+} from "@tanstack/react-query";
 import type { RegisteredDevice } from "@/types/runner";
 
 const getRunnersMock = vi.fn();
@@ -292,9 +296,7 @@ describe("RegisteredDevicesList never-seen group", () => {
       if (id === old2!.id) throw new Error("it is a CI runner");
     });
     renderList();
-    await userEvent.click(
-      await screen.findByText("Never seen", { selector: "h2" })
-    );
+    await userEvent.click(await screen.findByText("Never seen or replaced"));
     const button = screen.getByTestId("devices-deregister-selected");
     expect(button).toBeDisabled();
     // The live device offers no tick box.
@@ -327,6 +329,115 @@ describe("RegisteredDevicesList never-seen group", () => {
       old2!.id,
     ]);
     expect(toastMock.error).not.toHaveBeenCalled();
+  });
+});
+
+describe("RegisteredDevicesList bulk removal re-checks", () => {
+  const old = device("7".repeat(32), null);
+  const openDialog = async () => {
+    await userEvent.click(await screen.findByRole("checkbox"));
+    await userEvent.click(screen.getByTestId("devices-deregister-selected"));
+    await screen.findByTestId("devices-deregister-selected-dialog");
+  };
+  const confirm = () =>
+    userEvent.click(
+      screen.getByTestId("devices-deregister-selected-dialog-confirm")
+    );
+
+  beforeEach(() => {
+    getRunnersMock.mockReset();
+    deleteRunnerMock.mockReset().mockResolvedValue(undefined);
+  });
+
+  it("does not remove a device that came online while the dialog was open", async () => {
+    getRunnersMock.mockResolvedValueOnce([old]);
+    getRunnersMock.mockResolvedValue([online("7".repeat(32))]);
+    renderList();
+    await openDialog();
+    await confirm();
+    expect(
+      await screen.findByTestId("devices-removal-results")
+    ).toHaveTextContent("not removed — it has changed since you selected it");
+    expect(deleteRunnerMock).not.toHaveBeenCalled();
+  });
+
+  it("removes nothing when the list cannot be read again", async () => {
+    getRunnersMock.mockResolvedValueOnce([old]);
+    getRunnersMock.mockRejectedValue(new Error("down"));
+    renderList();
+    await openDialog();
+    await confirm();
+    expect(
+      await screen.findByTestId("devices-removal-results")
+    ).toHaveTextContent(
+      "not removed — the device list could not be read again"
+    );
+    expect(deleteRunnerMock).not.toHaveBeenCalled();
+  });
+
+  it("still reports the results when nothing is left", async () => {
+    getRunnersMock.mockResolvedValueOnce([old]);
+    getRunnersMock.mockResolvedValueOnce([old]);
+    getRunnersMock.mockResolvedValue([]);
+    renderList();
+    await openDialog();
+    await confirm();
+    await screen.findByText("No Registered Devices");
+    expect(screen.getByTestId("devices-removal-results")).toHaveTextContent(
+      "device-7 77777777: removed"
+    );
+  });
+
+  it("forgets a tick when the device leaves the group", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      getRunnersMock.mockResolvedValueOnce([old]);
+      getRunnersMock.mockResolvedValueOnce([online("7".repeat(32))]);
+      getRunnersMock.mockResolvedValue([old]);
+      renderList();
+      act(() => screen.queryByRole("checkbox")?.click());
+      const box = await screen.findByRole("checkbox");
+      act(() => box.click());
+      expect(screen.getByRole("checkbox")).toBeChecked();
+      await act(() => vi.advanceTimersByTimeAsync(31_000));
+      expect(screen.queryByRole("checkbox")).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(31_000));
+      expect(screen.getByRole("checkbox")).not.toBeChecked();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("RegisteredDevicesList before a first read", () => {
+  it("does not say there are no devices while the browser is offline", async () => {
+    getRunnersMock.mockReset().mockResolvedValue([]);
+    onlineManager.setOnline(false);
+    try {
+      renderList();
+      expect(await screen.findByTestId("devices-tally-all")).toHaveTextContent(
+        "–"
+      );
+      expect(screen.queryByText("No devices.")).toBeNull();
+      expect(screen.queryByText("No Registered Devices")).toBeNull();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it("keeps the failure on screen while it retries", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      getRunnersMock.mockReset().mockRejectedValueOnce(new Error("down"));
+      getRunnersMock.mockReturnValue(new Promise(() => {}));
+      renderList();
+      expect(await screen.findByRole("alert")).toHaveTextContent("down");
+      await act(() => vi.advanceTimersByTimeAsync(31_000));
+      expect(getRunnersMock).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole("alert")).toHaveTextContent("down");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

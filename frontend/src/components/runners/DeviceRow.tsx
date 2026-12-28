@@ -7,6 +7,7 @@ import { RecordDetail } from "@/components/console/RecordDetail";
 import { RecordRow } from "@/components/console/RecordRow";
 import { RowTime, StatusBadge } from "@/components/console/statusRow";
 import { absoluteTime, relativeTime } from "@/components/console/time";
+import type { DeviceCredentialOverviewRow } from "@/lib/api/device_credentials";
 import type { RegisteredDevice } from "@/types/runner";
 import {
   AuthenticateButton,
@@ -14,8 +15,6 @@ import {
 } from "./DeviceCredentialPanel";
 import {
   erroredReason,
-  keyWarning,
-  needsAuthentication,
   nextStep,
   rowAttention,
   type DeviceEntry,
@@ -24,7 +23,7 @@ import {
   DEVICE_STATUS_PALETTE,
   deviceRowStatus,
 } from "./registeredDeviceStatus";
-import { credentialView, type OverviewState } from "./deviceCredentialPosture";
+import type { OverviewState } from "./deviceCredentialPosture";
 import { describeTenantBindings } from "./tenantBindings";
 import type { CredentialAction } from "./useDeviceCredentialActions";
 
@@ -90,6 +89,7 @@ function TenantBindingChips({
 
 export interface DeviceRowProps {
   entry: DeviceEntry;
+  overview: DeviceCredentialOverviewRow | undefined;
   overviewState: OverviewState;
   now: number;
   noReportsAtAll: boolean;
@@ -109,6 +109,7 @@ export interface DeviceRowProps {
  */
 export function DeviceRow({
   entry,
+  overview,
   overviewState,
   now,
   noReportsAtAll,
@@ -119,19 +120,13 @@ export function DeviceRow({
   expanded,
   onToggle,
 }: DeviceRowProps) {
-  const { device, posture, overview, status } = entry;
-  const view = credentialView(
-    posture,
-    overview,
-    overviewState,
-    action.authorized,
-    now
-  );
+  const { device, posture, view, status } = entry;
   const pending = view.pending !== null;
-  const step = nextStep(entry, now, pending);
+  const step = nextStep(entry);
   const reason = erroredReason(entry);
-  const warning = keyWarning(overview, now);
+  const { warning } = view;
   const name = device.name || "Unknown Device";
+  const deviceLabel = `${name} ${shortDeviceId(device.id)}`;
   const place = [
     device.hostname &&
       `${device.hostname}${device.port ? `:${device.port}` : ""}`,
@@ -210,9 +205,10 @@ export function DeviceRow({
         </span>
       )}
       <TenantBindingChips bindings={device.tenant_bindings} />
-      {!expanded && needsAuthentication(posture, overview, now) && (
+      {!expanded && view.needsAuthentication && (
         <AuthenticateButton
           deviceId={device.id}
+          deviceLabel={deviceLabel}
           authorizing={action.authorizing}
           again={pending}
           onClick={onAuthenticate}
@@ -265,6 +261,7 @@ export function DeviceRow({
           problems={
             <DeviceCredentialPanel
               deviceId={device.id}
+              deviceLabel={deviceLabel}
               posture={posture}
               overview={overview}
               overviewState={overviewState}
