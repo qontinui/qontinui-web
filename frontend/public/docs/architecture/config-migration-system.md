@@ -2,11 +2,17 @@
 
 ## System Overview
 
-The Config Migration System provides automatic backward compatibility for all historical JSON export formats. When users import old configurations, the system detects the version and applies necessary migrations using an intelligent BFS pathfinding algorithm.
+The Config Migration System converts historical JSON export formats to the current one. Given an old configuration, it detects the version and applies the necessary migrations, whose order it finds with a breadth-first search.
 
-**Current Version:** 2.0.1
+**Current Version:** `CURRENT_VERSION` in `migrations/index.ts`; the diagrams below stop at 2.0.1
 **Location:** `/frontend/src/lib/config-migration/`
-**Pattern:** Client-side, automatic, transparent
+**Pattern:** Client-side
+
+> **Status:** No import screen of the web app uses this engine. Importing one workflow
+> migrates it with `services/workflow-migration.ts`, and a project configuration goes to
+> the backend as it is (`projectService.importConfiguration`). Code that wants an old
+> configuration migrated calls `migrateConfigToLatest()` itself; "Caller" in the diagrams
+> below stands for that code.
 
 ---
 
@@ -15,7 +21,7 @@ The Config Migration System provides automatic backward compatibility for all hi
 ```mermaid
 graph TB
     subgraph "User Layer"
-        A[User Imports JSON] --> B[ConfigImporter]
+        A[Old JSON Config] --> B[Caller]
         B --> C{Version Check}
     end
 
@@ -66,7 +72,7 @@ graph TB
 sequenceDiagram
     participant U as User
     participant UI as Import Dialog
-    participant CI as ConfigImporter
+    participant CI as Caller
     participant ME as MigrationEngine
     participant MR as Migration Registry
     participant M1 as Migration v1→v2
@@ -74,7 +80,7 @@ sequenceDiagram
     participant DB as IndexedDB/State
 
     U->>UI: Upload JSON config
-    UI->>CI: importConfiguration(json)
+    UI->>CI: JSON config
 
     activate CI
     CI->>CI: Parse JSON
@@ -275,7 +281,7 @@ graph TB
     end
 
     subgraph "Migration Registry"
-        H[migrations/index.ts] --> I["Exports:<br/>• CURRENT_VERSION = '2.0.1'<br/>• ALL_MIGRATIONS = [...]"]
+        H[migrations/index.ts] --> I["Exports:<br/>• CURRENT_VERSION<br/>• ALL_MIGRATIONS = [...]"]
         I --> J[migrationV1ToV2]
         I --> K[migrationV2ToV201]
         I --> L[Future Migrations...]
@@ -288,7 +294,7 @@ graph TB
     end
 
     subgraph "Integration Layer"
-        P[ConfigImporter<br/>config-importer.ts] --> Q[Import Entry Point]
+        P[Caller<br/>migrateConfigToLatest] --> Q[Migration Entry Point]
         Q --> R["Calls:<br/>• needsMigration<br/>• migrateToLatest"]
 
         S[ConfigExporter<br/>config-exporter.ts] --> T[Export Entry Point]
@@ -351,7 +357,7 @@ graph TB
     end
 
     subgraph "User Impact"
-        O --> X[ConfigImporter Receives]
+        O --> X[Caller Receives]
         L --> X
         X --> Y{success?}
         Y -->|false| Z[Display Errors to User]
@@ -430,61 +436,6 @@ graph LR
 
 ---
 
-## Integration Points
-
-```mermaid
-graph TB
-    subgraph "User Actions"
-        A[Import File] --> B[Import URL]
-        B --> C[Import Clipboard]
-        C --> D[Import Template]
-    end
-
-    subgraph "UI Components"
-        D --> E[ImportExportDialog.tsx]
-        E --> F[ProjectManager.tsx]
-    end
-
-    subgraph "Import Layer"
-        F --> G[ConfigImporter.ts]
-        G --> H{needsMigration?}
-    end
-
-    subgraph "Migration Layer"
-        H -->|Yes| I[MigrationEngine]
-        H -->|No| J[Direct Import]
-        I --> K[migrateToLatest]
-        K --> L{success?}
-    end
-
-    subgraph "Application Layer"
-        L -->|Yes| M[Apply Config]
-        L -->|No| N[Show Errors]
-        J --> M
-
-        M --> O[Update Workflows]
-        M --> P[Update States]
-        M --> Q[Update Transitions]
-        M --> R[Update Images]
-    end
-
-    subgraph "Storage Layer"
-        O --> S[Zustand State]
-        P --> S
-        Q --> S
-        R --> S
-
-        S --> T[IndexedDB]
-        S --> U[Backend API]
-    end
-
-    style I fill:#e3f2fd
-    style M fill:#c8e6c9
-    style N fill:#ffcdd2
-```
-
----
-
 ## Migration Examples
 
 ### Example 1: Simple Field Rename
@@ -531,8 +482,8 @@ graph LR
 mindmap
   root((Config Migration<br/>System))
     Automatic
-      No user intervention
-      Transparent operation
+      Detects the version
+      Finds the path
       Clear warnings
     Safe
       Original preserved
@@ -652,7 +603,7 @@ graph TB
 - Template: `/frontend/src/lib/config-migration/migrations/example-v2.0.0-to-v2.1.0.ts.example`
 
 **Integration:**
-- Config Importer: `/frontend/src/lib/config-importer.ts`
+- Entry point: `/frontend/src/lib/config-migration/index.ts`
 - Export Schema: `/frontend/src/lib/export-schema.ts`
 
 **Documentation:**
@@ -662,13 +613,13 @@ graph TB
 
 ## Summary
 
-The Config Migration System is a production-ready, intelligent solution for handling backward compatibility of JSON configurations. Key features:
+The Config Migration System converts old JSON configurations to the current format. Key features:
 
-✅ **Automatic** - Detects old versions and migrates transparently
+✅ **Automatic** - Detects the version and finds the migrations, once it is called
 ✅ **Safe** - Preserves original data, rolls back on errors
 ✅ **Optimal** - BFS algorithm finds shortest migration path
 ✅ **Extensible** - Easy to add new migrations via registry pattern
 ✅ **Type-Safe** - Full TypeScript coverage with runtime validation
 ✅ **Observable** - Complete migration history and warning system
 
-**Status:** Production-ready, actively used, well-documented
+**Status:** Complete, but no import screen calls it
