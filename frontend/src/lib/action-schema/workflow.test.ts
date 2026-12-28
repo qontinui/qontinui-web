@@ -383,6 +383,27 @@ describe("Workflow Cloning", () => {
     expect(original).toEqual(before);
   });
 
+  test("a workflow with empty places among its connections can be cloned", () => {
+    const original = baseWorkflow({
+      actions: [click("a"), type_("b")],
+      connections: {
+        a: {
+          main: [[{ action: "b", type: "main", index: 0 }], null],
+          error: null,
+        },
+        b: null,
+      } as unknown as Workflow["connections"],
+    });
+
+    const cloned = cloneWorkflow(original);
+
+    const [a, b] = cloned.actions.map((action) => action.id);
+    expect(cloned.connections[a]).toEqual({
+      main: [[{ action: b, type: "main", index: 0 }], null],
+      error: null,
+    });
+  });
+
   test("a cloned workflow keeps connections of every type", () => {
     const original = baseWorkflow({
       actions: [click("a"), type_("b")],
