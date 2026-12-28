@@ -106,13 +106,13 @@ const KEY_VERBS = {
 
 /** How a click action clicks, such as "left click ×2". */
 function describeClick(type: string, button: string, clicks: unknown): string {
-  if (type === "RIGHT_CLICK") return "Right click";
   if (type === "DOUBLE_CLICK") {
     return button === "left"
       ? "Double click"
       : `Double click with the ${button} button`;
   }
-  return Number(clicks) > 1 ? `${button} click ×${clicks}` : `${button} click`;
+  const verb = type === "RIGHT_CLICK" ? "Right click" : `${button} click`;
+  return Number(clicks) > 1 ? `${verb} ×${clicks}` : verb;
 }
 
 export type InputActionType =

@@ -270,7 +270,8 @@ export function validateProject(
         const targetValidation = validateTargetConfig(
           target,
           actionName,
-          validImageIds
+          validImageIds,
+          states
         );
         if (targetValidation) {
           const issue: ValidationIssue = {
@@ -519,7 +520,8 @@ function formatConditionType(type: string): string {
 function validateTargetConfig(
   target: Record<string, unknown>,
   actionName: string,
-  validImageIds: Set<string>
+  validImageIds: Set<string>,
+  states: State[]
 ): { message: string; isImageRef: boolean; imageId?: string } | null {
   const targetType = target.type as string;
 
@@ -581,10 +583,14 @@ function validateTargetConfig(
       const stateId = target.stateId as string | undefined;
       const imageIds = target.imageIds as string[] | undefined;
       if (!imageIds || imageIds.length === 0) {
+        let problem = 'has target type "State Image" but no state selected';
+        if (stateId) {
+          problem = states.some((state) => state.id === stateId)
+            ? "looks for any image of a state that has no images"
+            : "looks for any image of a state that no longer exists";
+        }
         return {
-          message: stateId
-            ? `Action "${actionName}" looks for any image of a state that has no images`
-            : `Action "${actionName}" has target type "State Image" but no state selected`,
+          message: `Action "${actionName}" ${problem}`,
           isImageRef: false,
         };
       }
