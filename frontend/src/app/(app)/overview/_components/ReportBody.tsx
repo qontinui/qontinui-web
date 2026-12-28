@@ -12,6 +12,11 @@ import { useEffect, useRef, useState } from "react";
 import { useUIComponent } from "@qontinui/ui-bridge/react";
 import { MarkdownView } from "@/components/overview/MarkdownView";
 import {
+  isWithheld,
+  Served,
+  servedText,
+} from "@/components/overview/blocks/served";
+import {
   EditableSection,
   type EditableText,
 } from "@/components/overview/editing/EditableSection";
@@ -27,7 +32,9 @@ export type UpdateReport = (
 ) => Promise<SaveResult<ReportRecord>>;
 
 function asText(report: ReportRecord): EditableText {
+  const withheld = withheldNarrative(report).find((w) => w.slot === "body_md");
   return {
+    withheld: withheld ? withheldBecause(withheld.reason) : null,
     text: report.body_md ?? "",
     version: report.version,
     updatedBy: report.updated_by,
@@ -148,13 +155,17 @@ export function ReportBody({
           // to: the notice saying why takes it. Without a notice, a no-op.
           focusAfterRender(noticeRef);
         }}
-        label={report.title}
+        label={servedText(report.title)}
         onSave={async (text, version) =>
           asEditableResult(await update({ body_md: text }, version))
         }
         uiBridgeId={`${uiBridgeId}.body`}
       >
-        {body.trim() ? (
+        {isWithheld(body) ? (
+          <p className="text-[15px]">
+            <Served text={body} />
+          </p>
+        ) : body.trim() ? (
           <MarkdownView headingOffset={1}>{body}</MarkdownView>
         ) : (
           <p
