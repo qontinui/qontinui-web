@@ -106,10 +106,13 @@ async def test_merge_keeps_what_the_project_says_about_itself(door: _Import) -> 
         "created": "2025-05-05T00:00:00Z",
         "modified": "2025-05-05T00:00:00Z",
         "tags": ["login"],
+        "description": "",
+        "license": None,
     }
     door.project.configuration["metadata"] = own
     imported = _configuration("new")
     imported["metadata"]["description"] = "Made by a generator"
+    imported["metadata"]["license"] = "MIT"
 
     response = await door.send({"configuration": imported, "merge": True})
 
@@ -122,7 +125,32 @@ async def test_merge_keeps_what_the_project_says_about_itself(door: _Import) -> 
         "created": "2025-05-05T00:00:00Z",
         "tags": ["login"],
         "description": "Made by a generator",
+        "license": "MIT",
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("own", "imported", "merged"),
+    [
+        ("2.0.0", "2.12.0", "2.0.0"),
+        ("2.12.0", "2.9.0", "2.9.0"),
+        (None, "2.12.0", "2.12.0"),
+    ],
+)
+async def test_merge_has_the_older_version_of_the_content_it_holds(
+    door: _Import, own: str | None, imported: str, merged: str
+) -> None:
+    if own is None:
+        door.project.configuration = {"version": "1.0.0"}
+    else:
+        door.project.configuration["version"] = own
+    configuration = {**_configuration("new"), "version": imported}
+
+    response = await door.send({"configuration": configuration, "merge": True})
+
+    assert response.status_code == 200, response.text
+    assert door.project.configuration["version"] == merged
 
 
 @pytest.mark.asyncio
