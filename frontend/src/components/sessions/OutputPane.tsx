@@ -10,6 +10,9 @@
  *   1. Fetch the warm-tier history (`GET /sessions/:id/output?tier=warm`),
  *      decode each chunk's base64 → raw bytes, and write them to the
  *      terminal oldest→newest. Record each `chunk_offset` in a seen-set.
+ *      When the session is closed and the warm tier holds nothing, read
+ *      the cold archive instead: coord sweeps a closed session's warm rows
+ *      once they are archived, so the archive is then the only copy.
  *   2. Subscribe to the session's `output_chunk` SSE frames (the existing
  *      `/sessions/:id/events` stream carries them as `event: live`), and
  *      append any chunk whose `chunk_offset` isn't already in the seen-set.
@@ -58,6 +61,32 @@ function decodeChunk(payloadB64: string): Uint8Array {
   return bytes;
 }
 
+/** How much of the archive the terminal is given: its newest bytes. */
+export const ARCHIVE_TAIL_BYTES = 2 * 1024 * 1024;
+
+/**
+ * The newest `maxBytes` of an archived base64 payload. The cold tier returns
+ * the whole archive as one chunk, which can be many MiB, and the terminal
+ * keeps only its scrollback. A cut payload starts after its first newline, when
+ * it has one, so the terminal is not handed half an escape sequence.
+ */
+export function decodeArchiveTail(
+  payloadB64: string,
+  maxBytes: number = ARCHIVE_TAIL_BYTES
+): { bytes: Uint8Array; cut: boolean } {
+  // Four base64 characters carry three bytes, so cut on a group boundary.
+  const maxChars = Math.ceil(maxBytes / 3) * 4;
+  if (payloadB64.length <= maxChars) {
+    return { bytes: decodeChunk(payloadB64), cut: false };
+  }
+  const tail = decodeChunk(payloadB64.slice(payloadB64.length - maxChars));
+  const newline = tail.indexOf(0x0a);
+  return {
+    bytes: newline === -1 ? tail : tail.subarray(newline + 1),
+    cut: true,
+  };
+}
+
 function intentOf(intent: SessionRow["intent"]): SessionIntent {
   if (intent && typeof intent === "object") {
     return intent as SessionIntent;
@@ -65,11 +94,17 @@ function intentOf(intent: SessionRow["intent"]): SessionIntent {
   return { purpose: "" };
 }
 
-type PaneStatus = "loading" | "live" | "unavailable" | "stream-error";
+type PaneStatus =
+  | "loading"
+  | "live"
+  | "archive"
+  | "unavailable"
+  | "stream-error";
 
 export function OutputPane({ session }: OutputPaneProps) {
   const intent = intentOf(session.intent);
   const shareOutput = intent.share_output === true;
+  const sessionClosed = session.state === "closed";
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -79,9 +114,13 @@ export function OutputPane({ session }: OutputPaneProps) {
   // written once. Held in a ref so the live-tail callback always sees the
   // latest set without re-subscribing.
   const seenOffsetsRef = useRef<Set<number>>(new Set());
+  // The archive is in this terminal already, so a session that closes again
+  // does not get it a second time.
+  const archiveWrittenRef = useRef(false);
 
   const [status, setStatus] = useState<PaneStatus>("loading");
   const [chunkCount, setChunkCount] = useState(0);
+  const [archiveCut, setArchiveCut] = useState(false);
 
   // Mount xterm + fit addon once per session. The terminal is read-only:
   // stdin disabled, no key handler, no cursor blink.
@@ -131,6 +170,7 @@ export function OutputPane({ session }: OutputPaneProps) {
       termRef.current = null;
       fitRef.current = null;
       seenOffsetsRef.current = new Set();
+      archiveWrittenRef.current = false;
     };
   }, [shareOutput, session.id]);
 
@@ -156,6 +196,23 @@ export function OutputPane({ session }: OutputPaneProps) {
       return true;
     };
 
+    const appendLive = (chunk: OutputChunk) => {
+      if (!appendChunk(chunk)) return;
+      setChunkCount((c) => c + 1);
+      // Live output means coord IS publishing, whatever the bootstrap found:
+      // the session was revived, or its first read failed.
+      setStatus((s) => (s === "unavailable" || s === "archive" ? "live" : s));
+    };
+
+    // Live chunks that arrive during the archive read are held back until the
+    // older, archived text is in the terminal. `null` when nothing is held.
+    let held: OutputChunk[] | null = null;
+    const releaseHeld = () => {
+      const chunks = held ?? [];
+      held = null;
+      chunks.forEach(appendLive);
+    };
+
     // 1. Bootstrap from warm history. Subscribe to the live tail
     //    regardless of the fetch outcome so a session that only just
     //    started sharing (empty warm tier) still streams.
@@ -177,6 +234,28 @@ export function OutputPane({ session }: OutputPaneProps) {
           if (appendChunk(chunk)) writtenFromHistory += 1;
         }
         setChunkCount((c) => c + writtenFromHistory);
+        if (sessionClosed && seenOffsetsRef.current.size === 0) {
+          // Nothing warm for a closed session: its output, if any, is in
+          // the archive. A miss (no chunks) and a failed read both land on
+          // "unavailable", never on an empty "live" terminal.
+          if (!archiveWrittenRef.current) {
+            held = [];
+            const archive = await getSessionOutput(session.id, {
+              tier: "cold",
+              signal: ctrl.signal,
+            });
+            if (cancelled) return;
+            for (const chunk of archive.chunks) {
+              const { bytes, cut } = decodeArchiveTail(chunk.payload_b64);
+              termRef.current?.write(bytes);
+              archiveWrittenRef.current = true;
+              setArchiveCut(cut);
+            }
+          }
+          setStatus(archiveWrittenRef.current ? "archive" : "unavailable");
+          releaseHeld();
+          return;
+        }
         setStatus("live");
       } catch (err) {
         if (cancelled || (err as { name?: string })?.name === "AbortError") {
@@ -184,7 +263,8 @@ export function OutputPane({ session }: OutputPaneProps) {
         }
         // Coord may not yet serve the Phase 8 output endpoints (PR #130
         // not deployed) — surface "unavailable" but keep live-tailing.
-        setStatus("unavailable");
+        setStatus(archiveWrittenRef.current ? "archive" : "unavailable");
+        releaseHeld();
       }
     })();
 
@@ -192,12 +272,8 @@ export function OutputPane({ session }: OutputPaneProps) {
     const unsubscribe = subscribeSessionOutput(session.id, {
       onChunk: (chunk) => {
         if (cancelled) return;
-        if (appendChunk(chunk)) {
-          setChunkCount((c) => c + 1);
-          // First live chunk after an "unavailable" bootstrap means coord
-          // IS publishing — promote the status.
-          setStatus((s) => (s === "unavailable" ? "live" : s));
-        }
+        if (held) held.push(chunk);
+        else appendLive(chunk);
       },
       onError: () => {
         if (cancelled) return;
@@ -210,7 +286,7 @@ export function OutputPane({ session }: OutputPaneProps) {
       ctrl.abort();
       unsubscribe();
     };
-  }, [shareOutput, session.id]);
+  }, [shareOutput, session.id, sessionClosed]);
 
   if (!shareOutput) {
     return (
@@ -266,6 +342,16 @@ export function OutputPane({ session }: OutputPaneProps) {
               live · {chunkCount} chunks
             </Badge>
           )}
+          {status === "archive" && (
+            <Badge
+              variant="outline"
+              className="text-[10px] text-muted-foreground"
+              data-ui-bridge-id="sessions.detail-output-status"
+              data-output-status="archive"
+            >
+              {archiveCut ? "from archive · newest 2 MiB" : "from archive"}
+            </Badge>
+          )}
           {status === "unavailable" && (
             <Badge
               variant="outline"
@@ -295,9 +381,9 @@ export function OutputPane({ session }: OutputPaneProps) {
             className="mb-2 text-xs italic text-muted-foreground"
             data-ui-bridge-id="sessions.detail-output-unavailable-note"
           >
-            No recorded output yet. The session may have just started sharing,
-            or the coordination layer is not yet serving stored output. Live
-            chunks will appear here as the session emits them.
+            {sessionClosed
+              ? "No stored output could be read for this closed session."
+              : "No recorded output yet. The session may have just started sharing, or the coordination layer is not yet serving stored output. Live chunks will appear here as the session emits them."}
           </p>
         )}
         <div
