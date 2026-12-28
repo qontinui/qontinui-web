@@ -30,6 +30,9 @@ import { Screenshot } from "../types/Screenshot";
 import type { ProjectSettings } from "../types/project-settings";
 import { createLogger } from "@/lib/logger";
 import { moveFlatFindOverrides } from "@/lib/action-schema/shared/find-overrides";
+import { getRetryCount } from "@/lib/action-schema/shared/retry-count";
+import type { ExecutionSettings } from "@/lib/action-schema/shared/timing-config";
+import { toWholeNumber } from "@/lib/action-schema/shared/whole-number";
 
 const log = createLogger("ConfigExporter");
 
@@ -389,14 +392,6 @@ export class ConfigExporter {
     return actions
       .filter((action) => action != null)
       .map((action) => {
-        const actionWithExtras = action as Action & {
-          base?: Record<string, unknown>;
-          execution?: Record<string, unknown>;
-          timeout?: number;
-          retryCount?: number;
-          continueOnError?: boolean;
-        };
-
         const exported: ExportAction = {
           id: action.id,
           type: action.type as ExportAction["type"],
@@ -413,19 +408,34 @@ export class ConfigExporter {
           exported.position = action.position;
         }
 
-        // Export timeout and retry settings
-        if (actionWithExtras.timeout !== undefined) {
-          exported.timeout = actionWithExtras.timeout;
-        }
-        if (actionWithExtras.retryCount !== undefined) {
-          exported.retryCount = actionWithExtras.retryCount;
-        }
-        if (actionWithExtras.continueOnError !== undefined) {
-          exported.continueOnError = actionWithExtras.continueOnError;
+        const execution = this.exportExecution(action);
+        if (execution) {
+          exported.execution = execution;
         }
 
         return exported;
       });
+  }
+
+  /**
+   * The action's timeout, retries and what a failure does, or undefined when
+   * it sets none of them. Older projects and templates hold some of these
+   * beside the config; one in `execution` wins.
+   */
+  private exportExecution(action: Action): ExecutionSettings | undefined {
+    const beside = action as Action & {
+      timeout?: unknown;
+      continueOnError?: boolean;
+    };
+    const settings: ExecutionSettings = {
+      ...action.execution,
+      timeout: toWholeNumber(action.execution?.timeout ?? beside.timeout),
+      retryCount: getRetryCount(action),
+      continueOnError:
+        action.execution?.continueOnError ?? beside.continueOnError,
+    };
+    const set = Object.entries(settings).filter(([, value]) => value != null);
+    return set.length > 0 ? Object.fromEntries(set) : undefined;
   }
 
   /**

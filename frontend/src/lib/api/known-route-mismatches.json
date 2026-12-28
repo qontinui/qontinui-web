@@ -505,13 +505,6 @@
   },
   {
     "file": "services/project-service.ts",
-    "method": "GET",
-    "path": "/api/v1/export/{param}/configuration",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "services/project-service.ts",
     "method": "POST",
     "path": "/api/v1/export/{param}/import",
     "reason": "dead",

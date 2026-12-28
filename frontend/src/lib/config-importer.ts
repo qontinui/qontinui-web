@@ -316,19 +316,16 @@ export class ConfigImporter {
       position: action.position || [0, 0],
     };
 
-    if (action.timeout !== undefined) {
-      if (!imported.execution) imported.execution = {};
-      (imported.execution as Record<string, unknown>).timeout = action.timeout;
-    }
-    if (action.retryCount !== undefined) {
-      if (!imported.execution) imported.execution = {};
-      (imported.execution as Record<string, unknown>).retryCount =
-        action.retryCount;
-    }
-    if (action.continueOnError !== undefined) {
-      if (!imported.execution) imported.execution = {};
-      (imported.execution as Record<string, unknown>).continueOnError =
-        action.continueOnError;
+    const execution = {
+      ...(action.timeout !== undefined && { timeout: action.timeout }),
+      ...(action.retryCount !== undefined && { retryCount: action.retryCount }),
+      ...(action.continueOnError !== undefined && {
+        continueOnError: action.continueOnError,
+      }),
+      ...action.execution,
+    };
+    if (Object.keys(execution).length > 0) {
+      imported.execution = execution;
     }
 
     return imported;

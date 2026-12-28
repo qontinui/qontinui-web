@@ -261,6 +261,29 @@ describe("ConfigImporter", () => {
       expect(action.type).toBe("CLICK");
     });
 
+    it("keeps execution settings, also those an older file holds beside the config", async () => {
+      const click = { type: "CLICK" as const, config: {} };
+      const config = createTestConfig({
+        workflows: [
+          createTestWorkflow({
+            actions: [
+              { ...click, id: "current", execution: { retryCount: 2 } },
+              { ...click, id: "older", timeout: 5000, retryCount: 3 },
+              { ...click, id: "none" },
+            ],
+          }),
+        ],
+      });
+
+      const { workflows } = await importer.importConfiguration(config);
+
+      expect(workflows[0]!.actions.map((action) => action.execution)).toEqual([
+        { retryCount: 2 },
+        { timeout: 5000, retryCount: 3 },
+        undefined,
+      ]);
+    });
+
     it("should detect and import actions with config", async () => {
       const config = createTestConfig({
         workflows: [

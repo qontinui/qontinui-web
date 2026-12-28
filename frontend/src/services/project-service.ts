@@ -132,17 +132,4 @@ export class ProjectService {
     }
     return response.json();
   }
-
-  /**
-   * Get the raw configuration JSON for a project.
-   */
-  async getConfiguration(projectId: string): Promise<Record<string, unknown>> {
-    const response = await this.httpClient.fetch(
-      `${this.apiUrl}/api/v1/export/${projectId}/configuration`
-    );
-    if (!response.ok) {
-      throw new Error("Failed to get project configuration");
-    }
-    return response.json();
-  }
 }

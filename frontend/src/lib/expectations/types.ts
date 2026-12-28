@@ -252,10 +252,6 @@ export interface ActionExpectations {
   capture_checkpoint_after?: boolean;
   /** Name of checkpoint to create (if capture_checkpoint_* is true) */
   checkpoint_name?: string;
-  /** Number of times to retry this action if it fails */
-  max_retries?: number;
-  /** Time to wait between retry attempts for this action (ms) */
-  retry_delay_ms?: number;
   /** Maximum allowed duration for this specific action (ms) */
   max_duration_ms?: number;
   /** The state that should be active after this action completes */

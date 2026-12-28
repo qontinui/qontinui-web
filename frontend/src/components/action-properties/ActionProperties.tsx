@@ -10,6 +10,10 @@ import { Action } from "./types";
 import { ActionExpectationsEditor } from "@/components/expectations/ActionExpectationsEditor";
 import { ActionExpectations } from "@/lib/expectations";
 import {
+  getRetryCount,
+  withRetryCount,
+} from "@/lib/action-schema/shared/retry-count";
+import {
   getWorkflowVariableNames,
   mergeVariables,
 } from "@/lib/workflow-variables";
@@ -205,6 +209,11 @@ export function ActionProperties({
       <ActionExpectationsEditor
         expectations={action.expectations}
         onChange={handleExpectationsChange}
+        actionType={action.type}
+        retryCount={getRetryCount(action)}
+        onRetryCountChange={(count) =>
+          onUpdateAction(withRetryCount(action, count))
+        }
       />
     </div>
   );

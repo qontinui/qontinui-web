@@ -62,6 +62,7 @@
  * - All workflows now in unified graph format with viewMode metadata
  */
 
+import type { ExecutionSettings as ActionExecutionSettings } from "./action-schema/shared/timing-config";
 import type { WorkflowExpectations, ActionExpectations } from "./expectations";
 
 // Import Category and Context types from qontinui-schemas (single source of truth)
@@ -177,6 +178,8 @@ export interface Action {
   name?: string;
   config: ActionConfig;
   position?: [number, number]; // [x, y] coordinates for graph visualization
+  execution?: ActionExecutionSettings; // How often to try again, what a failure does
+  // Older files hold these beside the config
   timeout?: number;
   retryCount?: number;
   continueOnError?: boolean;
@@ -240,8 +243,8 @@ export type ActionType =
 export interface ActionConfig {
   // === Base ActionConfig Properties (inherited by all actions) ===
   // Timing control
-  pauseBeforeBegin?: number; // Pause before action starts (seconds)
-  pauseAfterEnd?: number; // Pause after action completes (seconds)
+  pauseBeforeBegin?: number; // Pause before action starts (milliseconds)
+  pauseAfterEnd?: number; // Pause after action completes (milliseconds)
 
   // Behavior control
   illustrate?: "YES" | "NO" | "USE_GLOBAL"; // Override global illustration setting
@@ -285,7 +288,6 @@ export interface ActionConfig {
   captureImage?: boolean; // Capture image of match for logging
   useDefinedRegion?: boolean; // Use defined regions instead of searching
   maxMatchesToActOn?: number; // Maximum matches to act on
-  searchDuration?: number; // Search duration in seconds
   searchType?: "FIRST" | "ALL" | "BEST" | "EACH"; // Type of search
   maxMatches?: number; // Maximum matches to return
   minMatches?: number; // Minimum matches required for success
@@ -353,13 +355,13 @@ export interface ActionConfig {
   // === Click Options ===
   numberOfClicks?: number; // Number of clicks (1 = single, 2 = double, etc.)
   mouseButton?: "LEFT" | "RIGHT" | "MIDDLE"; // Mouse button to use
-  pressDuration?: number; // How long to hold button (seconds)
+  pressDuration?: number; // How long to hold button (milliseconds)
   pauseAfterPress?: number; // Pause after pressing
   pauseAfterRelease?: number; // Pause after releasing
 
   // === Type Options ===
   text?: string; // Text to type
-  typeDelay?: number; // Delay between keystrokes (seconds)
+  typeDelay?: number; // Delay between keystrokes (milliseconds)
   modifiers?: string; // Modifier keys (e.g., "SHIFT", "CTRL+ALT")
 
   // === Key Press Options ===
@@ -382,10 +384,9 @@ export interface ActionConfig {
 
   // === Move Options ===
   moveInstantly?: boolean; // Instant vs animated movement
-  moveSpeed?: number; // Speed of animated movement (seconds)
 
   // === Wait Options ===
-  duration?: number; // Wait duration (seconds)
+  duration?: number; // Wait duration (milliseconds)
   waitFor?: "time" | "image" | "state" | "condition"; // What to wait for
   conditionCheckInterval?: number; // Check interval for conditions
   logProgress?: boolean; // Log wait progress

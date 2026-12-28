@@ -7,10 +7,35 @@ import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Camera } from "lucide-react";
 import type { ActionExpectations } from "@/lib/expectations/types";
+import { toWholeNumber } from "@/lib/action-schema/shared/whole-number";
 
 interface ActionExpectationsEditorProps {
   expectations: ActionExpectations | undefined;
   onChange: (expectations: ActionExpectations) => void;
+  actionType: string;
+  /** How often to try again, or undefined for the run's default */
+  retryCount: number | undefined;
+  onRetryCountChange: (count: number | undefined) => void;
+}
+
+/** What a further try does again, for actions that a user would notice. */
+const REPEATED: Record<string, string> = {
+  CLICK: "click",
+  DOUBLE_CLICK: "click",
+  RIGHT_CLICK: "click",
+  TYPE: "typing",
+  KEY_PRESS: "key press",
+  HOTKEY: "key press",
+};
+
+function describeRetries(actionType: string, retryCount: number | undefined) {
+  if (retryCount === undefined) return "Uses the run's default";
+  if (retryCount === 0) return "1 try in all";
+  const total = `${retryCount + 1} tries in all`;
+  const repeated = REPEATED[actionType];
+  return repeated
+    ? `${total}. Each further try repeats the ${repeated}.`
+    : total;
 }
 
 /**
@@ -20,11 +45,14 @@ interface ActionExpectationsEditorProps {
  * Provides controls for:
  * - Terminal on failure behavior
  * - Checkpoint capture settings
- * - Retry configuration
+ * - How often to try again
  */
 export function ActionExpectationsEditor({
   expectations,
   onChange,
+  actionType,
+  retryCount,
+  onRetryCountChange,
 }: ActionExpectationsEditorProps) {
   const current = expectations || {};
 
@@ -118,48 +146,28 @@ export function ActionExpectationsEditor({
         </div>
 
         {/* Retry Configuration */}
-        <div className="pt-3 border-t border-border-default space-y-3">
-          <div className="space-y-2">
-            <Label className="text-xs text-text-muted">Max Retries</Label>
+        <div className="space-y-2 pt-3 border-t border-border-default">
+          <Label htmlFor="retry-count" className="text-xs text-text-muted">
+            If this fails, try again
+          </Label>
+          <div className="flex items-center gap-2">
             <Input
+              id="retry-count"
               type="number"
               min="0"
               step="1"
-              placeholder="0"
-              value={current.max_retries ?? ""}
+              value={retryCount ?? ""}
               onChange={(e) =>
-                updateField(
-                  "max_retries",
-                  e.target.value ? parseInt(e.target.value) : undefined
-                )
+                onRetryCountChange(toWholeNumber(e.target.value))
               }
+              aria-describedby="retry-count-help"
               className="bg-transparent border-border-default text-sm"
             />
-            <p className="text-xs text-text-muted">
-              Number of times to retry on failure
-            </p>
+            <span className="text-xs text-text-muted">times</span>
           </div>
-
-          <div className="space-y-2">
-            <Label className="text-xs text-text-muted">Retry Delay (ms)</Label>
-            <Input
-              type="number"
-              min="0"
-              step="100"
-              placeholder="1000"
-              value={current.retry_delay_ms ?? ""}
-              onChange={(e) =>
-                updateField(
-                  "retry_delay_ms",
-                  e.target.value ? parseInt(e.target.value) : undefined
-                )
-              }
-              className="bg-transparent border-border-default text-sm"
-            />
-            <p className="text-xs text-text-muted">
-              Delay between retry attempts
-            </p>
-          </div>
+          <p id="retry-count-help" className="text-xs text-text-muted">
+            {describeRetries(actionType, retryCount)}
+          </p>
         </div>
 
         {/* Max Duration */}

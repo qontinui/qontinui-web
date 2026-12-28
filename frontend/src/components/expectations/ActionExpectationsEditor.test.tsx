@@ -31,12 +31,21 @@ function Harness(props: {
         setValue(v);
         props.onChange?.(v);
       }}
+      actionType="FIND"
+      retryCount={undefined}
+      onRetryCountChange={() => {}}
     />
   );
 }
 
 describe("ActionExpectationsEditor", () => {
   const mockOnChange = vi.fn();
+  const props = {
+    onChange: mockOnChange,
+    actionType: "FIND",
+    retryCount: undefined,
+    onRetryCountChange: vi.fn(),
+  };
 
   beforeEach(() => {
     mockOnChange.mockClear();
@@ -44,30 +53,22 @@ describe("ActionExpectationsEditor", () => {
 
   describe("Rendering", () => {
     it("should render all fields", () => {
-      render(
-        <ActionExpectationsEditor
-          expectations={undefined}
-          onChange={mockOnChange}
-        />
-      );
+      render(<ActionExpectationsEditor {...props} expectations={undefined} />);
 
       expect(screen.getByText("Action Expectations")).toBeInTheDocument();
       expect(screen.getByText("Terminal on Failure")).toBeInTheDocument();
       expect(screen.getByText("Capture on Failure")).toBeInTheDocument();
       expect(screen.getByText("Capture After Action")).toBeInTheDocument();
-      expect(screen.getByText("Max Retries")).toBeInTheDocument();
-      expect(screen.getByText("Retry Delay (ms)")).toBeInTheDocument();
+      expect(screen.getByLabelText("If this fails, try again")).toHaveValue(
+        null
+      );
+      expect(screen.queryByText("Retry Delay (ms)")).toBeNull();
       expect(screen.getByText("Max Duration (ms)")).toBeInTheDocument();
       expect(screen.getByText("Expected State After")).toBeInTheDocument();
     });
 
     it("should render with undefined expectations", () => {
-      render(
-        <ActionExpectationsEditor
-          expectations={undefined}
-          onChange={mockOnChange}
-        />
-      );
+      render(<ActionExpectationsEditor {...props} expectations={undefined} />);
 
       const switches = screen.getAllByRole("switch");
       expect(switches).toHaveLength(3); // terminal, capture on failure, capture after
@@ -79,22 +80,15 @@ describe("ActionExpectationsEditor", () => {
         capture_checkpoint_on_failure: true,
         capture_checkpoint_after: true,
         checkpoint_name: "test-checkpoint",
-        max_retries: 3,
-        retry_delay_ms: 2000,
         max_duration_ms: 10000,
         expected_state_after: "logged-in",
       };
 
       render(
-        <ActionExpectationsEditor
-          expectations={expectations}
-          onChange={mockOnChange}
-        />
+        <ActionExpectationsEditor {...props} expectations={expectations} />
       );
 
       expect(screen.getByDisplayValue("test-checkpoint")).toBeInTheDocument();
-      expect(screen.getByDisplayValue("3")).toBeInTheDocument();
-      expect(screen.getByDisplayValue("2000")).toBeInTheDocument();
       expect(screen.getByDisplayValue("10000")).toBeInTheDocument();
       expect(screen.getByDisplayValue("logged-in")).toBeInTheDocument();
     });
@@ -104,12 +98,7 @@ describe("ActionExpectationsEditor", () => {
     it("should toggle is_terminal_on_failure", async () => {
       const user = userEvent.setup();
 
-      render(
-        <ActionExpectationsEditor
-          expectations={undefined}
-          onChange={mockOnChange}
-        />
-      );
+      render(<ActionExpectationsEditor {...props} expectations={undefined} />);
 
       const switches = screen.getAllByRole("switch");
       const terminalSwitch = switches[0];
@@ -126,12 +115,7 @@ describe("ActionExpectationsEditor", () => {
     });
 
     it("should default to false", () => {
-      render(
-        <ActionExpectationsEditor
-          expectations={undefined}
-          onChange={mockOnChange}
-        />
-      );
+      render(<ActionExpectationsEditor {...props} expectations={undefined} />);
 
       const switches = screen.getAllByRole("switch");
       const terminalSwitch = switches[0] as HTMLInputElement;
@@ -145,12 +129,7 @@ describe("ActionExpectationsEditor", () => {
     it("should toggle capture_checkpoint_on_failure", async () => {
       const user = userEvent.setup();
 
-      render(
-        <ActionExpectationsEditor
-          expectations={undefined}
-          onChange={mockOnChange}
-        />
-      );
+      render(<ActionExpectationsEditor {...props} expectations={undefined} />);
 
       const switches = screen.getAllByRole("switch");
       const captureFailureSwitch = switches[1];
@@ -167,12 +146,7 @@ describe("ActionExpectationsEditor", () => {
     });
 
     it("should default to false", () => {
-      render(
-        <ActionExpectationsEditor
-          expectations={undefined}
-          onChange={mockOnChange}
-        />
-      );
+      render(<ActionExpectationsEditor {...props} expectations={undefined} />);
 
       const switches = screen.getAllByRole("switch");
       const captureFailureSwitch = switches[1] as HTMLInputElement;
@@ -185,12 +159,7 @@ describe("ActionExpectationsEditor", () => {
     it("should toggle capture_checkpoint_after", async () => {
       const user = userEvent.setup();
 
-      render(
-        <ActionExpectationsEditor
-          expectations={undefined}
-          onChange={mockOnChange}
-        />
-      );
+      render(<ActionExpectationsEditor {...props} expectations={undefined} />);
 
       const switches = screen.getAllByRole("switch");
       const captureAfterSwitch = switches[2];
@@ -274,96 +243,62 @@ describe("ActionExpectationsEditor", () => {
     });
   });
 
-  describe("Retry Configuration", () => {
-    it("should update max_retries", async () => {
-      const user = userEvent.setup();
-
-      render(
-        <ActionExpectationsEditor
-          expectations={undefined}
-          onChange={mockOnChange}
-        />
-      );
-
-      const input = screen.getByPlaceholderText("0");
-      await user.clear(input);
-      await user.type(input, "5");
-
-      await waitFor(() => {
-        expect(mockOnChange).toHaveBeenCalledWith(
-          expect.objectContaining({
-            max_retries: 5,
-          })
+  describe("Retry count", () => {
+    const show = (actionType: string, initial?: number) => {
+      const changes: Array<number | undefined> = [];
+      function Retries() {
+        const [count, setCount] = useState(initial);
+        return (
+          <ActionExpectationsEditor
+            {...props}
+            expectations={undefined}
+            actionType={actionType}
+            retryCount={count}
+            onRetryCountChange={(next) => {
+              changes.push(next);
+              setCount(next);
+            }}
+          />
         );
-      });
-    });
-
-    it("should clear max_retries when input is cleared", async () => {
-      const user = userEvent.setup();
-      const expectations: ActionExpectations = {
-        max_retries: 3,
+      }
+      render(<Retries />);
+      return {
+        changes,
+        field: screen.getByRole("spinbutton", {
+          name: "If this fails, try again",
+        }),
       };
+    };
 
-      render(
-        <ActionExpectationsEditor
-          expectations={expectations}
-          onChange={mockOnChange}
-        />
-      );
-
-      const input = screen.getByDisplayValue("3");
-      await user.clear(input);
-
-      await waitFor(() => {
-        expect(mockOnChange).toHaveBeenCalledWith(
-          expect.objectContaining({
-            max_retries: undefined,
-          })
-        );
-      });
+    it("is empty and names the run's default when unset", () => {
+      const { field } = show("FIND");
+      expect(field).toHaveValue(null);
+      expect(field).toHaveAccessibleDescription("Uses the run's default");
     });
 
-    it("should update retry_delay_ms", async () => {
-      const user = userEvent.setup();
-
-      render(<Harness onChange={mockOnChange} />);
-
-      const input = screen.getByPlaceholderText("1000");
-      await user.clear(input);
-      await user.type(input, "3000");
-
-      await waitFor(() => {
-        expect(mockOnChange).toHaveBeenCalledWith(
-          expect.objectContaining({
-            retry_delay_ms: 3000,
-          })
-        );
-      });
+    it("says how many tries there are in all", async () => {
+      const { field, changes } = show("FIND");
+      await userEvent.type(field, "2");
+      expect(changes).toEqual([2]);
+      expect(field).toHaveAccessibleDescription("3 tries in all");
     });
 
-    it("should clear retry_delay_ms when input is cleared", async () => {
-      const user = userEvent.setup();
-      const expectations: ActionExpectations = {
-        retry_delay_ms: 2000,
-      };
+    it("keeps 0 apart from unset", async () => {
+      const { field, changes } = show("CLICK", 3);
+      await userEvent.clear(field);
+      expect(field).toHaveAccessibleDescription("Uses the run's default");
+      await userEvent.type(field, "0");
+      expect(changes).toEqual([undefined, 0]);
+      expect(field).toHaveValue(0);
+      expect(field).toHaveAccessibleDescription("1 try in all");
+    });
 
-      render(
-        <ActionExpectationsEditor
-          expectations={expectations}
-          onChange={mockOnChange}
-        />
-      );
-
-      const input = screen.getByDisplayValue("2000");
-      await user.clear(input);
-
-      await waitFor(() => {
-        expect(mockOnChange).toHaveBeenCalledWith(
-          expect.objectContaining({
-            retry_delay_ms: undefined,
-          })
-        );
-      });
+    it.each([
+      ["CLICK", "3 tries in all. Each further try repeats the click."],
+      ["TYPE", "3 tries in all. Each further try repeats the typing."],
+      ["HOTKEY", "3 tries in all. Each further try repeats the key press."],
+    ])("says what a further try of %s repeats", (type, text) => {
+      expect(show(type, 2).field).toHaveAccessibleDescription(text);
     });
   });
 
@@ -392,10 +327,7 @@ describe("ActionExpectationsEditor", () => {
       };
 
       render(
-        <ActionExpectationsEditor
-          expectations={expectations}
-          onChange={mockOnChange}
-        />
+        <ActionExpectationsEditor {...props} expectations={expectations} />
       );
 
       const input = screen.getByDisplayValue("10000");
@@ -436,10 +368,7 @@ describe("ActionExpectationsEditor", () => {
       };
 
       render(
-        <ActionExpectationsEditor
-          expectations={expectations}
-          onChange={mockOnChange}
-        />
+        <ActionExpectationsEditor {...props} expectations={expectations} />
       );
 
       const input = screen.getByDisplayValue("logged-in");
@@ -459,20 +388,15 @@ describe("ActionExpectationsEditor", () => {
     it("should handle multiple field updates", async () => {
       const user = userEvent.setup();
 
-      render(
-        <ActionExpectationsEditor
-          expectations={undefined}
-          onChange={mockOnChange}
-        />
-      );
+      render(<ActionExpectationsEditor {...props} expectations={undefined} />);
 
       // Toggle terminal on failure
       const switches = screen.getAllByRole("switch");
       await user.click(switches[0]);
 
-      // Set max retries
-      const retriesInput = screen.getByPlaceholderText("0");
-      await user.type(retriesInput, "3");
+      // Set max duration
+      const durationInput = screen.getByPlaceholderText("Inherit from global");
+      await user.type(durationInput, "3");
 
       // Set expected state
       const stateInput = screen.getByPlaceholderText("State name");
@@ -486,15 +410,12 @@ describe("ActionExpectationsEditor", () => {
       const user = userEvent.setup();
       const expectations: ActionExpectations = {
         is_terminal_on_failure: false,
-        max_retries: 3,
-        retry_delay_ms: 2000,
+        max_duration_ms: 2000,
+        checkpoint_name: "saved",
       };
 
       render(
-        <ActionExpectationsEditor
-          expectations={expectations}
-          onChange={mockOnChange}
-        />
+        <ActionExpectationsEditor {...props} expectations={expectations} />
       );
 
       // Update capture on failure
@@ -505,8 +426,8 @@ describe("ActionExpectationsEditor", () => {
         expect(mockOnChange).toHaveBeenCalledWith(
           expect.objectContaining({
             is_terminal_on_failure: false,
-            max_retries: 3,
-            retry_delay_ms: 2000,
+            max_duration_ms: 2000,
+            checkpoint_name: "saved",
             capture_checkpoint_on_failure: true,
           })
         );
@@ -515,28 +436,6 @@ describe("ActionExpectationsEditor", () => {
   });
 
   describe("Edge Cases", () => {
-    it("should handle zero values for numeric inputs", async () => {
-      const user = userEvent.setup();
-
-      render(
-        <ActionExpectationsEditor
-          expectations={undefined}
-          onChange={mockOnChange}
-        />
-      );
-
-      const retriesInput = screen.getByPlaceholderText("0");
-      await user.type(retriesInput, "0");
-
-      await waitFor(() => {
-        expect(mockOnChange).toHaveBeenCalledWith(
-          expect.objectContaining({
-            max_retries: 0,
-          })
-        );
-      });
-    });
-
     it("should handle very large numeric values", async () => {
       const user = userEvent.setup();
 
@@ -587,10 +486,7 @@ describe("ActionExpectationsEditor", () => {
       };
 
       render(
-        <ActionExpectationsEditor
-          expectations={expectations}
-          onChange={mockOnChange}
-        />
+        <ActionExpectationsEditor {...props} expectations={expectations} />
       );
 
       const input = screen.getByDisplayValue("some-state");
@@ -630,26 +526,6 @@ describe("ActionExpectationsEditor", () => {
       await waitFor(() => {
         expect(screen.queryByDisplayValue("test")).not.toBeInTheDocument();
       });
-    });
-
-    it("should handle invalid numeric inputs gracefully", async () => {
-      const user = userEvent.setup();
-
-      render(
-        <ActionExpectationsEditor
-          expectations={undefined}
-          onChange={mockOnChange}
-        />
-      );
-
-      const retriesInput = screen.getByPlaceholderText("0");
-      await user.type(retriesInput, "abc");
-
-      // Should not call onChange with NaN
-      const hasNaN = mockOnChange.mock.calls.some(
-        (call) => call[0].max_retries && isNaN(call[0].max_retries)
-      );
-      expect(hasNaN).toBe(false);
     });
   });
 });
