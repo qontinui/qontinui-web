@@ -1,7 +1,7 @@
 """web.runner_release_high_water: the newest runner release ever verified.
 
 Revision ID: runner_release_hw_01
-Revises: push_devices_client_build_01
+Revises: web_tzkeys_01
 Create Date: 2026-12-27
 
 Phase 2 of plan
@@ -21,6 +21,9 @@ three columns so that Postgres compares versions as numbers;
 No backfill: with no row, the first refresh records the newest release it
 verifies.
 
+Re-runnable: the table is created ``IF NOT EXISTS``. A database stamped back to
+an earlier revision runs every later upgrade again over objects already there.
+
 Downgrade drops the table, and with it the memory of a withdrawn release.
 """
 
@@ -31,7 +34,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "runner_release_hw_01"
-down_revision: str | Sequence[str] | None = "push_devices_client_build_01"
+down_revision: str | Sequence[str] | None = "web_tzkeys_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -58,6 +61,7 @@ def upgrade() -> None:
             name="ck_runner_release_high_water_version",
         ),
         schema="web",
+        if_not_exists=True,
     )
 
 
