@@ -870,6 +870,21 @@ class TestDedupAndStale:
         assert alert.coord_status == "pending"  # the resolve goes to coord
         assert str(alert.id) in report.resolved
 
+    async def test_a_never_run_connector_resolves_when_its_rule_goes(
+        self, async_db_session
+    ) -> None:
+        db = async_db_session
+        vendor = await _vendor(db)
+        rule = await _rule(db, vendor, daily_abs_micros=50 * M)
+        await _evaluate(db)
+        [alert] = await _alerts(db, "stale")
+        assert alert.resolved_at is None
+        await db.delete(rule)
+        await db.flush()
+        await _evaluate(db)
+        [alert] = await _alerts(db, "stale")
+        assert alert.resolved_at is not None
+
     async def test_stale_twice_in_a_day_is_two_alerts(self, async_db_session) -> None:
         from app.models.overview import CostImportRun
 
@@ -1866,6 +1881,63 @@ async def test_the_hourly_job_resolves_an_alert_nothing_else_stands_for(
                 )
             ).scalars()
             assert alert.resolved_at is not None
+    finally:
+        async with maker() as db:
+            await db.execute(delete(SpendAlert).where(SpendAlert.tenant_id == tenant))
+            await db.commit()
+
+
+async def test_the_hourly_job_retries_a_resolution_coord_did_not_take(
+    test_engine, coord, monkeypatch
+) -> None:
+    """Resolved, but the post failed: with no vendor, rule or open alert left,
+    the unsent resolution alone keeps the tenant on the list."""
+    from sqlalchemy import delete
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.models.overview import SpendAlert
+    from app.spend import evaluate
+    from app.spend import recipients as recipients_module
+
+    async def no_admins(tenant_id: UUID) -> tuple[list[dict] | None, str | None]:
+        return None, "test"
+
+    monkeypatch.setattr(recipients_module, "fetch_tenant_admins", no_admins)
+    maker = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
+    tenant = uuid4()
+    async with maker() as db:
+        db.add(
+            SpendAlert(
+                tenant_id=tenant,
+                vendor_id=None,
+                vendor_key="*",
+                rule="mtd_threshold",
+                scope_key="org",
+                period_key="2025-01",
+                threshold_key=100,
+                detail={},
+                fired_at=datetime(2025, 1, 5, tzinfo=UTC),
+            )
+        )
+        await db.commit()
+
+    async def coord_status() -> str:
+        async with maker() as db:
+            [alert] = (
+                await db.execute(
+                    select(SpendAlert).where(SpendAlert.tenant_id == tenant)
+                )
+            ).scalars()
+            assert alert.resolved_at is not None
+            return alert.coord_status
+
+    try:
+        coord.return_value = (503, None)
+        await evaluate.evaluate_all_tenants(session_factory=maker)
+        assert await coord_status() == "failed"
+        coord.return_value = (200, None)
+        await evaluate.evaluate_all_tenants(session_factory=maker)
+        assert await coord_status() == "sent"
     finally:
         async with maker() as db:
             await db.execute(delete(SpendAlert).where(SpendAlert.tenant_id == tenant))

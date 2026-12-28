@@ -29,8 +29,9 @@ A limit of ZERO is a limit: any spend crosses it and a $0 day or month does
 not. Only ``NULL`` means there is no limit.
 
 Every alert resolves, or coord's list would only ever grow: ``stale`` when a
-fresh ok run lands (or the vendor no longer has a connector), ``daily_abs`` and
-``spike`` :data:`DAY_ALERT_RESOLVES_AFTER_DAYS` days after their day, and
+fresh ok run lands (or the vendor no longer has a connector, or a connector that
+never ran no longer has a rule expecting data), ``daily_abs`` and ``spike``
+:data:`DAY_ALERT_RESOLVES_AFTER_DAYS` days after their day, and
 ``mtd_threshold`` when its month ends. The row stays as the record, so a
 resolved crossing never fires again.
 
@@ -68,7 +69,7 @@ from typing import Any
 from uuid import UUID
 
 import structlog
-from sqlalchemy import select, text, update
+from sqlalchemy import or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
@@ -567,7 +568,7 @@ async def evaluate_tenant(
             continue
         f = fresh[vendor.id]
         stale_open = vendor.id in open_stale
-        if f.status == "ok":
+        if f.status == "ok" or (f.status == "never" and vendor.id not in rules):
             stale_open = False
             await _resolve(
                 db,
@@ -787,8 +788,10 @@ async def evaluate_and_deliver_tenant(
 
 async def evaluate_all_tenants(*, session_factory: Any = None) -> dict[str, Any]:
     """The ``spend_evaluate`` scheduler core: every tenant with a vendor, a
-    spend rule (an org-wide rule can stand with no vendor at all) or an open
-    alert."""
+    spend rule (an org-wide rule can stand with no vendor at all) or an alert
+    still to resolve or to deliver."""
+    from app.spend.deliver import delivery_due
+
     if session_factory is None:
         from app.db.session import AsyncSessionLocal
 
@@ -797,12 +800,18 @@ async def evaluate_all_tenants(*, session_factory: Any = None) -> dict[str, Any]
         tenants = sorted(
             set((await db.execute(select(Vendor.tenant_id).distinct())).scalars())
             | set((await db.execute(select(SpendRule.tenant_id).distinct())).scalars())
-            # An org-wide alert outlives its rule; it still has to resolve.
+            # An org-wide alert outlives its rule: it still has to resolve, and
+            # a send that failed on that tick still has to be retried.
             | set(
                 (
                     await db.execute(
                         select(SpendAlert.tenant_id)
-                        .where(SpendAlert.resolved_at.is_(None))
+                        .where(
+                            or_(
+                                SpendAlert.resolved_at.is_(None),
+                                delivery_due(datetime.now(UTC)),
+                            )
+                        )
                         .distinct()
                     )
                 ).scalars()

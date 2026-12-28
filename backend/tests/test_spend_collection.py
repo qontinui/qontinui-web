@@ -2381,28 +2381,47 @@ class TestConcurrentWrites:
         self, sessions: Any, path: str, record_id: str, requests: list[Any]
     ) -> list[httpx.Response]:
         """Send ``requests`` so that all of them meet the row while it is
-        held, then let it go."""
+        held, queued for it in the order given, then let it go."""
         from app.models.overview import SpendRule, Vendor
 
         model: Any = Vendor if path == "vendors" else SpendRule
+        async with sessions() as holder:
+            await holder.execute(
+                select(model.id).where(model.id == UUID(record_id)).with_for_update()
+            )
+            racing: list[Any] = []
+            try:
+                for request in requests:
+                    racing.append(asyncio.ensure_future(request))
+                    await self._until_waiting(sessions, model, len(racing))
+            finally:
+                await holder.rollback()
+        return await asyncio.gather(*racing)
+
+    @staticmethod
+    async def _until_waiting(sessions: Any, model: Any, count: int) -> None:
+        """Until ``count`` statements on the model's table wait for a lock."""
         waiting = text(
             "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
             "AND datname = current_database() AND query LIKE :table"
         ).bindparams(table=f"%{model.__table__.fullname}%")
-        async with sessions() as holder, sessions() as watcher:
-            await holder.execute(
-                select(model.id).where(model.id == UUID(record_id)).with_for_update()
-            )
-            racing = [asyncio.ensure_future(r) for r in requests]
-            try:
-                async with asyncio.timeout(20):
-                    while await watcher.scalar(waiting) < len(requests):
-                        # A new transaction, or the activity view is a snapshot.
-                        await watcher.rollback()
-                        await asyncio.sleep(0.02)
-            finally:
-                await holder.rollback()
-        return await asyncio.gather(*racing)
+        async with sessions() as watcher, asyncio.timeout(20):
+            while await watcher.scalar(waiting) < count:
+                # A new transaction, or the activity view is a snapshot.
+                await watcher.rollback()
+                await asyncio.sleep(0.02)
+
+    def _import_run(self, vendor_id: str) -> Any:
+        from app.models.overview import CostImportRun
+
+        return CostImportRun(
+            tenant_id=self.TENANT,
+            vendor_id=UUID(vendor_id),
+            connector="github_billing",
+            transport="push",
+            granularity="day",
+            status="ok",
+        )
 
     @pytest.mark.parametrize("path", ["vendors", "rules"])
     async def test_two_updates_naming_one_version_have_one_winner(
@@ -2452,6 +2471,57 @@ class TestConcurrentWrites:
         )
         # The loser is stale, or finds the record gone.
         assert (update.status_code, delete.status_code) in {(200, 409), (404, 204)}
+
+    async def test_a_delete_waits_for_an_import_in_flight_and_sees_it(
+        self, separate_connections
+    ) -> None:
+        from app.models.overview import Vendor
+
+        client, sessions = separate_connections
+        body, _ = self.RECORDS["vendors"]
+        created = await client.post(f"{SPEND}/vendors", json=body)
+        vendor = created.json()["item"]["id"]
+        async with sessions() as ingest:
+            ingest.add(self._import_run(vendor))
+            await ingest.flush()
+            deleting = asyncio.ensure_future(
+                client.delete(f"{SPEND}/vendors/{vendor}", headers={"If-Match": '"1"'})
+            )
+            try:
+                await self._until_waiting(sessions, Vendor, 1)
+            finally:
+                await ingest.commit()
+        resp = await deleting
+        assert resp.status_code == 409, resp.text
+        assert resp.json()["used_by"] == ["import runs"]
+
+    async def test_a_delete_naming_the_version_an_update_is_making_is_still_checked(
+        self, separate_connections
+    ) -> None:
+        """The delete arrives before version 2 is committed. Compared with a
+        version read ahead of the lock, it would skip the in-use check and
+        then delete version 2, history included."""
+        client, sessions = separate_connections
+        body, field = self.RECORDS["vendors"]
+        created = await client.post(f"{SPEND}/vendors", json=body)
+        vendor = created.json()["item"]["id"]
+        async with sessions() as session:
+            session.add(self._import_run(vendor))
+            await session.commit()
+        url = f"{SPEND}/vendors/{vendor}"
+
+        update, delete = await self._race(
+            sessions,
+            "vendors",
+            vendor,
+            [
+                client.patch(url, json={field: "kept"}, headers={"If-Match": '"1"'}),
+                client.delete(url, headers={"If-Match": '"2"'}),
+            ],
+        )
+        assert update.status_code == 200, update.text
+        assert delete.status_code == 409, delete.text
+        assert delete.json()["used_by"] == ["import runs"]
 
 
 class TestAlertPreferences:
