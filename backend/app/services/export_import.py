@@ -182,9 +182,9 @@ class ExportImportService:
             existing.get("transitions", []), new.get("transitions", [])
         )
 
-        existing_categories = set(existing.get("categories", []))
-        new_categories = set(new.get("categories", []))
-        merged["categories"] = sorted(existing_categories | new_categories)
+        merged["categories"] = self._merge_categories(
+            existing.get("categories", []), new.get("categories", [])
+        )
 
         merged["settings"] = self._deep_merge_dicts(
             existing.get("settings", {}), new.get("settings", {})
@@ -209,6 +209,32 @@ class ExportImportService:
         for new_item in new_items:
             items_by_id[new_item["id"]] = new_item
         return list(items_by_id.values())
+
+    def _merge_categories(
+        self, existing: list[Any], new: list[Any]
+    ) -> list[dict[str, Any]]:
+        """
+        Merge two lists of workflow categories by name.
+
+        A category that the project already has keeps its setting. A plain name
+        becomes a category as the editor reads it: automation is on for "main".
+
+        Args:
+            existing: Categories of the project
+            new: Categories to merge in
+
+        Returns:
+            Merged list of categories
+        """
+        by_name: dict[str, dict[str, Any]] = {}
+        for category in [*existing, *new]:
+            if isinstance(category, str):
+                category = {
+                    "name": category,
+                    "automationEnabled": category.lower() == "main",
+                }
+            by_name.setdefault(category["name"], category)
+        return list(by_name.values())
 
     def _deep_merge_dicts(
         self, dict1: dict[str, Any], dict2: dict[str, Any]

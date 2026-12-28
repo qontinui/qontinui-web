@@ -441,13 +441,6 @@
     "kind": "no-path"
   },
   {
-    "file": "services/project-service.ts",
-    "method": "POST",
-    "path": "/api/v1/export/{param}/import",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
     "file": "services/prompt-injections-api.ts",
     "method": "?",
     "path": "/api/v1/admin/prompt-injections #1",

@@ -23443,9 +23443,8 @@ export interface paths {
          * Import Project Configuration
          * @description Import a JSON configuration into a project.
          *
-         *     Args:
-         *         configuration: The JSON configuration to import
-         *         merge: If true, merge with existing configuration. If false, replace.
+         *     The body holds the configuration and whether to merge it with the project's
+         *     own; without `merge` it replaces the project's configuration.
          */
         post: operations["api_v1_projects_project_id_import_post"];
         delete?: never;
@@ -33907,6 +33906,25 @@ export interface components {
             schema_version: number;
             /** Source */
             source: string;
+        };
+        /**
+         * ConfigurationImport
+         * @description A configuration to import into a project.
+         */
+        ConfigurationImport: {
+            /**
+             * Configuration
+             * @description The configuration to import
+             */
+            configuration: {
+                [key: string]: unknown;
+            };
+            /**
+             * Merge
+             * @description Whether to merge with the project's configuration instead of replacing it
+             * @default false
+             */
+            merge: boolean;
         };
         /**
          * ConflictChange
@@ -97112,9 +97130,7 @@ export interface operations {
     };
     api_v1_projects_project_id_import_post: {
         parameters: {
-            query?: {
-                merge?: boolean;
-            };
+            query?: never;
             header?: never;
             path: {
                 project_id: string;
@@ -97123,9 +97139,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
+                "application/json": components["schemas"]["ConfigurationImport"];
             };
         };
         responses: {

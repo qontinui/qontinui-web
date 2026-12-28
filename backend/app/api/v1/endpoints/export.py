@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_async_db, get_current_active_user_async
 from app.crud.project import get_project, update_project
 from app.models.user import User
-from app.schemas.export import ValidationResult
+from app.schemas.export import ConfigurationImport, ValidationResult
 from app.schemas.project import ProjectUpdate
 from app.services.export_import import ExportImportService
 from app.services.json_validator import JSONConfigValidator
@@ -75,16 +75,14 @@ async def import_project_configuration(
     *,
     db: AsyncSession = Depends(get_async_db),
     project_id: UUID,
-    configuration: dict,
-    merge: bool = False,
+    request: ConfigurationImport,
     current_user: User = Depends(get_current_active_user_async),
 ) -> Any:
     """
     Import a JSON configuration into a project.
 
-    Args:
-        configuration: The JSON configuration to import
-        merge: If true, merge with existing configuration. If false, replace.
+    The body holds the configuration and whether to merge it with the project's
+    own; without `merge` it replaces the project's configuration.
     """
     # Get project
     project = await get_project(db, project_id=project_id)
@@ -102,7 +100,9 @@ async def import_project_configuration(
     # Import configuration
     service = ExportImportService()
     try:
-        imported_config = service.import_project(project, configuration, merge)
+        imported_config = service.import_project(
+            project, request.configuration, request.merge
+        )
 
         # Update project configuration
         project_update = ProjectUpdate(configuration=imported_config)
