@@ -134,36 +134,3 @@ async def validate_configuration(
     """
     validator = JSONConfigValidator()
     return validator.validate_configuration(configuration)
-
-
-@router.get("/{project_id}/configuration")
-async def get_project_configuration(
-    *,
-    db: AsyncSession = Depends(get_async_db),
-    project_id: UUID,
-    current_user: User = Depends(get_current_active_user_async),
-) -> Any:
-    """
-    Get the raw configuration JSON for a project.
-    This is useful for the runner to fetch configurations.
-    """
-    # Get project
-    project = await get_project(db, project_id=project_id)
-    if not project:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Project not found"
-        )
-
-    # Check permissions
-    if project.owner_id != current_user.id and not current_user.is_superuser:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, detail="Not enough permissions"
-        )
-
-    # Return configuration
-    if not project.configuration:
-        # Return default configuration if none exists
-        service = ExportImportService()
-        return service._get_default_configuration()
-
-    return project.configuration
