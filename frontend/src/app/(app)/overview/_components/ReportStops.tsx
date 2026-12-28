@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from "react";
 import { useUIComponent } from "@qontinui/ui-bridge/react";
 import { Button } from "@/components/ui/button";
 import { LoadFailure } from "@/components/overview/LoadFailure";
-import { isWithheld } from "@/components/overview/blocks/served";
+import { isWithheld, Served } from "@/components/overview/blocks/served";
 import { EditGate } from "@/components/overview/editing/permissions";
 import { useFocusAfterRender } from "@/components/overview/editing/focus";
 import {
@@ -31,6 +31,12 @@ type Change = (
   stop: SnapshotRecord,
   patch: Patch
 ) => Promise<SaveResult<SnapshotRecord>>;
+
+/** A stop's name inside a sentence or a control's name: its label, or its
+ *  number when the label is withheld (so each stop's controls stay distinct). */
+function stopName(stop: SnapshotRecord): string {
+  return isWithheld(stop.label) ? `stop ${stop.seq}` : stop.label;
+}
 
 /** What a failed or conflicting change says, or null when it succeeded. */
 function outcomeText(result: SaveResult<SnapshotRecord>): string | null {
@@ -144,7 +150,7 @@ function StopControls({
             className="block text-sm text-muted-foreground"
             htmlFor={`${uiBridgeId}.reason`}
           >
-            Why is {stop.label} being withdrawn?
+            Why is {stopName(stop)} being withdrawn?
           </label>
           <p
             id={`${uiBridgeId}.reason-help`}
@@ -181,7 +187,7 @@ function StopControls({
               size="sm"
               type="submit"
               disabled={busy || !reason.trim() || tooLong}
-              aria-label={`Confirm withdrawing ${stop.label}`}
+              aria-label={`Confirm withdrawing ${stopName(stop)}`}
               data-ui-bridge-id={`${uiBridgeId}.withdraw-confirm`}
             >
               {busy ? "Withdrawing…" : "Withdraw"}
@@ -191,7 +197,7 @@ function StopControls({
               type="button"
               variant="ghost"
               disabled={busy}
-              aria-label={`Cancel withdrawing ${stop.label}`}
+              aria-label={`Cancel withdrawing ${stopName(stop)}`}
               onClick={() => {
                 setAsking(false);
                 focusAfterRender(actionRef);
@@ -208,7 +214,7 @@ function StopControls({
           size="sm"
           variant="outline"
           disabled={busy}
-          aria-label={`${stop.withdrawn ? "Restore" : "Withdraw"} this stop: ${stop.label}`}
+          aria-label={`${stop.withdrawn ? "Restore" : "Withdraw"} this stop: ${stopName(stop)}`}
           onClick={() =>
             stop.withdrawn ? void run({ withdrawn: false }) : setAsking(true)
           }
@@ -329,7 +335,7 @@ export function ReportStops({
           {[...list.items].reverse().map((stop) => (
             <li key={stop.id} className="px-4 py-3 text-sm">
               <p className="font-medium text-foreground">
-                {stop.label}
+                <Served text={stop.label} />
                 {stop.withdrawn && (
                   <span className="ml-2 text-xs font-normal text-muted-foreground">
                     (withdrawn)
@@ -337,7 +343,7 @@ export function ReportStops({
                 )}
               </p>
               <p className="text-muted-foreground">
-                {stopDate(stop.as_of)} · {stop.method_label}
+                {stopDate(stop.as_of)} · <Served text={stop.method_label} />
               </p>
               {stop.withdrawn && (
                 <p className="text-muted-foreground">

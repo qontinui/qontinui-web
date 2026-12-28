@@ -18,6 +18,7 @@ import {
   ReportProvider,
   type ReportView as ReportViewData,
 } from "@/components/overview/blocks/ReportContext";
+import { Served } from "@/components/overview/blocks/served";
 import { LoadFailure } from "@/components/overview/LoadFailure";
 import { useCanEdit } from "@/components/overview/editing/permissions";
 import {
@@ -125,8 +126,8 @@ export default function ReportView() {
           className="text-[15px] text-muted-foreground"
           data-ui-bridge-id="overview.report.not-shared"
         >
-          This report exists, but it is not shared with you. Ask a project
-          administrator if you should be able to read it.
+          No report at this address is shared with you. Ask a project
+          administrator if you should be able to read one here.
         </p>
       )}
       {page.state.state === "ready" && (
@@ -189,14 +190,14 @@ function ReportReady({
           className="font-[family-name:var(--font-overview-serif)] text-3xl leading-tight text-foreground"
           data-ui-bridge-id="overview.report.title"
         >
-          {report.title}
+          <Served text={report.title} />
         </h2>
         {report.summary && (
           <p
             className="text-[15px] leading-relaxed text-muted-foreground"
             data-ui-bridge-id="overview.report.summary"
           >
-            {report.summary}
+            <Served text={report.summary} />
           </p>
         )}
         {withheldWords.length > 0 && (

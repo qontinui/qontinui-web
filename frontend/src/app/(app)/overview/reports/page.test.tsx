@@ -118,6 +118,19 @@ describe("the Reports list", () => {
     ).toBeTruthy();
   });
 
+  it("says a withheld title, summary or method is withheld, never its marker", async () => {
+    serve({
+      reports: listOf([
+        reportRead({ title: "[withheld]", summary: "[withheld]" }),
+      ]),
+      stops: listOf([{ ...stopOf(REPORT_ID, 1), method_label: "[withheld]" }]),
+    });
+    render(<ReportsPage />);
+    expect(await screen.findByRole("link", { name: /^Withheld/ })).toBeTruthy();
+    expect(await screen.findByText(/· Withheld · 1 stop$/)).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain("[withheld]");
+  });
+
   it("does not count a withdrawn stop as one a reader sees", async () => {
     serve({
       reports: listOf([reportRead()]),

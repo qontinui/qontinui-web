@@ -12,6 +12,7 @@
  */
 
 import Link from "next/link";
+import { Served, servedText } from "@/components/overview/blocks/served";
 import { LoadFailure } from "@/components/overview/LoadFailure";
 import {
   useResourceList,
@@ -51,7 +52,7 @@ function StopsLine({
     const summary = summariseStops(stops.items).get(report.id);
     if (!summary || !summary.latest) text = "No stops yet.";
     else
-      text = `Latest stop ${stopDate(summary.latest.as_of)} · ${summary.latest.method_label} · ${summary.count} ${summary.count === 1 ? "stop" : "stops"}`;
+      text = `Latest stop ${stopDate(summary.latest.as_of)} · ${servedText(summary.latest.method_label)} · ${summary.count} ${summary.count === 1 ? "stop" : "stops"}`;
   }
   return (
     <p
@@ -155,11 +156,11 @@ export default function ReportsPage() {
                 className="rounded-sm text-[15px] font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 data-ui-bridge-id={`overview.reports.open-${report.slug}`}
               >
-                {report.title}
+                <Served text={report.title} />
               </Link>
               {report.summary && (
                 <p className="mt-1 text-sm text-muted-foreground">
-                  {report.summary}
+                  <Served text={report.summary} />
                 </p>
               )}
               <StopsLine

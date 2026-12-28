@@ -38,6 +38,9 @@ export interface EditableText {
   version: number;
   updatedBy: string | null;
   updatedAt: string | null;
+  /** Why the server withheld this text from the viewer ("it names …"), when
+   *  it did: `text` is then a placeholder, not the words. */
+  withheld?: string | null;
 }
 
 type Mode =
@@ -114,6 +117,7 @@ export function EditableSection({
   const errorId = useId();
   const editButton = useRef<HTMLButtonElement>(null);
   const textBox = useRef<HTMLTextAreaElement>(null);
+  const viewButton = useRef<HTMLButtonElement>(null);
   const focusAfterRender = useFocusAfterRender();
 
   const initial = startText ?? record.text;
@@ -254,6 +258,7 @@ export function EditableSection({
       describedBy={error ? errorId : undefined}
       autoFocus
       textRef={textBox}
+      viewRef={viewButton}
       wikiLinks={wikiLinks}
     />
   );
@@ -363,15 +368,17 @@ export function EditableSection({
         open={conflict !== null}
         mine={mode.text}
         theirs={conflict?.text ?? ""}
+        theirsWithheld={conflict?.withheld ?? null}
         theirsBy={conflict?.updatedBy ?? null}
         theirsAt={conflict?.updatedAt ?? null}
         uiBridgeId={`${uiBridgeId}.conflict`}
         onCloseAutoFocus={(event) => {
           // The dialog would return focus to Save, which was disabled (so not
-          // focused) when it opened. Back to the text instead; when the
-          // editor closed too, `close` has already placed focus.
+          // focused) when it opened. Back to the text instead, or to the
+          // editor's view switch while the preview stands in for the text;
+          // when the editor closed too, `close` has already placed focus.
           event.preventDefault();
-          textBox.current?.focus();
+          (textBox.current ?? viewButton.current)?.focus();
         }}
         onKeepMine={() => {
           const theirs = conflict;
@@ -384,6 +391,13 @@ export function EditableSection({
         }}
         onMerge={() => {
           if (!conflict) return;
+          if (conflict.withheld) {
+            // Nothing to combine with, and the base must not move: a save
+            // built on text the writer never saw would overwrite it unseen.
+            setMode({ ...mode, theirs: null });
+            setConflict(null);
+            return;
+          }
           writeDraft(key, mode.text, conflict.version);
           setMode({
             ...mode,

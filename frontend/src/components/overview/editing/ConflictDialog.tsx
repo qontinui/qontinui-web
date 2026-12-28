@@ -12,6 +12,10 @@
  *
  * When keeping mine cannot be done safely as it stands (`keepMineBlocked`),
  * that choice is absent and the dialog says why: the writer combines.
+ *
+ * When their text is withheld from this writer (`theirsWithheld`), neither
+ * saving over it nor combining with it is offered: either would replace words
+ * the writer has not seen. They can keep theirs, or go back to their own text.
  */
 
 import { Button } from "@/components/ui/button";
@@ -35,6 +39,7 @@ export function ConflictDialog({
   onTakeTheirs,
   onMerge,
   keepMineBlocked = [],
+  theirsWithheld = null,
   onCloseAutoFocus,
   uiBridgeId,
 }: {
@@ -48,6 +53,9 @@ export function ConflictDialog({
   onMerge: () => void;
   /** Why "keep mine" would lose or break something; non-empty hides it. */
   keepMineBlocked?: string[];
+  /** Why their text is withheld from this writer ("it names …"), or null when
+   *  it is shown. */
+  theirsWithheld?: string | null;
   /** Where focus goes once the dialog has closed. */
   onCloseAutoFocus?: (event: Event) => void;
   uiBridgeId: string;
@@ -69,7 +77,7 @@ export function ConflictDialog({
           </DialogTitle>
           <DialogDescription>
             {who} saved a new version{when ? ` ${when}` : ""}. Nothing has been
-            overwritten. Choose which to keep.
+            overwritten.{theirsWithheld ? "" : " Choose which to keep."}
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 md:grid-cols-2">
@@ -77,12 +85,21 @@ export function ConflictDialog({
             <h3 className="mb-1 text-sm font-medium text-foreground">
               Their version
             </h3>
-            <pre
-              className="max-h-80 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-muted/40 p-3 text-xs leading-relaxed"
-              data-ui-bridge-id={`${uiBridgeId}.theirs`}
-            >
-              {theirs}
-            </pre>
+            {theirsWithheld ? (
+              <p
+                className="rounded-md border border-border bg-muted/40 p-3 text-sm text-muted-foreground"
+                data-ui-bridge-id={`${uiBridgeId}.theirs-withheld`}
+              >
+                {`Their text is withheld from you, because ${theirsWithheld}. Yours can't be saved over words you can't see. It stays in the editor, and a draft is kept on this device.`}
+              </p>
+            ) : (
+              <pre
+                className="max-h-80 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-muted/40 p-3 text-xs leading-relaxed"
+                data-ui-bridge-id={`${uiBridgeId}.theirs`}
+              >
+                {theirs}
+              </pre>
+            )}
           </section>
           <section aria-label="Your version">
             <h3 className="mb-1 text-sm font-medium text-foreground">
@@ -96,7 +113,7 @@ export function ConflictDialog({
             </pre>
           </section>
         </div>
-        {keepMineBlocked.length > 0 && (
+        {!theirsWithheld && keepMineBlocked.length > 0 && (
           <div
             role="note"
             className="rounded-md border border-destructive/40 p-3 text-sm"
@@ -126,9 +143,9 @@ export function ConflictDialog({
               onClick={onMerge}
               data-ui-bridge-id={`${uiBridgeId}.merge`}
             >
-              Combine them myself
+              {theirsWithheld ? "Go back to my text" : "Combine them myself"}
             </Button>
-            {keepMineBlocked.length === 0 && (
+            {!theirsWithheld && keepMineBlocked.length === 0 && (
               <Button
                 onClick={onKeepMine}
                 data-ui-bridge-id={`${uiBridgeId}.keep-mine`}
