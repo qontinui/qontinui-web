@@ -1,12 +1,12 @@
 /**
- * Where the analytics tags load, entered the way real traffic enters it
+ * Where the analytics tag loads, entered the way real traffic enters it
  * (plan `2026-12-07-google-analytics-runs-on-token-bearing-qontinui-io-pages`,
  * Phase 1).
  *
  * The REAL root layout renders, with the REAL `MarketingAnalytics` mount, for
  * a document entered on each path. Only leaves are faked: the fonts, the
- * router's `usePathname`, the two tag components (which record their calls
- * and render nothing), the document reload, and the providers and shell
+ * router's `usePathname`, the tag component (which records its calls and
+ * renders nothing), the document reload, and the providers and shell
  * widgets the layout wraps the page in.
  *
  * A token arrives only by a hard navigation (an emailed link, an OAuth or
@@ -14,8 +14,7 @@
  * entered on one of those paths must load no tag at all.
  *
  * This file imports nothing the phase added, so on unchanged `main` it fails
- * on its assertions (the Google tag renders on `/login`; Vercel never renders
- * from the root layout), not on an import.
+ * on its assertions (the Google tag renders on `/login`), not on an import.
  */
 
 import { renderToStaticMarkup } from "react-dom/server";
@@ -38,9 +37,6 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@next/third-parties/google", () => ({
   GoogleAnalytics: vi.fn(() => null),
-}));
-vi.mock("@vercel/analytics/next", () => ({
-  Analytics: vi.fn(() => null),
 }));
 vi.mock("@/lib/reload-document", () => ({ reloadDocument: vi.fn() }));
 vi.mock("sonner", () => ({ Toaster: fx.nothing }));
@@ -73,17 +69,14 @@ vi.mock("@/components/cloud-extensions-boot", () => ({
 }));
 
 import { GoogleAnalytics } from "@next/third-parties/google";
-import { Analytics } from "@vercel/analytics/next";
 import RootLayout from "./layout";
 
 const google = vi.mocked(GoogleAnalytics);
-const vercel = vi.mocked(Analytics);
 
 /** Render the real root layout for a document entered on `path`. */
 function enterOn(path: string): void {
   fx.path = path;
   google.mockClear();
-  vercel.mockClear();
   renderToStaticMarkup(<RootLayout>{<p>page</p>}</RootLayout>);
 }
 
@@ -106,14 +99,10 @@ it("renders no analytics tag when a document is entered on a token-bearing or co
       path,
       google: 0,
     });
-    expect({ path, vercel: vercel.mock.calls.length }).toEqual({
-      path,
-      vercel: 0,
-    });
   }
 });
 
-it("renders each analytics tag once when a document is entered on a marketing page", () => {
+it("renders the analytics tag once when a document is entered on a marketing page", () => {
   for (const path of ["/", "/how-it-works", "/privacy", "/terms"]) {
     enterOn(path);
     expect({ path, google: google.mock.calls.length }).toEqual({
@@ -121,9 +110,5 @@ it("renders each analytics tag once when a document is entered on a marketing pa
       google: 1,
     });
     expect(google.mock.calls[0][0]).toEqual({ gaId: "G-HVSXBK77XN" });
-    expect({ path, vercel: vercel.mock.calls.length }).toEqual({
-      path,
-      vercel: path === "/" ? 0 : 1,
-    });
   }
 });

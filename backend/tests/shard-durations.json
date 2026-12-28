@@ -733,7 +733,6 @@
   "tests/test_user_session_terminal_end.py": 0.2,
   "tests/test_userread_email_tolerant.py": 0.0,
   "tests/test_users_me_privilege_escalation.py": 20.7,
-  "tests/test_vercel_deploys_main_only.py": 0.1,
   "tests/test_verified_adv_01_coord_verified_advances_migration.py": 6.6,
   "tests/test_wait_for_http.py": 29.4,
   "tests/test_warm_swept_01_migration.py": 11.2,

@@ -34,7 +34,6 @@ describe("resolveUpstream", () => {
   });
 
   it.each([
-    [{ VERCEL_ENV: "production" }],
     [{ QONTINUI_DEPLOY_BUILD: "1", NODE_ENV: "production" }],
     // A deploy build refuses even if something set NODE_ENV=development.
     [{ QONTINUI_DEPLOY_BUILD: "1", NODE_ENV: "development" }],
@@ -64,7 +63,7 @@ describe("resolveUpstream", () => {
     expect(() =>
       resolveUpstream("coord", {
         COORD_URL: "wss://coord.qontinui.io/ws",
-        VERCEL_ENV: "production",
+        QONTINUI_DEPLOY_BUILD: "1",
       })
     ).toThrow(/misconfigured.*Set COORD_URL/);
   });
@@ -81,7 +80,7 @@ describe("resolveUpstream", () => {
   it("treats a blank value as unset", () => {
     expect(() =>
       resolveUpstream("backend", {
-        VERCEL_ENV: "production",
+        QONTINUI_DEPLOY_BUILD: "1",
         BACKEND_URL: "  ",
       })
     ).toThrow(/BACKEND_URL/);
@@ -103,8 +102,6 @@ describe("resolveUpstream", () => {
       { NODE_ENV: "production" },
       { NODE_ENV: "test" },
       {},
-      // A Vercel PREVIEW build degrades to the typed 503 instead of failing.
-      { VERCEL_ENV: "preview", NODE_ENV: "production" },
     ]) {
       expect(resolveUpstream("backend", env)).toEqual({
         kind: "unresolved",
@@ -143,11 +140,10 @@ describe("resolveUpstream('telemetry')", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it.each([
-    [{ VERCEL_ENV: "production" }],
     [{ QONTINUI_DEPLOY_BUILD: "1", NODE_ENV: "production" }],
     [{ QONTINUI_DEPLOY_BUILD: "1", NODE_ENV: "development" }],
     // Next refuses a websocket destination, so it counts as unset here too.
-    [{ VERCEL_ENV: "production", TELEMETRY_INGEST_UPSTREAM: "wss://i/ws" }],
+    [{ QONTINUI_DEPLOY_BUILD: "1", TELEMETRY_INGEST_UPSTREAM: "wss://i/ws" }],
   ])(
     "on a deploy build with only the other addresses set, is unresolved and warns once (%o)",
     (env) => {
@@ -168,7 +164,7 @@ describe("resolveUpstream('telemetry')", () => {
     expect(
       resolveUpstream("telemetry", {
         ...OTHER_ADDRESSES,
-        VERCEL_ENV: "production",
+        QONTINUI_DEPLOY_BUILD: "1",
         TELEMETRY_INGEST_UPSTREAM: "https://ingest.example/",
       })
     ).toEqual({ kind: "url", url: "https://ingest.example" });
@@ -211,9 +207,7 @@ describe("the runtime resolver that backend-rewrite.mjs mirrors", () => {
 
 describe("helpers", () => {
   it("isDeployBuild", () => {
-    expect(isDeployBuild({ VERCEL_ENV: "development" })).toBe(false);
-    expect(isDeployBuild({ VERCEL_ENV: "preview" })).toBe(false);
-    expect(isDeployBuild({ VERCEL_ENV: "production" })).toBe(true);
+    expect(isDeployBuild({ QONTINUI_DEPLOY_BUILD: "0" })).toBe(false);
     expect(isDeployBuild({})).toBe(false);
     expect(isDeployBuild({ QONTINUI_DEPLOY_BUILD: "1" })).toBe(true);
   });

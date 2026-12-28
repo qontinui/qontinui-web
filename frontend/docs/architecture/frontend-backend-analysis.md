@@ -689,7 +689,7 @@ export default function RootLayout({ children }) {
 
 **Frontend:**
 - Lighthouse CI (automated performance testing)
-- Vercel Analytics (real user metrics)
+- Client telemetry beacon (errors and web vitals from real browsers)
 - React Query Devtools (cache analysis)
 
 **Backend:**

@@ -10,7 +10,7 @@
  *     positive result is cached for 30s.
  *   - The cookie path was removed (Bearer-only; CSRF-resistant by
  *     construction). An access_token cookie alone authenticates nothing.
- *   - Origin allowlist accepts qontinui.io, *.qontinui.io, *.vercel.app.
+ *   - Origin allowlist accepts qontinui.io and *.qontinui.io only.
  *   - Non-production additionally accepts localhost / 127.0.0.1.
  *   - **Auth is three-state**: an upstream 429/5xx/unreachable backend is an
  *     `upstream_error`, NEVER an `unauthenticated` verdict. See the
@@ -87,11 +87,12 @@ describe("isAllowedOrigin", () => {
     expect(isAllowedOrigin("https://coord.qontinui.io")).toBe(true);
   });
 
-  it("allows *.vercel.app (Vercel preview/prod deploys)", () => {
+  // Anyone can deploy to a vercel.app subdomain, and this app no longer does.
+  it("rejects *.vercel.app", () => {
     expect(
       isAllowedOrigin("https://qontinui-web-git-foo-qontinui.vercel.app"),
-    ).toBe(true);
-    expect(isAllowedOrigin("https://anything.vercel.app")).toBe(true);
+    ).toBe(false);
+    expect(isAllowedOrigin("https://anything.vercel.app")).toBe(false);
   });
 
   it("rejects unrelated origins", () => {

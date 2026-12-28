@@ -1531,7 +1531,7 @@ class TestTenantMemberAddIsRateLimited:
         assert resolver.call_count == 30
 
     def test_the_bucket_is_per_caller_not_per_ip(self):
-        """Behind Vercel/ALB every operator arrives from a handful of source
+        """Behind the frontend proxy every operator arrives from a handful of source
         IPs, so an IP key would let one tenant admin throttle every other."""
         client = self._client()
         with self._patch_resolver():

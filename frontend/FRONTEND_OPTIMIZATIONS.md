@@ -291,7 +291,6 @@ npm run build
 
 - Lighthouse (Chrome DevTools)
 - Bundle Analyzer (npm run analyze)
-- Next.js Analytics (@vercel/analytics)
 - Web Vitals monitoring
 
 ## Conclusion

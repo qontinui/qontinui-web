@@ -24,7 +24,7 @@ RUN git clone https://github.com/qontinui/qontinui-schemas.git \
 
 # qontinui-cloud-control — the BACKEND half of the composed cloud build.
 #
-# qontinui.io's FRONTEND is enforced-composed: `frontend/scripts/vercel-install.sh`
+# qontinui.io's FRONTEND is enforced-composed: `frontend/scripts/composed-install.sh`
 # links the overlay and exits non-zero if it did not land, so the deployed app
 # always ships cloud-control's admin/billing/organization pages. The backend
 # half was never wired, so those pages called routes this image does not serve:

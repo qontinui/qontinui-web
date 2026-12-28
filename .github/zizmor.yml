@@ -32,7 +32,7 @@ rules:
       - spec-ci.yml # ./.github/actions/self-hosted-host-provisioned
       - style-gate.yml # ./.github/actions/self-hosted-host-provisioned
       - backend-coverage-producer.yml # ./.github/actions/fleet-nouns-vocab
-      - frontend-ci.yml # ./.github/actions/fleet-nouns-vocab, spawn-contract (x2 each)
+      - frontend-ci.yml # ./.github/actions/fleet-nouns-vocab, spawn-contract (x2 each), self-hosted-host-provisioned
       - frontend-coverage-producer.yml # ./.github/actions/fleet-nouns-vocab, spawn-contract
       - e2e-tests.yml # ./.github/workflows/e2e-playwright-stack.yml (x2)
       - web-guards.yml # ./.github/actions/ensure-pwsh
