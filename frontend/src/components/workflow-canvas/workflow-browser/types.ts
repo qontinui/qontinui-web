@@ -20,7 +20,6 @@ export interface EnhancedWorkflowItem {
   key: string;
   workflow: Workflow;
   lastModified?: Date;
-  snapshotCount: number;
   folderId?: string | null;
   folderPath?: string[];
   complexity?: number;
