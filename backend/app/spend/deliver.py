@@ -38,8 +38,9 @@ from typing import Any
 from uuid import UUID
 
 import structlog
-from sqlalchemy import or_, select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.overview import SpendAlert, SpendPushDelivery
 from app.models.push_device import PushDevice
@@ -393,26 +394,41 @@ async def poll_receipts(db: AsyncSession, tenant_id: UUID, now: datetime) -> int
     return moved
 
 
+def _push_due(now: datetime) -> ColumnElement[bool]:
+    return and_(
+        SpendAlert.push_status.in_(_RETRYABLE_PUSH),
+        or_(
+            SpendAlert.push_status != "failed",
+            SpendAlert.push_attempts < MAX_PUSH_ATTEMPTS,
+        ),
+        # A month alert resolves when its month ends, which can be the tick
+        # after it fired: it is still news until pushed.
+        or_(SpendAlert.resolved_at.is_(None), SpendAlert.rule == "mtd_threshold"),
+        SpendAlert.fired_at >= now - RETRY_WINDOW,
+    )
+
+
+def _coord_due(now: datetime) -> ColumnElement[bool]:
+    return and_(
+        SpendAlert.coord_status.in_(_RETRYABLE_COORD),
+        or_(
+            SpendAlert.fired_at >= now - RETRY_WINDOW,
+            SpendAlert.resolved_at >= now - RETRY_WINDOW,
+        ),
+    )
+
+
+def delivery_due(now: datetime) -> ColumnElement[bool]:
+    """An alert :func:`deliver_tenant` still has something to send for."""
+    return or_(_push_due(now), _coord_due(now))
+
+
 async def push_pending(db: AsyncSession, tenant_id: UUID, now: datetime) -> None:
     alerts = list(
         (
             await db.execute(
                 select(SpendAlert)
-                .where(
-                    SpendAlert.tenant_id == tenant_id,
-                    SpendAlert.push_status.in_(_RETRYABLE_PUSH),
-                    or_(
-                        SpendAlert.push_status != "failed",
-                        SpendAlert.push_attempts < MAX_PUSH_ATTEMPTS,
-                    ),
-                    # A month alert resolves when its month ends, which can be
-                    # the tick after it fired: it is still news until pushed.
-                    or_(
-                        SpendAlert.resolved_at.is_(None),
-                        SpendAlert.rule == "mtd_threshold",
-                    ),
-                    SpendAlert.fired_at >= now - RETRY_WINDOW,
-                )
+                .where(SpendAlert.tenant_id == tenant_id, _push_due(now))
                 .order_by(SpendAlert.fired_at, SpendAlert.rule, SpendAlert.scope_key)
             )
         ).scalars()
@@ -501,12 +517,7 @@ async def post_to_coord(db: AsyncSession, tenant_id: UUID, now: datetime) -> Non
         (
             await db.execute(
                 select(SpendAlert).where(
-                    SpendAlert.tenant_id == tenant_id,
-                    SpendAlert.coord_status.in_(_RETRYABLE_COORD),
-                    or_(
-                        SpendAlert.fired_at >= now - RETRY_WINDOW,
-                        SpendAlert.resolved_at >= now - RETRY_WINDOW,
-                    ),
+                    SpendAlert.tenant_id == tenant_id, _coord_due(now)
                 )
             )
         ).scalars()

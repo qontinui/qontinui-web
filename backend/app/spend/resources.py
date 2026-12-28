@@ -500,13 +500,11 @@ class VendorStore(_OrmStore):
     ) -> BaseModel:
         """Refused while the vendor is in use: the foreign keys CASCADE, so a
         delete would take the provider's reported history with it."""
-        row = await self._load(ctx, record_id)
+        # Locked before the check: an ingest inserting a run or line takes a KEY
+        # SHARE lock on this row, so none can land in between, and the version
+        # compared here is the one the delete below compares.
+        row = await self._load(ctx, record_id, lock=True)
         if row.version == expected_version:
-            # Locked before the check: an ingest inserting a run or line takes
-            # a KEY SHARE lock on this row, so none can land in between.
-            await ctx.db.execute(
-                select(Vendor.id).where(Vendor.id == row.id).with_for_update()
-            )
             used_by = [
                 label
                 for label, model, which in _VENDOR_USES

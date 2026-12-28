@@ -91,8 +91,15 @@ def test_upgrade_downgrade_upgrade(_admin_url: str) -> None:
 
         # A zero limit has no honest narrower value: the downgrade says so and
         # changes nothing.
-        with pytest.raises(Exception, match="hold a zero limit"):
-            run_alembic(backend_root(), db_url, "downgrade", _PARENT_REVISION_ID)
+        refused = run_alembic(
+            backend_root(),
+            db_url,
+            "downgrade",
+            _PARENT_REVISION_ID,
+            expect_success=False,
+        )
+        assert refused.returncode != 0
+        assert "hold a zero limit" in refused.stderr
         with engine.begin() as conn:
             deleted = conn.execute(
                 text("DELETE FROM overview.spend_rules WHERE daily_abs_micros = 0")
