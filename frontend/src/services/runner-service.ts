@@ -1,4 +1,3 @@
-import type { Runner } from "@qontinui/shared-types";
 import type {
   DeviceConnection,
   DeviceConnectionFilters,
@@ -14,7 +13,8 @@ import { deviceApiErrorMessage } from "@/lib/api/device-error";
  * A device row as it arrives off the wire. `tenant_bindings` may be absent
  * (a web backend that predates the field) as well as `null` or an array.
  */
-type DeviceRow = Runner & Partial<Pick<RegisteredDevice, "tenant_bindings">>;
+type DeviceRow = Omit<RegisteredDevice, "tenant_bindings"> &
+  Partial<Pick<RegisteredDevice, "tenant_bindings">>;
 
 /**
  * Normalize a wire row into a {@link RegisteredDevice}: an absent or

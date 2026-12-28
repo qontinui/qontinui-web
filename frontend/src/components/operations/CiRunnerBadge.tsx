@@ -47,8 +47,7 @@ const dotColors: Record<CiRunnerStatus, string> = {
 /**
  * CiRunnerBadge -- renders CI runner status for a machine.
  *
- * Follows the same pattern as `RunnerStatusBadge` (colored dot + label
- * inside a Badge). Shows labels as small chips below the status line.
+ * A colored dot and label inside a Badge. Shows labels as small chips below the status line.
  *
  * Phase 4c of the self-hosted CI runners plan.
  *

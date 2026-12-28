@@ -1,6 +1,6 @@
 /**
- * RunnersPage — every "online" number on the page agrees, and the Session
- * History tab renders inside the page.
+ * RunnersPage — the tally follows the served devices, the URL names the tab,
+ * and the Session History tab renders inside the page.
  *
  * The page is mounted as the app mounts it: inside the real authenticated
  * layout, which supplies the realtime connections. Their `initial_state` frame
@@ -8,7 +8,7 @@
  * and its chrome are stand-ins.
  */
 
-import type { ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -35,7 +35,7 @@ const DEVICES = [
   port: 9876,
   capabilities: [],
   derivedStatus,
-  lastHeartbeat: null,
+  lastHeartbeat: "2026-12-01T00:00:00Z",
   wsConnected: derivedStatus === "healthy",
   createdAt: "2026-09-01T00:00:00Z",
   instances: [],
@@ -86,10 +86,22 @@ const socket: {
   close: () => void;
 } = { onmessage: null, close: () => {} };
 vi.mock("@/lib/ws-bearer", () => ({ openBearerWebSocket: () => socket }));
+/** The page's query string, as the app router would hold it. */
+let query = "";
+const urlWatchers = new Set<() => void>();
+const watchUrl = (watcher: () => void) => {
+  urlWatchers.add(watcher);
+  return () => urlWatchers.delete(watcher);
+};
+const navigate = (url: string) => {
+  query = url.split("?")[1] ?? "";
+  urlWatchers.forEach((watcher) => watcher());
+};
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace: navigate }),
   usePathname: () => "/runners",
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () =>
+    new URLSearchParams(useSyncExternalStore(watchUrl, () => query)),
 }));
 
 // The layout around the page: signed in, with everything but the realtime
@@ -188,56 +200,67 @@ async function renderPage() {
   await screen.findByText("box-4");
 }
 
+const count = (kind: string) =>
+  screen.getByTestId(`devices-tally-${kind}`).querySelector(".font-mono")!
+    .textContent;
+
 describe("RunnersPage", () => {
   beforeEach(() => {
     socket.onmessage = null;
     served = DEVICES;
+    query = "";
   });
 
-  it("re-reads the devices when a runner disconnects, and drops the count when that fails", async () => {
+  it("re-reads the devices when a runner disconnects, and marks the counts when that fails", async () => {
     await renderPage();
-    expect(screen.getByText("2 Online")).toBeInTheDocument();
+    const counts = () => ["healthy", "degraded", "offline"].map(count);
+    expect(counts()).toEqual(["1", "1", "2"]);
 
-    // A closed socket beside a fresh heartbeat is served as `degraded`, which
-    // still counts as reachable; the box is offline once that heartbeat ages.
-    const degraded = screen.queryAllByText("Degraded").length;
+    // A closed socket beside a fresh heartbeat is served as `degraded`; the box
+    // is offline once that heartbeat ages.
     const box1 = (derivedStatus: string) =>
       DEVICES.map((d) =>
         d.name === "box-1" ? { ...d, derivedStatus, wsConnected: false } : d
       );
     served = box1("degraded");
     push({ type: "runner_disconnected", runner_id: DEVICES[0].id });
-    await waitFor(() =>
-      expect(screen.getAllByText("Degraded")).toHaveLength(degraded + 1)
-    );
-    expect(screen.getByText("2 Online")).toBeInTheDocument();
+    await waitFor(() => expect(counts()).toEqual(["0", "2", "2"]));
 
     served = box1("offline");
     push({ type: "runner_disconnected", runner_id: DEVICES[1].id });
-    expect(await screen.findByText("1 Online")).toBeInTheDocument();
+    await waitFor(() => expect(counts()).toEqual(["0", "1", "3"]));
 
     served = null;
     push({ type: "initial_state", runners: DEVICES });
     expect(
-      await screen.findByText("Failed to Load Devices", {}, { timeout: 5000 })
+      await screen.findByText(/last refresh failed/, {}, { timeout: 5000 })
     ).toBeInTheDocument();
-    expect(screen.queryByText("1 Online")).toBeNull();
+    expect(counts()).toEqual(["0*", "1*", "3*"]);
+    expect(screen.getByText("box-4")).toBeInTheDocument();
   });
 
-  it("agrees on the online count in the header, the tab, the badges and the filter", async () => {
+  it("has one page heading and no way back to a dashboard", async () => {
     await renderPage();
+    expect(
+      screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)
+    ).toEqual(["Manage Runners"]);
+    expect(screen.queryByText(/Back to Dashboard/)).toBeNull();
+  });
 
-    expect(screen.getByText("2 Online")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /Devices/ })).toHaveTextContent(
-      "Devices2"
+  it("opens the tab the URL names and writes the tab to the URL", async () => {
+    query = "tab=pair&from=chat";
+    await renderInLayout(<RunnersPage />);
+    expect(screen.getByRole("tab", { name: "Pair a runner" })).toHaveAttribute(
+      "aria-selected",
+      "true"
     );
-    expect(screen.getAllByText("Online")).toHaveLength(2);
+    expect(screen.getByTestId("pair-code-generate-button")).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("switch", { name: "Online only" }));
-    expect(screen.getAllByText(/^box-/).map((e) => e.textContent)).toEqual([
-      "box-1",
-      "box-2",
-    ]);
+    await userEvent.click(screen.getByRole("tab", { name: "Session History" }));
+    expect(query).toBe("tab=history&from=chat");
+    await userEvent.click(screen.getByRole("tab", { name: "Devices" }));
+    expect(query).toBe("from=chat");
+    expect(await screen.findByText("box-4")).toBeInTheDocument();
   });
 
   it("opens Session History on the served rows", async () => {

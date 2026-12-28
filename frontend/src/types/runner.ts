@@ -29,6 +29,12 @@ export interface DeviceTenantBinding {
 }
 
 /**
+ * The status `GET /api/v1/devices` serves: the canonical set plus `unknown`,
+ * for a device whose stored status is missing or not recognised.
+ */
+export type DeviceDerivedStatus = Runner["derivedStatus"] | "unknown";
+
+/**
  * A device row as the web backend serves it: the canonical {@link Runner}
  * entity plus its tenant bindings.
  *
@@ -38,7 +44,8 @@ export interface DeviceTenantBinding {
  * - `[]` — coord measured ZERO bindings.
  * - a non-empty array — the tenants the device is paired to.
  */
-export type RegisteredDevice = Runner & {
+export type RegisteredDevice = Omit<Runner, "derivedStatus"> & {
+  derivedStatus: DeviceDerivedStatus;
   tenant_bindings: DeviceTenantBinding[] | null;
 };
 

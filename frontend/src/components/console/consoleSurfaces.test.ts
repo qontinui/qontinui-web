@@ -69,6 +69,9 @@ const CONSOLE_SCOPE = [
   // The design reference library (`/design-refs`) is a product route composed
   // from components/console; its capture-job table is registered too.
   "app/(app)/design-refs/",
+  // The registered-devices list (`/runners`) is a console list on a product
+  // route; its status table is registered too.
+  "components/runners/",
 ];
 
 /** Every non-test `.ts`/`.tsx` module under a directory. */

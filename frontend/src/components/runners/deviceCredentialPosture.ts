@@ -200,3 +200,79 @@ export function isPendingLive(
   const ms = Date.parse(pending.expires_at);
   return !Number.isFinite(ms) || ms > now;
 }
+
+/** How the credential-overview read for the whole list went. */
+export type OverviewState = "loading" | "error" | "ok";
+
+/** An Authenticate click's own record, with the state it was made against. */
+export interface RecordedAuthorization {
+  expires_at: string;
+  overview: DeviceCredentialOverviewRow | undefined;
+  kind: CoordCredentialStatus["kind"];
+}
+
+/** What a device's credential controls and lines say right now. */
+export interface CredentialView {
+  keyHeld: boolean;
+  keyExpired: boolean;
+  revoked: boolean;
+  offerAuthenticate: boolean;
+  offerRevoke: boolean;
+  /** An authorization waiting for the runner, or null. */
+  pending: { expires_at: string } | null;
+  /** An authorization that expired unused, or null. */
+  lapsed: { expires_at: string } | null;
+  /** The runner's current credential can still be used. */
+  stillWorks: boolean;
+}
+
+/** One rule for the row and its expanded panel, so they cannot disagree. */
+export function credentialView(
+  { credential }: DevicePosture,
+  overview: DeviceCredentialOverviewRow | undefined,
+  overviewState: OverviewState,
+  authorized: RecordedAuthorization | null,
+  now: number
+): CredentialView {
+  const keyExpired = isMachineKeyExpired(overview, now);
+  // The click's record only bridges the gap until the overview or the posture
+  // changes; from then on the server's says whether the authorization is still
+  // waiting. A failed read leaves the last overview in place, and its
+  // authorization may have been spent since, so it says nothing about that.
+  const unredeemed =
+    overviewState === "ok" ? (overview?.pending_redeem ?? null) : null;
+  const sinceOverview =
+    authorized && authorized.overview === overview ? authorized : null;
+  const clicked =
+    sinceOverview?.kind === credential.kind ? sinceOverview : null;
+  const waiting = clicked ?? unredeemed;
+  const pending = isPendingLive(waiting, now) ? waiting : null;
+  // Authorizing lifts a revocation, so the click outranks the overview it was
+  // made against. A posture change does not bring the revocation back.
+  const revoked = isCredentialRevoked(overview) && !sinceOverview;
+  return {
+    keyHeld: holdsActiveMachineKey(overview),
+    keyExpired,
+    revoked,
+    // An expired key says "authenticate it again", so the button must be there
+    // even while the runner's current token still reads `live`.
+    offerAuthenticate: canAuthenticate(credential, overview) || keyExpired,
+    // Offered with or without a machine key: the deny is what stops renewal, so
+    // a device with no key still has something to revoke. With no overview row
+    // the deny's state is unknown, so nothing is offered.
+    offerRevoke: overview !== undefined && !revoked,
+    pending,
+    // Only the server knows whether an authorization was used before it
+    // expired. A revoke cancels it by expiring it, and the revoked line says so.
+    lapsed:
+      unredeemed !== null &&
+      !revoked &&
+      !isPendingLive(unredeemed, now) &&
+      pending === null &&
+      credential.kind !== "live"
+        ? unredeemed
+        : null,
+    // The runner asks for a new credential only when its own cannot be used.
+    stillWorks: credential.kind === "live" || credential.kind === "expiring",
+  };
+}

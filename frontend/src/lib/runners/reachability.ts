@@ -1,4 +1,5 @@
 import type { Runner } from "@qontinui/shared-types";
+import type { DeviceDerivedStatus } from "@/types/runner";
 
 /**
  * The one definition of a reachable ("Online") runner.
@@ -14,13 +15,14 @@ const REACHABLE_STATUSES = [
   "starting",
 ] as const satisfies readonly Runner["derivedStatus"][];
 
-const reachable: ReadonlySet<Runner["derivedStatus"]> = new Set(
-  REACHABLE_STATUSES
-);
+const reachable: ReadonlySet<DeviceDerivedStatus> = new Set(REACHABLE_STATUSES);
 
 /** `GET /api/v1/devices?status=` value selecting the reachable runners. */
 export const ONLINE_STATUS_FILTER = REACHABLE_STATUSES.join(",");
 
-export function isReachable(runner: Pick<Runner, "derivedStatus">): boolean {
+/** Narrows too: a reachable runner's status is never `unknown`. */
+export function isReachable<T extends { derivedStatus: DeviceDerivedStatus }>(
+  runner: T
+): runner is T & Pick<Runner, "derivedStatus"> {
   return reachable.has(runner.derivedStatus);
 }

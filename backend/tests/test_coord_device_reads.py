@@ -380,6 +380,15 @@ def test_derive_status_from_row_stale_liveness_claims_report_offline(claim):
     assert wire.derivedStatus.value == "offline"
 
 
+@pytest.mark.parametrize("stored", [None, "", "hibernating"])
+def test_derive_status_from_row_unrecognised_status_is_unknown_not_offline(stored):
+    """No status, or one this backend does not know, is not evidence of offline."""
+    wire = devices_ep._device_row_to_wire(
+        _coord_row(derived_status=stored), instances=[]
+    )
+    assert wire.model_dump(mode="json")["derivedStatus"] == "unknown"
+
+
 # ---- relay-unroutable gate -------------------------------------------------
 #
 # A fresh heartbeat beside a NULL ``ws_session_id`` is self-contradictory:
@@ -536,6 +545,7 @@ async def test_list_devices_endpoint_status_filter(monkeypatch):
     rows = [
         _coord_row(device_id="d-healthy", ws_session_id=1),
         _coord_row(device_id="d-offline"),
+        _coord_row(device_id="d-unknown", derived_status=None),
     ]
 
     async def _fake_list(request, user_id):
@@ -551,6 +561,14 @@ async def test_list_devices_endpoint_status_filter(monkeypatch):
     )
     assert len(wire) == 1
     assert wire[0].id == "d-healthy"
+
+    wire = await devices_ep.list_devices_endpoint(
+        request=_FakeRequest(),
+        db=_no_connections_db(),
+        current_user=SimpleNamespace(id=USER_ID),
+        status_filter="unknown",
+    )
+    assert [r.id for r in wire] == ["d-unknown"]
 
 
 @pytest.mark.asyncio

@@ -2,7 +2,7 @@
 
 /**
  * DeviceCredentialPanel — one runner's credential posture and the operator's
- * two controls over it, rendered inside its `/runners` Devices-tab row.
+ * two controls over it, rendered in its expanded `/runners` row.
  *
  * Plan `2026-09-26-authenticate-and-perpetually-renew-a-specific-runner-from-qontinui-web`
  * Phases 1, 2.4 and 4.
@@ -31,23 +31,15 @@ import { Loader2, ShieldCheck, ShieldOff, KeyRound, Clock } from "lucide-react";
 import { StatusBadge } from "@/components/console/statusRow";
 import { absoluteTime, relativeTime } from "@/components/console/time";
 import { COORD_CREDENTIAL_PALETTE } from "@/components/operations/coordCredentialStatus";
+import type { DeviceCredentialOverviewRow } from "@/lib/api/device_credentials";
 import {
-  authorizeDeviceRedeem,
-  revokeDeviceMachineCredential,
-  type DeviceCredentialOverviewRow,
-} from "@/lib/api/device_credentials";
-import {
-  canAuthenticate,
-  holdsActiveMachineKey,
-  isCredentialRevoked,
   isMachineKeyExpired,
-  isPendingLive,
   POSTURE_SOURCE_TEXT,
+  type CredentialView,
   type DevicePosture,
+  type OverviewState,
 } from "./deviceCredentialPosture";
-
-/** How the credential-overview read for the whole list went. */
-export type OverviewState = "loading" | "error" | "ok";
+import type { CredentialAction } from "./useDeviceCredentialActions";
 
 export interface DeviceCredentialPanelProps {
   deviceId: string;
@@ -58,8 +50,12 @@ export interface DeviceCredentialPanelProps {
   now: number;
   /** The fleet read succeeded and no listed device has a report. */
   noReportsAtAll?: boolean;
-  /** Called after a successful authorize or revoke so the list re-reads. */
-  onChanged?: () => void;
+  /** What the controls say; the row decides from the same view. */
+  view: CredentialView;
+  /** This device's requests. Held by the list, so collapsing loses nothing. */
+  action: CredentialAction;
+  onAuthenticate: () => void;
+  onRevoke: () => Promise<void>;
 }
 
 /**
@@ -128,11 +124,45 @@ function MachineKeyLine({
       <KeyRound className="w-3.5 h-3.5 shrink-0" />
       <span>
         Machine key:{" "}
-        <span className={state === "expired" ? "text-amber-200" : "text-white"}>
+        <span
+          className={state === "expired" ? "text-amber-200" : "text-foreground"}
+        >
           {text}
         </span>
       </span>
     </p>
+  );
+}
+
+export function AuthenticateButton({
+  deviceId,
+  authorizing,
+  again,
+  onClick,
+}: {
+  deviceId: string;
+  authorizing: boolean;
+  /** An authorization is already waiting. */
+  again: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      onClick={onClick}
+      disabled={authorizing}
+      className="border-brand-primary/50 text-brand-primary hover:bg-brand-primary/10"
+      data-testid="device-authenticate-button"
+      data-ui-bridge-id={`runners.device.${deviceId}.authenticate`}
+    >
+      {authorizing ? (
+        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+      ) : (
+        <ShieldCheck className="w-4 h-4 mr-2" />
+      )}
+      {again ? "Authenticate again" : "Authenticate"}
+    </Button>
   );
 }
 
@@ -143,103 +173,31 @@ export function DeviceCredentialPanel({
   overviewState,
   now,
   noReportsAtAll = false,
-  onChanged,
+  view,
+  action,
+  onAuthenticate,
+  onRevoke,
 }: DeviceCredentialPanelProps) {
-  const [authorizing, setAuthorizing] = useState(false);
-  // The click's own record, with the state it was made against.
-  const [authorized, setAuthorized] = useState<{
-    expires_at: string;
-    overview: DeviceCredentialOverviewRow | undefined;
-    kind: DevicePosture["credential"]["kind"];
-  } | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
-  const [revoking, setRevoking] = useState(false);
-
   const { credential, lastObserved, source } = posture;
-  const keyHeld = holdsActiveMachineKey(overview);
-  const keyExpired = isMachineKeyExpired(overview, now);
-  // An expired key says "authenticate it again", so the button must be there
-  // even while the runner's current token still reads `live`.
-  const offerAuthenticate = canAuthenticate(credential, overview) || keyExpired;
-  // The click's record only bridges the gap until the overview or the posture
-  // changes; from then on the server's says whether the authorization is still waiting.
-  // A failed read leaves the last overview in place, and its authorization may
-  // have been spent since, so it says nothing about what is still waiting.
-  const unredeemed =
-    overviewState === "ok" ? (overview?.pending_redeem ?? null) : null;
-  const sinceOverview =
-    authorized && authorized.overview === overview ? authorized : null;
-  const clicked =
-    sinceOverview?.kind === credential.kind ? sinceOverview : null;
-  const pending = clicked ?? unredeemed;
-  // Authorizing lifts a revocation, so the click outranks the overview it was
-  // made against. A posture change does not bring the revocation back.
-  const revoked = isCredentialRevoked(overview) && !sinceOverview;
-  // Offered with or without a machine key: the deny is what stops renewal, so a
-  // device with no key still has something to revoke. With no overview row the
-  // deny's state is unknown, so nothing is offered.
-  const offerRevoke = overview !== undefined && !revoked;
-  const showPending = isPendingLive(pending, now);
-  // The runner asks for a new credential only when its own cannot be used.
-  const stillWorks =
-    credential.kind === "live" || credential.kind === "expiring";
-  // Only the server knows whether an authorization was used before it expired.
-  // A revoke cancels it by expiring it, and the revoked line says that.
-  const showLapsed =
-    unredeemed !== null &&
-    !revoked &&
-    !isPendingLive(unredeemed, now) &&
-    !showPending &&
-    credential.kind !== "live";
-
-  const handleAuthenticate = async () => {
-    setAuthorizing(true);
-    setActionError(null);
-    try {
-      const res = await authorizeDeviceRedeem(deviceId);
-      setAuthorized({
-        expires_at: res.expires_at,
-        overview,
-        kind: credential.kind,
-      });
-      onChanged?.();
-    } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : "Failed to authorize the runner."
-      );
-    } finally {
-      setAuthorizing(false);
-    }
-  };
+  const { authorizing, revoking, error: actionError } = action;
+  const { keyHeld, keyExpired, revoked, offerAuthenticate, offerRevoke } = view;
+  const { pending, lapsed, stillWorks } = view;
 
   const handleRevoke = async () => {
-    setRevoking(true);
-    setActionError(null);
-    try {
-      await revokeDeviceMachineCredential(deviceId);
-      setAuthorized(null);
-      setConfirmRevoke(false);
-      onChanged?.();
-    } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : "Failed to revoke the machine key."
-      );
-      setConfirmRevoke(false);
-    } finally {
-      setRevoking(false);
-    }
+    await onRevoke();
+    setConfirmRevoke(false);
   };
 
   return (
     <div
-      className="mt-4 rounded-md border border-border-subtle p-3 space-y-2"
+      className="space-y-2"
       data-testid="device-credential-panel"
       data-ui-bridge-id={`runners.device.${deviceId}.credential`}
       data-device-id={deviceId}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm text-text-muted">Credential</span>
+        <span className="text-xs text-text-muted">Credential</span>
         <span
           className="contents"
           data-testid="device-credential-posture"
@@ -278,7 +236,7 @@ export function DeviceCredentialPanel({
 
       {revoked && overview?.credential_revoked_at && (
         <p
-          className="text-xs text-red-400"
+          className="text-xs text-destructive"
           data-testid="device-credential-revoked"
           title={absoluteTime(overview.credential_revoked_at)}
         >
@@ -288,7 +246,7 @@ export function DeviceCredentialPanel({
         </p>
       )}
 
-      {showPending && pending && (
+      {pending && (
         <p
           className="text-xs text-amber-200 flex items-center gap-1.5"
           data-testid="device-authenticate-pending"
@@ -313,20 +271,20 @@ export function DeviceCredentialPanel({
         </p>
       )}
 
-      {showLapsed && unredeemed && (
+      {lapsed && (
         <p
           className="text-xs text-text-muted flex items-center gap-1.5"
           data-testid="device-authenticate-lapsed"
-          title={absoluteTime(unredeemed.expires_at)}
+          title={absoluteTime(lapsed.expires_at)}
         >
           <Clock className="w-3.5 h-3.5 shrink-0" />
-          Authorization lapsed {relativeTime(unredeemed.expires_at, { now })}.
+          Authorization lapsed {relativeTime(lapsed.expires_at, { now })}.
         </p>
       )}
 
       {actionError && (
         <p
-          className="text-xs text-red-400"
+          className="text-xs text-destructive"
           data-testid="device-credential-error"
         >
           {actionError}
@@ -336,22 +294,12 @@ export function DeviceCredentialPanel({
       {(offerAuthenticate || offerRevoke) && (
         <div className="flex flex-wrap gap-2 pt-1">
           {offerAuthenticate && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleAuthenticate}
-              disabled={authorizing}
-              className="border-brand-primary/50 text-brand-primary hover:bg-brand-primary/10"
-              data-testid="device-authenticate-button"
-              data-ui-bridge-id={`runners.device.${deviceId}.authenticate`}
-            >
-              {authorizing ? (
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-              ) : (
-                <ShieldCheck className="w-4 h-4 mr-2" />
-              )}
-              {showPending ? "Authenticate again" : "Authenticate"}
-            </Button>
+            <AuthenticateButton
+              deviceId={deviceId}
+              authorizing={authorizing}
+              again={pending !== null}
+              onClick={onAuthenticate}
+            />
           )}
           {offerRevoke && (
             <Button
@@ -362,7 +310,7 @@ export function DeviceCredentialPanel({
               // eslint-disable-next-line @qontinui-web/no-unwrapped-destructive-handler
               onClick={() => setConfirmRevoke(true)}
               disabled={revoking}
-              className="border-red-500/50 text-red-500 hover:bg-red-500/10"
+              className="border-destructive/50 text-destructive hover:bg-destructive/10"
               data-testid="device-revoke-button"
               data-ui-bridge-id={`runners.device.${deviceId}.revoke`}
             >

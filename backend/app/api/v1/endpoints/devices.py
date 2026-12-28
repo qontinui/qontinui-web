@@ -25,7 +25,7 @@ payload until Phase 7 renames them to ``Device*``.
 
 import re
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 import jwt as pyjwt
@@ -536,7 +536,9 @@ def _heartbeat_is_fresh_iso(value: Any) -> bool:
     return _heartbeat_is_fresh(parsed)
 
 
-def _derive_status_from_row(row: dict[str, Any]) -> RunnerStatus:
+def _derive_status_from_row(
+    row: dict[str, Any],
+) -> RunnerStatus | Literal["unknown"]:
     """Compute the canonical status from a coord ``coord.devices`` JSON row.
 
     Same preference order as :func:`_derive_status` (the ORM twin): WS
@@ -549,12 +551,18 @@ def _derive_status_from_row(row: dict[str, Any]) -> RunnerStatus:
     they serve the same wire field from two different row shapes, and an
     operator comparing the ORM-served and coord-served views of one device
     must not see them disagree.
+
+    One difference is forced by the types: a missing or unrecognised stored
+    status is ``unknown`` here, because :class:`DeviceResponse` can say so,
+    while the ORM twin fills the canonical ``Runner`` enum, which cannot, and
+    reports ``offline``. Neither value is reachable, so no list of usable
+    runners differs.
     """
     if row.get("ws_session_id") is not None:
         return RunnerStatus.healthy
     if row.get("ui_error") is not None:
         return RunnerStatus.errored
-    raw = str(row.get("derived_status") or "offline").lower()
+    raw = str(row.get("derived_status") or "unknown").lower()
     if raw in _LIVENESS_CLAIMS and not _heartbeat_is_fresh_iso(
         row.get("last_heartbeat")
     ):
@@ -568,7 +576,9 @@ def _derive_status_from_row(row: dict[str, Any]) -> RunnerStatus:
         return RunnerStatus.starting
     if raw == "errored":
         return RunnerStatus.errored
-    return RunnerStatus.offline
+    if raw == "offline":
+        return RunnerStatus.offline
+    return "unknown"
 
 
 def _tenant_bindings_from(value: Any) -> list[DeviceTenantBinding] | None:
@@ -705,7 +715,7 @@ async def list_devices_endpoint(
 
     if status_filter:
         allowed = {s.strip() for s in status_filter.split(",") if s.strip()}
-        wire = [r for r in wire if r.derivedStatus.value in allowed]
+        wire = [r for r in wire if str(r.derivedStatus) in allowed]
 
     return wire
 

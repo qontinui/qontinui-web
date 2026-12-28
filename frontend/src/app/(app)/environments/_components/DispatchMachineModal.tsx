@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Loader2, Server, Wifi, WifiOff } from "lucide-react";
-import type { Runner } from "@qontinui/shared-types";
+import type { RegisteredDevice } from "@/types/runner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -48,7 +48,7 @@ interface DispatchMachineModalProps {
   onFallback: (machine: MachineCreated) => void;
 }
 
-function isOnline(r: Runner): boolean {
+function isOnline(r: RegisteredDevice): boolean {
   return r.wsConnected || r.derivedStatus === "healthy";
 }
 
@@ -64,7 +64,7 @@ export function DispatchMachineModal({
   onDispatched,
   onFallback,
 }: DispatchMachineModalProps) {
-  const [devices, setDevices] = useState<Runner[]>([]);
+  const [devices, setDevices] = useState<RegisteredDevice[]>([]);
   const [loadingDevices, setLoadingDevices] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -117,7 +117,7 @@ export function DispatchMachineModal({
         handleClose();
       } else {
         toast.warning(
-          res.detail ?? "Could not reach the runner — enroll it manually.",
+          res.detail ?? "Could not reach the runner — enroll it manually."
         );
         onFallback(res.machine);
         handleClose();

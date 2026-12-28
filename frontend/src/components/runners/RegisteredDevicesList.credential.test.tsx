@@ -98,7 +98,7 @@ function device(id: string, hostname: string): RegisteredDevice {
     port: 9876,
     capabilities: [],
     derivedStatus: "offline",
-    lastHeartbeat: null,
+    lastHeartbeat: "2026-12-01T00:00:00Z",
     wsConnected: false,
     createdAt: "2026-09-01T00:00:00Z",
     instances: [],
@@ -145,18 +145,29 @@ function renderList() {
   });
   return render(
     <QueryClientProvider client={client}>
-      <RegisteredDevicesList showOnlyOnline={false} />
+      <RegisteredDevicesList />
     </QueryClientProvider>
   );
 }
 
+async function rowFor(deviceId: string): Promise<HTMLElement> {
+  await screen.findAllByTestId("device-row");
+  const row = screen
+    .getAllByTestId("device-row")
+    .find((r) => r.getAttribute("data-device-id") === deviceId);
+  if (!row) throw new Error(`no row for ${deviceId}`);
+  return row;
+}
+
+const toggle = (row: HTMLElement) =>
+  row.querySelector<HTMLElement>("[data-console-row]")!;
+
+/** Open the device's row if it is closed, and return its credential panel. */
 async function panelFor(deviceId: string): Promise<HTMLElement> {
-  const panels = await screen.findAllByTestId("device-credential-panel");
-  const panel = panels.find(
-    (p) => p.getAttribute("data-device-id") === deviceId
-  );
-  if (!panel) throw new Error(`no panel for ${deviceId}`);
-  return panel;
+  const row = await rowFor(deviceId);
+  if (toggle(row).getAttribute("aria-expanded") !== "true")
+    act(() => toggle(row).click());
+  return within(row).getByTestId("device-credential-panel");
 }
 
 function postureOf(panel: HTMLElement): HTMLElement {
@@ -743,7 +754,7 @@ describe("RegisteredDevicesList credential panel", () => {
     });
     const list = () => (
       <QueryClientProvider client={client}>
-        <RegisteredDevicesList showOnlyOnline={false} />
+        <RegisteredDevicesList />
       </QueryClientProvider>
     );
     getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
@@ -824,6 +835,72 @@ describe("RegisteredDevicesList credential panel", () => {
     }
   );
 
+  it("keeps a pending authorization and an error when the row is collapsed", async () => {
+    getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
+    overviewMock.mockResolvedValue({ devices: [overviewRow(DEVICE_A)] });
+    authorizeMock.mockResolvedValueOnce({
+      device_id: DEVICE_A,
+      expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
+    });
+    authorizeMock.mockRejectedValueOnce(new Error("refused by the server"));
+
+    renderList();
+    const panel = await panelFor(DEVICE_A);
+    const click = () =>
+      userEvent.click(within(panel).getByTestId("device-authenticate-button"));
+    await click();
+    await within(panel).findByTestId("device-authenticate-pending");
+    await click();
+    await within(panel).findByTestId("device-credential-error");
+
+    const row = await rowFor(DEVICE_A);
+    act(() => toggle(row).click());
+    expect(within(row).queryByTestId("device-credential-panel")).toBeNull();
+    expect(row).toHaveTextContent("authorization recorded");
+    expect(row).toHaveTextContent("refused by the server");
+
+    const again = await panelFor(DEVICE_A);
+    expect(
+      within(again).getByTestId("device-authenticate-pending")
+    ).toBeInTheDocument();
+    expect(
+      within(again).getByTestId("device-credential-error")
+    ).toHaveTextContent("refused by the server");
+  });
+
+  it("puts Authenticate on the closed row only when the credential is measured unusable", async () => {
+    const now = new Date().toISOString();
+    statusRows = new Map([
+      ["b", statusRow(DEVICE_B, "box-b", { ok: false, posture: "dark" }, now)],
+    ]);
+    getRunnersMock.mockResolvedValue([
+      device(DEVICE_A, "box-a"),
+      device(DEVICE_B, "box-b"),
+    ]);
+    overviewMock.mockResolvedValue({ devices: [] });
+
+    renderList();
+    const buttons = async (id: string) =>
+      within(await rowFor(id)).queryAllByTestId("device-authenticate-button");
+    expect(await buttons(DEVICE_A)).toHaveLength(0);
+    expect(await buttons(DEVICE_B)).toHaveLength(1);
+    // Open, the one button moves into the panel.
+    await panelFor(DEVICE_B);
+    expect(await buttons(DEVICE_B)).toHaveLength(1);
+  });
+
+  it("says once that key state is unknown when the overview cannot be read", async () => {
+    getRunnersMock.mockResolvedValue([
+      device(DEVICE_A, "box-a"),
+      device(DEVICE_B, "box-b"),
+    ]);
+    overviewMock.mockRejectedValue(new Error("overview down"));
+
+    renderList();
+    expect(await screen.findAllByTestId("devices-key-unknown")).toHaveLength(1);
+    expect(screen.queryByTestId("device-key-warning")).toBeNull();
+  });
+
   it("keeps reading the overview after a read fails", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
@@ -851,7 +928,7 @@ describe("RegisteredDevicesList credential panel", () => {
     });
     const list = () => (
       <QueryClientProvider client={client}>
-        <RegisteredDevicesList showOnlyOnline={false} />
+        <RegisteredDevicesList />
       </QueryClientProvider>
     );
     getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);

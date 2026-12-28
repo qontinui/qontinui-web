@@ -11,10 +11,12 @@ ships, the legacy ``Runner`` types are reused here for the response
 payload).
 """
 
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 from qontinui_schemas.generated.per_type.runner import Runner as RunnerWire
+from qontinui_schemas.generated.per_type.runner import RunnerStatus
 
 from app.schemas.base import IsoDatetime
 
@@ -55,8 +57,15 @@ class DeviceResponse(RunnerWire):
       Never render this as "no tenants".
     * ``[]`` — coord measured ZERO bindings for this device.
     * a non-empty list — the tenants the device is paired to.
+
+    ``derivedStatus`` widens the canonical enum with ``unknown``: coord sent no
+    status, or one this backend does not recognise. It is not evidence that the
+    device is offline, so it is not served as ``offline``.
     """
 
+    # Widening an inherited field is what mypy calls an incompatible override.
+    # Nothing assigns through the base type, so the wider read is safe.
+    derivedStatus: RunnerStatus | Literal["unknown"]  # type: ignore[assignment]
     tenant_bindings: list[DeviceTenantBinding] | None = Field(
         default=None,
         description=(

@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { runnerService } from "@/services/service-factory";
 import type { Runner } from "@qontinui/shared-types";
-import { ONLINE_STATUS_FILTER } from "@/lib/runners/reachability";
+import { isReachable, ONLINE_STATUS_FILTER } from "@/lib/runners/reachability";
 import type {
   DeviceConnectionFilters,
   DeviceConnectionHistory,
@@ -28,14 +28,14 @@ const REGISTERED_REFETCH_MS = 30000;
 /**
  * Fetch every device paired to the account, reachable or not. The `/runners`
  * list, its counts and the session-history names all read this one query, so
- * they describe the same snapshot.
+ * they describe the same snapshot. A failed read keeps the last rows and keeps
+ * polling, so the list recovers without a click.
  */
 export function useRegisteredDevices() {
   return useQuery<RegisteredDevice[], Error>({
     queryKey: runnerKeys.registered(),
     queryFn: () => runnerService.getRunners(),
-    refetchInterval: (query) =>
-      query.state.error ? false : REGISTERED_REFETCH_MS,
+    refetchInterval: REGISTERED_REFETCH_MS,
     refetchIntervalInBackground: false,
   });
 }
@@ -46,7 +46,10 @@ export function useRegisteredDevices() {
 export function useOnlineRunners(refetchInterval: number = 30000) {
   return useQuery<Runner[], Error>({
     queryKey: runnerKeys.online(),
-    queryFn: () => runnerService.getRunners(ONLINE_STATUS_FILTER),
+    queryFn: async () =>
+      (await runnerService.getRunners(ONLINE_STATUS_FILTER)).filter(
+        isReachable
+      ),
     refetchInterval: (query) => {
       // Stop auto-refresh if there's an error (server offline)
       if (query.state.error) return false;
@@ -68,18 +71,19 @@ export function useRunnerSessions(filters: DeviceConnectionFilters = {}) {
 
 /**
  * Deregister a runner. Closes its WebSocket and removes it from the fleet.
+ * `toasts: false` is for a caller that shows each device's outcome itself.
  */
-export function useDeleteRunner() {
+export function useDeleteRunner({ toasts = true } = {}) {
   const queryClient = useQueryClient();
 
   return useMutation<void, Error, string>({
     mutationFn: (runnerId: string) => runnerService.deleteRunner(runnerId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: runnerKeys.all });
-      toast.success("Runner deregistered");
+      if (toasts) toast.success("Runner deregistered");
     },
     onError: (error) => {
-      toast.error(error.message || "Failed to deregister runner");
+      if (toasts) toast.error(error.message || "Failed to deregister runner");
     },
   });
 }

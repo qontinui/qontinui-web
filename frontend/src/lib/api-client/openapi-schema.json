@@ -19083,7 +19083,7 @@
       },
       "DeviceResponse": {
         "additionalProperties": false,
-        "description": "Response shape for ``GET /api/v1/devices`` and ``GET /api/v1/devices/{id}``.\n\nThe canonical ``Runner`` wire entity from ``qontinui_schemas`` (which\nforbids extra keys, so it cannot be extended in place) plus the web's own\nper-device tenant-binding presentation, sourced from coord's\n``GET /coord/devices/by-user``.\n\n``tenant_bindings`` is **tri-state** and every consumer must keep it so:\n\n* ``null`` \u2014 UNKNOWN. Coord did not hydrate bindings (its\n  ``coord.tenant_devices`` table is absent, or it predates the field).\n  Never render this as \"no tenants\".\n* ``[]`` \u2014 coord measured ZERO bindings for this device.\n* a non-empty list \u2014 the tenants the device is paired to.",
+        "description": "Response shape for ``GET /api/v1/devices`` and ``GET /api/v1/devices/{id}``.\n\nThe canonical ``Runner`` wire entity from ``qontinui_schemas`` (which\nforbids extra keys, so it cannot be extended in place) plus the web's own\nper-device tenant-binding presentation, sourced from coord's\n``GET /coord/devices/by-user``.\n\n``tenant_bindings`` is **tri-state** and every consumer must keep it so:\n\n* ``null`` \u2014 UNKNOWN. Coord did not hydrate bindings (its\n  ``coord.tenant_devices`` table is absent, or it predates the field).\n  Never render this as \"no tenants\".\n* ``[]`` \u2014 coord measured ZERO bindings for this device.\n* a non-empty list \u2014 the tenants the device is paired to.\n\n``derivedStatus`` widens the canonical enum with ``unknown``: coord sent no\nstatus, or one this backend does not recognise. It is not evidence that the\ndevice is offline, so it is not served as ``offline``.",
         "properties": {
           "capabilities": {
             "anyOf": [
@@ -19107,8 +19107,16 @@
             "type": "string"
           },
           "derivedStatus": {
-            "$ref": "#/components/schemas/RunnerStatus",
-            "description": "Computed health state derived from `ws_connected` and\n`last_heartbeat`. Authoritative for UI display."
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunnerStatus"
+              },
+              {
+                "const": "unknown",
+                "type": "string"
+              }
+            ],
+            "title": "Derivedstatus"
           },
           "hostname": {
             "anyOf": [

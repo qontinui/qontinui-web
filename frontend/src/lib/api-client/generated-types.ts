@@ -36421,6 +36421,10 @@ export interface components {
          *       Never render this as "no tenants".
          *     * ``[]`` — coord measured ZERO bindings for this device.
          *     * a non-empty list — the tenants the device is paired to.
+         *
+         *     ``derivedStatus`` widens the canonical enum with ``unknown``: coord sent no
+         *     status, or one this backend does not recognise. It is not evidence that the
+         *     device is offline, so it is not served as ``offline``.
          */
         DeviceResponse: {
             /**
@@ -36435,11 +36439,8 @@ export interface components {
              * @description ISO 8601 timestamp when the runner was first registered.
              */
             createdAt: string;
-            /**
-             * @description Computed health state derived from `ws_connected` and
-             *     `last_heartbeat`. Authoritative for UI display.
-             */
-            derivedStatus: components["schemas"]["RunnerStatus"];
+            /** Derivedstatus */
+            derivedStatus: components["schemas"]["RunnerStatus"] | "unknown";
             /**
              * Hostname
              * @description Reported hostname of the machine the runner is running on.

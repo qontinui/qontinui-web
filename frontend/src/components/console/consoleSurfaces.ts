@@ -409,6 +409,10 @@ import {
   TOPIC_AUTHOR_GLYPH_HEADLINES,
   TOPIC_HEADLINE_CLASS,
 } from "@/components/admin/coord/topics/topicStatus";
+import {
+  DEVICE_ATTENTION_BY_STATUS,
+  DEVICE_STATUS_PALETTE,
+} from "@/components/runners/registeredDeviceStatus";
 
 export interface ConsoleSurface {
   /** Human-readable name + route, for the test's `it(...)` title. */
@@ -1157,6 +1161,19 @@ export const CONSOLE_PALETTES: ReadonlyArray<ConsoleSurface> = [
     palette: {
       badgeClass: JOB_PALETTE.badgeClass,
       authorGlyphKinds: JOB_PALETTE.authorGlyphKinds as ReadonlySet<string>,
+    },
+  },
+  // --- registered devices ------------------------------------------------------
+  {
+    // Only an errored runner reported a failure someone must clear. Offline and
+    // never seen are calm: a computer that is switched off is not an alarm.
+    surface: "registered devices (/runners)",
+    module: "components/runners/registeredDeviceStatus.ts",
+    attentionByKind: DEVICE_ATTENTION_BY_STATUS,
+    palette: {
+      badgeClass: DEVICE_STATUS_PALETTE.badgeClass,
+      authorGlyphKinds:
+        DEVICE_STATUS_PALETTE.authorGlyphKinds as ReadonlySet<string>,
     },
   },
 ];

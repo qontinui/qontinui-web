@@ -157,15 +157,15 @@ test.describe("Runners Management Page", () => {
     const pageContent = await page.content();
     expect(pageContent).not.toContain("Internal Server Error");
 
-    // Verify the Runner Management heading
+    // Verify the Manage Runners heading
     await expect(
-      page.getByRole("heading", { name: "Runner Management" })
+      page.getByRole("heading", { name: "Manage Runners" })
     ).toBeVisible({
       timeout: 15000,
     });
   });
 
-  test("shows devices, session history, and auth tokens tabs", async ({
+  test("shows the devices, session history and pair-a-runner tabs", async ({
     page,
   }) => {
     await page.goto("/runners");
@@ -181,21 +181,20 @@ test.describe("Runners Management Page", () => {
       page.getByRole("tab", { name: /Session History/i })
     ).toBeVisible();
 
-    // Auth Tokens tab should be visible
-    await expect(page.getByRole("tab", { name: /Auth Tokens/i })).toBeVisible();
+    await expect(
+      page.getByRole("tab", { name: "Pair a runner" })
+    ).toBeVisible();
   });
 
-  test("shows online runners list or empty state", async ({ page }) => {
+  test("shows the devices list or empty state", async ({ page }) => {
     await page.goto("/runners");
     await page.waitForLoadState("domcontentloaded");
 
     // Wait for tab content to load: the devices list settles on a device
-    // card, "No Online Devices" or "No Registered Devices" — bounded wait for
-    // any, tolerated (the read below is the no-500 content check).
+    // row or "No Registered Devices" — bounded wait for either, tolerated (the read below is the no-500 content check).
     await page
-      .getByText("No Online Devices")
-      .or(page.getByText("No Registered Devices"))
-      .or(page.locator('[class*="grid"] h3'))
+      .getByText("No Registered Devices")
+      .or(page.getByTestId("device-row"))
       .first()
       .waitFor({ state: "visible", timeout: DEVICES_SETTLE_TIMEOUT })
       .catch(() => null);
@@ -210,11 +209,11 @@ test.describe("Runners Management Page", () => {
     expect(pageContent).not.toContain("Internal Server Error");
   });
 
-  test("has back to dashboard button", async ({ page }) => {
-    await page.goto("/runners");
+  test("opens the tab its URL names", async ({ page }) => {
+    await page.goto("/runners?tab=pair");
     await page.waitForLoadState("domcontentloaded");
 
-    await expect(page.getByText("Back to Dashboard")).toBeVisible({
+    await expect(page.getByTestId("pair-code-generate-button")).toBeVisible({
       timeout: 15000,
     });
   });

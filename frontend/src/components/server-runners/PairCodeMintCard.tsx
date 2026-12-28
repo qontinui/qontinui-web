@@ -7,7 +7,7 @@
  * Phase 2a.2 of plan
  * `D:/qontinui-root/plans/2026-05-22-mtc-iter3-remediation-web-dashboard.md`.
  *
- * Sits on the Auth Tokens tab. The long-lived runner-token card that
+ * Sits on the "Pair a runner" tab of `/runners`. The long-lived runner-token card that
  * used to sit below it was deleted: it called `/devices/tokens`, which
  * never existed, after `/runners/tokens` was retired with no replacement
  * (coord-issued device JWTs replaced it).
@@ -96,9 +96,9 @@ export function PairCodeMintCard() {
 
   return (
     <Card className="bg-surface-raised border-border-subtle">
-      <div className="flex items-center justify-between p-4 border-b border-border-subtle">
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4 border-b border-border-subtle">
         <div>
-          <h3 className="text-sm font-semibold text-white">
+          <h3 className="text-[14px] font-semibold text-foreground">
             One-time pair code
           </h3>
           <p className="text-xs text-text-muted">
@@ -124,7 +124,7 @@ export function PairCodeMintCard() {
 
       <div className="p-6">
         {state.status === "idle" && (
-          <div className="text-center text-sm text-text-muted py-6">
+          <div className="text-center text-[14px] text-text-muted py-6">
             Click <em>Generate one-time pair code</em> to mint a 6-character
             code with a 5-minute window for pairing.
           </div>
@@ -132,7 +132,7 @@ export function PairCodeMintCard() {
 
         {state.status === "error" && (
           <div className="text-center py-6 space-y-3">
-            <p className="text-sm text-red-400">
+            <p className="text-[14px] text-destructive">
               {state.errorMessage ?? "Failed to mint pair code."}
             </p>
             <Button variant="outline" size="sm" onClick={handleGenerate}>
@@ -146,10 +146,10 @@ export function PairCodeMintCard() {
           state.mint && (
             <div className="flex flex-col items-center gap-3 py-2">
               <div
-                className={`font-mono text-5xl tracking-[0.35em] font-bold select-all ${
+                className={`font-mono text-[32px] tracking-[0.35em] font-bold select-all ${
                   state.status === "expired"
                     ? "text-text-muted line-through"
-                    : "text-white"
+                    : "text-foreground"
                 }`}
                 aria-label="One-time pair code"
                 data-testid="pair-code-value"
@@ -166,7 +166,7 @@ export function PairCodeMintCard() {
                   <span>
                     Expires in{" "}
                     <span
-                      className="font-mono font-medium text-white"
+                      className="font-mono font-medium text-foreground"
                       data-testid="pair-code-countdown"
                     >
                       {formatRemaining(remainingSeconds)}
