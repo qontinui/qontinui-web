@@ -12302,6 +12302,28 @@
         "title": "ConfigHistoryEntry",
         "type": "object"
       },
+      "ConfigurationImport": {
+        "description": "A configuration to import into a project.",
+        "properties": {
+          "configuration": {
+            "additionalProperties": true,
+            "description": "The configuration to import",
+            "title": "Configuration",
+            "type": "object"
+          },
+          "merge": {
+            "default": false,
+            "description": "Whether to merge with the project's configuration instead of replacing it",
+            "title": "Merge",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "configuration"
+        ],
+        "title": "ConfigurationImport",
+        "type": "object"
+      },
       "ConflictChange": {
         "description": "Schema for a single field-level conflict.",
         "properties": {
@@ -137293,7 +137315,7 @@
     },
     "/api/v1/projects/{project_id}/import": {
       "post": {
-        "description": "Import a JSON configuration into a project.\n\nArgs:\n    configuration: The JSON configuration to import\n    merge: If true, merge with existing configuration. If false, replace.",
+        "description": "Import a JSON configuration into a project.\n\nThe body holds the configuration and whether to merge it with the project's\nown; without `merge` it replaces the project's configuration.",
         "operationId": "api_v1_projects_project_id_import_post",
         "parameters": [
           {
@@ -137305,25 +137327,13 @@
               "title": "Project Id",
               "type": "string"
             }
-          },
-          {
-            "in": "query",
-            "name": "merge",
-            "required": false,
-            "schema": {
-              "default": false,
-              "title": "Merge",
-              "type": "boolean"
-            }
           }
         ],
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "additionalProperties": true,
-                "title": "Configuration",
-                "type": "object"
+                "$ref": "#/components/schemas/ConfigurationImport"
               }
             }
           },
