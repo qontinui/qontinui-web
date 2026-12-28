@@ -135,7 +135,7 @@ export class ProjectService {
     merge: boolean = false
   ): Promise<{ success: boolean; message: string; project_id: string }> {
     const response = await this.httpClient.fetch(
-      `${this.apiUrl}/api/v1/export/${projectId}/import`,
+      `${this.apiUrl}/api/v1/projects/${projectId}/import`,
       {
         method: "POST",
         body: JSON.stringify({ configuration, merge }),

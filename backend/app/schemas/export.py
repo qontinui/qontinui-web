@@ -8,6 +8,8 @@ Version History:
 - v2.0.0+: Uses qontinui-schemas models with stateImages, workflows terminology
 """
 
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 # Import core models from qontinui-schemas
@@ -71,6 +73,7 @@ __all__ = [
     # Backend-specific
     "ValidationResult",
     "ConfigurationExport",
+    "ConfigurationImport",
 ]
 
 
@@ -85,6 +88,18 @@ class ValidationResult(BaseModel):
     valid: bool
     errors: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+
+
+class ConfigurationImport(BaseModel):
+    """A configuration to import into a project."""
+
+    configuration: dict[str, Any] = Field(description="The configuration to import")
+    merge: bool = Field(
+        default=False,
+        description=(
+            "Whether to merge with the project's configuration instead of replacing it"
+        ),
+    )
 
 
 # Alias for backward compatibility
