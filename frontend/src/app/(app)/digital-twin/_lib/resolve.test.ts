@@ -11,6 +11,7 @@ import {
   unlistedDeclaredProbes,
 } from "./resolve";
 import { STATUS_STYLES } from "./status-presentation";
+import manifestJson from "./subspaces.manifest.json";
 import { outboundEnvelope } from "./test-catalog";
 import type {
   CellStatus,
@@ -80,7 +81,109 @@ const SYSTEM_TENANT_TOOLS = [
   "coord_query_twin_fidelity",
 ];
 
+/**
+ * Every row's id, sorted, one per line. A row lost in a bad merge fails here,
+ * and two changes that add rows conflict only when their ids are neighbours.
+ */
+const ROW_IDS = [
+  "action_expectations",
+  "arch",
+  "ast",
+  "auth",
+  "authz",
+  "build",
+  "capability_holders",
+  "cascade",
+  "ci",
+  "ci_overview",
+  "client_telemetry",
+  "cloud_audit",
+  "cloud_world",
+  "computers",
+  "config",
+  "conformance",
+  "coord",
+  "cost",
+  "data",
+  "delivery",
+  "deps",
+  "doc",
+  "dom",
+  "domain",
+  "findings",
+  "fix_effect",
+  "fleet_placement",
+  "flow",
+  "fs",
+  "gates",
+  "git",
+  "graduation",
+  "harness",
+  "health",
+  "infra",
+  "infra_health",
+  "intent",
+  "layering",
+  "log",
+  "memory",
+  "merge_economics",
+  "merge_train",
+  "metrics",
+  "observer_calibration",
+  "operator_touches",
+  "origin_resolution",
+  "outbound",
+  "performance_budgets",
+  "proc",
+  "process_log",
+  "published_parity",
+  "queue",
+  "registers",
+  "rehearsal",
+  "release",
+  "review",
+  "route_serving",
+  "scheduler_trace",
+  "schema",
+  "secrets_broker",
+  "session_load",
+  "sessions",
+  "spec_claims",
+  "test",
+  "train_activity",
+  "twin_fidelity",
+  "type",
+  "vendor",
+  "verification",
+  "webhook_pulse",
+  "work_units",
+  "workers",
+  "worktree",
+  "written_claims",
+];
+
 describe("subspaces manifest integrity", () => {
+  it("keeps no version and no change log", () => {
+    const why =
+      "A row's history belongs in git, and a fact about one row in its _note: a line that every change edits makes unrelated changes conflict (qontinui-dev-notes plan 2026-12-26-every-twin-map-change-edits-the-same-two-lines-so-each-one-conflicts-with-the-rest)";
+    expect(Object.keys(manifestJson).sort(), why).toEqual([
+      "$comment",
+      "subspaces",
+    ]);
+    expect(manifestJson.$comment, why).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+    expect(manifestJson.$comment, why).not.toMatch(/\d+\.\d+/);
+  });
+
+  it("has exactly the rows of the sorted id list", () => {
+    expect(ROW_IDS, "sorted, without duplicates").toEqual(
+      [...new Set(ROW_IDS)].sort()
+    );
+    expect(
+      manifest.subspaces.map((s) => s.id).sort(),
+      "add a new row's id to ROW_IDS, in order"
+    ).toEqual(ROW_IDS);
+  });
+
   it("has unique ids", () => {
     const ids = manifest.subspaces.map((s) => s.id);
     expect(new Set(ids).size).toBe(ids.length);

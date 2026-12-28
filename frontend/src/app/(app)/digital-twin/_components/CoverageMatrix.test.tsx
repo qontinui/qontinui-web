@@ -328,9 +328,12 @@ describe("CoverageMatrix names what its live count leaves out", () => {
     const live = () => screen.getByTestId("digital-twin-gauge-live");
 
     it("is said beside the count while presenting", () => {
+      // Counted from the manifest, never pinned: two changes that each add a
+      // row would write the same new number, and git would merge it silently.
+      const total = manifest.subspaces.length;
       present();
       expect(live()).toHaveTextContent(
-        "live observers responding (this tenant); 56 of 74 sub-spaces have no live probe here"
+        `live observers responding (this tenant); ${total - SNAPSHOT_IDS.length} of ${total} sub-spaces have no live probe here`
       );
     });
 
@@ -373,9 +376,12 @@ describe("CoverageMatrix's cells", () => {
     const tierOf = new Map(manifest.subspaces.map((s) => [s.id, s.tier]));
     const tiers = cells.map((id) => tierOf.get(id)!);
     expect(tiers).toEqual([...tiers].sort());
-    expect([1, 2, 3].map((t) => tiers.filter((x) => x === t).length)).toEqual([
-      33, 30, 11,
-    ]);
+    // Counted from the manifest, never pinned (see the live gauge's sentence).
+    expect([1, 2, 3].map((t) => tiers.filter((x) => x === t).length)).toEqual(
+      [1, 2, 3].map(
+        (t) => manifest.subspaces.filter((s) => s.tier === t).length
+      )
+    );
   });
 
   it("show three lines of a description where they are narrow, two from 2xl up", () => {

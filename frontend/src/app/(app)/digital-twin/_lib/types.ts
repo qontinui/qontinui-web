@@ -60,10 +60,18 @@ export type LifecycleStage =
   | "operate"
   | "learn";
 
-/** One row of the checked-in taxonomy manifest. */
+/**
+ * One row of the checked-in taxonomy manifest. Where coord's catalog
+ * (qontinui-coord `twin_catalog.rs`) has an entry whose `subspace` is the row's
+ * `id` (the entry's own `id` can differ), the row's `symbol`, `twin`, `stages`
+ * and `coord_query_tool` are that entry's.
+ */
 export interface SubspaceManifestEntry {
+  /** Joins the row to the probe and to coord's catalog; `resolve.test.ts` lists it. */
   id: string;
+  /** The sub-space's symbol in the research model; rows may share one. */
   symbol: string;
+  /** The band of the matrix that shows it, 1 first (`TIER_LABELS`). */
   tier: 1 | 2 | 3;
   /** Where the observer runs: coord, the UI Bridge SDK, or the runner. */
   layer: "coord" | "ui-bridge" | "runner";
@@ -71,11 +79,29 @@ export interface SubspaceManifestEntry {
   twin: TwinPlant;
   /** The lifecycle stages it observes — non-empty, in lifecycle order. */
   stages: LifecycleStage[];
+  /** What it covers, in the page's own words. */
   description: string;
+  /**
+   * A fact about this row that its other fields do not say, for whoever edits
+   * the manifest; the page does not show it. Never a dated log entry.
+   */
+  _note?: string;
   research_status: ResearchStatus;
+  /** The document that models it: a path in the qontinui-research repository. */
   research_doc: string;
   query_kind: QueryKind;
+  /** Why the row has its `query_kind`, where that is not evident. */
+  _query_kind_note?: string;
+  /**
+   * The coord MCP tool that reads it, by its registered name; null when none
+   * does. A row whose tool coord does not register yet says so in its `_note`.
+   */
   coord_query_tool: string | null;
+  /**
+   * What observes it, or null: usually a source file in the repository of its
+   * `layer`, else a short name for the observer, with the repository where that
+   * is a different one. Keep it in step with that repository.
+   */
   observer_module: string | null;
   /**
    * Set on every `parameterized` row, absent on the others. Ask the Twin runs
@@ -121,8 +147,12 @@ export interface SubspaceManifestEntry {
   areas?: readonly string[];
 }
 
+/**
+ * The manifest file. It has no version and keeps no change log: every change to
+ * a row would edit those same lines, so two changes to unrelated rows would
+ * always conflict. Git has the history, and a commit identifies the file.
+ */
 export interface SubspaceManifest {
-  version: string;
   subspaces: SubspaceManifestEntry[];
 }
 

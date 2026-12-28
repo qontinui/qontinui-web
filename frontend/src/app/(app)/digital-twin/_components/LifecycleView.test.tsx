@@ -103,6 +103,15 @@ function stageSection(stage: string): HTMLElement {
   return screen.getByTestId(`digital-twin-stage-${stage}`);
 }
 
+/**
+ * How many snapshot (live-probed) rows observe the release stage. Counted from
+ * the manifest, never pinned: two changes that each add such a row would write
+ * the same new number, and git would merge it silently.
+ */
+const RELEASE_PROBES = manifest.subspaces.filter(
+  (s) => s.query_kind === "snapshot" && s.stages.includes("release")
+).length;
+
 /** The stages at least one snapshot (live-probed) row observes. */
 const PROBED_STAGES = LIFECYCLE_STAGES.map((s) => s.id).filter((stage) =>
   manifest.subspaces.some(
@@ -215,10 +224,10 @@ describe("LifecycleView", () => {
 
   it("counts live probes per stage and says so when a stage has none", () => {
     render(<LifecycleView />);
-    // release: 7 snapshot rows, deps blind → 6 of 7 answering.
+    // release: every snapshot row answers but deps, which is blind.
     const release = within(stageSection("release"));
     expect(release.getByText("live-probed").parentElement).toHaveTextContent(
-      "6/7"
+      `${RELEASE_PROBES - 1}/${RELEASE_PROBES}`
     );
     // intent: nothing at this stage is probed.
     expect(
@@ -300,7 +309,7 @@ describe("LifecycleView", () => {
       screen.getByTestId("digital-twin-stage-learn-cell-memory")
     ).toHaveTextContent("Live");
     // The refused probe is its own bar segment, never "not answering", and it
-    // leaves the stage's denominator: 6 of the 6 it may read answer.
+    // leaves the stage's denominator: every probe it may read answers.
     const stage = stageSection("release");
     expect(stage.querySelectorAll('[title*="not answering"]')).toHaveLength(0);
     expect(
@@ -308,7 +317,7 @@ describe("LifecycleView", () => {
     ).not.toBeNull();
     expect(
       within(stage).getByText("live-probed").parentElement
-    ).toHaveTextContent("6/6");
+    ).toHaveTextContent(`${RELEASE_PROBES - 1}/${RELEASE_PROBES - 1}`);
   });
 
   it("says a twin is all restricted for you, never 0/0", () => {
@@ -383,10 +392,10 @@ describe("LifecycleView", () => {
     expect(
       screen.getByTestId("digital-twin-stage-operate-cell-outbound")
     ).toHaveTextContent("Live");
-    // release: 7 snapshot rows, schema no longer declared — 6 of 6 live.
+    // release: schema is no longer declared, and every other row is live.
     expect(
       within(stageSection("release")).getByText("live-probed").parentElement
-    ).toHaveTextContent("6/6");
+    ).toHaveTextContent(`${RELEASE_PROBES - 1}/${RELEASE_PROBES - 1}`);
   });
 
   it("shows the access notice instead of the stages only when every probe was refused", () => {

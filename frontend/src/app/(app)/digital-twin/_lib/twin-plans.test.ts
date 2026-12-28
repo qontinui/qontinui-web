@@ -479,14 +479,8 @@ describe("planReadOf — the read, honest about what it did not see", () => {
   });
 });
 
-describe("the manifest's areas (manifest 2.2.0)", () => {
+describe("the manifest's areas", () => {
   const withAreas = manifest.subspaces.filter((s) => s.areas !== undefined);
-
-  it("declares the version that introduced areas", () => {
-    const [major, minor] = manifest.version.split(".").map(Number);
-    expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(major! > 2 || (major === 2 && minor! >= 2)).toBe(true);
-  });
 
   it("brings most of the rows that reach a plan to one through their areas alone", () => {
     // Counted from the manifest, never pinned: 8 rows named a plan when the

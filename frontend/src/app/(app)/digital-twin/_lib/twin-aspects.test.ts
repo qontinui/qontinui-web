@@ -201,8 +201,13 @@ describe("plantFidelity — from the live probe", () => {
   it("counts live probes answering, averages their coverage and names the oldest reading", () => {
     const f = figures("environment", probeRead());
     expect(f.observed).toMatchObject({ state: "known", value: "2 of 3" });
-    expect(f.observed.state === "known" && f.observed.detail).toMatch(
-      /3 of 30 parts probed live/
+    // The 3 is the fixture's; the total is counted from the manifest, never
+    // pinned, so that two changes that each add a row cannot merge it wrong.
+    const parts = manifest.subspaces.filter(
+      (s) => s.twin === "environment"
+    ).length;
+    expect(f.observed.state === "known" && f.observed.detail).toContain(
+      `3 of ${parts} parts probed live`
     );
     expect(f.coverage).toMatchObject({ state: "known", value: "80%" });
     expect(f.staleness).toMatchObject({
