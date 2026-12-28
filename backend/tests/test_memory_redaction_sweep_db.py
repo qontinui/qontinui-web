@@ -801,6 +801,8 @@ class TestRowsThatBecomeEqual:
         )
         assert [a["name"] for a in planted.row(shared).anchors] == [tenants]
         assert planted.row(private).superseded_by == (shared if merged else None)
+        # The row everyone can read is never the one that keeps its secret.
+        assert "[REDACTED:" in planted.row(shared).content
 
     @pytest.mark.parametrize("twin_is_older", [True, False])
     def test_a_row_can_equal_one_that_was_already_redacted(

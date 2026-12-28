@@ -360,6 +360,9 @@ async def _apply(
             {"tenant_id": tenant_id, "ids": [str(i) for i in found.memory_ids]},
         )
     ).all()
+    # Of two rows that cannot merge, the second keeps its secret. Locked in id
+    # order, but rewritten with those everyone can read first.
+    rows = sorted(rows, key=lambda r: r.scope != "tenant")
     # Redacted from the text just locked, not from the text counted above, so
     # an edit made in between is kept.
     texts = await asyncio.to_thread(
