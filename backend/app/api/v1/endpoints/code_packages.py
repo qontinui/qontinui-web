@@ -36,6 +36,8 @@ from app.schemas.code_package import (
 )
 from app.services.package_installation_service import package_installation_service
 from app.services.package_publishing_service import (
+    PackageCategoryNotFoundError,
+    PackageNameTakenError,
     PackageNotFoundError,
     PackageOwnershipError,
     SecurityScanFailedError,
@@ -118,11 +120,15 @@ async def create_package(
         return await package_publishing_service.create_package(
             db, current_user.id, package_data
         )
-    except Exception as e:
-        logger.error("package_creation_failed", error=str(e), user_id=current_user.id)
+    except PackageNameTakenError as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(e),
+        )
+    except PackageCategoryNotFoundError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Failed to create package: {str(e)}",
+            detail=str(e),
         )
 
 
@@ -188,6 +194,11 @@ async def update_package(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only package owner can update package",
+        )
+    except PackageCategoryNotFoundError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e),
         )
 
 
@@ -342,14 +353,13 @@ async def install_package(
             detail="Cannot install package version with failed security scan",
         )
 
-    # Validate project access (request.package_id is actually project_id - schema issue)
-    project_id = request.package_id  # type: ignore[assignment]
-    await verify_project_access(db, project_id, current_user.id)  # type: ignore[arg-type]
+    project_id = request.project_id
+    await verify_project_access(db, project_id, current_user.id)
 
     # Install package
     installation = await package_installation_service.install(
         db,
-        project_id,  # type: ignore[arg-type]
+        project_id,
         package_id,
         version.id,  # type: ignore[arg-type]
         current_user.id,
@@ -385,11 +395,10 @@ async def uninstall_package(
     db: AsyncSession = Depends(get_async_db),
 ):
     """Uninstall a package from a project."""
-    # request.package_id is actually project_id (schema naming issue)
-    project_id = request.package_id  # type: ignore[assignment]
-    await verify_project_access(db, project_id, current_user.id)  # type: ignore[arg-type]
+    project_id = request.project_id
+    await verify_project_access(db, project_id, current_user.id)
 
-    success = await package_installation_service.uninstall(db, project_id, package_id)  # type: ignore[arg-type]
+    success = await package_installation_service.uninstall(db, project_id, package_id)
     if not success:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

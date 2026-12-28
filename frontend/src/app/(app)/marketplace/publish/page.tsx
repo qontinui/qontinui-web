@@ -21,7 +21,9 @@ export default function PublishPackagePage() {
     setters,
     handleAddTag,
     handleRemoveTag,
-    isFormValid,
+    fieldErrors,
+    lockedName,
+    publishError,
     handlePublish,
     handleBack,
     isPublishing,
@@ -59,28 +61,22 @@ export default function PublishPackagePage() {
               <TabsContent value="details" className="mt-6">
                 <DetailsTab
                   name={formState.name}
+                  nameLocked={lockedName !== null}
                   description={formState.description}
                   functionName={formState.functionName}
-                  category={formState.category}
+                  categoryId={formState.categoryId}
                   tags={formState.tags}
                   tagInput={formState.tagInput}
                   license={formState.license}
-                  visibility={formState.visibility}
-                  repositoryUrl={formState.repositoryUrl}
-                  homepageUrl={formState.homepageUrl}
-                  documentationUrl={formState.documentationUrl}
+                  fieldErrors={fieldErrors}
                   onNameChange={setters.setName}
                   onDescriptionChange={setters.setDescription}
                   onFunctionNameChange={setters.setFunctionName}
-                  onCategoryChange={setters.setCategory}
+                  onCategoryChange={setters.setCategoryId}
                   onTagInputChange={setters.setTagInput}
                   onAddTag={handleAddTag}
                   onRemoveTag={handleRemoveTag}
                   onLicenseChange={setters.setLicense}
-                  onVisibilityChange={setters.setVisibility}
-                  onRepositoryUrlChange={setters.setRepositoryUrl}
-                  onHomepageUrlChange={setters.setHomepageUrl}
-                  onDocumentationUrlChange={setters.setDocumentationUrl}
                 />
               </TabsContent>
 
@@ -99,7 +95,7 @@ export default function PublishPackagePage() {
                 <PreviewTab
                   name={formState.name}
                   description={formState.description}
-                  category={formState.category}
+                  categoryId={formState.categoryId}
                   tags={formState.tags}
                   code={formState.code}
                 />
@@ -110,7 +106,8 @@ export default function PublishPackagePage() {
           <PublishSidebar
             code={formState.code}
             preCheckResult={preCheckResult}
-            isFormValid={!!isFormValid()}
+            fieldErrors={fieldErrors}
+            publishError={publishError}
             isPublishing={isPublishing}
             onPreCheck={runPreCheck}
             onPublish={handlePublish}

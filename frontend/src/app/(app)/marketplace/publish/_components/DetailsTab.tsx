@@ -19,52 +19,61 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  getCategoryLabel,
-  type PackageCategory,
-  type PackageLicense,
-  type PackageVisibility,
-} from "@/types/code-packages";
-import { CATEGORIES, LICENSES } from "../types";
+import { usePackageCategories } from "@/hooks/useCodePackages";
+import type { PackageLicense } from "@/types/code-packages";
+import { LICENSES, type PublishFieldErrors } from "../types";
 
 interface DetailsTabProps {
   name: string;
+  /** True once the package exists on the server: its name is then fixed. */
+  nameLocked: boolean;
   description: string;
   functionName: string;
-  category: PackageCategory;
+  categoryId: number | null;
   tags: string[];
   tagInput: string;
   license: PackageLicense;
-  visibility: PackageVisibility;
-  repositoryUrl: string;
-  homepageUrl: string;
-  documentationUrl: string;
+  fieldErrors: PublishFieldErrors;
   onNameChange: (value: string) => void;
   onDescriptionChange: (value: string) => void;
   onFunctionNameChange: (value: string) => void;
-  onCategoryChange: (value: PackageCategory) => void;
+  onCategoryChange: (value: number | null) => void;
   onTagInputChange: (value: string) => void;
   onAddTag: () => void;
   onRemoveTag: (tag: string) => void;
   onLicenseChange: (value: PackageLicense) => void;
-  onVisibilityChange: (value: PackageVisibility) => void;
-  onRepositoryUrlChange: (value: string) => void;
-  onHomepageUrlChange: (value: string) => void;
-  onDocumentationUrlChange: (value: string) => void;
+}
+
+/** The Select value for "no category": Radix refuses an empty one. */
+const NO_CATEGORY = "none";
+
+/**
+ * The rule a filled-in field breaks (an empty field is not nagged at here),
+ * and the attributes that tie it to the field with that id.
+ */
+function fieldError(id: string, value: string, error?: string) {
+  if (!value || !error) return { attributes: {}, message: null };
+  const errorId = `${id}-error`;
+  return {
+    attributes: { "aria-invalid": true, "aria-describedby": errorId },
+    message: (
+      <p id={errorId} className="text-xs text-destructive">
+        {error}
+      </p>
+    ),
+  };
 }
 
 export function DetailsTab({
   name,
+  nameLocked,
   description,
   functionName,
-  category,
+  categoryId,
   tags,
   tagInput,
   license,
-  visibility,
-  repositoryUrl,
-  homepageUrl,
-  documentationUrl,
+  fieldErrors,
   onNameChange,
   onDescriptionChange,
   onFunctionNameChange,
@@ -73,11 +82,22 @@ export function DetailsTab({
   onAddTag,
   onRemoveTag,
   onLicenseChange,
-  onVisibilityChange,
-  onRepositoryUrlChange,
-  onHomepageUrlChange,
-  onDocumentationUrlChange,
 }: DetailsTabProps) {
+  const categoriesQuery = usePackageCategories();
+  const categories = categoriesQuery.data ?? [];
+
+  const nameError = fieldError("name", name, fieldErrors.name);
+  const descriptionError = fieldError(
+    "description",
+    description,
+    fieldErrors.description
+  );
+  const functionNameError = fieldError(
+    "functionName",
+    functionName,
+    fieldErrors.functionName
+  );
+
   return (
     <div className="space-y-6">
       <Card className="bg-muted/50 border-border">
@@ -95,8 +115,18 @@ export function DetailsTab({
               placeholder="my-awesome-package"
               value={name}
               onChange={(e) => onNameChange(e.target.value)}
+              disabled={nameLocked}
+              {...nameError.attributes}
               className="bg-muted border-border"
             />
+            {nameLocked ? (
+              <p className="text-xs text-muted-foreground">
+                This package already exists, so its name is fixed. Publishing
+                adds a version to it.
+              </p>
+            ) : (
+              nameError.message
+            )}
           </div>
 
           <div className="space-y-2">
@@ -107,8 +137,10 @@ export function DetailsTab({
               value={description}
               onChange={(e) => onDescriptionChange(e.target.value)}
               rows={3}
+              {...descriptionError.attributes}
               className="bg-muted border-border resize-none"
             />
+            {descriptionError.message}
           </div>
 
           <div className="space-y-2">
@@ -118,31 +150,43 @@ export function DetailsTab({
               placeholder="main_function"
               value={functionName}
               onChange={(e) => onFunctionNameChange(e.target.value)}
+              {...functionNameError.attributes}
               className="bg-muted border-border"
             />
             <p className="text-xs text-muted-foreground">
               The main function that will be executed when this package is used
             </p>
+            {functionNameError.message}
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="category">Category *</Label>
-            <Select
-              value={category}
-              onValueChange={(v) => onCategoryChange(v as PackageCategory)}
-            >
-              <SelectTrigger id="category" className="bg-muted border-border">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {CATEGORIES.map((cat) => (
-                  <SelectItem key={cat} value={cat}>
-                    {getCategoryLabel(cat)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          {categories.length > 0 && (
+            <div className="space-y-2">
+              <Label htmlFor="category">Category</Label>
+              <Select
+                value={categoryId === null ? NO_CATEGORY : String(categoryId)}
+                onValueChange={(v) =>
+                  onCategoryChange(v === NO_CATEGORY ? null : Number(v))
+                }
+              >
+                <SelectTrigger id="category" className="bg-muted border-border">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_CATEGORY}>No category</SelectItem>
+                  {categories.map((category) => (
+                    <SelectItem key={category.id} value={String(category.id)}>
+                      {category.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          {categoriesQuery.isError && categories.length === 0 && (
+            <p className="text-xs text-muted-foreground">
+              Categories could not be loaded. You can publish without one.
+            </p>
+          )}
 
           <div className="space-y-2">
             <Label htmlFor="tags">Tags</Label>
@@ -197,72 +241,6 @@ export function DetailsTab({
                 ))}
               </SelectContent>
             </Select>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="visibility">Visibility *</Label>
-            <Select
-              value={visibility}
-              onValueChange={(v) => onVisibilityChange(v as PackageVisibility)}
-            >
-              <SelectTrigger id="visibility" className="bg-muted border-border">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="public">
-                  Public - Anyone can find and install
-                </SelectItem>
-                <SelectItem value="unlisted">
-                  Unlisted - Only via direct link
-                </SelectItem>
-                <SelectItem value="private">
-                  Private - Only you can access
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card className="bg-muted/50 border-border">
-        <CardHeader>
-          <CardTitle>Links (Optional)</CardTitle>
-          <CardDescription>
-            Provide additional resources for users
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="repositoryUrl">Repository URL</Label>
-            <Input
-              id="repositoryUrl"
-              placeholder="https://github.com/username/repo"
-              value={repositoryUrl}
-              onChange={(e) => onRepositoryUrlChange(e.target.value)}
-              className="bg-muted border-border"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="homepageUrl">Homepage URL</Label>
-            <Input
-              id="homepageUrl"
-              placeholder="https://mypackage.com"
-              value={homepageUrl}
-              onChange={(e) => onHomepageUrlChange(e.target.value)}
-              className="bg-muted border-border"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="documentationUrl">Documentation URL</Label>
-            <Input
-              id="documentationUrl"
-              placeholder="https://docs.mypackage.com"
-              value={documentationUrl}
-              onChange={(e) => onDocumentationUrlChange(e.target.value)}
-              className="bg-muted border-border"
-            />
           </div>
         </CardContent>
       </Card>
