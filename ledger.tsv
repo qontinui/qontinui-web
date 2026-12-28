@@ -47,3 +47,4 @@
 2026-12-27T22:14:08Z	closing	1							session=ba5d6c18-a4c8-474e-98ce-56c87ba65b52 worktree=/data/qontinui/agent-worktrees/01a2aff6-b803-7833-8ec4-cb527cae24ff/qontinui-web
 2026-12-27T22:14:22Z	close	1		36497a1965785983b8cc5835c2e23ad63690c487	43ec08b1b3b82fa26bf320f9e8e970e2cb3fec61	review-arm:ba5d6c18-a4c8-474e-98ce-56c87ba65b52@57c758d296aa498b47c7c420e4f8d13613bd7143		57c758d296aa498b47c7c420e4f8d13613bd7143	base=b6b1984f06fb7e466d3a9adbed879d8c469300bc pr_body=/data/qontinui/checkouts/qontinui-web/.git/worktrees/qontinui-web299/lane-auto-1-1-pr-body.md
 2026-12-27T22:15:55Z	gates	1							close_gate=6d140320-bfda-4343-b68d-efd6a85971ca backstop_gate=69b0200d-61c2-43a3-b04b-e7c443cfc062 pr_gate=none
+2026-12-28T01:24:33Z	open	2						57c758d296aa498b47c7c420e4f8d13613bd7143	base=main
