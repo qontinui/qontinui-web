@@ -54,6 +54,10 @@ depends_on = None
 
 def upgrade() -> None:
     """Add the correction columns."""
+    # ALTER TABLE takes ACCESS EXCLUSIVE. Waiting behind a long reader, it would
+    # hold up every later query on the table, so give up after 5 s instead.
+    # env.py resets lock_timeout after each revision.
+    op.execute("SET LOCAL lock_timeout = '5s'")
     op.execute(
         """
         ALTER TABLE agent.work_artifact_edges
@@ -70,6 +74,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Drop the correction columns (and the CHECK with its column)."""
+    op.execute("SET LOCAL lock_timeout = '5s'")
     op.execute(
         """
         ALTER TABLE agent.work_artifact_edges
