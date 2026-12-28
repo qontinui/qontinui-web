@@ -51,6 +51,7 @@ import {
   AUTHOR_DOT_RING,
 } from "@/components/console/statusRow";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { stripComments } from "@/test/stripComments";
 import type { MainCiVerdict, RepoCiRow } from "./types";
 
 const GATE_ID = "77777777-7777-7777-7777-777777777777";
@@ -205,7 +206,7 @@ describe("CiRepoStrip notify-when-green arm outcome", () => {
 // ---------------------------------------------------------------------------
 
 describe("CiRepoStrip structure", () => {
-  const SRC = readFileSync(join(__dirname, "CiRepoStrip.tsx"), "utf8");
+  const FILE = join(__dirname, "CiRepoStrip.tsx");
   /**
    * The source with its comments removed.
    *
@@ -216,14 +217,7 @@ describe("CiRepoStrip structure", () => {
    * source would make that documentation illegal, which is the wrong
    * incentive to build into a test.
    */
-  const CODE = SRC.replace(/\/\*[\s\S]*?\*\//g, "").replace(
-    // Line comments only — anchored on start-or-whitespace so it does not
-    // also truncate every line containing a `https://` URL, which the naive
-    // `\/\/.*$` did (it ate `repoPrQueueHref`'s template literal, leaving
-    // `CODE` quietly not being what this comment says it is).
-    /(^|\s)\/\/.*$/gm,
-    "$1"
-  );
+  const CODE = stripComments(FILE, readFileSync(FILE, "utf8"));
 
   it("owns its transport, and is not wrapped in a panel that outlives it", () => {
     // The R7 violation this component used to BE: `useCiStatusStream()` sat

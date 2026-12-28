@@ -716,7 +716,12 @@ def test_a_failed_stdout_flush_is_io_error_not_ok(tmp_path, monkeypatch, capsys)
     _verdict(capsys, 1, "io_error", stage="write")
 
 
-@pytest.mark.skipif(not Path("/dev/full").exists(), reason="needs /dev/full")
+# On Windows `/dev/full` names a path on the current drive, where a stray regular
+# file can exist. Only the device refuses the write.
+@pytest.mark.skipif(
+    not Path("/dev/full").is_char_device(),
+    reason="needs the /dev/full character device",
+)
 def test_a_full_stdout_exits_1_with_the_verdict_last_for_real(tmp_path):
     """The in-process test above cannot see interpreter shutdown; this one can.
 

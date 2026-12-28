@@ -13,6 +13,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { authService } from "@/services/service-factory";
 import { createLogger } from "@/lib/logger";
+import { openBearerWebSocket } from "@/lib/ws-bearer";
 
 const log = createLogger("useAnnotationSync");
 import type {
@@ -164,9 +165,12 @@ export function useAnnotationSync(
   optionsRef.current = options;
 
   /**
-   * Build WebSocket URL (async - needs to fetch token)
+   * The socket's URL and the token that authenticates it
    */
-  const getWebSocketUrl = useCallback(async (): Promise<string | null> => {
+  const getWebSocketTarget = useCallback((): {
+    url: string;
+    token: string;
+  } | null => {
     if (!annotationSetId) return null;
 
     // Present the Cognito access token the app already holds. The annotation
@@ -178,7 +182,10 @@ export function useAnnotationSync(
 
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const host = window.location.host;
-    return `${protocol}//${host}/api/v1/ws/annotations/${annotationSetId}?token=${token}`;
+    return {
+      url: `${protocol}//${host}/api/v1/ws/annotations/${annotationSetId}`,
+      token,
+    };
   }, [annotationSetId]);
 
   /**
@@ -360,8 +367,8 @@ export function useAnnotationSync(
     setError(null);
 
     try {
-      const url = await getWebSocketUrl();
-      if (!url) {
+      const target = getWebSocketTarget();
+      if (!target) {
         setError(
           new Error("Cannot connect: missing annotation set ID or token")
         );
@@ -369,7 +376,7 @@ export function useAnnotationSync(
         return;
       }
 
-      const ws = new WebSocket(url);
+      const ws = openBearerWebSocket(target.url, target.token);
 
       ws.onopen = () => {
         log.debug("Connected");
@@ -408,7 +415,7 @@ export function useAnnotationSync(
       setIsConnecting(false);
     }
   }, [
-    getWebSocketUrl,
+    getWebSocketTarget,
     handleMessage,
     startHeartbeat,
     stopHeartbeat,

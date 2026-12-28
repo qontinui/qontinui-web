@@ -43,6 +43,7 @@ from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
+    constraint_state,
     ephemeral_database,
     load_revision_module,
     run_alembic,
@@ -265,16 +266,9 @@ def _assert_kind_refused(engine: Engine, kind: str, branch: str) -> None:
 
 
 def _constraint_def(engine: Engine) -> str:
-    value = scalar(
-        engine,
-        """
-        SELECT pg_get_constraintdef(oid) FROM pg_constraint
-         WHERE conname = 'pr_holds_kind_check'
-           AND conrelid = 'coord.pr_holds'::regclass
-        """,
-    )
-    assert isinstance(value, str)
-    return value
+    state = constraint_state(engine, "pr_holds", "pr_holds_kind_check")
+    assert state is not None
+    return state.definition
 
 
 @_needs_pg

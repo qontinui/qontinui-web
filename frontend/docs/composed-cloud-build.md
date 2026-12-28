@@ -233,26 +233,17 @@ CI covers them in both shapes.
    OSS case needs the second one — its specifiers are static so the bundler can
    see them, which rules out deriving them from `SHIMS`.
 
-**Land cloud-control first — and the reason changed in August 2026, so read
-it rather than assuming.** It is no longer about blame: cloud-control's own
-`composed-typecheck` job now reds the PR that adds the route (see _Both jobs
-point at the other's main_ below). It is about which half of the pair CAN land
-alone.
+**Land cloud-control first, then the qontinui-web half with its pin bump.** The
+two halves cannot land the other way round:
 
-Both jobs check out the other repo's default branch, so a route addition is red
-on **both** sides until one of them lands. Only one can:
-
-- The cloud-control route lands alone. Its `composed-typecheck` is red — a
-  declared adaptation pair, which that job's own header tells you not to "fix"
-  by deleting the step — but nothing in cloud-control's tree is inconsistent
-  with itself.
-- The qontinui-web shim **cannot** land alone. `mounts every host page that
-imports @cloud` runs in the OSS shape too, so a `page.tsx` re-exporting
-  through `@cloud` with no `SHIMS` row fails this repo's ordinary frontend CI,
-  with no cloud-control checkout anywhere in sight.
-
-So the ordering is still load-bearing, for that reason. Landing them the other
-way round wedges the shim PR against a gate the other repo cannot unblock.
+- The cloud-control route lands alone. Its `composed-typecheck` runs against
+  qontinui-web's `main`, so it is red until the shim lands — a declared
+  adaptation pair, which that job's own header tells you not to "fix" by
+  deleting the step.
+- The qontinui-web pull request then adds steps 2 to 4 **and** bumps
+  `cloud-control.pin` to a commit that has the route (see _Web reads the pin_
+  below). Without the bump its composed jobs are red: the pinned commit has no
+  such route.
 
 Skip 2 or 4 and the composed CI job fails; skip 3 and the OSS build fails to
 resolve the specifier. Both are build-time facts, which is the point — a
@@ -282,7 +273,7 @@ filename matters — a page added as `routes/foo.tsx` is invisible to the guard.
 A route that should exist but not be mounted goes in `UNMOUNTED`, with a
 reason.
 
-### Both jobs point at the other's `main` (and that is the fix, not the gap)
+### Web reads the pin, cloud-control reads web's `main`
 
 Until 2026-08-19 this section described a real defect: `composed-cloud-build`
 was the _only_ thing that type-checked cloud-control's frontend or checked the
@@ -300,26 +291,25 @@ the overlay from **that PR's head**, and runs `npm run type-check` and
 failed overlay fails the job instead of skipping every composed case and
 reporting green.
 
-What remains is not a gap but a **symmetric coupling**, and it is intended:
+The two jobs read different things, on purpose:
 
-| job                                                                | checks out                                                                     | red until                     |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------ | ----------------------------- |
-| qontinui-web `composed-cloud-build` and its `unit-composed` shards | cloud-control `main`, read once per run by `cloud-control-head`, + this web PR | the cloud-control route lands |
-| cloud-control `composed-typecheck`                                 | qontinui-web `main` + this cc PR                                               | the qontinui-web shim lands   |
+| job                                                                | checks out                                                                            | red until                        |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------- | -------------------------------- |
+| qontinui-web `composed-cloud-build` and its `unit-composed` shards | cloud-control at `cloud-control.pin`, read once by `cloud-control-pin`, + this web PR | the pin names the route's commit |
+| cloud-control `composed-typecheck`                                 | qontinui-web `main` + this cc PR                                                      | the qontinui-web shim lands      |
 
-Neither job pins a SHA, deliberately — a pin would make each gate go stale
-silently, and drift against the other repo's `main` is the thing they exist to
-report. (qontinui-web reads cloud-control's `main` once per run, in the
-`cloud-control-head` job, so its composed build and all six composed unit
-shards test the same commit: one read of the moving branch, not a pin.) The
-consequence is that a route addition is red on both sides at once
-until one lands, which is why _Adding a route_ still says to land cloud-control
-first: see the reasoning there for why that is the only arm that can move.
+Until December 2026 the qontinui-web job read cloud-control's `main` instead, so
+that it would report drift. What it reported was cloud-control merges, on web
+pull requests that had not changed anything: over 30 days, 18 web pull-request
+runs on 18 branches went red in the backend's snapshot check because a
+cloud-control merge removed a route. cloud-control's own `composed-typecheck`
+catches a break on the pull request that causes it, so the web side now tests
+the commit that ships.
 
-A red `mirrors cloud-control's route modules exactly` now names the repo that
-owns the drift and the direction of the fix in its own failure text. On
-qontinui-web's `main` it still means _someone landed a cloud-control route
-change_ — that window is narrower than it was, not closed.
+Adding a route therefore takes one cloud-control merge and then one qontinui-web
+pull request that bumps `cloud-control.pin` and adds the shim together. A red
+`mirrors cloud-control's route modules exactly` on a qontinui-web pull request
+means its shims and its pin disagree.
 
 ### Adding a sidebar entry
 
@@ -460,14 +450,13 @@ floating `main` would let a cloud-control push change what qontinui.io serves
 with no qontinui-web commit at all: an untracked input to a production build.
 Editing the pin puts the change through qontinui-web review and CI.
 
-**The pin and CI's floating `main` are deliberately different inputs**, and it
-matters which job reads which. `composed-cloud-build` checks cloud-control out
-at its **default branch**: that is what makes it a cross-repo _drift detector_,
-and pointing it at the pin would trade that away. `vercel-install-script` reads
-the **pin**, and type-checks the result — so the combination that actually
-deploys is built by something before it is built by Vercel. Neither job alone
-covers both, which is why there are two. When the pin lags `main`, expect the
-two to disagree; that disagreement is the signal to bump.
+**CI reads the same pin.** `composed-cloud-build`, the `unit-composed` shards
+and every backend job that installs cloud-control check out the pinned commit,
+so CI tests the combination that ships. The pin can lag cloud-control's `main`;
+nothing in this repo reports that, and bumping it stays a deliberate commit. A
+bump also edits `.github/sibling-pins.conf`, which carries the same sha for the
+runner's CI lane (`backend/tests/test_cloud_control_pin.py` keeps the two equal),
+and regenerates the OpenAPI snapshots.
 
 ### Which `vercel.json`, and how that was settled
 
@@ -540,10 +529,9 @@ writes no marker**. That last case is the one the design is about, so testing
 only the success path would leave it uncovered.
 
 It is a separate job from `composed-cloud-build` on purpose.
-`composed-cloud-build` checks cloud-control out at its floating `main`, which
-is what makes it a cross-repo drift detector; pointing it at the pin instead
-would trade that away. So one job proves the two repos still compose, and the
-other proves the script that ships them does what it says.
+`composed-cloud-build` does its own checkout and overlay, so it stays green when
+the deploy script is broken. One job proves the two repos compose, and the other
+proves the script that ships them does what it says.
 
 ### The claim this section replaces
 
@@ -562,13 +550,13 @@ Four lanes gate this composition, and a fifth is recorded because it gates
 nothing. The table is the whole answer to "is X checked, and where" — read it
 before adding a step, because two of the cells that look like coverage are not.
 
-| Lane                                                      | Shape             | lint               | type-check                           | unit tests                                                                           | build |
-| --------------------------------------------------------- | ----------------- | ------------------ | ------------------------------------ | ------------------------------------------------------------------------------------ | ----- |
-| **qontinui-web** Actions — `lint-and-typecheck`           | OSS-only          | ✅                 | ✅                                   | ✅ in its own jobs: six `unit-oss` shards, one verdict `Unit tests (OSS)`            | —     |
-| **qontinui-web** Actions — `composed-cloud-build`         | composed          | ⚠️ host files only | ✅ **incl. cloud-control's sources** | ✅ in its own jobs: six `unit-composed` shards, one verdict `Unit tests (composed)`  | ✅    |
-| **qontinui-web** local-CI (`.qontinui/ci.toml`)           | both, in sequence | ⚠️ host files only | ✅ **incl. cloud-control's sources** | ✅                                                                                   | ✅    |
-| **qontinui-cloud-control** Actions — `composed-typecheck` | composed          | —                  | ✅                                   | ✅                                                                                   | —     |
-| **qontinui-cloud-control** local-CI (`.qontinui/ci.toml`) | —                 | —                  | —                                    | —                                                                                    | —     |
+| Lane                                                      | Shape             | lint               | type-check                           | unit tests                                                                          | build |
+| --------------------------------------------------------- | ----------------- | ------------------ | ------------------------------------ | ----------------------------------------------------------------------------------- | ----- |
+| **qontinui-web** Actions — `lint-and-typecheck`           | OSS-only          | ✅                 | ✅                                   | ✅ in its own jobs: six `unit-oss` shards, one verdict `Unit tests (OSS)`           | —     |
+| **qontinui-web** Actions — `composed-cloud-build`         | composed          | ⚠️ host files only | ✅ **incl. cloud-control's sources** | ✅ in its own jobs: six `unit-composed` shards, one verdict `Unit tests (composed)` | ✅    |
+| **qontinui-web** local-CI (`.qontinui/ci.toml`)           | both, in sequence | ⚠️ host files only | ✅ **incl. cloud-control's sources** | ✅                                                                                  | ✅    |
+| **qontinui-cloud-control** Actions — `composed-typecheck` | composed          | —                  | ✅                                   | ✅                                                                                  | —     |
+| **qontinui-cloud-control** local-CI (`.qontinui/ci.toml`) | —                 | —                  | —                                    | —                                                                                   | —     |
 
 **The composed jobs are where cloud-control's frontend is checked at all.** The
 package has no tsconfig, no build step and no CI of its own, and `@cloud/*`

@@ -15,6 +15,7 @@ new ``runners`` table.
 
 import asyncio
 import contextvars
+import hashlib
 import json
 import re
 import time
@@ -140,7 +141,10 @@ from app.services.coord_identity import (
     get_coord_identity,
     get_coord_identity_for_token,
 )
-from app.services.dev_dashboard_service import get_fleet_registry
+from app.services.dev_dashboard_service import (
+    CoLocatedRunnerRefused,
+    get_fleet_registry,
+)
 from app.services.email import (
     EmailTemplateService,
     EmailTransportService,
@@ -302,6 +306,24 @@ def _extract_caller_token(request: Request) -> str | None:
         if token:
             return token
     return None
+
+
+def forwarded_identity_digest() -> str | None:
+    """A digest of exactly what :func:`_tenant_headers` would send coord.
+
+    The key for caching a coord answer in this process: coord decides what a
+    caller may see from these headers alone (the bearer, plus the operator's
+    active-tenant selection), so two requests share an answer only when coord
+    could not have told them apart. ``None`` when no bearer was captured —
+    there is then no identity to key on, and nothing may be cached.
+
+    A digest rather than the headers, so no credential sits in a cache key.
+    """
+    headers = _tenant_headers(None)
+    if "Authorization" not in headers:
+        return None
+    material = "\n".join(f"{name}:{headers[name]}" for name in sorted(headers))
+    return hashlib.sha256(material.encode()).hexdigest()
 
 
 def capture_caller_bearer(request: Request) -> None:
@@ -892,21 +914,22 @@ async def get_all_tasks(
     """Get all running tasks across all runners (cross-machine beacon).
 
     Scoped to the caller's own devices: the fleet registry is process-global
-    and the beacon path is unauthenticated, so tasks are filtered to runners
-    on a hostname the caller owns a device on — the same cross-tenant guard
-    applied by ``GET /fleet``. Without it, every caller saw every tenant's
-    running-task prompts and ids.
+    and the beacon path is unauthenticated, so only runners on a hostname the
+    caller owns a device on are dialled — the same cross-tenant guard applied
+    by ``GET /fleet``. Without it, every caller saw every tenant's running-task
+    prompts and ids. A beacon naming this backend's own host is dialled for a
+    platform admin only.
     """
     runners = await runner_crud.list_runners(db, current_user.id)
     owned_hostnames = {r.hostname.lower() for r in runners if r.hostname}
     registry = get_fleet_registry()
-    tasks = await registry.get_all_running_tasks()
-    owned_tasks = [
-        t for t in tasks if str(t.get("runner_hostname", "")).lower() in owned_hostnames
-    ]
+    found = await registry.get_all_running_tasks(
+        hostnames=owned_hostnames, may_reach_co_located=current_user.is_superuser
+    )
     return AggregatedTaskRuns(
-        task_runs=[RunnerTaskRun(**t) for t in owned_tasks],
-        total=len(owned_tasks),
+        task_runs=[RunnerTaskRun(**t) for t in found.tasks],
+        total=len(found.tasks),
+        withheld_co_located=found.withheld_co_located,
     )
 
 
@@ -925,6 +948,39 @@ async def _caller_owns_runner_host(
     host = runner_id.rsplit(":", 1)[0].lower()
     runners = await runner_crud.list_runners(db, user_id)
     return any((r.hostname or "").lower() == host for r in runners)
+
+
+#: Why a per-runner proxy refused a caller who is not a platform admin. Owning a
+#: device on the hostname proves nothing about the address: the beacon takes no
+#: credential, so a loopback address reaches whichever runner listens here with
+#: full local trust, the runner ``device_bridge_ws.runner_proxy`` keeps for
+#: platform admins. Binding a beacon to a proven device is the lasting fix (coord
+#: finding ``e66c681f-ee4a-4056-aaa7-0212814aafcc``); this holds until then.
+_CO_LOCATED_BEACON_ADMIN_ONLY = (
+    "this runner's beacon names this server's own address, and tasks at that "
+    "address are limited to platform administrators"
+)
+
+
+async def _proxy_beacon_runner(
+    current_user: UserModel,
+    runner_id: str,
+    path: str,
+    params: dict[str, Any] | None = None,
+) -> Any:
+    """GET ``path`` from a beacon's address, as ``current_user`` may."""
+    try:
+        return await get_fleet_registry().proxy_runner_request(
+            runner_id, path, params, may_reach_co_located=current_user.is_superuser
+        )
+    except CoLocatedRunnerRefused as exc:
+        raise refusal_error(
+            403,
+            RefusalCode.permission_denied,
+            NextActionKind.none_terminal,
+            _CO_LOCATED_BEACON_ADMIN_ONLY,
+            discriminator="co_located_beacon_admin_only",
+        ) from exc
 
 
 #: A runner task-run id, as the two per-runner proxies below take it.
@@ -968,8 +1024,8 @@ async def get_runner_task_output(
         raise HTTPException(
             status_code=404, detail=f"Runner {runner_id} not found or unreachable"
         )
-    registry = get_fleet_registry()
-    result = await registry.proxy_runner_request(
+    result = await _proxy_beacon_runner(
+        current_user,
         runner_id,
         f"/task-runs/{task_run_id}/output",
         params={"tail_chars": tail_chars},
@@ -994,8 +1050,8 @@ async def get_runner_workflow_state(
         raise HTTPException(
             status_code=404, detail=f"Runner {runner_id} not found or unreachable"
         )
-    registry = get_fleet_registry()
-    result = await registry.proxy_runner_request(
+    result = await _proxy_beacon_runner(
+        current_user,
         runner_id,
         f"/task-runs/{task_run_id}/workflow-state",
     )
@@ -1168,6 +1224,7 @@ async def _proxy_coord_get(
     headers: dict[str, str] | None = None,
     timeout: httpx.Timeout | None = None,
     structured_errors: bool = False,
+    client: httpx.AsyncClient | None = None,
 ) -> Any:
     """Proxy a GET request to coord and return the JSON body.
 
@@ -1234,6 +1291,12 @@ async def _proxy_coord_get(
     (``http_exception_handler`` splices it to the top level), which is a
     contract change for every caller that renders ``detail`` as a string.
     Default False keeps ``detail=resp.text`` exactly.
+
+    ``client`` — an open client to send on, for a caller that makes MANY coord
+    reads in one request. Default ``None`` opens and closes one per call, which
+    costs a TLS context build (about 10 ms of event-loop CPU) plus a handshake
+    each time. The caller owns the client's lifetime; the timeout is still this
+    function's.
     """
     url = f"{settings.COORD_URL}{path}"
     request_headers: dict[str, str] | None
@@ -1243,13 +1306,19 @@ async def _proxy_coord_get(
         request_headers = None
     if headers:
         request_headers = {**(request_headers or {}), **headers}
-    async with httpx.AsyncClient(timeout=timeout or _COORD_TIMEOUT) as client:
-        try:
-            resp = await client.get(url, params=params, headers=request_headers)
-        except httpx.ConnectError as exc:
-            raise _coord_unreachable(CoordTransportUnavailable) from exc
-        except httpx.TimeoutException as exc:
-            raise _coord_timeout(CoordTransportUnavailable, write=False) from exc
+    effective_timeout = timeout or _COORD_TIMEOUT
+    try:
+        if client is not None:
+            resp = await client.get(
+                url, params=params, headers=request_headers, timeout=effective_timeout
+            )
+        else:
+            async with httpx.AsyncClient(timeout=effective_timeout) as own_client:
+                resp = await own_client.get(url, params=params, headers=request_headers)
+    except httpx.ConnectError as exc:
+        raise _coord_unreachable(CoordTransportUnavailable) from exc
+    except httpx.TimeoutException as exc:
+        raise _coord_timeout(CoordTransportUnavailable, write=False) from exc
     if resp.status_code >= 400:
         raise upstream_http_exception(
             resp,
@@ -4581,6 +4650,8 @@ async def get_dev_action_detail(
 # - GET    /operations/claude-accounts                   — per-device Claude
 #                                                          account roster
 # - GET    /operations/fleet/volumes                     — free space, all devices
+# - GET    /operations/coord/dependency-advisories       — fleet Rust advisory
+#                                                          census per repo
 # - GET    /operations/devices/{device_id}/volumes       — free space, one device
 # - GET    /operations/agent-questions/pending           — Wave-3 prep
 # - GET    /operations/agent-questions/{id}              — Wave-3a single lookup
@@ -8490,6 +8561,57 @@ async def get_fleet_worktree_slots(
     """
     return await _proxy_coord_passthrough(
         "GET", "/coord/fleet/worktree-slots", tenant_id=tenant_id
+    )
+
+
+# ---- Dependency advisories (the fleet Rust advisory census) ---------------
+#
+# Plan ``2026-11-02-rust-advisories-have-no-fleet-consumer`` Phase 5. Backs
+# the "Rust advisories" section on ``/admin/coord/devops``: one census row per
+# repo (sha, advisory-DB commit, observed_at, state) with its open advisories.
+
+
+@router.get("/coord/dependency-advisories")
+async def get_coord_dependency_advisories(
+    repo: str | None = Query(default=None),
+    include_resolved: bool = Query(default=False),
+    tenant_id: UUID = Depends(get_tenant_id),
+) -> Any:
+    """Proxy coord's ``GET /coord/dependency-advisories`` (tenant-scoped).
+
+    Response shape is coord-authored and passed through untouched::
+
+        {"available": true,
+         "census": [{"repo", "ecosystem", "sha", "db_commit",
+                     "state": "clean|vulnerable|not_applicable|unknown",
+                     "reason", "advisory_count", "observed_at", "age_secs",
+                     "advisories": [{"advisory_id", "package", "version",
+                                     "patched": [...], "severity", "ignored",
+                                     "first_seen_at", "last_seen_at",
+                                     "resolved_at"}]}],
+         "truncated": bool}
+
+    ``truncated`` is true when coord capped the census list, so it holds more
+    census rows than it sent. A repo with no census row is ABSENT from ``census`` — the caller renders
+    an empty list as "no census recorded yet" (UNKNOWN), never as clean.
+
+    Error answers pass through verbatim, status and JSON body, for the same
+    reason as :func:`get_fleet_worktree_slots`. Coord's companion route lands
+    after this one: a coord build without it answers 404, and the route is
+    specified to answer
+    ``503 {"error": "dependency_advisories_surface_unavailable", ...}`` until
+    its migration applies, which the section names specifically rather than as
+    a generic proxy failure. ``repo`` is forwarded only when set,
+    so an absent filter reaches coord as absent.
+    """
+    params: dict[str, Any] = {"include_resolved": include_resolved}
+    if repo:
+        params["repo"] = repo
+    return await _proxy_coord_passthrough(
+        "GET",
+        "/coord/dependency-advisories",
+        tenant_id=tenant_id,
+        params=params,
     )
 
 

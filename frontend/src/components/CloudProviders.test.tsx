@@ -31,6 +31,7 @@ import {
   registerCloudExtensions,
   type CloudProvider,
 } from "@/lib/extension-slots";
+import { stripComments } from "@/test/stripComments";
 
 // The registry is module-level singleton state and deliberately exposes no
 // reset — production registers once and never unregisters. So these tests are
@@ -214,17 +215,11 @@ describe("CloudProviders — mount site", () => {
    * Comments are stripped because that file's doc blocks name
    * `<CloudProviders>` and `AppAuthGate` in prose — including the block
    * explaining this very nesting, which sits ABOVE the JSX. Scanning raw
-   * text reports the ordering backwards. Block comments go first, so a
-   * future `// … /*` would swallow real code; if this scan ever fails while
-   * the layout visibly still renders the component, suspect that before
-   * suspecting the layout.
+   * text reports the ordering backwards.
    */
   function layoutSource(): string {
     const file = path.resolve(process.cwd(), "src/app/(app)/layout.tsx");
-    return fs
-      .readFileSync(file, "utf8")
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/^\s*\/\/.*$/gm, "");
+    return stripComments(file, fs.readFileSync(file, "utf8"));
   }
 
   // Tag matchers allow attributes: `<CloudProviders>` gaining a prop is not
@@ -274,7 +269,10 @@ describe("CloudProviders — mount site", () => {
     const source = layoutSource();
     const start = source.indexOf("function AppAuthGate(");
     expect(start).toBeGreaterThanOrEqual(0);
-    const end = source.indexOf("\n}", start);
+    // The function's own closing brace, alone on its line. A bare "\n}" would
+    // stop at the parameter list, which the printer spreads over lines.
+    const end = source.indexOf("\n}\n", start);
+    expect(end).toBeGreaterThan(start);
 
     // Bracket contents blanked FIRST: the redirect effect's dependency array
     // ends `[loading, user, ...]` immediately above the early return, so

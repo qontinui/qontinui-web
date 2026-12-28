@@ -16,6 +16,7 @@ import structlog
 from fastapi import WebSocket
 from redis import asyncio as aioredis
 
+from app.core.redis_pubsub import release_pubsub
 from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS
 
 logger = structlog.get_logger(__name__)
@@ -99,15 +100,16 @@ class WebSocketManager:
             if not self.connections[session_id]:
                 del self.connections[session_id]
 
-                # Cancel listener task
-                if session_id in self.listeners:
-                    listener_task = self.listeners[session_id]
+                listener_task = self.listeners.pop(session_id, None)
+                if listener_task is not None:
                     listener_task.cancel()
-                    try:
-                        await listener_task
-                    except asyncio.CancelledError:
-                        pass
-                    del self.listeners[session_id]
+                    # A failed send disconnects from inside the listener. Awaiting
+                    # itself would swallow the cancellation and keep it running.
+                    if listener_task is not asyncio.current_task():
+                        try:
+                            await listener_task
+                        except asyncio.CancelledError:
+                            pass
 
                     logger.info(
                         "redis_listener_stopped",
@@ -296,22 +298,13 @@ class WebSocketManager:
                 error_type=type(e).__name__,
             )
         finally:
-            # Cleanup
-            try:
-                await pubsub.unsubscribe(channel)
-                await pubsub.close()
-                self._active_channels.discard(channel)
-                logger.info(
-                    "unsubscribed_from_redis_channel",
-                    session_id=session_id,
-                    channel=channel,
-                )
-            except Exception as e:
-                logger.error(
-                    "pubsub_cleanup_failed",
-                    session_id=session_id,
-                    error=str(e),
-                )
+            self._active_channels.discard(channel)
+            await release_pubsub(pubsub)
+            logger.info(
+                "unsubscribed_from_redis_channel",
+                session_id=session_id,
+                channel=channel,
+            )
 
     def get_connection_count(self, session_id: str) -> int:
         """

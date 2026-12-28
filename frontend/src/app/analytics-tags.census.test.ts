@@ -4,45 +4,31 @@
  * Phase 1). A second import anywhere else would load a tag outside the
  * marketing allowlist the mount enforces.
  *
- * Comments are stripped by PARSING, not by regex: each file whose raw text
- * names a needle is parsed with the TypeScript compiler and printed back with
- * comments removed. The regex strip of `alerts-retired.test.ts` removes
- * everything from any `/*` to the next `*\/`, including a `/*` inside a `//`
- * comment or a string, which can erase live code from the search (plan
- * `2026-12-14-source-census-tests-strip-comments-with-regexes-that-erase-live-code`).
+ * Comments are stripped by parsing (`src/test/stripComments.ts`), so a note that
+ * names a tag is not an import of it.
  */
 
 import { existsSync, readdirSync, readFileSync, statSync } from "fs";
 import { join } from "path";
-import ts from "typescript";
 import { describe, expect, it } from "vitest";
+
+import { codeIncludes } from "@/test/stripComments";
 
 const FRONTEND = join(__dirname, "..", "..");
 const SRC = join(FRONTEND, "src");
 const MOUNT = "src/components/marketing-analytics.tsx";
 
-const SCRIPT_KINDS: Record<string, ts.ScriptKind> = {
-  ".ts": ts.ScriptKind.TS,
-  ".tsx": ts.ScriptKind.TSX,
-  ".js": ts.ScriptKind.JS,
-  ".jsx": ts.ScriptKind.JSX,
-  ".mjs": ts.ScriptKind.JS,
-};
-
-function extensionOf(file: string): string | undefined {
-  return Object.keys(SCRIPT_KINDS).find((ext) => file.endsWith(ext));
-}
+const MODULE = /\.(ts|tsx|js|jsx|mjs)$/;
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const full = join(dir, name);
     if (statSync(full).isDirectory()) return walk(full);
-    return extensionOf(full) ? [full] : [];
+    return MODULE.test(full) ? [full] : [];
   });
 }
 
 const files = walk(SRC).filter((f) => !/\.(test|spec)\.[^/\\]+$/.test(f));
-const printer = ts.createPrinter({ removeComments: true });
 
 function relative(file: string): string {
   return file.slice(FRONTEND.length + 1).replace(/\\/g, "/");
@@ -51,18 +37,7 @@ function relative(file: string): string {
 /** The files whose code, comments removed, names `needle`. */
 function filesNaming(needle: string): string[] {
   return files
-    .filter((f) => {
-      const raw = readFileSync(f, "utf8");
-      if (!raw.includes(needle)) return false;
-      const source = ts.createSourceFile(
-        f,
-        raw,
-        ts.ScriptTarget.Latest,
-        false,
-        SCRIPT_KINDS[extensionOf(f)!]
-      );
-      return printer.printFile(source).includes(needle);
-    })
+    .filter((f) => codeIncludes(f, readFileSync(f, "utf8"), needle))
     .map(relative)
     .sort();
 }

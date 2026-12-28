@@ -87,7 +87,9 @@ class Project(Base):
     detected_issues = relationship(
         "DetectedIssue",
         back_populates="project",
-        cascade="all, delete-orphan",
+        # The foreign key is ON DELETE SET NULL: an issue belongs to its user
+        # and outlives the project it was found in.
+        passive_deletes=True,
     )
     discoveries = relationship(
         "Discovery",
@@ -99,19 +101,12 @@ class Project(Base):
         back_populates="project",
         cascade="all, delete-orphan",
     )
+    # The database detaches the runs (ON DELETE SET NULL), so the ORM does not
+    # load them.
     task_runs = relationship(
         "TaskRun",
         back_populates="project",
-    )
-    verification_tests = relationship(
-        "VerificationTest",
-        back_populates="project",
-        cascade="all, delete-orphan",
-    )
-    workflow_test_associations = relationship(
-        "WorkflowTestAssociation",
-        back_populates="project",
-        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     ui_bridge_configs = relationship(
         "UIBridgeStateConfig",

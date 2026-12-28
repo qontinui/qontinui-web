@@ -38,7 +38,7 @@ plan document on ``origin/main`` of the plans repo; here it is
 ``agent.work_artifacts``, which is a materially weaker source (sparse, and
 silently freezable). The route that calls this says so in every response
 (``document_axis_source``) rather than leaving the difference implicit — see
-``app/api/v1/endpoints/plan_library.py``.
+``app/services/plan_library/reconciliation.py``.
 """
 
 import hashlib

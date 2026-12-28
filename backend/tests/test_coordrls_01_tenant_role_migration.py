@@ -54,9 +54,8 @@ from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.exc import DBAPIError
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     declared_parent_revision_id,
     ephemeral_database,
     load_revision_module,
@@ -244,10 +243,7 @@ def test_the_revision_enforces_nothing() -> None:
 
 @pytest.fixture(scope="module")
 def _admin_url() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no test Postgres reachable at {url}")
-    return url
+    return admin_url_or_skip()
 
 
 def test_a_role_is_dropped_only_once_no_database_depends_on_it(_admin_url: str) -> None:

@@ -172,6 +172,10 @@ class VendorSummary(BaseModel):
     #: The month-to-date amount ``ceiling_pct`` is computed from: connector
     #: rows only, through the rule's product filter. ``null`` with the pct.
     ceiling_basis_micros: int | None
+    #: The products the ceiling rule counts, as the connector stores them;
+    #: ``null`` when there is no ceiling or it counts every product. Without
+    #: it a reader cannot tell what ``ceiling_basis_micros`` is the spend OF.
+    ceiling_product_filter: list[str] | None
     today_micros: int | None
     yesterday_micros: int | None
     last_month_micros: int | None
@@ -701,6 +705,9 @@ async def build_summary(
                 ceiling_micros=ceiling,
                 ceiling_pct=pct,
                 ceiling_basis_micros=basis,
+                ceiling_product_filter=(
+                    (rule.product_filter or None) if rule and ceiling else None
+                ),
                 today_micros=window(today, today),
                 yesterday_micros=window(yesterday, yesterday),
                 last_month_micros=window(last_month_start, last_month_end),

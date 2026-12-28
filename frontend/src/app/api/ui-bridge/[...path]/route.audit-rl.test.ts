@@ -85,6 +85,7 @@ vi.mock("@qontinui/ui-bridge/server", () => {
     UI_BRIDGE_ROUTES: [
       { method: "GET", path: "/control/snapshot" },
       { method: "POST", path: "/control/element/:id/action" },
+      { method: "POST", path: "/control/component/:id/action/:actionId" },
       { method: "POST", path: "/control/page/navigate" },
       { method: "POST", path: "/ai/find" },
     ],
@@ -252,6 +253,32 @@ describe("route.ts §4.8 audit + rate-limit branches", () => {
     });
     // Critical: no raw `text` leaks anywhere.
     expect(JSON.stringify(call)).not.toContain("hunter");
+  });
+
+  it("records a reserved or non-ASCII id decoded, not percent-encoded", async () => {
+    const id = "nav-/admin/Prüfläufe: 1";
+    for (const segments of [
+      ["control", "element", id, "action"],
+      ["control", "component", id, "action", "run"],
+    ]) {
+      const url = `/${segments.map(encodeURIComponent).join("/")}`;
+      const resp = await route.POST(makeRequest(url, "POST", {}), {
+        params: Promise.resolve({ path: segments }),
+      });
+      expect(resp.status).toBe(200);
+    }
+
+    expect(recordAuditMock.mock.calls.map(([row]) => row)).toMatchObject([
+      {
+        path: `/control/element/${id}/action`,
+        commandName: "element.action",
+        targetElementId: id,
+      },
+      {
+        path: `/control/component/${id}/action/run`,
+        commandName: `control.component.${id}.action.run`,
+      },
+    ]);
   });
 
   it("non-auditable GET → no audit row", async () => {

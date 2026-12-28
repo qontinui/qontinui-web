@@ -227,13 +227,19 @@ class CollaborationService:
         self,
         to_email: str,
         to_name: str,
+        project_id: UUID,
         project_name: str,
         shared_by_name: str,
         permission_level: str,
     ) -> bool:
         """Send project sharing notification email."""
         return await self._sharing.send_project_share_email(
-            to_email, to_name, project_name, shared_by_name, permission_level
+            to_email,
+            to_name,
+            project_id,
+            project_name,
+            shared_by_name,
+            permission_level,
         )
 
 

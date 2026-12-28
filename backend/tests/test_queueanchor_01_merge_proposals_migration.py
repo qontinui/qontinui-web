@@ -29,9 +29,8 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     column_comment,
     column_info,
     comment_body_from_source,
@@ -100,10 +99,7 @@ def test_the_revision_adds_no_default() -> None:
 
 @pytest.fixture
 def _admin_url() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no test Postgres reachable at {url}")
-    return url
+    return admin_url_or_skip()
 
 
 def _seed_proposal(engine: Engine) -> str:

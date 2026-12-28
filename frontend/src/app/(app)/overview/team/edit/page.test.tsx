@@ -480,11 +480,6 @@ describe("the estimate editor", () => {
                     planned_end: null,
                     stated_working_weeks: null,
                     gate_criteria: "",
-                    actual_start: null,
-                    actual_end: null,
-                    gate_status: "pending",
-                    gate_decided_at: null,
-                    gate_notes: "",
                     tasks: [
                       {
                         id: "t1",
@@ -591,11 +586,6 @@ describe("the estimate editor", () => {
       planned_end: null,
       stated_working_weeks: null,
       gate_criteria: "",
-      actual_start: null,
-      actual_end: null,
-      gate_status: "pending" as const,
-      gate_decided_at: null,
-      gate_notes: "",
       tasks,
     });
     const effort = (days: string) => ({

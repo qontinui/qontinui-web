@@ -83,6 +83,7 @@ export function AdvancedOptionsSection({
     } else {
       delete phaseCfg[field];
     }
+    if (field === "provider") delete phaseCfg.model;
     if (!phaseCfg.provider && !phaseCfg.model) {
       delete current[phaseKey as keyof ModelOverrides];
     } else {
@@ -362,9 +363,6 @@ export function AdvancedOptionsSection({
                         "provider",
                         e.target.value
                       );
-                      if (e.target.value !== phaseProvider) {
-                        updatePhaseOverride(phase.key, "model", "");
-                      }
                     }}
                   >
                     <option value="">Inherit</option>

@@ -26,7 +26,6 @@ import { IssuesService } from "./issues-service";
 import { DiscoveriesService } from "./discoveries-service";
 import { TaskRunsService } from "./task-runs-service";
 import { TemplateCaptureService } from "./template-capture-service";
-import { StateMachineConfigService } from "./state-machine-config-service";
 import { SkillSharingService } from "./skill-sharing-service";
 import { getService } from "@/lib/extension-slots";
 
@@ -90,7 +89,6 @@ export class ServiceFactory {
   public readonly discoveriesService: DiscoveriesService;
   public readonly taskRunsService: TaskRunsService;
   public readonly templateCaptureService: TemplateCaptureService;
-  public readonly stateMachineConfigService: StateMachineConfigService;
   public readonly skillSharingService: SkillSharingService;
 
   private constructor() {
@@ -167,11 +165,6 @@ export class ServiceFactory {
     // Initialize template capture service
     this.templateCaptureService = new TemplateCaptureService(this.httpClient);
 
-    // Initialize state machine config service
-    this.stateMachineConfigService = new StateMachineConfigService(
-      this.httpClient
-    );
-
     // Initialize skill sharing service
     this.skillSharingService = new SkillSharingService(this.httpClient);
 
@@ -234,5 +227,4 @@ export const issuesService = factory.issuesService;
 export const discoveriesService = factory.discoveriesService;
 export const taskRunsService = factory.taskRunsService;
 export const templateCaptureService = factory.templateCaptureService;
-export const stateMachineConfigService = factory.stateMachineConfigService;
 export const skillSharingService = factory.skillSharingService;

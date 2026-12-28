@@ -28,6 +28,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.driver_errors import violated_constraint
 from app.models.devenv import DeviceMachineCredential
 
 logger = structlog.get_logger(__name__)
@@ -103,23 +104,6 @@ class DeviceMachineKeyConcurrentMintError(DeviceMachineKeyStillUsableError):
 #: One key per device (``devenv.device_machine_credentials``); see
 #: ``app.models.devenv.DeviceMachineCredential``.
 _DEVICE_UNIQUE_CONSTRAINT: Final[str] = "uq_devenv_dmk_device_id"
-
-
-def _violated_constraint(exc: IntegrityError) -> str | None:
-    """Name of the constraint an ``IntegrityError`` violated, if the driver says.
-
-    asyncpg carries it structurally as ``constraint_name`` on the original
-    exception, which SQLAlchemy's adapter chains as the translated error's
-    ``__cause__``. Falls back to searching the message text so another driver
-    (or a wrapped error) still resolves, rather than reading as "unknown".
-    """
-    orig = exc.orig
-    for err in (orig, getattr(orig, "__cause__", None)):
-        name = getattr(err, "constraint_name", None)
-        if isinstance(name, str) and name:
-            return name
-    text = str(orig)
-    return _DEVICE_UNIQUE_CONSTRAINT if _DEVICE_UNIQUE_CONSTRAINT in text else None
 
 
 def _usable_beyond(cred: DeviceMachineCredential, horizon: datetime) -> bool:
@@ -219,7 +203,7 @@ async def mint(
                     db.add(cred)
                     await db.flush()
             except IntegrityError as exc:
-                if _violated_constraint(exc) != _DEVICE_UNIQUE_CONSTRAINT:
+                if violated_constraint(exc) != _DEVICE_UNIQUE_CONSTRAINT:
                     raise
                 raise DeviceMachineKeyConcurrentMintError(device_id) from exc
     else:

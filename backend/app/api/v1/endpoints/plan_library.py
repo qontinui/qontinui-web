@@ -15,7 +15,7 @@ Routes
 ``GET   /plan-library/followups``  follow-ups by state (open by default), repo, size class, anchoring
 ``GET   /plan-library/vocabulary`` every closed field the write doors accept + how a wrong write is corrected
 ``GET   /plan-library/export``     the filtered corpus as a zip of verbatim .md
-``GET   /plan-library/{id}``       body + full version log + edges BOTH directions
+``GET   /plan-library/{id}``       body + version log (metadata only) + edges BOTH directions
 ``GET   /plan-library/{id}/export`` one artifact's verbatim body (head or version)
 ``POST  /plan-library``            upsert by (org, kind, slug, source_repo)
 ``PATCH /plan-library/edges/{id}`` claim an open follow-up (Phase 7)
@@ -120,54 +120,34 @@ Invariants this module is responsible for
    :func:`~app.api.deps.get_audit_actor_user`.
 """
 
-import asyncio
 import io
 import json
-import re
+import time
 import zipfile
-from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
-from typing import cast, get_args
-from urllib.parse import quote
 from uuid import UUID
 
 import structlog
-from fastapi import (
-    APIRouter,
-    Depends,
-    HTTPException,
-    Query,
-    Request,
-    Response,
-    status,
-)
-from sqlalchemy.exc import SQLAlchemyError
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
     ActorKind,
     ActorPrincipal,
+    DeviceTokenContext,
     current_active_user,
     get_async_db,
+    get_audit_actor_context,
     get_audit_actor_principal,
     get_audit_actor_user,
 )
 from app.api.strict_query import StrictQueryRoute
-from app.api.v1.endpoints.operations import (
-    _proxy_coord_get,
-    capture_caller_bearer,
-    get_tenant_id,
-)
+from app.api.v1.endpoints.operations import capture_caller_bearer, get_tenant_id
 from app.core import bounded_read
-from app.core.bounded_read import (
-    BoundedReadMeta,
-    CursorScope,
-    KeysetPosition,
-    ScopeFingerprint,
-)
+from app.core.bounded_read import KeysetPosition
 from app.core.refusal import NextActionKind, RefusalCode, refusal_error
-from app.crud import plan_scan_root as scan_root_crud
+from app.core.stage_timer import StageTimer
 from app.crud import work_artifact as crud
 from app.crud import work_artifact_followup_identity as identity_crud
 from app.crud import work_artifact_followups as followups_crud
@@ -177,41 +157,24 @@ from app.models.work_artifact import (
     SPAWNED_FOLLOWUP_RELATION,
     WorkArtifact,
     WorkArtifactEdge,
-    WorkArtifactVersion,
 )
 from app.schemas.plan_library import (
+    ArtifactTenantSource,
     CandidateCoordLink,
-    CandidateDependency,
-    CandidateLinkedPr,
-    CandidatePromptLink,
-    CapturedBy,
-    CaptureDoorHealth,
     CaptureHealthResponse,
-    CorpusHealth,
+    ContestedTenantRow,
     DivergentGroup,
     DivergentResponse,
     DivergentVariant,
-    DocumentState,
     KindForkGroup,
     ModelFamilyOption,
     ModelRoutingResponse,
     ModelRoutingUpdate,
-    PlanCandidate,
     PlanCandidateResponse,
     PlanDifficultyItem,
     PlanDifficultyResponse,
     PlanLibraryVocabularyResponse,
-    ReconciliationAxisA,
-    ReconciliationAxisB,
-    ReconciliationAxisC,
-    ReconciliationCustody,
-    ReconciliationFacets,
-    ReconciliationLiveSession,
     ReconciliationResponse,
-    ReconciliationRow,
-    ReconciliationStatusClass,
-    ReconciliationVerdict,
-    StatusCurrency,
     WorkArtifactDetail,
     WorkArtifactEdgeClaim,
     WorkArtifactEdgeCreate,
@@ -221,8 +184,6 @@ from app.schemas.plan_library import (
     WorkArtifactSummary,
     WorkArtifactUpsert,
     WorkArtifactUpsertResponse,
-    WorkArtifactVersionRead,
-    WorkUnitPopulationState,
 )
 from app.schemas.plan_library_followups import (
     CLAIM_FOLLOWUP_RESPONSES,
@@ -238,8 +199,6 @@ from app.schemas.plan_library_followups import (
     is_blank,
     normalize_repo,
 )
-from app.schemas.plan_library_scan_roots import ScanRootListResponse, ScanRootRow
-from app.services import plan_status
 from app.services.permissions import resolve_personal_organization
 from app.services.plan_difficulty import (
     DEFAULT_MODEL_SELECTORS,
@@ -247,11 +206,36 @@ from app.services.plan_difficulty import (
     MODEL_SELECTOR_VOCABULARY,
     RUBRIC_VERSION,
 )
-from app.services.plan_library_followup_view import (
-    age_days,
-    edge_read,
-    open_followup,
+from app.services.plan_library.candidates import list_candidates
+from app.services.plan_library.coord_probe import _CoordProbe
+from app.services.plan_library.corpus_health import (
+    _capture_health_response,
+    _load_corpus_health,
+    _rerate_best_effort,
+    _row_currency,
 )
+from app.services.plan_library.cursors import (
+    _artifact_position,
+    _walk_meta,
+    candidates_fingerprint,
+    followups_fingerprint,
+    list_fingerprint,
+    reconciliation_fingerprint,
+)
+from app.services.plan_library.export import (
+    _EXPORT_MAX_ARTIFACTS,
+    _artifact_export_provenance,
+    _corpus_export_meta,
+    _corpus_export_provenance,
+    _export_archive_name,
+    _export_filename,
+)
+from app.services.plan_library.presenters import _actor, _currency, _detail, _summary
+from app.services.plan_library.reconciliation import (
+    ReconciliationContractViolated,
+    reconcile,
+)
+from app.services.plan_library_followup_view import edge_read, open_followup
 from app.services.plan_library_vocabulary import build_vocabulary
 from app.services.plan_model_routing import (
     ModelRouting,
@@ -259,12 +243,7 @@ from app.services.plan_model_routing import (
     reset_model_routing,
     save_model_routing,
 )
-from app.services.plan_scan_root_health import (
-    scan_roots_health,
-    scan_roots_read_failed,
-    status_currency_for,
-    status_currency_inputs,
-)
+from app.services.plan_scan_root_health import status_currency_inputs
 
 logger = structlog.get_logger(__name__)
 
@@ -278,164 +257,6 @@ logger = structlog.get_logger(__name__)
 #: signature (``app/api/strict_query.py``), so adding a ``Query(...)`` below
 #: needs no registration here.
 router = APIRouter(route_class=StrictQueryRoute)
-
-#: How many coord reads ``/candidates`` runs at once. Coord is a shared
-#: service and a page of candidates can reference many distinct work units;
-#: this bounds the fan-out without serialising it.
-_COORD_FANOUT = 6
-
-#: Page size for the POPULATION read (:meth:`_CoordProbe.candidate_units`).
-#: coord clamps its work-unit list to ``[1, 500]`` server-side, so this asks
-#: for the largest page it will serve — the read is paged to exhaustion and a
-#: smaller page would only multiply round-trips.
-_COORD_UNIT_PAGE_LIMIT = 500
-
-#: Hard ceiling on pages of that read, so a coord whose paging never
-#: terminates cannot hold this request open indefinitely. At
-#: :data:`_COORD_UNIT_PAGE_LIMIT` it admits 10,000 work units, against 2,389
-#: rows (1,550 after the ``shepherd-*`` exclusion) on this fleet on
-#: 2026-09-03 — generous rather than binding.
-#:
-#: Reaching it is a TRUNCATED population, and it is DISCLOSED on the wire, not
-#: just logged (plan ``2026-09-05-every-bounded-read-…`` Phase 4): the route
-#: reads ``work_unit_population_state: "truncated"`` and its bound drops to
-#: ``at_least`` / ``unknown`` with ``total: null``. It used to be absorbed —
-#: the partial population served with an exact-looking ``total`` — and a count
-#: that quietly stopped counting is the defect class that plan is about.
-_COORD_UNIT_MAX_PAGES = 20
-
-#: Hard ceiling on artifacts in one bulk export (Phase 4 of plan
-#: ``2026-08-16-plan-corpus-authority-and-run-provenance``). The zip is built in
-#: memory, so the bound exists to keep one request from pinning the process; at
-#: the measured corpus size (~1000 plans across two directories) it is generous
-#: rather than binding. It is NEVER applied silently — ``list_for_export``
-#: reports truncation and the route states it in the shared bounded-read
-#: envelope (the ``X-Bounded-Read`` header and ``manifest.json``), because an
-#: export that stopped short reads exactly like a corpus that is short.
-_EXPORT_MAX_ARTIFACTS = 5000
-
-#: Characters allowed in an exported filename. Slugs are scanner-derived from
-#: real filenames and are normally already safe, but they are NOT validated on
-#: write (``slug`` is opaque TEXT), so everything else is folded to ``-``. This
-#: also drops path separators and ``..`` segments, which is what keeps a hostile
-#: slug from writing outside its archive directory on extraction (zip-slip).
-_EXPORT_SAFE_CHARS = re.compile(r"[^A-Za-z0-9._-]+")
-
-
-def _export_filename(slug: str) -> str:
-    """A safe ``<slug>.md`` filename for a single-artifact download."""
-    cleaned = _EXPORT_SAFE_CHARS.sub("-", slug).strip("-.") or "artifact"
-    # Leave room for the extension inside common 255-byte filename limits.
-    return f"{cleaned[:200]}.md"
-
-
-#: The custom response headers ``GET /{artifact_id}/export`` carries.
-#:
-#: Spelled ONCE for the same reason
-#: :data:`app.api.v1.endpoints.session_repository.EXPORT_PROVENANCE_HEADERS` is:
-#: :func:`_artifact_export_provenance` builds the response from this tuple and
-#: :data:`app.main.CORS_EXPOSE_HEADERS` publishes it in
-#: ``Access-Control-Expose-Headers``, and the two must not drift.
-#:
-#: Until this constant existed the set was published only in PART. ``#1177``
-#: added ``X-Content-Sha256`` to the CORS list because the session-repository
-#: export happens to send a header of the same name, so this route's digest
-#: became browser-readable as a side effect while the three headers that say
-#: WHICH artifact and WHICH VERSION the digest is over stayed invisible. A
-#: verifiable digest that cannot be attributed to a version is a worse answer
-#: than no digest, because it looks complete.
-ARTIFACT_EXPORT_HEADERS: tuple[str, ...] = (
-    "X-Content-Sha256",
-    "X-Artifact-Kind",
-    "X-Artifact-Slug",
-    "X-Artifact-Version",
-)
-
-#: The custom response headers the whole-corpus ZIP export carries.
-#:
-#: ONE header, :data:`~app.core.bounded_read.BOUNDED_READ_HEADER`: the
-#: archive's bound in the shared ``BoundedReadMeta`` vocabulary (plan
-#: ``2026-09-05-every-bounded-read-is-a-page-that-reads-as-a-corpus``
-#: Phase 4), which replaced the bespoke ``X-Export-Truncated`` /
-#: ``X-Export-Artifact-Count`` pair. It is the reason this set must be
-#: CORS-published rather than merely sent: it is emitted on BOTH branches
-#: precisely so a reader cannot mistake its absence for "nothing went wrong",
-#: and a cross-origin browser reads ``null`` for an unpublished header — the
-#: absence that reasoning rules out. Unpublished, an INCOMPLETE archive reads
-#: as complete.
-CORPUS_EXPORT_HEADERS: tuple[str, ...] = (bounded_read.BOUNDED_READ_HEADER,)
-
-#: The walk an export that hit its bound points at: the list route takes the
-#: same filters and pages the same corpus by keyset, while the archive itself
-#: is one sorted slice with no cursor.
-_EXPORT_ENUMERATE_VIA = "GET /api/v1/plan-library"
-
-
-def _artifact_export_provenance(
-    row: WorkArtifact, *, digest: str, exported_version: int
-) -> dict[str, str]:
-    """The single-artifact export's headers, keyed by :data:`ARTIFACT_EXPORT_HEADERS`.
-
-    The route's sole producer of them, so the tuple CORS publishes and the
-    names actually sent have one spelling between them.
-    """
-    return {
-        "X-Content-Sha256": digest,
-        "X-Artifact-Kind": row.kind,
-        "X-Artifact-Slug": row.slug,
-        "X-Artifact-Version": str(exported_version),
-    }
-
-
-def _corpus_export_meta(
-    *, artifact_count: int, truncated: bool, limit: int
-) -> BoundedReadMeta:
-    """The archive's bound: a ``limit + 1`` probe over a sorted slice that
-    has no cursor, so a cut archive is ``truncated: true`` with
-    ``enumerate_via`` naming the keyset walk over the same filters."""
-    return bounded_read.not_pageable(
-        artifact_count + (1 if truncated else 0),
-        limit,
-        _EXPORT_ENUMERATE_VIA,
-    )
-
-
-def _corpus_export_provenance(meta: BoundedReadMeta) -> dict[str, str]:
-    """The ZIP export's headers, keyed by :data:`CORPUS_EXPORT_HEADERS`.
-
-    Explicit on BOTH branches. A header present only when something went wrong
-    trains readers to ignore its absence.
-    """
-    return {bounded_read.BOUNDED_READ_HEADER: bounded_read.header_value(meta)}
-
-
-def _export_archive_name(row: WorkArtifact, used: set[str]) -> str:
-    """A unique ``<kind>/<slug>.md`` path for one entry in a bulk archive.
-
-    Grouped by ``kind`` so an extracted archive lands as ``plan/…``,
-    ``prompt/…`` and so on rather than one flat heap of a thousand files.
-
-    Uniqueness matters and is not free: the store's identity is
-    ``(org, kind, slug, source_repo)``, so the SAME slug legitimately appears
-    more than once — that is design decision D7 (source-qualified identity),
-    which keeps both copies of a forked plan instead of destroying one. Six such
-    forks exist in this fleet's corpus today. Collapsing them onto one archive
-    entry would silently discard exactly the divergence the operator is meant to
-    review, so a collision gets the source repo appended, then a numeric suffix.
-    """
-    kind = _EXPORT_SAFE_CHARS.sub("-", row.kind).strip("-.") or "unknown"
-    base = _export_filename(row.slug)
-    candidate = f"{kind}/{base}"
-    if candidate in used:
-        repo = _EXPORT_SAFE_CHARS.sub("-", row.source_repo or "").strip("-.")
-        if repo:
-            candidate = f"{kind}/{base[:-3]}__{repo}.md"
-    suffix = 2
-    while candidate in used:
-        candidate = f"{kind}/{base[:-3]}__{suffix}.md"
-        suffix += 1
-    used.add(candidate)
-    return candidate
 
 
 async def _resolve_org_id(db: AsyncSession, user: User) -> UUID | None:
@@ -489,156 +310,8 @@ async def _resolve_org_id(db: AsyncSession, user: User) -> UUID | None:
         )
         return None
     # ``Organization`` is a legacy-style model, so mypy types ``id`` as
-    # ``Column[UUID]`` rather than ``UUID`` — same cast known_issues.py makes.
+    # ``Column[UUID]`` rather than ``UUID``.
     return org.id  # type: ignore[return-value]
-
-
-def _actor(user: User) -> str:
-    """A stable human-readable author stamp for version/edge rows."""
-    return getattr(user, "email", None) or str(user.id)
-
-
-#: What :func:`_currency` needs, computed ONCE per response by
-#: :func:`status_currency_inputs`: the rendered scan-root rows grouped by
-#: ``source_repo``, and the read-failure detail (``None`` when the read held).
-_CurrencyInputs = tuple[dict[str, list[ScanRootRow]], str | None]
-
-
-def _currency(row: WorkArtifact, inputs: _CurrencyInputs) -> StatusCurrency:
-    """The row's :class:`StatusCurrency` against one response's readings."""
-    rows_by_source_repo, read_failed_detail = inputs
-    return status_currency_for(
-        row, rows_by_source_repo, read_failed_detail=read_failed_detail
-    )
-
-
-def _summary(row: WorkArtifact, status_currency: StatusCurrency) -> WorkArtifactSummary:
-    """The list-row shape — ``status_currency`` is REQUIRED, never defaulted.
-
-    Every other field is read off the ORM row exactly as ``from_attributes``
-    would; the currency is not a column, so it is passed in, and a caller that
-    has not computed one cannot build a summary at all.
-    """
-    fields = {
-        name: getattr(row, name)
-        for name in WorkArtifactSummary.model_fields
-        if name != "status_currency"
-    }
-    return WorkArtifactSummary.model_validate(
-        {**fields, "status_currency": status_currency}
-    )
-
-
-def _work_unit_candidate(unit: crud.CandidateWorkUnit, now: datetime) -> PlanCandidate:
-    """Project a candidate that exists ONLY as a coord work unit.
-
-    The row the union added: a plan coord holds work for and the library never
-    captured a body of. Everything it carries came out of the SINGLE population
-    read (:meth:`_CoordProbe.candidate_units`), so rendering it costs no
-    further coord traffic.
-
-    Three fields are the honest part of this projection:
-
-    * ``id`` is ``None``. There is no artifact, so there is nothing to address
-      the body routes with, and inventing an id would make a phantom look
-      fetchable.
-    * ``document_state`` separates ``unsynced`` — coord recorded a
-      ``source_path``, so a plan FILE exists and only the body sync is missing
-      — from ``absent``, meaning no document has been seen anywhere. The second
-      is the subject of
-      ``2026-09-02-bodyless-work-units-are-listed-and-spawnable-as-plans``, not
-      of this route, and collapsing the two would hide that boundary.
-    * ``unmet_depends_on`` and ``prompt_chain`` are empty because they are
-      document-layer edges and there is no artifact to walk them from — UNKNOWN,
-      not "unblocked". ``document_state`` is what tells a consumer to read them
-      that way; coord's ``metadata.depends_on`` is deliberately not folded in,
-      because "unmet" is a judgement about a target's status that only the
-      artifact rows support.
-
-    The ``coord`` block is ``linked`` on the work-unit half — the unit is
-    exactly what this row came from — and ``unavailable`` on the PR half. The
-    population read carries no citations, and reporting an empty list there
-    would assert "this plan has no PRs" off a read that never asked.
-    """
-    return PlanCandidate(
-        id=None,
-        kind="plan",
-        kind_locked=False,
-        slug=unit.slug,
-        title=unit.title or unit.slug,
-        status=unit.status,
-        repos=list(unit.repos),
-        # No artifact row, so no citation to carry — an empty list here is
-        # "there is no row to read it from", the same way ``kind_locked`` is.
-        intent_refs=[],
-        source_repo=unit.repos[0] if unit.repos else None,
-        source_path=unit.source_path,
-        work_unit_slug=unit.slug,
-        authored_at=None,
-        created_at=unit.created_at,
-        last_touched=unit.updated_at,
-        age_days=age_days(unit.order_key, now),
-        coord=CandidateCoordLink(
-            work_unit_slug=unit.slug,
-            work_unit_state="linked",
-            work_unit_status=unit.status,
-            work_unit_title=unit.title,
-            linked_prs_state="unavailable",
-            unavailable_reason=(
-                "not fetched: this candidate came from coord's work-unit list, "
-                "which carries no PR citations"
-            ),
-        ),
-        document_state="unsynced" if unit.source_path else "absent",
-        # No artifact, so no body and no status whose currency a reading could
-        # vouch for — ``document_state`` above says why. Null, not a verdict.
-        content_sha256=None,
-        status_currency=None,
-    )
-
-
-def _detail(
-    row: WorkArtifact,
-    versions: list[WorkArtifactVersion],
-    edges: list[WorkArtifactEdgeRead],
-    coord: CandidateCoordLink | None = None,
-    *,
-    status_currency: StatusCurrency,
-) -> WorkArtifactDetail:
-    """Assemble the single-artifact response.
-
-    Built field-by-field rather than by ``model_validate(row)``: the ORM
-    row's ``versions`` relationship is lazy, and letting pydantic touch it
-    inside an async handler raises ``MissingGreenlet``. The version rows are
-    already loaded by an explicit query — use those.
-    """
-    return WorkArtifactDetail(
-        coord=coord if coord is not None else CandidateCoordLink(),
-        id=row.id,
-        organization_id=row.organization_id,
-        created_by_user_id=row.created_by_user_id,
-        kind=row.kind,
-        kind_locked=row.kind_locked,
-        slug=row.slug,
-        spec_ref=row.spec_ref,
-        title=row.title,
-        status=row.status,
-        content_sha256=row.content_sha256,
-        source_path=row.source_path,
-        source_repo=row.source_repo,
-        work_unit_slug=row.work_unit_slug,
-        repos=list(row.repos or []),
-        intent_refs=list(row.intent_refs or []),
-        authored_at=row.authored_at,
-        captured_by=row.captured_by,
-        current_version=row.current_version,
-        created_at=row.created_at,
-        updated_at=row.updated_at,
-        body=row.body,
-        versions=[WorkArtifactVersionRead.model_validate(v) for v in versions],
-        edges=edges,
-        status_currency=status_currency,
-    )
 
 
 # ─────────────────── coord-owned signals (HTTP only) ───────────────────
@@ -696,1840 +369,6 @@ async def _soft_tenant_id(request: Request, *, actor_kind: ActorKind) -> UUID | 
         return None
 
 
-def _coord_pr(raw: object, *, merged_is_degraded: bool = False) -> CandidateLinkedPr:
-    """Project one coord citation onto :class:`CandidateLinkedPr`.
-
-    Defensive about shape: coord's citation projection is
-    ``{repo, pr_number, merged, branch, cited_at, sources}`` today, but this
-    read must not 500 on a coord that grew or lost a field.
-
-    ``merged_is_degraded`` — coord answered with ``merged_degraded_reason``,
-    meaning its ``merged`` predicate is running in its DEGRADED form: the
-    durable ``merge_commit_sha`` arm is dropped (a column it needs has not
-    been migrated yet) and **every PR coord ff-landed reads ``merged: false``**.
-    A ``false`` under that flag is UNKNOWN, not an observation, and coord
-    ff-lands PRs routinely — so it is projected as ``state: "unknown"`` with
-    ``merged: None`` rather than rendered as the fact "unmerged". A ``true`` is
-    unaffected: the degraded arm narrows the disjunction, so it can only
-    produce false NEGATIVES.
-
-    This is the same "absence is UNKNOWN, not zero" discipline the enclosing
-    block applies to the citation list, one level down — on the individual
-    row's merged state.
-    """
-    if not isinstance(raw, dict):
-        return CandidateLinkedPr()
-
-    merged = raw.get("merged")
-    merged_bool = merged if isinstance(merged, bool) else None
-    if merged_is_degraded and merged_bool is False:
-        merged_bool = None
-    pr_number = raw.get("pr_number")
-    sources = raw.get("sources")
-    return CandidateLinkedPr(
-        repo=raw.get("repo") if isinstance(raw.get("repo"), str) else None,
-        pr_number=pr_number if isinstance(pr_number, int) else None,
-        state=(
-            "unknown"
-            if merged_bool is None
-            else ("merged" if merged_bool else "unmerged")
-        ),
-        merged=merged_bool,
-        branch=raw.get("branch") if isinstance(raw.get("branch"), str) else None,
-        cited_at=str(raw["cited_at"]) if raw.get("cited_at") is not None else None,
-        sources=[str(s) for s in sources] if isinstance(sources, list) else [],
-    )
-
-
-def _merged_is_degraded(payload: object) -> bool:
-    """Did coord flag its ``merged`` predicate as running DEGRADED?
-
-    ``merged_degraded_reason`` is coord's own admission that the durable
-    ``merge_commit_sha`` arm of the predicate is dropped (a column it needs is
-    unmigrated), so every PR coord ff-landed reads ``merged: false``. Its
-    presence is the whole signal; the body is prose.
-
-    It rides on BOTH of coord's citation-bearing payloads on the same terms —
-    the citations sub-resource and the by-slug response behind
-    ``/coord/work-units/:slug`` and ``/coord/agent-work-units/:slug`` — which
-    is why one probe serves both branches of :meth:`_CoordProbe.link_for`.
-
-    One field name, one predicate, one place. Degradation is deliberately NOT
-    re-derived here from ``delivery.evidence_complete`` (it goes false for
-    evidence gaps that have nothing to do with the merged arm) nor by
-    string-matching ``evidence_gaps`` prose (a brittle coupling to coord's
-    wording). A second implementation in web would drift from coord's own.
-    """
-    return (
-        isinstance(payload, dict) and payload.get("merged_degraded_reason") is not None
-    )
-
-
-def _citation_rows(payload: object) -> list[object]:
-    """Pull the citation list out of whatever envelope coord returned."""
-    if isinstance(payload, list):
-        return list(payload)
-    if isinstance(payload, dict):
-        for key in ("citations", "prs", "items"):
-            value = payload.get(key)
-            if isinstance(value, list):
-                return list(value)
-    return []
-
-
-#: Cap on every rendered coord-error line, applied through :func:`_cap_reason`.
-#: The whitelist is the PRIVACY control; this is the LENGTH one, and it is
-#: load-bearing rather than belt-and-braces. The whitelisted ``error`` field is
-#: not a closed set of short codes: coord builds it as free text at many call
-#: sites (``json!({"error": format!("PG: {e}")})``, ``format!("query failed:
-#: {e}")``, …), so a whitelisted field can arrive carrying a whole Postgres
-#: error chain. None of those sites is on the two routes this read calls today,
-#: which makes it latent rather than live — but "latent" rests on a property of
-#: OTHER coord handlers that nothing on this side enforces, so BOTH renderers
-#: (:func:`_citation_error_text` and :func:`_safe_body_excerpt`) cap.
-_REASON_MAX_CHARS = 300
-
-
-def _cap_reason(text: str) -> str:
-    """Bound one rendered reason line at :data:`_REASON_MAX_CHARS`.
-
-    Shared by both renderers so the cap cannot drift between the inline
-    (``citations_error``) path and the status-code path.
-    """
-    if len(text) > _REASON_MAX_CHARS:
-        return text[: _REASON_MAX_CHARS - 1] + "…"
-    return text
-
-
-def _citation_error_text(raw: object) -> str:
-    """Render coord's ``citations_error`` object as one reason line.
-
-    coord emits a structured body — ``{"error": "citation_surface_unavailable",
-    "pg_code": "42P01", "message": …}`` for the pre-migration window, or a
-    ``pg_error`` context object — ``to_safe_body(op)`` since coord's
-    crate-wide narrowing, the wide ``to_body()`` on a coord predating it — and
-    this read must survive any of them without 500ing, so the shape is probed
-    rather than assumed.
-
-    Only the STRUCTURED identifiers cross the boundary: the ``error`` code, the
-    ``op`` token naming WHICH read failed (:func:`_coord_error_op`), and the
-    SQLSTATE (:func:`_coord_error_code`, which finds it at ``pg_code`` or at
-    ``pg.code``). The free-text fields are deliberately NOT echoed —
-    ``message``, ``context`` and everything under ``pg`` are where coord's
-    Postgres internals live, and ``pg.detail`` routinely carries ROW VALUES
-    (``Key (tenant_id)=(…) is not present in table …``), constraint names and
-    table names. This string is returned to this API's caller, so free text
-    from another service's database is not something it may forward; the full
-    body stays in coord's own logs, where it belongs.
-
-    An object carrying neither identifier is DESCRIBED by its field names
-    rather than dumped — names are schema, not data, and they are what says
-    which of coord's error paths answered.
-    """
-    return f"coord could not read citations: {_coord_error_identifiers(raw)}"
-
-
-def _coord_error_identifiers(raw: object) -> str:
-    """The whitelisted identifiers of one coord error object, capped.
-
-    The body of :func:`_citation_error_text`, lifted out so the sibling
-    ``delivery_error`` renderer (:func:`_delivery_error_text`) shares the SAME
-    whitelist rather than growing a second one. coord emits both fields through
-    the same two constructors, so two renderers that could disagree about what
-    may cross the boundary would be a defect, not a convenience.
-    """
-    text: str
-    if isinstance(raw, dict):
-        parts = [
-            part
-            for part in (
-                _coord_error_field(raw),
-                _coord_error_op(raw),
-                _coord_error_code(raw),
-            )
-            if part
-        ]
-        if parts:
-            text = ": ".join(parts)
-        else:
-            keys = ", ".join(sorted(str(key) for key in raw)[:6]) or "none"
-            text = f"unrecognised coord error body (keys: {keys})"
-    else:
-        text = f"unrecognised coord error body ({type(raw).__name__})"
-    return _cap_reason(text)
-
-
-def _delivery_error_text(raw: object) -> str:
-    """Render coord's ``delivery_error`` object as one reason line.
-
-    coord's by-slug doors emit ``delivery_error`` on exactly the terms they
-    emit ``citations_error``: a **200** carrying the unit, with the value key
-    OMITTED and this field in its place. Its presence means the delivery
-    verdict was not derived — so it is UNKNOWN, never "coord declined to say
-    this shipped", and the reconciler classifies the row's axis C UNREADABLE
-    rather than reading anything into the missing verdict.
-
-    Same whitelist as the citation renderer (:func:`_coord_error_identifiers`)
-    and for the same reason: this string is returned to this API's caller, and
-    coord's free-text error fields carry another service's Postgres internals.
-    """
-    return f"coord could not derive delivery: {_coord_error_identifiers(raw)}"
-
-
-#: coord's error code for ``CitationListing::SurfaceUnavailable`` — *the unit
-#: is yours, and the relation backing the citation join is absent* (``42P01``,
-#: a pre-migration window). It is the value of the ``error`` field of the 503
-#: body, and it is what tells this read that a 503 on the citation sub-resource
-#: is coord ANSWERING rather than coord being unreachable.
-_CITATION_SURFACE_UNAVAILABLE = "citation_surface_unavailable"
-
-#: coord's error code for a Postgres failure it CAUGHT and rendered itself.
-#: On the citation sub-resource that is a transient fault on ONE slug's SELECT,
-#: and coord declaring it is coord ANSWERING, exactly as the 503 above is.
-#:
-#: **It survived coord's error-body narrowing unchanged, and that is the
-#: property this carve-out rests on.** coord swept every production body onto
-#: ``PgErrorContext::to_safe_body(op)`` — ``{error, pg_code, op}`` plus the
-#: schema identifiers PG named — leaving the wide ``to_body()`` with zero
-#: production callers (``#[cfg(test)]`` on coord's ``main``, so it cannot
-#: reach a wire at all). Both spellings write ``error: "db_error"``, so the
-#: discriminator moved not at all while the body around it was rewritten.
-#:
-#: Worth stating rather than assuming: the SQLSTATE moved once already under
-#: exactly this kind of narrowing, to a key this side never looked at, and was
-#: fixed at source only because someone checked. A coord that renamed THIS
-#: field would leave the pairing below matching nothing — and a per-slug PG
-#: fault would go back to tripping the page-wide circuit, silently, with this
-#: suite green. ``TestCoordServiceUnavailableOnTheCitationRead`` pins the
-#: carve-out against BOTH shapes for that reason.
-_COORD_DB_ERROR = "db_error"
-
-#: The ``op`` tokens that mean *this 5xx is about the CITATIONS sub-resource*.
-#:
-#: The ``(status, error code)`` pairing that carries this set
-#: (:data:`_CITATION_ANSWERED`, below) keys on ``error``, and coord's crate-wide
-#: sweep took away that field's ability to name a door. ``to_safe_body`` writes
-#: ``"error": "db_error"`` UNCONDITIONALLY — a literal in the constructor, identical
-#: for every ``SafeOp`` — so ``(500, db_error)`` no longer says "the query THIS
-#: hop asked for failed"; it says "a query somewhere inside coord failed", and
-#: ``tenant_scope.resolve`` and ``work_unit.list`` say it in exactly the same
-#: words. :func:`_is_transport_failure` already records that as the carve-out's
-#: cost: *"``db_error`` is coord's GENERIC renderer for every failed query … so
-#: the code itself does not separate per-slug from fleet-wide."*
-#:
-#: The same sweep shipped the field that DOES separate them. ``op`` is drawn
-#: from ``SafeOp``, a closed set of compile-time literals, and names the
-#: operation coord was performing (:func:`_coord_error_op`). This read already
-#: parses it — #1046 admitted it through the egress whitelist, #1055 pinned it
-#: there — but only ever to RENDER it. Here it decides.
-#:
-#: **A guard, not a bug fix, and worth being exact about why.** No foreign ``op``
-#: reaches this door on coord's ``main`` today, on either tier: both route their
-#: whole 500 path through one handler that names ``work_unit.citations.read``,
-#: and neither tier's tenant resolution can answer a 5xx at all — the operator
-#: tier 403s ``tenant_not_resolved``, and the agent tier's ``caller_tenant``
-#: swallows even a Postgres fault on its ``coord.devices`` fallback into a 400.
-#: So ``tenant_scope.resolve``, the token whose ``Db`` arm IS a 500, cannot
-#: arrive here from that coord.
-#:
-#: What this closes is the gap between what the exception CHECKS and what it
-#: MEANS — it was written when ``error`` was the only discriminator there was,
-#: and it has been granting itself to a predicate that stopped being equivalent
-#: to its own docstring. One coord handler is all that stands between that and
-#: being live, and the standing subject of this module is that "landed" is not
-#: "everywhere": this read runs against whatever coord actually answered.
-#:
-#: Used to REFUSE the exception, never to grant it — the only reading safe in
-#: both deploy directions:
-#:
-#: * an ``op`` in this set — coord answered about the citation read. Carved out
-#:   exactly as before.
-#: * an ``op`` naming something ELSE — coord answered about a different
-#:   operation, which says nothing about this slug and everything about coord.
-#:   Trips. Fails CLOSED on an unrecognised token for the same reason the
-#:   status/code pairing does.
-#: * NO ``op`` at all — a coord PREDATING the sweep, and the hand-rolled 503
-#:   body on every coord. Granted, unchanged. Requiring the field would delete
-#:   the carve-out against exactly the coord it was written for.
-#:
-#: ``work_unit.citations.delivery`` is admitted although it is NOT reachable
-#: here today — this door's reduction cannot fail, so only the by-slug door
-#: still emits ``delivery_error``, and there on a 200 rather than a 5xx. It is
-#: coord's name for a failure ABOUT THESE ROWS, so a coord that grew that arm
-#: here would be answering about the sub-resource. Admitting it widens nothing:
-#: this set only ever subtracts from an exception that already exists.
-_CITATION_ANSWERING_OPS = frozenset(
-    {"work_unit.citations.read", "work_unit.citations.delivery"}
-)
-
-
-@dataclass(frozen=True, slots=True)
-class _CoordAnswered:
-    """One hop's carve-out: which 5xx are *coord answering* about its subject.
-
-    ONE value rather than two keyword arguments, and that is the whole reason
-    the type exists. The carve-out has two halves — the ``(status, error code)``
-    pairs, and the ``op`` tokens that keep them — and they are not independent.
-    The codes ALONE are precisely what this module granted BEFORE the op test,
-    which is to say the over-granting the op test was written to remove: coord
-    writes ``db_error`` at every narrowed door, so a hop admitting the code and
-    not the token inherits every other door's 500 as an answer about its own
-    subject.
-
-    Handing those to a call site as two optional parameters makes that
-    regression an OMISSION rather than a decision, and a silent one — the
-    symptom is ``coord_available: true`` reported through a fleet-wide outage,
-    not an exception, and nothing in this module's own suite would go red. It
-    is the same failure shape ``actor_kind`` is REQUIRED for on
-    :class:`_CoordProbe` and :func:`_soft_tenant_id`: *a default would quietly
-    hand the next call site the arm it forgot to ask for*. A constructor that
-    demands both halves leaves only the carve-out AS A WHOLE forgettable, and
-    omitting that is the safe direction — an unguarded hop trips.
-    """
-
-    #: ``{status: {coord error code, …}}``. Pairs, not a flat set of codes, so
-    #: an unexpected pairing fails CLOSED — see :data:`_CITATION_ANSWERED`.
-    codes: Mapping[int, frozenset[str]]
-    #: The ``op`` tokens that keep the pairing. Used only to REFUSE it, never
-    #: to grant it — see :data:`_CITATION_ANSWERING_OPS`.
-    ops: frozenset[str]
-
-
-#: The ``(status, coord error code)`` pairs that mean *coord answered about the
-#: citations sub-resource*, rather than *coord is unreachable* — together with
-#: the ``op`` tokens that keep that reading (:data:`_CITATION_ANSWERING_OPS`),
-#: because the two halves are one decision and passing either without the
-#: other is the pre-op-test over-granting (:class:`_CoordAnswered`). Passed
-#: ONLY on the citations hop (:meth:`_CoordProbe.link_for`), so the presence
-#: hop keeps its unguarded reading — see :func:`_is_transport_failure` for why
-#: that asymmetry is what makes the carve-out safe.
-#:
-#: Pairs rather than a flat set of codes: coord answers the surface-unavailable
-#: code with 503 and ``db_error`` with 500, and pinning each code to the status
-#: coord actually uses fails CLOSED — an unexpected pairing keeps today's
-#: tripping behaviour rather than inheriting the carve-out.
-_CITATION_ANSWERED = _CoordAnswered(
-    codes={
-        503: frozenset({_CITATION_SURFACE_UNAVAILABLE}),
-        500: frozenset({_COORD_DB_ERROR}),
-    },
-    ops=_CITATION_ANSWERING_OPS,
-)
-
-
-def _detail_text(detail: object) -> str:
-    """coord's response body as text, however ``_proxy_coord_get`` wrapped it.
-
-    That helper raises ``HTTPException(status_code=resp.status_code,
-    detail=resp.text)``, so the body is already in hand — but its own transport
-    mapping raises a plain string instead, and a caller must not have to know
-    which.
-    """
-    if isinstance(detail, str):
-        return detail
-    return str(detail)
-
-
-def _parse_error_body(body: str) -> object | None:
-    """coord's error body as JSON, or ``None`` when it is not JSON at all.
-
-    An infrastructure 503 is an HTML page from a load balancer or a plain-text
-    line from the proxy's own transport mapping; coord's own errors are JSON
-    objects. Which of the two this is decides BOTH how the status is classified
-    (:func:`_is_transport_failure`) and how much of the body may be echoed
-    (:func:`_safe_body_excerpt`), so it is parsed ONCE here and the result
-    handed to both — two parses could disagree.
-    """
-    try:
-        parsed: object = json.loads(body)
-    except (ValueError, TypeError):
-        return None
-    return parsed
-
-
-def _coord_error_field(parsed: object) -> str | None:
-    """coord's own error CODE — the ``error`` field of a JSON error body.
-
-    It is matched by EQUALITY wherever it decides control flow. A substring
-    test against the whole body would also fire on a body that merely QUOTES
-    the code — a coord 500 whose Postgres error text names the failing query,
-    say — and the one thing the 503 carve-out must never do is read an
-    infrastructure failure as coord answering.
-    """
-    if isinstance(parsed, dict):
-        error = parsed.get("error")
-        if isinstance(error, str) and error:
-            return error
-    return None
-
-
-def _coord_error_code(parsed: object) -> str | None:
-    """The Postgres SQLSTATE coord attached, from either place it puts it.
-
-    Both of coord's CURRENT bodies put it at the TOP level: the hand-rolled
-    ``citation_surface_unavailable`` body, and — since the crate-wide sweep —
-    ``PgErrorContext::to_safe_body(op)``, which chose the ``pg_code`` spelling
-    precisely because this function is the only structural reader of coord
-    error bodies that exists and looks in exactly two places.
-
-    ``pg.code`` is the LEGACY one. The wide ``to_body()`` nested it there, and
-    that constructor is ``#[cfg(test)]`` on coord's ``main`` today — it has no
-    production caller left. It is still read for the same reason the two-hop
-    citation fallback is still taken: landing is a fact about coord's ``main``,
-    while this read runs against whatever coord actually answered — a
-    deployment mid-roll, a pinned environment, a local coord.
-
-    Either way the SQLSTATE is the field that tells an operator whether to wait
-    for a migration (``42P01``) or to page someone.
-    """
-    if not isinstance(parsed, dict):
-        return None
-    code = parsed.get("pg_code")
-    if isinstance(code, str) and code:
-        return code
-    pg = parsed.get("pg")
-    if isinstance(pg, dict):
-        nested = pg.get("code")
-        if isinstance(nested, str) and nested:
-            return nested
-    return None
-
-
-def _coord_error_op(parsed: object) -> str | None:
-    """WHICH coord read failed — the ``op`` token of a safe error body.
-
-    coord narrowed every production error body onto
-    ``PgErrorContext::to_safe_body(op)``, which emits
-    ``{error, pg_code, op}`` (plus the schema identifiers PG named). ``op`` is
-    the operation that broke, drawn from a CLOSED set of compile-time literals
-    (``SafeOp``, whose ``ALL`` is exhaustiveness-checked in coord's own tests
-    precisely because "a free-text token is a disclosure surface").
-
-    It is read because on one live arm it is the ONLY diagnostic left. When the
-    failure never reached Postgres — a pool timeout, a connection refused —
-    there is no SQLSTATE to attach and coord spells that ``pg_code: null``
-    deliberately. Without this field the whole reason line an operator gets is
-    ``db_error``: true, and useless. With it, ``work_unit.citations.read`` and
-    ``work_unit.read`` are distinguishable, which is the difference between
-    "the citation join is sick" and "the by-slug read is sick" — and that is
-    the whole decision this line exists to inform.
-
-    Same admission test as :func:`_coord_error_field` and
-    :func:`_coord_error_code`, and for the same reason: it is a STRUCTURED
-    identifier, not free text out of another service's database. The
-    :data:`_REASON_MAX_CHARS` cap still applies to the rendered line, because
-    what makes a whitelist safe is naming the field — never trusting its
-    length.
-
-    Deliberately NOT read: ``pg_constraint`` / ``pg_table`` / ``pg_column``.
-    coord judges them safe to EMIT and it is right — they are schema, not row
-    values — but this boundary is stricter than coord's by choice, and it may
-    be: nothing on this side needs a constraint name to act. The point of a
-    whitelist is that a field crosses because it was named, so a field coord
-    added is not admitted merely by being safe.
-    """
-    if not isinstance(parsed, dict):
-        return None
-    op = parsed.get("op")
-    if isinstance(op, str) and op:
-        return op
-    return None
-
-
-def _safe_body_excerpt(body: str, parsed: object) -> str:
-    """What of coord's error body may ride out in ``unavailable_reason``.
-
-    A WHITELIST, not a redaction: the ``error`` code, coord's ``op`` token and
-    the SQLSTATE, and nothing else. Never the body, never an excerpt of it.
-
-    ``unavailable_reason`` is returned to THIS api's caller, and — because the
-    page-wide circuit stores the first tripping reason and repeats it on every
-    remaining row (:meth:`_CoordProbe._trip`) — it is returned STICKILY, on
-    rows that never talked to coord at all. coord's wide ``pg_error.to_body()``
-    carries the full anyhow chain plus structured Postgres fields, and
-    ``pg.detail`` routinely contains ROW VALUES (``Key (tenant_id)=(…) is not
-    present in table …``), constraint names and table names — the shape a coord
-    predating the crate-wide narrowing still answers with. Capping such a
-    body at N characters does not make it safe — the row value is in the first
-    N — so the fix is to name the fields that may cross rather than to trim the
-    ones that may not.
-
-    Those three identifiers are enough to act on: they separate "wait for the
-    migration" (``42P01``) from "page someone", which is the whole decision an
-    operator makes here, and ``op`` says which read to look at — the one thing
-    left when the failure never reached Postgres and coord answers
-    ``pg_code: null`` (see :func:`_coord_error_op`). The rest of the body is in
-    coord's own logs.
-
-    A body that does not parse as JSON is not a coord error object at all, and
-    it has no identifiers to lift — so it is DESCRIBED (its size) rather than
-    echoed. An ALB's HTML page carries nothing an operator needs that the 502
-    or 503 beside it does not already say.
-
-    The whitelist is still not a LENGTH bound, and it must not be mistaken for
-    one: ``error`` is a coord-authored string, not a closed set of short codes
-    (see :data:`_REASON_MAX_CHARS`), so what the whitelist admits is capped by
-    :func:`_cap_reason` as well as filtered. Capping is not what makes the line
-    safe — naming the fields is — but an unbounded whitelisted field would
-    still let a whole Postgres chain ride out stickily on every row.
-    """
-    if parsed is not None:
-        identifiers = [
-            part
-            for part in (
-                _coord_error_field(parsed),
-                _coord_error_op(parsed),
-                _coord_error_code(parsed),
-            )
-            if part
-        ]
-        if identifiers:
-            return _cap_reason(": ".join(identifiers))
-        # JSON, but with nothing this read recognises as an identifier. Naming
-        # the FIELDS beats both silence (which loses the only breadcrumb) and
-        # dumping a body whose fields are unknown to this read — unknown fields
-        # are exactly the ones that might carry values. Names are schema.
-        if isinstance(parsed, dict):
-            keys = ", ".join(sorted(str(key) for key in parsed)[:6]) or "none"
-            return _cap_reason(f"unrecognised coord error body (keys: {keys})")
-        return f"unrecognised coord error body ({type(parsed).__name__})"
-
-    stripped = body.strip()
-    if not stripped:
-        return ""
-    return f"non-JSON body ({len(stripped)} bytes)"
-
-
-def _is_transport_failure(
-    http_status: int,
-    *,
-    body_error: str | None = None,
-    body_op: str | None = None,
-    answered: _CoordAnswered | None = None,
-) -> bool:
-    """Is this status evidence that COORD ITSELF is unreachable/broken?
-
-    Only 5xx qualifies, and that covers both sources: the proxy's own
-    transport mapping (``httpx.ConnectError`` → 502,
-    ``httpx.TimeoutException`` → 504, in ``operations._proxy_coord_get``) and
-    coord answering with a server error of its own.
-
-    A 4xx is deliberately NOT a transport failure. 401/403 is coord's auth
-    layer rejecting the forwarded credential for that route, 404 is "no such
-    work unit", 405 is "wrong method for this path" — each is coord
-    *answering about one route*, and none of them predicts anything about the
-    next slug's read. Tripping a page-wide circuit on them is how
-    ``coord_available`` ended up false on every request.
-
-    ``answered`` — the ONE exception, and it is granted on the BODY, not on
-    the status. Its ``codes`` map a status to the coord error codes that, AT
-    that status, mean coord answered about the sub-resource being read:
-
-    * ``503`` + ``citation_surface_unavailable`` — the unit is yours and the
-      relation backing the citation join is absent (a pre-migration window).
-    * ``500`` + ``db_error`` — coord caught a Postgres failure on THIS slug's
-      citation SELECT and rendered it itself: today through
-      ``to_safe_body(SafeOp::WorkUnitCitationsRead)``, on a coord predating the
-      narrowing through the wide ``pg_error::to_body()``. The pairing is keyed
-      on the ``error`` code, which is ``db_error`` in BOTH — so the carve-out
-      came through the narrowing untouched (see :data:`_COORD_DB_ERROR`).
-
-    ``answered.ops`` NARROWS that exception and can only ever refuse it,
-    because the ``error`` code above is no longer able to name a door: coord
-    writes ``db_error`` for every failed query it renders, and only ``op`` says
-    which read broke. A body naming an operation outside the set is coord
-    answering about something that is not this sub-resource, so it keeps its
-    ordinary transport reading and trips; a body carrying NO ``op`` is granted
-    the carve-out exactly as before. :data:`_CITATION_ANSWERING_OPS` carries the
-    full reasoning and the deploy-direction argument for it.
-
-    The two arrive as ONE value rather than two parameters, and that is a
-    property of the classifier and not a convenience: the codes without the ops
-    ARE the reading this narrowing removed, so :class:`_CoordAnswered` exists so
-    that a caller cannot ask for it by forgetting an argument.
-
-    Both are the same class as the 401/403/405 above, one status band up: coord
-    answering *about one sub-resource*. Each must land as a per-slug
-    ``unavailable`` and must NOT trip the page-wide circuit, or one bad slug
-    blanks the work-unit half of every remaining row — rows whose own presence
-    hop already succeeded — and reports the whole of coord as down.
-
-    The 500 arm is also what makes the two principals agree. The SAME coord
-    fault reaches a DEVICE caller as ``200`` + ``citations_error`` (coord's
-    agent by-slug ``Err`` arm inlines it), i.e. already per-slug with
-    ``coord_available`` untouched. Without this arm the operator page collapses
-    where the device page degrades one row — one coord fault, two materially
-    different pages.
-
-    **How "coord answered 500" is told apart from "something between us
-    returned 500", and where that distinction is imperfect.** There is no
-    header or hop counter that proves provenance, so this rests on two pieces
-    of evidence — and they are NOT of equal strength:
-
-    1. *The body is one coord itself emits.* ``body_error`` is the ``error``
-       field lifted out of a PARSED JSON object (:func:`_coord_error_field`),
-       and it must EQUAL a code in the set for that status. Not contain it: a
-       substring test over the raw body also passes for a body that merely
-       QUOTES the code — coord's own Postgres error text naming the failing
-       query is enough — and "the body mentions this string" is not the claim
-       "coord declared this error". Everything that sits between this service
-       and coord fails that test by construction: an ALB emits an HTML page, a
-       proxy emits a plain-text line, and ``_proxy_coord_get``'s own transport
-       mapping raises a bare string at 502/504. None parse to an object with an
-       ``error`` field, so none can match.
-    2. *An unguarded presence PHASE runs first* — the WEAKER item, and it is a
-       phase, not a concurrent canary. ``answered`` is passed only on the
-       citations hop, which is never reached until this slug's
-       ``{base}/{slug}`` returned 200. The fan-out serialises the two harder
-       than that: :meth:`_CoordProbe._get` acquires ``self._gate`` once per
-       hop, and asyncio's semaphore wakes waiters FIFO, so every hop-2 acquire
-       queues behind every remaining hop-1 acquire — EVERY presence hop of a
-       page precedes EVERY citations hop. A coord-wide fault already underway
-       when the page starts therefore fails in the unguarded phase and trips
-       there.
-
-       Where that stops holding, stated plainly: the guarded hops are a
-       contiguous window at the END of a page's coord traffic, up to
-       ``ceil(N / _COORD_FANOUT) × RTT`` after the last unguarded read. A
-       coord-wide fault that BEGINS inside that window lands only on guarded
-       hops, each answers a typed ``500 db_error``, none trips, and
-       ``coord_available`` reports ``true`` through a real outage until the
-       next request. So "coord's database just served a query for this request"
-       is true but temporally weak, and item (1) plus the device-parity
-       argument above — not this one — is what the carve-out rests on. What
-       this item does still buy: an untyped 5xx from a deploy, an ECS rotation
-       or an ALB target drain declares no error, yields ``None``, and trips
-       wherever it lands, guarded window included.
-
-    What this cannot rule out, and it is more than a corner case: ``db_error``
-    is coord's GENERIC renderer for every failed query (``pg_error::opaque()``
-    included), so the code itself does not separate per-slug from fleet-wide.
-    Two known occupants of that bucket. A pool exhausted mid-page — transient,
-    and it lands in the window described above. And a MISSING COLUMN
-    (``42703``) on the citation relations: coord maps only ``42P01`` to
-    ``SurfaceUnavailable``, so a 42703 falls through to ``500 db_error`` for
-    EVERY slug, for the whole length of a deploy-ordering window. Read
-    per-slug, that costs ``2N`` coord round-trips per request instead of
-    ``N+1`` and a trip, and leaves ``coord_available`` true throughout.
-
-    ``answered.ops`` does NOT rescue those two, and it is worth being exact
-    about which axis it narrows. Both of them ARE the citation read failing —
-    coord's citation-500 handler renders them, so both arrive naming
-    ``work_unit.citations.read`` — and both are fleet-wide anyway. The op test
-    separates WHICH DOOR answered, not per-slug from fleet-wide WITHIN one
-    door, so the paragraph above stands unchanged for the operations it names.
-    What it removes is a different, wider bucket the ``error`` field alone
-    could not keep out: every OTHER narrowed door in coord writing the same
-    ``db_error`` at the same 500.
-
-    That is the deliberate trade, and it is a trade rather than a clean win.
-    The alternative is today's behaviour: ONE transient per-slug PG error
-    blanks a whole page of otherwise-good rows and repeats one row's reason
-    across all of them. That is both more likely and strictly less honest, and
-    a fleet-wide fault stays legible either way — every row reads
-    ``unavailable`` carrying ``db_error`` plus its own SQLSTATE, which is more
-    diagnostic than a single flag, just less conspicuous.
-
-    Scope worth knowing: this arm only ever fires on a hop no caller already
-    short-circuited. A device caller never reaches the citations hop at all —
-    the agent by-slug read inlines them — and coord's operator opt-in has since
-    LANDED (``?with_citations=true``, ``_CoordProbe._presence_params``), so an
-    operator page reaching this arm means the coord it talked to did not honour
-    the parameter. So the carve-out is insurance rather than steady-state
-    behaviour.
-
-    That is not a reason to delete it, and "landed" is not "everywhere":
-    landing is a fact about coord's ``main``, while this arm fires against
-    whatever coord actually answered — a deployment mid-roll, a pinned
-    environment, a local coord. The window it covers is exactly the one where
-    this service is ahead of the coord in front of it.
-    """
-    if answered is not None and body_error is not None:
-        declared = answered.codes.get(http_status)
-        if declared is not None and body_error in declared:
-            # ``op`` only ever REFUSES. Absent, the carve-out is granted as it
-            # always was (a coord predating the sweep, and the hand-rolled 503
-            # on every coord); present and foreign, coord is answering about
-            # another operation and this falls through to the 5xx reading.
-            #
-            # There is no "codes but no ops" arm to write, and that is the
-            # point of :class:`_CoordAnswered`: a carve-out that granted every
-            # token would be the pre-op-test behaviour, so it is not a state a
-            # call site can reach by omission.
-            if body_op is None or body_op in answered.ops:
-                return False
-    return http_status >= 500
-
-
-def _coord_datetime(raw: object) -> datetime | None:
-    """Parse one RFC 3339 timestamp out of coord's JSON, or ``None``.
-
-    coord serialises ``DateTime<Utc>``, so the ``Z`` suffix is the normal
-    shape and :meth:`datetime.fromisoformat` has accepted it since 3.11. A
-    value that does not parse is treated as ABSENT rather than raised on: this
-    is a projection of another service's payload, and one unreadable timestamp
-    must not 500 a read whose whole job is to survive coord's weather.
-
-    Anything returned is tz-aware, because the candidate ordering compares it
-    against ``timestamptz`` columns.
-    """
-    if not isinstance(raw, str) or not raw:
-        return None
-    try:
-        parsed = datetime.fromisoformat(raw)
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
-
-
-def _coord_uuid(raw: object) -> UUID | None:
-    """Parse coord's ``work_units.id`` off a list row; ``None`` when absent or
-    unparsable — treated like an unparsable ``created_at`` (the row cannot be
-    placed in a stable page), never raised on."""
-    if not isinstance(raw, str) or not raw:
-        return None
-    try:
-        return UUID(raw)
-    except ValueError:
-        return None
-
-
-def _coord_candidate_unit(raw: object) -> crud.CandidateWorkUnit | None:
-    """Project ONE row of coord's work-unit list onto the candidate arm.
-
-    ``None`` means *this row is not a plan candidate*, and it is deliberately
-    the only rejection channel — there are four reasons, and none of them is
-    an error:
-
-    * the row is not an object, or carries no usable ``slug``;
-    * the slug is not plan-shaped (:func:`~app.crud.work_artifact.is_plan_shaped_slug`
-      — date-slugged, and not one of coord's own ``shepherd-*`` merge
-      escalations);
-    * it carries no ``created_at`` or ``id`` this read can parse, leaving
-      nothing to order it by;
-    * its status reads as terminal.
-
-    The terminal test is :func:`~app.crud.work_artifact.is_terminal_status` —
-    the SAME ``normalize_status`` / ``TERMINAL_STATUSES`` pair the artifact arm
-    uses, deliberately rather than a coord-specific vocabulary. coord's status
-    column is as opaque as the library's and considerably wilder: 59 distinct
-    strings on 2026-09-03, including ``d1``, ``fix``, ``all``, ``code``,
-    ``phases`` and a backtick-quoted ``needs_rework``, with 492 rows holding
-    the empty string. An unrecognised word counts as NOT-yet-terminal on both
-    sides, which is the artifact half's own stated rule: an unknown word must
-    not silently hide a plan.
-
-    ``metadata`` is probed rather than assumed — it is free-form JSON coord
-    writes from several producers — and only two keys are lifted:
-    ``source_path`` (the plan file the unit was scanned from, and the only
-    evidence this read has that a document exists at all) and ``repo``.
-    """
-    if not isinstance(raw, dict):
-        return None
-    slug = raw.get("slug")
-    if not isinstance(slug, str) or not crud.is_plan_shaped_slug(slug):
-        return None
-
-    status = raw.get("status")
-    status = status if isinstance(status, str) else ""
-    if crud.is_terminal_status(status):
-        return None
-
-    created_at = _coord_datetime(raw.get("created_at"))
-    unit_id = _coord_uuid(raw.get("id"))
-    if created_at is None or unit_id is None:
-        # The walk is keyed on ``(created_at, id)`` (``CANDIDATE_SORT_KEY``),
-        # so a row missing either cannot be placed in a stable page at all.
-        # coord's ``WorkUnitRow`` declares both non-optional.
-        return None
-
-    metadata = raw.get("metadata")
-    metadata = metadata if isinstance(metadata, dict) else {}
-    source_path = metadata.get("source_path")
-    repo = metadata.get("repo")
-
-    title = raw.get("title")
-    return crud.CandidateWorkUnit(
-        id=unit_id,
-        slug=slug,
-        status=status,
-        title=title if isinstance(title, str) else None,
-        source_path=source_path if isinstance(source_path, str) else None,
-        repos=(repo,) if isinstance(repo, str) and repo else (),
-        created_at=created_at,
-        updated_at=_coord_datetime(raw.get("updated_at")) or created_at,
-        # coord derives ``first_in_progress_at`` from its status history and
-        # reports it ABSENT — not zero — when no transition was recorded, so
-        # the fallback is spelled here. Display only (``age_days``).
-        order_key=_coord_datetime(raw.get("first_in_progress_at")) or created_at,
-    )
-
-
-def _coord_unit_rows(payload: object) -> list[object] | None:
-    """The ``work_units`` list out of coord's list envelope.
-
-    ``None`` for a payload this read does not recognise — which must not be
-    read as an empty population. coord answers
-    ``{work_units, limit, offset}``; a body missing the key is a coord this
-    read cannot parse, and reporting that as "no work units" is precisely the
-    absence-is-zero mistake the module's invariant 5 forbids.
-    """
-    if not isinstance(payload, dict):
-        return None
-    rows = payload.get("work_units")
-    if not isinstance(rows, list):
-        return None
-    return list(rows)
-
-
-def _reconcile_work_unit(raw: object) -> crud.CandidateWorkUnit | None:
-    """Project ONE row of coord's work-unit list onto the RECONCILIATION arm.
-
-    :func:`_coord_candidate_unit`'s twin, and the difference between them is
-    one rejection: this one keeps a unit whose status reads TERMINAL.
-
-    That is not a relaxation, it is the point. ``/candidates`` answers "what
-    still needs work?", so dropping a shipped unit is correct there.
-    ``/reconciliation`` answers "does the record agree with reality?", and the
-    plan's headline row — coord stored ``shipped``, the document still stamped
-    ``draft``, the live delivery predicate reading ``shipped: false`` under an
-    incomplete evidence read — is a TERMINAL unit. Reusing the candidate
-    projection here would silently delete the finding from the denominator.
-
-    Every other rejection is kept verbatim, because each is "this row is not a
-    plan at all" rather than "this plan is done": a row that is not an object
-    or carries no usable ``slug``; a slug that is not plan-shaped
-    (:func:`~app.crud.work_artifact.is_plan_shaped_slug`); and a row with no
-    parsable ``created_at``.
-    """
-    if not isinstance(raw, dict):
-        return None
-    slug = raw.get("slug")
-    if not isinstance(slug, str) or not crud.is_plan_shaped_slug(slug):
-        return None
-
-    created_at = _coord_datetime(raw.get("created_at"))
-    if created_at is None:
-        return None
-
-    status = raw.get("status")
-    metadata = raw.get("metadata")
-    metadata = metadata if isinstance(metadata, dict) else {}
-    source_path = metadata.get("source_path")
-    repo = metadata.get("repo")
-    title = raw.get("title")
-    return crud.CandidateWorkUnit(
-        # Kept when absent: this walk keys on the STEM (``stem_position``).
-        id=_coord_uuid(raw.get("id")),
-        slug=slug,
-        # OPAQUE, and the empty string is a REAL value here rather than a
-        # missing one: coord accepted it silently (its Free transition tier)
-        # and 410 units held it on 2026-09-03. The cascade has a member for
-        # exactly that — ``UNKNOWN_UNIT_STATUS_EMPTY`` — so it must survive
-        # the projection rather than being folded into "absent".
-        status=status if isinstance(status, str) else "",
-        title=title if isinstance(title, str) else None,
-        source_path=source_path if isinstance(source_path, str) else None,
-        repos=(repo,) if isinstance(repo, str) and repo else (),
-        created_at=created_at,
-        updated_at=_coord_datetime(raw.get("updated_at")) or created_at,
-        order_key=_coord_datetime(raw.get("first_in_progress_at")) or created_at,
-    )
-
-
-@dataclass(frozen=True, slots=True)
-class _ReconcileUnitExtras:
-    """Axis-A annotations read off ONE coord list row, beside its projection.
-
-    Kept out of :class:`~app.crud.work_artifact.CandidateWorkUnit` because only
-    reconciliation reads them, and that type is the CRUD layer's shape for
-    both candidate arms. Every field is coord's, forwarded; ``None`` is
-    UNKNOWN throughout (see :class:`ReconciliationAxisA`).
-    """
-
-    status_class: ReconciliationStatusClass | None = None
-    vet_state: str | None = None
-    vet_checked_at: datetime | None = None
-    live_sessions: list[ReconciliationLiveSession] | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class _CoordUnitWalk:
-    """One walk of coord's work-unit list (:meth:`_CoordProbe._unit_rows`)."""
-
-    #: The raw rows, de-duplicated on coord's ``id``; ``None`` when coord could
-    #: not be read (UNKNOWN, never an empty population).
-    rows: list[object] | None
-    #: Why ``rows`` is ``None``; ``None`` whenever the walk read.
-    reason: str | None = None
-    custody_echoed: bool = False
-    #: The walk hit :data:`_COORD_UNIT_MAX_PAGES` with coord still serving
-    #: full pages: ``rows`` is a LOWER BOUND on the population.
-    truncated: bool = False
-
-
-@dataclass(frozen=True, slots=True)
-class _ReconcileUnits:
-    """Axis A's population plus the per-slug annotations and the custody echo."""
-
-    units: list[crud.CandidateWorkUnit]
-    extras: dict[str, _ReconcileUnitExtras]
-    #: ``None`` when custody was not requested; otherwise whether coord echoed
-    #: ``resolve_session_names: true`` on every page read.
-    custody_resolved: bool | None
-    #: Whether the walk stopped at :data:`_COORD_UNIT_MAX_PAGES` with coord
-    #: still serving full pages — the population is then a LOWER BOUND.
-    truncated: bool = False
-
-
-def _coord_custody(raw: object) -> ReconciliationCustody | None:
-    """coord's ``custody`` object for one live session, or ``None`` (UNKNOWN).
-
-    Faithful to ``work_unit_custody.rs`` ``Custody::to_value``: ``sole``
-    carries ``session_name`` (a ``null`` there is an UNNAMED session, kept as
-    ``None``), ``declared`` carries ``session_id`` plus ``session_name`` (same
-    null rule) for a row stamped with its declaring session, ``ambiguous``
-    carries ``live_session_count``, ``unresolved`` carries nothing. A missing
-    object, a state outside those four, an ``ambiguous`` with no integer count,
-    or a ``declared`` whose ``session_id`` is not a valid UUID string is NOT
-    coerced into one of them — it is ``None``, and the console renders it
-    UNKNOWN.
-    """
-    if not isinstance(raw, dict):
-        return None
-    state = raw.get("state")
-    if state == "sole":
-        name = raw.get("session_name")
-        return ReconciliationCustody(
-            state="sole", session_name=name if isinstance(name, str) else None
-        )
-    if state == "declared":
-        raw_id = raw.get("session_id")
-        if not isinstance(raw_id, str):
-            return None
-        try:
-            session_id = UUID(raw_id)
-        except ValueError:
-            return None
-        name = raw.get("session_name")
-        return ReconciliationCustody(
-            state="declared",
-            session_id=session_id,
-            session_name=name if isinstance(name, str) else None,
-        )
-    if state == "ambiguous":
-        count = raw.get("live_session_count")
-        if isinstance(count, bool) or not isinstance(count, int):
-            return None
-        return ReconciliationCustody(state="ambiguous", live_session_count=count)
-    if state == "unresolved":
-        return ReconciliationCustody(state="unresolved")
-    return None
-
-
-def _coord_live_sessions(
-    raw: object, *, custody_resolved: bool = True
-) -> list[ReconciliationLiveSession] | None:
-    """A unit row's ``live_sessions`` list, or ``None`` when it is UNKNOWN.
-
-    coord attaches the key ONLY when the join was asked for and succeeded
-    (``WorkUnitRow::live_sessions`` is ``skip_serializing_if = is_none``), so
-    an absent key is UNKNOWN and ``[]`` is a real zero. A list holding any
-    entry this read cannot parse (no string ``device_id``) is also ``None``
-    rather than the parseable remainder: a partial list would undercount the
-    sessions and read as a smaller, confident answer.
-
-    ``custody_resolved=False`` keeps every session row but drops its
-    ``custody`` to ``None``: when coord did not echo name resolution on EVERY
-    page, no custody object in the response may read as resolved — the
-    response-level ``custody_resolved: false`` is then true of every row.
-    """
-    if not isinstance(raw, list):
-        return None
-    sessions: list[ReconciliationLiveSession] = []
-    for entry in raw:
-        if not isinstance(entry, dict):
-            return None
-        device_id = entry.get("device_id")
-        if not isinstance(device_id, str) or not device_id:
-            return None
-        topic = entry.get("correlation_topic")
-        sessions.append(
-            ReconciliationLiveSession(
-                device_id=device_id,
-                correlation_topic=topic if isinstance(topic, str) else None,
-                updated_at=_coord_datetime(entry.get("updated_at")),
-                expires_at=_coord_datetime(entry.get("expires_at")),
-                custody=(
-                    _coord_custody(entry.get("custody")) if custody_resolved else None
-                ),
-            )
-        )
-    return sessions
-
-
-#: coord's five ``status_class`` words, read off the schema's own ``Literal``.
-_STATUS_CLASSES: frozenset[str] = frozenset(get_args(ReconciliationStatusClass))
-
-
-def _coord_status_class(raw: dict[str, object]) -> ReconciliationStatusClass | None:
-    """coord's ``status_class`` for one list row, or ``None`` (UNKNOWN).
-
-    Forwarded, never computed: coord's ``WorkUnitRow`` carries the class on
-    every list row, derived by its own ``work_unit_status_class::classify``.
-    A row with no ``status`` string, a missing ``status_class``, or a word
-    outside the five is ``None`` — a coord that predates the field or a value
-    this build does not know is UNKNOWN, never coerced into a confident class.
-    """
-    if not isinstance(raw.get("status"), str):
-        return None
-    status_class = raw.get("status_class")
-    if isinstance(status_class, str) and status_class in _STATUS_CLASSES:
-        return cast(ReconciliationStatusClass, status_class)
-    return None
-
-
-def _reconcile_unit_extras(
-    raw: object, *, include_custody: bool, custody_resolved: bool = True
-) -> _ReconcileUnitExtras:
-    """The axis-A annotations on one raw coord list row.
-
-    ``status_class`` is coord's own (:func:`_coord_status_class`).
-    ``vet_state`` / ``vet_checked_at`` are on every list row coord serves
-    (``WorkUnitRow``, filled by ``attach_vet_state``); a coord predating them,
-    or a page whose freshness surface was unreadable, yields ``None``.
-    ``live_sessions`` is read only when this request asked for custody — a key
-    coord sent unasked would be another caller's concern, not this one's —
-    and ``custody_resolved=False`` (coord did not echo name resolution on
-    every page) nulls each session's ``custody`` while keeping the rows.
-    """
-    if not isinstance(raw, dict):
-        return _ReconcileUnitExtras()
-    vet_state = raw.get("vet_state")
-    return _ReconcileUnitExtras(
-        status_class=_coord_status_class(raw),
-        vet_state=vet_state if isinstance(vet_state, str) else None,
-        vet_checked_at=_coord_datetime(raw.get("vet_checked_at")),
-        live_sessions=(
-            _coord_live_sessions(
-                raw.get("live_sessions"), custody_resolved=custody_resolved
-            )
-            if include_custody
-            else None
-        ),
-    )
-
-
-@dataclass(frozen=True, slots=True)
-class _ReconcileDelivery:
-    """Coord's answer about ONE stem, projected onto axis C.
-
-    Built ONLY by :meth:`_CoordProbe.delivery_for`. Every field is coord's own
-    — nothing here is derived on this side (D4).
-
-    ``readable`` is the honesty flag: ``False`` means this read could not
-    establish the verdict at all, and the row's axis C is then UNKNOWN with
-    ``unreadable_reason`` naming why. ``unit_present`` distinguishes "coord
-    answered 404 for this slug" (an observation) from "we could not ask".
-    """
-
-    unit_present: bool = False
-    unit_status: str | None = None
-    readable: bool = True
-    shipped: bool | None = None
-    evidence_complete: bool | None = None
-    evidence_gaps: tuple[str, ...] = ()
-    citation_count: int | None = None
-    unreadable_reason: str | None = None
-
-
-class _CoordProbe:
-    """One page's coord reads, with a fail-fast circuit.
-
-    A page of candidates can reference many work units. If coord is down, the
-    FIRST transport failure is enough to know the rest will fail too — every
-    subsequent slug is marked ``unavailable`` without paying another timeout.
-    That keeps a coord outage costing one 5s timeout for the whole page
-    instead of one per row, which is what makes "degrade gracefully" actually
-    graceful.
-
-    "Transport failure" is narrow on purpose (:func:`_is_transport_failure`):
-    a per-route 4xx leaves the circuit closed, because it is coord answering,
-    not coord being unreachable.
-
-    ``degraded`` is sticky and is what the response's ``coord_available: false``
-    reports.
-
-    ``actor_kind`` picks WHICH of coord's two door tiers the reads go to, and
-    it is not a preference — each tier rejects the other's credential. This
-    probe forwards the caller's captured bearer verbatim
-    (``_proxy_coord_get(..., forward_bearer=True)``), and that bearer is a
-    Cognito user JWT for the operator page but the runner's coord DEVICE JWT
-    for a request that arrived through ``mcp/plan_library.rs``. coord's
-    ``/coord/work-units/...`` reads resolve their tenant from an
-    ``OperatorContext`` and answer a device JWT with 403 ``tenant_not_resolved``;
-    its ``/coord/agent-work-units/...`` twins lift the tenant from the verified
-    device JWT and reject a Cognito bearer. Sending every caller to one tier is
-    exactly why a runner-originated ``/candidates`` read reported
-    ``unavailable`` for every linked row.
-
-    The kind comes from the DEPENDENCY that authenticated the request
-    (:class:`~app.api.deps.ActorPrincipal`), never from inspecting the token
-    here: the dependency has already decided which arm answered, and a second
-    guess in the probe could only drift from the first. Nor is it discovered by
-    trying the operator door and falling back on 403 — a 403 is also what a
-    genuine cross-tenant read returns, so that fallback would paper over a
-    tenant-boundary error, and it doubles the round-trips on the hot path.
-
-    It is REQUIRED rather than defaulted: a default would silently reinstate
-    exactly this bug at the next call site that forgets the argument, and the
-    failure mode is a quiet ``unavailable`` rather than an exception.
-    """
-
-    def __init__(self, tenant_id: UUID | None, *, actor_kind: ActorKind) -> None:
-        self.tenant_id = tenant_id
-        self.actor_kind: ActorKind = actor_kind
-        #: The coord door tier this probe's reads go to. Both hops use it —
-        #: the presence read is on the same operator/agent split as the
-        #: citations read, so routing only the citations hop would leave a
-        #: device caller reading ``work_unit_state: "unavailable"`` on every
-        #: row: the same bug, one level up.
-        self._coord_base = (
-            "/coord/agent-work-units" if actor_kind == "device" else "/coord/work-units"
-        )
-        #: Query parameters for the PRESENCE hop. ``?with_citations=true``
-        #: asks coord's OPERATOR by-slug door to embed the citations it
-        #: otherwise omits, collapsing an operator page to ONE coord
-        #: round-trip per slug instead of two — across up to 100 candidates a
-        #: page. (Spelled ``true`` here and everywhere, for the reason set out
-        #: at the end of this comment; the plan's own literal ``=1`` is the one
-        #: thing about it that must NOT be copied.)
-        #:
-        #: Operator only, and not an oversight: the agent door already passes
-        #: ``with_citations = true`` unconditionally, so the parameter would be
-        #: pure noise there and the device request stays byte-identical to what
-        #: it sends today.
-        #:
-        #: OPT-IN, never a contract. A coord that predates the parameter
-        #: ignores an unknown query key and answers the same lean body — one
-        #: carrying no ``citations`` key at all — so :meth:`_inline_citations`
-        #: returns ``None`` and :meth:`link_for` makes the second hop exactly
-        #: as it does today. That test is EXACT (a key is present or it is
-        #: not), not a heuristic, which is what makes either deploy order of
-        #: the two services safe and why the sub-resource fallback stays.
-        #:
-        #: **The VALUE is load-bearing — send ``true``, never ``1``.** coord
-        #: has two query-parse conventions and they behave oppositely. The
-        #: permissive one (``gate_routes.rs``'s ``exclude_orphans``) takes
-        #: ``Option<String>`` and matches ``"1" | "true" | "yes" | "on"``. The
-        #: strict one takes ``Option<bool>``, which axum deserializes through
-        #: serde_urlencoded, whose ``bool`` is ``FromStr`` and accepts ONLY
-        #: ``true``/``false`` — under it ``?with_citations=1`` fails the whole
-        #: ``Query`` extractor with a **400**, and a 400 on the PRESENCE hop
-        #: carries no ``answered`` carve-out, so every row on the page
-        #: would read ``unavailable``: a blank page. ``true`` is truthy under
-        #: BOTH, so this side stays correct whichever way coord's half is
-        #: written. That matters because this service ships FIRST: the value
-        #: is the one part of the contract web can pick unilaterally.
-        self._presence_params: dict[str, str] | None = (
-            None if actor_kind == "device" else {"with_citations": "true"}
-        )
-        self.degraded = False
-        self.reason: str | None = None
-        self._gate = asyncio.Semaphore(_COORD_FANOUT)
-
-    def _trip(self, reason: str) -> None:
-        self.degraded = True
-        if self.reason is None:
-            self.reason = reason
-
-    async def _get(
-        self,
-        path: str,
-        *,
-        params: dict[str, str] | None = None,
-        answered: _CoordAnswered | None = None,
-    ) -> tuple[object | None, int | None, str | None]:
-        """``(payload, http_status, error)`` — never raises.
-
-        ``http_status`` is coord's status when it answered with one (404 is a
-        real answer: "no such work unit"); ``error`` is set when the call
-        could not be completed at all.
-
-        The circuit trips on TRANSPORT-CLASS failures only — see
-        :func:`_is_transport_failure`. A 4xx is coord answering *about this
-        route*, which says nothing about whether the next slug's read will
-        work, and tripping on one made ``coord_available`` permanently false:
-        against a coord that has not yet shipped the citation GET, a read
-        there NEVER 404s — it 401/403s (the ``require_jwt`` layer in front of
-        the ``post``/``delete`` registration rejects the forwarded bearer) or
-        405s (method mismatch). That is the same reasoning :meth:`link_for`
-        already applies to the citations hop itself ("absence of a route is
-        not evidence of an absence of PRs"); the circuit obeys it too, or the
-        one flag whose job is signalling a real coord outage can never do so.
-
-        ``params`` rides the query string — ``_proxy_coord_get`` hands it to
-        httpx, which does the encoding. It is how the presence hop opts in to
-        coord's inline citations (see ``_presence_params``); the citations hop
-        takes none.
-
-        ``answered`` forwards to :func:`_is_transport_failure` and extends that
-        same reading to the typed 5xx coord answers ON the citations
-        sub-resource — ``503 citation_surface_unavailable`` when the relation is
-        unreadable, ``500 db_error`` when that one slug's SELECT failed — but
-        only when coord's own declared error code is in the body, so an untyped
-        5xx from a load balancer still trips. It is passed on the citations hop
-        ONLY: the presence hop stays unguarded on purpose, which is what keeps a
-        coord-wide failure tripping (see :func:`_is_transport_failure`).
-
-        Its ``ops`` half rides in the same value and can only narrow it, and
-        rides there rather than beside it because the ``codes`` half alone is
-        the over-granting the ``op`` test removed (:class:`_CoordAnswered`). The
-        ``op`` token is lifted from the SAME parse (:func:`_coord_error_op`)
-        that renders it into the reason line, so what the operator is shown and
-        what the classifier acted on cannot disagree — one read of the body
-        decides the classification, the reason and, now, which door the 5xx was
-        about.
-
-        The ``degraded`` short-circuit is checked INSIDE the semaphore, not
-        before it. Checked outside, tasks 7+ of a fan-out have already passed
-        it by the time they park in ``acquire``, so a trip could never
-        actually shorten the page: 100 linked slugs against a hung coord cost
-        ceil(100/6) × 5s ≈ 85s, holding the request-scoped session and six
-        httpx connections the whole time. Inside, a trip is observed by every
-        task still queued.
-        """
-        async with self._gate:
-            if self.degraded:
-                return None, None, self.reason or "coord unavailable"
-            try:
-                payload = await _proxy_coord_get(
-                    path,
-                    params=params,
-                    tenant_id=self.tenant_id,
-                    forward_bearer=True,
-                )
-            except HTTPException as exc:
-                # coord's body is already in hand (``_proxy_coord_get`` puts
-                # ``resp.text`` in ``detail``), and it is what separates a typed
-                # answer from an infrastructure failure — so it decides the
-                # classification AND supplies the reason, rather than the
-                # status being discarded into a bare "coord returned 503".
-                #
-                # It is parsed once. Reading it and ECHOING it are separate
-                # concerns and only the echo is dangerous: ``detail`` becomes
-                # ``self.reason`` on a trip and is then repeated on every
-                # remaining row of the page, so an excerpt of coord's error body
-                # would egress another service's Postgres internals — row values
-                # included — stickily, into this API's response. So the body
-                # decides the classification in full, while only its whitelisted
-                # identifiers cross into the reason
-                # (:func:`_safe_body_excerpt`).
-                body = _detail_text(exc.detail)
-                parsed = _parse_error_body(body)
-                detail = f"coord returned {exc.status_code}"
-                excerpt = _safe_body_excerpt(body, parsed)
-                if excerpt:
-                    detail = f"{detail}: {excerpt}"
-                if _is_transport_failure(
-                    exc.status_code,
-                    body_error=_coord_error_field(parsed),
-                    body_op=_coord_error_op(parsed),
-                    answered=answered,
-                ):
-                    self._trip(detail)
-                return None, exc.status_code, detail
-            except Exception as exc:  # noqa: BLE001 — degrade, never 500
-                detail = f"coord read failed: {exc}"
-                self._trip(detail)
-                return None, None, detail
-        return payload, 200, None
-
-    async def candidate_units(
-        self,
-    ) -> tuple[list[crud.CandidateWorkUnit] | None, str | None, bool]:
-        """coord's whole plan-shaped, non-terminal work-unit population.
-
-        The OTHER half of the candidate population, and the reason this plan
-        exists: ``agent.work_artifacts`` holds only the plans whose BODY was
-        synced (18 on 2026-09-03, against 635 non-terminal date-slugged work
-        units), and the body sync is opt-in and off by default. Selection asks
-        *which plan still needs work?*, which is answered by fields the
-        operational layer owns, so the population is read from there too.
-
-        Returns ``(units, reason, truncated)``. ``units is None`` means coord
-        could not be read and the caller must degrade to the artifact-only
-        population — **UNKNOWN, never an empty population**; ``reason`` then
-        says what happened, in the same whitelisted form the per-row
-        ``unavailable_reason`` carries. ``truncated`` is :meth:`_unit_rows`'
-        page-cap flag, and the route DISCLOSES it on the wire.
-
-        ONE read per page, not one per row. It is paged to exhaustion against
-        coord's own cap (:data:`_COORD_UNIT_PAGE_LIMIT`), filtered
-        SERVER-side on ``exclude_slug_prefix`` — it has to be, because the
-        list is ``updated_at DESC`` under a page cap and coord's 839
-        ``shepherd-*`` rows share an ``updated_at``, so a client-side filter
-        over one page can see almost nothing else. Every field a work-unit-only
-        candidate needs arrives here, so those rows never round-trip to coord
-        again: widening the population must not multiply the per-slug fan-out,
-        which stays bounded by the PAGE (:data:`_COORD_FANOUT` over at most
-        ``limit`` artifact-backed slugs) exactly as it was before.
-
-        The read goes through :meth:`_get`, so a transport failure trips the
-        page-wide circuit here — before any per-slug read pays its own
-        timeout — and ``coord_available`` reports it. A 4xx does not trip
-        (coord answering is not coord being down), which is why the population
-        state is reported as its own flag rather than inferred from
-        ``coord_available``: a 403 on this door would otherwise degrade the
-        population silently.
-
-        A short page ends the paging: coord clamps ``limit`` itself and
-        returns what it has, so fewer rows than asked for is the last page.
-        """
-        walk = await self._unit_rows()
-        if walk.rows is None:
-            return None, walk.reason, False
-        units = [
-            unit
-            for raw in walk.rows
-            if (unit := _coord_candidate_unit(raw)) is not None
-        ]
-        return units, None, walk.truncated
-
-    async def _unit_rows(self, *, include_custody: bool = False) -> _CoordUnitWalk:
-        """Coord's whole work-unit list, paged to exhaustion and UNPROJECTED.
-
-        The paging half of :meth:`candidate_units`, lifted out because
-        :meth:`reconciliation_units` needs the SAME read with a DIFFERENT
-        projection — reconciliation must keep the terminal rows the candidate
-        projection drops, since a plan coord stored as ``shipped`` while its
-        document still says ``draft`` is that surface's headline finding.
-
-        ``rows is None`` means coord could not be read — **UNKNOWN, never an
-        empty population** — and ``reason`` says what happened, in the same
-        whitelisted form the per-row ``unavailable_reason`` carries.
-
-        **The walk is coord's, and so is its paging parameter.** coord's
-        work-unit list pages by ``limit``/``offset`` over ``updated_at DESC,
-        id DESC`` and has no keyset cursor (plan
-        ``2026-09-05-every-bounded-read-is-a-page-that-reads-as-a-corpus`` D2
-        lists that ``list_work_units`` offset as coord's own deletion). Until
-        it serves one, a unit coord restamps mid-walk can shift a page
-        boundary: the rows ahead of it repeat, which is why rows are
-        DE-DUPLICATED here on coord's ``id``, and one row may be skipped, which
-        no client-side walk can see. Web's own walks over this population are
-        keyset (``CANDIDATE_SORT_KEY``), so nothing web serves pages by offset.
-
-        A short page ends the paging: coord clamps ``limit`` itself and returns
-        what it has, so fewer rows than asked for is the last page. Reaching
-        :data:`_COORD_UNIT_MAX_PAGES` with coord still serving full pages is a
-        TRUNCATED population: ``truncated`` is set and every route that reads
-        this walk DISCLOSES it on the wire (``work_unit_population_state:
-        "truncated"`` and a non-exact bound) — a log line is not a disclosure.
-
-        ``include_custody`` forwards ``include_live_sessions=true`` and
-        ``resolve_session_names=true`` so each row carries its
-        ``live_sessions`` annotated with coord's ``custody`` object.
-        ``custody_echoed`` is whether coord ECHOED ``resolve_session_names:
-        true`` on EVERY page read — coord sets that echo only when it actually
-        resolved names, so an older coord (or a page whose live-session join
-        failed) reads ``False`` and its custody is UNKNOWN, never "no holder".
-        It is ``False`` whenever ``include_custody`` was not asked for.
-        """
-        rows_all: list[object] = []
-        seen_ids: set[str] = set()
-        custody_echoed = include_custody
-        offset = 0
-        for _ in range(_COORD_UNIT_MAX_PAGES):
-            params = {
-                "limit": str(_COORD_UNIT_PAGE_LIMIT),
-                "offset": str(offset),
-                "exclude_slug_prefix": crud.COORD_SHEPHERD_SLUG_PREFIX,
-            }
-            if include_custody:
-                # ``true``, never ``1`` — see ``_presence_params`` for why the
-                # value is the one coord's two flag grammars both accept.
-                params["include_live_sessions"] = "true"
-                params["resolve_session_names"] = "true"
-            payload, http_status, error = await self._get(
-                self._coord_base, params=params
-            )
-            if payload is None:
-                return _CoordUnitWalk(
-                    rows=None,
-                    reason=error or f"coord returned {http_status} for work units",
-                )
-            rows = _coord_unit_rows(payload)
-            if rows is None:
-                return _CoordUnitWalk(
-                    rows=None,
-                    reason=(
-                        "coord's work-unit list carried no `work_units` array; "
-                        "the candidate population could not be read"
-                    ),
-                )
-            if include_custody and not (
-                isinstance(payload, dict)
-                and payload.get("resolve_session_names") is True
-            ):
-                custody_echoed = False
-            for raw in rows:
-                raw_id = raw.get("id") if isinstance(raw, dict) else None
-                if isinstance(raw_id, str):
-                    if raw_id in seen_ids:
-                        continue
-                    seen_ids.add(raw_id)
-                rows_all.append(raw)
-            if len(rows) < _COORD_UNIT_PAGE_LIMIT:
-                return _CoordUnitWalk(rows=rows_all, custody_echoed=custody_echoed)
-            offset += len(rows)
-
-        logger.warning(
-            "plan_library.candidate_population_truncated",
-            pages=_COORD_UNIT_MAX_PAGES,
-            page_limit=_COORD_UNIT_PAGE_LIMIT,
-            kept=len(rows_all),
-            detail="coord's work-unit list did not terminate within the page cap; "
-            "the population is disclosed as truncated on the wire",
-        )
-        return _CoordUnitWalk(
-            rows=rows_all, custody_echoed=custody_echoed, truncated=True
-        )
-
-    async def reconciliation_units(
-        self, *, include_custody: bool = False
-    ) -> tuple[_ReconcileUnits | None, str | None]:
-        """Axis A's population: coord's plan-shaped work units, ALL statuses.
-
-        The same list read :meth:`candidate_units` makes, projected through
-        :func:`_reconcile_work_unit` instead — which keeps the TERMINAL rows.
-        That difference is the whole reason this method exists: selection asks
-        "what still needs work?" and is right to drop a shipped unit;
-        reconciliation asks "does the record agree?", and a unit coord stored
-        as ``shipped`` beside a document still stamped ``draft`` is precisely
-        the row the surface exists to find.
-
-        ``None`` means coord could not be read, and axis A is then UNKNOWN for
-        every row — never "coord holds no work units".
-
-        Beside the projected units it carries, per slug, the axis-A
-        annotations coord's list row already holds — ``vet_state`` /
-        ``vet_checked_at`` and, under ``include_custody``, the
-        ``live_sessions`` with their ``custody`` objects — read off the SAME
-        raw row, so no second coord read is made for them.
-        """
-        walk = await self._unit_rows(include_custody=include_custody)
-        if walk.rows is None:
-            return None, walk.reason
-        custody_echoed = walk.custody_echoed
-        units: list[crud.CandidateWorkUnit] = []
-        extras: dict[str, _ReconcileUnitExtras] = {}
-        for raw in walk.rows:
-            unit = _reconcile_work_unit(raw)
-            if unit is None:
-                continue
-            units.append(unit)
-            extras[unit.slug] = _reconcile_unit_extras(
-                raw,
-                include_custody=include_custody,
-                # One page without coord's echo makes the whole read
-                # unresolved: no custody object may survive from the pages
-                # that did echo, or ``custody_resolved: false`` would be
-                # contradicted row by row.
-                custody_resolved=custody_echoed,
-            )
-        return (
-            _ReconcileUnits(
-                units=units,
-                extras=extras,
-                custody_resolved=custody_echoed if include_custody else None,
-                truncated=walk.truncated,
-            ),
-            None,
-        )
-
-    async def delivery_for(self, slug: str) -> _ReconcileDelivery:
-        """Axis C for ONE stem: coord's DERIVED delivery verdict, forwarded.
-
-        One hop — ``{base}/{slug}`` on the door tier the caller's credential
-        opens, carrying ``?with_citations=true`` on the operator tier — because
-        that is the body coord attaches ``delivery`` to
-        (``by_slug_response``: ``delivery`` is derived from the citation read
-        it already made, and the operator twin makes that read only when
-        asked). There is no bulk delivery door and no delivery sub-resource, so
-        this is the read, and it is why axis C is per-page (Phase 0.1).
-
-        **Nothing here re-derives the verdict.** ``shipped``,
-        ``evidence_complete`` and ``evidence_gaps`` are coord's own fields,
-        forwarded verbatim; web deliberately does not reduce the citation rows
-        itself (D4, and the ``ONE field name, ONE predicate, ONE place`` rule
-        at :func:`_merged_is_degraded`). The citations are read only for their
-        COUNT — the one input the cascade needs that the verdict does not
-        carry.
-
-        Every branch that cannot establish the verdict returns
-        ``readable=False`` with a named reason, so the cascade classifies the
-        row ``UNKNOWN_AXIS_UNREADABLE`` rather than reading a missing verdict
-        as a negative one. That includes a ``delivery`` whose ``shipped`` or
-        ``evidence_complete`` is not a bool: below an unread evidence flag,
-        ``shipped`` is not an observation, and a silent ``None`` there would
-        let the cascade fall through to an arm that reads it.
-        """
-        encoded = quote(slug, safe="")
-        payload, http_status, error = await self._get(
-            f"{self._coord_base}/{encoded}", params=self._presence_params
-        )
-
-        if http_status == 404:
-            # The soft link dangles — coord answered, and its answer is "no
-            # such work unit". There is nothing to derive a verdict from, and
-            # that is an observation rather than a failure.
-            return _ReconcileDelivery(unit_present=False, readable=True)
-        if not isinstance(payload, dict):
-            return _ReconcileDelivery(
-                readable=False,
-                unreadable_reason=(
-                    error
-                    or (
-                        f"coord returned {http_status} with a body this read "
-                        "does not recognise"
-                    )
-                ),
-            )
-
-        delivery_error = payload.get("delivery_error")
-        delivery = payload.get("delivery")
-        if delivery_error is not None:
-            return _ReconcileDelivery(
-                readable=False, unreadable_reason=_delivery_error_text(delivery_error)
-            )
-        if not isinstance(delivery, dict):
-            # A coord predating the inline-delivery arm, or an operator door
-            # that ignored ``?with_citations=true``. Absence is UNKNOWN: there
-            # is no second door to ask, so the row's axis C stays unread.
-            return _ReconcileDelivery(
-                readable=False,
-                unreadable_reason=(
-                    "coord's by-slug body carried no `delivery` verdict and no "
-                    "`delivery_error`; this coord does not serve the derived "
-                    "delivery predicate on this door"
-                ),
-            )
-
-        shipped = delivery.get("shipped")
-        evidence_complete = delivery.get("evidence_complete")
-        if not isinstance(shipped, bool) or not isinstance(evidence_complete, bool):
-            return _ReconcileDelivery(
-                readable=False,
-                unreadable_reason=(
-                    "coord's `delivery` verdict carried a non-boolean "
-                    f"`shipped` ({type(shipped).__name__}) or "
-                    f"`evidence_complete` ({type(evidence_complete).__name__}); "
-                    "neither may be guessed"
-                ),
-            )
-
-        raw_gaps = delivery.get("evidence_gaps")
-        gaps = tuple(str(gap) for gap in raw_gaps) if isinstance(raw_gaps, list) else ()
-
-        # The citation COUNT only. ``None`` where coord said the citation read
-        # did not happen (or answered a shape this read does not recognise),
-        # because a zero there would be indistinguishable from an observation
-        # of zero — and the cascade's ``NO_CITATIONS_CAPTURED`` arm turns
-        # exactly on that number.
-        inline = self._inline_citations(payload)
-        citation_count: int | None = None
-        if inline is not None and inline[1] is None:
-            citation_count = len(inline[0])
-
-        raw_unit = payload.get("work_unit")
-        raw_status = raw_unit.get("status") if isinstance(raw_unit, dict) else None
-        return _ReconcileDelivery(
-            unit_present=True,
-            unit_status=raw_status if isinstance(raw_status, str) else None,
-            readable=True,
-            shipped=shipped,
-            evidence_complete=evidence_complete,
-            evidence_gaps=gaps,
-            citation_count=citation_count,
-        )
-
-    @staticmethod
-    def _inline_citations(payload: object) -> tuple[list[object], str | None] | None:
-        """Citations coord already attached to the PRESENCE payload, if any.
-
-        coord's AGENT by-slug read returns ``citations`` (and, when the read
-        did not happen, ``citations_error``) inline unconditionally. Its
-        operator twin keeps the dashboard payload lean by default and inlines
-        them when ASKED — which is what ``?with_citations=true`` asks
-        (``_presence_params``), and that arm has landed on coord's ``main``.
-        So this is an opportunistic short-circuit, not a contract: ``None``
-        means the payload carried no citation key at all, which is exactly
-        what a coord PREDATING the parameter answers, and the caller must make
-        the second hop.
-
-        **Two clauses below are load-bearing, and both are pinned by
-        ``TestInlineCitationErrorIsNeverAnEmptyList``.** Both principals take
-        this arm against a coord carrying the opt-in, so this function is the
-        ONLY thing standing between a ``42P01`` window and a page asserting "no
-        PRs" for every candidate — the sub-resource's typed 503, which no
-        caller could reach past by ignoring a field, is not in that path any
-        more. The two:
-
-        * The DETECTION must keep testing ``citations_error`` as well as
-          ``citations``. Narrowed to ``citations`` alone it returns ``None``
-          for a body that omits the value key, the caller makes a second hop,
-          and a successful sub-resource read there overwrites a known failure
-          with an observation of zero.
-        * The ``citations_error`` READ must stay AHEAD of the list. Deleted,
-          the empty list beside it is reported as an observation of zero.
-
-        See D4 of
-        ``2026-08-20-coord-work-unit-read-door-inline-citations-and-safe-error-bodies``.
-
-        Otherwise ``(rows, error)``. A non-``None`` ``error`` means coord told
-        us the read did not happen — ``citations_error`` sits beside an EMPTY
-        list precisely so that list cannot be mistaken for an observation of
-        zero, and flattening the two would destroy the one property this whole
-        block exists to protect. The error field alone is enough to detect the
-        block: coord's sibling ``delivery``/``delivery_error`` pair OMITS the
-        value key entirely when the read failed, so keying only on ``citations``
-        would miss the shape its own neighbour already uses.
-
-        A ``citations`` that is present but is NOT a list is likewise an error,
-        not an empty list. This method shape-sniffs by design, so the one thing
-        it must never do with an unrecognised shape is report it as an
-        observation of zero.
-        """
-        if not isinstance(payload, dict):
-            return None
-        if "citations" not in payload and "citations_error" not in payload:
-            return None
-
-        error = payload.get("citations_error")
-        if error is not None:
-            return [], _citation_error_text(error)
-
-        raw = payload.get("citations")
-        if not isinstance(raw, list):
-            # Built here rather than routed through :func:`_citation_error_text`:
-            # this sentence is OURS, not coord's body, so the whitelist that
-            # function applies to another service's error object does not apply
-            # — and the observed type is the whole diagnostic.
-            return [], (
-                "coord could not read citations: unrecognised_citations_shape: "
-                f"coord returned `citations` as {type(raw).__name__}, not a list"
-            )
-        return list(raw), None
-
-    async def link_for(self, slug: str) -> CandidateCoordLink:
-        """Resolve one work-unit slug into its coord block.
-
-        Two hops, both over coord's HTTP API, and both on the door tier the
-        CALLER's credential can actually open (``self._coord_base`` —
-        ``/coord/work-units`` for an operator, ``/coord/agent-work-units`` for
-        a device; see the class docstring for why that is not a preference):
-
-        1. ``{base}/{slug}`` — presence, carrying ``?with_citations=true`` on
-           the operator tier (``_presence_params``). A coord that has the
-           opt-in arm answers it by embedding the citations, and hop 2 never
-           runs; one PREDATING it ignores the key and hop 2 runs as it always
-           has. Both are live readings: the arm landed on coord's ``main``
-           after this consumer shipped, so which one applies is a property of
-           the coord actually answering. A 404 here is the NORMAL dangling
-           case (the link is FK-less by design), and it also settles the PR
-           question: citations hang off the work unit by a hard FK, so no unit
-           really does mean no citations.
-        2. ``{base}/{slug}/citations`` — the PR citations, with the live
-           merged state coord's own ``shipped`` predicate reduces (coord
-           projects each row to
-           ``{repo, pr_number, merged, branch, cited_at, sources}``).
-
-        Hop 2 is SKIPPED when hop 1 already answered it
-        (:meth:`_inline_citations`). The agent by-slug read carries its
-        citations inline unconditionally; the operator twin will do so when
-        ASKED, which is what ``?with_citations=true`` asks for. So a page of
-        EITHER
-        principal pays one round-trip per slug instead of two against a coord
-        that has the opt-in arm — and two against one that does not, because a
-        coord ignoring the parameter answers a body with no ``citations`` key
-        and the sub-resource hop below runs as it always has. That fallback is
-        not vestigial — it is what this read runs on against any coord without
-        the arm, and it is why the two services may deploy in either order.
-        Gate (b) of ``TestOperatorPresenceHopAsksForTheCitationsInline``
-        exercises it head-on rather than asserting it exists.
-
-        One consequence worth knowing: a caller that SHORT-CIRCUITS never
-        reaches the 5xx branch below, because BOTH conditions it covers — the
-        citation relation unreadable, and this slug's citation SELECT failing —
-        reach it as an inline ``citations_error`` on a ``200`` instead (coord's
-        ``Err`` arm on the inline path). Both land on ``unavailable`` for that
-        one slug, with ``coord_available`` untouched, and the 5xx branch exists
-        to give the FALLBACK path the SAME reading of the SAME coord fault.
-
-        The short-circuit is a deliberate trade, recorded as D4 of
-        ``2026-08-20-coord-work-unit-read-door-inline-citations-and-safe-error-bodies``:
-        the inline arm is a FLAG ON A 200 where the sub-resource is a typed
-        STATUS CODE, so the operator path's honesty now rests on
-        :meth:`_inline_citations` remembering to check ``citations_error``
-        rather than on a status line no caller can ignore. Keying that method
-        on ``citations`` alone would render every candidate ``available`` with
-        an empty list right through a ``42P01`` window — the exact collapse
-        this read exists to prevent. A test is a weaker guarantee than a status
-        code; the one buying the difference back is
-        ``TestInlineCitationErrorIsNeverAnEmptyList``, pinned on BOTH
-        principals.
-
-        coord's answers on the citations sub-resource map straight onto this
-        block. ``200`` → ``available``, and an empty list there IS an
-        observation of zero. ``404`` → the unit is not ours, or not there.
-        A 5xx carrying one of coord's OWN declared error codes — ``503
-        citation_surface_unavailable`` (the citation relation is unreadable) or
-        ``500 db_error`` (this slug's SELECT failed and coord rendered the PG
-        error itself) → ``unavailable`` for THIS slug and, deliberately,
-        nothing at all about coord's health: coord answering about one
-        sub-resource is coord answering, whichever 5xx it picks. An UNTYPED 5xx
-        keeps its ordinary transport reading and still trips the circuit — and
-        so does a TYPED one whose ``op`` names a read this hop did not ask for,
-        because ``db_error`` is coord's code for every narrowed door and only
-        ``op`` says which (:data:`_CITATION_ANSWERING_OPS`). A body carrying no
-        ``op`` is a coord predating that field and is carved out unchanged. See
-        :func:`_is_transport_failure`, which also records what the carve-out can
-        and cannot establish.
-
-        A successful read can still carry a caveat: ``merged_degraded_reason``
-        says coord's ``merged`` predicate is running degraded, so a
-        ``merged: false`` on those rows is UNKNOWN rather than "unmerged" — see
-        :func:`_coord_pr`. Both hops honour it, off whichever payload carried
-        the citations; the inline path must, because it is the ONLY path a
-        device caller takes.
-
-        Absence of a route, of permission, or of a readable relation is never
-        evidence of an absence of PRs. Reporting an empty PR list in any of
-        those cases would assert a fact this read has not established.
-
-        Reading the citations out of coord's Postgres instead is NOT the
-        workaround: the web→coord read boundary is closed and
-        ``tests/test_coord_schema_boundary_guard.py`` enforces it.
-        """
-        encoded = quote(slug, safe="")
-        payload, http_status, error = await self._get(
-            f"{self._coord_base}/{encoded}", params=self._presence_params
-        )
-
-        if http_status == 404:
-            return CandidateCoordLink(
-                work_unit_slug=slug,
-                work_unit_state="dangling",
-                linked_prs_state="unlinked",
-                unavailable_reason=None,
-            )
-        if payload is None:
-            return CandidateCoordLink(
-                work_unit_slug=slug,
-                work_unit_state="unavailable",
-                linked_prs_state="unavailable",
-                unavailable_reason=error or "coord unavailable",
-            )
-
-        unit = payload.get("work_unit") if isinstance(payload, dict) else None
-        unit = unit if isinstance(unit, dict) else {}
-        link = CandidateCoordLink(
-            work_unit_slug=slug,
-            work_unit_state="linked",
-            work_unit_status=(
-                unit.get("status") if isinstance(unit.get("status"), str) else None
-            ),
-            work_unit_title=(
-                unit.get("title") if isinstance(unit.get("title"), str) else None
-            ),
-        )
-
-        inline = self._inline_citations(payload)
-        if inline is not None:
-            rows, inline_error = inline
-            if inline_error is not None:
-                link.linked_prs_state = "unavailable"
-                link.unavailable_reason = inline_error
-                return link
-            link.linked_prs_state = "available"
-            # Both coord doors carry ``merged_degraded_reason`` on the same
-            # terms — same field name, same body, present only while the
-            # predicate is degraded — so the caveat is read off THIS payload
-            # exactly as the sub-resource branch reads it off its own. It has
-            # to be: the inline path short-circuits hop 2, so a device caller
-            # never reaches that branch, and it is the caller this read exists
-            # to unbreak. ``merged: None`` on these rows means UNKNOWN, never
-            # "unmerged" (:func:`_coord_pr`).
-            #
-            # ONE field name, ONE predicate, ONE place. The degradation is not
-            # re-derived here from ``delivery.evidence_complete`` (which
-            # over-fires on gaps that have nothing to do with the merged arm)
-            # nor by matching prose in ``evidence_gaps`` (which couples this
-            # read to coord's wording); a second implementation would drift
-            # from coord's own.
-            link.linked_prs = [
-                _coord_pr(row, merged_is_degraded=_merged_is_degraded(payload))
-                for row in rows
-            ]
-            return link
-
-        cites, cite_status, cite_error = await self._get(
-            f"{self._coord_base}/{encoded}/citations",
-            # A 5xx whose body carries coord's OWN declared error code is an
-            # answer about the citation relation — 503 when it is unreadable,
-            # 500 when this slug's SELECT failed — not a verdict on coord's
-            # reachability. An untyped 5xx is still an outage and still trips.
-            #
-            # …and, on a coord that names WHICH read failed, only when the read
-            # it names is one this hop asked for. `db_error` is coord's generic
-            # code since the crate-wide sweep, so the code alone no longer
-            # identifies the door; the `op` token does. Absent ⇒ granted, so a
-            # coord predating the sweep keeps today's behaviour exactly. The
-            # two travel as ONE value so this call site cannot ask for the
-            # first half and silently get the pre-op-test reading.
-            answered=_CITATION_ANSWERED,
-        )
-        if cites is None:
-            # Includes 401/403/404/405 and coord's typed 503/500 — absence of
-            # a route, of permission to call it, of a readable citation
-            # relation, or of a citation SELECT that survived is not evidence
-            # of an absence of PRs. None of those trips the page-wide circuit;
-            # see ``_is_transport_failure``.
-            link.linked_prs_state = "unavailable"
-            link.unavailable_reason = (
-                cite_error or f"coord returned {cite_status} for citations"
-            )
-            return link
-
-        sub = self._inline_citations(cites)
-        if sub is not None and sub[1] is not None:
-            # A forward guard, not a shape coord emits today: the sub-resource
-            # answers 5xx rather than flagging a 200. But a body that says the
-            # read did not happen still means it did not happen, whatever the
-            # status line says — and the inline twin already uses this shape.
-            link.linked_prs_state = "unavailable"
-            link.unavailable_reason = sub[1]
-            return link
-
-        link.linked_prs_state = "available"
-        link.linked_prs = [
-            _coord_pr(row, merged_is_degraded=_merged_is_degraded(cites))
-            for row in _citation_rows(cites)
-        ]
-        return link
-
-
-async def _coord_links(
-    slugs: list[str], probe: _CoordProbe
-) -> dict[str, CandidateCoordLink]:
-    """Resolve every DISTINCT slug on the page concurrently."""
-    if not slugs:
-        return {}
-    results = await asyncio.gather(*(probe.link_for(s) for s in slugs))
-    return dict(zip(slugs, results, strict=True))
-
-
 # ───────────────────── keyset cursors (bounded reads) ─────────────────────
 #
 # Plan ``2026-09-05-every-bounded-read-is-a-page-that-reads-as-a-corpus``
@@ -2546,133 +385,6 @@ _CURSOR_DESCRIPTION = (
     "filters (or garbled) it is a 400 `cursor_malformed` naming `cursor`, "
     "never a silently different page."
 )
-
-
-def _since_scope(since: datetime | None) -> str | None:
-    """``since`` as one canonical string for a cursor scope — UTC, micros."""
-    if since is None:
-        return None
-    aware = since if since.tzinfo is not None else since.replace(tzinfo=UTC)
-    return aware.astimezone(UTC).isoformat(timespec="microseconds")
-
-
-def _walk_meta(
-    *,
-    shown: int,
-    limit: int,
-    total: int,
-    last: KeysetPosition | None,
-    fingerprint: ScopeFingerprint,
-    lower_bound: bool = False,
-) -> BoundedReadMeta:
-    """The bounded-read keys for one page of a keyset walk.
-
-    ``total`` is the count from the page's start position (exact unless
-    ``lower_bound``: an upstream read stopped at its cap, so ``total`` only
-    counts what was read and the bound is ``at_least`` / ``unknown``).
-    ``last`` is the last served row's position, from which ``next_cursor`` is
-    minted when rows remain.
-
-    An empty page beside a positive count is a row that vanished between the
-    count and the read: there is no position to resume from, so the bound did
-    not resolve (``unknown``) rather than a cursor-less ``truncated: true``.
-    """
-    if last is None and total > shown:
-        return bounded_read.unknown(shown, limit)
-    cursor = fingerprint.encode(last) if last is not None else None
-    if lower_bound:
-        return bounded_read.from_lower_bound(
-            shown, limit, more_read=total > shown, next_cursor=cursor
-        )
-    return bounded_read.from_count(
-        shown, limit, total, next_cursor=cursor, enumerate_via=None
-    )
-
-
-def list_fingerprint(
-    org_id: UUID | None,
-    *,
-    kind: str | None = None,
-    status: str | None = None,
-    repo: str | None = None,
-    q: str | None = None,
-    since: datetime | None = None,
-    work_unit_slug: str | None = None,
-    intent_ref: str | None = None,
-    slug: str | None = None,
-    spec_ref: str | None = None,
-) -> ScopeFingerprint:
-    """``GET /plan-library``'s cursor scope: the org and EVERY filter, as
-    applied. A cursor minted under one filter set is refused under another."""
-    return (
-        CursorScope(crud.ARTIFACT_LIST_SORT_KEY)
-        .opt_uuid("org", org_id)
-        .opt_str("kind", kind)
-        .opt_str("status", status)
-        .opt_str("repo", repo)
-        .opt_str("q", q)
-        .opt_str("since", _since_scope(since))
-        .opt_str("work_unit_slug", work_unit_slug)
-        .opt_str("intent_ref", intent_ref)
-        .opt_str("slug", slug)
-        .opt_str("spec_ref", spec_ref)
-        .finish()
-    )
-
-
-def candidates_fingerprint(
-    org_id: UUID | None, *, include_coord: bool
-) -> ScopeFingerprint:
-    """``/candidates``' cursor scope — ``include_coord`` changes the population."""
-    return (
-        CursorScope(crud.CANDIDATE_SORT_KEY)
-        .opt_uuid("org", org_id)
-        .boolean("include_coord", include_coord)
-        .finish()
-    )
-
-
-def followups_fingerprint(
-    org_id: UUID | None,
-    *,
-    state: str = "open",
-    repo: str | None = None,
-    size_class: str | None = None,
-    anchored: bool | None = None,
-) -> ScopeFingerprint:
-    """``/followups``' cursor scope: the org and EVERY filter, as applied — a
-    cursor minted under one state or filter set is refused under another."""
-    return (
-        CursorScope(crud.FOLLOWUP_SORT_KEY)
-        .opt_uuid("org", org_id)
-        .opt_str("state", state)
-        .opt_str("repo", repo)
-        .opt_str("size_class", size_class)
-        .opt_str(
-            "anchored", None if anchored is None else ("true" if anchored else "false")
-        )
-        .finish()
-    )
-
-
-def reconciliation_fingerprint(
-    org_id: UUID | None, *, include_coord: bool, q: str | None
-) -> ScopeFingerprint:
-    """``/reconciliation``'s cursor scope. ``include_custody`` is NOT in it:
-    it annotates rows and never changes which stems the walk contains."""
-    return (
-        CursorScope(crud.RECONCILIATION_SORT_KEY)
-        .opt_uuid("org", org_id)
-        .boolean("include_coord", include_coord)
-        .opt_str("q", q)
-        .finish()
-    )
-
-
-def _artifact_position(row: WorkArtifact) -> KeysetPosition:
-    """A list row's :data:`~app.crud.work_artifact.ARTIFACT_LIST_SORT_KEY`
-    position."""
-    return KeysetPosition(at=row.created_at, id=row.id)
 
 
 # ───────────────────────────── reads ─────────────────────────────
@@ -2712,6 +424,21 @@ async def list_work_artifacts(
         "identity, never null, written by every door (the scanner writes "
         "the file stem). Distinct from `work_unit_slug`, the nullable soft "
         "link; `q` does not search identifiers.",
+    ),
+    tenant_id: UUID | None = Query(
+        None,
+        description="Exact match on the coord tenant this artifact belongs "
+        "to. NARROWS within your organization; it never widens access. "
+        "Absent = today's behaviour (every tenant), which is NOT the same as "
+        "`tenant_source=unknown` — see that filter.",
+    ),
+    tenant_source: ArtifactTenantSource | None = Query(
+        None,
+        description="Exact match on HOW the tenant was established "
+        "(`declared`, `derived_repo`, `derived_sole_binding`, `ambiguous`, "
+        "`unknown`). The door for the UNATTRIBUTED population, which a "
+        "`tenant_id` filter cannot name because those rows carry a NULL "
+        "tenant.",
     ),
     intent_ref: str | None = Query(
         None,
@@ -2769,6 +496,8 @@ async def list_work_artifacts(
         intent_ref=intent_ref,
         slug=slug,
         spec_ref=spec_ref,
+        tenant_id=tenant_id,
+        tenant_source=tenant_source,
     )
     after = fingerprint.decode_param(cursor, surface="GET /plan-library")
     rows, total = await crud.list_artifacts(
@@ -2784,6 +513,8 @@ async def list_work_artifacts(
         slug=slug,
         spec_ref=spec_ref,
         after=after,
+        tenant_id=tenant_id,
+        tenant_source=tenant_source,
         limit=limit,
     )
     # BEFORE the items: each row's ``status_currency`` is a lookup into this
@@ -2810,144 +541,6 @@ async def list_work_artifacts(
     )
 
 
-def _capture_health_response(
-    census: Sequence[crud.CaptureDoorCensus],
-) -> CaptureHealthResponse:
-    """Fold the crud census onto the schema vocabulary — zeros included.
-
-    Every door in :data:`CapturedBy` appears, an unused one as an explicit
-    ``0``; a door the CHECK constraint allows but this build does not
-    recognise is appended with ``known: false`` rather than swallowed.
-    Shared by ``/capture-health`` and the list page's ``corpus_health`` so
-    the two renderings of one census are one function.
-    """
-    known_doors: tuple[str, ...] = get_args(CapturedBy)
-    observed = {row.captured_by: row for row in census}
-
-    doors = []
-    for door in known_doors:
-        row = observed.get(door)
-        doors.append(
-            CaptureDoorHealth(
-                captured_by=door,
-                count=row.count if row else 0,
-                known=True,
-                first_at=row.first_at if row else None,
-                last_touched_at=row.last_touched_at if row else None,
-            )
-        )
-    doors.extend(
-        CaptureDoorHealth(
-            captured_by=row.captured_by,
-            count=row.count,
-            known=False,
-            first_at=row.first_at,
-            last_touched_at=row.last_touched_at,
-        )
-        for row in census
-        if row.captured_by not in known_doors
-    )
-    _, _, newest = crud.corpus_totals(census)
-    return CaptureHealthResponse(
-        total=sum(d.count for d in doors),
-        doors=doors,
-        newest_updated_at=newest,
-    )
-
-
-async def _load_corpus_health(db: AsyncSession, *, org_id: UUID | None) -> CorpusHealth:
-    """The ``corpus_health`` block for ``org_id`` — list pages and ``/candidates``.
-
-    One function so the two routes that carry the block cannot drift: the
-    capture census is ``/capture-health``'s, and ``scan_roots`` is
-    ``GET /plan-library/scan-roots``'s, each through that route's own builder.
-    UNFILTERED by any page query, org-scoped like the page.
-
-    The scan-root read is REPORT-ONLY beside a corpus read, so its failure
-    must not fail the page: it runs in a savepoint (a failed statement would
-    otherwise poison the request's transaction for everything after it) and
-    degrades to ``scan_roots_read_failed`` — ``state: "unknown"``, never an
-    empty list that reads as "no drift". ``GET /plan-library/scan-roots``
-    itself does not degrade: the readings are its whole answer.
-
-    The block's ``coverage`` is deliberately EMPTY here, with
-    ``coverage_detail`` saying so — design decision D2 of
-    ``2026-09-15-captured-vs-authored-coverage-is-a-set-difference``. This
-    function rides every ``GET /plan-library`` page and ``/candidates``
-    including the runner's loopback search, and the coverage set difference is
-    an anti-join over every authored stem; it belongs to the one route whose
-    whole answer the readings are. That is also why the read below is the
-    DEFERRED ``list_observations``: the stem columns are never rendered here,
-    and touching one after this savepoint has exited would raise
-    ``MissingGreenlet`` and take down the page rather than degrade.
-    """
-    census = await crud.capture_health(db, org_id=org_id)
-    scan_roots = await _load_scan_roots(db, org_id=org_id)
-    artifact_count, plan_count, newest = crud.corpus_totals(census)
-    return CorpusHealth(
-        artifact_count=artifact_count,
-        plan_count=plan_count,
-        newest_updated_at=newest,
-        capture=_capture_health_response(census),
-        scan_roots=scan_roots,
-    )
-
-
-async def _load_scan_roots(
-    db: AsyncSession, *, org_id: UUID | None
-) -> ScanRootListResponse:
-    """``corpus_health.scan_roots`` alone — the degrading scan-root read.
-
-    Degrades on BOTH halves: a failed read (inside a savepoint) and a failed
-    rendering of what was read — every route that serves the block, list pages
-    included, reads ``unknown`` with a ``read_failed:`` detail rather than 500.
-
-    Split out of :func:`_load_corpus_health` so a single-artifact route can
-    judge its row's ``status_currency`` against the SAME rendering (readings
-    AND refusals, so retirement liveness matches the list route's) without
-    also paying for the corpus-wide capture census it never serves.
-    """
-    try:
-        async with db.begin_nested():
-            observations = await scan_root_crud.list_observations(db, org_id=org_id)
-            # Same savepoint: a refused device must read ``refused:`` here
-            # exactly as on ``GET /plan-library/scan-roots``, and a failed
-            # refusal read degrades the block like a failed reading read.
-            refusals = await scan_root_crud.list_refusals(db, org_id=org_id)
-    except SQLAlchemyError as exc:
-        # The page names only the class; the log carries the traceback, so a
-        # missing migration and a timeout stay distinguishable to an operator —
-        # and so does a session-misuse bug this broad catch would otherwise
-        # hide as a report-only degradation.
-        logger.warning(
-            "plan_library.corpus_health_scan_roots_read_failed",
-            error=type(exc).__name__,
-            exc_info=True,
-        )
-        return scan_roots_read_failed(exc)
-    try:
-        return scan_roots_health(observations, now=datetime.now(UTC), refusals=refusals)
-    except Exception as exc:  # noqa: BLE001 — degraded to unknown, logged below
-        # Report-only, like the read above: a rendering defect must degrade the
-        # block, never fail the response — on the upsert and PATCH routes this
-        # runs AFTER the write committed, so a 500 here would report a landed
-        # write as failed. Broad on purpose; the log keeps the traceback.
-        logger.warning(
-            "plan_library.corpus_health_scan_roots_render_failed",
-            error=type(exc).__name__,
-            exc_info=True,
-        )
-        return scan_roots_read_failed(exc, rendering=True)
-
-
-async def _row_currency(
-    db: AsyncSession, row: WorkArtifact, *, org_id: UUID | None
-) -> StatusCurrency:
-    """One row's currency, for the routes that return a single artifact."""
-    scan_roots = await _load_scan_roots(db, org_id=org_id)
-    return _currency(row, status_currency_inputs(scan_roots))
-
-
 # NOTE: declared BEFORE ``/{artifact_id}`` so the literal path wins the match.
 @router.get(
     "/divergent",
@@ -2969,10 +562,54 @@ async def list_divergent_artifacts(
     refuses to resolve on its own (it 409s rather than pick a winner). Grouping
     by ``(kind, slug)`` structurally cannot see these, which is why they are
     reported separately rather than folded into ``groups``.
+
+    ``contested_tenants`` — ONE row that two coord tenants both wrote,
+    stamped ``tenant_source = "ambiguous"`` at the upsert that collided. Their
+    plans fused onto one identity bucket because the corpus had no tenant axis
+    and every route derives its scope from the operator's PERSONAL
+    organization. Reported under its own key, never folded into ``groups``: a
+    digest divergence is one document captured twice and is disposed of by
+    picking a winner, while this is one row two tenants both claim (their
+    copies may even be byte-identical) and picking a winner takes it from the
+    other. Plan
+    ``2026-09-22-the-plan-corpus-has-no-tenant-axis-...`` Phase 3; this is the
+    measurement Phase 4's identity re-key is gated on.
+
+    Note it is a ROW list and not a group list, and the reason is the whole
+    shape of the defect: ``uq_work_artifacts_identity`` is unique over
+    ``(organization, kind, slug, source_repo)``, so two tenants' copies of one
+    stem cannot coexist as two rows to be grouped. They overwrite in turn. The
+    collision is caught at the WRITE or not at all.
+
+    ⚠️ **Read ``tenant_unattributed_count`` before reading an empty
+    ``contested_tenants`` as clean.** A corpus not yet re-pushed under the
+    Phase 2 write path is entirely ``unknown``: no write has asserted a tenant,
+    so no write can have contested one, and the list is empty for want of DATA
+    rather than for want of collisions — UNKNOWN, never a clean bill of health.
+    ``contested_tenant_total`` is the unclipped count beside the clipped list,
+    for the same reason: a truncation nobody is told about would defeat a
+    report whose entire job is "an absence is not a verdict".
+
+    ⚠️ **``declared`` names the tenant on the writing CREDENTIAL, not a proven
+    owner of the plan.** A multi-bound device that pushes every plan under one
+    default credential fuses its tenants' plans as ``declared`` and never
+    contests a row. So an empty list with ``tenant_unattributed_count`` at 0
+    is still not sufficient to open the Phase 4 re-key while such a pusher
+    exists.
+
+    ⚠️ **A latched row has no settling door yet.** Once ``ambiguous``, a row
+    stays so: no write can clear it (a push from ONE of the contesting tenants
+    is byte-indistinguishable from the push that raised the flag), and this
+    change ships no ``PATCH .../tenant``. Settling a contest is a content
+    judgement and lands with Phase 4's disposition work; until then the flag
+    is a durable finding, which is what a gate needs it to be.
     """
     org_id = await _resolve_org_id(db, current_user)
     groups = await crud.find_divergent(db, org_id=org_id, kind=kind)
     forks = await crud.find_kind_forks(db, org_id=org_id)
+    contested = await crud.find_contested_tenants(db, org_id=org_id, kind=kind)
+    contested_total = await crud.count_contested_tenants(db, org_id=org_id, kind=kind)
+    unattributed = await crud.count_unattributed_tenants(db, org_id=org_id, kind=kind)
     if kind is not None:
         forks = [f for f in forks if any(row.kind == kind for row in f[2])]
 
@@ -3004,384 +641,18 @@ async def list_divergent_artifacts(
             for f_slug, f_repo, variants in forks
         ],
         kind_fork_total=len(forks),
+        contested_tenants=[
+            ContestedTenantRow.model_validate(row, from_attributes=True)
+            for row in contested
+        ],
+        contested_tenant_total=contested_total,
+        tenant_unattributed_count=unattributed,
     )
 
 
-# ═════════ three-way status reconciliation (Phase 4) ═════════
-#
-# Plan ``2026-09-03-plan-status-three-way-reconciler-surface``. The operator
-# half of a surface whose primary is a git-side CLI in qontinui-dev-notes: the
-# operator "directs the fleet but does not read its code", so a capability only
-# reachable from a shell is not reachable by the one audience whose acceptance
-# the plan's exit criterion names (D1).
-#
-# Both surfaces share ONE classifier and ONE set of test vectors, vendored and
-# digest-pinned (``app/services/plan_status``, D7). They differ in exactly one
-# place — where axis B came from — and each DECLARES it.
-
-#: The document-absence class of the vendored cascade.
-#:
-#: Named as a constant because this route rewrites its REASON (never its
-#: class): the cascade's own sentence says "on the plans repo's origin/main",
-#: which is true of the qontinui-dev-notes reconciler and false here. The class
-#: is the shared contract and must not drift; the prose is this surface's, and
-#: emitting another surface's provenance would be the exact confusion this
-#: route exists to remove. ``tests/test_plan_library_reconciliation.py`` pins
-#: the name against ``CLASS_ORDER``.
-_DOC_ABSENT_CLASS = "UNKNOWN_NO_BODY_ON_MAIN"
-
-#: Why axis C is unread on a row this request did not return.
-#:
-#: Settled in Phase 0.1 of the plan, NOT here: coord's delivery door is
-#: per-unit (0.145 s median / 0.192 s p95 over 1421 units ≈ 4.5 min end to
-#: end), and no HTTP request can make that many sequential calls. So axis C is
-#: computed for the page — and every off-page row is classified
-#: ``UNKNOWN_AXIS_UNREADABLE`` and COUNTED, rather than silently dropped out of
-#: the denominator.
-_AXIS_C_OFF_PAGE = (
-    "axis C (coord's derived delivery verdict) is computed only for the page "
-    "being returned — coord's delivery door is per-unit, so a corpus-wide read "
-    "cannot be made inside one request. Page to this row to have it derived."
-)
-
-#: The adapter's byte-exact status-block test, verbatim.
-#:
-#: ``qontinui-runner`` ``plan_workunit_adapter/parser.rs`` trims each line's
-#: leading whitespace and requires ``"> "`` then ``"**Status:"``, first match
-#: wins, and SILENTLY defaults to ``draft`` when no line matches. That silent
-#: default is a disagreement class of its own
-#: (``DOC_STAMP_UNREADABLE_BY_ADAPTER``), which is why this reads the body
-#: rather than trusting the stored status word.
-_ADAPTER_STATUS_PREFIX = "> **Status:"
-
-
-def _adapter_reads_status_block(body: str) -> bool:
-    """Would the runner adapter find a status block in this body?
-
-    The byte-exact test, applied line by line —
-    ``line.lstrip().startswith("> **Status:")`` — matching
-    ``check-plan-status-contract.py``'s ``ADAPTER_READS`` in qontinui-dev-notes
-    rather than the linter's materially looser regex. The GAP between the two
-    grammars is a finding, not a discrepancy to reconcile away: a human reads
-    one status off the body and the adapter reads another.
-    """
-    return any(
-        line.lstrip().startswith(_ADAPTER_STATUS_PREFIX) for line in body.splitlines()
-    )
-
-
-def _document_classification(status: str | None) -> str:
-    """``ok`` / ``off_vocabulary`` / ``no_status_block`` for a stored status.
-
-    The three values ``lint-plan-status.py --vocab=adapter --json`` emits,
-    derived here from the artifact store's parsed word because that is what
-    this side holds — the linter is a git-side tool and there is no checkout to
-    run it against.
-
-    The vocabulary is the Rust adapter's NINE phrases, not the linter's eleven
-    spellings, exactly as the classifier's own docstring requires: the linter
-    adds ``in_progress`` / ``not_started`` because they are the adapter's
-    OUTPUT forms, and a stamp the linter calls ``ok`` on an underscore form is
-    one the Rust tokenizer does not match. Collapsing the two here would erase
-    the disagreement class ``DOC_STAMP_UNREADABLE_BY_ADAPTER`` exists to
-    surface.
-
-    An empty status reads ``no_status_block``: the scanner stores the word it
-    parsed, so nothing parsed means nothing was there.
-    """
-    if status is None or not status.strip():
-        return "no_status_block"
-    return "ok" if plan_status.adapter_tokenizes(status) else "off_vocabulary"
-
-
-def _reconcile_verdict(classification: str) -> ReconciliationVerdict:
-    """Which of the three groups a class falls into.
-
-    ``unknown`` is read off the vendored :data:`UNKNOWN_CLASSES`, never
-    computed as "whatever is left" — D3: UNKNOWN is a first-class verdict, and
-    a residual bucket is how "we could not tell" gets rendered as "the record
-    is wrong".
-    """
-    if classification in plan_status.UNKNOWN_CLASSES:
-        return "unknown"
-    if classification in plan_status.AGREE_CLASSES:
-        return "agree"
-    return "disagree"
-
-
-def _reconcile_row(
-    *,
-    stem: str,
-    artifact: crud.ReconcileArtifact | None,
-    variant_count: int,
-    unit: crud.CandidateWorkUnit | None,
-    unit_extras: _ReconcileUnitExtras | None,
-    custody_resolved: bool | None,
-    units_readable: bool,
-    population_reason: str | None,
-    delivery: _ReconcileDelivery | None,
-    body: str | None,
-    on_page: bool,
-) -> ReconciliationRow:
-    """Read all three axes for one stem and run the vendored cascade.
-
-    The axis values are assembled with the classifier's OWN builders
-    (:func:`plan_status.axis_a` and friends), which validate their keys
-    strictly — a typo is a loud error rather than a silently missing signal
-    that would default to "readable".
-
-    **The document axis can never reach agreement when it is incomplete.**
-    A stem with no artifact is ``present=False`` on axis B, and arm 2 of the
-    cascade sits above every AGREE arm, so the row classifies UNKNOWN
-    mechanically rather than by a rule this function has to remember. The route
-    additionally REFUSES a body in which any such row carried a non-``unknown``
-    verdict (:func:`_reconciliation_contract_violations`) — belt and braces,
-    because a comparator whose document axis reads an empty store manufactures
-    fleet-wide FALSE AGREEMENT, which is the defect this whole surface exists
-    to close.
-    """
-    if artifact is not None:
-        document_state: DocumentState = "present"
-    elif unit is not None and unit.source_path:
-        # coord recorded a ``source_path``: a plan FILE exists and only the
-        # body sync is missing (``QONTINUI_PLAN_LIBRARY_SYNC`` / the tenant
-        # ``plan_capture`` dial — either missing is a near-silent no-op).
-        document_state = "unsynced"
-    else:
-        document_state = "absent"
-    document_complete = document_state == "present"
-
-    # ── axis A — coord's STORED status column ──
-    if units_readable:
-        axis_a_value = plan_status.axis_a(
-            readable=True,
-            present=unit is not None,
-            status=unit.status if unit is not None else None,
-        )
-        extras = unit_extras or _ReconcileUnitExtras()
-        axis_a_model = ReconciliationAxisA(
-            readable=True,
-            present=unit is not None,
-            status=unit.status if unit is not None else None,
-            # coord's own class, forwarded — never re-derived here.
-            status_class=extras.status_class if unit is not None else None,
-            vet_state=extras.vet_state if unit is not None else None,
-            vet_checked_at=extras.vet_checked_at if unit is not None else None,
-            live_sessions=extras.live_sessions if unit is not None else None,
-            custody_resolved=custody_resolved,
-        )
-    else:
-        reason = population_reason or "coord's work-unit list could not be read"
-        axis_a_value = plan_status.axis_a(
-            readable=False, present=False, unreadable_reason=reason
-        )
-        axis_a_model = ReconciliationAxisA(
-            readable=False, present=False, unreadable_reason=reason
-        )
-
-    # ── axis B — the DOCUMENT, from the artifact store ──
-    if artifact is not None:
-        classification = _document_classification(artifact.status)
-        # ``None`` where this request did not load the body — UNKNOWN, and
-        # neutral in the cascade, which only acts on an explicit ``False``.
-        adapter_readable = None if body is None else _adapter_reads_status_block(body)
-        axis_b_value = plan_status.axis_b(
-            readable=True,
-            present=True,
-            status=artifact.status,
-            classification=classification,
-            adapter_readable=adapter_readable,
-        )
-        axis_b_model = ReconciliationAxisB(
-            readable=True,
-            present=True,
-            status=artifact.status,
-            classification=classification,
-            adapter_readable=adapter_readable,
-            document_state=document_state,
-            complete=document_complete,
-            variant_count=variant_count,
-        )
-    else:
-        axis_b_value = plan_status.axis_b(readable=True, present=False)
-        axis_b_model = ReconciliationAxisB(
-            readable=True,
-            present=False,
-            document_state=document_state,
-            complete=document_complete,
-            unreadable_reason=None,
-            variant_count=0,
-        )
-
-    # ── axis C — coord's DERIVED delivery verdict, forwarded ──
-    if not on_page:
-        axis_c_value = plan_status.axis_c(
-            readable=False, present=False, unreadable_reason=_AXIS_C_OFF_PAGE
-        )
-        axis_c_model = ReconciliationAxisC(
-            readable=False, present=False, unreadable_reason=_AXIS_C_OFF_PAGE
-        )
-    elif not units_readable:
-        reason = population_reason or "coord could not be read"
-        axis_c_value = plan_status.axis_c(
-            readable=False, present=False, unreadable_reason=reason
-        )
-        axis_c_model = ReconciliationAxisC(
-            readable=False, present=False, unreadable_reason=reason
-        )
-    elif unit is None:
-        # No work unit, so there is nothing for coord to derive a verdict
-        # from. An OBSERVATION of absence, not a failed read — and the cascade
-        # has already classified the row ``UNKNOWN_NO_UNIT`` by this point.
-        axis_c_value = plan_status.axis_c(readable=True, present=False)
-        axis_c_model = ReconciliationAxisC(readable=True, present=False, computed=False)
-    elif delivery is None or not delivery.readable:
-        reason = (
-            delivery.unreadable_reason
-            if delivery is not None and delivery.unreadable_reason
-            else "coord unavailable"
-        )
-        axis_c_value = plan_status.axis_c(
-            readable=False, present=False, unreadable_reason=reason
-        )
-        axis_c_model = ReconciliationAxisC(
-            readable=False,
-            present=False,
-            unreadable_reason=reason,
-            computed=delivery is not None,
-        )
-    elif not delivery.unit_present:
-        axis_c_value = plan_status.axis_c(readable=True, present=False)
-        axis_c_model = ReconciliationAxisC(readable=True, present=False, computed=True)
-    else:
-        axis_c_value = plan_status.axis_c(
-            readable=True,
-            present=True,
-            shipped=delivery.shipped,
-            evidence_complete=delivery.evidence_complete,
-            # VERBATIM. Never collapsed to a count or a boolean: two of coord's
-            # three modelled gaps are visible nowhere else.
-            evidence_gaps=delivery.evidence_gaps,
-            citation_count=delivery.citation_count,
-        )
-        axis_c_model = ReconciliationAxisC(
-            readable=True,
-            present=True,
-            shipped=delivery.shipped,
-            evidence_complete=delivery.evidence_complete,
-            evidence_gaps=list(delivery.evidence_gaps),
-            citation_count=delivery.citation_count,
-            computed=True,
-        )
-
-    classification_name, reason_text = plan_status.classify(
-        axis_a_value, axis_b_value, axis_c_value
-    )
-    if classification_name == _DOC_ABSENT_CLASS:
-        # Same CLASS, this surface's PROVENANCE. See ``_DOC_ABSENT_CLASS``.
-        reason_text = (
-            "the artifact store holds no plan body for this stem "
-            f"(document_state: {document_state}), so the document axis has no "
-            "value to compare. That is UNKNOWN, never agreement: the body sync "
-            "is opt-in and off by default, so an empty store is "
-            "indistinguishable from a corpus with nothing in it"
-        )
-
-    return ReconciliationRow(
-        slug=stem,
-        title=(
-            artifact.title
-            if artifact is not None
-            else (unit.title if unit is not None else None)
-        ),
-        artifact_id=artifact.id if artifact is not None else None,
-        source_repo=(
-            artifact.source_repo
-            if artifact is not None
-            else (unit.repos[0] if unit is not None and unit.repos else None)
-        ),
-        source_path=(
-            artifact.source_path
-            if artifact is not None
-            else (unit.source_path if unit is not None else None)
-        ),
-        document_state=document_state,
-        document_axis_complete=document_complete,
-        axis_a=axis_a_model,
-        axis_b=axis_b_model,
-        axis_c=axis_c_model,
-        classification=classification_name,
-        verdict=_reconcile_verdict(classification_name),
-        reason=reason_text,
-    )
-
-
-def _reconciliation_contract_violations(
-    rows: list[ReconciliationRow], facets: ReconciliationFacets, total: int
-) -> list[str]:
-    """The D3 contract, checked on the body about to be returned.
-
-    Modelled on coord's ``overview_contract_check`` (``mcp/tools.rs``), which
-    REFUSES a facet-less body rather than reporting it as a success. The same
-    reasoning applies here: a facet block that silently stopped being
-    exhaustive, or a denominator that no longer matches its facets, is a
-    surface reporting a number it did not measure — the defect class this whole
-    plan is about.
-
-    Five invariants, and the last is the plan's central claim on this side:
-
-    1. ``by_class`` names EVERY member of the cascade, including the zeros.
-    2. ``by_verdict`` names all three groups, including the zeros.
-    3. Both sum to ``denominator``.
-    4. ``denominator`` is the population, not the page.
-    5. **No row whose document axis is incomplete carries a non-UNKNOWN
-       verdict.** The cascade already guarantees it structurally (arm 2 sits
-       above every AGREE arm); this is the assertion that the guarantee held.
-
-    ``corpus_complete`` and its reasons are checked for mutual consistency
-    too — a ``True`` beside a named blind spot, or a ``False`` beside none, is
-    a flag that has stopped meaning anything.
-    """
-    violations: list[str] = []
-    expected_classes = set(plan_status.CLASS_ORDER)
-    if set(facets.by_class) != expected_classes:
-        missing = sorted(expected_classes - set(facets.by_class))
-        unknown = sorted(set(facets.by_class) - expected_classes)
-        violations.append(
-            f"by_class is not exhaustive (missing: {missing or 'none'}; "
-            f"unrecognised: {unknown or 'none'})"
-        )
-    if set(facets.by_verdict) != {"agree", "disagree", "unknown"}:
-        violations.append("by_verdict does not carry all three verdict groups")
-    if sum(facets.by_class.values()) != facets.denominator:
-        violations.append(
-            f"sum(by_class)={sum(facets.by_class.values())} != "
-            f"denominator={facets.denominator}"
-        )
-    if sum(facets.by_verdict.values()) != facets.denominator:
-        violations.append(
-            f"sum(by_verdict)={sum(facets.by_verdict.values())} != "
-            f"denominator={facets.denominator}"
-        )
-    if facets.denominator != total:
-        violations.append(
-            f"denominator={facets.denominator} is not the population total={total}"
-        )
-    if facets.corpus_complete and facets.corpus_incomplete_reasons:
-        violations.append("corpus_complete is true beside named blind spots")
-    if not facets.corpus_complete and not facets.corpus_incomplete_reasons:
-        violations.append("corpus_complete is false but no blind spot was named")
-    bad = [
-        row.slug
-        for row in rows
-        if not row.document_axis_complete and row.verdict != "unknown"
-    ]
-    if bad:
-        violations.append(
-            "rows with an incomplete document axis reported a verdict other "
-            f"than UNKNOWN: {sorted(bad)[:5]}"
-        )
-    return violations
+async def _request_started() -> float:
+    """``perf_counter`` at the start of dependency resolution."""
+    return time.perf_counter()
 
 
 # NOTE: declared BEFORE ``/{artifact_id}`` so the literal path wins the match.
@@ -3392,6 +663,10 @@ def _reconciliation_contract_violations(
 )
 async def reconcile_plan_status(
     request: Request,
+    response: Response,
+    # Declared before the auth dependency so it runs first: the ``auth_org``
+    # stage then includes credential verification.
+    started: float = Depends(_request_started),
     cursor: str | None = Query(None, description=_CURSOR_DESCRIPTION),
     limit: int = Query(25, ge=1, le=100),
     include_coord: bool = Query(
@@ -3498,230 +773,53 @@ async def reconcile_plan_status(
     longer shift the window the way ``offset`` did. The facets still cover
     the WHOLE population on every page; ``facets.denominator`` is its size,
     and ``total`` counts the stems from this page's start.
+
+    **Cost.** Coord's list is walked at most once per
+    :data:`~app.services.plan_library.coord_probe._RECONCILE_UNITS_TTL_S` per caller identity, and
+    ``work_unit_population_age_s`` states how old the walk behind this answer
+    is. Axis C is always read live. Full rows are built for the page only; the
+    facets tally the rest
+    (:func:`~app.services.plan_library.reconciliation._tally_off_page`). Every
+    response carries its per-stage timing in a ``Server-Timing`` header, and the same numbers go to
+    the ``plan_library.reconciliation_timing`` log event. The document read and
+    the coord walk run together, so those two stages overlap.
     """
+    timer = StageTimer(started)
     current_user = principal.user
     org_id = await _resolve_org_id(db, current_user)
+    timer.record("auth_org", timer.total_ms())
     fingerprint = reconciliation_fingerprint(org_id, include_coord=include_coord, q=q)
     after = fingerprint.decode_param(cursor, surface="GET /plan-library/reconciliation")
-
-    # ── the document layer (axis B), whole ──
-    artifacts, artifacts_truncated = await crud.list_plan_artifacts_for_reconciliation(
-        db, org_id=org_id
-    )
-
-    # ── coord's work-unit list (axis A's population), whole ──
-    probe: _CoordProbe | None = None
-    units: list[crud.CandidateWorkUnit] | None = None
-    unit_extras: dict[str, _ReconcileUnitExtras] = {}
-    custody_resolved: bool | None = None
-    units_truncated = False
-    population_reason: str | None = "not fetched (include_coord=false)"
+    # Resolved here, in the request's own task: this is what captures the
+    # caller's bearer, which every coord read below forwards.
+    tenant_id: UUID | None = None
     if include_coord:
-        tenant_id = await _soft_tenant_id(request, actor_kind=principal.kind)
-        probe = _CoordProbe(tenant_id, actor_kind=principal.kind)
-        population, population_reason = await probe.reconciliation_units(
-            include_custody=include_custody
+        with timer.stage("tenant"):
+            tenant_id = await _soft_tenant_id(request, actor_kind=principal.kind)
+    try:
+        result = await reconcile(
+            db,
+            tenant_id=tenant_id,
+            actor_kind=principal.kind,
+            org_id=org_id,
+            fingerprint=fingerprint,
+            after=after,
+            limit=limit,
+            include_coord=include_coord,
+            include_custody=include_custody,
+            q=q,
+            timer=timer,
         )
-        if population is not None:
-            units = population.units
-            unit_extras = population.extras
-            custody_resolved = population.custody_resolved
-            units_truncated = population.truncated
-    population_state: WorkUnitPopulationState = (
-        "unavailable"
-        if units is None
-        else "truncated"
-        if units_truncated
-        else "included"
-    )
-
-    # ── the join, on the STEM ──
-    #
-    # The scanner writes a plan's own stem into ``work_unit_slug`` for every
-    # row it captures (``body_push.rs``), so that column is the join key when
-    # it is set and the artifact's own slug is the fallback. Both are the same
-    # value for a scanned row; the fallback is what lets a hand-POSTed artifact
-    # still join.
-    by_stem: dict[str, list[crud.ReconcileArtifact]] = {}
-    for artifact in artifacts:
-        by_stem.setdefault(artifact.work_unit_slug or artifact.slug, []).append(
-            artifact
-        )
-    unit_by_stem = {unit.slug: unit for unit in (units or ())}
-
-    positions = {
-        stem: crud.stem_position(stem) for stem in set(by_stem) | set(unit_by_stem)
-    }
-    stems = sorted(positions, key=lambda stem: (positions[stem].at, positions[stem].id))
-    if q:
-        # The list route's own ``q``, applied to the STEM population before
-        # paging (see the docstring): slug arm in memory, full-text arm in SQL.
-        matching_ids = await crud.plan_artifact_ids_matching_q(db, org_id=org_id, q=q)
-        stems = [
-            stem
-            for stem in stems
-            if crud.stem_matches_q(q, stem)
-            or any(artifact.id in matching_ids for artifact in by_stem.get(stem, ()))
-        ]
-    total = len(stems)
-    remaining = (
-        stems
-        if after is None
-        else [
-            stem
-            for stem in stems
-            if (positions[stem].at, positions[stem].id) > (after.at, after.id)
-        ]
-    )
-    page = remaining[:limit]
-    page_set = set(page)
-
-    # Newest wins where a stem has divergent copies, ties broken on id so the
-    # pick is deterministic. The count rides on the row (``variant_count``) so
-    # the collapse is visible rather than silent; ``GET /plan-library/divergent``
-    # is the surface that adjudicates it.
-    chosen: dict[str, crud.ReconcileArtifact] = {
-        stem: max(rows, key=lambda row: (row.updated_at, row.id))
-        for stem, rows in by_stem.items()
-    }
-
-    # Bodies for the PAGE only — ``body`` is the one unbounded column on the
-    # table, and the byte-exact adapter test is the only thing that needs it.
-    bodies = await crud.load_artifact_bodies(
-        db, [chosen[stem].id for stem in page if stem in chosen]
-    )
-
-    # ── axis C, for the page ──
-    deliveries: dict[str, _ReconcileDelivery] = {}
-    coord_available = True
-    if probe is not None:
-        # Only rows that HAVE a work unit, and only on the page. A stem coord
-        # does not know about has nothing to derive a verdict from, so asking
-        # would spend a round-trip to be told what the population read already
-        # said.
-        wanted = [stem for stem in page if stem in unit_by_stem]
-        if units is not None and wanted:
-            # The probe's own fail-fast circuit means a coord outage costs ONE
-            # timeout for the whole page rather than one per row.
-            results = await asyncio.gather(
-                *(probe.delivery_for(stem) for stem in wanted)
-            )
-            deliveries = dict(zip(wanted, results, strict=True))
-        coord_available = not probe.degraded
-
-    rows = [
-        _reconcile_row(
-            stem=stem,
-            artifact=chosen.get(stem),
-            variant_count=len(by_stem.get(stem, ())),
-            unit=unit_by_stem.get(stem),
-            unit_extras=unit_extras.get(stem),
-            custody_resolved=custody_resolved,
-            units_readable=units is not None,
-            population_reason=population_reason,
-            delivery=deliveries.get(stem),
-            body=(
-                bodies.get(chosen[stem].id)
-                if stem in page_set and stem in chosen
-                else None
-            ),
-            on_page=stem in page_set,
-        )
-        for stem in stems
-    ]
-
-    # ── the D3 facet block, over the WHOLE population ──
-    by_class = dict.fromkeys(plan_status.CLASS_ORDER, 0)
-    by_verdict: dict[str, int] = {"agree": 0, "disagree": 0, "unknown": 0}
-    for row in rows:
-        by_class[row.classification] += 1
-        by_verdict[row.verdict] += 1
-
-    document_present = sum(1 for row in rows if row.document_axis_complete)
-    document_missing = total - document_present
-    axis_c_computed = sum(1 for row in rows if row.axis_c.computed)
-
-    incomplete: list[str] = []
-    if artifacts_truncated:
-        incomplete.append(
-            f"the document-layer read stopped at its "
-            f"{crud.RECONCILE_MAX_ARTIFACTS}-artifact cap, so the population "
-            "is short by an unknown amount"
-        )
-    if units_truncated:
-        incomplete.append(
-            f"coord's work-unit list did not end within {_COORD_UNIT_MAX_PAGES} "
-            f"pages of {_COORD_UNIT_PAGE_LIMIT}, so the population is short by "
-            "an unknown amount"
-        )
-    if units is None:
-        incomplete.append(
-            "coord's work-unit list could not be read, so axis A is UNKNOWN "
-            f"for every row ({population_reason})"
-        )
-    if axis_c_computed < total:
-        incomplete.append(
-            f"axis C was derived for {axis_c_computed} of {total} rows — the "
-            "page — and the rest classify UNKNOWN_AXIS_UNREADABLE"
-        )
-    if document_missing:
-        incomplete.append(
-            f"the artifact store holds no plan body for {document_missing} of "
-            f"{total} stems, so those rows could not be compared on the "
-            "document axis (the body sync is opt-in and off by default)"
-        )
-    if not coord_available:
-        incomplete.append("at least one coord read degraded on this page")
-
-    facets = ReconciliationFacets(
-        denominator=total,
-        by_class=by_class,
-        by_verdict=by_verdict,
-        corpus_complete=not incomplete,
-        corpus_incomplete_reasons=incomplete,
-    )
-
-    violations = _reconciliation_contract_violations(rows, facets, total)
-    if violations:  # pragma: no cover — asserted directly in the test suite
-        # REFUSE rather than report a facet block that stopped meaning what it
-        # says. coord's ``overview_contract_check`` does the same, for the same
-        # reason: a surface that quietly returns an unmeasured number is worse
-        # than one that fails loudly.
-        logger.error(
-            "plan_library.reconciliation_contract_violated", violations=violations
-        )
+    except ReconciliationContractViolated as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail={
                 "error": "reconciliation_contract_violated",
-                "violations": violations,
+                "violations": exc.violations,
             },
-        )
-
-    items = [row for row in rows if row.slug in page_set]
-    meta = _walk_meta(
-        shown=len(items),
-        limit=limit,
-        total=len(remaining),
-        last=positions[page[-1]] if page else None,
-        fingerprint=fingerprint,
-        lower_bound=artifacts_truncated or units_truncated,
-    )
-    return ReconciliationResponse(
-        **meta.model_dump(),
-        items=items,
-        q=q,
-        document_axis_complete=document_missing == 0,
-        document_present_count=document_present,
-        document_missing_count=document_missing,
-        coord_available=coord_available,
-        work_unit_population_state=population_state,
-        # ``None`` whenever the arm ran — the reader pairs a reason with a
-        # failure and never with a result.
-        work_unit_population_reason=population_reason,
-        axis_c_computed_count=axis_c_computed,
-        facets=facets,
-    )
+        ) from exc
+    response.headers["Server-Timing"] = timer.server_timing()
+    return result
 
 
 # NOTE: declared BEFORE ``/{artifact_id}`` so the literal path wins the match.
@@ -3863,6 +961,8 @@ async def export_corpus(
                     "source_path": row.source_path,
                     "work_unit_slug": row.work_unit_slug,
                     "captured_by": row.captured_by,
+                    "tenant_id": str(row.tenant_id) if row.tenant_id else None,
+                    "tenant_source": row.tenant_source,
                     "updated_at": row.updated_at.isoformat()
                     if row.updated_at
                     else None,
@@ -4010,242 +1110,13 @@ async def list_plan_candidates(
     org_id = await _resolve_org_id(db, current_user)
     fingerprint = candidates_fingerprint(org_id, include_coord=include_coord)
     after = fingerprint.decode_param(cursor, surface="GET /plan-library/candidates")
-
-    # The coord half of the POPULATION, read once, before the population query
-    # that consumes it. ``None`` degrades the union to the artifact-only
-    # population — never to an empty one.
     probe: _CoordProbe | None = None
-    units: list[crud.CandidateWorkUnit] | None = None
-    units_truncated = False
-    population_reason: str | None = "not fetched (include_coord=false)"
     if include_coord:
         tenant_id = await _soft_tenant_id(request, actor_kind=principal.kind)
         probe = _CoordProbe(tenant_id, actor_kind=principal.kind)
-        units, population_reason, units_truncated = await probe.candidate_units()
-    population_state: WorkUnitPopulationState = "included"
-    if units is None:
-        population_state = "unavailable"
-    elif units_truncated:
-        population_state = "truncated"
-        population_reason = (
-            f"coord's work-unit list did not end within {_COORD_UNIT_MAX_PAGES} "
-            f"pages of {_COORD_UNIT_PAGE_LIMIT}; the work-unit half is a lower "
-            "bound, so this page's bound is not exact"
-        )
-
-    # Rate any plan whose rating predates the running rubric, so the
-    # ``difficulty`` a sweep routes on is current. Best-effort: a failure
-    # leaves the stored ratings (possibly NULL = unrated) and never takes the
-    # candidates down.
-    await _rerate_best_effort(db, org_id=org_id, route="candidates")
-
-    rows, total = await crud.list_plan_candidates(
-        db, org_id=org_id, after=after, limit=limit, work_units=units
+    return await list_candidates(
+        db, probe, org_id=org_id, fingerprint=fingerprint, after=after, limit=limit
     )
-
-    artifacts = [row.artifact for row in rows if row.artifact is not None]
-    ids = [artifact.id for artifact in artifacts]
-    depends = await crud.load_depends_on(db, ids)
-    chains = await crud.load_prompt_chains(db, ids)
-
-    links: dict[str, CandidateCoordLink] = {}
-    coord_available = True
-    if probe is not None:
-        # Per-slug reads are for the ARTIFACT-backed rows only. A work-unit-only
-        # row was produced BY the population read and already carries every
-        # coord field this route renders for it, so asking coord about it again
-        # would multiply the fan-out by exactly the factor the widened
-        # population unlocks. The artifact-backed rows keep the two-hop read
-        # unchanged: their citations are not in the list payload, and a modern
-        # coord fuses presence and citations into one round-trip anyway
-        # (``?with_citations=true`` / the agent door's unconditional inline),
-        # so serving their presence half from the list would save nothing and
-        # would cost the inline-citation short-circuit.
-        slugs = sorted({a.work_unit_slug for a in artifacts if a.work_unit_slug})
-        links = await _coord_links(slugs, probe)
-        coord_available = not probe.degraded
-
-    # Additive (Phase 7): work that has no plan yet. An unwritten follow-up is
-    # not an artifact, so it can NEVER appear in ``items`` — and before this it
-    # was invisible to the one read whose whole job is "what should I pick up
-    # next". The FIRST page of the follow-up walk, bounded by the same
-    # ``limit`` and reported alongside the whole queue's count;
-    # ``GET /plan-library/followups`` walks the rest.
-    followup_rows, followup_total = await crud.list_open_followups(
-        db, org_id=org_id, limit=limit
-    )
-    followup_anchors = await followups_crud.load_anchors(
-        db, (edge.id for edge, _ in followup_rows)
-    )
-    routing = await load_model_routing(db, org_id)
-
-    # Report-only on THIS route: before it carried the block, /candidates read
-    # neither the capture census nor the scan-root table, so a failure in
-    # either must not take the candidates down. A savepoint contains the failed
-    # statement; the block is then null with the reason beside it — UNKNOWN,
-    # never a healthy-looking default.
-    corpus_health: CorpusHealth | None = None
-    corpus_health_unavailable_reason: str | None = None
-    try:
-        async with db.begin_nested():
-            corpus_health = await _load_corpus_health(db, org_id=org_id)
-    except SQLAlchemyError as exc:
-        logger.warning(
-            "plan_library.candidates_corpus_health_read_failed",
-            error=type(exc).__name__,
-            exc_info=True,
-        )
-        corpus_health_unavailable_reason = (
-            f"read_failed: the corpus health block could not be read "
-            f"({type(exc).__name__}); the candidates are unaffected, and a null "
-            "block is UNKNOWN, not healthy."
-        )
-    # Every artifact-backed row's ``status_currency`` is a lookup into this
-    # block's rendered scan-root rows — read once, BEFORE the items, and a
-    # nulled block maps to ``unknown`` on every row with its reason.
-    currency_inputs = status_currency_inputs(
-        corpus_health.scan_roots if corpus_health is not None else None,
-        unavailable_reason=corpus_health_unavailable_reason,
-    )
-
-    now = datetime.now(UTC)
-    items: list[PlanCandidate] = []
-    for candidate in rows:
-        row = candidate.artifact
-        if row is None:
-            # ``PlanCandidateRow`` sets exactly one side, so no artifact means
-            # the work-unit arm produced this row — a plan coord knows about
-            # and the library has never captured.
-            if candidate.work_unit is not None:
-                items.append(_work_unit_candidate(candidate.work_unit, now))
-            continue
-
-        anchor = row.authored_at or row.created_at
-        if anchor.tzinfo is None:  # pragma: no cover — the column is timestamptz
-            anchor = anchor.replace(tzinfo=UTC)
-
-        if not include_coord:
-            coord_block = CandidateCoordLink(
-                work_unit_slug=row.work_unit_slug,
-                work_unit_state="unavailable" if row.work_unit_slug else "unlinked",
-                linked_prs_state="unavailable" if row.work_unit_slug else "unlinked",
-                unavailable_reason=(
-                    "not fetched (include_coord=false)" if row.work_unit_slug else None
-                ),
-            )
-        elif row.work_unit_slug:
-            coord_block = links.get(
-                row.work_unit_slug,
-                CandidateCoordLink(
-                    work_unit_slug=row.work_unit_slug,
-                    work_unit_state="unavailable",
-                    linked_prs_state="unavailable",
-                    unavailable_reason="coord unavailable",
-                ),
-            )
-        else:
-            coord_block = CandidateCoordLink()
-
-        items.append(
-            PlanCandidate(
-                id=row.id,
-                kind=row.kind,
-                kind_locked=row.kind_locked,
-                slug=row.slug,
-                title=row.title,
-                status=row.status,
-                repos=list(row.repos or []),
-                intent_refs=list(row.intent_refs or []),
-                source_repo=row.source_repo,
-                source_path=row.source_path,
-                work_unit_slug=row.work_unit_slug,
-                authored_at=row.authored_at,
-                created_at=row.created_at,
-                last_touched=row.updated_at,
-                age_days=round((now - anchor).total_seconds() / 86400.0, 3),
-                unmet_depends_on=[
-                    CandidateDependency(
-                        id=dep.id,
-                        kind=dep.kind,
-                        slug=dep.slug,
-                        title=dep.title,
-                        status=dep.status,
-                    )
-                    for dep in depends.get(row.id, [])
-                    if not crud.is_terminal_status(dep.status)
-                ],
-                prompt_chain=[
-                    CandidatePromptLink(
-                        id=producer.id,
-                        kind=producer.kind,
-                        slug=producer.slug,
-                        title=producer.title,
-                        relation=relation,
-                        depth=depth,
-                    )
-                    for producer, relation, depth in chains.get(row.id, [])
-                ],
-                coord=coord_block,
-                document_state="present",
-                difficulty=row.difficulty,
-                difficulty_conceptual=row.difficulty_conceptual,
-                difficulty_implementation=row.difficulty_implementation,
-                difficulty_source=row.difficulty_source,
-                content_sha256=row.content_sha256,
-                status_currency=_currency(row, currency_inputs),
-            )
-        )
-
-    meta = _walk_meta(
-        shown=len(items),
-        limit=limit,
-        total=total,
-        last=crud.candidate_position(rows[-1]) if rows else None,
-        fingerprint=fingerprint,
-        lower_bound=units_truncated,
-    )
-    return PlanCandidateResponse(
-        **meta.model_dump(),
-        items=items,
-        coord_available=coord_available,
-        work_unit_population_state=population_state,
-        # ``None`` whenever the arm ran in full — a reason is paired with a
-        # failure or a truncated walk, never with a whole result.
-        work_unit_population_reason=population_reason,
-        open_followups=[
-            open_followup(edge, origin, followup_anchors[edge.id], now)
-            for edge, origin in followup_rows
-        ],
-        open_followup_total=followup_total,
-        corpus_health=corpus_health,
-        corpus_health_unavailable_reason=corpus_health_unavailable_reason,
-        # Byte-identical on all three routes — one resolver, per organization.
-        model_tiers=routing.tiers,
-        model_selectors=dict(routing.selectors),
-        model_selector_vocabulary=MODEL_SELECTOR_VOCABULARY,
-    )
-
-
-async def _rerate_best_effort(
-    db: AsyncSession, *, org_id: UUID | None, route: str
-) -> tuple[crud.RerateOutcome | None, str | None]:
-    """Run :func:`crud.rerate_stale_plan_difficulty`; never raise.
-
-    Returns ``(outcome, None)``, or ``(None, reason)`` when the pass failed.
-    The rating is derived data a read may fill in, not the read's subject, so
-    a failure is logged and reported beside the answer rather than failing it.
-    """
-    try:
-        return await crud.rerate_stale_plan_difficulty(db, org_id=org_id), None
-    except SQLAlchemyError as exc:
-        await db.rollback()
-        logger.warning(
-            "plan_library.difficulty_rerate_failed",
-            route=route,
-            error=str(exc),
-            detail="serving the ratings stored before this read",
-        )
-        return None, f"{type(exc).__name__}: {_cap_reason(str(exc))}"
 
 
 # NOTE: declared BEFORE ``/{artifact_id}`` so the literal path wins the match.
@@ -4788,6 +1659,52 @@ async def export_work_artifact(
     )
 
 
+def _resolve_tenant(
+    device_ctx: DeviceTokenContext | None,
+) -> tuple[UUID | None, str]:
+    """Which COORD TENANT this write belongs to, and HOW that was established.
+
+    A different question from :func:`_resolve_org_id`, which answers "whose
+    organization scopes this write" for ACCESS CONTROL and is unchanged by
+    this. One operator's device can be bound to N coord tenants and still
+    resolve to ONE personal organization, so the org cannot stand in for the
+    tenant — the tenants' plans fuse and a shared stem overwrites across them.
+    Plan
+    ``2026-09-22-the-plan-corpus-has-no-tenant-axis-so-a-multi-bound-device-cannot-scope-its-plans``.
+
+    * **Device arm, claim present** → the verified claim, ``declared``.
+      The credential asserted it; nothing is inferred.
+    * **Device arm, claim ABSENT** → ``(None, "unknown")`` — deliberately NOT
+      a 401. Coord mints ``Claims.tenant_id`` as an ``Option``, so a
+      tenant-less device token is a supported credential, and refusing it
+      would break pushes that work today. ``GET /devices/me`` 401s on the
+      same absence because the tenant IS its answer; here it is one recorded
+      fact among many, and ``unknown`` is the vocabulary's word for it.
+    * **Operator arm** → ``(None, "unknown")``, always. A browser session
+      asserts no device tenant, and the request body is NOT a source: an
+      unverified UUID recorded as ``declared`` would be indistinguishable
+      from a cryptographically verified claim — the vocabulary has no word
+      for "asserted by a person" — which is the exact defect
+      ``tenant_source`` exists to prevent, and it would hand any operator a
+      way to stamp an arbitrary row ``ambiguous``. ``WorkArtifactUpsert``
+      therefore carries no ``tenant_id`` field at all and ``extra="forbid"``
+      422s one, exactly as it does for ``organization_id``. An operator edit
+      does not BLANK a tenant either — :func:`_settle_tenant` preserves what
+      the row already holds when a write asserts nothing.
+
+    A MALFORMED claim still 401s — that is ``tenant_id_optional``'s own
+    posture, and it is the right one: silently filing a broken credential's
+    row as ``unknown`` would put a real tenant's plan in the unattributed
+    bucket.
+    """
+    if device_ctx is None:
+        return None, "unknown"
+    claimed = device_ctx.tenant_id_optional
+    if claimed is None:
+        return None, "unknown"
+    return claimed, "declared"
+
+
 # ───────────────────────────── writes ─────────────────────────────
 
 
@@ -4800,7 +1717,9 @@ async def upsert_work_artifact(
     payload: WorkArtifactUpsert,
     response: Response,
     db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(get_audit_actor_user),
+    actor: tuple[ActorPrincipal, DeviceTokenContext | None] = Depends(
+        get_audit_actor_context
+    ),
 ) -> WorkArtifactUpsertResponse:
     """Insert or update one artifact.
 
@@ -4815,7 +1734,23 @@ async def upsert_work_artifact(
     a byte-identical re-post answers ``changed=false`` with
     ``X-Artifact-Unchanged: true``; a corrected ``status`` against a stored
     body answers ``changed=true`` and no header, with the version untouched.
+
+    **``tenant_id`` / ``tenant_source`` are NOT in that list, deliberately.**
+    They are not ordinary payload metadata: they are resolved from the
+    CREDENTIAL (:func:`_resolve_tenant`), and a write that asserts no tenant
+    PRESERVES what the row already holds rather than overwriting it with
+    ``unknown`` (:func:`~app.crud.work_artifact._settle_tenant`). Absence of
+    evidence is not evidence of absence, so an unattributed re-scan cannot
+    blank a recorded tenant — nor clear a contested flag.
+
+    A request that omits ``intent_refs`` keeps the stored list, whether or not
+    the body changed; ``[]`` clears it and ``null`` is a 422. Every other
+    metadata field is replaced by the request, omitted or not.
     """
+    principal, device_ctx = actor
+    current_user = principal.user
+    tenant_id, tenant_source = _resolve_tenant(device_ctx)
+
     computed = crud.compute_content_sha256(payload.body)
     if payload.content_sha256 is not None and payload.content_sha256 != computed:
         # The caller's digest disagrees with its own body. Rejecting is the
@@ -4844,12 +1779,20 @@ async def upsert_work_artifact(
             source_repo=payload.source_repo,
             work_unit_slug=payload.work_unit_slug,
             repos=payload.repos,
-            intent_refs=payload.intent_refs,
+            # Absent is "not asserted", never "empty": writers that do not know
+            # the field (the runner's scanner and write door) must not clear it.
+            intent_refs=(
+                payload.intent_refs
+                if "intent_refs" in payload.model_fields_set
+                else None
+            ),
             authored_at=payload.authored_at,
             captured_by=payload.captured_by,
             change_description=payload.change_description,
             created_by=_actor(current_user),
             kind_is_heuristic=payload.kind_is_heuristic,
+            tenant_id=tenant_id,
+            tenant_source=tenant_source,
         )
     except crud.AmbiguousArtifactKind as exc:
         # A heuristic scan whose kind-less key matched several rows with no

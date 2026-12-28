@@ -53,8 +53,7 @@ RETENTION_DAYS = 7
 PAGE_VIEW = "page_view"
 WEB_VITAL = "web_vital"
 
-#: The ten incident kinds of ``frontend/src/lib/telemetry/types.ts``
-#: (``ClientTelemetryKind``).
+#: The ten incident kinds: something went wrong on a page.
 IncidentKind = Literal[
     "console_error",
     "unhandled_rejection",
@@ -69,8 +68,10 @@ IncidentKind = Literal[
 ]
 
 #: Every kind the table stores: the incidents plus ``page_view`` and
-#: ``web_vital``. The migration's CHECK constraint spells out the same twelve
-#: (a revision imports no application code); a test pins the two equal.
+#: ``web_vital``. The beacon's ``ClientTelemetryKind``
+#: (``frontend/src/lib/telemetry/types.ts``) and the migration's CHECK
+#: constraint (a revision imports no application code) spell out the same
+#: twelve; a test pins all three equal.
 StoredKind = Literal[IncidentKind, "page_view", "web_vital"]
 
 INCIDENT_KINDS: tuple[str, ...] = get_args(IncidentKind)

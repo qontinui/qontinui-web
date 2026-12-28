@@ -250,7 +250,7 @@ def _assert_key_behaviour(engine: Engine) -> None:
         "Postgres not reachable at the conftest URL, so the client_allocation_id "
         "column and its unique index were NOT verified — only the revision "
         "source. This skip is not a pass. CI provisions a postgres service; "
-        "locally, point DATABASE_URL at a reachable instance."
+        "locally, point QONTINUI_TEST_PG_DSN at a throwaway instance."
     ),
 )
 def test_coord_agent_worktrees_client_allocation_id_01_round_trip() -> None:

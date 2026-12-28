@@ -11,7 +11,7 @@
  * carry an upgrade.
  */
 
-import { activeTenantWsParam, wsUrl } from "./base";
+import { withActiveTenant, wsUrl } from "./base";
 
 /**
  * The named subscriptions the web backend's coord-events bridge forwards
@@ -27,20 +27,15 @@ export type CoordEventSubscription = "merge" | "claims" | "branches";
 
 /**
  * WebSocket URL for the coord-events bridge,
- * `WS /api/v1/operations/coord-events/ws?subscribe=<name>&token=<jwt>`.
+ * `WS /api/v1/operations/coord-events/ws?subscribe=<name>`.
  * Same shape as `deviceStatusWsUrl` (`./deviceStatus.ts`): the backend
- * authenticates the operator from `token`, mints a tenant-scoped coord service
- * JWT, opens `wss://<coord>/ws?token=<minted>&subscribe=<name>` and relays
+ * authenticates the operator from the subprotocol bearer, mints a tenant-scoped coord service
+ * JWT, opens coord's `/ws?subscribe=<name>` with it and relays
  * every `{channel, payload}` frame verbatim. Replaces the direct
  * browser→coord sockets the strategy and merge-pipeline hooks used to open on
  * `NEXT_PUBLIC_COORD_WS_URL`, which coord's authenticated `/ws` refuses (plan
  * 2026-09-13-coord-publishes-agent-jwts-on-a-redis-channel-fronted-by-an-unauthenticated-ws-firehose).
  */
-export function coordEventsWsUrl(
-  subscribe: CoordEventSubscription,
-  token: string
-): string {
-  return wsUrl(
-    `/coord-events/ws?subscribe=${subscribe}&token=${encodeURIComponent(token)}${activeTenantWsParam()}`
-  );
+export function coordEventsWsUrl(subscribe: CoordEventSubscription): string {
+  return wsUrl(withActiveTenant(`/coord-events/ws?subscribe=${subscribe}`));
 }

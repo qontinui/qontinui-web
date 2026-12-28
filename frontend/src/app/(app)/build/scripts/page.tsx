@@ -21,7 +21,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import Editor from "@monaco-editor/react";
+import Editor from "@/components/ui/code-editor";
 import { FileCode, Code2, Save, Trash2, ChevronDown, Copy } from "lucide-react";
 import { AiGeneratorPanel } from "@/components/builders/AiGeneratorPanel";
 

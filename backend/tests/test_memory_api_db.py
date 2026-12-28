@@ -5,9 +5,8 @@ uses (``qontinui_test``, see ``tests/conftest.py``). Requires the
 pgvector extension — the ``coord.memory_records`` substrate is
 vector-typed by design (its migration hard-requires pgvector >= 0.5.0).
 When Postgres is unreachable or pgvector is unavailable, this module
-SKIPS (same graceful-degrade posture as conftest's vector-table
-handling); the pure-logic suites (rrf/redaction/auth/validation) still
-run everywhere.
+skips locally and FAILS in CI (``conftest.pgvector_test_engine``); the
+pure-logic suites (rrf/redaction/auth/validation) still run everywhere.
 
 The schema is created directly from test DDL mirroring the
 ``coord_memory_records`` migration (minus the FK to ``coord.tenants``,
@@ -34,6 +33,7 @@ import base64
 import hashlib
 import json
 import math
+import secrets
 from collections.abc import AsyncGenerator, Generator
 from datetime import UTC, datetime
 from typing import Any, cast
@@ -48,9 +48,7 @@ from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
-    create_async_engine,
 )
-from sqlalchemy.pool import NullPool
 
 from app.api.deps import get_async_db
 from app.api.v1.endpoints.memory import MemoryPrincipal, get_memory_tenant, router
@@ -61,7 +59,7 @@ from app.schemas.memory import (
 )
 from app.services import memory_store as store
 from app.services.memory_vectors import EMBEDDING_DIM, EMBEDDING_MODEL_TAG
-from tests.conftest import TEST_DATABASE_URL
+from tests.conftest import pgvector_test_engine
 
 # ---------------------------------------------------------------------------
 # Deterministic stub embedder standing in for the CLIENT's model — hashed
@@ -421,22 +419,10 @@ def _scalar(engine: AsyncEngine, sql: str, **params: Any) -> Any:
 
 
 @pytest.fixture(scope="module")
-def memory_engine() -> Generator[AsyncEngine, None, None]:
-    engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool, echo=False)
-    try:
-        _exec(engine, ["SELECT 1"])
-    except Exception as exc:  # pragma: no cover — infra-dependent
-        asyncio.run(engine.dispose())
-        pytest.skip(f"test PostgreSQL unavailable: {exc}")
-    try:
-        _exec(engine, ["CREATE EXTENSION IF NOT EXISTS vector"])
-    except Exception as exc:  # pragma: no cover — infra-dependent
-        asyncio.run(engine.dispose())
-        pytest.skip(f"pgvector unavailable in test PostgreSQL: {exc}")
-
-    _exec(engine, _SETUP_SQL)
-    yield engine
-    asyncio.run(engine.dispose())
+def memory_engine(
+    request: pytest.FixtureRequest,
+) -> Generator[AsyncEngine, None, None]:
+    yield from pgvector_test_engine(request, _SETUP_SQL)
 
 
 @pytest.fixture()
@@ -1391,6 +1377,92 @@ class TestStorageEffects:
         )
         assert "AKIAIOSFODNN7EXAMPLE" not in stored
         assert "[REDACTED:aws_key]" in stored
+
+    def test_a_url_password_is_redacted_before_storage(
+        self, mc: MemoryClient, db: AsyncEngine
+    ) -> None:
+        password = secrets.token_hex(12)
+        dsn = f"postgresql://app:{password}@db.internal:5432/app"
+        write = mc.client.post(
+            "/api/v1/memory/records",
+            json={"records": [_record(f"the suite connects to {dsn} by default")]},
+        )
+        stored = _scalar(
+            db,
+            "SELECT content FROM coord.memory_records WHERE memory_id = :m",
+            m=write.json()["records"][0]["memory_id"],
+        )
+        assert password not in stored
+        assert "[REDACTED:url_userinfo]" in stored
+        assert "@db.internal:5432/app" in stored
+
+    def test_json_after_a_url_is_stored_unchanged(
+        self, mc: MemoryClient, db: AsyncEngine
+    ) -> None:
+        contents = [
+            '{"url":"http://localhost:8000/x","n":1,"email":"a@example.com"}',
+            "{'repo':'https://github.com','o':'b@example.com'}",
+        ]
+        write = mc.client.post(
+            "/api/v1/memory/records",
+            json={"records": [_record(content) for content in contents]},
+        )
+        for record, content in zip(write.json()["records"], contents, strict=True):
+            stored = _scalar(
+                db,
+                "SELECT content FROM coord.memory_records WHERE memory_id = :m",
+                m=record["memory_id"],
+            )
+            assert stored == content
+
+    def test_secret_shapes_are_redacted_before_storage(
+        self, mc: MemoryClient, db: AsyncEngine
+    ) -> None:
+        password = secrets.token_hex(12)
+        contents = [
+            f'Server=d;Pwd="x;{password}\\";P=1',
+            f'{{"password": "{password}"}}',
+            f"DB_PASSWORD={password}",
+            f"it was ghp_{password}{password}",
+        ]
+        write = mc.client.post(
+            "/api/v1/memory/records",
+            json={"records": [_record(content) for content in contents]},
+        )
+        records = write.json()["records"]
+        assert len(records) == len(contents)
+        for record in records:
+            stored = _scalar(
+                db,
+                "SELECT content FROM coord.memory_records WHERE memory_id = :m",
+                m=record["memory_id"],
+            )
+            assert password not in stored
+            assert "[REDACTED:" in stored
+
+    def test_supersede_redacts_before_storage(
+        self, mc: MemoryClient, db: AsyncEngine
+    ) -> None:
+        write = mc.client.post(
+            "/api/v1/memory/records",
+            json={"records": [_record("the suite connects to a local database")]},
+        )
+        old_id = write.json()["records"][0]["memory_id"]
+        password = secrets.token_hex(12)
+        dsn = f"postgresql://app:{password}@db.internal:5432/app"
+        resp = mc.client.post(
+            f"/api/v1/memory/records/{old_id}/supersede",
+            json={"title": "note", "content": f"the suite connects to {dsn}"},
+        )
+        assert resp.status_code == 200
+        stored = _scalar(
+            db,
+            "SELECT content FROM coord.memory_records WHERE memory_id = :m",
+            m=resp.json()["memory_id"],
+        )
+        assert password not in stored
+        assert "[REDACTED:url_userinfo]" in stored
+        assert "@db.internal:5432/app" in stored
 
     def test_stats_shape_and_coverage(self, mc: MemoryClient) -> None:
         mc.client.post(

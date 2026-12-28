@@ -39,6 +39,7 @@ from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
+    constraint_state,
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
@@ -116,18 +117,10 @@ def _insert_edge(engine: Engine, *, outcome: str, to_node: str | None = _NODE) -
 
 def _definition(engine: Engine, name: str) -> str | None:
     """A CHECK's definition as Postgres holds it, or ``None`` when absent."""
-    with engine.connect() as conn:
-        value = conn.execute(
-            text(
-                """
-                SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c
-                 WHERE c.conrelid = 'project.journey_edge_observations'::regclass
-                   AND c.conname = :name
-                """
-            ),
-            {"name": name},
-        ).scalar_one_or_none()
-    return None if value is None else str(value)
+    state = constraint_state(
+        engine, "journey_edge_observations", name, schema="project"
+    )
+    return None if state is None else state.definition
 
 
 def _outcome_of(engine: Engine, edge_id: str) -> object:
@@ -202,7 +195,7 @@ def test_journey_05_downgrade_is_shaped_for_the_migration_classifier() -> None:
     not can_connect(admin_database_url()),
     reason=(
         "Postgres not reachable at the conftest URL. CI provisions a "
-        "postgres service; locally, point DATABASE_URL at a dev Postgres "
+        "postgres service; locally, point QONTINUI_TEST_PG_DSN at a throwaway Postgres "
         "before running this test."
     ),
 )

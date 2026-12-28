@@ -124,16 +124,16 @@ describe("ciStatus", () => {
     );
   });
 
-  it("ciStatusWsUrl is the absolute wss URL with the token encoded and the active tenant appended", () => {
+  it("ciStatusWsUrl is the absolute wss URL with the active tenant and no token", () => {
     window.localStorage.setItem("qontinui.active_tenant_id", "t 1");
-    expect(ciStatusWsUrl("a b&c")).toBe(
-      "wss://api.example.test/api/v1/operations/ci-status/ws?token=a%20b%26c&active_tenant=t%201"
+    expect(ciStatusWsUrl()).toBe(
+      "wss://api.example.test/api/v1/operations/ci-status/ws?active_tenant=t%201"
     );
   });
 
   it("ciStatusWsUrl carries no active_tenant when none is selected", () => {
-    expect(ciStatusWsUrl("tok")).toBe(
-      "wss://api.example.test/api/v1/operations/ci-status/ws?token=tok"
+    expect(ciStatusWsUrl()).toBe(
+      "wss://api.example.test/api/v1/operations/ci-status/ws"
     );
   });
 });

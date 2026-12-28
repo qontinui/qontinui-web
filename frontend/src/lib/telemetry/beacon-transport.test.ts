@@ -24,7 +24,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { installBeacon, uninstallBeacon } from "./beacon";
+import { installBeacon, setPage, uninstallBeacon } from "./beacon";
 
 const DSN = "https://abc123def456@o4509.ingest.de.sentry.io/1234567";
 const INGEST_HOST = "https://o4509.ingest.de.sentry.io";
@@ -619,11 +619,11 @@ describe("beacon transport honesty", () => {
       expect(installBeacon()).toBe(true);
       const err = new Error("boom");
       err.stack = `Error: boom\n    at alpha (${window.location.origin}/_next/app.js:10:5)`;
-      window.history.pushState({}, "", "/first");
+      setPage("/first", {});
       window.onerror?.("boom", undefined, undefined, undefined, err);
-      window.history.pushState({}, "", "/second");
+      setPage("/second", {});
       window.onerror?.("boom", undefined, undefined, undefined, err);
-      window.history.pushState({}, "", "/");
+      setPage("/", {});
       await flush();
       expect(sends(h)).toBe(2);
     });

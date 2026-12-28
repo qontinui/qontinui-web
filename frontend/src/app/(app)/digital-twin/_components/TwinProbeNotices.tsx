@@ -138,6 +138,42 @@ function RestrictedHeldNotice({
   );
 }
 
+/**
+ * What qualifies the "All parts" index's statuses, worded for a list of names
+ * rather than for the matrix's cells: the probe holds no reading at all
+ * (`probeUnread`), coord refuses every reading, or the statuses are the last
+ * answer, kept after a failed refresh. The last two can hold together. Both
+ * modes give the HTTP status only, as {@link TwinMapHeldNotice} does. Renders
+ * nothing when the list is a current reading.
+ */
+export function SubspaceIndexNotice({
+  probe,
+}: {
+  probe: ProbeAttempt & Pick<ProbeRead, "restricted">;
+}) {
+  const silence = probeUnread(probe);
+  const unread =
+    silence?.reason ?? (probe.restricted ? RESTRICTED_REASON : null);
+  return (
+    <>
+      {unread !== null && (
+        <UnknownReading
+          reason={unread}
+          consequence="every live-probed part below is UNKNOWN; the other parts keep their own status"
+          data-testid="digital-twin-index-unread"
+        />
+      )}
+      {silence === null && probe.refreshFailed && (
+        <UnknownReading
+          reason={`coord's live probe's latest read failed${statusSuffix(probe.error)}`}
+          consequence="the list below rests on its last answer, not a current reading"
+          data-testid="digital-twin-index-held"
+        />
+      )}
+    </>
+  );
+}
+
 /** What the operator is told the live cells show, for each way the probe can fail. */
 function operatorText(
   probe: Pick<ProbeRead, "failed" | "error" | "degraded" | "unanswered">

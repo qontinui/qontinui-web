@@ -1,9 +1,10 @@
 from uuid import UUID
 
 import structlog
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.automation_video import AutomationVideo
 from app.models.project import Project
 from app.schemas.project import ProjectCreate, ProjectUpdate
 from app.services.project_directory import ProjectDirectoryManager
@@ -139,6 +140,12 @@ async def update_project(
 async def delete_project(db: AsyncSession, project_id: UUID) -> bool:
     project = await get_project(db, project_id)
     if project:
+        # A video outlives its project, and its foreign key has no ON DELETE.
+        await db.execute(
+            update(AutomationVideo)
+            .where(AutomationVideo.project_id == project_id)
+            .values(project_id=None)
+        )
         # Delete project from database
         await db.delete(project)
         await db.commit()

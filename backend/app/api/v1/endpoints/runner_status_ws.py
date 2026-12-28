@@ -19,16 +19,19 @@ Response format:
 
 import asyncio
 import json
+from uuid import UUID
 
 import structlog
 from fastapi import APIRouter, Depends, WebSocket, status
 from redis import asyncio as aioredis
+from redis.asyncio.client import PubSub
 from starlette.websockets import WebSocketState
 
 from app.api.deps import accept_ws, get_current_user_from_ws, resolve_ws_bearer
 from app.api.v1.endpoints.devices import devices_to_wire
 from app.config.redis_config import get_redis
 from app.core.config import settings
+from app.core.redis_pubsub import release_pubsub
 from app.crud import runner_crud
 from app.websockets.safe_send import (
     BENIGN_SEND_EXCEPTIONS,
@@ -109,7 +112,37 @@ async def websocket_runner_status(
         )
 
     pubsub = redis.pubsub()
-    channel = f"runner:status:updates:{user.id}"
+    # Events can be hours apart, so only a pending receive notices a closed page.
+    tasks = [
+        asyncio.create_task(_forward_status(websocket, pubsub, user.id)),
+        asyncio.create_task(_until_disconnected(websocket)),
+    ]
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in tasks:
+            task.cancel()
+        try:
+            for result in await asyncio.gather(*tasks, return_exceptions=True):
+                if isinstance(result, Exception):
+                    logger.error(
+                        "runner_status_ws_task_failed",
+                        error=str(result),
+                        error_type=type(result).__name__,
+                        user_id=str(user.id),
+                    )
+        finally:
+            await release_pubsub(pubsub)
+
+
+async def _until_disconnected(websocket: WebSocket) -> None:
+    while (await websocket.receive())["type"] != "websocket.disconnect":
+        pass
+
+
+async def _forward_status(websocket: WebSocket, pubsub: PubSub, user_id: UUID) -> None:
+    """Forward the user's status events to the page until either side ends."""
+    channel = f"runner:status:updates:{user_id}"
 
     try:
         await pubsub.subscribe(channel)
@@ -127,7 +160,7 @@ async def websocket_runner_status(
                     logger.error(
                         "runner_status_ws_invalid_message",
                         error=str(e),
-                        user_id=str(user.id),
+                        user_id=str(user_id),
                     )
                 except BENIGN_SEND_EXCEPTIONS:
                     break
@@ -136,7 +169,7 @@ async def websocket_runner_status(
                         "runner_status_ws_send_failed",
                         error=str(e),
                         error_type=type(e).__name__,
-                        user_id=str(user.id),
+                        user_id=str(user_id),
                     )
                     if websocket.client_state != WebSocketState.CONNECTED:
                         break
@@ -148,8 +181,5 @@ async def websocket_runner_status(
             "runner_status_ws_error",
             error=str(e),
             error_type=type(e).__name__,
-            user_id=str(user.id),
+            user_id=str(user_id),
         )
-    finally:
-        await pubsub.unsubscribe(channel)
-        await pubsub.close()

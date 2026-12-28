@@ -1,7 +1,7 @@
 """coord.machine_dispatch_roles — admit ``testbed``, the new name of ``bench``
 
 Revision ID: mdroles_02
-Revises: coord_claude_acct_usage_03
+Revises: push_devices_client_build_01
 Create Date: 2026-10-10
 
 Amendment 2026-10-10 (A2, A5 Phase A step 2) of plan
@@ -86,7 +86,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "mdroles_02"
-down_revision: str | Sequence[str] | None = "coord_claude_acct_usage_03"
+down_revision: str | Sequence[str] | None = "push_devices_client_build_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

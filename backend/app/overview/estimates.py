@@ -61,7 +61,6 @@ from app.models.overview import (
     TaskEffort,
 )
 from app.overview import change_log
-from app.overview.milestones import detach_milestones
 from app.overview.permissions import OverviewAccess, get_overview_access
 from app.overview.resource import (
     ListResult,
@@ -71,7 +70,6 @@ from app.overview.resource import (
     StoreRefused,
 )
 from app.schemas.overview import (
-    PHASE_PROGRESS_FIELDS,
     AllocationRead,
     CalendarBreakRead,
     CostLineRead,
@@ -183,11 +181,6 @@ def _content(row: Estimate) -> EstimateContent:
                 planned_end=p.planned_end,
                 stated_working_weeks=p.stated_working_weeks,
                 gate_criteria=p.gate_criteria,
-                actual_start=p.actual_start,
-                actual_end=p.actual_end,
-                gate_status=p.gate_status,  # type: ignore[arg-type]
-                gate_decided_at=p.gate_decided_at,
-                gate_notes=p.gate_notes,
                 tasks=[
                     PhaseTaskRead(
                         id=t.id,
@@ -288,14 +281,7 @@ def _as_written(content: EstimateContent) -> EstimateContentWrite | None:
                 ],
                 "phases": [
                     {
-                        **p.model_dump(
-                            exclude={
-                                "id",
-                                "sort_order",
-                                "tasks",
-                                *PHASE_PROGRESS_FIELDS,
-                            },
-                        ),
+                        **p.model_dump(exclude={"id", "sort_order", "tasks"}),
                         "tasks": [
                             {
                                 **t.model_dump(exclude={"id", "sort_order", "efforts"}),
@@ -483,14 +469,12 @@ async def _replace_content(
     guaranteed by ``EstimateContentWrite``'s validator, so nothing here has to
     re-check it.
 
-    **A phase whose code is kept keeps its row** — its id, and with it the
-    progress recorded against it on the Timeline (actual dates, the gate's
-    outcome, ``progress_version``) and the milestones tied to it. Only its
-    plan fields are rewritten. A content write owns the plan and never the
-    progress, so a Save in the estimate editor cannot put back a gate outcome
-    somebody recorded since the editor loaded. A phase whose code is gone is
-    deleted with its progress (the change log's ``before`` keeps both), and
-    the milestones tied to it are detached first, each as a logged write.
+    **A phase whose code is kept keeps its row** — its id, and with it
+    whatever else is stored against it: the typed progress columns and the
+    ``overview.milestones`` rows naming it, both retired (nothing
+    writes them) with their stored values kept. Only its plan fields are
+    rewritten. A phase whose code is gone is deleted; the foreign key's
+    SET NULL unties any stored milestone.
     """
     db = ctx.db
     actor = ctx.access.actor
@@ -512,7 +496,6 @@ async def _replace_content(
     wanted = {p.code for p in content.phases}
     removed = [p.id for code, p in existing.items() if code not in wanted]
     kept_ids = [p.id for code, p in existing.items() if code in wanted]
-    await detach_milestones(ctx, removed)
 
     # Tasks (and so their efforts) and allocations hang off phases; a kept
     # phase's are rewritten like every other table, so they go first.
@@ -814,11 +797,9 @@ class EstimateStore:
         before = _to_read(row, with_content=True)
         if row.version != expected_version:
             raise StaleVersion(before)
-        # The milestones tied to its phases outlive it, detached as writes of
-        # their own; the FK's SET NULL is the backstop, not the path.
-        await detach_milestones(ctx, [p.id for p in row.phases])
         # The children cascade in Postgres (ON DELETE CASCADE) and in the ORM
-        # (delete-orphan), so one delete is enough.
+        # (delete-orphan), so one delete is enough. A stored milestone naming
+        # one of its phases outlives it, untied by the FK's SET NULL.
         await ctx.db.delete(row)
         await ctx.db.flush()
         return before

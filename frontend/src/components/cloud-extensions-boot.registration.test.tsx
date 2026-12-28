@@ -25,6 +25,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { stripComments } from "@/test/stripComments";
+
 /**
  * Every slot cloud-control fills, by kind. Listed in full so the OSS case can
  * assert the absence of each one by name: `getSlots()` used to expose the
@@ -183,10 +185,7 @@ describe("cloud-control extension registration", () => {
 describe("cloud-control extension registration — boot mount site", () => {
   function rootLayoutSource(): string {
     const file = path.resolve(process.cwd(), "src/app/layout.tsx");
-    return fs
-      .readFileSync(file, "utf8")
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/^\s*\/\/.*$/gm, "");
+    return stripComments(file, fs.readFileSync(file, "utf8"));
   }
 
   it("is imported and rendered by the root layout", () => {

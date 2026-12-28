@@ -58,31 +58,32 @@ export const OPERATIONS_BASE = "/api/v1/operations";
  * `NEXT_PUBLIC_API_URL` with its scheme translated, else (the same-origin
  * configuration) this page's own origin. That method documents what the
  * same-origin arm needs from the host in front of the app. Auth is not
- * this helper's business: each channel's builder puts its own `token` (and
- * {@link activeTenantWsParam}) into `path`, since a browser WebSocket cannot
- * set headers on the upgrade.
+ * this helper's business: the caller hands the URL and its token to
+ * `openBearerWebSocket` (`@/lib/ws-bearer`), and a token never enters a URL.
  */
 export function wsUrl(path: string): string {
   return `${ApiConfig.resolveWebSocketBaseUrl()}${OPERATIONS_BASE}${path}`;
 }
 
 /**
- * The dashboard tenant-switcher selection as a WS query param
- * (`&active_tenant=<id>`), or `""` when none is selected or storage is
- * unreadable. A browser WebSocket cannot send the `X-Qontinui-Active-Tenant`
+ * `path` with the dashboard tenant-switcher selection added as a WS query
+ * param (`active_tenant=<id>`), or `path` unchanged when none is selected or
+ * storage is unreadable. A browser WebSocket cannot send the `X-Qontinui-Active-Tenant`
  * header the REST calls carry (HttpClient attaches it from the same
  * localStorage key), so the WS bridges read `active_tenant` from the query
  * string instead; the backend membership-validates it. The one copy since
  * Phase 7 batch 7 deleted the private duplicate in
  * `components/operations/utils.ts`.
  */
-export function activeTenantWsParam(): string {
-  if (typeof window === "undefined") return "";
+export function withActiveTenant(path: string): string {
+  if (typeof window === "undefined") return path;
   try {
     const active = window.localStorage.getItem("qontinui.active_tenant_id");
-    return active ? `&active_tenant=${encodeURIComponent(active)}` : "";
+    if (!active) return path;
+    const separator = path.includes("?") ? "&" : "?";
+    return `${path}${separator}active_tenant=${encodeURIComponent(active)}`;
   } catch {
-    return "";
+    return path;
   }
 }
 

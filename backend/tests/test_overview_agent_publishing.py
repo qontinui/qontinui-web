@@ -1602,9 +1602,8 @@ def _estimate_body() -> dict[str, Any]:
 
 
 class TestDeviceWritesBeyondPages:
-    """Estimates, milestones and phase progress admit a device exactly as
-    pages do (``editing_roles``), and every write says which device and which
-    reported session made it."""
+    """Estimates admit a device exactly as pages do (``editing_roles``), and
+    every write says which device and which reported session made it."""
 
     @staticmethod
     def _attributed(rows: list[Any]) -> bool:
@@ -1629,58 +1628,13 @@ class TestDeviceWritesBeyondPages:
         assert [r.action for r in rows] == ["create", "update"]
         assert self._attributed(rows)
 
-    async def test_a_device_creates_revises_and_deletes_a_milestone(
-        self, agent: httpx.AsyncClient, async_db_session
-    ) -> None:
-        made = await agent.post(
-            f"{API}/milestones",
-            json={"title": "Pilot live", "target_date": "2026-03-02"},
-        )
-        assert made.status_code == 201, made.text
-        milestone = made.json()["item"]
-        moved = await agent.patch(
-            f"{API}/milestones/{milestone['id']}",
-            json={"target_date": "2026-03-09"},
-            headers={"If-Match": '"1"'},
-        )
-        assert moved.status_code == 200, moved.text
-        gone = await agent.delete(
-            f"{API}/milestones/{milestone['id']}", headers={"If-Match": '"2"'}
-        )
-        assert gone.status_code == 204, gone.text
-        rows = await _rows(async_db_session, "milestones")
-        assert [r.action for r in rows] == ["create", "update", "delete"]
-        assert self._attributed(rows)
-
-    async def test_a_device_records_a_phase_gate(
-        self, agent: httpx.AsyncClient, async_db_session
-    ) -> None:
-        made = await agent.post(f"{API}/estimates", json=_estimate_body())
-        assert made.status_code == 201, made.text
-        phase_id = made.json()["item"]["content"]["phases"][0]["id"]
-        recorded = await agent.patch(
-            f"{API}/phase-progress/{phase_id}",
-            json={"gate_status": "passed", "gate_decided_at": "2026-01-30"},
-            headers={"If-Match": '"1"'},
-        )
-        assert recorded.status_code == 200, recorded.text
-        assert recorded.json()["item"]["gate_status"] == "passed"
-        rows = await _rows(async_db_session, "phase_progress")
-        assert [r.action for r in rows] == ["update"]
-        assert self._attributed(rows)
-
-    async def test_a_viewer_device_writes_none_of_them(
+    async def test_a_viewer_device_writes_no_estimate(
         self, async_db_session, coord: FakeCoord, verified_devices
     ) -> None:
         async with _client(_app(async_db_session), token=VIEWER_TOKEN) as viewer:
             estimate = await viewer.post(f"{API}/estimates", json=_estimate_body())
-            milestone = await viewer.post(
-                f"{API}/milestones",
-                json={"title": "Pilot live", "target_date": "2026-03-02"},
-            )
-        for response in (estimate, milestone):
-            assert response.status_code == 403, response.text
-            assert response.json()["detail"]["error"] == "not_permitted"
+        assert estimate.status_code == 403, estimate.text
+        assert estimate.json()["detail"]["error"] == "not_permitted"
 
 
 class TestCostLedgerDeviceWrites:

@@ -374,7 +374,7 @@ interface RecoverLookupResult {
  * arms that are NOT "coord saw it" say precisely which they are, so a
  * `pending: null` (table absent) is never mistaken for "not installed".
  */
-export function describeRecoverLookup(
+function describeRecoverLookup(
   resp: PendingInstallationResponse | null,
   baseMessage: string
 ): RecoverLookupResult {

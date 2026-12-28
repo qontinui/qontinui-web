@@ -93,7 +93,7 @@ _SESSION = uuid.UUID("9d6f2a11-8c7e-4c3b-9f52-1a4e8b7c0d63")
     not can_connect(admin_database_url()),
     reason=(
         "Postgres not reachable at the conftest URL. CI provisions a "
-        "postgres service; locally, point DATABASE_URL at a dev Postgres "
+        "postgres service; locally, point QONTINUI_TEST_PG_DSN at a throwaway Postgres "
         "before running this test."
     ),
 )

@@ -85,7 +85,6 @@ from app.models.extraction import ExtractionAnnotation, ExtractionSession
 from app.models.feedback_score import FeedbackScore
 from app.models.finding_category_config import FindingCategoryConfig
 from app.models.image_asset import ImageAsset, ImageSlotCandidate
-from app.models.known_issue import KnownIssue
 from app.models.machine_display_name import MachineDisplayName
 from app.models.notification import (
     Notification,
@@ -157,7 +156,6 @@ from app.models.snapshot import (
     SnapshotRun,
 )
 from app.models.state_discovery_result import DiscoverySourceType, StateDiscoveryResult
-from app.models.state_machine_config import StateMachineConfig
 from app.models.state_transition import StateTransition
 from app.models.storage_usage import StorageUsage
 from app.models.sync_lock import SyncLock
@@ -184,7 +182,6 @@ from app.models.task_run import (  # New unified names; Backward compatibility a
 from app.models.task_run_verification_result import TaskRunVerificationResult
 from app.models.taste import TasteLabelClock, TastePair, TasteSettings
 from app.models.template_candidate import TemplateCandidate
-from app.models.test_result import TestResult, TestResultStatus
 from app.models.test_target import TestTarget
 from app.models.training_dataset import (
     AnnotationSource,
@@ -210,11 +207,6 @@ from app.models.ui_bridge_transition import UIBridgeTransition
 from app.models.unified_workflow import UnifiedWorkflow
 from app.models.usage_metric import UsageMetric
 from app.models.user import User
-from app.models.verification_test import (
-    VerificationTest,
-    VerificationTestCategory,
-    VerificationTestType,
-)
 from app.models.work_artifact import (
     WorkArtifact,
     WorkArtifactEdge,
@@ -228,7 +220,6 @@ from app.models.workflow_step_type import (
     StepTypeConfig,
     WorkflowPhaseConfig,
 )
-from app.models.workflow_test_association import TriggerPoint, WorkflowTestAssociation
 from app.models.workflow_variable import (
     VariableHistory,
     VariableScope,
@@ -428,14 +419,6 @@ __all__ = [
     "ReviewStatus",
     "ExportFormat",
     "ExportJobStatus",
-    # Verification Tests
-    "VerificationTest",
-    "VerificationTestType",
-    "VerificationTestCategory",
-    "TestResult",
-    "TestResultStatus",
-    "WorkflowTestAssociation",
-    "TriggerPoint",
     # Render Logging (Development Debugging)
     "RenderLog",
     "RenderImage",
@@ -463,8 +446,6 @@ __all__ = [
     "App",
     "AppDeployState",
     "TestTarget",
-    # State Machine Builder Configs
-    "StateMachineConfig",
     # Workflow Step Type Configs
     "StepTypeConfig",
     "GuiActionTypeConfig",
@@ -476,8 +457,6 @@ __all__ = [
     # Agent commands (account overrides of the runner's embedded defaults)
     "AgentTextUnit",
     "AgentTextUnitVersion",
-    # Known Issues (verified/discovered issues tracked across executions)
-    "KnownIssue",
     # Feedback Scores (Opik integration — quality metrics)
     "FeedbackScore",
     # Evaluation Datasets & Experiments (prompt variant evaluation)

@@ -106,8 +106,17 @@ async def read_users_me(
 # FastAPI-Users user-management routes (profile read/update).
 # Sign-up / password-reset / email-verify routers are intentionally NOT
 # included — Cognito's hosted UI owns those flows.
+_users_router = fastapi_users.get_users_router(UserRead, UserUpdate)
+# ``DELETE /api/v1/users/{user_id}`` is the one door that deletes a user: it
+# writes the audit row and answers 409 when the database refuses. The library's
+# own route does neither.
+_users_router.routes = [
+    route
+    for route in _users_router.routes
+    if getattr(route, "name", None) != "users:delete_user"
+]
 router.include_router(
-    fastapi_users.get_users_router(UserRead, UserUpdate),
+    _users_router,
     prefix="/users",
     tags=["users"],
 )

@@ -14,7 +14,8 @@
  *
  * The push channel is the one ABSOLUTE URL here: a Next.js rewrite does not
  * reliably carry a WebSocket upgrade, so {@link ciStatusWsUrl} is built on
- * `wsUrl()`, token and active tenant in the query string.
+ * `wsUrl()`, with the active tenant in the query string. The token is not in it:
+ * the caller opens it with `openBearerWebSocket`.
  *
  * Wire types are hand-written; each function names the handler it mirrors in
  * `backend/app/api/v1/endpoints/operations/__init__.py`.
@@ -26,7 +27,7 @@ import type {
   NotifyWhenGreenResponse,
 } from "@/components/operations/types";
 import type { CiHostingView } from "@/app/(app)/admin/coord/ci/_lib/hostedCiStatus";
-import { OPERATIONS_BASE, activeTenantWsParam, readJson, wsUrl } from "./base";
+import { OPERATIONS_BASE, readJson, withActiveTenant, wsUrl } from "./base";
 
 /**
  * `GET /ci/overview` — `get_ci_overview`, a proxy of coord's
@@ -88,14 +89,12 @@ export async function armNotifyWhenGreen(
 }
 
 /**
- * `WS /ci-status/ws?token=<jwt>` — `websocket_ci_status`. The backend
- * authenticates the operator from `token`, mints a tenant-scoped service JWT
+ * `WS /ci-status/ws` — `websocket_ci_status`. The backend authenticates the
+ * operator from the subprotocol bearer, mints a tenant-scoped service JWT
  * and bridges coord's CI-status channel. Absolute (see the module note).
  */
-export function ciStatusWsUrl(token: string): string {
-  return wsUrl(
-    `/ci-status/ws?token=${encodeURIComponent(token)}${activeTenantWsParam()}`
-  );
+export function ciStatusWsUrl(): string {
+  return wsUrl(withActiveTenant("/ci-status/ws"));
 }
 
 /**

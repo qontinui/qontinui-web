@@ -20,30 +20,28 @@ describe("operations WS URL builders", () => {
   });
 
   // The coord-events bridge derives from the operations base (http[s]:// →
-  // ws[s]://), carries the session token as `token=`, and adds the fixed
-  // subscription name that coord's closed set resolves server-side.
-  it("coordEventsWsUrl targets the backend bridge with subscribe + token", () => {
-    const url = coordEventsWsUrl("merge", "a b+c");
+  // ws[s]://) and adds the fixed subscription name that coord's closed set
+  // resolves server-side. The token is never in it.
+  it("coordEventsWsUrl targets the backend bridge with subscribe and no token", () => {
+    const url = coordEventsWsUrl("merge");
     expect(url).toMatch(/^wss?:\/\//);
     expect(url).toContain("/api/v1/operations/coord-events/ws?");
     expect(url).toContain("subscribe=merge");
-    // The token is URL-encoded; the subscription name never is (it is a
-    // closed-set literal).
-    expect(url).toContain(`token=${encodeURIComponent("a b+c")}`);
+    expect(url).not.toContain("token=");
     // Never coord's own socket, never a caller-chosen glob.
     expect(url).not.toContain("pattern=");
     expect(url).not.toContain("9870");
   });
 
   it("coordEventsWsUrl carries the merge name (coord maps it to events.merge.*)", () => {
-    expect(coordEventsWsUrl("merge", "t")).toContain("subscribe=merge&token=t");
+    expect(new URL(coordEventsWsUrl("merge")).search).toBe("?subscribe=merge");
   });
 
   it("coordEventsWsUrl is the exact absolute wss:// URL, with the active tenant appended", () => {
     vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.qontinui.io");
     window.localStorage.setItem("qontinui.active_tenant_id", "t-1");
-    expect(coordEventsWsUrl("merge", "a b")).toBe(
-      "wss://api.qontinui.io/api/v1/operations/coord-events/ws?subscribe=merge&token=a%20b&active_tenant=t-1"
+    expect(coordEventsWsUrl("merge")).toBe(
+      "wss://api.qontinui.io/api/v1/operations/coord-events/ws?subscribe=merge&active_tenant=t-1"
     );
   });
 });

@@ -134,9 +134,7 @@ function ModelSelect({
           id="sp-model"
           className={selectClass}
           value={workflow.model ?? ""}
-          onChange={(e) =>
-            updateWorkflow({ model: e.target.value || undefined })
-          }
+          onChange={(e) => updateWorkflow({ model: e.target.value || null })}
         >
           {models.map((opt) => (
             <option key={opt.value} value={opt.value}>
@@ -149,9 +147,7 @@ function ModelSelect({
           className="bg-zinc-800 border-zinc-700 text-zinc-200 text-sm"
           placeholder="Default"
           value={workflow.model ?? ""}
-          onChange={(e) =>
-            updateWorkflow({ model: e.target.value || undefined })
-          }
+          onChange={(e) => updateWorkflow({ model: e.target.value || null })}
         />
       )}
     </div>
@@ -367,13 +363,14 @@ function PerPhaseModelSelect({ workflow, updateWorkflow }: SettingRenderProps) {
     } else {
       delete phaseCfg[field];
     }
+    if (field === "provider") delete phaseCfg.model;
     if (!phaseCfg.provider && !phaseCfg.model) {
       delete current[phaseKey as keyof ModelOverrides];
     } else {
       (current as Record<string, ModelOverrideConfig>)[phaseKey] = phaseCfg;
     }
     updateWorkflow({
-      modelOverrides: Object.keys(current).length > 0 ? current : undefined,
+      modelOverrides: current,
     });
   };
 
@@ -381,12 +378,7 @@ function PerPhaseModelSelect({ workflow, updateWorkflow }: SettingRenderProps) {
     if (presetId === "custom") return;
     const preset = MODEL_PRESETS.find((p) => p.id === presetId);
     if (preset) {
-      updateWorkflow({
-        modelOverrides:
-          Object.keys(preset.overrides).length > 0
-            ? preset.overrides
-            : undefined,
-      });
+      updateWorkflow({ modelOverrides: preset.overrides });
     }
   };
 
@@ -455,7 +447,7 @@ function PerPhaseModelSelect({ workflow, updateWorkflow }: SettingRenderProps) {
             {hasOverrides && (
               <button
                 type="button"
-                onClick={() => updateWorkflow({ modelOverrides: undefined })}
+                onClick={() => updateWorkflow({ modelOverrides: {} })}
                 className="h-7 px-2 text-[11px] text-zinc-400 hover:text-red-400 border border-zinc-700 rounded hover:border-red-500/30 transition-colors"
               >
                 Reset
@@ -484,9 +476,6 @@ function PerPhaseModelSelect({ workflow, updateWorkflow }: SettingRenderProps) {
                   value={provider}
                   onChange={(e) => {
                     updatePhaseOverride(phase.key, "provider", e.target.value);
-                    if (e.target.value !== provider) {
-                      updatePhaseOverride(phase.key, "model", "");
-                    }
                   }}
                 >
                   <option value="">Inherit</option>

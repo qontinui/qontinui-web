@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  EndpointUnresolvedError,
+  resolveEndpoint,
+} from "../src/lib/errors/endpoint-unresolved";
 import {
   DEV_DEFAULTS,
   isDeployBuild,
@@ -118,6 +122,90 @@ describe("resolveUpstream", () => {
     expect(rewriteDestination(r, "/api/:path*")).not.toMatch(
       /localhost|127\.0\.0\.1/
     );
+  });
+});
+
+// The in-house telemetry ingest (plan
+// 2026-12-07-the-client-telemetry-beacon-reports-to-qontinui-web-not-sentry,
+// Phase 7, test 7). The beacon reports a wrong API address, so its own upstream
+// must never be derived from one.
+describe("resolveUpstream('telemetry')", () => {
+  const OTHER_ADDRESSES = {
+    BACKEND_URL: "https://backend.example",
+    NEXT_PUBLIC_API_URL: "https://api.example",
+    COORD_URL: "https://coord.example",
+  };
+  let warn;
+
+  beforeEach(() => {
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    [{ VERCEL_ENV: "production" }],
+    [{ QONTINUI_DEPLOY_BUILD: "1", NODE_ENV: "production" }],
+    [{ QONTINUI_DEPLOY_BUILD: "1", NODE_ENV: "development" }],
+    // Next refuses a websocket destination, so it counts as unset here too.
+    [{ VERCEL_ENV: "production", TELEMETRY_INGEST_UPSTREAM: "wss://i/ws" }],
+  ])(
+    "on a deploy build with only the other addresses set, is unresolved and warns once (%o)",
+    (env) => {
+      expect(
+        resolveUpstream("telemetry", { ...OTHER_ADDRESSES, ...env })
+      ).toEqual({
+        kind: "unresolved",
+        route: "/api/endpoint-unresolved/telemetry",
+      });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0].join(" ")).toContain(
+        "TELEMETRY_INGEST_UPSTREAM"
+      );
+    }
+  );
+
+  it("resolves its own variable, and warns about nothing", () => {
+    expect(
+      resolveUpstream("telemetry", {
+        ...OTHER_ADDRESSES,
+        VERCEL_ENV: "production",
+        TELEMETRY_INGEST_UPSTREAM: "https://ingest.example/",
+      })
+    ).toEqual({ kind: "url", url: "https://ingest.example" });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("is unresolved without a warning on a build that is not a deploy", () => {
+    expect(
+      resolveUpstream("telemetry", { ...OTHER_ADDRESSES, NODE_ENV: "test" })
+    ).toEqual({
+      kind: "unresolved",
+      route: "/api/endpoint-unresolved/telemetry",
+    });
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe("the runtime resolver that backend-rewrite.mjs mirrors", () => {
+  it.each(Object.keys(DEV_DEFAULTS))(
+    "agrees about %s: the variable and the development default",
+    (name) => {
+      expect(resolveEndpoint(name, undefined, "development")).toBe(
+        DEV_DEFAULTS[name]
+      );
+      const { envVar } = new EndpointUnresolvedError(name);
+      expect(
+        resolveUpstream(name, { [envVar]: "https://configured.example" })
+      ).toEqual({ kind: "url", url: "https://configured.example" });
+    }
+  );
+
+  it("knows all three", () => {
+    expect(Object.keys(DEV_DEFAULTS)).toEqual([
+      "backend",
+      "coord",
+      "telemetry",
+    ]);
   });
 });
 

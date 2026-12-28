@@ -252,7 +252,7 @@ async def main():
     print()
 
     # Create engine
-    engine = create_async_engine(db_url, echo=False)
+    engine = create_async_engine(db_url, echo=False, hide_parameters=True)
 
     try:
         # Step 1: Export users
@@ -277,7 +277,7 @@ async def main():
         await run_alembic_upgrade()
 
         # Create new engine after migrations
-        engine = create_async_engine(db_url, echo=False)
+        engine = create_async_engine(db_url, echo=False, hide_parameters=True)
 
         # Step 4: Import users
         await import_users(engine, users)
