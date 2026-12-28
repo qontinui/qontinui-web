@@ -21,6 +21,13 @@ describe("/privacy analytics notice", () => {
     );
   });
 
+  // Every request to the site passes through Cloudflare's edge and tunnel.
+  it("the privacy page says Cloudflare carries the traffic and processes IP addresses", () => {
+    expect(markup.replace(/\s+/g, " ")).toContain(
+      "Cloudflare, Inc. carries the traffic between your browser and this site, and so processes your IP address."
+    );
+  });
+
   it("the privacy page names Google Analytics while it runs", () => {
     expect(markup).toContain("Google Analytics");
   });

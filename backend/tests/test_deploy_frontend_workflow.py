@@ -6,10 +6,14 @@ The steps are extracted from the YAML and executed with stand-in ``docker``,
 
 from __future__ import annotations
 
+import http.server
+import json
 import os
 import re
 import shutil
 import subprocess
+import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -60,6 +64,9 @@ def run(step: str, tmp_path: Path, stubs: str, **env: str):
             "SMOKE_BASE_URL": "https://qontinui.io",
             "SMOKE_ENV_FILE": JOB["env"]["SMOKE_ENV_FILE"],
             "DEPLOY_SHA": NEW,
+            "REBUILT": "",
+            "NOT_REPEATED": "",
+            "SMOKE_CREDENTIALS_FILE": "",
             **{name: file.as_posix() for name, file in files.items()},
             **env,
         },
@@ -136,11 +143,177 @@ def test_a_rebuild_of_the_serving_commit_rolls_back_to_the_kept_image(tmp_path):
     assert f"frontend {NEW}" in files["CALLS"]
 
 
+@pytest.mark.parametrize("rc", [1, 3])
+def test_a_bad_rebuild_of_the_serving_commit_asks_for_the_old_image(tmp_path, rc):
+    code, _, files = run(
+        "Deploy on Nilan",
+        tmp_path,
+        stubs(serving=NEW, deploy_rc=rc),
+        REBUILT="true",
+    )
+    assert code == 1
+    assert "restore=true" in files["GITHUB_OUTPUT"]
+    assert "state=The rebuild of" in files["GITHUB_OUTPUT"]
+
+
+@pytest.mark.parametrize(
+    ("serving", "rebuilt", "rc"),
+    [(OLD, "true", 3), (NEW, "", 3), (NEW, "true", 2), (NEW, "true", 0)],
+    ids=["other-commit-served", "not-rebuilt", "refused", "healthy"],
+)
+def test_nothing_else_asks_for_the_old_image(tmp_path, serving, rebuilt, rc):
+    _, _, files = run(
+        "Deploy on Nilan",
+        tmp_path,
+        stubs(serving=serving, deploy_rc=rc),
+        REBUILT=rebuilt,
+    )
+    assert "restore=" not in files["GITHUB_OUTPUT"]
+
+
+def test_a_rebuild_is_what_the_build_step_reports(tmp_path):
+    build = STEPS["Build the frontend image"]["run"]
+    kept = build.index('docker tag "$tag" "$kept"')
+    assert (
+        kept < build.index('echo "rebuilt=true"') < build.index("docker buildx build")
+    )
+    assert STEPS["Deploy on Nilan"]["env"]["REBUILT"] == (
+        "${{ steps.build.outputs.rebuilt }}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("rc", "says"),
+    [(1, "FAILED on"), (2, "UNVERIFIED"), (3, "does not serve")],
+)
+def test_each_smoke_exit_states_what_production_is_in(tmp_path, rc, says):
+    # The step runs the smoke through `bash`.
+    code, _, files = run(
+        "Smoke the public site", tmp_path, f"bash() {{ return {rc}; }}"
+    )
+    assert code == 1
+    assert f"rc={rc}" in files["GITHUB_OUTPUT"]
+    assert says in files["GITHUB_OUTPUT"]
+
+
+def test_every_stated_failure_pages():
+    step = STEPS["Page on a failed deploy"]
+    for source in ("undo", "deploy", "smoke"):
+        assert f"steps.{source}.outputs.state" in step["if"]
+    assert re.findall(r"steps\.(\w+)\.outputs\.state", step["env"]["STATE"]) == [
+        "rollback",
+        "smoke",
+        "deploy",
+        "undo",
+    ]
+
+
+UNDO = "Refuse to undo a rollback that ran while this was queued"
+CREATED = "2026-01-01T10:00:00Z"
+LATER = "2026-01-01T10:05:00Z"
+EARLIER = "2026-01-01T09:00:00Z"
+
+
+def undo_step(tmp_path, *runs, readable: bool = True):
+    """Run the undo check against a stand-in GitHub API."""
+
+    class Api(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            body = (
+                {"created_at": CREATED}
+                if self.path.endswith("/actions/runs/1")
+                else {"workflow_runs": list(runs)}
+            )
+            self.send_response(200 if readable else 500)
+            self.end_headers()
+            self.wfile.write(json.dumps(body).encode())
+
+        def log_message(self, *_):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Api)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        return run(
+            UNDO,
+            tmp_path,
+            f'python3() {{ "{Path(sys.executable).as_posix()}" "$@"; }}',
+            GITHUB_API_URL=f"http://127.0.0.1:{server.server_port}",
+            GITHUB_REPOSITORY="o/r",
+            GITHUB_RUN_ID="1",
+            GH_TOKEN="x",
+        )
+    finally:
+        server.shutdown()
+
+
+def a_run(title="Deploy frontend [rollback]", **fields):
+    return {
+        "display_title": title,
+        "status": "completed",
+        "conclusion": "success",
+        "updated_at": LATER,
+        "html_url": "https://run.test/2",
+        **fields,
+    }
+
+
+@pytest.mark.parametrize(
+    "rollback",
+    [
+        a_run(),
+        a_run(conclusion="failure"),
+        a_run(status="in_progress", conclusion=None, updated_at=EARLIER),
+    ],
+    ids=["done", "failed", "running"],
+)
+def test_a_queued_deploy_does_not_undo_a_rollback(tmp_path, rollback):
+    code, _, files = undo_step(tmp_path, a_run(title="Deploy frontend"), rollback)
+    assert code == 1
+    assert "state=" in files["GITHUB_OUTPUT"]
+    assert "NOT deployed" in files["GITHUB_OUTPUT"]
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        a_run(updated_at=EARLIER),
+        a_run(title="Deploy frontend"),
+        a_run(conclusion="cancelled"),
+        a_run(status="queued", conclusion=None),
+    ],
+    ids=["earlier", "not-a-rollback", "cancelled", "still-queued"],
+)
+def test_any_other_run_does_not_stop_a_deploy(tmp_path, other):
+    code, output, _ = undo_step(tmp_path, other)
+    assert code == 0, output
+
+
+def test_an_unreadable_run_list_deploys_nothing(tmp_path):
+    code, _, files = undo_step(tmp_path, readable=False)
+    assert code == 1
+    assert "could not read" in files["GITHUB_OUTPUT"]
+
+
+def test_the_undo_check_guards_the_deploy():
+    names = list(STEPS)
+    assert names.index(UNDO) + 1 == names.index("Deploy on Nilan")
+    assert "github.run_attempt == 1" in STEPS[UNDO]["if"]
+    assert "[rollback]" in WORKFLOW["run-name"]
+
+
+def test_a_rollback_and_a_deploy_do_not_cancel_each_other():
+    assert JOB["concurrency"] == {
+        "group": "${{ inputs.rollback == 'true' && 'deploy-frontend-rollback'"
+        " || 'deploy-frontend' }}",
+        "cancel-in-progress": False,
+    }
+
+
 def test_only_a_known_bad_build_reaches_the_rollback():
     assert STEPS[ROLLBACK]["if"] == (
         "${{ failure() && (steps.smoke.outputs.rc == '1' || "
-        "(steps.deploy.outputs.rc == '1' && "
-        "steps.deploy.outputs.previous == env.DEPLOY_SHA)) }}"
+        "steps.deploy.outputs.restore == 'true') }}"
     )
 
 

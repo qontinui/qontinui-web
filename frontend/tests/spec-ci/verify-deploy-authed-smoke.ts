@@ -34,13 +34,13 @@
  * Reuses the Spec CI gate contract verbatim — the same console classifier
  * (`classifyConsole`) and same-origin 5xx scope (`isSameOriginServerError`).
  *
- * Exit codes (read by the workflow's gate + rollback steps):
- *   0 = all routes stayed authed + landmarks present + no critical console
- *       error + no same-origin 5xx.
- *   1 = a GENUINE finding (bounce to /login, missing landmark, console error,
- *       or same-origin 5xx) — eligible for rollback.
- *   2 = harness error (no env/creds, login failed, could not reach ANY authed
- *       route, or an unexpected throw) — must NOT trigger a rollback.
+ * Verdict (smoke-verdict.ts: exit code plus a marker line on stdout):
+ *   clean   (0) = all routes stayed authed + landmarks present + no critical
+ *       console error + no same-origin 5xx.
+ *   finding (1) = a GENUINE finding (bounce to /login, missing landmark, console
+ *       error, or same-origin 5xx) — eligible for rollback.
+ *   harness (2) = no env/creds, login failed, a route could not be loaded in two
+ *       tries, or an unexpected throw — must NOT trigger a rollback.
  */
 import { chromium, type Page } from "@playwright/test";
 import {
@@ -54,6 +54,7 @@ import {
   isSameOriginServerError,
   type ServerErrorEntry,
 } from "./server-error-policy";
+import { loadRoute, runSmoke, verdictOf, type Verdict } from "./smoke-verdict";
 
 /**
  * Authenticated routes with per-route landmark assertions. Each route is
@@ -214,7 +215,7 @@ async function login(
   };
 }
 
-async function main(): Promise<number> {
+async function main(): Promise<Verdict> {
   const base = (process.env.SMOKE_BASE_URL || "").replace(/\/$/, "");
   const apiBase = (process.env.PROD_API_BASE || "").replace(/\/$/, "");
   const email = process.env.QONTINUI_TEST_AUTO_LOGIN_EMAIL || "";
@@ -222,17 +223,17 @@ async function main(): Promise<number> {
 
   if (!base) {
     process.stderr.write("[authed-smoke] no SMOKE_BASE_URL (harness)\n");
-    return 2;
+    return "harness";
   }
   if (!apiBase) {
     process.stderr.write("[authed-smoke] no PROD_API_BASE (harness)\n");
-    return 2;
+    return "harness";
   }
   if (!email || !password) {
     process.stderr.write(
       "[authed-smoke] no QONTINUI_TEST_AUTO_LOGIN_EMAIL/_PASSWORD (harness)\n"
     );
-    return 2;
+    return "harness";
   }
   let baseOrigin: string;
   try {
@@ -241,7 +242,7 @@ async function main(): Promise<number> {
     process.stderr.write(
       `[authed-smoke] SMOKE_BASE_URL is not a URL: ${base}\n`
     );
-    return 2;
+    return "harness";
   }
   let apiOrigin: string | null = null;
   try {
@@ -256,7 +257,7 @@ async function main(): Promise<number> {
     process.stderr.write(
       "[authed-smoke] HARNESS: ci-bot login failed; not a deploy finding\n"
     );
-    return 2;
+    return "harness";
   }
   process.stderr.write("[authed-smoke] ci-bot login ok\n");
 
@@ -363,23 +364,22 @@ async function main(): Promise<number> {
   // Per-route findings: a bounce to /login (the gate kicked us out) or a
   // missing landmark after no-bounce (the page didn't actually render).
   const routeFindings: string[] = [];
-  let reachedAny = false;
+  const unchecked: string[] = [];
 
   for (const { route, landmark, landmarkDesc } of AUTHED_ROUTES) {
     currentRoute = route;
-    const url = `${base}${route}`;
-    try {
-      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 });
-    } catch (e) {
-      // A single nav throw is recorded but not by itself a behavioral finding
-      // (could be a transient timeout); total unreachability is the harness
-      // case handled by reachedAny below.
+    const recorded = [consoleErrors.length, serverErrors.length] as const;
+    const load = await loadRoute(page, `${base}${route}`, () => {
+      consoleErrors.length = recorded[0];
+      serverErrors.length = recorded[1];
+    });
+    if (load.kind === "not-loaded") {
+      unchecked.push(route);
       process.stderr.write(
-        `[authed-smoke] ${route} NAV-FAIL: ${e instanceof Error ? e.message : String(e)}\n`
+        `[authed-smoke] ${route} NOT CHECKED: ${load.reason}\n`
       );
       continue;
     }
-    reachedAny = true;
 
     // (a) bounce: a redirect to /login means the protected-route gate rejected
     // our seeded session — an authed regression. (b) landmark: the page must
@@ -408,13 +408,6 @@ async function main(): Promise<number> {
 
   await browser.close();
 
-  if (!reachedAny) {
-    process.stderr.write(
-      "[authed-smoke] HARNESS: could not reach ANY authed route on the new prod URL\n"
-    );
-    return 2;
-  }
-
   for (const e of consoleErrors) {
     process.stderr.write(
       `[authed-smoke] CONSOLE ${e.specId}: [${e.level}] ${e.text}\n`
@@ -432,25 +425,17 @@ async function main(): Promise<number> {
     process.stderr.write(`[authed-smoke] API-DIAGNOSTIC ${d}\n`);
   }
 
-  const clean =
-    routeFindings.length === 0 &&
-    consoleErrors.length === 0 &&
-    serverErrors.length === 0;
-  process.stderr.write(
-    `[authed-smoke] result: ${clean ? "CLEAN" : "FAIL"} ` +
-      `(${routeFindings.length} route findings, ${consoleErrors.length} console, ` +
-      `${serverErrors.length} same-origin 5xx across ${AUTHED_ROUTES.length} authed routes)\n`
+  const verdict = verdictOf(
+    routeFindings.length + consoleErrors.length + serverErrors.length,
+    unchecked.length
   );
-  return clean ? 0 : 1;
+  process.stderr.write(
+    `[authed-smoke] result: ${verdict} ` +
+      `(${routeFindings.length} route findings, ${consoleErrors.length} console, ` +
+      `${serverErrors.length} same-origin 5xx, ${unchecked.length} unchecked across ` +
+      `${AUTHED_ROUTES.length} authed routes)\n`
+  );
+  return verdict;
 }
 
-main()
-  .then((code) => process.exit(code))
-  .catch((err) => {
-    // An unexpected throw in the harness itself is a HARNESS error (2), not a
-    // behavioral finding — so it never triggers a rollback.
-    process.stderr.write(
-      `[authed-smoke] fatal harness error: ${err instanceof Error ? err.message : String(err)}\n`
-    );
-    process.exit(2);
-  });
+runSmoke("authed-smoke", main);

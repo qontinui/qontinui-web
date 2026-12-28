@@ -2,7 +2,8 @@
 #
 # Prove a built production frontend image by running it: the right commit, the
 # composed shape, not root, healthy, image optimisation working, and the visitor's
-# address reaching the backend it proxies to.
+# address reaching the backend it proxies to. Then smoke it in a browser with the
+# post-deploy smoke itself, which proves that smoke can run.
 #
 #   bash frontend/scripts/verify-frontend-image.sh IMAGE WEB_SHA CLOUD_CONTROL_SHA
 #
@@ -88,3 +89,18 @@ if docker history --no-trunc --format '{{.CreatedBy}}' "$IMAGE" | grep -E 'BACKE
   fail "docker history carries a build value"
 fi
 ok "docker history names no build value"
+
+# In the container's own network, because a page on plain http is a secure
+# context, as production is, only on a loopback address.
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SMOKE_BASE_URL=http://127.0.0.1:3000 SMOKE_DOCKER_NETWORK="container:$RUN" \
+  SMOKE_EXPECT_SHA='' SMOKE_CREDENTIALS_FILE='' SMOKE_RESULT_FILE='' \
+  bash "$here/post-deploy-smoke.sh" || fail "the post-deploy smoke of this container"
+ok "the post-deploy smoke runs, and is clean on this container"
+
+# The signed-in smoke has no account here; that it says so in its own words
+# proves it starts.
+rc=0
+said="$(docker run --rm qontinui-frontend-smoke:latest verify-deploy-authed-smoke.ts)" || rc=$?
+[ "$rc $said" = "2 SMOKE-RESULT harness" ] || fail "the signed-in smoke does not start (exit $rc, '$said')"
+ok "the signed-in smoke starts"

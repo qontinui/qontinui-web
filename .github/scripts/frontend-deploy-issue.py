@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One open issue while a frontend deploy is known bad (deploy-frontend.yml).
+"""One open issue while frontend deploys fail or go unverified (deploy-frontend.yml).
 
     frontend-deploy-issue.py page "<what state production is in>"
     frontend-deploy-issue.py resolve
@@ -20,7 +20,7 @@ import urllib.error
 import urllib.request
 
 LABEL = "frontend-deploy-rollback"
-TITLE = "deploy-frontend FAILED: frontend rolled back or bad deploy live"
+TITLE = "deploy-frontend FAILED: see the state below"
 
 
 def api(method: str, path: str, body: dict | None = None):
@@ -79,11 +79,12 @@ def main(argv: list[str]) -> int:
             {
                 "title": TITLE,
                 "labels": [LABEL],
-                "body": f"A frontend deploy failed.\n\n- **Run:** {run}\n"
+                "body": f"A frontend deploy run failed.\n\n- **Run:** {run}\n"
                 f"- **Commit:** {sha}\n- **State:** {state}\n\n"
-                "Every later deploy repeats this until the failing assertion is "
-                "fixed: check whether it is a real regression or a stale landmark "
-                "in `frontend/tests/spec-ci/verify-deploy-authed-smoke.ts`.\n\n"
+                "If a smoke found something, check whether it is a real "
+                "regression or a stale landmark in "
+                "`frontend/tests/spec-ci/verify-deploy-authed-smoke.ts`: every "
+                "later deploy repeats it until one of them is fixed.\n\n"
                 "_Filed by .github/workflows/deploy-frontend.yml; closed by the "
                 "next deploy whose public and signed-in smokes both pass._",
             },

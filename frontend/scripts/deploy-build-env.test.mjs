@@ -19,6 +19,7 @@ import {
   OPTIONAL,
   REFUSED,
   REQUIRED,
+  STATED,
   buildEnvDigest,
   readBuildEnv,
 } from "./deploy-build-env.mjs";
@@ -35,6 +36,8 @@ const COMPLETE = [
   "BACKEND_URL=http://web:8000",
   "COORD_URL=http://coord:9870",
   "NEXT_PUBLIC_API_URL=https://api.example.test",
+  "NEXT_PUBLIC_TELEMETRY_BEACON_ENABLED=1",
+  "NEXT_PUBLIC_UI_BRIDGE_REMOTE_COMMANDS=0",
 ].join("\n");
 
 function run(mode, text, ...rest) {
@@ -52,8 +55,34 @@ describe("deploy-build-env", () => {
       missing: [],
       refused: [],
       malformed: [],
+      unstated: [],
     });
     expect(run("check", COMPLETE).status).toBe(0);
+  });
+
+  it("warns of each absent optional name, and of no present one", () => {
+    const { output } = run(
+      "check",
+      `${COMPLETE}\nNEXT_PUBLIC_WS_URL=wss://x.test`
+    );
+    const warning = /^::warning.*$/m.exec(output)?.[0] ?? "";
+    for (const name of OPTIONAL)
+      expect(warning.includes(name), name).toBe(name !== "NEXT_PUBLIC_WS_URL");
+  });
+
+  it.each(
+    [
+      "NEXT_PUBLIC_TELEMETRY_BEACON_ENABLED",
+      "NEXT_PUBLIC_UI_BRIDGE_REMOTE_COMMANDS",
+    ].flatMap((name) => [
+      [name, "absent", ""],
+      [name, "neither 0 nor 1", `${name}=true`],
+    ])
+  )("refuses a file with %s %s", (name, _, line) => {
+    const text = COMPLETE.replace(new RegExp(`^${name}=.*$`, "m"), line);
+    const { status, output } = run("check", text);
+    expect(status).toBe(1);
+    expect(output).toContain(`must be stated as 0 or 1: ${name}`);
   });
 
   it.each(["BACKEND_URL", "COORD_URL", "NEXT_PUBLIC_API_URL"])(
@@ -127,7 +156,13 @@ describe("deploy-build-env", () => {
     scan(path.join(FRONTEND, "next.config.mjs"));
 
     expect(read.has("NEXT_PUBLIC_API_URL")).toBe(true);
-    const known = [...REQUIRED, ...OPTIONAL, ...REFUSED, ...GENERATED];
+    const known = [
+      ...REQUIRED,
+      ...STATED,
+      ...OPTIONAL,
+      ...REFUSED,
+      ...GENERATED,
+    ];
     expect([...read].filter((name) => !known.includes(name))).toEqual([]);
   });
 });
