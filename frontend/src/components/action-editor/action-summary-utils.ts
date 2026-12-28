@@ -1,3 +1,8 @@
+import {
+  imageNameFinder,
+  summarizeInputAction,
+} from "@/lib/action-schema/shared/input-summary";
+import { toLibraryFields } from "@/lib/action-schema/shared/library-fields";
 import type {
   Action,
   StateType,
@@ -11,7 +16,10 @@ export function getActionSummary(
   workflows: WorkflowType[],
   images: ImageType[]
 ): string {
-  const config = action.config as Record<string, unknown>;
+  const config = toLibraryFields(
+    action.type,
+    action.config as Record<string, unknown>
+  );
 
   switch (action.type) {
     case "FIND": {
@@ -156,237 +164,58 @@ export function getActionSummary(
       }
       return "No element selected";
     }
-    case "CLICK": {
-      const mouseButton = config.mouseButton as string | undefined;
-      const button = mouseButton?.toLowerCase() || "left";
-      const clickTarget = config.target as
-        | string
-        | { type?: string; imageId?: string; imageIds?: string[] }
-        | undefined;
-
-      // Helper to get image name by ID
-      const getImageName = (imgId: string): string | null => {
-        // Look for StateImage across all states
-        for (const state of states) {
-          const stateImage = state.stateImages?.find((si) => si.id === imgId);
-          if (stateImage) {
-            return stateImage.name.replace(
-              /\.(png|jpg|jpeg|gif|webp|svg)$/i,
-              ""
-            );
-          }
-        }
-        // Fall back to image library
-        const image = images.find((img) => img.id === imgId);
-        if (image) {
-          return image.name.replace(/\.(png|jpg|jpeg|gif|webp|svg)$/i, "");
-        }
-        return null;
-      };
-
-      // Handle object target format: { type: "StateImage" | "image", imageId?: string, imageIds?: string[] }
-      // Note: "StateImage" is @deprecated - use "stateImage" (lowercase) instead
-      if (clickTarget && typeof clickTarget === "object") {
-        const targetObj = clickTarget;
-        const targetType = targetObj.type;
-
-        if (
-          targetType === "StateImage" ||
-          targetType === "stateImage" ||
-          targetType === "image"
-        ) {
-          // Single imageId
-          if (targetObj.imageId) {
-            const name = getImageName(targetObj.imageId);
-            if (name) {
-              return `${button} click on ${name}`;
-            }
-            return `${button} click on image`;
-          }
-          // Multiple imageIds
-          if (targetObj.imageIds && targetObj.imageIds.length > 0) {
-            const names = targetObj.imageIds
-              .map((id) => getImageName(id))
-              .filter((n): n is string => n !== null);
-            if (names.length === 1) {
-              return `${button} click on ${names[0]}`;
-            } else if (names.length > 1) {
-              return `${button} click on ${names[0]} +${names.length - 1} more`;
-            }
-            return `${button} click on image`;
-          }
-          return `${button} click on StateImage (no image selected)`;
-        }
-
-        if (targetType === "lastFindResult") {
-          return `${button} click on last find result`;
-        }
-        if (targetType === "currentPosition") {
-          return `${button} click at current position`;
-        }
-        if (targetType === "coordinates") {
-          return `${button} click at coordinates`;
-        }
-
-        // Unknown object type
-        return `${button} click on ${targetType || "target"}`;
-      }
-
-      // Handle legacy string target format: "StateImage"
-      // Note: "StateImage" is @deprecated - use "stateImage" (lowercase) instead
-      if (clickTarget === "StateImage" || clickTarget === "stateImage") {
-        const clickImageIds = config.imageIds as string[] | undefined;
-        if (
-          clickImageIds &&
-          Array.isArray(clickImageIds) &&
-          clickImageIds.length > 0
-        ) {
-          const names: string[] = [];
-          for (const id of clickImageIds) {
-            const name = getImageName(id);
-            if (name) {
-              names.push(name);
-            }
-          }
-          if (names.length === 1) {
-            return `${button} click on ${names[0]}`;
-          } else if (names.length > 1) {
-            return `${button} click on ${names.length} images`;
-          }
-        }
-        return `${button} click on StateImage (no image selected)`;
-      }
-
-      // Handle other string targets
-      if (typeof clickTarget === "string") {
-        return `${button} click on ${clickTarget}`;
-      }
-
-      return `${button} click on target`;
-    }
+    case "CLICK":
     case "DOUBLE_CLICK":
-      return `Double click on ${(config.target as string | undefined) || "Last Find Result"}`;
     case "RIGHT_CLICK":
-      return `Right click on ${(config.target as string | undefined) || "Last Find Result"}`;
-    case "MOUSE_MOVE": {
-      const moveTarget = config.target as string | undefined;
-      if (moveTarget === "Coordinates") {
-        return `Move mouse to (${config.x as number}, ${config.y as number})`;
-      }
-      return `Move mouse to ${moveTarget || "target"}`;
-    }
-    case "MOUSE_DOWN": {
-      const downTarget = config.target as string | undefined;
-      const downButton = String(
-        config.mouseButton ?? config.button ?? "left"
-      ).toLowerCase();
-      if (downTarget === "Coordinates") {
-        return `Press ${downButton} button at (${config.x as number}, ${config.y as number})`;
-      }
-      return `Press ${downButton} button${downTarget ? ` at ${downTarget}` : ""}`;
-    }
-    case "MOUSE_UP": {
-      const upTarget = config.target as string | undefined;
-      const upButton = String(
-        config.mouseButton ?? config.button ?? "left"
-      ).toLowerCase();
-      if (upTarget === "Coordinates") {
-        return `Release ${upButton} button at (${config.x as number}, ${config.y as number})`;
-      }
-      return `Release ${upButton} button${upTarget ? ` at ${upTarget}` : ""}`;
-    }
-    case "KEY_PRESS": {
-      const key = config.key as string | undefined;
-      return key ? `Press key: ${key}` : "No key selected";
-    }
-    case "KEY_DOWN": {
-      const keyDown = config.key as string | undefined;
-      return keyDown ? `Hold key down: ${keyDown}` : "No key selected";
-    }
-    case "KEY_UP": {
-      const keyUp = config.key as string | undefined;
-      return keyUp ? `Release key: ${keyUp}` : "No key selected";
-    }
+    case "MOUSE_MOVE":
+    case "MOUSE_DOWN":
+    case "MOUSE_UP":
+    case "DRAG":
+    case "SCROLL":
+    case "VANISH":
+    case "KEY_PRESS":
+    case "KEY_DOWN":
+    case "KEY_UP":
+      return summarizeInputAction(
+        action.type,
+        config,
+        imageNameFinder(states, images)
+      );
     case "TYPE": {
-      const textSource = config.textSource as string | undefined;
-      if (textSource === "stateString") {
-        const selectedState = config.selectedState as string | undefined;
-        if (!selectedState) return "No state selected";
-        const state = states.find((s) => s.id === selectedState);
+      const typeConfig = config as {
+        text?: string;
+        textSource?: { stateId: string; stringIds: string[] };
+      };
+      if (typeConfig.textSource) {
+        const stateId = typeConfig.textSource.stateId;
+        if (!stateId) return "No state selected";
+        const state = states.find((s) => s.id === stateId);
         if (!state) return "Invalid state";
-
-        const selectedStateStrings = config.selectedStateStrings as
-          | string[]
-          | undefined;
-        if (
-          selectedStateStrings &&
-          selectedStateStrings.length > 0 &&
-          state.strings
-        ) {
-          // Get the actual string values
+        if (typeConfig.textSource.stringIds?.length > 0 && state.strings) {
           const selectedStrings = state.strings
-            .filter((s) => selectedStateStrings.includes(s.id))
+            .filter((s) => typeConfig.textSource!.stringIds.includes(s.id))
             .map((s) => s.value)
-            .filter((v) => v); // Remove empty values
-
+            .filter((v) => v);
           if (selectedStrings.length === 0) {
             return `No strings selected from ${state.name || state.id}`;
           }
-
-          // Join multiple strings with " | " and truncate if too long
           const combinedText = selectedStrings.join(" | ");
           const displayText =
             combinedText.length > 40
               ? combinedText.substring(0, 40) + "..."
               : combinedText;
-
           return `Type "${displayText.replace(/\n/g, "\u21B5").replace(/\t/g, "\u2192")}" (${state.name || state.id})`;
         } else {
           return `No strings selected from ${state.name || state.id}`;
         }
       } else {
-        const text = config.text as string | undefined;
-        if (!text) return "No text specified";
-        // Truncate long text and show special keys
+        if (!typeConfig.text) return "No text specified";
         const displayText =
-          text.length > 30 ? text.substring(0, 30) + "..." : text;
+          typeConfig.text.length > 30
+            ? typeConfig.text.substring(0, 30) + "..."
+            : typeConfig.text;
         return `Type "${displayText.replace(/\n/g, "\u21B5").replace(/\t/g, "\u2192")}"`;
       }
-    }
-    case "DRAG": {
-      const removedImageTo = config.removedImageTo as string | undefined;
-      if (removedImageTo) {
-        return `Drag from ${config.from as string} to [REMOVED: ${removedImageTo}]`;
-      }
-      return `Drag from ${config.from as string} to ${(config.to as string | undefined) || "target"}`;
-    }
-    case "SCROLL":
-      return `Scroll ${config.direction as string} ${(config.clicks ?? config.amount) as number} units`;
-    case "VANISH": {
-      const removedImage = config.removedImage as string | undefined;
-      if (removedImage) {
-        return `Wait for [REMOVED: ${removedImage}] to vanish`;
-      }
-      // Handle new target structure
-      const vanishTarget = config.target as
-        | { type?: string; imageId?: string }
-        | undefined;
-      const vanishImageId =
-        vanishTarget?.type === "image"
-          ? vanishTarget.imageId
-          : (config.image as string | undefined);
-      if (vanishImageId) {
-        const vanishImage = images.find((img) => img.id === vanishImageId);
-        if (vanishImage) {
-          const nameWithoutExtension = vanishImage.name.replace(
-            /\.(png|jpg|jpeg|gif|webp|svg)$/i,
-            ""
-          );
-          return `Wait for ${nameWithoutExtension} to vanish`;
-        }
-        return `Wait for ${vanishImageId} to vanish`;
-      }
-      return "No image selected";
     }
     case "GO_TO_STATE": {
       // Support both old 'states' key and new 'stateIds' key for backward compatibility
@@ -408,12 +237,11 @@ export function getActionSummary(
       return "No states selected";
     }
     case "RUN_WORKFLOW": {
-      const processId = config.process as string | undefined;
-      if (processId) {
-        const proc = workflows.find((p) => p.id === processId);
-        return proc ? proc.name : processId;
+      const workflowId = config.workflowId as string | undefined;
+      if (workflowId) {
+        return workflows.find((w) => w.id === workflowId)?.name ?? workflowId;
       }
-      return "No process selected";
+      return "No workflow selected";
     }
     case "IF": {
       const thenActions = config.thenActions as unknown[] | undefined;

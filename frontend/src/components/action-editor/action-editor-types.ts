@@ -11,7 +11,6 @@ export interface Action {
     | "MOUSE_MOVE"
     | "MOUSE_DOWN"
     | "MOUSE_UP"
-    | "MOUSE_SCROLL"
     // Pure keyboard actions
     | "KEY_DOWN"
     | "KEY_UP"

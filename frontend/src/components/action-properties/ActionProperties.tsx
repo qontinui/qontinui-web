@@ -18,6 +18,7 @@ import {
   mergeVariables,
 } from "@/lib/workflow-variables";
 import type { Workflow } from "@/lib/action-schema/action-types";
+import { withLibraryFields } from "@/lib/action-schema/shared/library-fields";
 import "./actions"; // Import to trigger registration
 
 interface ActionPropertiesProps {
@@ -35,10 +36,16 @@ interface ActionPropertiesProps {
  * maintainability.
  */
 export function ActionProperties({
-  action,
+  action: storedAction,
   onUpdateAction,
   workflow,
 }: ActionPropertiesProps) {
+  // The settings forms read and write only the library's names, so an edit
+  // stores the whole config under them
+  const action = useMemo(
+    () => storedAction && withLibraryFields(storedAction),
+    [storedAction]
+  );
   const {
     images,
     updateImageUsage,

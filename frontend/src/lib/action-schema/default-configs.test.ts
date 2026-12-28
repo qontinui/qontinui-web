@@ -44,6 +44,16 @@ describe("getDefaultConfig", () => {
     });
   });
 
+  it("aims a new mouse action where the library can carry it out", () => {
+    const here = { type: "currentPosition" };
+    expect(getDefaultConfig("CLICK").target).toEqual(here);
+    expect(getDefaultConfig("DOUBLE_CLICK")).toEqual({ target: here });
+    expect(getDefaultConfig("RIGHT_CLICK")).toEqual({ target: here });
+    expect(getDefaultConfig("MOUSE_MOVE")).toEqual({
+      target: { type: "lastFindResult" },
+    });
+  });
+
   it("gives each action a config of its own", () => {
     const first = getDefaultConfig("GO_TO_STATE");
     first.stateIds.push("s");

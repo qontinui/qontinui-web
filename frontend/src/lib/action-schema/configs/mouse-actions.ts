@@ -36,7 +36,7 @@ export interface ClickActionConfig {
   numberOfClicks?: number;
 
   /** How long to hold the button down in milliseconds */
-  hold_duration?: number;
+  pressDuration?: number;
 
   /** Verification after click */
   verify?: VerificationConfig;

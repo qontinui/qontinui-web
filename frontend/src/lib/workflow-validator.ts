@@ -10,6 +10,7 @@
  */
 
 import { Workflow, Action } from "./export-schema";
+import { toLibraryFields } from "@/lib/action-schema/shared/library-fields";
 
 /**
  * Get a human-readable display name for an action
@@ -393,7 +394,10 @@ function validateActionConfigs(
     if (!action || !action.config) continue;
 
     const actionName = getActionDisplayName(action);
-    const config = action.config as Record<string, unknown>;
+    const config = toLibraryFields(
+      action.type,
+      action.config as Record<string, unknown>
+    );
 
     // Validate IF actions
     if (action.type === "IF") {

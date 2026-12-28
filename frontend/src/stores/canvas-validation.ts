@@ -11,6 +11,7 @@
  * - Real-time validation as user edits
  */
 
+import { toLibraryFields } from "@/lib/action-schema/shared/library-fields";
 import {
   getActionOutputCount,
   type Workflow,
@@ -612,7 +613,10 @@ function validateActionConfigs(workflow: Workflow): ValidationError[] {
     }
 
     // Type-specific validation
-    const config = action.config as Record<string, unknown>;
+    const config = toLibraryFields(
+      action.type,
+      action.config as Record<string, unknown>
+    );
 
     // Type-specific validation using string checks instead of type enum
     if (action.type === "CLICK") {
@@ -629,37 +633,7 @@ function validateActionConfigs(workflow: Workflow): ValidationError[] {
         // Validate target completeness based on target type
         const target = config.target as Record<string, unknown> | string;
 
-        // Handle both string target and object target
-        if (typeof target === "string") {
-          // String targets require additional fields in config
-          // Note: "StateImage" is @deprecated - use "stateImage" (lowercase) instead
-          // We still accept "StateImage" for backward compatibility with old configs
-          if (
-            target === "StateImage" || // @deprecated - legacy uppercase format
-            target === "image" ||
-            target === "stateImage" // preferred format
-          ) {
-            const hasImageRef =
-              config.stateImageId ||
-              config.imageId ||
-              (Array.isArray(config.imageIds) &&
-                (config.imageIds as unknown[]).length > 0);
-            if (!hasImageRef) {
-              errors.push({
-                id: `incomplete-click-target-${action.id}`,
-                actionId: action.id,
-                type: "invalid_config",
-                severity: "error",
-                message: `${action.type} action "${action.name || action.id}" has target "${target}" but no image selected. Select a StateImage to click.`,
-                details: {
-                  actionId: action.id,
-                  actionType: action.type,
-                  targetType: target,
-                },
-              });
-            }
-          }
-        } else if (typeof target === "object" && target !== null) {
+        if (typeof target === "object" && target !== null) {
           // Object target with type field
           // Note: "StateImage" is @deprecated - use "stateImage" (lowercase) instead
           const targetType = target.type as string | undefined;
@@ -742,34 +716,6 @@ function validateActionConfigs(workflow: Workflow): ValidationError[] {
           message: `DRAG action "${action.name || action.id}" must have a source location`,
           details: { actionId: action.id, actionType: action.type },
         });
-      } else if (typeof source === "string") {
-        // String source requires additional fields
-        // Note: "StateImage" is @deprecated - use "stateImage" (lowercase) instead
-        if (
-          source === "StateImage" ||
-          source === "image" ||
-          source === "stateImage"
-        ) {
-          const hasSourceImageRef =
-            config.sourceStateImageId ||
-            config.sourceImageId ||
-            (Array.isArray(config.sourceImageIds) &&
-              (config.sourceImageIds as unknown[]).length > 0);
-          if (!hasSourceImageRef) {
-            errors.push({
-              id: `incomplete-drag-source-${action.id}`,
-              actionId: action.id,
-              type: "invalid_config",
-              severity: "error",
-              message: `DRAG action "${action.name || action.id}" has source "${source}" but no image selected`,
-              details: {
-                actionId: action.id,
-                actionType: action.type,
-                sourceType: source,
-              },
-            });
-          }
-        }
       } else if (typeof source === "object" && source !== null) {
         // Note: "StateImage" is @deprecated - use "stateImage" (lowercase) instead
         const sourceType = source.type as string | undefined;
@@ -810,34 +756,6 @@ function validateActionConfigs(workflow: Workflow): ValidationError[] {
           message: `DRAG action "${action.name || action.id}" must have a destination location`,
           details: { actionId: action.id, actionType: action.type },
         });
-      } else if (typeof destination === "string") {
-        // String destination requires additional fields
-        // Note: "StateImage" is @deprecated - use "stateImage" (lowercase) instead
-        if (
-          destination === "StateImage" ||
-          destination === "image" ||
-          destination === "stateImage"
-        ) {
-          const hasDestImageRef =
-            config.destStateImageId ||
-            config.destImageId ||
-            (Array.isArray(config.destImageIds) &&
-              (config.destImageIds as unknown[]).length > 0);
-          if (!hasDestImageRef) {
-            errors.push({
-              id: `incomplete-drag-destination-${action.id}`,
-              actionId: action.id,
-              type: "invalid_config",
-              severity: "error",
-              message: `DRAG action "${action.name || action.id}" has destination "${destination}" but no image selected`,
-              details: {
-                actionId: action.id,
-                actionType: action.type,
-                destType: destination,
-              },
-            });
-          }
-        }
       } else if (typeof destination === "object" && destination !== null) {
         // Note: "StateImage" is @deprecated - use "stateImage" (lowercase) instead
         const destType = destination.type as string | undefined;

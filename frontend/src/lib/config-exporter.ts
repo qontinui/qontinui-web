@@ -29,6 +29,7 @@ import type {
 import { Screenshot } from "../types/Screenshot";
 import type { ProjectSettings } from "../types/project-settings";
 import { createLogger } from "@/lib/logger";
+import { toLibraryFields } from "@/lib/action-schema/shared/library-fields";
 import { moveFlatFindOverrides } from "@/lib/action-schema/shared/find-overrides";
 import { getRetryCount } from "@/lib/action-schema/shared/retry-count";
 import type { ExecutionSettings } from "@/lib/action-schema/shared/timing-config";
@@ -447,9 +448,10 @@ export class ConfigExporter {
     states?: State[]
   ): ExportActionConfig {
     // Deep clone to avoid mutating frozen Immer state
-    const config = action.config
-      ? (structuredClone(action.config) as Record<string, unknown>)
-      : ({} as Record<string, unknown>);
+    const config = toLibraryFields(
+      action.type,
+      structuredClone(action.config ?? {}) as Record<string, unknown>
+    );
 
     // Projects saved before the overrides moved still hold them flat
     moveFlatFindOverrides(action.type, config);
@@ -480,54 +482,9 @@ export class ConfigExporter {
       }
     }
 
-    // Handle TYPE action: convert UI textSource format to schema format
-    if (action.type === "TYPE") {
-      // If textSource is the string "stateString", convert to TextSource object
-      if (config.textSource === "stateString") {
-        // Create TextSource object from UI fields
-        if (config.selectedState) {
-          config.textSource = {
-            stateId: config.selectedState as string,
-            stringIds: (config.selectedStateStrings as string[]) || [],
-            useAll: (config.useAllStateStrings as boolean) || false,
-          };
-        } else {
-          // No state selected, remove textSource
-          delete config.textSource;
-        }
-
-        // Clean up UI-specific fields
-        delete config.selectedState;
-        delete config.selectedStateStrings;
-        delete config.useAllStateStrings;
-      } else if (config.textSource === "manual") {
-        // Manual text mode - remove textSource field, keep text field only if non-empty
-        delete config.textSource;
-
-        // Remove empty text field
-        if (config.text !== undefined) {
-          const textValue = config.text;
-          if (
-            !textValue ||
-            (typeof textValue === "string" && !textValue.trim())
-          ) {
-            delete config.text;
-          }
-        }
-      }
-
-      // If textSource is an object (already converted), remove empty text field
-      if (typeof config.textSource === "object" && config.textSource !== null) {
-        if (config.text !== undefined) {
-          const textValue = config.text;
-          if (
-            !textValue ||
-            (typeof textValue === "string" && !textValue.trim())
-          ) {
-            delete config.text;
-          }
-        }
-      }
+    // The library types the text, when there is any, instead of a state's strings
+    if (action.type === "TYPE" && config.textSource) {
+      if (!String(config.text ?? "").trim()) delete config.text;
     }
 
     // Handle RUN_WORKFLOW action: convert UI field names to schema format
@@ -1198,13 +1155,21 @@ export class ConfigExporter {
       imageIdToName.set(img.id, img.name);
     });
 
+    // An action can also name an image by the state image that holds it
+    const stateImageIds = new Set(
+      (config.states || []).flatMap((state) =>
+        (state.stateImages || []).map((stateImage) => stateImage.id)
+      )
+    );
+
     // Check workflow actions for image references
     (config.workflows || []).forEach((workflow) => {
       (workflow.actions || []).forEach((action) => {
-        const imageId = this.extractImageIdFromAction(
+        for (const imageId of this.extractImageIdsFromAction(
           action as unknown as Record<string, unknown>
-        );
-        if (imageId && !validImageIds.has(imageId)) {
+        )) {
+          if (validImageIds.has(imageId) || stateImageIds.has(imageId))
+            continue;
           const location = `Workflow ${workflow.name || workflow.id}: Action ${action.type}`;
           errors.push(
             `${location} references non-existent image ID: ${imageId}`
@@ -1247,28 +1212,23 @@ export class ConfigExporter {
     return { errors, warnings, missingRefs };
   }
 
-  /**
-   * Extract image ID from action config (if any)
-   */
-  private extractImageIdFromAction(
-    action: Record<string, unknown>
-  ): string | null {
-    if (!action || !action.config) return null;
+  /** The image IDs that an action's config and its targets name. */
+  private extractImageIdsFromAction(action: Record<string, unknown>): string[] {
+    const config = action?.config as Record<string, unknown> | undefined;
+    if (!config) return [];
 
-    const config = action.config as Record<string, unknown>;
-
-    // FIND, CLICK, EXISTS, VANISH actions may have imageId
-    if (config.imageId && typeof config.imageId === "string") {
-      return config.imageId;
-    }
-
-    // Some actions may have target.imageId
-    const target = config.target as Record<string, unknown> | undefined;
-    if (target?.imageId && typeof target.imageId === "string") {
-      return target.imageId;
-    }
-
-    return null;
+    const targets = [config.target, config.source, config.destination] as Array<
+      { type?: string; imageId?: unknown; imageIds?: unknown } | undefined
+    >;
+    return [
+      config.imageId,
+      ...targets.flatMap((target) => [
+        target?.imageId,
+        ...(target?.type === "image" && Array.isArray(target.imageIds)
+          ? target.imageIds
+          : []),
+      ]),
+    ].filter((id): id is string => typeof id === "string" && id !== "");
   }
 
   /**

@@ -13,7 +13,7 @@ import { Plus } from "lucide-react";
 import { useAutomation } from "@/contexts/automation-context";
 import type { SequentialEditorProps } from "../types";
 import type { Action } from "@/lib/action-schema/action-types";
-import { getDefaultConfig } from "./sequential-editor-utils";
+import { getDefaultConfig } from "@/lib/action-schema/default-configs";
 import { AddActionDropdown } from "./_components/AddActionDropdown";
 import { ActionInsertButton } from "./_components/ActionInsertButton";
 import { ActionCard } from "./_components/ActionCard";

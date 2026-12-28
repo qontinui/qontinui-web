@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { useCanvasStore } from "@/stores/canvas";
 import { usePropertiesPanelStore } from "@/stores/properties-panel-store";
 import { useAutomation } from "@/contexts/automation-context";
+import { toLibraryFields } from "@/lib/action-schema/shared/library-fields";
 import type { Action as CanvasAction } from "@/lib/action-schema/action-types";
 import type { Action as PropertyAction } from "@/components/action-properties/types";
 
@@ -26,7 +27,10 @@ function canvasActionToPropertyAction(action: CanvasAction): PropertyAction {
   return {
     id: action.id,
     type: action.type as PropertyAction["type"],
-    config: action.config as Record<string, unknown>,
+    config: toLibraryFields(
+      action.type,
+      action.config as Record<string, unknown>
+    ),
   };
 }
 
