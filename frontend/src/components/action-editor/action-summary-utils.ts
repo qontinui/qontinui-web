@@ -277,19 +277,23 @@ export function getActionSummary(
     }
     case "MOUSE_DOWN": {
       const downTarget = config.target as string | undefined;
-      const downButton = config.button as string | undefined;
+      const downButton = String(
+        config.mouseButton ?? config.button ?? "left"
+      ).toLowerCase();
       if (downTarget === "Coordinates") {
-        return `Press ${downButton || "left"} button at (${config.x as number}, ${config.y as number})`;
+        return `Press ${downButton} button at (${config.x as number}, ${config.y as number})`;
       }
-      return `Press ${downButton || "left"} button${downTarget ? ` at ${downTarget}` : ""}`;
+      return `Press ${downButton} button${downTarget ? ` at ${downTarget}` : ""}`;
     }
     case "MOUSE_UP": {
       const upTarget = config.target as string | undefined;
-      const upButton = config.button as string | undefined;
+      const upButton = String(
+        config.mouseButton ?? config.button ?? "left"
+      ).toLowerCase();
       if (upTarget === "Coordinates") {
-        return `Release ${upButton || "left"} button at (${config.x as number}, ${config.y as number})`;
+        return `Release ${upButton} button at (${config.x as number}, ${config.y as number})`;
       }
-      return `Release ${upButton || "left"} button${upTarget ? ` at ${upTarget}` : ""}`;
+      return `Release ${upButton} button${upTarget ? ` at ${upTarget}` : ""}`;
     }
     case "KEY_PRESS": {
       const key = config.key as string | undefined;
@@ -357,7 +361,7 @@ export function getActionSummary(
       return `Drag from ${config.from as string} to ${(config.to as string | undefined) || "target"}`;
     }
     case "SCROLL":
-      return `Scroll ${config.direction as string} ${config.amount as number} units`;
+      return `Scroll ${config.direction as string} ${(config.clicks ?? config.amount) as number} units`;
     case "VANISH": {
       const removedImage = config.removedImage as string | undefined;
       if (removedImage) {

@@ -316,6 +316,94 @@ describe("Workflow Cloning", () => {
     expect(cloned.name).toBe(original.name);
     expect(cloned.format).toBe("graph");
   });
+
+  test("a cloned workflow refers to its own actions", () => {
+    const original = baseWorkflow({
+      actions: [
+        createAction(
+          "IF",
+          {
+            condition: { type: "expression", expression: "x" },
+            thenActions: ["a"],
+            elseActions: ["b"],
+          },
+          [0, 0],
+          { id: "if" }
+        ),
+        createAction("LOOP", { loopType: "FOR", actions: ["a", "b"] }, [0, 0], {
+          id: "loop",
+        }),
+        createAction(
+          "SWITCH",
+          {
+            expression: "x",
+            cases: [{ value: "a", actions: ["a"] }],
+            defaultActions: ["b", "elsewhere"],
+          },
+          [0, 0],
+          { id: "switch" }
+        ),
+        createAction(
+          "TRY_CATCH",
+          {
+            tryActions: ["a"],
+            catchActions: ["b"],
+            finallyActions: ["loop"],
+          },
+          [0, 0],
+          { id: "try" }
+        ),
+        type_("a"),
+        type_("b"),
+      ],
+    });
+    const before = structuredClone(original);
+
+    const cloned = cloneWorkflow(original);
+
+    const ids = cloned.actions.map((action) => action.id);
+    const [, loop, , , a, b] = ids;
+    expect(
+      new Set([...ids, "if", "loop", "switch", "try", "a", "b"]).size
+    ).toBe(12);
+    expect(cloned.actions.slice(0, 4).map((action) => action.config)).toEqual([
+      {
+        condition: { type: "expression", expression: "x" },
+        thenActions: [a],
+        elseActions: [b],
+      },
+      { loopType: "FOR", actions: [a, b] },
+      {
+        expression: "x",
+        cases: [{ value: "a", actions: [a] }],
+        defaultActions: [b, "elsewhere"],
+      },
+      { tryActions: [a], catchActions: [b], finallyActions: [loop] },
+    ]);
+    expect(original).toEqual(before);
+  });
+
+  test("a cloned workflow keeps connections of every type", () => {
+    const original = baseWorkflow({
+      actions: [click("a"), type_("b")],
+      connections: {
+        a: {
+          main: [],
+          finally: [[{ action: "b", type: "finally", index: 0 }]],
+        },
+      } as unknown as Workflow["connections"],
+    });
+
+    const cloned = cloneWorkflow(original);
+
+    const [a, b] = cloned.actions.map((action) => action.id);
+    expect(cloned.connections).toEqual({
+      [a!]: {
+        main: [],
+        finally: [[{ action: b, type: "finally", index: 0 }]],
+      },
+    });
+  });
 });
 
 // ============================================================================

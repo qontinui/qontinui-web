@@ -13,7 +13,7 @@ import { VerificationConfig } from "../shared/verification-config";
  */
 export interface ClickActionConfig {
   /**
-   * Click target - can be:
+   * Click target: a target object, or in projects saved before that one of:
    * - "Last Find Result": Click on the last found image
    * - "Current Position": Click at current mouse position (pure action)
    * - "Coordinates": Click at specific X,Y coordinates
@@ -21,7 +21,7 @@ export interface ClickActionConfig {
    * - "StateRegion": Click on a state region
    * - "StateLocation": Click on a state location
    */
-  target?: string;
+  target?: TargetConfig | string;
 
   /** X coordinate (used when target is "Coordinates") */
   x?: number;
