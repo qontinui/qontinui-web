@@ -273,10 +273,12 @@ describe("ActionExpectationsEditor", () => {
     it("is empty and names the run's default when unset", () => {
       const { field } = show("FIND");
       expect(field).toHaveValue(null);
-      expect(field).toHaveAccessibleDescription("Uses the run's default");
+      expect(field).toHaveAccessibleDescription(
+        "Uses the run's default, unless it waited for a timeout"
+      );
     });
 
-    it.each(["CLICK", "SHELL"])(
+    it.each(["CLICK", "SHELL", "RAG_FIND"])(
       "says that %s is not repeated after acting when unset",
       (type) => {
         expect(show(type).field).toHaveAccessibleDescription(
