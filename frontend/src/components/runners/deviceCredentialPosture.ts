@@ -229,7 +229,7 @@ export interface KeyWarning {
   text: string;
 }
 
-/** What is wrong with a key coord's last successful read described. */
+/** What is wrong with the key, by the last successful overview read. */
 function keyWarning(
   overview: DeviceCredentialOverviewRow | undefined,
   authorizedSince: boolean,
@@ -273,7 +273,7 @@ export interface CredentialView {
   needsAuthentication: boolean;
 }
 
-/** One rule for the row and its expanded panel, so they cannot disagree. */
+/** One rule for the row and its expanded panel. */
 export function credentialView(
   { credential }: DevicePosture,
   overview: DeviceCredentialOverviewRow | undefined,

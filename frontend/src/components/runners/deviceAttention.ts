@@ -82,8 +82,9 @@ export function buildDeviceEntries(
 }
 
 /**
- * The collapsed group: never seen, or replaced by a newer registration. A row
- * registered within the last day is never in it, so never bulk-removed.
+ * The collapsed group: never seen, or replaced by a newer registration. A
+ * never-seen row registered within the last day may still be mid-setup, so it
+ * is not in the group and cannot be bulk-removed.
  */
 export function isLeftover(entry: DeviceEntry): boolean {
   return (

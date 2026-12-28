@@ -246,9 +246,10 @@ export function DeviceCredentialPanel({
           data-testid="device-credential-revoked"
           title={absoluteTime(overview.credential_revoked_at)}
         >
-          Revoked {relativeTime(overview.credential_revoked_at, { now })} — this
-          runner&apos;s credentials can no longer be renewed until you
-          authenticate it again.
+          Revoked {relativeTime(overview.credential_revoked_at, { now })}
+          {overviewState === "ok"
+            ? " — this runner's credentials can no longer be renewed until you authenticate it again."
+            : ", as of the last successful read. Whether it still is, is unknown."}
         </p>
       )}
 

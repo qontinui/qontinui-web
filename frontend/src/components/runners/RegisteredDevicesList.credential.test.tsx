@@ -911,13 +911,16 @@ describe("RegisteredDevicesList credential panel", () => {
         within(row).getByTestId("device-authenticate-button")
       ).toHaveAccessibleName(/^Authenticate: runner-box-a /);
 
+      act(() => within(row).getByRole("button", { expanded: false }).click());
+      const line = within(row).getByTestId("device-credential-revoked");
+      expect(line).toHaveTextContent("can no longer be renewed");
+
       await act(() => vi.advanceTimersByTimeAsync(31_000));
       expect(screen.getByTestId("devices-key-unknown")).toBeInTheDocument();
       expect(within(row).queryByTestId("device-key-warning")).toBeNull();
       expect(row).not.toHaveTextContent("needs you");
-      expect(
-        within(row).queryByTestId("device-authenticate-button")
-      ).toBeNull();
+      expect(line).toHaveTextContent("as of the last successful read");
+      expect(line).not.toHaveTextContent("can no longer be renewed");
     } finally {
       vi.useRealTimers();
     }
