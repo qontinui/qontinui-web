@@ -256,7 +256,9 @@ jobs:
             echo "::notice::the build environment changed since $tag was built; rebuilding it"
             # One already here is from a rebuild that never went clean: it is
             # the original image, so it is not overwritten.
-            serving=$(docker inspect -f '{{.Config.Image}}' qontinui-prod-frontend 2>/dev/null || true)
+            # Only what runs has served: a failed first deploy leaves its container
+            # behind, down, restarting or unhealthy.
+            serving=$(docker inspect -f '{{if and .State.Running (not .State.Restarting) (or (not .State.Health) (ne .State.Health.Status "unhealthy"))}}{{.Config.Image}}{{end}}' qontinui-prod-frontend 2>/dev/null || true)
             if [ "$serving" = "$tag" ] && ! docker image inspect "$kept" >/dev/null 2>&1; then
               docker tag "$tag" "$kept"
             fi
@@ -334,7 +336,7 @@ jobs:
           set -uo pipefail
           failed() { echo "state=$1" >> "$GITHUB_OUTPUT"; echo "::error::$1"; exit 1; }
           # What serves now, for the smoke's rollback. Empty on a first deploy.
-          before=$(docker inspect -f '{{.Config.Image}}' qontinui-prod-frontend 2>/dev/null || true)
+          before=$(docker inspect -f '{{if .State.Running}}{{.Config.Image}}{{end}}' qontinui-prod-frontend 2>/dev/null || true)
           before="${before#"$IMAGE:"}"
           [[ "$before" =~ ^[0-9a-f]{40}$ ]] || before=""
           echo "previous=$before" >> "$GITHUB_OUTPUT"
@@ -482,8 +484,29 @@ jobs:
         if: ${{ cancelled() }}
         run: echo "::warning::job cancelled or timed out; deploy.sh, if it had started, keeps running as root on Nilan and rolls back by itself. Read $HOST_LOGS and /data/prod/logs/deploy-interrupted.log there."
 
-      # The rebuilt image is smoke-clean, so the one it replaced is not needed.
-      # Dangling images are intermediate leftovers; deploy.sh keeps the tags.
+      # A rebuild that was never deployed (deploy.sh refused, the undo check did,
+      # or the job was cancelled) must not keep the commit's tag: a later rollback
+      # to that commit would start an image that never ran. If what runs IS the
+      # kept image, it gets its tag back, and a re-run rebuilds.
+      - name: Put the running image back on its tag
+        if: ${{ always() }}
+        run: |
+          set -euo pipefail
+          read -r serving running_id < <(docker inspect -f '{{if .State.Running}}{{.Config.Image}} {{.Image}}{{end}}' qontinui-prod-frontend 2>/dev/null) || true
+          case "${serving:-}" in "$IMAGE":*) ;; *) exit 0 ;; esac
+          kept="$IMAGE-pre-rebuild:${serving##*:}"
+          kept_id=$(docker image inspect -f '{{.Id}}' "$kept" 2>/dev/null || true)
+          tag_id=$(docker image inspect -f '{{.Id}}' "$serving" 2>/dev/null || true)
+          if [ -n "$kept_id" ] && [ "$kept_id" = "$running_id" ] && [ "$tag_id" != "$kept_id" ]; then
+            docker tag "$kept" "$serving"
+            docker image rm "$kept" >/dev/null 2>&1 || true
+            echo "::notice::the rebuild of ${serving##*:} was never deployed; its tag names the running image again"
+          fi
+
+      # The rebuilt image is smoke-clean, so the one it replaced is not needed, and
+      # neither is one kept for a commit production has left. Nothing running =
+      # nothing known, so those stay. Dangling images are intermediate leftovers;
+      # deploy.sh keeps the tags.
       - name: Clean up images
         if: ${{ always() }}
         continue-on-error: true
@@ -492,5 +515,12 @@ jobs:
         run: |
           if [ "$SMOKE_RC" = "0" ]; then
             docker image rm "$IMAGE-pre-rebuild:$DEPLOY_SHA" >/dev/null 2>&1 || true
+          fi
+          serving=$(docker inspect -f '{{if .State.Running}}{{.Config.Image}}{{end}}' qontinui-prod-frontend 2>/dev/null || true)
+          if [ -n "$serving" ]; then
+            docker image ls --filter "reference=$IMAGE-pre-rebuild" --format '{{.Repository}}:{{.Tag}}' |
+              while read -r kept; do
+                [ "$kept" = "$IMAGE-pre-rebuild:${serving##*:}" ] || docker image rm "$kept" >/dev/null 2>&1 || true
+              done
           fi
           docker image prune -f
