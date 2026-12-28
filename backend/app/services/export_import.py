@@ -166,8 +166,12 @@ class ExportImportService:
         merged = existing.copy()
 
         merged["version"] = new.get("version", existing.get("version", "1.0.0"))
-        merged["metadata"] = new.get("metadata", existing.get("metadata", {}))
-        merged["metadata"]["modified"] = datetime.now(UTC).isoformat()
+        # The import fills in only what the project does not say about itself
+        merged["metadata"] = {
+            **(new.get("metadata") or {}),
+            **(existing.get("metadata") or {}),
+            "modified": datetime.now(UTC).isoformat(),
+        }
 
         merged["images"] = self._merge_by_id(
             existing.get("images", []), new.get("images", [])

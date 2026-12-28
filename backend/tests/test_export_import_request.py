@@ -99,6 +99,45 @@ async def test_import_accepts_configuration_and_merge(door: _Import) -> None:
 
 
 @pytest.mark.asyncio
+async def test_merge_keeps_what_the_project_says_about_itself(door: _Import) -> None:
+    own = {
+        "name": "My project",
+        "author": "Ann",
+        "created": "2025-05-05T00:00:00Z",
+        "modified": "2025-05-05T00:00:00Z",
+        "tags": ["login"],
+    }
+    door.project.configuration["metadata"] = own
+    imported = _configuration("new")
+    imported["metadata"]["description"] = "Made by a generator"
+
+    response = await door.send({"configuration": imported, "merge": True})
+
+    assert response.status_code == 200, response.text
+    merged = dict(door.project.configuration["metadata"])
+    assert merged.pop("modified") > "2026-01-01"
+    assert merged == {
+        "name": "My project",
+        "author": "Ann",
+        "created": "2025-05-05T00:00:00Z",
+        "tags": ["login"],
+        "description": "Made by a generator",
+    }
+
+
+@pytest.mark.asyncio
+async def test_merge_accepts_a_project_as_the_editor_stores_it(door: _Import) -> None:
+    """The editor stores an image by URL, which an exported file never does."""
+    image = {"id": "i", "name": "a.png", "url": "https://images.test/a.png"}
+    door.project.configuration["images"] = [image]
+
+    response = await door.send({"configuration": _configuration("new"), "merge": True})
+
+    assert response.status_code == 200, response.text
+    assert door.project.configuration["images"] == [image]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("merge", [{}, {"merge": False}])
 async def test_import_replaces_the_configuration_unless_told_to_merge(
     door: _Import, merge: dict[str, bool]
