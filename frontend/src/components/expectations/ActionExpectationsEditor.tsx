@@ -13,7 +13,7 @@ interface ActionExpectationsEditorProps {
   expectations: ActionExpectations | undefined;
   onChange: (expectations: ActionExpectations) => void;
   actionType: string;
-  /** How often to try again, or undefined for the run's default */
+  /** How often to try again, or undefined when the action sets none */
   retryCount: number | undefined;
   onRetryCountChange: (count: number | undefined) => void;
 }
@@ -22,10 +22,15 @@ interface ActionExpectationsEditorProps {
 const ONLY_LOOKS = ["FIND", "FIND_STATE", "RAG_FIND", "VANISH", "SCREENSHOT"];
 
 function describeRetries(actionType: string, retryCount: number | undefined) {
-  if (retryCount === undefined) return "Uses the run's default";
+  const onlyLooks = ONLY_LOOKS.includes(actionType);
+  if (retryCount === undefined) {
+    return onlyLooks
+      ? "Uses the run's default"
+      : "Not repeated after it has acted, unless you set a number";
+  }
   if (retryCount === 0) return "1 try in all";
   const total = `${retryCount + 1} tries in all`;
-  return ONLY_LOOKS.includes(actionType)
+  return onlyLooks
     ? total
     : `${total}. Each further try does the whole action again.`;
 }

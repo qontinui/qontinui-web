@@ -19,7 +19,7 @@ interface RetriedAction {
   expectations?: ActionExpectations;
 }
 
-/** The action's own retry count, or undefined when the run's default counts. */
+/** The action's own retry count, or undefined when it sets none. */
 export function getRetryCount(action: RetriedAction): number | undefined {
   const { retryCount } = action as { retryCount?: unknown };
   const { max_retries } = (action.expectations ?? {}) as SavedExpectations;

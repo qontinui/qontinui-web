@@ -276,6 +276,15 @@ describe("ActionExpectationsEditor", () => {
       expect(field).toHaveAccessibleDescription("Uses the run's default");
     });
 
+    it.each(["CLICK", "SHELL"])(
+      "says that %s is not repeated after acting when unset",
+      (type) => {
+        expect(show(type).field).toHaveAccessibleDescription(
+          "Not repeated after it has acted, unless you set a number"
+        );
+      }
+    );
+
     it("says how many tries there are in all", async () => {
       const { field, changes } = show("FIND");
       await userEvent.type(field, "2");
@@ -286,7 +295,6 @@ describe("ActionExpectationsEditor", () => {
     it("keeps 0 apart from unset", async () => {
       const { field, changes } = show("CLICK", 3);
       await userEvent.clear(field);
-      expect(field).toHaveAccessibleDescription("Uses the run's default");
       await userEvent.type(field, "0");
       expect(changes).toEqual([undefined, 0]);
       expect(field).toHaveValue(0);
