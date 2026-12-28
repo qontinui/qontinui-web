@@ -39,6 +39,7 @@ import { formatRelativeTime } from "@/utils/formatDuration";
 import { RunnerStatusBadge } from "@/components/server-runners/RunnerStatusBadge";
 import { describeTenantBindings } from "./tenantBindings";
 import { useDeviceStatusStream } from "@/components/operations/useDeviceStatusStream";
+import { useOptionalTenant } from "@/contexts/tenant-context";
 import {
   getDeviceCredentialOverview,
   type DeviceCredentialOverview,
@@ -141,6 +142,7 @@ export function RegisteredDevicesList({
   // Credential posture: coord's `GET /coord/status` stream, read exactly as
   // `/admin/coord/devops` reads it. Subscribed ONCE here and shared by rows.
   const deviceStatus = useDeviceStatusStream();
+  const activeTenantId = useOptionalTenant()?.activeTenantId ?? null;
   const overviewQuery = useQuery<DeviceCredentialOverview, Error>({
     queryKey: CREDENTIAL_OVERVIEW_KEY,
     queryFn: getDeviceCredentialOverview,
@@ -307,18 +309,24 @@ export function RegisteredDevicesList({
     );
   }
 
+  const postureById = new Map(
+    allDevices.map((device) => [
+      device.id,
+      resolveDevicePosture(deviceStatus, device, activeTenantId, nowMs),
+    ])
+  );
+  const noReportsAtAll =
+    deviceStatus.everSeeded &&
+    deviceStatus.error === null &&
+    [...postureById.values()].every((p) => p.source !== "reported");
+
   return (
     <>
       <div className="grid gap-4">
         {visibleDevices.map((device) => {
           const isOnline = isReachable(device);
           const overview = overviewById.get(normalizeDeviceId(device.id));
-          const posture = resolveDevicePosture(
-            deviceStatus.byHostname,
-            device.id,
-            overview?.hostname ?? device.hostname,
-            nowMs
-          );
+          const posture = postureById.get(device.id)!;
           return (
             <Card
               key={device.id}
@@ -395,6 +403,7 @@ export function RegisteredDevicesList({
                     overview={overview}
                     overviewState={overviewState}
                     now={nowMs}
+                    noReportsAtAll={noReportsAtAll}
                     onChanged={refreshOverview}
                   />
 

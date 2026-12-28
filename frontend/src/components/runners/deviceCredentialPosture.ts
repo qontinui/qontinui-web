@@ -11,72 +11,116 @@
  */
 
 import {
-  coordDeviceHostKey,
   reportedCoordCredential,
   resolveCoordCredential,
   type CoordCredentialStatus,
 } from "@/components/operations/coordCredentialStatus";
+import { normalizeDeviceId } from "@/components/operations/deviceStatusRows";
 import type { DeviceStatus } from "@/components/operations/types";
+import type { UseDeviceStatusStreamResult } from "@/components/operations/useDeviceStatusStream";
 import type { DeviceCredentialOverviewRow } from "@/lib/api/device_credentials";
+import type { RegisteredDevice } from "@/types/runner";
 
-/** Compare device ids the way both services print a UUID. */
-export function normalizeDeviceId(id: string): string {
-  return id.trim().toLowerCase();
-}
+export { normalizeDeviceId };
 
 /**
  * The coord `device_status` row that belongs to THIS device, or undefined.
  *
- * The stream is keyed `hostname ?? device_id` (`coordDeviceHostKey`), so the
- * row is looked up under the device's hostname first and its id second — and
- * accepted only when the row's own `device_id` matches. A re-paired box that
- * shares a hostname with a retired device must not lend it a report.
+ * Joined on the device id alone: registrations that share a hostname (a
+ * re-paired box, several runners on one computer) each have their own report,
+ * and none may borrow another's.
  */
 export function findDeviceStatusRow(
-  byHostname: ReadonlyMap<string, DeviceStatus>,
-  deviceId: string,
-  hostname: string | null | undefined
+  byDeviceId: ReadonlyMap<string, DeviceStatus>,
+  deviceId: string
 ): DeviceStatus | undefined {
-  const want = normalizeDeviceId(deviceId);
-  const keys = [
-    coordDeviceHostKey({ device_id: deviceId, hostname: hostname ?? null }),
-    deviceId,
-    want,
-  ];
-  for (const key of keys) {
-    const row = byHostname.get(key);
-    if (row && normalizeDeviceId(row.device_id) === want) return row;
-  }
-  return undefined;
+  return byDeviceId.get(normalizeDeviceId(deviceId));
 }
+
+/**
+ * Why a device's posture reads the way it does.
+ *
+ * - `reported`: coord holds a report from this device.
+ * - `other_tenant`: coord's status read covers the active tenant only, and
+ *   this device is not bound to it, so no answer could name it.
+ * - `loading`: no fleet read has settled yet.
+ * - `failed`: the last fleet read failed, so an absent row proves nothing.
+ * - `none`: the read succeeded and coord holds no report. Coord drops a report
+ *   after an hour, so this is what an offline device normally reads.
+ */
+export type PostureSource =
+  | "reported"
+  | "other_tenant"
+  | "loading"
+  | "failed"
+  | "none";
+
+/** What the row says when there is no report to date. */
+export const POSTURE_SOURCE_TEXT: Record<
+  Exclude<PostureSource, "reported">,
+  string
+> = {
+  other_tenant: "posture not readable from this tenant",
+  loading: "loading posture…",
+  failed: "posture read failed",
+  none: "no posture report on record",
+};
 
 /** A device's posture plus when coord last heard its report. */
 export interface DevicePosture {
   credential: CoordCredentialStatus;
   /** The matched status row's `updated_at`, or null when there is no row. */
   lastObserved: string | null;
+  source: PostureSource;
+}
+
+/** The parts of the status stream a posture is resolved from. */
+export type PostureStream = Pick<
+  UseDeviceStatusStreamResult,
+  "byDeviceId" | "error" | "everSeeded"
+>;
+
+function postureSource(
+  row: DeviceStatus | undefined,
+  stream: PostureStream,
+  bindings: RegisteredDevice["tenant_bindings"],
+  activeTenantId: string | null
+): PostureSource {
+  if (row) return "reported";
+  // `null` bindings are UNKNOWN, so they exclude nothing.
+  if (
+    activeTenantId !== null &&
+    bindings !== null &&
+    !bindings.some((b) => b.tenant_id === activeTenantId)
+  )
+    return "other_tenant";
+  if (stream.error !== null) return "failed";
+  return stream.everSeeded ? "none" : "loading";
 }
 
 /**
  * Resolve a device's credential posture through the shared resolver.
  *
- * No row (never reported, pruned by coord after an hour, or the stream has not
- * loaded or failed) ⇒ the resolver's `unknown`. A row past its staleness bound
- * ⇒ `unknown` too. Only a fresh runner-published bag can say `live`.
+ * No row ⇒ the resolver's `unknown`, with `source` saying why there is none. A
+ * row past its staleness bound ⇒ `unknown` too. Only a fresh runner-published
+ * bag can say `live`.
  */
 export function resolveDevicePosture(
-  byHostname: ReadonlyMap<string, DeviceStatus>,
-  deviceId: string,
-  hostname: string | null | undefined,
+  stream: PostureStream,
+  device: Pick<RegisteredDevice, "id" | "tenant_bindings">,
+  activeTenantId: string | null,
   now: number
 ): DevicePosture {
-  const row = findDeviceStatusRow(byHostname, deviceId, hostname);
+  const row = findDeviceStatusRow(stream.byDeviceId, device.id);
   const credential = resolveCoordCredential({
-    // `row` already passed the device-id guard in `findDeviceStatusRow`.
     ...reportedCoordCredential(row),
     now,
   });
-  return { credential, lastObserved: row?.updated_at ?? null };
+  return {
+    credential,
+    lastObserved: row?.updated_at ?? null,
+    source: postureSource(row, stream, device.tenant_bindings, activeTenantId),
+  };
 }
 
 /** Index the overview by normalized device id. */

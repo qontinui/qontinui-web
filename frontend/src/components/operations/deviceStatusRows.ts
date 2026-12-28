@@ -24,6 +24,23 @@ import type { DeviceStatus } from "./types";
 /** The fields the rule reads. Every `DeviceStatus` satisfies it. */
 type KeyedRow = Pick<DeviceStatus, "device_id" | "hostname" | "updated_at">;
 
+/**
+ * What a map is keyed on. The default, `coordDeviceHostKey`, is one row per
+ * MACHINE. {@link deviceIdKey} is one row per DEVICE, for a surface that lists
+ * registrations: devices sharing a hostname each keep their own report there.
+ */
+type RowKey = (row: KeyedRow) => string;
+
+/** Compare device ids the way both services print a UUID. */
+export function normalizeDeviceId(id: string): string {
+  return id.trim().toLowerCase();
+}
+
+/** Key a row by its own device id. */
+export function deviceIdKey(row: Pick<KeyedRow, "device_id">): string {
+  return normalizeDeviceId(row.device_id);
+}
+
 function stampMs(row: KeyedRow): number | null {
   const ms = Date.parse(row.updated_at ?? "");
   return Number.isFinite(ms) ? ms : null;
@@ -45,11 +62,12 @@ function isStrictlyNewer(a: KeyedRow, b: KeyedRow): boolean | null {
  * `updated_at`.
  */
 export function indexDeviceStatusRows<T extends KeyedRow>(
-  rows: readonly T[]
+  rows: readonly T[],
+  keyOf: RowKey = coordDeviceHostKey
 ): Map<string, T> {
   const next = new Map<string, T>();
   for (const row of rows) {
-    const key = coordDeviceHostKey(row);
+    const key = keyOf(row);
     const current = next.get(key);
     if (current === undefined || isStrictlyNewer(row, current) === true) {
       next.set(key, row);
@@ -73,9 +91,10 @@ export function indexDeviceStatusRows<T extends KeyedRow>(
  */
 export function mergeDeviceStatusRow<T extends KeyedRow>(
   prev: Map<string, T>,
-  row: T
+  row: T,
+  keyOf: RowKey = coordDeviceHostKey
 ): Map<string, T> {
-  const key = coordDeviceHostKey(row);
+  const key = keyOf(row);
   const current = prev.get(key);
   // Tie-break differs from `indexDeviceStatusRows` ON PURPOSE: a seed's later
   // rows are OLDER (newest-first order), a pushed frame arrives AFTER the row
@@ -103,15 +122,16 @@ export function mergeDeviceStatusRow<T extends KeyedRow>(
  */
 export function applyFramesOverRead<T extends KeyedRow>(
   read: Map<string, T>,
-  frames: readonly T[]
+  frames: readonly T[],
+  keyOf: RowKey = coordDeviceHostKey
 ): Map<string, T> {
   let next = read;
   for (const frame of frames) {
-    const current = next.get(coordDeviceHostKey(frame));
+    const current = next.get(keyOf(frame));
     if (current !== undefined && isStrictlyNewer(current, frame) === true) {
       continue;
     }
-    next = mergeDeviceStatusRow(next, frame);
+    next = mergeDeviceStatusRow(next, frame, keyOf);
   }
   return next;
 }

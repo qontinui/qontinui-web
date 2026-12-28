@@ -42,6 +42,7 @@ import {
   isCredentialRevoked,
   isMachineKeyExpired,
   isPendingLive,
+  POSTURE_SOURCE_TEXT,
   type DevicePosture,
 } from "./deviceCredentialPosture";
 
@@ -55,6 +56,8 @@ export interface DeviceCredentialPanelProps {
   overview: DeviceCredentialOverviewRow | undefined;
   overviewState: OverviewState;
   now: number;
+  /** The fleet read succeeded and no listed device has a report. */
+  noReportsAtAll?: boolean;
   /** Called after a successful authorize or revoke so the list re-reads. */
   onChanged?: () => void;
 }
@@ -139,6 +142,7 @@ export function DeviceCredentialPanel({
   overview,
   overviewState,
   now,
+  noReportsAtAll = false,
   onChanged,
 }: DeviceCredentialPanelProps) {
   const [authorizing, setAuthorizing] = useState(false);
@@ -152,7 +156,7 @@ export function DeviceCredentialPanel({
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [revoking, setRevoking] = useState(false);
 
-  const { credential, lastObserved } = posture;
+  const { credential, lastObserved, source } = posture;
   const keyHeld = holdsActiveMachineKey(overview);
   const keyExpired = isMachineKeyExpired(overview, now);
   // An expired key says "authenticate it again", so the button must be there
@@ -247,13 +251,24 @@ export function DeviceCredentialPanel({
         <span
           className="text-xs text-text-muted"
           data-testid="device-credential-last-observed"
+          data-posture-source={source}
           title={lastObserved ? absoluteTime(lastObserved) : undefined}
         >
-          {lastObserved
+          {source === "reported"
             ? `last observed ${relativeTime(lastObserved, { now })}`
-            : "no posture report on record"}
+            : POSTURE_SOURCE_TEXT[source]}
         </span>
       </div>
+
+      {noReportsAtAll && (
+        <p
+          className="text-xs text-text-muted"
+          data-testid="device-credential-no-reports"
+        >
+          None of the listed devices has a posture report on record. Coord drops
+          a report after an hour, so an offline device normally has none.
+        </p>
+      )}
 
       <MachineKeyLine
         overview={overview}

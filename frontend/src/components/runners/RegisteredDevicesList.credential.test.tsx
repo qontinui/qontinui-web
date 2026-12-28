@@ -8,8 +8,8 @@
  *
  * 1. A device with no coord `device_status` row (never reported, or pruned
  *    after an hour) renders `credential unknown` — never live/authenticated.
- *    Same for a row past its staleness bound, and for a row under the same
- *    hostname that belongs to a different device.
+ *    Same for a row past its staleness bound. Devices sharing a hostname each
+ *    read their own report, and a missing one says why it is missing.
  * 2. Authenticate calls the path-scoped authorize route and then says
  *    PENDING, never success — a 202 records an authorization, it does not
  *    observe the runner re-authenticating.
@@ -35,8 +35,22 @@ vi.mock("@/services/service-factory", () => ({
 }));
 
 let statusRows = new Map<string, DeviceStatus>();
+/** The stream's fleet read: what failed, and whether one ever settled. */
+let streamError: string | null = null;
+let everSeeded = true;
 vi.mock("@/components/operations/useDeviceStatusStream", () => ({
-  useDeviceStatusStream: () => ({ byHostname: statusRows }),
+  useDeviceStatusStream: () => ({
+    byHostname: statusRows,
+    byDeviceId: new Map(
+      [...statusRows.values()].map((row) => [row.device_id, row])
+    ),
+    error: streamError,
+    everSeeded,
+  }),
+}));
+let activeTenantId: string | null = null;
+vi.mock("@/contexts/tenant-context", () => ({
+  useOptionalTenant: () => ({ activeTenantId }),
 }));
 
 const overviewMock = vi.fn();
@@ -156,6 +170,9 @@ describe("RegisteredDevicesList credential panel", () => {
     authorizeMock.mockReset();
     revokeMock.mockReset();
     statusRows = new Map();
+    streamError = null;
+    everSeeded = true;
+    activeTenantId = null;
   });
 
   it("renders UNKNOWN — never live — when a device has no posture row", async () => {
@@ -179,18 +196,77 @@ describe("RegisteredDevicesList credential panel", () => {
     ).toBeInTheDocument();
   });
 
-  it("renders UNKNOWN for a stale row and for a hostname row owned by another device", async () => {
+  it("reads each device's own report when two share a hostname", async () => {
+    const now = new Date().toISOString();
+    statusRows = new Map([
+      ["a", statusRow(DEVICE_A, "box", { ok: true, posture: "live" }, now)],
+      ["b", statusRow(DEVICE_B, "box", { ok: false, posture: "expired" }, now)],
+    ]);
+    getRunnersMock.mockResolvedValue([
+      device(DEVICE_A, "box"),
+      device(DEVICE_B, "box"),
+    ]);
+    overviewMock.mockResolvedValue({ devices: [] });
+
+    renderList();
+    expect(postureOf(await panelFor(DEVICE_A))).toHaveAttribute(
+      "data-posture-kind",
+      "live"
+    );
+    expect(postureOf(await panelFor(DEVICE_B))).toHaveAttribute(
+      "data-posture-kind",
+      "expired"
+    );
+  });
+
+  it.each([
+    ["posture read failed", { error: "HTTP 502", seeded: true }],
+    ["posture read failed", { error: "HTTP 502", seeded: false }],
+    ["loading posture…", { error: null, seeded: false }],
+    ["no posture report on record", { error: null, seeded: true }],
+  ])("says %s for a missing report given %o", async (text, read) => {
+    streamError = read.error;
+    everSeeded = read.seeded;
+    getRunnersMock.mockResolvedValue([device(DEVICE_A, "box-a")]);
+    overviewMock.mockResolvedValue({ devices: [overviewRow(DEVICE_A)] });
+
+    renderList();
+    const panel = await panelFor(DEVICE_A);
+    expect(
+      within(panel).getByTestId("device-credential-last-observed").textContent
+    ).toBe(text);
+    // The list-wide line needs a read that succeeded.
+    expect(
+      within(panel).queryAllByTestId("device-credential-no-reports")
+    ).toHaveLength(read.error === null && read.seeded ? 1 : 0);
+  });
+
+  it("says a device bound only to another tenant is not readable from this one", async () => {
+    activeTenantId = "tenant-here";
+    const bound = (id: string, tenant_id: string) => ({
+      ...device(id, id.slice(0, 4)),
+      tenant_bindings: [{ tenant_id, tenant_slug: null, last_active_at: null }],
+    });
+    getRunnersMock.mockResolvedValue([
+      bound(DEVICE_A, "tenant-elsewhere"),
+      bound(DEVICE_B, "tenant-here"),
+    ]);
+    overviewMock.mockResolvedValue({ devices: [] });
+
+    renderList();
+    const said = async (id: string) =>
+      within(await panelFor(id)).getByTestId("device-credential-last-observed")
+        .textContent;
+    expect(await said(DEVICE_A)).toBe("posture not readable from this tenant");
+    expect(await said(DEVICE_B)).toBe("no posture report on record");
+  });
+
+  it("renders UNKNOWN for a stale row and for a device another's row shares a hostname with", async () => {
     const stale = new Date(Date.now() - 2 * 3_600_000).toISOString();
-    const fresh = new Date().toISOString();
     statusRows = new Map([
       [
         "box-a",
-        statusRow(DEVICE_A, "box-a", { ok: true, posture: "live" }, stale),
-      ],
-      // A re-paired box: the row under "box-b" belongs to a different device.
-      [
-        "box-b",
-        statusRow(DEVICE_A, "box-b", { ok: true, posture: "live" }, fresh),
+        statusRow(DEVICE_A, "box-b", { ok: true, posture: "live" }, stale),
       ],
     ]);
     getRunnersMock.mockResolvedValue([

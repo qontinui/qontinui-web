@@ -21,7 +21,12 @@ vi.mock("@/services/service-factory", () => ({
   },
 }));
 vi.mock("@/components/operations/useDeviceStatusStream", () => ({
-  useDeviceStatusStream: () => ({ byHostname: new Map() }),
+  useDeviceStatusStream: () => ({
+    byHostname: new Map(),
+    byDeviceId: new Map(),
+    error: null,
+    everSeeded: true,
+  }),
 }));
 vi.mock("@/lib/api/device_credentials", () => ({
   getDeviceCredentialOverview: async () => ({ devices: [] }),

@@ -305,6 +305,28 @@ describe("useDeviceStatusStream", () => {
       hook.unmount();
     });
 
+    it("keeps one row per device id when devices share a hostname, through reads and frames", async () => {
+      const a = deviceRow("D-1", "spaceship");
+      const b = {
+        ...deviceRow("d-2", "spaceship"),
+        updated_at: "2026-09-14T10:01:00Z",
+      };
+      fallback = () => ok([a, b]);
+      const hook = await mount();
+      const at = (id: string) =>
+        hook.result.current.byDeviceId.get(id)?.updated_at;
+      expect(hook.result.current.byHostname.size).toBe(1);
+      expect([at("d-1"), at("d-2")]).toEqual([a.updated_at, b.updated_at]);
+
+      const ws = await openLatestSocket();
+      const newer = { ...a, updated_at: "2026-09-14T10:05:00Z" };
+      await act(async () => {
+        ws.push(newer);
+      });
+      expect([at("d-1"), at("d-2")]).toEqual([newer.updated_at, b.updated_at]);
+      hook.unmount();
+    });
+
     it("runs only while the socket is open", async () => {
       queue = [ok()];
       fallback = () => ok();

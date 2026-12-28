@@ -105,7 +105,10 @@ vi.mock("@/contexts/organization-context", () => ({
 vi.mock("@/contexts/active-runner-context", () => ({
   ActiveRunnerProvider: passThrough,
 }));
-vi.mock("@/contexts/tenant-context", () => ({ TenantProvider: passThrough }));
+vi.mock("@/contexts/tenant-context", () => ({
+  TenantProvider: passThrough,
+  useOptionalTenant: () => null,
+}));
 vi.mock("@/contexts/sidebar-context", () => ({
   SidebarProvider: passThrough,
   useSidebar: () => ({ preferredCollapsed: false }),
@@ -137,7 +140,12 @@ vi.mock("@/lib/ui-bridge/use-discovered-specs", () => ({
   useDiscoveredSpec: () => null,
 }));
 vi.mock("@/components/operations/useDeviceStatusStream", () => ({
-  useDeviceStatusStream: () => ({ byHostname: new Map() }),
+  useDeviceStatusStream: () => ({
+    byHostname: new Map(),
+    byDeviceId: new Map(),
+    error: null,
+    everSeeded: true,
+  }),
 }));
 vi.mock("@/lib/api/device_credentials", () => ({
   getDeviceCredentialOverview: async () => ({ devices: [] }),

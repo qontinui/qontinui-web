@@ -15,6 +15,7 @@ import {
 import type { DeviceStatus, DeviceStatusResponse } from "./types";
 import {
   applyFramesOverRead,
+  deviceIdKey,
   indexDeviceStatusRows,
   mergeDeviceStatusRow,
 } from "./deviceStatusRows";
@@ -109,6 +110,10 @@ export interface UseDeviceStatusStreamResult {
    *  every applied diff, never mutated in place — consumers' `useMemo`s key
    *  on its identity, so that is load-bearing. */
   byHostname: Map<string, DeviceStatus>;
+  /** normalized `device_id` → DeviceStatus, from the same reads and frames as
+   *  `byHostname`. Devices that share a hostname each keep their own row here,
+   *  so a surface that lists DEVICES joins on this one. Same identity rule. */
+  byDeviceId: Map<string, DeviceStatus>;
   /** True iff the upstream WS is currently connected. False while
    *  polling fallback is active. */
   connected: boolean;
@@ -179,6 +184,9 @@ export function useDeviceStatusStream(): UseDeviceStatusStreamResult {
   const [byHostname, setByHostname] = useState<Map<string, DeviceStatus>>(
     () => new Map()
   );
+  const [byDeviceId, setByDeviceId] = useState<Map<string, DeviceStatus>>(
+    () => new Map()
+  );
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [seeded, setSeeded] = useState(false);
@@ -229,6 +237,7 @@ export function useDeviceStatusStream(): UseDeviceStatusStreamResult {
       framesDuringReadRef.current.push(row);
     }
     setByHostname((prev) => mergeDeviceStatusRow(prev, row));
+    setByDeviceId((prev) => mergeDeviceStatusRow(prev, row, deviceIdKey));
   }, []);
 
   const clearSeedRetry = useCallback(() => {
@@ -287,10 +296,14 @@ export function useDeviceStatusStream(): UseDeviceStatusStreamResult {
       if (!claimLanding()) return "superseded_or_unmounted";
       // Newest row per key: coord serves newest-first, and a plain set-loop
       // would leave the OLDEST row under a shared hostname.
-      setByHostname(
+      const rows = data.devices ?? [];
+      const frames = framesDuringReadRef.current;
+      setByHostname(applyFramesOverRead(indexDeviceStatusRows(rows), frames));
+      setByDeviceId(
         applyFramesOverRead(
-          indexDeviceStatusRows(data.devices ?? []),
-          framesDuringReadRef.current
+          indexDeviceStatusRows(rows, deviceIdKey),
+          frames,
+          deviceIdKey
         )
       );
       setError(null);
@@ -633,6 +646,7 @@ export function useDeviceStatusStream(): UseDeviceStatusStreamResult {
 
   return {
     byHostname,
+    byDeviceId,
     connected,
     error,
     seeded,
