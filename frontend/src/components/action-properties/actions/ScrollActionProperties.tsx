@@ -2,7 +2,6 @@
 
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
   SelectContent,
@@ -48,42 +47,12 @@ export function ScrollActionProperties({
         <Input
           type="number"
           min="1"
-          value={(config.clicks as number) || 1}
+          value={config.clicks || 3}
           onChange={(e) =>
             updateConfig("clicks", Number.parseInt(e.target.value))
           }
           className="bg-transparent border-border-default"
         />
-      </div>
-
-      <div className="space-y-2">
-        <Label className="text-xs text-text-muted">Scroll Duration (ms)</Label>
-        <Input
-          type="number"
-          min="0"
-          value={
-            ((config as unknown as Record<string, unknown>)
-              .scroll_duration as number) || 0
-          }
-          onChange={(e) =>
-            updateConfig("scroll_duration", Number.parseInt(e.target.value))
-          }
-          className="bg-transparent border-border-default"
-        />
-      </div>
-
-      <div className="flex items-center space-x-2">
-        <Checkbox
-          id="smooth_scroll"
-          checked={
-            ((config as unknown as Record<string, unknown>)
-              .smooth_scroll as boolean) || false
-          }
-          onCheckedChange={(checked) => updateConfig("smooth_scroll", checked)}
-        />
-        <Label htmlFor="smooth_scroll" className="text-xs text-text-muted">
-          Smooth scroll
-        </Label>
       </div>
 
       <TimingProperties action={action} updateConfig={updateConfig} />

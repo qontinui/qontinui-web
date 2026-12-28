@@ -15,6 +15,7 @@ import {
   validateMonitorAssociations,
   type MonitorValidationError,
 } from "./monitor-validation";
+import { toLibraryFields } from "@/lib/action-schema/shared/library-fields";
 import { validateWorkflowConnections } from "./workflow-validator";
 
 /**
@@ -171,7 +172,10 @@ export function validateProject(
       if (!action || !action.config) continue;
 
       const actionName = getActionDisplayName(action);
-      const config = action.config as Record<string, unknown>;
+      const config = toLibraryFields(
+        action.type,
+        action.config as Record<string, unknown>
+      );
 
       // Validate IF actions
       if (action.type === "IF") {
@@ -292,40 +296,7 @@ export function validateProject(
         issues.push(issue);
         workflowIssues.push(issue);
       } else if (action.type === "CLICK") {
-        // CLICK actions need comprehensive target validation
-        const stringTarget = config.target as string | undefined;
-        const hasPosition = config.x !== undefined && config.y !== undefined;
-
-        // Check for missing target entirely (no target and no position)
-        if (!target && !stringTarget && !hasPosition) {
-          // CLICK without target defaults to "currentPosition" which is valid
-          // Only warn if the action seems incomplete
-        } else if (typeof stringTarget === "string") {
-          // String target like "StateImage" requires image reference in config
-          if (
-            stringTarget === "StateImage" ||
-            stringTarget === "image" ||
-            stringTarget === "stateImage"
-          ) {
-            const hasImageRef =
-              config.stateImageId ||
-              config.imageId ||
-              (Array.isArray(config.imageIds) &&
-                (config.imageIds as unknown[]).length > 0);
-            if (!hasImageRef) {
-              const issue: ValidationIssue = {
-                severity: "error",
-                category: "action_config",
-                message: `Action "${actionName}" has target "${stringTarget}" but no image selected`,
-                workflowId: workflow.id,
-                workflowName: workflow.name,
-                actionId: action.id,
-              };
-              issues.push(issue);
-              workflowIssues.push(issue);
-            }
-          }
-        } else if (target && !target.type) {
+        if (typeof target === "object" && !target.type) {
           // Object target without type field
           const issue: ValidationIssue = {
             severity: "warning",
@@ -361,31 +332,6 @@ export function validateProject(
           };
           issues.push(issue);
           workflowIssues.push(issue);
-        } else if (typeof source === "string") {
-          // Note: "StateImage" is @deprecated - use "stateImage" (lowercase) instead
-          if (
-            source === "StateImage" ||
-            source === "image" ||
-            source === "stateImage"
-          ) {
-            const hasSourceImageRef =
-              config.sourceStateImageId ||
-              config.sourceImageId ||
-              (Array.isArray(config.sourceImageIds) &&
-                (config.sourceImageIds as unknown[]).length > 0);
-            if (!hasSourceImageRef) {
-              const issue: ValidationIssue = {
-                severity: "error",
-                category: "action_config",
-                message: `Action "${actionName}" has source "${source}" but no image selected`,
-                workflowId: workflow.id,
-                workflowName: workflow.name,
-                actionId: action.id,
-              };
-              issues.push(issue);
-              workflowIssues.push(issue);
-            }
-          }
         } else if (typeof source === "object" && source !== null) {
           const sourceType = source.type as string | undefined;
           // Note: "StateImage" is @deprecated - use "stateImage" (lowercase) instead
@@ -426,31 +372,6 @@ export function validateProject(
           };
           issues.push(issue);
           workflowIssues.push(issue);
-        } else if (typeof destination === "string") {
-          // Note: "StateImage" is @deprecated - use "stateImage" (lowercase) instead
-          if (
-            destination === "StateImage" ||
-            destination === "image" ||
-            destination === "stateImage"
-          ) {
-            const hasDestImageRef =
-              config.destStateImageId ||
-              config.destImageId ||
-              (Array.isArray(config.destImageIds) &&
-                (config.destImageIds as unknown[]).length > 0);
-            if (!hasDestImageRef) {
-              const issue: ValidationIssue = {
-                severity: "error",
-                category: "action_config",
-                message: `Action "${actionName}" has destination "${destination}" but no image selected`,
-                workflowId: workflow.id,
-                workflowName: workflow.name,
-                actionId: action.id,
-              };
-              issues.push(issue);
-              workflowIssues.push(issue);
-            }
-          }
         } else if (typeof destination === "object" && destination !== null) {
           const destType = destination.type as string | undefined;
           // Note: "StateImage" is @deprecated - use "stateImage" (lowercase) instead

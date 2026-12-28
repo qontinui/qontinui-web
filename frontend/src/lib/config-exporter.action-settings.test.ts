@@ -75,6 +75,74 @@ describe("ConfigExporter: how an action is run", () => {
   });
 });
 
+describe("ConfigExporter: settings stored under other names", () => {
+  it.each([
+    ["MOUSE_DOWN", { button: "right" }, { mouseButton: "RIGHT" }],
+    ["MOUSE_UP", { button: "middle" }, { mouseButton: "MIDDLE" }],
+    ["SCROLL", { amount: 7 }, { clicks: 7 }],
+    ["MOUSE_MOVE", { duration: 90 }, { moveDuration: 90 }],
+    ["CLICK", { hold_duration: 250 }, { pressDuration: 250 }],
+    ["KEY_PRESS", { key: "{CTRL+A}" }, { keys: ["a"], modifiers: ["ctrl"] }],
+    [
+      "VANISH",
+      { target: { type: "image", imageId: "i" } },
+      { target: { type: "image", imageIds: ["i"] } },
+    ],
+    [
+      "DRAG",
+      { from: "Last Find Result", to: "i", drag_duration: 20 },
+      {
+        source: { type: "lastFindResult" },
+        destination: { type: "image", imageIds: ["i"] },
+        dragDuration: 20,
+      },
+    ],
+    [
+      "TYPE",
+      {
+        text: "",
+        textSource: "stateString",
+        selectedState: "s",
+        selectedStateStrings: ["t"],
+      },
+      { textSource: { stateId: "s", stringIds: ["t"], useAll: false } },
+    ],
+    ["TYPE", { text: " " }, { text: " " }],
+  ])(
+    "exports %s %j as the library reads it",
+    async (type, config, expected) => {
+      expect((await exportedAction({ type, config })).config).toEqual(expected);
+    }
+  );
+
+  it("reports an image that a target names and the project lacks", async () => {
+    const exporter = new ConfigExporter();
+    const action = {
+      ...CLICK,
+      type: "VANISH",
+      config: { target: { type: "image", imageIds: ["gone"] } },
+    };
+    const workflow = {
+      id: "w",
+      name: "W",
+      version: "1.0.0",
+      format: "graph",
+      actions: [action],
+      connections: {},
+    } as unknown as Workflow;
+    const config = await exporter.exportConfiguration(
+      [],
+      [workflow],
+      [],
+      [],
+      []
+    );
+    expect(exporter.validateConfiguration(config).errors).toContain(
+      "Workflow W: Action VANISH references non-existent image ID: gone"
+    );
+  });
+});
+
 describe("withRetryCount", () => {
   const saved = {
     execution: { timeout: 10, retryCount: 1 },

@@ -300,12 +300,12 @@ export function ActionListEditor({
       )}
 
       {/* Validation Messages */}
-      {minActions && actionIds.length < minActions && (
+      {minActions !== undefined && actionIds.length < minActions && (
         <p className="text-xs text-yellow-400">
           Minimum {minActions} action{minActions > 1 ? "s" : ""} required
         </p>
       )}
-      {maxActions && actionIds.length >= maxActions && (
+      {maxActions !== undefined && actionIds.length >= maxActions && (
         <p className="text-xs text-text-muted">
           Maximum {maxActions} action{maxActions > 1 ? "s" : ""} reached
         </p>
