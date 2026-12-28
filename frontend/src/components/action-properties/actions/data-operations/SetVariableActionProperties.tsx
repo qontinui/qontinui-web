@@ -32,7 +32,10 @@ export function SetVariableActionProperties({
 }: ActionPropertiesComponentProps) {
   const config = action.config as unknown as SetVariableActionConfig;
 
-  const valueSourceType = config.valueSource?.type || "direct";
+  // Older projects can hold the source "target", which the library cannot read
+  const storedSource: string = config.valueSource?.type || "direct";
+  const sourceIsGone = storedSource === "target";
+  const valueSourceType = sourceIsGone ? "" : storedSource;
 
   const handleValueSourceTypeChange = (type: string) => {
     if (type === "direct") {
@@ -69,7 +72,7 @@ export function SetVariableActionProperties({
           onValueChange={handleValueSourceTypeChange}
         >
           <SelectTrigger className="bg-transparent border-border-default">
-            <SelectValue />
+            <SelectValue placeholder="Choose a source" />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="direct">Direct Value</SelectItem>
@@ -78,6 +81,15 @@ export function SetVariableActionProperties({
             <SelectItem value="ocr">From Screen (OCR)</SelectItem>
           </SelectContent>
         </Select>
+        {sourceIsGone && (
+          <p
+            role="alert"
+            className="p-2 bg-red-500/10 border border-red-500/30 rounded text-xs text-red-300"
+          >
+            This action took its value from a target on the screen. That source
+            no longer exists, so the action cannot run. Choose another source.
+          </p>
+        )}
       </div>
 
       {/* Direct Value Input */}

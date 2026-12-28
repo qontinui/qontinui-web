@@ -16,8 +16,8 @@ export interface SetVariableActionConfig {
 
   /** Get value from another source */
   valueSource?: {
-    type: "target" | "expression" | "ocr" | "clipboard";
-    target?: TargetConfig; // Extract value from screen
+    type: "expression" | "ocr" | "clipboard";
+    target?: TargetConfig; // Where "ocr" reads the text, the whole screen if not given
     expression?: string; // JavaScript expression
   };
 

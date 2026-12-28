@@ -307,54 +307,76 @@ export function getTopologicalOrder(workflow: Workflow): string[] | null {
 // Workflow Cloning
 // ============================================================================
 
+/** Config fields in which a control-flow action lists the actions it runs. */
+const CHILD_ACTION_FIELDS = new Set([
+  "actions",
+  "thenActions",
+  "elseActions",
+  "defaultActions",
+  "tryActions",
+  "catchActions",
+  "finallyActions",
+]);
+
+const CONTROL_FLOW_TYPES = new Set<ActionType>([
+  "IF",
+  "LOOP",
+  "SWITCH",
+  "TRY_CATCH",
+]);
+
+/** Replace the action IDs that a control-flow config lists, in place. */
+function renameChildActions(config: unknown, newIds: Map<string, string>) {
+  if (typeof config !== "object" || config === null) return;
+  for (const [field, value] of Object.entries(config)) {
+    if (CHILD_ACTION_FIELDS.has(field) && Array.isArray(value)) {
+      value.forEach((item, i) => {
+        if (typeof item === "string") value[i] = newIds.get(item) ?? item;
+      });
+    } else {
+      renameChildActions(value, newIds);
+    }
+  }
+}
+
 /**
- * Clone a workflow with new IDs
+ * Copy a workflow as a new one: the workflow and its actions get new IDs, and
+ * everything in the copy that names an action names the copied one.
  */
 export function cloneWorkflow(
   workflow: Workflow,
   newWorkflowId?: string
 ): Workflow {
-  const idMap = new Map<string, string>();
+  const clone = structuredClone(workflow);
+  clone.id =
+    newWorkflowId ||
+    `workflow-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
 
-  // Generate new IDs for all actions
-  const newActions = workflow.actions.map((action) => {
+  const newIds = new Map<string, string>();
+  for (const action of clone.actions) {
     const newId = `action-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-    idMap.set(action.id, newId);
-    return {
-      ...action,
-      id: newId,
-    };
-  });
+    newIds.set(action.id, newId);
+    action.id = newId;
+  }
 
-  // Update connection IDs
-  const newConnections: Connections = {};
-  Object.entries(workflow.connections).forEach(([oldSourceId, outputs]) => {
-    const newSourceId = idMap.get(oldSourceId);
-    if (!newSourceId) return;
+  for (const action of clone.actions) {
+    if (CONTROL_FLOW_TYPES.has(action.type)) {
+      renameChildActions(action.config, newIds);
+    }
+  }
 
-    newConnections[newSourceId] = {};
-    ["main", "error", "success", "parallel"].forEach((type) => {
-      const connections = outputs[type as keyof typeof outputs];
-      if (connections && newConnections[newSourceId]) {
-        newConnections[newSourceId]![type as keyof typeof outputs] =
-          connections.map((outputConnections) =>
-            outputConnections.map((conn) => ({
-              ...conn,
-              action: idMap.get(conn.action) || conn.action,
-            }))
-          );
-      }
-    });
-  });
+  const connections: Connections = {};
+  for (const [sourceId, outputs] of Object.entries(clone.connections)) {
+    const newSourceId = newIds.get(sourceId);
+    if (!newSourceId) continue;
+    for (const target of Object.values(outputs).flat(2)) {
+      target.action = newIds.get(target.action) ?? target.action;
+    }
+    connections[newSourceId] = outputs;
+  }
+  clone.connections = connections;
 
-  return {
-    ...workflow,
-    id:
-      newWorkflowId ||
-      `workflow-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-    actions: newActions,
-    connections: newConnections,
-  };
+  return clone;
 }
 
 // ============================================================================

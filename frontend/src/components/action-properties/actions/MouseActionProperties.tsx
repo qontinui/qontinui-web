@@ -188,6 +188,10 @@ export function MouseButtonProperties({
 }: ActionPropertiesComponentProps) {
   const targetType = getTargetType(action.config) || "currentPosition";
   const coords = getCoordinates(action.config);
+  // Older projects hold the button in "button", which the library does not read
+  const button = String(
+    action.config.mouseButton ?? action.config.button ?? "left"
+  ).toLowerCase();
 
   const handleTargetTypeChange = (value: string) => {
     // Clear legacy fields
@@ -222,8 +226,12 @@ export function MouseButtonProperties({
       <div className="space-y-2">
         <Label className="text-xs text-text-muted">Button</Label>
         <Select
-          value={(action.config.button as string) || "left"}
-          onValueChange={(value) => updateConfig("button", value)}
+          value={button}
+          onValueChange={(value) =>
+            updateConfig("mouseButton", value.toUpperCase(), {
+              button: undefined,
+            })
+          }
         >
           <SelectTrigger className="bg-transparent border-border-default">
             <SelectValue />
