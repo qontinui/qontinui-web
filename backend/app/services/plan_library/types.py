@@ -17,7 +17,7 @@ class _ReconcileUnitExtras:
     Kept out of :class:`~app.crud.work_artifact.CandidateWorkUnit` because only
     reconciliation reads them, and that type is the CRUD layer's shape for
     both candidate arms. Every field is coord's, forwarded; ``None`` is
-    UNKNOWN throughout (see :class:`ReconciliationAxisA`).
+    UNKNOWN throughout (see :class:`~app.schemas.plan_library.ReconciliationAxisA`).
     """
 
     status_class: ReconciliationStatusClass | None = None
@@ -35,7 +35,7 @@ class _ReconcileUnits:
     #: ``None`` when custody was not requested; otherwise whether coord echoed
     #: ``resolve_session_names: true`` on every page read.
     custody_resolved: bool | None
-    #: Whether the walk stopped at :data:`_COORD_UNIT_MAX_PAGES` with coord
+    #: Whether the walk stopped at :data:`~app.services.plan_library.coord_probe._COORD_UNIT_MAX_PAGES` with coord
     #: still serving full pages — the population is then a LOWER BOUND.
     truncated: bool = False
     #: Wall-clock ms of each page of the walk that built this population.
@@ -46,7 +46,7 @@ class _ReconcileUnits:
 class _ReconcileDelivery:
     """Coord's answer about ONE stem, projected onto axis C.
 
-    Built ONLY by :meth:`_CoordProbe.delivery_for`. Every field is coord's own
+    Built ONLY by :meth:`~app.services.plan_library.coord_probe._CoordProbe.delivery_for`. Every field is coord's own
     — nothing here is derived on this side (D4).
 
     ``readable`` is the honesty flag: ``False`` means this read could not

@@ -77,7 +77,7 @@ def _merged_is_degraded(payload: object) -> bool:
     It rides on BOTH of coord's citation-bearing payloads on the same terms —
     the citations sub-resource and the by-slug response behind
     ``/coord/work-units/:slug`` and ``/coord/agent-work-units/:slug`` — which
-    is why one probe serves both branches of :meth:`_CoordProbe.link_for`.
+    is why one probe serves both branches of :meth:`~app.services.plan_library.coord_probe._CoordProbe.link_for`.
 
     One field name, one predicate, one place. Degradation is deliberately NOT
     re-derived here from ``delivery.evidence_complete`` (it goes false for
@@ -306,7 +306,7 @@ class _CoordAnswered:
     symptom is ``coord_available: true`` reported through a fleet-wide outage,
     not an exception, and nothing in this module's own suite would go red. It
     is the same failure shape ``actor_kind`` is REQUIRED for on
-    :class:`_CoordProbe` and :func:`_soft_tenant_id`: *a default would quietly
+    :class:`~app.services.plan_library.coord_probe._CoordProbe` and :func:`~app.api.v1.endpoints.plan_library._soft_tenant_id`: *a default would quietly
     hand the next call site the arm it forgot to ask for*. A constructor that
     demands both halves leaves only the carve-out AS A WHOLE forgettable, and
     omitting that is the safe direction — an unguarded hop trips.
@@ -325,7 +325,7 @@ class _CoordAnswered:
 #: the ``op`` tokens that keep that reading (:data:`_CITATION_ANSWERING_OPS`),
 #: because the two halves are one decision and passing either without the
 #: other is the pre-op-test over-granting (:class:`_CoordAnswered`). Passed
-#: ONLY on the citations hop (:meth:`_CoordProbe.link_for`), so the presence
+#: ONLY on the citations hop (:meth:`~app.services.plan_library.coord_probe._CoordProbe.link_for`), so the presence
 #: hop keeps its unguarded reading — see :func:`_is_transport_failure` for why
 #: that asymmetry is what makes the carve-out safe.
 #:
@@ -469,7 +469,7 @@ def _safe_body_excerpt(body: str, parsed: object) -> str:
 
     ``unavailable_reason`` is returned to THIS api's caller, and — because the
     page-wide circuit stores the first tripping reason and repeats it on every
-    remaining row (:meth:`_CoordProbe._trip`) — it is returned STICKILY, on
+    remaining row (:meth:`~app.services.plan_library.coord_probe._CoordProbe._trip`) — it is returned STICKILY, on
     rows that never talked to coord at all. coord's wide ``pg_error.to_body()``
     carries the full anyhow chain plus structured Postgres fields, and
     ``pg.detail`` routinely contains ROW VALUES (``Key (tenant_id)=(…) is not
@@ -606,7 +606,7 @@ def _is_transport_failure(
        phase, not a concurrent canary. ``answered`` is passed only on the
        citations hop, which is never reached until this slug's
        ``{base}/{slug}`` returned 200. The fan-out serialises the two harder
-       than that: :meth:`_CoordProbe._get` acquires ``self._gate`` once per
+       than that: :meth:`~app.services.plan_library.coord_probe._CoordProbe._get` acquires ``self._gate`` once per
        hop, and asyncio's semaphore wakes waiters FIFO, so every hop-2 acquire
        queues behind every remaining hop-1 acquire — EVERY presence hop of a
        page precedes EVERY citations hop. A coord-wide fault already underway
