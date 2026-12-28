@@ -16,6 +16,7 @@ from fastapi import FastAPI
 
 from app.api.deps import get_async_db, get_current_active_user_async
 from app.api.v1.endpoints import export
+from app.services.export_import import ExportImportService
 
 OWNER = SimpleNamespace(id=uuid4(), is_superuser=False)
 MAIN = {"name": "Main", "automationEnabled": True}
@@ -151,6 +152,27 @@ async def test_merge_has_the_older_version_of_the_content_it_holds(
 
     assert response.status_code == 200, response.text
     assert door.project.configuration["version"] == merged
+
+
+@pytest.mark.asyncio
+async def test_merge_into_content_without_a_version_has_the_imported_one(
+    door: _Import,
+) -> None:
+    del door.project.configuration["version"]
+
+    response = await door.send({"configuration": _configuration("new"), "merge": True})
+
+    assert response.status_code == 200, response.text
+    assert door.project.configuration["version"] == "2.12.0"
+
+
+def test_merge_has_the_first_version_when_none_is_stated() -> None:
+    stored, imported = _configuration("old"), _configuration("new")
+    del stored["version"], imported["version"]
+
+    merged = ExportImportService()._merge_configurations(stored, imported)
+
+    assert merged["version"] == "1.0.0"
 
 
 @pytest.mark.asyncio
