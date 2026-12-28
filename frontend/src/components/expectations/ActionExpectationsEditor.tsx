@@ -18,24 +18,16 @@ interface ActionExpectationsEditorProps {
   onRetryCountChange: (count: number | undefined) => void;
 }
 
-/** What a further try does again, for actions that a user would notice. */
-const REPEATED: Record<string, string> = {
-  CLICK: "click",
-  DOUBLE_CLICK: "click",
-  RIGHT_CLICK: "click",
-  TYPE: "typing",
-  KEY_PRESS: "key press",
-  HOTKEY: "key press",
-};
+/** Action types that only look at the screen, so a further try changes nothing. */
+const ONLY_LOOKS = ["FIND", "FIND_STATE", "RAG_FIND", "VANISH", "SCREENSHOT"];
 
 function describeRetries(actionType: string, retryCount: number | undefined) {
   if (retryCount === undefined) return "Uses the run's default";
   if (retryCount === 0) return "1 try in all";
   const total = `${retryCount + 1} tries in all`;
-  const repeated = REPEATED[actionType];
-  return repeated
-    ? `${total}. Each further try repeats the ${repeated}.`
-    : total;
+  return ONLY_LOOKS.includes(actionType)
+    ? total
+    : `${total}. Each further try does the whole action again.`;
 }
 
 /**

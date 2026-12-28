@@ -82,6 +82,10 @@ Add to the action properties panel for per-action configuration.
 ```tsx
 import { ActionExpectationsEditor } from "@/components/expectations";
 import { Action } from "@/lib/action-schema/action-types";
+import {
+  getRetryCount,
+  withRetryCount,
+} from "@/lib/action-schema/shared/retry-count";
 
 function ActionPropertiesPanel({
   action,
@@ -109,6 +113,9 @@ function ActionPropertiesPanel({
             expectations,
           });
         }}
+        actionType={action.type}
+        retryCount={getRetryCount(action)}
+        onRetryCountChange={(count) => onUpdate(withRetryCount(action, count))}
       />
     </div>
   );
@@ -338,6 +345,10 @@ interface CheckpointListEditorProps {
 interface ActionExpectationsEditorProps {
   expectations: ActionExpectations | undefined;
   onChange: (expectations: ActionExpectations) => void;
+  actionType: string;
+  /** How often to try again, or undefined for the run's default */
+  retryCount: number | undefined;
+  onRetryCountChange: (count: number | undefined) => void;
 }
 ```
 

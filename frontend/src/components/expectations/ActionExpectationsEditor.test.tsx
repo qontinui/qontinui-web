@@ -293,13 +293,14 @@ describe("ActionExpectationsEditor", () => {
       expect(field).toHaveAccessibleDescription("1 try in all");
     });
 
-    it.each([
-      ["CLICK", "3 tries in all. Each further try repeats the click."],
-      ["TYPE", "3 tries in all. Each further try repeats the typing."],
-      ["HOTKEY", "3 tries in all. Each further try repeats the key press."],
-    ])("says what a further try of %s repeats", (type, text) => {
-      expect(show(type, 2).field).toHaveAccessibleDescription(text);
-    });
+    it.each(["CLICK", "DRAG", "KEY_DOWN", "SHELL", "RUN_WORKFLOW"])(
+      "says that a further try does all of %s again",
+      (type) => {
+        expect(show(type, 2).field).toHaveAccessibleDescription(
+          "3 tries in all. Each further try does the whole action again."
+        );
+      }
+    );
   });
 
   describe("Max Duration", () => {
