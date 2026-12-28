@@ -1037,6 +1037,16 @@ class ChangeLog(Base):
             unique=True,
             postgresql_where=text("idempotency_key IS NOT NULL"),
         ),
+        CheckConstraint(
+            "actor_class IN ('team', 'client', 'agent', 'system')",
+            name="ck_overview_change_log_actor_class",
+        ),
+        Index(
+            "ix_overview_change_log_client",
+            "tenant_id",
+            "actor_user_id",
+            postgresql_where=text("actor_class = 'client'"),
+        ),
         {"schema": _SCHEMA},
     )
 
@@ -1055,6 +1065,9 @@ class ChangeLog(Base):
     actor_user_id: Mapped[UUID | None] = mapped_column(
         PGUUID(as_uuid=True), nullable=True
     )
+    #: ``team`` | ``client`` | ``agent`` | ``system``. ``None`` means written before
+    #: clients could write (``bizclient_02``).
+    actor_class: Mapped[str | None] = mapped_column(Text, nullable=True)
     version_before: Mapped[int | None] = mapped_column(Integer, nullable=True)
     version_after: Mapped[int | None] = mapped_column(Integer, nullable=True)
     before: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
@@ -1135,6 +1148,14 @@ class Page(Base):
             "source_sha IS NULL OR source_repo IS NOT NULL",
             name="ck_overview_pages_source_sha_needs_source",
         ),
+        CheckConstraint(
+            "created_by_class IN ('team', 'client', 'agent')",
+            name="ck_overview_pages_created_by_class",
+        ),
+        CheckConstraint(
+            "updated_by_class IN ('team', 'client', 'agent')",
+            name="ck_overview_pages_updated_by_class",
+        ),
         {"schema": _SCHEMA},
     )
 
@@ -1162,6 +1183,10 @@ class Page(Base):
     )
     created_by: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_by: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: ``team`` | ``client`` | ``agent``. ``None`` means written before clients could
+    #: write (``bizclient_02``).
+    created_by_class: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_by_class: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -1190,6 +1215,10 @@ class PageVersion(Base):
     __tablename__ = "page_versions"
     __table_args__ = (
         UniqueConstraint("page_id", "version", name="uq_overview_page_versions"),
+        CheckConstraint(
+            "created_by_class IN ('team', 'client', 'agent')",
+            name="ck_overview_page_versions_created_by_class",
+        ),
         {"schema": _SCHEMA},
     )
 
@@ -1220,6 +1249,8 @@ class PageVersion(Base):
     via_device: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
     via_session: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: As ``Page.created_by_class``.
+    created_by_class: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -1267,6 +1298,13 @@ class OverviewFile(Base):
     __tablename__ = "files"
     __table_args__ = (
         CheckConstraint("size_bytes >= 0", name="ck_overview_files_size"),
+        CheckConstraint(
+            "note IS NULL OR char_length(note) <= 4000", name="ck_overview_files_note"
+        ),
+        CheckConstraint(
+            "uploaded_by_class IN ('team', 'client', 'agent')",
+            name="ck_overview_files_uploaded_by_class",
+        ),
         Index("ix_overview_files_tenant", "tenant_id", "page_id"),
         {"schema": _SCHEMA},
     )
@@ -1289,6 +1327,28 @@ class OverviewFile(Base):
     sha256: Mapped[str] = mapped_column(Text, nullable=False)
     storage_key: Mapped[str] = mapped_column(Text, nullable=False)
     uploaded_by: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: The uploader's own words about the file (``bizclient_02``).
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: ``team`` | ``client`` | ``agent``. ``None`` means uploaded before clients
+    #: could upload.
+    uploaded_by_class: Mapped[str | None] = mapped_column(Text, nullable=True)
+    uploaded_by_user_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey(
+            "auth.users.id",
+            ondelete="SET NULL",
+            name="fk_overview_files_uploaded_by_user",
+        ),
+        nullable=True,
+    )
+    #: The coord request that follows this file through. Its status lives there,
+    #: never here.
+    coord_request_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), nullable=True
+    )
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("1"), default=1
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
