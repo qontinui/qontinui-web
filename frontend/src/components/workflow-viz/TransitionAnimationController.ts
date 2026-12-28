@@ -30,12 +30,22 @@ import type {
 import type { Monitor } from "@/lib/schemas/geometry";
 import { EASING_FUNCTIONS } from "@/components/workflow-canvas/layout-animation";
 import { createLogger } from "@/lib/logger";
+import { describeKeys } from "@/lib/action-schema/shared/input-summary";
+import {
+  toLibraryFields,
+  withStateImages,
+} from "@/lib/action-schema/shared/library-fields";
 
 const logger = createLogger("TransitionAnimation");
 
 // ============================================================================
 // Controller Class
 // ============================================================================
+
+function toPoint(value: unknown): { x: number; y: number } | undefined {
+  const { x, y } = value as { x?: number; y?: number };
+  return x === undefined || y === undefined ? undefined : { x, y };
+}
 
 export class TransitionAnimationController {
   private state: TransitionAnimationState;
@@ -328,7 +338,12 @@ export class TransitionAnimationController {
     lastFindRegion?: { x: number; y: number; width: number; height: number }
   ): ActionAnimationConfig {
     const category = getActionCategory(action.type);
-    const config = action.config as Record<string, unknown>;
+    const config = withStateImages(
+      toLibraryFields(action.type, action.config as Record<string, unknown>),
+      states
+    );
+    const positionOf = (target: unknown) =>
+      this.resolveTargetPosition(target, config, states, lastFindRegion);
 
     // Base configuration
     const animConfig: ActionAnimationConfig = {
@@ -345,54 +360,11 @@ export class TransitionAnimationController {
       case "CLICK":
       case "MOUSE_DOWN":
       case "MOUSE_UP": {
-        logger.debug(`${action.type} action config:`, {
-          actionId: action.id,
-          actionName: action.name,
-          fullConfig: config,
-          configKeys: Object.keys(config),
-          target: config.target,
-          lastFindRegion,
+        animConfig.endPosition = positionOf(config.target);
+        logger.debug(`${action.type} action "${action.name}":`, {
+          config,
+          endPosition: animConfig.endPosition,
         });
-
-        // Check for "Last Find Result" target - use position from previous FIND action
-        if (config.target === "Last Find Result" && lastFindRegion) {
-          animConfig.endPosition = {
-            x: lastFindRegion.x + lastFindRegion.width / 2,
-            y: lastFindRegion.y + lastFindRegion.height / 2,
-          };
-          logger.debug(
-            `${action.type}: using "Last Find Result" position:`,
-            animConfig.endPosition
-          );
-          break;
-        }
-
-        if (config.x !== undefined && config.y !== undefined) {
-          // Explicit coordinates
-          animConfig.endPosition = {
-            x: config.x as number,
-            y: config.y as number,
-          };
-          logger.debug(
-            `${action.type} action "${action.name}": using explicit coords`,
-            animConfig.endPosition
-          );
-        } else {
-          // Try to resolve position from target
-          const pos = this.resolveClickTargetPosition(config, states);
-          if (pos) {
-            animConfig.endPosition = pos;
-            logger.debug(
-              `${action.type} action "${action.name}": resolved position`,
-              animConfig.endPosition
-            );
-          } else {
-            logger.debug(
-              `${action.type} action "${action.name}": NO POSITION RESOLVED - fullConfig:`,
-              config
-            );
-          }
-        }
         break;
       }
 
@@ -488,18 +460,17 @@ export class TransitionAnimationController {
             y: config.endY as number,
           };
         }
+        if (config.source) animConfig.startPosition = positionOf(config.source);
+        if (config.destination) {
+          animConfig.endPosition = positionOf(config.destination);
+        }
         break;
       }
 
       case "SCROLL": {
         animConfig.direction =
           (config.direction as "up" | "down" | "left" | "right") || "down";
-        if (config.x !== undefined && config.y !== undefined) {
-          animConfig.endPosition = {
-            x: config.x as number,
-            y: config.y as number,
-          };
-        }
+        animConfig.endPosition = positionOf(config.target);
         break;
       }
 
@@ -510,21 +481,14 @@ export class TransitionAnimationController {
             y: config.fromY as number,
           };
         }
-        if (config.x !== undefined && config.y !== undefined) {
-          animConfig.endPosition = {
-            x: config.x as number,
-            y: config.y as number,
-          };
-        }
+        animConfig.endPosition = positionOf(config.target);
         break;
       }
 
       case "KEY_PRESS":
       case "HOTKEY": {
         animConfig.label =
-          (config.key as string) ||
-          (config.keys as string[])?.join("+") ||
-          "KEY";
+          describeKeys(config) || (config.hotkey as string) || "KEY";
         break;
       }
 
@@ -759,7 +723,10 @@ export class TransitionAnimationController {
     switch (targetType) {
       case "stateImage":
         return {
-          stateImageId: targetConfig.stateImageId as string | undefined,
+          stateImageId: (targetConfig.stateImageId ??
+            (targetConfig.imageIds as string[] | undefined)?.[0]) as
+            | string
+            | undefined,
         };
 
       case "StateImage": // @deprecated - use "stateImage" (lowercase) instead
@@ -840,129 +807,41 @@ export class TransitionAnimationController {
   }
 
   /**
-   * Resolve click target position from action config.
+   * Where a target of an action lies on the screen, or undefined when that is
+   * unknown before the run. An action without a target can hold x and y itself.
    */
-  private resolveClickTargetPosition(
+  private resolveTargetPosition(
+    value: unknown,
     config: Record<string, unknown>,
-    states: State[]
+    states: State[],
+    lastFindRegion?: { x: number; y: number; width: number; height: number }
   ): { x: number; y: number } | undefined {
-    const target = config.target as
-      | string
-      | Record<string, unknown>
-      | undefined;
-
-    logger.debug("resolveClickTargetPosition called", {
-      target,
-      stateImageId: config.stateImageId,
-      imageId: config.imageId,
-      imageIds: config.imageIds,
-    });
-
-    // Handle string target types (ClickActionConfig format)
-    // Note: "StateImage" is @deprecated - use "stateImage" (lowercase) instead
-    if (typeof target === "string") {
-      switch (target) {
-        case "StateImage": // @deprecated - legacy uppercase format
-        case "stateImage": {
-          // preferred format
-          const stateImageId = config.stateImageId as string | undefined;
-          const imageId = config.imageId as string | undefined;
-          const imageIds = config.imageIds as string[] | undefined;
-
-          // Try stateImageId first (direct StateImage reference)
-          if (stateImageId) {
-            const pos = this.getStateImagePosition(stateImageId, states);
-            logger.debug(
-              `CLICK: direct stateImageId="${stateImageId}" -> position:`,
-              pos
-            );
-            return pos;
-          }
-
-          // Try imageIds array - these are typically StateImage IDs
-          if (imageIds && Array.isArray(imageIds) && imageIds.length > 0) {
-            const firstId = imageIds[0] as string;
-            // First try as StateImage ID
-            const pos = this.getStateImagePosition(firstId, states);
-            if (pos) {
-              logger.debug(
-                `CLICK: imageIds[0]="${firstId}" as StateImage -> position:`,
-                pos
-              );
-              return pos;
-            }
-            // Fall back to ImageAsset ID
-            const resolved = this.findStateImageByImageAssetId(firstId, states);
-            if (resolved) {
-              const resolvedPos = this.getStateImagePosition(resolved, states);
-              logger.debug(
-                `CLICK: imageIds[0]="${firstId}" resolved to StateImage "${resolved}" -> position:`,
-                resolvedPos
-              );
-              return resolvedPos;
-            }
-            logger.debug(
-              `CLICK: imageIds[0]="${firstId}" could not be resolved`
-            );
-          }
-
-          // Try single imageId field
-          if (imageId) {
-            const resolved = this.findStateImageByImageAssetId(imageId, states);
-            if (resolved) {
-              const resolvedPos = this.getStateImagePosition(resolved, states);
-              logger.debug(
-                `CLICK: imageId="${imageId}" resolved to StateImage "${resolved}" -> position:`,
-                resolvedPos
-              );
-              return resolvedPos;
-            }
-            logger.debug(`CLICK: imageId="${imageId}" could not be resolved`);
-          }
-          break;
-        }
-
-        case "StateLocation": {
-          const locationId = config.locationId as string | undefined;
-          if (locationId) {
-            return this.getStateLocationPosition(locationId, states);
-          }
-          break;
-        }
-
-        case "Coordinates":
-        case "Last Find Result":
-        case "Current Position":
-        default:
-          return undefined;
-      }
+    if (!value) return toPoint(config);
+    if (value === "StateLocation") {
+      return this.getStateLocationPosition(String(config.locationId), states);
     }
 
-    // Handle object target types
-    if (typeof target === "object" && target !== null) {
-      const { stateImageId, imageId } = this.extractImageIdsFromTarget(
-        target as Record<string, unknown>
+    const target = value as Record<string, unknown>;
+    if (target.type === "lastFindResult") {
+      return (
+        lastFindRegion && {
+          x: lastFindRegion.x + lastFindRegion.width / 2,
+          y: lastFindRegion.y + lastFindRegion.height / 2,
+        }
       );
-
-      if (stateImageId) {
-        const pos = this.getStateImagePosition(stateImageId, states);
-        if (pos) return pos;
-      }
-
-      if (imageId) {
-        // First try as StateImage ID
-        const pos = this.getStateImagePosition(imageId, states);
-        if (pos) return pos;
-        // Fall back to ImageAsset ID lookup
-        const resolved = this.findStateImageByImageAssetId(imageId, states);
-        if (resolved) {
-          const resolvedPos = this.getStateImagePosition(resolved, states);
-          if (resolvedPos) return resolvedPos;
-        }
-      }
+    }
+    if (target.type === "stateLocation") {
+      return this.getStateLocationPosition(String(target.locationId), states);
     }
 
-    return undefined;
+    const { stateImageId, imageId } = this.extractImageIdsFromTarget(target);
+    const id = stateImageId ?? imageId;
+    // A drag can end at bare coordinates
+    if (!id) return toPoint(target.coordinates ?? target);
+    const position = this.getStateImagePosition(id, states);
+    if (position) return position;
+    const owner = this.findStateImageByImageAssetId(id, states);
+    return owner ? this.getStateImagePosition(owner, states) : undefined;
   }
 
   /**

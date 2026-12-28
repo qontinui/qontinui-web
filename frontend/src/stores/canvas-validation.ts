@@ -643,6 +643,7 @@ function validateActionConfigs(workflow: Workflow): ValidationError[] {
             targetType === "stateImage" // preferred format
           ) {
             const hasImageRef =
+              target.stateId ||
               target.stateImageId ||
               target.imageId ||
               (Array.isArray(target.imageIds) &&
@@ -725,6 +726,7 @@ function validateActionConfigs(workflow: Workflow): ValidationError[] {
           sourceType === "stateImage"
         ) {
           const hasSourceImageRef =
+            source.stateId ||
             source.stateImageId ||
             source.imageId ||
             (Array.isArray(source.imageIds) &&
@@ -765,6 +767,7 @@ function validateActionConfigs(workflow: Workflow): ValidationError[] {
           destType === "stateImage"
         ) {
           const hasDestImageRef =
+            destination.stateId ||
             destination.stateImageId ||
             destination.imageId ||
             (Array.isArray(destination.imageIds) &&

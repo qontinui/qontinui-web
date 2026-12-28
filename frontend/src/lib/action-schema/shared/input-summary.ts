@@ -6,35 +6,42 @@ import { toLibraryFields } from "./library-fields";
 
 type Config = Record<string, unknown>;
 
-/** An image's name, or null when no image has the ID. */
-type ImageName = (id: string) => string | null;
+/** An image's or a state's name, or null when none has the ID. */
+type ItemName = (id: string) => string | null;
 
 interface NamedItem {
   id: string;
   name: string;
 }
 
-/** Finds names among the images of the states and in the image library. */
-export function imageNameFinder(
-  states: { stateImages?: NamedItem[] }[],
+/** Finds names among the states, their images and the image library. */
+export function itemNameFinder(
+  states: (NamedItem & { stateImages?: NamedItem[] })[],
   images: NamedItem[]
-): ImageName {
+): ItemName {
   return (id) => {
-    const found = [...states.flatMap((s) => s.stateImages ?? []), ...images];
+    const found = [
+      ...states.flatMap((state) => state.stateImages ?? []),
+      ...images,
+      ...states,
+    ];
     const name = found.find((image) => image.id === id)?.name;
     return name?.replace(/\.(png|jpg|jpeg|gif|webp|svg)$/i, "") ?? null;
   };
 }
 
-function describeImages(target: Config, imageName: ImageName): string {
+function describeImages(target: Config, itemName: ItemName): string {
   const ids = (target.imageIds as string[] | undefined) ?? [];
+  if (ids.length === 0 && target.stateId) {
+    return `any image of ${itemName(String(target.stateId)) ?? "a state"}`;
+  }
   if (ids.length === 0) return "an image (none selected)";
-  const name = imageName(ids[0]!) ?? "image";
+  const name = itemName(ids[0]!) ?? "image";
   return ids.length > 1 ? `${name} +${ids.length - 1} more` : name;
 }
 
 /** What a target is, by its type. */
-function describeTarget(value: unknown, imageName: ImageName): string {
+function describeTarget(value: unknown, itemName: ItemName): string {
   if (typeof value !== "object" || value === null) return "target";
   const target = value as Config;
   // A drag can end at bare coordinates or a bare region
@@ -43,9 +50,9 @@ function describeTarget(value: unknown, imageName: ImageName): string {
     case "image":
     case "stateImage":
     case "StateImage":
-      return describeImages(target, imageName);
+      return describeImages(target, itemName);
     case "resultByImage":
-      return imageName(String(target.imageId)) ?? "image";
+      return itemName(String(target.imageId)) ?? "image";
     case "lastFindResult":
       return "last find result";
     case "currentPosition":
@@ -73,8 +80,8 @@ function describeTarget(value: unknown, imageName: ImageName): string {
 }
 
 /** " at …" for a target, or nothing where the mouse already is. */
-function atTarget(target: unknown, imageName: ImageName): string {
-  return target ? ` at ${describeTarget(target, imageName)}` : "";
+function atTarget(target: unknown, itemName: ItemName): string {
+  return target ? ` at ${describeTarget(target, itemName)}` : "";
 }
 
 const KEY_LABELS: Record<string, string> = {
@@ -97,14 +104,21 @@ const KEY_VERBS = {
   KEY_UP: "Release key",
 };
 
-const CLICK_VERBS = {
-  DOUBLE_CLICK: "Double click",
-  RIGHT_CLICK: "Right click",
-};
+/** How a click action clicks, such as "left click ×2". */
+function describeClick(type: string, button: string, clicks: unknown): string {
+  if (type === "RIGHT_CLICK") return "Right click";
+  if (type === "DOUBLE_CLICK") {
+    return button === "left"
+      ? "Double click"
+      : `Double click with the ${button} button`;
+  }
+  return Number(clicks) > 1 ? `${button} click ×${clicks}` : `${button} click`;
+}
 
 export type InputActionType =
   | "CLICK"
-  | keyof typeof CLICK_VERBS
+  | "DOUBLE_CLICK"
+  | "RIGHT_CLICK"
   | "MOUSE_MOVE"
   | "MOUSE_DOWN"
   | "MOUSE_UP"
@@ -116,7 +130,7 @@ export type InputActionType =
 export function summarizeInputAction(
   type: InputActionType,
   stored: Config,
-  imageName: ImageName
+  itemName: ItemName
 ): string {
   const config = toLibraryFields(type, stored);
   const button = String(config.mouseButton ?? "left").toLowerCase();
@@ -125,31 +139,31 @@ export function summarizeInputAction(
     case "CLICK":
     case "DOUBLE_CLICK":
     case "RIGHT_CLICK": {
-      const verb = type === "CLICK" ? `${button} click` : CLICK_VERBS[type];
+      const verb = describeClick(type, button, config.numberOfClicks);
       const target = (config.target ?? { type: "currentPosition" }) as Config;
       const at = ["currentPosition", "coordinates"].includes(
         String(target.type)
       );
-      return `${verb} ${at ? "at" : "on"} ${describeTarget(target, imageName)}`;
+      return `${verb} ${at ? "at" : "on"} ${describeTarget(target, itemName)}`;
     }
     case "MOUSE_MOVE":
-      return `Move mouse to ${describeTarget(config.target, imageName)}`;
+      return `Move mouse to ${describeTarget(config.target, itemName)}`;
     case "MOUSE_DOWN":
-      return `Press ${button} button${atTarget(config.target, imageName)}`;
+      return `Press ${button} button${atTarget(config.target, itemName)}`;
     case "MOUSE_UP":
-      return `Release ${button} button${atTarget(config.target, imageName)}`;
+      return `Release ${button} button${atTarget(config.target, itemName)}`;
     case "DRAG": {
       const to = config.removedImageTo
         ? `[REMOVED: ${config.removedImageTo}]`
-        : describeTarget(config.destination, imageName);
-      return `Drag from ${describeTarget(config.source, imageName)} to ${to}`;
+        : describeTarget(config.destination, itemName);
+      return `Drag from ${describeTarget(config.source, itemName)} to ${to}`;
     }
     case "SCROLL":
       return `Scroll ${config.direction ?? "down"} ${config.clicks || 3} clicks`;
     case "VANISH": {
       const what = config.removedImage
         ? `[REMOVED: ${config.removedImage}]`
-        : describeTarget(config.target, imageName);
+        : describeTarget(config.target, itemName);
       return `Wait for ${what} to vanish`;
     }
     case "KEY_PRESS":

@@ -39,7 +39,14 @@ const WITHOUT_COUNTERPART: Record<string, string[]> = {
 const TARGET_FIELDS = ["target", "source", "destination"];
 
 /** Fields beside a string target that say more about it. */
-const TARGET_DETAILS = ["x", "y", "imageId", "imageIds", "stateId"];
+const TARGET_DETAILS = [
+  "x",
+  "y",
+  "imageId",
+  "imageIds",
+  "stateImageId",
+  "stateId",
+];
 
 /** The special-keys menu's placeholders whose name differs from the library's. */
 const KEY_NAMES: Record<string, string> = {
@@ -68,10 +75,11 @@ function fromTargetName(name: string, config: Config): Config | undefined {
     case "stateImage":
     case "image": {
       const imageIds = Array.isArray(config.imageIds) ? config.imageIds : [];
-      if (imageIds.length === 0 && config.stateId) {
+      const imageId = config.imageId || config.stateImageId;
+      if (imageIds.length === 0 && !imageId && config.stateId) {
         return { type: "stateImage", stateId: config.stateId, imageIds: [] };
       }
-      return withImageIds({ ...config, imageIds });
+      return withImageIds({ imageId, imageIds });
     }
     default:
       return undefined;
@@ -160,6 +168,8 @@ function convertTextSource(config: Config): void {
       stringIds: config.selectedStateStrings || [],
       useAll: config.useAllStateStrings || false,
     };
+    // The library would type a leftover text instead of the strings
+    delete config.text;
   }
   delete config.selectedState;
   delete config.selectedStateStrings;
@@ -183,11 +193,38 @@ export function toLibraryFields(type: string, stored: Config): Config {
     config.mouseButton = config.mouseButton.toUpperCase();
   }
   convertTargets(config);
+  if (type === "VANISH") {
+    if (config.image && !config.target) {
+      config.target = withImageIds({ imageId: config.image });
+    }
+    delete config.image;
+  }
   if (type === "KEY_PRESS" || type === "KEY_DOWN" || type === "KEY_UP") {
     convertKeys(type, config);
   }
   if (type === "TYPE") convertTextSource(config);
   return config;
+}
+
+/**
+ * The config with every target that means any image of a state naming the
+ * images of that state, as the library needs them. The list stays empty when
+ * the state has none.
+ */
+export function withStateImages(
+  config: Config,
+  states: { id: string; stateImages?: { id: string }[] }[]
+): Config {
+  const filled = { ...config };
+  for (const field of TARGET_FIELDS) {
+    const target = config[field] as Config | undefined;
+    if (target?.type !== "stateImage" || !target.stateId) continue;
+    if (Array.isArray(target.imageIds) && target.imageIds.length > 0) continue;
+    const state = states.find(({ id }) => id === target.stateId);
+    const imageIds = (state?.stateImages ?? []).map(({ id }) => id);
+    filled[field] = { ...target, imageIds };
+  }
+  return filled;
 }
 
 /** The action with its config in the library's fields. */

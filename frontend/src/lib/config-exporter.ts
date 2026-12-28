@@ -29,7 +29,10 @@ import type {
 import { Screenshot } from "../types/Screenshot";
 import type { ProjectSettings } from "../types/project-settings";
 import { createLogger } from "@/lib/logger";
-import { toLibraryFields } from "@/lib/action-schema/shared/library-fields";
+import {
+  toLibraryFields,
+  withStateImages,
+} from "@/lib/action-schema/shared/library-fields";
 import { moveFlatFindOverrides } from "@/lib/action-schema/shared/find-overrides";
 import { getRetryCount } from "@/lib/action-schema/shared/retry-count";
 import type { ExecutionSettings } from "@/lib/action-schema/shared/timing-config";
@@ -448,9 +451,12 @@ export class ConfigExporter {
     states?: State[]
   ): ExportActionConfig {
     // Deep clone to avoid mutating frozen Immer state
-    const config = toLibraryFields(
-      action.type,
-      structuredClone(action.config ?? {}) as Record<string, unknown>
+    const config = withStateImages(
+      toLibraryFields(
+        action.type,
+        structuredClone(action.config ?? {}) as Record<string, unknown>
+      ),
+      states ?? []
     );
 
     // Projects saved before the overrides moved still hold them flat
@@ -539,32 +545,6 @@ export class ConfigExporter {
           target.stateName = state.name;
         }
       }
-    }
-
-    // Handle target transformation for MOUSE_MOVE, CLICK, and other actions
-    // Convert UI string values like "Last Find Result" to proper target objects
-    if (config.target && typeof config.target === "string") {
-      const targetString = config.target;
-
-      if (targetString === "Last Find Result") {
-        config.target = { type: "lastFindResult" };
-      } else if (targetString === "Current Position") {
-        config.target = { type: "currentPosition" };
-      } else if (targetString === "Coordinates") {
-        // Convert to coordinates target with x, y values
-        config.target = {
-          type: "coordinates",
-          coordinates: {
-            x: (config.x as number) || 0,
-            y: (config.y as number) || 0,
-          },
-        };
-        // Remove flat x, y fields
-        delete config.x;
-        delete config.y;
-      }
-      // Note: StateImage, StateRegion, StateLocation would need more complex handling
-      // with additional data from the UI, not implemented here yet
     }
 
     // Handle target transformation for the 3 new target types
