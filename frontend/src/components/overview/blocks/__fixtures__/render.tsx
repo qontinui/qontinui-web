@@ -20,14 +20,18 @@ import {
   type IntentDocument,
 } from "@/app/(app)/overview/_lib/intent";
 import type { PageRecord } from "@/app/(app)/overview/_lib/pages";
+import { testTimeouts } from "@/test/ciTimeouts";
 import type { ReportView } from "./reportView";
 
 // A block's component loads the first time a page shows it (`registry.ts`),
 // so a test file's first block waits for its module to be transformed and
 // evaluated — report-figures with recharts. On a loaded machine that can take
 // longer than Testing Library's default wait of one second, so the files that
-// render blocks wait up to ten seconds. A passing test waits no longer.
-configure({ asyncUtilTimeout: 10_000 });
+// render blocks wait up to ten seconds, or CI's own bound where that is longer.
+// A passing test waits no longer.
+configure({
+  asyncUtilTimeout: Math.max(10_000, testTimeouts(process.env).asyncUtilMs),
+});
 
 /** A document whose text is `body`. */
 export function pageWith(body: string): PageRecord {
