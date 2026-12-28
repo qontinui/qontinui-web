@@ -1,6 +1,7 @@
 """Service for exporting and importing project configurations."""
 
 import hashlib
+import re
 from datetime import UTC, datetime
 from typing import Any
 
@@ -165,11 +166,13 @@ class ExportImportService:
         """
         merged = existing.copy()
 
-        merged["version"] = new.get("version", existing.get("version", "1.0.0"))
+        merged["version"] = self._merged_version(existing, new)
         # The import fills in only what the project does not say about itself
+        own = existing.get("metadata") or {}
         merged["metadata"] = {
+            **own,
             **(new.get("metadata") or {}),
-            **(existing.get("metadata") or {}),
+            **{key: said for key, said in own.items() if said not in (None, "")},
             "modified": datetime.now(UTC).isoformat(),
         }
 
@@ -195,6 +198,25 @@ class ExportImportService:
         )
 
         return merged
+
+    def _merged_version(self, existing: dict[str, Any], new: dict[str, Any]) -> str:
+        """
+        The format version of two merged configurations.
+
+        A configuration without content does not count. Of two versions, the
+        older one says from where on the merged content may need migrating.
+
+        Args:
+            existing: Current configuration
+            new: Configuration merged in
+
+        Returns:
+            Version of the merged configuration
+        """
+        content = ("images", "workflows", "states", "transitions")
+        holders = [c for c in (existing, new) if any(c.get(key) for key in content)]
+        versions = [str(c.get("version") or "1.0.0") for c in holders or [new]]
+        return min(versions, key=lambda v: [int(n) for n in re.findall(r"\d+", v)])
 
     def _merge_by_id(
         self, existing_items: list[dict[str, Any]], new_items: list[dict[str, Any]]
