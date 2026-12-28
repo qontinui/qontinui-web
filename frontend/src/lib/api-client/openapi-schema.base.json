@@ -31838,10 +31838,11 @@
       "InstallRequest": {
         "description": "Schema for installing a package to a project.",
         "properties": {
-          "package_id": {
-            "description": "Package ID to install",
-            "title": "Package Id",
-            "type": "integer"
+          "project_id": {
+            "description": "Project to install the package into",
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
           },
           "version_id": {
             "anyOf": [
@@ -31857,7 +31858,7 @@
           }
         },
         "required": [
-          "package_id"
+          "project_id"
         ],
         "title": "InstallRequest",
         "type": "object"
@@ -31886,8 +31887,9 @@
             "type": "string"
           },
           "project_id": {
+            "format": "uuid",
             "title": "Project Id",
-            "type": "integer"
+            "type": "string"
           },
           "status": {
             "title": "Status",
@@ -72794,14 +72796,15 @@
       "UninstallRequest": {
         "description": "Schema for uninstalling a package.",
         "properties": {
-          "package_id": {
-            "description": "Package ID to uninstall",
-            "title": "Package Id",
-            "type": "integer"
+          "project_id": {
+            "description": "Project to uninstall the package from",
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
           }
         },
         "required": [
-          "package_id"
+          "project_id"
         ],
         "title": "UninstallRequest",
         "type": "object"

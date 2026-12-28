@@ -16,7 +16,6 @@ import { cn } from "@/lib/utils";
 import {
   formatDownloads,
   formatRating,
-  getCategoryLabel,
   type CodePackage,
 } from "@/types/code-packages";
 
@@ -97,7 +96,7 @@ export function PackageCard({
         <div className="flex flex-wrap gap-1 mt-2">
           {pkg.category && (
             <Badge variant="outline" className="text-xs">
-              {getCategoryLabel(pkg.category)}
+              {pkg.category}
             </Badge>
           )}
           {pkg.featured && (

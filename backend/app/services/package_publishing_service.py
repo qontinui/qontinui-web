@@ -8,6 +8,7 @@ Extracted from code_packages.py for SRP compliance.
 from uuid import UUID
 
 import structlog
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud import code_package as crud
@@ -17,6 +18,10 @@ from app.services.code_security import CodeSecurityScanner, SecurityStatus
 
 logger = structlog.get_logger(__name__)
 
+# PostgreSQL SQLSTATEs.
+_UNIQUE_VIOLATION = "23505"
+_FOREIGN_KEY_VIOLATION = "23503"
+
 
 class PackageNotFoundError(Exception):
     """Raised when a package is not found."""
@@ -24,6 +29,20 @@ class PackageNotFoundError(Exception):
 
 class PackageOwnershipError(Exception):
     """Raised when user doesn't own the package."""
+
+
+class PackageNameTakenError(Exception):
+    """Raised when another package already has the requested name."""
+
+    def __init__(self, name: str):
+        super().__init__(f"A package named '{name}' already exists")
+
+
+class PackageCategoryNotFoundError(Exception):
+    """Raised when a package names a category that does not exist."""
+
+    def __init__(self, category_id: int):
+        super().__init__(f"Package category {category_id} does not exist")
 
 
 class SecurityScanFailedError(Exception):
@@ -62,11 +81,42 @@ class PackagePublishingService:
             Created CodePackage
 
         Raises:
-            Exception: If package name already exists
+            PackageNameTakenError: Another package has this name
+            PackageCategoryNotFoundError: The named category does not exist
         """
-        package = await crud.create_package(db, user_id, package_data)
+        # The slug IS the name: `PackageBase` admits only [a-z0-9-].
+        if await crud.get_package_by_slug(db, package_data.name):
+            raise PackageNameTakenError(package_data.name)
+        await self._require_category(db, package_data.category_id)
+
+        try:
+            package = await crud.create_package(db, user_id, package_data)
+        except IntegrityError as exc:
+            # The checks above are not the guarantee, the constraints are: a
+            # concurrent write can land between the two.
+            await db.rollback()
+            if getattr(exc.orig, "sqlstate", None) == _UNIQUE_VIOLATION:
+                raise PackageNameTakenError(package_data.name) from exc
+            self._raise_if_category_gone(exc, package_data.category_id)
+            raise
         logger.info("package_created", package_id=package.id, user_id=str(user_id))
         return package
+
+    async def _require_category(
+        self, db: AsyncSession, category_id: int | None
+    ) -> None:
+        """Raise unless ``category_id`` is absent or names a category."""
+        if category_id is None:
+            return
+        if await crud.get_category_by_id(db, category_id) is None:
+            raise PackageCategoryNotFoundError(category_id)
+
+    @staticmethod
+    def _raise_if_category_gone(exc: IntegrityError, category_id: int | None) -> None:
+        """Raise when the write failed because the category was just deleted."""
+        sqlstate = getattr(exc.orig, "sqlstate", None)
+        if category_id is not None and sqlstate == _FOREIGN_KEY_VIOLATION:
+            raise PackageCategoryNotFoundError(category_id) from exc
 
     async def get_package_with_ownership(
         self,
@@ -208,9 +258,16 @@ class PackagePublishingService:
         Raises:
             PackageNotFoundError: Package not found
             PackageOwnershipError: User doesn't own the package
+            PackageCategoryNotFoundError: The named category does not exist
         """
         package = await self.get_package_with_ownership(db, package_id, user_id)
-        package = await crud.update_package(db, package, update_data)
+        await self._require_category(db, update_data.category_id)
+        try:
+            package = await crud.update_package(db, package, update_data)
+        except IntegrityError as exc:
+            await db.rollback()
+            self._raise_if_category_gone(exc, update_data.category_id)
+            raise
         logger.info("package_updated", package_id=package_id, user_id=str(user_id))
         return package
 
