@@ -36,7 +36,9 @@ from tests._alembic_harness import (
     ci_promises_a_database,
     constraint_state,
     declared_parent_revision_id,
+    index_exists,
     run_alembic,
+    table_exists,
 )
 
 # The revision under test.
@@ -69,7 +71,7 @@ def _admin_url_with_pgvector() -> str:
 
     Skips locally when there is none; fails where CI promises one.
     """
-    admin_url = admin_url_or_skip(fail_in_ci=True)
+    admin_url = admin_url_or_skip()
     engine = create_engine(admin_url, isolation_level="AUTOCOMMIT")
     try:
         with engine.connect() as conn:
@@ -90,32 +92,6 @@ def _admin_url_with_pgvector() -> str:
             )
         pytest.skip("the test Postgres does not offer the pgvector extension")
     return admin_url
-
-
-def _table_exists(engine: Engine, schema: str, table: str) -> bool:
-    sql = text(
-        """
-        SELECT EXISTS(
-            SELECT 1 FROM information_schema.tables
-            WHERE table_schema = :schema AND table_name = :table
-        )
-        """
-    )
-    with engine.connect() as conn:
-        return bool(conn.execute(sql, {"schema": schema, "table": table}).scalar())
-
-
-def _index_exists(engine: Engine, index_name: str) -> bool:
-    sql = text(
-        """
-        SELECT EXISTS(
-            SELECT 1 FROM pg_indexes
-            WHERE schemaname = 'coord' AND indexname = :idx
-        )
-        """
-    )
-    with engine.connect() as conn:
-        return bool(conn.execute(sql, {"idx": index_name}).scalar())
 
 
 def _kind_check_def(engine: Engine) -> str:
@@ -148,11 +124,11 @@ def test_coord_memory_links_idempotent_roundtrip() -> None:
         run_alembic(backend_root, temp_db_url, "upgrade", _REVISION_ID)
 
         for schema, table in _CREATED_TABLES:
-            assert _table_exists(target_engine, schema, table), (
+            assert table_exists(target_engine, schema, table), (
                 f"After first upgrade, {schema}.{table} should exist"
             )
         for idx in _CREATED_INDEXES:
-            assert _index_exists(target_engine, idx), (
+            assert index_exists(target_engine, idx), (
                 f"After first upgrade, index coord.{idx} should exist"
             )
         assert "'library'" in _kind_check_def(target_engine), (
@@ -165,7 +141,7 @@ def test_coord_memory_links_idempotent_roundtrip() -> None:
         run_alembic(backend_root, temp_db_url, "downgrade", parent_revision)
 
         for schema, table in _CREATED_TABLES:
-            assert not _table_exists(target_engine, schema, table), (
+            assert not table_exists(target_engine, schema, table), (
                 f"After downgrade, {schema}.{table} should NOT exist"
             )
         assert "'library'" not in _kind_check_def(target_engine), (
@@ -178,11 +154,11 @@ def test_coord_memory_links_idempotent_roundtrip() -> None:
         run_alembic(backend_root, temp_db_url, "upgrade", _REVISION_ID)
 
         for schema, table in _CREATED_TABLES:
-            assert _table_exists(target_engine, schema, table), (
+            assert table_exists(target_engine, schema, table), (
                 f"After second upgrade, {schema}.{table} should exist"
             )
         for idx in _CREATED_INDEXES:
-            assert _index_exists(target_engine, idx), (
+            assert index_exists(target_engine, idx), (
                 f"After second upgrade, index coord.{idx} should exist again"
             )
         assert "'library'" in _kind_check_def(target_engine), (

@@ -456,7 +456,7 @@ def test_every_statement_is_one_static_literal_in_one_transaction() -> None:
 @pytest.fixture(scope="module")
 def db() -> Iterator[Engine]:
     """One database at the revision. Tests roll back whatever they write."""
-    admin_url = admin_url_or_skip(fail_in_ci=True)
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "acctwin01") as (engine, url):
         run_alembic(backend_root(), url, "upgrade", _REVISION_ID)
         yield engine
@@ -683,7 +683,7 @@ def test_every_unknown_reason_is_accepted(conn: Connection) -> None:
 
 def test_downgrade_removes_both_and_a_second_upgrade_is_a_no_op() -> None:
     root = backend_root()
-    admin_url = admin_url_or_skip(fail_in_ci=True)
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "acctwin01d") as (engine, url):
         run_alembic(root, url, "upgrade", _REVISION_ID)
         event = _event("limit_stop")

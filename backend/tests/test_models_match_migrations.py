@@ -93,7 +93,7 @@ def _require_postgres_and_every_model() -> None:
 
     A skip in CI would read green while comparing nothing.
     """
-    admin_url_or_skip(fail_in_ci=True)
+    admin_url_or_skip()
     if importlib.util.find_spec(_CLOUD_CONTROL) is None:
         reason = "needs qontinui-cloud-control, which registers the cloud.* models"
         if os.environ.get("CI") == "true":

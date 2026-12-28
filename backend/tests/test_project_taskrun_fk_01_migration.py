@@ -31,7 +31,7 @@ _TABLES = list(_MODULE._ON_DELETE)
 
 @pytest.fixture
 def engine() -> Iterator[Engine]:
-    with ephemeral_database(admin_url_or_skip(fail_in_ci=True), "taskrun_fk_01") as (
+    with ephemeral_database(admin_url_or_skip(), "taskrun_fk_01") as (
         engine,
         _,
     ):

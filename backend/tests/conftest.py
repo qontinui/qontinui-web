@@ -486,6 +486,20 @@ def pgvector_test_engine(
         asyncio.run(engine.dispose())
 
 
+@pytest.fixture
+def fresh_connection_answers() -> Generator[None, None, None]:
+    """Make the harness ask the server again, and forget this test's answers.
+
+    ``_alembic_harness`` remembers per URL whether a server took a connection. A
+    test that changes what the server or the probe would say needs this.
+    """
+    from tests._alembic_harness import connection_refusal
+
+    connection_refusal.cache_clear()
+    yield
+    connection_refusal.cache_clear()
+
+
 # Session-scoped engine for reuse across tests
 _test_engine = None
 
@@ -504,7 +518,7 @@ def migrated_url() -> Generator[str, None, None]:
         run_alembic,
     )
 
-    admin_url = admin_url_or_skip(fail_in_ci=True)
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "migrated") as (_, url):
         run_alembic(backend_root(), url, "upgrade", "heads")
         yield url

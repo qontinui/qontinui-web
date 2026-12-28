@@ -19,6 +19,8 @@ import pytest
 from tests._alembic_harness import (
     ENTER_AUTOCOMMIT,
     LEAVE_AUTOCOMMIT,
+    backfill_statements,
+    drop_statements,
     statement_shape,
 )
 from tests._e6_mirror import (
@@ -77,6 +79,29 @@ def test_statement_shape_refuses_any_other_statement(line: str) -> None:
     fn = _upgrade(f'    op.execute("SELECT 1")\n    {line}\n')
     with pytest.raises(AssertionError):
         statement_shape(fn)
+
+
+@pytest.mark.parametrize(
+    ("sql", "found"),
+    [
+        ("DROP INDEX i", True),
+        ("COMMENT ON TABLE t IS 'x'; DROP INDEX i", True),
+        ("COMMENT ON TABLE t IS 'it''s x'\n  ' and y'; DROP INDEX i", True),
+        ("COMMENT ON TABLE t IS NULL; DROP INDEX i", True),
+        ("DO $$ BEGIN EXECUTE 'DROP INDEX i'; END $$", True),
+        ("COMMENT ON TABLE t IS 'we DROP; it''s ''DROP'' too'\n 'DROP'", False),
+        ("  comment on column t.c is E'DROP me'", False),
+        ("ALTER TABLE t ADD COLUMN dropped_at timestamptz", False),
+    ],
+)
+def test_drop_statements_reads_all_but_comment_text(sql: str, found: bool) -> None:
+    assert drop_statements([sql]) == ([sql] if found else [])
+
+
+def test_backfill_statements_reads_past_a_comment() -> None:
+    chained = "COMMENT ON TABLE t IS 'rows'; UPDATE t SET a = 1"
+    prose = "COMMENT ON TABLE t IS 'UPDATE it by hand'"
+    assert backfill_statements([chained, prose]) == [chained]
 
 
 def test_the_scan_reads_every_form_e6_refuses() -> None:

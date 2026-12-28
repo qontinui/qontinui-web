@@ -442,31 +442,25 @@ def password(monkeypatch: pytest.MonkeyPatch) -> str:
     monkeypatch.setenv(
         "DATABASE_URL", f"postgresql://probe:{value}@127.0.0.1:1/probe_db"
     )
-    monkeypatch.setattr(_alembic_harness, "can_connect", lambda _url: False)
+    monkeypatch.setattr(_alembic_harness, "connection_refusal", lambda _url: "refused")
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     return value
 
 
 @pytest.mark.parametrize(
-    ("fail_in_ci", "github_actions", "outcome"),
-    [
-        (False, None, pytest.skip.Exception),
-        (False, "true", pytest.skip.Exception),
-        (True, None, pytest.skip.Exception),
-        (True, "true", pytest.fail.Exception),
-    ],
+    ("github_actions", "outcome"),
+    [(None, pytest.skip.Exception), ("true", RuntimeError)],
 )
 def test_admin_url_or_skip_never_prints_the_password(
     monkeypatch: pytest.MonkeyPatch,
     password: str,
-    fail_in_ci: bool,
     github_actions: str | None,
     outcome: type[BaseException],
 ) -> None:
     if github_actions is not None:
         monkeypatch.setenv("GITHUB_ACTIONS", github_actions)
     with pytest.raises(outcome) as caught:
-        admin_url_or_skip(fail_in_ci=fail_in_ci)
+        admin_url_or_skip()
     message = str(caught.value)
     # Compared as booleans, so a failure here does not print the password.
     leaked = password in message
@@ -477,7 +471,7 @@ def test_admin_url_or_skip_never_prints_the_password(
 def test_admin_url_or_skip_returns_the_usable_url(
     monkeypatch: pytest.MonkeyPatch, password: str
 ) -> None:
-    monkeypatch.setattr(_alembic_harness, "can_connect", lambda _url: True)
+    monkeypatch.setattr(_alembic_harness, "connection_refusal", lambda _url: None)
     usable = admin_url_or_skip().split("@")[0].endswith(f":{password}")
     assert usable
 

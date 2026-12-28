@@ -452,13 +452,13 @@ def _admin_url() -> str:
     promised". Where it was, an unreachable one is a defect and says so. Where
     it was not — a dev box with nothing on 5432 — skipping is still right,
     and the message still names the URL and the override. The harness makes that
-    distinction under ``fail_in_ci=True``.
+    distinction for every caller.
 
     Both this PR's parent (#1061) and its follow-up (#1124) had to paste the
     PASSED lines into the PR body by hand to show the module had not skipped.
     That is the check this fixture now performs.
     """
-    return admin_url_or_skip(fail_in_ci=True)
+    return admin_url_or_skip()
 
 
 @pytest.fixture(scope="module")

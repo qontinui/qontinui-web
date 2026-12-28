@@ -188,7 +188,7 @@ def _hour(**overrides: object) -> dict[str, object]:
 @pytest.fixture(scope="module")
 def migrated() -> Iterator[Engine]:
     """A database at this revision, reached from its parent."""
-    admin_url = admin_url_or_skip(fail_in_ci=True)
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "datatruth01_test") as (engine, url):
         run_alembic(backend_root(), url, "upgrade", _PARENT_REVISION_ID)
         for table in _COLUMNS:
@@ -535,7 +535,7 @@ def test_a_transition_is_stamped_and_ordered_by_the_database(migrated: Engine) -
 
 def test_downgrade_drops_both_tables_and_a_second_upgrade_succeeds() -> None:
     root = backend_root()
-    admin_url = admin_url_or_skip(fail_in_ci=True)
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "datatruth01_down") as (engine, url):
         run_alembic(root, url, "upgrade", _REVISION_ID)
         assert all(table_exists(engine, "coord", t) for t in _COLUMNS)

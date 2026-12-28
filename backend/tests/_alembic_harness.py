@@ -19,7 +19,7 @@ catch a malformed ``down_revision`` or a downgrade that leaves residue.
 
 CI provisions a Postgres service container at localhost:5432 (see
 ``.github/workflows/backend-ci.yml`` and ``tests/conftest.py``); locally these
-tests skip unless one is reachable. Point them at a different instance with
+tests skip unless one is reachable. In CI they fail. Point them at a different instance with
 ``QONTINUI_TEST_PG=host:port``, or at a throwaway database with a full
 ``QONTINUI_TEST_PG_DSN`` (e.g. from ``ephemeral-db.sh start pgvector``). Both
 are ``conftest.py``'s overrides: it derives ``DATABASE_URL`` from them at
@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import functools
 import importlib.util
 import io
 import logging
@@ -50,8 +51,9 @@ import pytest
 from alembic.config import CommandLine, Config
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError
 
-from tests._dsn_redaction import redacted_url
+from tests._dsn_redaction import redact_dsn_passwords, redacted_url
 
 
 def admin_database_url() -> str:
@@ -68,18 +70,6 @@ def admin_database_url() -> str:
     return url.replace("postgresql+asyncpg://", "postgresql://")
 
 
-def can_connect(admin_url: str) -> bool:
-    """True when the test Postgres accepts a connection — the skip predicate."""
-    try:
-        engine = create_engine(admin_url, isolation_level="AUTOCOMMIT")
-        with engine.connect() as conn:
-            conn.execute(text("SELECT 1"))
-        engine.dispose()
-        return True
-    except Exception:
-        return False
-
-
 def ci_promises_a_database() -> bool:
     """True where a Postgres is GUARANTEED, so an unreachable one is a defect.
 
@@ -91,37 +81,81 @@ def ci_promises_a_database() -> bool:
     return os.environ.get("GITHUB_ACTIONS") == "true"
 
 
-def admin_url_or_skip(*, fail_in_ci: bool = False) -> str:
+#: Seconds one connection attempt may take. A server that accepts and then says
+#: nothing would otherwise hold the test process for good.
+_CONNECT_TIMEOUT_SECS = 5
+
+
+@functools.cache
+def connection_refusal(admin_url: str) -> str | None:
+    """Why the server does not take a connection, password masked; None if it does.
+
+    Remembered for the life of the process, because about 250 test modules ask at
+    import. A test that needs a new answer uses the ``fresh_connection_answers``
+    fixture. Two attempts, so that one slow connection does not decide a whole CI
+    shard. Only ``OperationalError`` is an answer: any other error is a fault in
+    the caller or here, and surfaces as itself.
+    """
+    engine = create_engine(
+        admin_url,
+        isolation_level="AUTOCOMMIT",
+        connect_args={"connect_timeout": _CONNECT_TIMEOUT_SECS},
+    )
+    refusal = None
+    try:
+        for _ in range(2):
+            try:
+                with engine.connect() as conn:
+                    conn.execute(text("SELECT 1"))
+                return None
+            except OperationalError as exc:
+                refusal = redact_dsn_passwords(str(exc.orig).strip())
+    finally:
+        engine.dispose()
+    return refusal
+
+
+def can_connect(admin_url: str) -> bool:
+    """True when the test Postgres accepts a connection — the skip predicate.
+
+    Where CI promises a database it raises instead of answering False. Nearly
+    every caller turns False into a skip, and a green run in which the migration
+    tests never ran proves nothing. In a ``skipif`` mark the error stops the
+    module's collection.
+    """
+    refusal = connection_refusal(admin_url)
+    if refusal is not None and ci_promises_a_database():
+        raise RuntimeError(
+            f"no reachable Postgres at {redacted_url(admin_url)}, but "
+            "GITHUB_ACTIONS is set. Every workflow that runs these tests "
+            "provisions one as a `services: postgres` container and conftest.py "
+            "points DATABASE_URL at it, so this is a broken CI database, not a "
+            f"reason to skip. The server's answer: {refusal}"
+        )
+    return refusal is None
+
+
+def admin_url_or_skip() -> str:
     """The test Postgres admin URL; skips the calling test when none answers.
 
     The one skip helper for tests that need a live database: a test or fixture
     calls it instead of pairing [`can_connect`] with its own ``pytest.skip``.
-    ``test_live_walk_helpers_are_not_copied.py`` refuses a private copy.
+    ``test_live_walk_helpers_are_not_copied.py`` refuses a private copy. In CI it
+    fails instead of skipping, as [`can_connect`] does.
 
     The reason shows the URL with its password masked, because pytest prints
     reasons to the console and the junit XML. A caller that needs its own
     message must mask the URL with [`redacted_url`] too;
     ``test_reasons_never_interpolate_a_database_url.py`` refuses one that does
     not.
-
-    ``fail_in_ci=True`` fails instead of skipping where CI promises a database.
-    Use it when a skip would leave a contract unchecked behind a green run.
     """
     url = admin_database_url()
-    if can_connect(url):
-        return url
-    shown = redacted_url(url)
-    if fail_in_ci and ci_promises_a_database():
-        pytest.fail(
-            f"no reachable Postgres at {shown}, but GITHUB_ACTIONS is set. "
-            "backend-ci.yml provisions one as a `services: postgres` container "
-            "and conftest.py points DATABASE_URL at it, so this is a broken CI "
-            "database, not a reason to skip."
+    if not can_connect(url):
+        pytest.skip(
+            f"no reachable Postgres at {redacted_url(url)}; set QONTINUI_TEST_PG "
+            "(host:port) or QONTINUI_TEST_PG_DSN"
         )
-    pytest.skip(
-        f"no reachable Postgres at {shown}; set QONTINUI_TEST_PG (host:port) "
-        "or QONTINUI_TEST_PG_DSN"
-    )
+    return url
 
 
 def backend_root() -> Path:
@@ -947,10 +981,21 @@ def forbidden_add_clauses(
     ]
 
 
+# A ``COMMENT ON ... IS`` and the run of string literals after it. Only this text
+# is prose: a ``DO`` block may ``EXECUTE 'DROP ...'``, so other strings are kept.
+_COMMENT_TEXT = re.compile(
+    r"(\bCOMMENT\s+ON\b[^';]*?\bIS\s+)E?'(?:[^']|'')*'(?:\s*'(?:[^']|'')*')*", re.I
+)
+
+
+def _without_comment_text(sql: str) -> str:
+    return _COMMENT_TEXT.sub(r"\1''", sql)
+
+
 def backfill_statements(statements: list[str]) -> list[str]:
     """Every recorded statement that may write rows.
 
-    Any statement other than a ``COMMENT ON`` (whose body is prose) that
+    Any statement that, outside the text of a ``COMMENT ON``,
     mentions ``UPDATE``, ``INSERT`` or ``COPY`` as a word — so a
     ``WITH ... UPDATE`` or a ``DO`` block is caught, not only a statement that
     starts with the verb.
@@ -958,22 +1003,21 @@ def backfill_statements(statements: list[str]) -> list[str]:
     return [
         sql
         for sql in statements
-        if not re.match(r"\s*COMMENT\s+ON\b", sql, re.I)
-        and re.search(r"\b(UPDATE|INSERT|COPY)\b", sql, re.I)
+        if re.search(r"\b(UPDATE|INSERT|COPY)\b", _without_comment_text(sql), re.I)
     ]
 
 
 def drop_statements(statements: list[str]) -> list[str]:
-    """Every recorded statement, other than a ``COMMENT ON``, naming ``DROP``.
+    """Every recorded statement naming ``DROP`` outside a comment's own text.
 
-    Case-insensitive and word-bounded; comment prose is skipped, so a column
-    comment that mentions dropping something is not a false positive.
+    Case-insensitive and word-bounded. A column comment that mentions dropping
+    something is not a false positive, and a ``DROP`` chained after a comment in
+    the same ``op.execute`` is still found.
     """
     return [
         sql
         for sql in statements
-        if not re.match(r"\s*COMMENT\s+ON\b", sql, re.I)
-        and re.search(r"\bDROP\b", sql, re.I)
+        if re.search(r"\bDROP\b", _without_comment_text(sql), re.I)
     ]
 
 
