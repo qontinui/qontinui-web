@@ -33,6 +33,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { codePackageService } from "@/services/service-factory";
 import type {
   CodePackage,
+  MarketplaceCategory,
   SearchFilters,
   PackageSearchResult,
   PackageInstallation,
@@ -68,6 +69,7 @@ export const packageKeys = {
     [...packageKeys.all, "ratings", packageId] as const,
   versions: (packageId: string) =>
     [...packageKeys.all, "versions", packageId] as const,
+  categories: () => [...packageKeys.all, "categories"] as const,
 };
 
 // API service adapter - uses CodePackageService
@@ -82,6 +84,10 @@ const packageApi = {
 
   async getPackageVersions(packageId: string): Promise<PackageVersion[]> {
     return codePackageService.getPackageVersions(packageId);
+  },
+
+  async getCategories(): Promise<MarketplaceCategory[]> {
+    return codePackageService.getCategories();
   },
 
   async getPopularPackages(): Promise<CodePackage[]> {
@@ -112,7 +118,7 @@ const packageApi = {
   async publishVersion(
     packageId: string,
     data: PublishVersionRequest
-  ): Promise<CodePackage> {
+  ): Promise<PackageVersion> {
     return codePackageService.publishVersion(packageId, data);
   },
 
@@ -175,6 +181,20 @@ export function usePackageDetails(id: string, enabled = true) {
     enabled: enabled && !!id,
     placeholderData: (previousData) => previousData,
     staleTime: 60000, // Details stay fresh for 1 minute
+  });
+}
+
+/**
+ * Hook to fetch the categories the API serves, by id and name.
+ *
+ * The one reader behind the search filter and the publish form's picker. Its
+ * stale time is what bounds how old a category list an open page can show.
+ */
+export function usePackageCategories() {
+  return useQuery({
+    queryKey: packageKeys.categories(),
+    queryFn: () => packageApi.getCategories(),
+    staleTime: 300000, // Stay fresh for 5 minutes
   });
 }
 
@@ -270,6 +290,8 @@ export function useCreatePackage() {
 
   return useMutation({
     mutationFn: (data: CreatePackageRequest) => packageApi.createPackage(data),
+    // Not repeatable: a second create of a committed one answers "name taken".
+    retry: false,
     onSuccess: () => {
       // Invalidate lists to show new package
       queryClient.invalidateQueries({ queryKey: packageKeys.lists() });
@@ -308,8 +330,8 @@ export function useUpdatePackage() {
  * Hook to publish a new version of a package
  *
  * Features:
- * - Publishes new version with code, readme, changelog
- * - Triggers security scan automatically
+ * - Publishes new version with its code and entry function
+ * - The server scans it before answering; a refused scan rejects
  */
 export function usePublishVersion() {
   const queryClient = useQueryClient();
@@ -322,7 +344,10 @@ export function usePublishVersion() {
       packageId: string;
       data: PublishVersionRequest;
     }) => packageApi.publishVersion(packageId, data),
-    onSuccess: (_updatedPackage, { packageId }) => {
+    // Not repeatable: a refused scan spends the version number, so a resend
+    // would answer "already exists" in place of the scan's issues.
+    retry: false,
+    onSuccess: (_version, { packageId }) => {
       // Refetch every detail entry (the page caches under the slug, not this
       // id) so the new version and its scan are read from the server.
       queryClient.invalidateQueries({ queryKey: packageKeys.details() });

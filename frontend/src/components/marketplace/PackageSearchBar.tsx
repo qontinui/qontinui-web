@@ -21,30 +21,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import {
-  getCategoryLabel,
-  type PackageCategory,
-  type SearchFilters,
-} from "@/types/code-packages";
+import { usePackageCategories } from "@/hooks/useCodePackages";
+import type { SearchFilters } from "@/types/code-packages";
 
 interface PackageSearchBarProps {
   onSearch: (filters: SearchFilters) => void;
   initialFilters?: SearchFilters;
   className?: string;
 }
-
-const CATEGORIES: PackageCategory[] = [
-  "automation",
-  "utilities",
-  "integrations",
-  "patterns",
-  "workflows",
-  "testing",
-  "data-processing",
-  "ai-ml",
-  "web-scraping",
-  "other",
-];
 
 const SORT_OPTIONS = [
   { value: "popular", label: "Most Popular" },
@@ -60,9 +44,11 @@ export function PackageSearchBar({
   className,
 }: PackageSearchBarProps) {
   const [query, setQuery] = useState(initialFilters?.query || "");
-  const [selectedCategory, setSelectedCategory] = useState<
-    PackageCategory | undefined
-  >(initialFilters?.category);
+  const [selectedCategory, setSelectedCategory] = useState<number | undefined>(
+    initialFilters?.category
+  );
+  const categoriesQuery = usePackageCategories();
+  const categories = categoriesQuery.data ?? [];
   const [verifiedOnly, setVerifiedOnly] = useState(
     initialFilters?.verified_only || false
   );
@@ -103,7 +89,7 @@ export function PackageSearchBar({
   };
 
   const activeFiltersCount = [
-    selectedCategory,
+    selectedCategory !== undefined,
     verifiedOnly,
     sortBy !== "popular",
   ].filter(Boolean).length;
@@ -182,21 +168,29 @@ export function PackageSearchBar({
               Verified packages only
             </DropdownMenuCheckboxItem>
 
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel>Category</DropdownMenuLabel>
-
-            {/* Categories */}
-            {CATEGORIES.map((category) => (
+            {/* Categories, as served: none served, no section */}
+            {(categories.length > 0 || categoriesQuery.isError) && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel>Category</DropdownMenuLabel>
+              </>
+            )}
+            {categories.map((category) => (
               <DropdownMenuCheckboxItem
-                key={category}
-                checked={selectedCategory === category}
+                key={category.id}
+                checked={selectedCategory === category.id}
                 onCheckedChange={(checked) => {
-                  setSelectedCategory(checked ? category : undefined);
+                  setSelectedCategory(checked ? category.id : undefined);
                 }}
               >
-                {getCategoryLabel(category)}
+                {category.name}
               </DropdownMenuCheckboxItem>
             ))}
+            {categoriesQuery.isError && categories.length === 0 && (
+              <p className="px-2 py-1.5 text-xs text-muted-foreground">
+                Categories could not be loaded
+              </p>
+            )}
 
             {activeFiltersCount > 0 && (
               <>
@@ -215,15 +209,17 @@ export function PackageSearchBar({
       </div>
 
       {/* Active Filter Chips */}
-      {(selectedCategory || verifiedOnly) && (
+      {(selectedCategory !== undefined || verifiedOnly) && (
         <div className="flex flex-wrap gap-2">
-          {selectedCategory && (
+          {selectedCategory !== undefined && (
             <Badge
               variant="secondary"
               className="gap-1 cursor-pointer hover:bg-surface-raised"
               onClick={() => setSelectedCategory(undefined)}
             >
-              Category: {getCategoryLabel(selectedCategory)}
+              Category:{" "}
+              {categories.find((c) => c.id === selectedCategory)?.name ??
+                `#${selectedCategory}`}
               <X className="w-3 h-3" />
             </Badge>
           )}
