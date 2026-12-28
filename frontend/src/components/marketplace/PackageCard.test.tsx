@@ -61,14 +61,14 @@ describe("PackageCard", () => {
       <PackageCard
         package={{
           ...base,
-          category: "data-processing",
+          category: "Image Processing",
           author: { id: "a", username: "alice", verified: false, staff: false },
           total_downloads: 1234,
         }}
       />
     );
 
-    expect(screen.getByText("Data Processing")).toBeInTheDocument();
+    expect(screen.getByText("Image Processing")).toBeInTheDocument();
     expect(screen.getByText("alice")).toBeInTheDocument();
     expect(
       document.querySelector('[title="1234 total downloads"]')

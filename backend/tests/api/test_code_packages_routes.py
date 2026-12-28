@@ -14,13 +14,18 @@ mounted on a bare ``FastAPI`` at the prefix the real app uses and driven through
 ``async_db_session``. One DB-free test also reads the REAL app's route table, so
 a later re-ordering in ``app/api/v1/api.py`` or the endpoint module is caught
 even where no database is available.
+
+Plan ``2026-11-07-the-marketplace-install-and-publish-requests-match-the-api-contract``
+adds the write routes the marketplace calls: install and uninstall name the
+project by its UUID under ``project_id``, create and update serve the package
+with its category, and a taken name answers 409.
 """
 
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator, AsyncIterator
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -28,21 +33,29 @@ import pytest_asyncio
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_async_db
+from app.api.deps import current_active_user, get_async_db
 from app.api.v1.endpoints import code_packages as code_packages_module
-from app.models.code_package import CodePackage, PackageVersion, SecurityScanStatus
+from app.models.code_package import (
+    CodePackage,
+    PackageCategory,
+    PackageVersion,
+    SecurityScanStatus,
+)
+from app.models.project import Project
 from app.models.user import User
 
 PREFIX = "/api/v1/code-packages"
 
 
-def _build_app(db: AsyncSession) -> FastAPI:
+def _build_app(db: AsyncSession, user: User | None = None) -> FastAPI:
     app = FastAPI()
 
     async def _db_override() -> AsyncGenerator[AsyncSession, None]:
         yield db
 
     app.dependency_overrides[get_async_db] = _db_override
+    if user is not None:
+        app.dependency_overrides[current_active_user] = lambda: user
     app.include_router(code_packages_module.router, prefix=PREFIX)
     return app
 
@@ -184,6 +197,277 @@ async def test_trending_omits_a_package_created_before_the_window(
     assert quarter.status_code == 200, quarter.text
     assert quarter.json()["period"] == "all"
     assert seeded_package.slug in {p["slug"] for p in quarter.json()["packages"]}
+
+
+# =============================================================================
+# Write routes, as an authenticated user
+# =============================================================================
+
+
+@pytest_asyncio.fixture()
+async def user_client(
+    async_db_session: AsyncSession, test_user: User
+) -> AsyncIterator[httpx.AsyncClient]:
+    app = _build_app(async_db_session, test_user)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as c:
+        yield c
+
+
+async def _seed_project(db: AsyncSession, owner_id: UUID) -> Project:
+    project = Project(id=uuid4(), name="target", owner_id=owner_id, configuration={})
+    db.add(project)
+    await db.commit()
+    return project
+
+
+async def _seed_category(db: AsyncSession) -> tuple[int, str]:
+    """A category's id and slug, not the row.
+
+    A live reference would keep it in the session's identity map, where a lazy
+    load finds it without IO, and hide a response that needs one.
+    """
+    suffix = uuid4().hex[:8]
+    category = PackageCategory(name=f"Cat {suffix}", slug=f"cat-{suffix}")
+    db.add(category)
+    await db.commit()
+    return category.id, category.slug
+
+
+def _create_body(**overrides: object) -> dict[str, object]:
+    return {
+        "name": f"new-pkg-{uuid4().hex[:8]}",
+        "description": "A package under test",
+        "long_description": "# Readme",
+        "license": "MIT",
+        "tags": ["io"],
+        **overrides,
+    }
+
+
+@pytest.mark.asyncio
+async def test_install_then_uninstall_an_owned_project(
+    user_client: httpx.AsyncClient,
+    seeded_package: CodePackage,
+    async_db_session: AsyncSession,
+    test_user: User,
+) -> None:
+    project = await _seed_project(async_db_session, test_user.id)
+    base = f"{PREFIX}/packages/{seeded_package.id}"
+
+    resp = await user_client.post(
+        f"{base}/install", json={"project_id": str(project.id)}
+    )
+
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["project_id"] == str(project.id)
+    assert body["package_id"] == seeded_package.id
+    assert body["status"] == "active"
+    listed = await user_client.get(f"{PREFIX}/projects/{project.id}/packages")
+    assert [p["package_id"] for p in listed.json()["packages"]] == [seeded_package.id]
+
+    resp = await user_client.post(
+        f"{base}/uninstall", json={"project_id": str(project.id)}
+    )
+
+    assert resp.status_code == 204, resp.text
+    listed = await user_client.get(f"{PREFIX}/projects/{project.id}/packages")
+    assert listed.json()["packages"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["install", "uninstall"])
+async def test_install_and_uninstall_refuse_a_project_that_is_not_the_users(
+    user_client: httpx.AsyncClient,
+    seeded_package: CodePackage,
+    async_db_session: AsyncSession,
+    action: str,
+) -> None:
+    foreign = await _seed_project(async_db_session, seeded_package.author_id)
+    url = f"{PREFIX}/packages/{seeded_package.id}/{action}"
+
+    resp = await user_client.post(url, json={"project_id": str(foreign.id)})
+    assert resp.status_code == 403, resp.text
+
+    resp = await user_client.post(url, json={"project_id": str(uuid4())})
+    assert resp.status_code == 404, resp.text
+    assert resp.json() == {"detail": "Project not found"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["install", "uninstall"])
+async def test_the_retired_package_id_field_is_refused(
+    user_client: httpx.AsyncClient, seeded_package: CodePackage, action: str
+) -> None:
+    resp = await user_client.post(
+        f"{PREFIX}/packages/{seeded_package.id}/{action}",
+        json={"package_id": str(uuid4())},
+    )
+
+    assert resp.status_code == 422, resp.text
+
+
+@pytest.mark.asyncio
+async def test_create_serves_the_category_it_was_given(
+    user_client: httpx.AsyncClient, async_db_session: AsyncSession
+) -> None:
+    category_id, slug = await _seed_category(async_db_session)
+
+    resp = await user_client.post(
+        f"{PREFIX}/packages", json=_create_body(category_id=category_id)
+    )
+
+    assert resp.status_code == 201, resp.text
+    body = resp.json()
+    assert body["category"]["slug"] == slug
+    assert body["long_description"] == "# Readme"
+
+
+@pytest.mark.asyncio
+async def test_create_without_a_category(user_client: httpx.AsyncClient) -> None:
+    resp = await user_client.post(f"{PREFIX}/packages", json=_create_body())
+
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["category"] is None
+
+
+@pytest.mark.asyncio
+async def test_update_serves_the_new_category(
+    user_client: httpx.AsyncClient, async_db_session: AsyncSession
+) -> None:
+    first_id, _ = await _seed_category(async_db_session)
+    second_id, second_slug = await _seed_category(async_db_session)
+    created = await user_client.post(
+        f"{PREFIX}/packages", json=_create_body(category_id=first_id)
+    )
+    url = f"{PREFIX}/packages/{created.json()['id']}"
+
+    resp = await user_client.put(url, json={"category_id": second_id})
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["category"]["slug"] == second_slug
+
+    resp = await user_client.put(url, json={"category_id": None})
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["category"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_category_that_does_not_exist_answers_400(
+    user_client: httpx.AsyncClient,
+) -> None:
+    resp = await user_client.post(
+        f"{PREFIX}/packages", json=_create_body(category_id=2_000_000_000)
+    )
+
+    assert resp.status_code == 400, resp.text
+    assert resp.json() == {"detail": "Package category 2000000000 does not exist"}
+
+
+@pytest.mark.asyncio
+async def test_a_taken_name_answers_409(
+    user_client: httpx.AsyncClient, seeded_package: CodePackage
+) -> None:
+    resp = await user_client.post(
+        f"{PREFIX}/packages", json=_create_body(name=seeded_package.name)
+    )
+
+    assert resp.status_code == 409, resp.text
+    assert resp.json() == {
+        "detail": f"A package named '{seeded_package.name}' already exists"
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_name_taken_after_the_check_answers_409(
+    user_client: httpx.AsyncClient,
+    seeded_package: CodePackage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The unique index, not the pre-check, is the guarantee."""
+    from app.crud import code_package as crud
+
+    async def _not_seen(*_args: object) -> None:
+        return None
+
+    monkeypatch.setattr(crud, "get_package_by_slug", _not_seen)
+    name = seeded_package.name
+
+    resp = await user_client.post(f"{PREFIX}/packages", json=_create_body(name=name))
+
+    assert resp.status_code == 409, resp.text
+    assert resp.json() == {"detail": f"A package named '{name}' already exists"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("write", ["create", "update"])
+async def test_a_category_deleted_after_the_check_answers_400(
+    user_client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    write: str,
+) -> None:
+    """The foreign key, not the pre-check, is the guarantee."""
+    from app.crud import code_package as crud
+
+    created = await user_client.post(f"{PREFIX}/packages", json=_create_body())
+    assert created.status_code == 201, created.text
+
+    async def _still_there(*_args: object) -> object:
+        return object()
+
+    monkeypatch.setattr(crud, "get_category_by_id", _still_there)
+
+    if write == "create":
+        resp = await user_client.post(
+            f"{PREFIX}/packages", json=_create_body(category_id=2_000_000_000)
+        )
+    else:
+        resp = await user_client.put(
+            f"{PREFIX}/packages/{created.json()['id']}",
+            json={"category_id": 2_000_000_000},
+        )
+
+    assert resp.status_code == 400, resp.text
+    assert resp.json() == {"detail": "Package category 2000000000 does not exist"}
+
+
+@pytest.mark.asyncio
+async def test_an_install_that_lost_the_race_updates_the_winners_row(
+    user_client: httpx.AsyncClient,
+    seeded_package: CodePackage,
+    async_db_session: AsyncSession,
+    test_user: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two first installs: the second meets `uq_project_package`."""
+    from app.services.package_installation_service import PackageInstallationService
+
+    project = await _seed_project(async_db_session, test_user.id)
+    url = f"{PREFIX}/packages/{seeded_package.id}/install"
+    body = {"project_id": str(project.id)}
+    winner = await user_client.post(url, json=body)
+    assert winner.status_code == 200, winner.text
+
+    real = PackageInstallationService._get_existing_installation
+    reads = 0
+
+    async def _first_read_misses(self, *args):  # type: ignore[no-untyped-def]
+        nonlocal reads
+        reads += 1
+        return None if reads == 1 else await real(self, *args)
+
+    monkeypatch.setattr(
+        PackageInstallationService, "_get_existing_installation", _first_read_misses
+    )
+
+    loser = await user_client.post(url, json=body)
+
+    assert loser.status_code == 200, loser.text
+    assert loser.json()["id"] == winner.json()["id"]
+    assert reads == 2
 
 
 # =============================================================================

@@ -9,12 +9,12 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { PackageCodePreview } from "@/components/marketplace/PackageCodePreview";
-import { getCategoryLabel, type PackageCategory } from "@/types/code-packages";
+import { usePackageCategories } from "@/hooks/useCodePackages";
 
 interface PreviewTabProps {
   name: string;
   description: string;
-  category: PackageCategory;
+  categoryId: number | null;
   tags: string[];
   code: string;
 }
@@ -22,10 +22,14 @@ interface PreviewTabProps {
 export function PreviewTab({
   name,
   description,
-  category,
+  categoryId,
   tags,
   code,
 }: PreviewTabProps) {
+  const category = usePackageCategories().data?.find(
+    (c) => c.id === categoryId
+  );
+
   return (
     <Card className="bg-muted/50 border-border">
       <CardHeader>
@@ -44,9 +48,9 @@ export function PreviewTab({
           </p>
         </div>
 
-        {tags.length > 0 && (
+        {(category || tags.length > 0) && (
           <div className="flex flex-wrap gap-2">
-            <Badge variant="outline">{getCategoryLabel(category)}</Badge>
+            {category && <Badge variant="outline">{category.name}</Badge>}
             {tags.map((tag) => (
               <Badge key={tag} variant="secondary">
                 {tag}
