@@ -202,6 +202,44 @@ describe("writes the position of a linked location", () => {
   });
 });
 
+describe("does not write a place that is not there", () => {
+  it("ignores an annotation that is linked to another image", () => {
+    const shots = [
+      screenshot([
+        annotation({ referenceImageId: "image-2", percentW: 1, percentH: 1 }),
+      ]),
+    ];
+    const state = stateWith({ locations: [location()] });
+    expect(exported(state, shots).stateLocations[0]!.position).toBeUndefined();
+  });
+
+  it("writes the centre for a cleared field, which holds NaN", () => {
+    const code = python(
+      stateWith({ locations: [location({ percentW: NaN, percentH: 1 })] })
+    );
+    expect(locationLine(code)).toContain(
+      "position=Position(percent_w=0.5, percent_h=1)"
+    );
+    const cleared = stateWith({
+      locations: [location({ position: { percentW: NaN, percentH: NaN } })],
+    });
+    expect(python(cleared)).not.toContain("NaN");
+  });
+});
+
+describe("the exported state", () => {
+  it("has the percentages of the annotation of the same id", () => {
+    const { states } = exportStatesToQontinui(
+      [stateWith({ locations: [location()] })],
+      [screenshot([annotation({ percentW: 0, percentH: 1 })], ["other"])]
+    );
+    expect(states[0]!.stateLocations[0]!.position).toEqual({
+      percentW: 0,
+      percentH: 1,
+    });
+  });
+});
+
 describe("writes a file that loads", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -285,6 +323,7 @@ describe("writes a file that loads", () => {
     expect(code.split("\n")).toEqual(
       expect.arrayContaining([
         "state.is_initial = True",
+        '# Image id, for reference_image_id: "image-1"',
         'state_image = StateImage(Image(name="Image"), name="Image", monitors=[1]).set_fixed(True)',
         "search_regions.add_region(Region(1, 2, 3, 4))",
         'state.add_state_region(StateRegion(Region(1, 2, 3, 4), name="Region", monitors=[0, 2]))',

@@ -45,14 +45,20 @@ interface AnnotationStateValues {
  * `stale` names the fields of the state's item that the annotation makes out
  * of date and the converter may not return. A field that the converter returns
  * always wins, also when it is undefined: that is how removing a link arrives.
+ * The place on an image belongs to that image, so it goes when the link does.
  */
-function layOverExisting<T extends { id: string }>(
+function layOverExisting<T extends { id: string; referenceImageId?: string }>(
   existingItems: T[] | undefined,
   converted: T,
   stale: Partial<T> = {}
 ): T {
   const existing = existingItems?.find((item) => item.id === converted.id);
-  return existing ? { ...existing, ...stale, ...converted } : converted;
+  if (!existing) return converted;
+  const placeOnOtherImage =
+    existing.referenceImageId === converted.referenceImageId
+      ? {}
+      : { position: undefined, offsetX: undefined, offsetY: undefined };
+  return { ...existing, ...placeOnOtherImage, ...stale, ...converted };
 }
 
 export function useAnnotationOperations(
