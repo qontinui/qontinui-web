@@ -19,13 +19,13 @@ interface ActionExpectationsEditorProps {
 }
 
 /** Action types that only look at the screen, so a further try changes nothing. */
-const ONLY_LOOKS = ["FIND", "FIND_STATE", "RAG_FIND", "VANISH", "SCREENSHOT"];
+const ONLY_LOOKS = ["FIND", "FIND_STATE", "VANISH", "SCREENSHOT"];
 
 function describeRetries(actionType: string, retryCount: number | undefined) {
   const onlyLooks = ONLY_LOOKS.includes(actionType);
   if (retryCount === undefined) {
     return onlyLooks
-      ? "Uses the run's default"
+      ? "Uses the run's default, unless it waited for a timeout"
       : "Not repeated after it has acted, unless you set a number";
   }
   if (retryCount === 0) return "1 try in all";
