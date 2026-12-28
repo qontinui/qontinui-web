@@ -110,14 +110,7 @@ export function useReportPage(
     state = failedRead(record.record);
   } else state = { state: "ready", report: record.record.item };
 
-  const reloadList = found.reload;
-  const reloadRecord = record.reload;
-  const reload = useCallback(() => {
-    reloadList();
-    reloadRecord();
-  }, [reloadList, reloadRecord]);
-
-  return { state, update: record.update, replace: record.replace, reload };
+  return { state, update: record.update, replace: record.replace };
 }
 
 export type ReportViewState =

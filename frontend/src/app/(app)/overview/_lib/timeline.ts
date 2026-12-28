@@ -38,6 +38,12 @@ export function formatDay(value: string | null | undefined): string | null {
   return day ? format(day, "d MMM yyyy") : null;
 }
 
+/** A report stop's date, everywhere one is written: "13 Oct 2026", its UTC
+ *  day. */
+export function stopDate(asOf: string): string {
+  return formatDay(asOf.slice(0, 10)) ?? "date unknown";
+}
+
 /** A local date as a wire day. */
 export function isoDay(day: Date): string {
   return format(day, "yyyy-MM-dd");
