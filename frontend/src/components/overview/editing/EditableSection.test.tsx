@@ -293,6 +293,82 @@ describe("EditableSection", () => {
     });
   });
 
+  describe("on a conflict with a text withheld from the writer", () => {
+    const hidden: EditableText = {
+      ...theirs,
+      text: "[withheld]",
+      withheld: "it names something this project keeps confidential",
+    };
+
+    async function conflicted() {
+      const onSave = vi.fn().mockResolvedValue({ ok: false, conflict: hidden });
+      renderSection(onSave);
+      fireEvent.click(screen.getByRole("button", { name: "Edit: Vision" }));
+      fireEvent.change(textbox(), { target: { value: "My words." } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await screen.findByText(
+        "Somebody else changed this while you were editing"
+      );
+      return onSave;
+    }
+
+    it("says so, never shows the marker, and offers no save over it", async () => {
+      await conflicted();
+      expect(
+        screen.getByText(
+          /Their text is withheld from you, because it names something/
+        )
+      ).toBeTruthy();
+      expect(document.body.textContent).not.toContain("[withheld]");
+      expect(
+        screen.queryByRole("button", { name: "Save mine over theirs" })
+      ).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Combine them myself" })
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Discard mine, keep theirs" })
+      ).toBeTruthy();
+    });
+
+    it("goes back to the writer's text without moving the save onto theirs", async () => {
+      const onSave = await conflicted();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Go back to my text" })
+      );
+      await waitFor(() => expect(document.activeElement).toBe(textbox()));
+      expect(textbox().value).toBe("My words.");
+      expect(readDraft(KEY)?.baseVersion).toBe(3);
+      expect(document.body.textContent).not.toContain("[withheld]");
+      // Saving again is refused again, on the version it was built on.
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+      expect(onSave).toHaveBeenLastCalledWith("My words.", 3);
+    });
+  });
+
+  it("puts focus on the view switch when a conflict closes over the preview", async () => {
+    renderSection(vi.fn().mockResolvedValue({ ok: false, conflict: theirs }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit: Vision" }));
+    fireEvent.change(textbox(), { target: { value: "My words." } });
+    // Combine once first: it remounts the editor, back on "Write".
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Combine them myself" })
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Combine them myself" })
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Preview" })
+      )
+    );
+  });
+
   it("never offers one project's draft in another project", () => {
     // Coord seeds every project with the same document names, so the record
     // id alone cannot tell A's vision from B's.

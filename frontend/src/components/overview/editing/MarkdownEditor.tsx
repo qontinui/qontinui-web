@@ -25,6 +25,7 @@ export function MarkdownEditor({
   headingOffset = 2,
   autoFocus,
   textRef,
+  viewRef,
   wikiLinks,
 }: {
   value: string;
@@ -39,6 +40,8 @@ export function MarkdownEditor({
   autoFocus?: boolean;
   /** The text box, while "Write" is showing. */
   textRef?: RefObject<HTMLTextAreaElement | null>;
+  /** The button of the view that is showing ("Write" or "Preview"). */
+  viewRef?: RefObject<HTMLButtonElement | null>;
   /** Render `[[links]]` in the preview as the page will. */
   wikiLinks?: WikiLinkOptions;
 }) {
@@ -46,6 +49,7 @@ export function MarkdownEditor({
   const id = useId();
   const tab = (which: "write" | "preview", text: string) => (
     <button
+      ref={mode === which ? viewRef : undefined}
       type="button"
       onClick={() => setMode(which)}
       aria-pressed={mode === which}
