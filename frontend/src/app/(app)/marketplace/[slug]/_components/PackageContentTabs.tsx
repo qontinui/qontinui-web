@@ -58,10 +58,10 @@ export function PackageContentTabs({
       <TabsContent value="readme" className="mt-6">
         <Card className="bg-muted/50 border-border">
           <CardContent className="p-6">
-            {latest?.readme ? (
+            {pkg.long_description ? (
               <div className="prose prose-invert prose-cyan max-w-none">
                 <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                  {latest.readme}
+                  {pkg.long_description}
                 </ReactMarkdown>
               </div>
             ) : (

@@ -42835,10 +42835,11 @@ export interface components {
          */
         InstallRequest: {
             /**
-             * Package Id
-             * @description Package ID to install
+             * Project Id
+             * Format: uuid
+             * @description Project to install the package into
              */
-            package_id: number;
+            project_id: string;
             /**
              * Version Id
              * @description Specific version ID (optional, defaults to latest)
@@ -42860,8 +42861,11 @@ export interface components {
             package_name: string;
             /** Package Version */
             package_version: string;
-            /** Project Id */
-            project_id: number;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
             /** Status */
             status: string;
             /** Version Id */
@@ -60290,10 +60294,11 @@ export interface components {
          */
         UninstallRequest: {
             /**
-             * Package Id
-             * @description Package ID to uninstall
+             * Project Id
+             * Format: uuid
+             * @description Project to uninstall the package from
              */
-            package_id: number;
+            project_id: string;
         };
         /** UnitRef */
         UnitRef: {

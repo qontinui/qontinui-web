@@ -10,6 +10,7 @@ from uuid import UUID
 
 import structlog
 from sqlalchemy import and_, desc, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -59,9 +60,16 @@ class PackageInstallationService:
         if existing:
             return await self._update_installation(db, existing, version_id)
 
-        return await self._create_installation(
-            db, project_id, package_id, version_id, user_id
-        )
+        try:
+            return await self._create_installation(
+                db, project_id, package_id, version_id, user_id
+            )
+        except IntegrityError:
+            # `uq_project_package`: a concurrent install landed after the read.
+            existing = await self._get_existing_installation(db, project_id, package_id)
+            if existing is None:
+                raise
+            return await self._update_installation(db, existing, version_id)
 
     async def uninstall(
         self,
@@ -216,7 +224,9 @@ class PackageInstallationService:
             user_id=user_id,
             status="active",
         )
-        db.add(installation)
+        # A savepoint, so a refused insert leaves the session usable.
+        async with db.begin_nested():
+            db.add(installation)
 
         # Update download statistics
         await self._increment_download_counts(db, package_id, version_id)

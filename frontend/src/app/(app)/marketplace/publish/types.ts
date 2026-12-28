@@ -1,39 +1,30 @@
-import type {
-  PackageCategory,
-  PackageLicense,
-  PackageVisibility,
-} from "@/types/code-packages";
+import type { PackageLicense } from "@/types/code-packages";
 
 export interface PublishFormState {
   name: string;
   description: string;
-  category: PackageCategory;
+  /** A served category's id, or `null` for none. */
+  categoryId: number | null;
   tags: string[];
   tagInput: string;
   license: PackageLicense;
   code: string;
   readme: string;
   functionName: string;
-  repositoryUrl: string;
-  homepageUrl: string;
-  documentationUrl: string;
-  visibility: PackageVisibility;
 }
 
-export type PublishTab = "details" | "code" | "readme" | "preview";
+/** The fields the API validates. */
+export type PublishField =
+  | "name"
+  | "description"
+  | "functionName"
+  | "code"
+  | "readme";
 
-export const CATEGORIES: PackageCategory[] = [
-  "automation",
-  "utilities",
-  "integrations",
-  "patterns",
-  "workflows",
-  "testing",
-  "data-processing",
-  "ai-ml",
-  "web-scraping",
-  "other",
-];
+/** Which rule each invalid field breaks. A valid field has no entry. */
+export type PublishFieldErrors = Partial<Record<PublishField, string>>;
+
+export type PublishTab = "details" | "code" | "readme" | "preview";
 
 export const LICENSES: PackageLicense[] = [
   "MIT",
