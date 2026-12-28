@@ -7,7 +7,7 @@ import {
   withRetryCount,
 } from "@/lib/action-schema/shared/retry-count";
 
-const CLICK = {
+const PLAIN_ACTION = {
   id: "a",
   type: "CLICK",
   config: {},
@@ -23,7 +23,7 @@ async function exportedAction(
     name: "W",
     version: "1.0.0",
     format: "graph",
-    actions: [{ ...CLICK, ...settings }],
+    actions: [{ ...PLAIN_ACTION, ...settings }],
     connections: {},
   } as unknown as Workflow;
   const exported = await new ConfigExporter().exportConfiguration(
@@ -45,11 +45,11 @@ describe("ConfigExporter: how an action is run", () => {
   it("moves a retry count saved in the old places", async () => {
     const old = { max_retries: 3, retry_delay_ms: 500 };
     expect(await exportedAction({ expectations: old })).toEqual({
-      ...CLICK,
+      ...PLAIN_ACTION,
       execution: { retryCount: 3 },
     });
     expect(await exportedAction({ retryCount: "1" })).toEqual({
-      ...CLICK,
+      ...PLAIN_ACTION,
       execution: { retryCount: 1 },
     });
   });
@@ -64,7 +64,7 @@ describe("ConfigExporter: how an action is run", () => {
         timeout: 5,
       })
     ).toEqual({
-      ...CLICK,
+      ...PLAIN_ACTION,
       execution: { retryCount: 0, continueOnError: false, timeout: 10 },
     });
   });
@@ -74,7 +74,7 @@ describe("ConfigExporter: how an action is run", () => {
       execution: { retryCount: Number.NaN },
       expectations: { is_terminal_on_failure: true },
     };
-    expect(await exportedAction(nothing)).toEqual(CLICK);
+    expect(await exportedAction(nothing)).toEqual(PLAIN_ACTION);
     expect(await exportedAction({})).not.toHaveProperty("execution");
   });
 });
@@ -138,7 +138,7 @@ describe("ConfigExporter: settings stored under other names", () => {
   it("reports an image that a target names and the project lacks", async () => {
     const exporter = new ConfigExporter();
     const action = {
-      ...CLICK,
+      ...PLAIN_ACTION,
       type: "VANISH",
       config: { target: { type: "image", imageIds: ["gone"] } },
     };
