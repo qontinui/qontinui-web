@@ -1,7 +1,7 @@
 """auth.users and workflow_variables timestamps get a time zone; three foreign keys
 
 Revision ID: web_tzkeys_01
-Revises: plan_library_tenant_axis_01
+Revises: push_devices_client_build_01
 Create Date: 2026-12-24
 
 Phase 4 of plan
@@ -47,7 +47,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "web_tzkeys_01"
-down_revision: str | None = "plan_library_tenant_axis_01"
+down_revision: str | None = "push_devices_client_build_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
