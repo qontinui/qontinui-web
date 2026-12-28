@@ -467,8 +467,8 @@ telemetry address). Changing one means building again, not restarting. In
 production they come from `/data/prod/build-env/frontend.env` on the host,
 `KEY=VALUE` lines that reach the build as a BuildKit secret mount, so they are in
 no layer's command, build argument or log. `scripts/deploy-build-env.mjs` is the
-list of names that file may carry: a missing required name or a
-development-only switch stops the build, by name.
+list of names that file may carry: a missing required name, a feature switch not
+stated as `0` or `1`, or a development-only switch stops the build, by name.
 
 `BACKEND_URL`, `COORD_URL` and every other server-side variable are read again at
 run time by route handlers, from the container's own environment.
@@ -485,10 +485,22 @@ $ SMOKE_BASE_URL=https://qontinui.io SMOKE_EXPECT_SHA=<commit> \
 ```
 
 A genuine finding rolls production back to the image that served before the
-deploy. A smoke that could not run, or that had no login for the signed-in
-pages, rolls nothing back and says so in the run's summary. To redeploy an
-earlier image by hand, dispatch the workflow with `rollback=true` and
-`source_image_or_commit=<commit>`.
+deploy. The smoke reports one only when it repeats against a ready backend, so a
+backend deploy running at the same moment does not roll the frontend back. A
+smoke that could not run, could not load a page, or had no login for the
+signed-in pages rolls nothing back and says so in the run's summary.
+
+To redeploy an earlier image by hand, dispatch the workflow with `rollback=true`
+and `source_image_or_commit=<commit>`. What happens to that rollback next:
+
+- A deploy that was already queued when the rollback ran refuses to undo it, goes
+  red and says so. Re-run it to deploy anyway.
+- The next push to `main` that touches the frontend deploys `main` again. Revert
+  the bad change on `main` first, or disable the workflow until it is fixed.
+- The rollback waits for a deploy that is already running, because the host has
+  one runner. On the host, as root, `deploy.sh frontend <commit>` waits only for
+  the deploy lock. A queued deploy cannot see a rollback made that way and would
+  undo it, so cancel this workflow's queued runs first.
 
 ### Reading a deployment's shape back
 

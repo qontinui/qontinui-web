@@ -57,6 +57,16 @@ export default function PrivacyPolicy() {
             </p>
           </section>
 
+          <section>
+            <h2 className="text-2xl font-semibold mb-4">
+              How this site reaches you
+            </h2>
+            <p>
+              Cloudflare, Inc. carries the traffic between your browser and this
+              site, and so processes your IP address.
+            </p>
+          </section>
+
           <section data-testid="privacy-analytics-section">
             <h2 className="text-2xl font-semibold mb-4">
               Analytics on our public pages

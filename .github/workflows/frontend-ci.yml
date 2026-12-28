@@ -700,9 +700,10 @@ jobs:
   frontend-image:
     name: Frontend production image
     # An estimate, not a measurement: one composed `next build` plus one
-    # `npm ci` and an image export on a loaded slot. `composed-cloud-build`,
-    # which lints and type-checks as well, is bounded at 62.
-    timeout-minutes: 45
+    # `npm ci`, an image export and the pull of a ~1 GB browser image on a loaded
+    # slot. `composed-cloud-build`, which lints and type-checks as well, is
+    # bounded at 62.
+    timeout-minutes: 55
     # DB LANE, not light: the light pool's `runner` user has no docker (see
     # backend-ci.yml `build-test`). ram-16g for the composed `next build`, as
     # `composed-cloud-build`.
@@ -730,6 +731,8 @@ jobs:
           BACKEND_URL=http://echo:8000
           COORD_URL=http://echo:8000
           NEXT_PUBLIC_API_URL=https://api.example.invalid
+          NEXT_PUBLIC_TELEMETRY_BEACON_ENABLED=0
+          NEXT_PUBLIC_UI_BRIDGE_REMOTE_COMMANDS=0
           ENV
           docker buildx build --progress plain -f frontend/Dockerfile \
             --build-arg WEB_COMMIT_SHA="$(git rev-parse HEAD)" \
@@ -737,15 +740,18 @@ jobs:
             --secret "id=frontend_build_env,src=$RUNNER_TEMP/frontend.env" \
             -t "qontinui-frontend:ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --load .
 
+      # Also builds the browser image the post-deploy smokes run in and smokes
+      # this container with it, so a smoke that cannot start fails here rather
+      # than after a deploy.
       - name: Run it and check what it serves
         run: |
           bash frontend/scripts/verify-frontend-image.sh \
             "qontinui-frontend:ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
             "$(git rev-parse HEAD)" "$(bash .github/scripts/cloud-control-pin.sh)"
 
-      - name: Remove the image
+      - name: Remove the images
         if: always()
-        run: docker image rm -f "qontinui-frontend:ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >/dev/null 2>&1 || true
+        run: docker image rm -f "qontinui-frontend:ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" qontinui-frontend-smoke:latest >/dev/null 2>&1 || true
 
   # The cloud-control commit the composed lane builds against, read once from
   # frontend/cloud-control.pin: the commit qontinui.io ships. All seven

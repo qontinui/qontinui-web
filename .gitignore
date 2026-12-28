@@ -79,6 +79,7 @@ frontend/scripts/*
 !frontend/scripts/deploy-build-env.mjs
 !frontend/scripts/deploy-build-env.test.mjs
 !frontend/scripts/post-deploy-smoke.sh
+!frontend/scripts/post-deploy-smoke.test.mjs
 !frontend/scripts/verify-frontend-image.sh
 !frontend/scripts/check-browser-safe-imports.mjs
 !frontend/scripts/check-doc-code-refs.mjs

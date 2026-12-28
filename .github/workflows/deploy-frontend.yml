@@ -1,8 +1,9 @@
 name: Deploy frontend
 
 # Echo the coord gate-executor dispatch_id (when present) so the dispatcher
-# can find this run by name, as deploy-web.yml does.
-run-name: "Deploy frontend${{ inputs.dispatch_id != '' && format(' [dispatch:{0}]', inputs.dispatch_id) || '' }}"
+# can find this run by name, as deploy-web.yml does. `[rollback]` is how a deploy
+# that was queued finds a rollback that overtook it (see "Refuse to undo").
+run-name: "Deploy frontend${{ inputs.rollback == 'true' && ' [rollback]' || '' }}${{ inputs.dispatch_id != '' && format(' [dispatch:{0}]', inputs.dispatch_id) || '' }}"
 
 # Builds the production frontend image (frontend/Dockerfile, the composed cloud
 # shape) on the production host Nilan, rolls it through qontinui-stack's
@@ -17,6 +18,15 @@ run-name: "Deploy frontend${{ inputs.dispatch_id != '' && format(' [dispatch:{0}
 #     list of names). It holds no secret, but its values are never printed;
 #   - optionally /data/prod/build-env/frontend-smoke.env with the ci-bot login.
 #     Without it the signed-in smoke is skipped, and the run says so.
+#
+# ROLLING BACK BY HAND: dispatch this workflow with rollback=true and
+# source_image_or_commit=<commit of an image on Nilan>. It waits for a deploy
+# that is already running, because the host has one runner; on Nilan, as root,
+# `deploy.sh frontend <commit>` waits only for the deploy lock. A deploy that was
+# already queued when the rollback ran refuses to undo it; it cannot see one made
+# on the host, so cancel queued runs of this workflow first. The next push to main
+# that touches the frontend DOES deploy main again: revert the bad change on main
+# first, or disable this workflow until it is fixed.
 #
 # The host is the only place the build environment lives, so this workflow
 # reads no repository secret and holds no cloud credential.
@@ -67,21 +77,27 @@ jobs:
     # boundary, not the sudo scope.
     if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     name: Build, deploy and smoke the frontend on Nilan
-    # One frontend rollout at a time, never cancelled mid-flight.
+    # One frontend rollout at a time, never cancelled mid-flight. GitHub keeps one
+    # QUEUED run per group and cancels the older one, so rollbacks have a group
+    # of their own: a push must not cancel a queued rollback, nor a rollback a
+    # queued deploy. Between the groups, deploy.sh's host-wide lock serialises.
     concurrency:
-      group: deploy-frontend
+      group: ${{ inputs.rollback == 'true' && 'deploy-frontend-rollback' || 'deploy-frontend' }}
       cancel-in-progress: false
     # Worst case, minutes: image build ~20 (an estimate for a loaded host) +
     # deploy.sh's host-wide lock wait 15 + health 6 and rollback health 6 +
-    # smokes ~10 + a smoke rollback with its own lock wait and health 21 = ~78.
+    # smokes ~40 (the origin's build and marker 11, then two smokes of ~4, each
+    # run twice with up to ~10 of waiting for the backend when it has a finding) +
+    # a rollback with its own lock wait and health 21 = ~108.
     # A timeout does not stop deploy.sh: it runs on as root.
-    timeout-minutes: 90
+    timeout-minutes: 120
     # Gated (`?`): registered by qontinui-stack's install-deploy-runner.sh.
     # coord-pools: ?[self-hosted, qontinui-prod-deploy-frontend]
     runs-on: [self-hosted, qontinui-prod-deploy-frontend]
     environment: production
     permissions:
       contents: read
+      actions: read   # this workflow's own runs, for "Refuse to undo"
       issues: write   # the frontend-deploy-rollback issue
     env:
       IMAGE: qontinui-prod-frontend
@@ -241,6 +257,7 @@ jobs:
             # One already here is from a rebuild that never went clean: it is
             # the original image, so it is not overwritten.
             docker image inspect "$kept" >/dev/null 2>&1 || docker tag "$tag" "$kept"
+            echo "rebuilt=true" >> "$GITHUB_OUTPUT"
           fi
           pin=$(bash .github/scripts/cloud-control-pin.sh)
           docker buildx build \
@@ -255,14 +272,61 @@ jobs:
             --load \
             .
 
+      # A rollback has its own concurrency group, so one can run while this run
+      # waits its turn, and deploying now would undo it with nobody told. A run
+      # created after the rollback, or re-run by hand (attempt 2 and up), is a
+      # decision made knowing about it. A rollback that failed counts too: it may
+      # have moved the service first. Unreadable = refuse, never guess.
+      - name: Refuse to undo a rollback that ran while this was queued
+        id: undo
+        if: ${{ steps.head.outputs.skip != 'true' && inputs.rollback != 'true' && github.run_attempt == 1 }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, urllib.request
+          repo = f"{os.environ['GITHUB_API_URL']}/repos/{os.environ['GITHUB_REPOSITORY']}/actions"
+          def get(path):
+              req = urllib.request.Request(repo + path, headers={
+                  "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                  "Accept": "application/vnd.github+json",
+              })
+              return json.load(urllib.request.urlopen(req, timeout=30))
+          def refuse(why):
+              with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+                  fh.write(f"state={why}\n")
+              print(f"::error::{why}")
+              sys.exit(1)
+          sha = os.environ["DEPLOY_SHA"]
+          rerun = "Re-run this run to deploy it anyway."
+          try:
+              created = get(f"/runs/{os.environ['GITHUB_RUN_ID']}")["created_at"]
+              runs = get("/workflows/deploy-frontend.yml/runs?event=workflow_dispatch&per_page=100")["workflow_runs"]
+          except Exception as e:
+              refuse(f"{sha} was NOT deployed: could not read whether a rollback ran while it was queued ({e}). {rerun}")
+          for run in runs:
+              if "[rollback]" not in run["display_title"] or run["conclusion"] in ("cancelled", "skipped"):
+                  continue
+              # Not started yet: it runs after this deploy, and wins.
+              if run["status"] not in ("in_progress", "completed"):
+                  continue
+              if run["status"] == "in_progress" or run["updated_at"] > created:
+                  refuse(f"{sha} was NOT deployed: the rollback {run['html_url']} ran while it was queued, and deploying would undo that. {rerun}")
+          PY
+
       # Exit codes are deploy.sh's contract: 0 deployed and healthy; 3 rolled
       # back to the previous tag, healthy; 1 state NOT known good; 2 refused or
-      # lock timeout, nothing changed.
+      # lock timeout, nothing changed. When this run REBUILT the commit that was
+      # serving, the previous tag is the new image: 3 then means the new image is
+      # what runs, so the kept one is restored (restore=true), as after a 1.
       - name: Deploy on Nilan
         id: deploy
         if: ${{ steps.head.outputs.skip != 'true' }}
+        env:
+          REBUILT: ${{ steps.build.outputs.rebuilt }}
         run: |
           set -uo pipefail
+          failed() { echo "state=$1" >> "$GITHUB_OUTPUT"; echo "::error::$1"; exit 1; }
           # What serves now, for the smoke's rollback. Empty on a first deploy.
           before=$(docker inspect -f '{{.Config.Image}}' qontinui-prod-frontend 2>/dev/null || true)
           before="${before#"$IMAGE:"}"
@@ -271,14 +335,16 @@ jobs:
           rc=0
           sudo -n "$DEPLOY" frontend "$DEPLOY_SHA" || rc=$?
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          if [ "$REBUILT" = "true" ] && [ "$before" = "$DEPLOY_SHA" ] && { [ "$rc" = 1 ] || [ "$rc" = 3 ]; }; then
+            echo "restore=true" >> "$GITHUB_OUTPUT"
+            failed "The rebuild of ${DEPLOY_SHA} with a new build environment was not healthy (deploy.sh exit $rc), and deploy.sh could only put the same rebuilt image back. The image it replaced is restored next. See $HOST_LOGS."
+          fi
           case "$rc" in
             0) echo "deploy.sh: frontend now ${DEPLOY_SHA}, healthy through the edge (was ${before:-none})." ;;
-            3) echo "::error::deploy.sh rolled back: ${DEPLOY_SHA} was not healthy, production is on the previous build (healthy). See $HOST_LOGS."
-               exit 1 ;;
+            3) failed "deploy.sh rolled back: ${DEPLOY_SHA} was not healthy, production is on the previous build (${before:-unknown}), healthy. See $HOST_LOGS." ;;
             2) echo "::error::deploy.sh refused before changing anything (precondition, a 15-min host-wide deploy-lock timeout, or interrupted early); production unchanged. See $HOST_LOGS."
                exit 1 ;;
-            *) echo "::error::deploy.sh exited $rc: production state is NOT known good. Operator attention needed. See $HOST_LOGS."
-               exit 1 ;;
+            *) failed "deploy.sh exited $rc: production state is NOT known good. Operator attention needed. See $HOST_LOGS." ;;
           esac
 
       # Waits for the public origin to serve this commit, then smokes it. Exit
@@ -290,24 +356,25 @@ jobs:
           SMOKE_CREDENTIALS_FILE: ${{ env.SMOKE_ENV_FILE }}
         run: |
           set -uo pipefail
+          failed() { echo "state=$1" >> "$GITHUB_OUTPUT"; echo "::error::$1"; exit 1; }
           rc=0
           SMOKE_EXPECT_SHA="$DEPLOY_SHA" SMOKE_RESULT_FILE="$GITHUB_OUTPUT" \
             bash frontend/scripts/post-deploy-smoke.sh || rc=$?
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
           case "$rc" in
             0) ;;
-            1) echo "::error::the smoke of ${SMOKE_BASE_URL} FAILED on ${DEPLOY_SHA}, although deploy.sh reported it healthy."; exit 1 ;;
-            3) echo "::error::${SMOKE_BASE_URL} does not serve ${DEPLOY_SHA}, although deploy.sh reported it healthy through the local edge: check the tunnel route for that host. Nothing was smoked and nothing was rolled back."; exit 1 ;;
-            *) echo "::error::the smoke could not run (harness error). ${DEPLOY_SHA} is live and UNVERIFIED; nothing was rolled back."; exit 1 ;;
+            1) failed "The smoke of ${SMOKE_BASE_URL} FAILED on ${DEPLOY_SHA}, although deploy.sh reported it healthy." ;;
+            3) failed "${SMOKE_BASE_URL} does not serve ${DEPLOY_SHA}, although deploy.sh reported it healthy through the local edge: check the tunnel route for that host. Nothing was smoked and nothing was rolled back." ;;
+            *) failed "The smoke of ${SMOKE_BASE_URL} could not say whether ${DEPLOY_SHA} works: it could not run, a page could not be loaded, or the backend was not ready after a finding (this run's log says which). ${DEPLOY_SHA} is live and UNVERIFIED; nothing was rolled back." ;;
           esac
 
       # Only on a genuine finding, and only while this run's image still serves.
       # A smoke that could not run says nothing about the build. deploy.sh rolls
-      # its own failures back, except a rebuild of the commit that was serving:
-      # there the previous tag IS the new image, and only this step has the old one.
+      # its own failures back, except a rebuild of the commit that was serving
+      # (the deploy step's restore=true): only this step has the old image.
       - name: Roll back
         id: rollback
-        if: ${{ failure() && (steps.smoke.outputs.rc == '1' || (steps.deploy.outputs.rc == '1' && steps.deploy.outputs.previous == env.DEPLOY_SHA)) }}
+        if: ${{ failure() && (steps.smoke.outputs.rc == '1' || steps.deploy.outputs.restore == 'true') }}
         env:
           PREVIOUS: ${{ steps.deploy.outputs.previous }}
           ROLLBACK_MODE: ${{ inputs.rollback }}
@@ -337,16 +404,24 @@ jobs:
           rc=0
           sudo -n "$DEPLOY" frontend "$target" || rc=$?
           case "$rc" in
-            0) done_with "Rolled back to ${target}, healthy through the edge. main is ahead of what production serves until a smoke-clean deploy." ;;
-            *) done_with "${DEPLOY_SHA} is bad and the rollback to ${target} exited ${rc} (3: the bad build is live again; 2: nothing changed; 1: not known good). $HOST_LOGS" ;;
+            0) if [ "$target" = "$DEPLOY_SHA" ]; then
+                 done_with "The image that served ${DEPLOY_SHA} before the rebuild is back, healthy through the edge. The new build environment is NOT live."
+               fi
+               done_with "Rolled back to ${target}, healthy through the edge. main is ahead of what production serves until a smoke-clean deploy." ;;
+            3) if [ "$target" = "$DEPLOY_SHA" ]; then
+                 done_with "The image that served ${DEPLOY_SHA} before the rebuild is back and healthy, after one failed start. The new build environment is NOT live. $HOST_LOGS"
+               fi
+               done_with "${DEPLOY_SHA} is bad and LIVE AGAIN: ${target} was not healthy, so deploy.sh put ${DEPLOY_SHA} back. $HOST_LOGS" ;;
+            *) done_with "${DEPLOY_SHA} is bad and the rollback to ${target} exited ${rc} (2: nothing changed; anything else: not known good). $HOST_LOGS" ;;
           esac
 
-      - name: Page on a bad deploy
-        if: ${{ failure() && (steps.smoke.outputs.rc == '1' || steps.deploy.outputs.rc == '1') }}
+      # Each step above writes the state it left, the latest one being current.
+      - name: Page on a failed deploy
+        if: ${{ failure() && (steps.undo.outputs.state || steps.deploy.outputs.state || steps.smoke.outputs.state) }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-          STATE: ${{ steps.rollback.outputs.state || 'deploy.sh left the frontend in a state that is NOT known good.' }}
+          STATE: ${{ steps.rollback.outputs.state || steps.smoke.outputs.state || steps.deploy.outputs.state || steps.undo.outputs.state }}
         run: python3 .github/scripts/frontend-deploy-issue.py page "$STATE"
 
       # A skipped signed-in smoke verified nothing signed in, so it closes nothing.
@@ -364,6 +439,7 @@ jobs:
           BUILD: ${{ steps.smoke.outputs.build }}
           PUBLIC: ${{ steps.smoke.outputs.public }}
           AUTHED: ${{ steps.smoke.outputs.authed }}
+          NOT_REPEATED: ${{ steps.smoke.outputs.not_repeated }}
           ROLLBACK_STATE: ${{ steps.rollback.outputs.state }}
         run: |
           authed="${AUTHED:-not reached}"
@@ -380,6 +456,7 @@ jobs:
             echo "| Build served by ${SMOKE_BASE_URL} | ${BUILD:-not reached} |"
             echo "| Public pages smoke | ${PUBLIC:-not reached} |"
             echo "| Signed-in pages smoke | ${authed} |"
+            [ -z "$NOT_REPEATED" ] || echo "| Seen once, not on the second run | a finding in the ${NOT_REPEATED} smoke; the log has it |"
             [ -z "$ROLLBACK_STATE" ] || echo "| Rollback | ${ROLLBACK_STATE} |"
           } >> "$GITHUB_STEP_SUMMARY"
 

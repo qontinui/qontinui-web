@@ -19,16 +19,24 @@
 #                           QONTINUI_TEST_AUTO_LOGIN_EMAIL and
 #                           QONTINUI_TEST_AUTO_LOGIN_PASSWORD. Without it the
 #                           signed-in smoke is SKIPPED, which is not a pass.
-#   SMOKE_RESULT_FILE       optional; public=, authed= and build= lines are
+#   SMOKE_RESULT_FILE       optional; build=, public=, authed= and, when a
+#                           finding did not repeat, not_repeated= lines are
 #                           appended to it (pass "$GITHUB_OUTPUT" in a workflow)
+#   SMOKE_DOCKER_NETWORK    optional; the docker network the browser runs in
 #
 # The two smokes are frontend/tests/spec-ci/verify-deploy-smoke.ts and
 # verify-deploy-authed-smoke.ts, run in the browser image beside them.
 #
+# A finding makes production roll back, so one is reported only when it repeats:
+# a backend deploy that happens to run during the smoke answers 5xx through this
+# origin too. After a finding this waits for the backend to answer ready through
+# the origin, then runs that smoke once more; the second run is the answer.
+#
 # Exit codes:
 #   0  every smoke that ran is clean (read authed= for a skip)
 #   1  a genuine finding about the deployed site
-#   2  the smoke itself could not run; says nothing about the site
+#   2  the smoke could not say: it could not run, a page or the composed marker
+#      could not be read, or the backend was not ready after a finding
 #   3  the origin does not serve SMOKE_EXPECT_SHA
 
 set -euo pipefail
@@ -55,11 +63,12 @@ json_field() {
   printf '%s' "$1" | tr -d '\n' |
     sed -nE "s/.*\"$2\"[[:space:]]*:[[:space:]]*\"?([^\",}]*)\"?.*/\1/p"
 }
+fetch() { curl -fsS --max-time 20 "$BASE$1" 2>/dev/null; }
 
 if [ -n "$EXPECT" ]; then
   served=""
   for attempt in $(seq 1 12); do
-    body="$(curl -fsS --max-time 20 "$BASE/api/health" 2>/dev/null)" || body=""
+    body="$(fetch /api/health)" || body=""
     served="$(json_field "$body" buildId)"
     say "attempt $attempt: $BASE/api/health buildId=${served:-<none>} (want $EXPECT)"
     [ "$served" != "$EXPECT" ] || break
@@ -71,9 +80,29 @@ if [ -n "$EXPECT" ]; then
     exit 3
   fi
   record "build=expected"
-  marker="$(curl -fsS --max-time 20 "$BASE/composed-build.json" 2>/dev/null)" || marker=""
-  if [ "$(json_field "$marker" composed)" != true ] ||
-    [ "$(json_field "$marker" webCommitSha)" != "$EXPECT" ]; then
+
+  # Only a marker that was READ can be a finding. One that cannot be fetched, or
+  # is not the marker's JSON, says nothing about the build.
+  marker=""
+  marker_ok=false
+  for attempt in $(seq 1 6); do
+    body="$(fetch /composed-build.json)" || body=""
+    if [ -n "$(json_field "$body" composed)" ]; then
+      marker="$body"
+      if [ "$(json_field "$marker" composed)" = true ] &&
+        [ "$(json_field "$marker" webCommitSha)" = "$EXPECT" ]; then
+        marker_ok=true
+        break
+      fi
+    fi
+    [ "$attempt" = 6 ] || sleep 10
+  done
+  if [ -z "$marker" ]; then
+    say "/composed-build.json could not be read in 6 tries" >&2
+    record "public=harness"
+    exit 2
+  fi
+  if [ "$marker_ok" != true ]; then
     say "FINDING: /composed-build.json does not report a composed build of $EXPECT" >&2
     record "public=finding"
     exit 1
@@ -93,21 +122,64 @@ if ! (cd "$SPEC_CI" && docker build -q -f post-deploy-smoke.Dockerfile -t "$IMAG
 fi
 
 # run_smoke SCRIPT [docker arguments]: prints clean, finding or harness.
+# The exit code counts only when the smoke's own marker (smoke-verdict.ts) agrees:
+# node exits 1, a finding's code, for a script that failed to import.
 run_smoke() {
-  local script="$1" rc=0
+  local script="$1" rc=0 out
   shift
-  docker run --rm --init --shm-size 1g --memory 2g --pids-limit 1024 \
+  out="$(docker run --rm --init --shm-size 1g --memory 2g --pids-limit 1024 \
     --cap-drop ALL --security-opt no-new-privileges \
-    -e SMOKE_BASE_URL -e PROD_API_BASE "$@" "$IMAGE" "$script" >&2 || rc=$?
-  case "$rc" in
-    0) echo clean ;;
-    1) echo finding ;;
-    *) echo harness ;;
+    ${SMOKE_DOCKER_NETWORK:+--network "$SMOKE_DOCKER_NETWORK"} \
+    -e SMOKE_BASE_URL -e PROD_API_BASE "$@" "$IMAGE" "$script")" || rc=$?
+  case "$rc $(printf '%s\n' "$out" | tail -n 1)" in
+    "0 SMOKE-RESULT clean") echo clean ;;
+    "1 SMOKE-RESULT finding") echo finding ;;
+    "2 SMOKE-RESULT harness") echo harness ;;
+    *)
+      say "$script exited $rc without a verdict of its own" >&2
+      echo harness
+      ;;
   esac
 }
 
+# Ready three times in a row, so an old backend container answering its last
+# request before it is replaced does not count. Bounded at about 5 minutes of
+# waiting plus the requests.
+backend_ready() {
+  local streak=0
+  for _ in $(seq 1 60); do
+    if fetch /api/v1/health/ready >/dev/null; then
+      streak=$((streak + 1))
+      [ "$streak" -lt 3 ] || return 0
+    else
+      streak=0
+    fi
+    sleep 5
+  done
+  return 1
+}
+
+# confirmed_smoke NAME SCRIPT [docker arguments]: run_smoke, with a finding
+# believed only when it repeats against a ready backend.
+confirmed_smoke() {
+  local name="$1" result
+  shift
+  result="$(run_smoke "$@")"
+  if [ "$result" = finding ]; then
+    say "$name: a finding; waiting for the backend, then smoking once more" >&2
+    if ! backend_ready; then
+      say "$name: the backend is not ready through $BASE, so the finding cannot be confirmed" >&2
+      echo harness
+      return
+    fi
+    result="$(run_smoke "$@")"
+    [ "$result" != clean ] || record "not_repeated=$name"
+  fi
+  echo "$result"
+}
+
 say "public pages on $BASE"
-public="$(run_smoke verify-deploy-smoke.ts)"
+public="$(confirmed_smoke public verify-deploy-smoke.ts)"
 record "public=$public"
 
 # credential NAME: its value in SMOKE_CREDENTIALS_FILE, one pair of quotes dropped.
@@ -115,14 +187,18 @@ credential() {
   sed -nE "s/^$1=//p" "$SMOKE_CREDENTIALS_FILE" | tail -n 1 | tr -d '\r' |
     sed -E "s/^\"(.*)\"$/\1/; s/^'(.*)'$/\1/"
 }
+# mask VALUE: have the Actions runner replace it in the log from here on.
+mask() { [ "${GITHUB_ACTIONS:-}" != true ] || echo "::add-mask::${1//%/%25}"; }
 authed=skipped
 if [ -n "${SMOKE_CREDENTIALS_FILE:-}" ] && [ -r "$SMOKE_CREDENTIALS_FILE" ]; then
   QONTINUI_TEST_AUTO_LOGIN_EMAIL="$(credential QONTINUI_TEST_AUTO_LOGIN_EMAIL)"
   QONTINUI_TEST_AUTO_LOGIN_PASSWORD="$(credential QONTINUI_TEST_AUTO_LOGIN_PASSWORD)"
   if [ -n "$QONTINUI_TEST_AUTO_LOGIN_EMAIL" ] && [ -n "$QONTINUI_TEST_AUTO_LOGIN_PASSWORD" ]; then
+    mask "$QONTINUI_TEST_AUTO_LOGIN_EMAIL"
+    mask "$QONTINUI_TEST_AUTO_LOGIN_PASSWORD"
     export QONTINUI_TEST_AUTO_LOGIN_EMAIL QONTINUI_TEST_AUTO_LOGIN_PASSWORD
     say "signed-in pages on $BASE"
-    authed="$(run_smoke verify-deploy-authed-smoke.ts \
+    authed="$(confirmed_smoke authed verify-deploy-authed-smoke.ts \
       -e QONTINUI_TEST_AUTO_LOGIN_EMAIL -e QONTINUI_TEST_AUTO_LOGIN_PASSWORD)"
   fi
 fi

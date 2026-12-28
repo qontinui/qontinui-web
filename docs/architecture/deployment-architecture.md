@@ -324,7 +324,7 @@ graph LR
 
 ## Disaster Recovery
 
-- **Rollback**: The previous images stay on the host. Dispatch `deploy-web.yml` or `deploy-frontend.yml` with `rollback=true` and the commit to restore
+- **Rollback**: The previous images stay on the host. For the frontend, dispatch `deploy-frontend.yml` with `rollback=true` and `source_image_or_commit=<commit>` (`frontend/docs/composed-cloud-build.md` says what a later push does to it). For the backend, `deploy-web.yml` refuses that mode; on Nilan, as root: `/opt/qontinui-prod/local/prod/scripts/deploy.sh web <prior-sha> --migrator-tag <current MIGRATOR_TAG>`
 - **Data**: PostgreSQL backups are configured in qontinui-stack (`local/postgres`)
 
 ## Performance Optimization

@@ -10,12 +10,13 @@
  * argument, `docker history` or the log. This module is the one place that
  * says which names that file may carry.
  *
- *   node scripts/deploy-build-env.mjs check  FILE            names only, no values
+ *   node scripts/deploy-build-env.mjs check  FILE            names only, no values;
+ *                                                            warns of absent optional ones
  *   node scripts/deploy-build-env.mjs digest FILE            sha256 of what a build would use
  *   node scripts/deploy-build-env.mjs exec   FILE -- CMD...  run CMD with those values
  *
  * Exit 1: the file cannot be used (unreadable, malformed, a required name
- * missing, a refused name present). Exit 2: usage. No arm ever prints a value.
+ * missing, a switch not stated, a refused name present). Exit 2: usage. No arm ever prints a value.
  */
 
 import { spawnSync } from "node:child_process";
@@ -30,7 +31,17 @@ export const REQUIRED = Object.freeze([
   "NEXT_PUBLIC_API_URL",
 ]);
 
-/** Passed to the build when present; the code has a default for each. */
+/**
+ * Switches the file must state as 0 or 1. Off is a valid choice, but the code
+ * reads an absent one as off too, so a forgotten line would disable the feature
+ * in production with nothing said.
+ */
+export const STATED = Object.freeze([
+  "NEXT_PUBLIC_TELEMETRY_BEACON_ENABLED",
+  "NEXT_PUBLIC_UI_BRIDGE_REMOTE_COMMANDS",
+]);
+
+/** Passed to the build when present; `check` names each one that is absent. */
 export const OPTIONAL = Object.freeze([
   "TELEMETRY_INGEST_UPSTREAM",
   "NEXT_PUBLIC_WS_URL",
@@ -39,12 +50,10 @@ export const OPTIONAL = Object.freeze([
   "NEXT_PUBLIC_COGNITO_SCOPES",
   "NEXT_PUBLIC_GITHUB_APP_SLUG",
   "NEXT_PUBLIC_RUNNER_DOOR_TRANSPORT",
-  "NEXT_PUBLIC_TELEMETRY_BEACON_ENABLED",
   "NEXT_PUBLIC_TELEMETRY_IGNORE_HOSTS",
   "NEXT_PUBLIC_TELEMETRY_INGEST_URL",
   "NEXT_PUBLIC_TELEMETRY_PAGEVIEW_SAMPLE_RATE",
   "NEXT_PUBLIC_TELEMETRY_SAMPLE_RATE",
-  "NEXT_PUBLIC_UI_BRIDGE_REMOTE_COMMANDS",
 ]);
 
 /** Development and CI switches that must never reach a production bundle. */
@@ -87,7 +96,7 @@ export function parseEnvFile(text) {
 /** What a build would use from `text`, and every reason it could not. */
 export function readBuildEnv(text) {
   const { values, malformed } = parseEnvFile(text);
-  const accepted = [...REQUIRED, ...OPTIONAL].sort();
+  const accepted = [...REQUIRED, ...STATED, ...OPTIONAL].sort();
   const env = {};
   for (const name of accepted) {
     const value = values.get(name)?.trim();
@@ -97,6 +106,8 @@ export function readBuildEnv(text) {
     env,
     malformed,
     missing: REQUIRED.filter((name) => !env[name]),
+    unstated: STATED.filter((name) => !["0", "1"].includes(env[name])),
+    absent: OPTIONAL.filter((name) => !env[name]),
     refused: REFUSED.filter((name) => values.get(name)?.trim()),
     unused: [...values.keys()].filter(
       (name) => !accepted.includes(name) && !REFUSED.includes(name)
@@ -131,6 +142,8 @@ function load(file) {
     problems.push(
       `required but missing or empty: ${result.missing.join(", ")}`
     );
+  if (result.unstated.length)
+    problems.push(`must be stated as 0 or 1: ${result.unstated.join(", ")}`);
   if (result.refused.length)
     problems.push(
       `not allowed in a production build: ${result.refused.join(", ")}`
@@ -149,8 +162,12 @@ function main([mode, file, separator, ...command]) {
     return;
   }
   if (mode === "check" && file) {
-    const { env, unused } = load(file);
+    const { env, unused, absent } = load(file);
     console.log(`[deploy-build-env] using: ${Object.keys(env).join(", ")}`);
+    if (absent.length)
+      console.log(
+        `::warning title=Frontend build env::not set, so the code's default is built in: ${absent.join(", ")}`
+      );
     if (unused.length)
       console.log(
         `[deploy-build-env] not used by a build: ${unused.join(", ")}`
