@@ -5,6 +5,7 @@
  */
 
 import { wholeNumber } from "./number-fields";
+import { getRetryCount } from "./retry-count";
 import type { BaseActionSettings, ExecutionSettings } from "./timing-config";
 
 type Settings = Record<string, unknown>;
@@ -43,13 +44,13 @@ export function exportedBase(action: object): BaseActionSettings | undefined {
 /**
  * The action's `execution` settings, or undefined when none holds a value.
  * Templates and imported files can hold `timeout`, `retryCount` and
- * `continueOnError` flat on the action; a value in `execution` wins over them.
+ * `continueOnError` flat on the action, and saved projects the retry count in
+ * `expectations`; a value in `execution` wins over them.
  */
 export function exportedExecution(
   action: object
 ): ExecutionSettings | undefined {
-  const { execution, timeout, retryCount, continueOnError } =
-    action as Settings;
+  const { execution, timeout, continueOnError } = action as Settings;
   const { repetition, ...own } = settingsWithValue(
     execution,
     EXECUTION_NUMBERS
@@ -59,7 +60,7 @@ export function exportedExecution(
   );
   return unlessEmpty({
     ...settingsWithValue(
-      { timeout, retryCount, continueOnError },
+      { timeout, retryCount: getRetryCount(action), continueOnError },
       EXECUTION_NUMBERS
     ),
     ...own,

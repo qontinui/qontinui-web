@@ -221,8 +221,6 @@ export const actionExpectationsSchema = z.object({
   capture_checkpoint_on_failure: z.boolean().optional(),
   capture_checkpoint_after: z.boolean().optional(),
   checkpoint_name: z.string().optional(),
-  max_retries: z.number().int().min(0).optional(),
-  retry_delay_ms: z.number().int().min(0).optional(),
   max_duration_ms: z.number().int().min(0).optional(),
   expected_state_after: z.string().optional(),
 });

@@ -289,7 +289,6 @@ export interface ActionConfig {
   captureImage?: boolean; // Capture image of match for logging
   useDefinedRegion?: boolean; // Use defined regions instead of searching
   maxMatchesToActOn?: number; // Maximum matches to act on
-  searchDuration?: number; // Search duration in seconds
   searchType?: "FIRST" | "ALL" | "BEST" | "EACH"; // Type of search
   maxMatches?: number; // Maximum matches to return
   minMatches?: number; // Minimum matches required for success
@@ -357,13 +356,13 @@ export interface ActionConfig {
   // === Click Options ===
   numberOfClicks?: number; // Number of clicks (1 = single, 2 = double, etc.)
   mouseButton?: "LEFT" | "RIGHT" | "MIDDLE"; // Mouse button to use
-  pressDuration?: number; // How long to hold button (seconds)
+  pressDuration?: number; // How long to hold button (milliseconds)
   pauseAfterPress?: number; // Pause after pressing
   pauseAfterRelease?: number; // Pause after releasing
 
   // === Type Options ===
   text?: string; // Text to type
-  typeDelay?: number; // Delay between keystrokes (seconds)
+  typeDelay?: number; // Delay between keystrokes (milliseconds)
   modifiers?: string; // Modifier keys (e.g., "SHIFT", "CTRL+ALT")
 
   // === Key Press Options ===
@@ -386,10 +385,9 @@ export interface ActionConfig {
 
   // === Move Options ===
   moveInstantly?: boolean; // Instant vs animated movement
-  moveSpeed?: number; // Speed of animated movement (seconds)
 
   // === Wait Options ===
-  duration?: number; // Wait duration (seconds)
+  duration?: number; // Wait duration (milliseconds)
   waitFor?: "time" | "image" | "state" | "condition"; // What to wait for
   conditionCheckInterval?: number; // Check interval for conditions
   logProgress?: boolean; // Log wait progress

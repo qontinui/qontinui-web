@@ -122,10 +122,11 @@ Compact editor for per-action expectation settings.
 - `capture_checkpoint_on_failure` - Capture on failure
 - `capture_checkpoint_after` - Capture after success
 - `checkpoint_name` - Name for checkpoint
-- `max_retries` - Retry attempts
-- `retry_delay_ms` - Delay between retries
 - `max_duration_ms` - Action timeout override
 - `expected_state_after` - Expected state after action
+
+It also edits how often a failed action is tried again, which is stored in the
+action's `execution.retryCount`.
 
 **Usage:**
 
@@ -135,6 +136,9 @@ import { ActionExpectationsEditor } from "@/components/expectations";
 <ActionExpectationsEditor
   expectations={action.expectations}
   onChange={(expectations) => updateAction({ ...action, expectations })}
+  actionType={action.type}
+  retryCount={getRetryCount(action)}
+  onRetryCountChange={(count) => updateAction(withRetryCount(action, count))}
 />;
 ```
 
