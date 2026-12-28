@@ -203,8 +203,9 @@ class ExportImportService:
         """
         The format version of two merged configurations.
 
-        A configuration without content does not count. Of two versions, the
-        older one says from where on the merged content may need migrating.
+        A configuration without content, or one that states no version, does not
+        count. Of two versions, the older one says from where on the merged
+        content may need migrating.
 
         Args:
             existing: Current configuration
@@ -215,7 +216,8 @@ class ExportImportService:
         """
         content = ("images", "workflows", "states", "transitions")
         holders = [c for c in (existing, new) if any(c.get(key) for key in content)]
-        versions = [str(c.get("version") or "1.0.0") for c in holders or [new]]
+        stated = [str(c["version"]) for c in holders or [new] if c.get("version")]
+        versions = stated or ["1.0.0"]
         return min(versions, key=lambda v: [int(n) for n in re.findall(r"\d+", v)])
 
     def _merge_by_id(
