@@ -54,3 +54,14 @@ def test_runner_release_hw_01_upgrades_downgrades_and_upgrades_again() -> None:
         assert not exists()
         run_alembic(root, url, "upgrade", _REVISION)
         assert exists()
+
+        # A database stamped back runs this again over the table already there.
+        with engine.begin() as conn:
+            conn.execute(_INSERT, good)
+        run_alembic(root, url, "stamp", parent)
+        run_alembic(root, url, "upgrade", _REVISION)
+        with engine.connect() as conn:
+            kept = conn.execute(
+                text("SELECT count(*) FROM web.runner_release_high_water")
+            ).scalar()
+        assert kept == 1
