@@ -295,6 +295,12 @@ async def test_route_template_loses_its_query_and_fragment(
         ("kind", "page_load"),
         ("surface", "x" * 33),
         ("surface", "user@example.com"),
+        # The same, percent-encoded one to three times.
+        ("surface", "user%40example.com"),
+        ("release", "user%40example.com"),
+        ("route_template", "/users/someone%40example.com"),
+        ("route_template", "/users/someone%2540example.com"),
+        ("route_template", "/users/someone%252540example.com"),
         # A NUL would fail Postgres's text INSERT as a 500; no control
         # character belongs in these fields.
         ("surface", "web\x00"),

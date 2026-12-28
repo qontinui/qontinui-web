@@ -136,12 +136,12 @@ jobs:
         with:
           persist-credentials: false
 
-      # backend/pyproject.toml has path deps on ../../qontinui-schemas
-      # and ../../qontinui; without these clones, `pip install -e .`
-      # fails with ENOENT. qontinui-cloud-control is needed for the test
-      # harness's side-effect import (see backend/tests/conftest.py); it is
-      # now AGPL/public under qontinui/, cloned the same way as the others.
-      # All three are public, so they are cloned without a token: a token in
+      # backend/pyproject.toml has a path dep on ../../qontinui-schemas;
+      # without that clone, `pip install -e .` fails with ENOENT.
+      # qontinui-cloud-control is needed for the test harness's side-effect
+      # import (see backend/tests/conftest.py) and comes at
+      # frontend/cloud-control.pin, the commit that ships.
+      # Both are public, so they are cloned without a token: a token in
       # the clone URL is written to each clone's .git/config, which on a
       # self-hosted runner outlives the job. That runner's workspace parent also
       # persists, so each target is removed before it is cloned.
@@ -149,15 +149,9 @@ jobs:
         id: siblings
         run: |
           set -euo pipefail
-          for spec in \
-            "qontinui/qontinui-schemas" \
-            "qontinui/qontinui" \
-            "qontinui/qontinui-cloud-control" \
-          ; do
-            repo_name="${spec#*/}"
-            rm -rf "../${repo_name}"
-            git clone --depth 1 "https://github.com/${spec}.git" "../${repo_name}"
-          done
+          rm -rf ../qontinui-schemas
+          git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git ../qontinui-schemas
+          bash .github/scripts/cloud-control-pin.sh --clone ../qontinui-cloud-control
 
       - name: Set up Python ${{ matrix.python-version }}
         id: setup_python

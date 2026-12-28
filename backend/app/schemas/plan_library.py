@@ -180,7 +180,8 @@ WorkArtifactRelation = Literal[
 class WorkArtifactUpsert(BaseModel):
     """Upsert payload. Identity is ``(kind, slug, source_repo)`` + the
     server-derived organization — those three fields are the natural key,
-    everything else is content or metadata that the upsert overwrites.
+    everything else is content or metadata that the upsert overwrites, with
+    one exception: a request that omits ``intent_refs`` keeps the stored list.
 
     NOTE the absence of ``organization_id``. See the module docstring.
     """
@@ -208,6 +209,11 @@ class WorkArtifactUpsert(BaseModel):
     #: (``success_metric/<name>``, ``domain_spec/<name>``). Soft links like
     #: ``work_unit_slug`` — never resolved, never 404. Filter with
     #: ``GET /plan-library?intent_ref=``.
+    #:
+    #: An ABSENT key keeps the stored list (a new row starts at ``[]``), a list
+    #: replaces it, ``[]`` clears it, and ``null`` is refused. The default below
+    #: cannot tell absent from ``[]``, so the endpoint reads
+    #: ``model_fields_set``.
     intent_refs: list[str] = Field(default_factory=list)
     authored_at: IsoDatetime | None = None
     captured_by: CapturedBy = "agent"
@@ -579,12 +585,14 @@ class WorkArtifactSummary(BaseORMSchema):
 
 
 class WorkArtifactVersionRead(BaseORMSchema):
-    """One immutable revision snapshot."""
+    """One immutable revision snapshot's metadata, never its body.
+
+    One snapshot's body is served by ``GET /{id}/export?version_number=N``.
+    """
 
     id: UUID
     document_id: UUID
     version_number: int
-    body: str
     content_sha256: str
     change_description: str | None
     created_by: str | None
@@ -620,7 +628,7 @@ class WorkArtifactEdgeRead(BaseORMSchema):
 
 
 class WorkArtifactDetail(WorkArtifactSummary):
-    """Single-artifact read: body + full version log + edges BOTH ways.
+    """Single-artifact read: body + version log (metadata only) + edges BOTH ways.
 
     ``coord`` carries the linked work unit and its PR citations, with the same
     honesty flags ``/candidates`` uses — see :class:`CandidateCoordLink`. It is
@@ -644,8 +652,9 @@ class WorkArtifactUpsertResponse(BaseModel):
     ``changed`` says whether THIS request moved anything on the head row —
     the body (a version bump and a snapshot) or only its metadata (``title``,
     ``status``, ``repos``, ``intent_refs``, ``work_unit_slug``,
-    ``authored_at``, ``source_path``, ``captured_by``; no version bump). A byte-identical
-    re-post is the "304-equivalent" the plan asks for: ``changed=False``, the
+    ``authored_at``, ``source_path``, ``captured_by``; no version bump). An
+    omitted ``intent_refs`` keeps the stored list, so it never moves. A
+    byte-identical re-post is the "304-equivalent" the plan asks for: ``changed=False``, the
     ``X-Artifact-Unchanged: true`` header and an ``ETag`` of the digest. A
     literal HTTP 304 is not used because 304 must carry no body and the
     caller still wants the current row back — notably ``current_version``,

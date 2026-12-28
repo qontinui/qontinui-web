@@ -28,6 +28,7 @@ import {
   type UnifiedWorkflow,
   type WorkflowPhase,
 } from "@/types/unified-workflow";
+import { NEW_WORKFLOW } from "@/types/unified-workflow";
 
 interface AddToWorkflowDialogProps {
   open: boolean;
@@ -111,12 +112,7 @@ export function AddToWorkflowDialog({
     setIsCreating(true);
     try {
       const workflow = await createWorkflow({
-        name: "New Workflow",
-        description: "",
-        setupSteps: [],
-        verificationSteps: [],
-        agenticSteps: [],
-        completionSteps: [],
+        ...NEW_WORKFLOW,
         category: "general",
         tags: [],
       });

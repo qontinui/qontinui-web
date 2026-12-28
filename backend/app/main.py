@@ -31,10 +31,6 @@ if os.environ.get("QONTINUI_DISABLE_CLOUD_EXTENSIONS") != "1":
 
 from app.api.v1.api import api_router
 from app.api.v1.endpoints import image_assets as image_assets_endpoints
-from app.api.v1.endpoints.plan_library import (
-    ARTIFACT_EXPORT_HEADERS,
-    CORPUS_EXPORT_HEADERS,
-)
 from app.api.v1.endpoints.session_repository import EXPORT_PROVENANCE_HEADERS
 from app.config.logging_config import configure_logging, get_logger
 from app.core import cors as cors_config
@@ -70,6 +66,10 @@ from app.middleware.upstream_refusal import RouteScopeMiddleware
 from app.overview import files as overview_files
 from app.overview.router import (
     CONTRACT_RESPONSE_HEADERS as OVERVIEW_CONTRACT_HEADERS,
+)
+from app.services.plan_library.export import (
+    ARTIFACT_EXPORT_HEADERS,
+    CORPUS_EXPORT_HEADERS,
 )
 
 # Configure structured logging
@@ -728,16 +728,34 @@ async def health_check():
 
     # Check Redis connectivity (if enabled)
     if settings.REDIS_ENABLED:
+        database_ok = health_status["status"] == "healthy"
+        redis_ok = False
         try:
             from app.config.redis_config import RedisConfig
 
             redis_client = await RedisConfig.get_client()
+            # Read before the ping, which raises when the pool is full.
+            try:
+                from app.core.redis_pool_metrics import observe_redis_pool
+
+                health_status["redis_pool"] = observe_redis_pool(
+                    redis_client.connection_pool
+                )
+            except Exception as e:  # noqa: BLE001 - a gauge is not an outage
+                health_status["redis_pool"] = {"error": str(e)}
+                logger.warning("health_check_redis_pool_error", error=str(e))
             await redis_client.ping()
+            redis_ok = True
             health_status["redis"] = "connected"
             logger.debug("health_check_redis_success")
         except Exception as e:
+            health_status["status"] = "degraded"
             health_status["redis"] = f"error: {str(e)}"
             logger.warning("health_check_redis_error", error=str(e))
+        # Coord reads a bare "degraded" as down. Naming the failed dependency
+        # makes it read as degraded, which is right only while the database is up.
+        if database_ok:
+            health_status["checks"] = {"redis": redis_ok}
     else:
         health_status["redis"] = "disabled"
 

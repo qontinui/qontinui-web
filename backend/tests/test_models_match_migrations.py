@@ -62,6 +62,27 @@ _CLOUD_CONTROL = "qontinui_cloud_control"
 # the migration here, with the baseline lines it adds; the model there; then delete the
 # lines, which only warn in the meantime.
 _OTHER_REPO_SCHEMA = "cloud"
+# Tables another repository writes. Web maps the columns it uses, so a column only the
+# migrations have is not drift there. Review an added table: its owner must be the one
+# that uses what web does not map.
+_OWNED_ELSEWHERE = {
+    "coord.devices": "qontinui-coord",
+    "project.unified_workflows": "qontinui-runner",
+}
+# Differences a model has on purpose.
+_ACCEPTED = {
+    # Only coord sets it. Nullable, with ``FetchedValue``, makes an insert omit it.
+    (
+        "coord.devices",
+        "column tenant_id: NOT NULL in the migrations, NULL in the model",
+    ),
+    # Web has no model of coord.tenants.
+    (
+        "coord.devices",
+        "foreign key (tenant_id) -> coord.tenants.tenant_id ON DELETE RESTRICT: only "
+        "in the migrations",
+    ),
+}
 _DECLARES_A_TABLE = re.compile(
     r"^\s+(def )?__table(name)?__\s*[:=(]|^\w.*=\s*(\w+\.)?Table\(", re.MULTILINE
 )
@@ -141,11 +162,13 @@ def test_every_model_matches_the_migrated_schema() -> None:
     ):
         run_alembic(backend_root(), db_url, "upgrade", "heads")
         with engine.connect() as connection:
-            diff = model_schema_diff(connection, Base.metadata)
+            diff = model_schema_diff(connection, Base.metadata, _OWNED_ELSEWHERE)
 
     assert diff.compared == tables_to_compare(Base.metadata)
 
     actual = _entries(diff.differences)
+    assert actual >= _ACCEPTED, f"no longer differ: {_ACCEPTED - actual}"
+    actual -= _ACCEPTED
     baseline = _entries(json.loads(_BASELINE.read_text(encoding="utf-8")))
     new = actual - baseline
     fixed = baseline - actual
@@ -262,6 +285,9 @@ def test_each_kind_of_drift_is_reported() -> None:
                         id int PRIMARY KEY,
                         parent_id int REFERENCES parent (id) ON UPDATE CASCADE,
                         extra point,
+                        extra_parent int REFERENCES parent (id),
+                        extra_default int NOT NULL DEFAULT 1,
+                        extra_required int NOT NULL,
                         kind kind,
                         kinds kind[],
                         name varchar(10),
@@ -291,6 +317,7 @@ def test_each_kind_of_drift_is_reported() -> None:
             before = connection.execute(_SCHEMA_OBJECTS).scalar()
             diff = model_schema_diff(connection, metadata)
             after = connection.execute(_SCHEMA_OBJECTS).scalar()
+            owned = model_schema_diff(connection, metadata, {"child"})
 
     assert before == after
     assert diff.compared == {"parent", "child", "absent", "a_view"}
@@ -302,6 +329,9 @@ def test_each_kind_of_drift_is_reported() -> None:
         "child": [
             "column a: NULL in the migrations, NOT NULL in the model",
             "column extra point: only in the migrations",
+            "column extra_default integer: only in the migrations",
+            "column extra_parent integer: only in the migrations",
+            "column extra_required integer: only in the migrations",
             "column kind: enum label 'b': only in the model",
             "column kind: enum label 'c': only in the migrations",
             "column kinds: enum label 'b': only in the model",
@@ -320,6 +350,7 @@ def test_each_kind_of_drift_is_reported() -> None:
             "column unknown: type is text in the migrations, no_such_type (a type the "
             "migrations do not create) in the model",
             "column wanted text: only in the model",
+            "foreign key (extra_parent) -> parent.id: only in the migrations",
             "foreign key (parent_id) -> parent.id ON UPDATE CASCADE: only in the "
             "migrations",
             "foreign key (parent_id) -> parent.id: only in the model",
@@ -344,3 +375,10 @@ def test_each_kind_of_drift_is_reported() -> None:
             "unique parent_id (id): only in the migrations",
         ],
     }
+    assert _entries(diff.differences) - _entries(owned.differences) == {
+        ("child", "column extra point: only in the migrations"),
+        ("child", "column extra_default integer: only in the migrations"),
+        ("child", "column extra_parent integer: only in the migrations"),
+        ("child", "foreign key (extra_parent) -> parent.id: only in the migrations"),
+    }
+    assert _entries(owned.differences) < _entries(diff.differences)

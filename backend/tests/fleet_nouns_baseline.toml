@@ -75,7 +75,7 @@
 "qontinui-root" = 1
 
 ["app/api/v1/endpoints/plan_library.py".repo_layout]
-"qontinui-dev-notes" = 5
+"qontinui-dev-notes" = 2
 
 ["app/api/v1/endpoints/project_sync.py".dev_ports]
 "localhost:8000" = 1
@@ -267,6 +267,9 @@
 ["app/services/plan_difficulty.py".repo_layout]
 "qontinui-claude-config" = 1
 "qontinui-dev-notes" = 2
+
+["app/services/plan_library/reconciliation.py".repo_layout]
+"qontinui-dev-notes" = 3
 
 ["app/services/plan_status/__init__.py".repo_layout]
 "qontinui-dev-notes" = 6

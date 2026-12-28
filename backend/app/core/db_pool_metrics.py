@@ -30,7 +30,7 @@ logger = structlog.get_logger(__name__)
 # (pool size + max overflow).
 HIGH_OCCUPANCY_THRESHOLD = 0.7
 
-# Minimum seconds between two db_pool_high_occupancy warnings.
+# Minimum seconds between two high-occupancy warnings for one pool.
 WARN_DEBOUNCE_SECONDS = 30.0
 
 
@@ -67,8 +67,8 @@ def pool_stats(pool: PoolLike, max_overflow: int) -> dict[str, int | float]:
     }
 
 
-class PoolOccupancyWatcher:
-    """Emits a debounced WARNING when pool occupancy runs high.
+class OccupancyWarner:
+    """Emits ``event`` as a debounced WARNING when a pool's occupancy is high.
 
     Only actual warnings advance the debounce clock, so a brief dip below
     the threshold never masks the next excursion.
@@ -76,21 +76,20 @@ class PoolOccupancyWatcher:
 
     def __init__(
         self,
+        event: str,
         threshold: float = HIGH_OCCUPANCY_THRESHOLD,
         debounce_seconds: float = WARN_DEBOUNCE_SECONDS,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        self._event = event
         self._threshold = threshold
         self._debounce_seconds = debounce_seconds
         self._clock = clock
         self._last_warned_at: float | None = None
 
-    def observe(self, pool: PoolLike, max_overflow: int) -> dict[str, int | float]:
-        """Snapshot the pool; warn (debounced) if occupancy is high."""
-        stats = pool_stats(pool, max_overflow)
+    def check(self, stats: dict[str, int | float]) -> None:
         if stats["occupancy"] >= self._threshold and self._should_warn():
-            logger.warning("db_pool_high_occupancy", **stats)
-        return stats
+            logger.warning(self._event, **stats)
 
     def _should_warn(self) -> bool:
         now = self._clock()
@@ -101,6 +100,26 @@ class PoolOccupancyWatcher:
             return False
         self._last_warned_at = now
         return True
+
+
+class PoolOccupancyWatcher:
+    """Snapshots a SQLAlchemy pool and warns when its occupancy runs high."""
+
+    def __init__(
+        self,
+        threshold: float = HIGH_OCCUPANCY_THRESHOLD,
+        debounce_seconds: float = WARN_DEBOUNCE_SECONDS,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._warner = OccupancyWarner(
+            "db_pool_high_occupancy", threshold, debounce_seconds, clock
+        )
+
+    def observe(self, pool: PoolLike, max_overflow: int) -> dict[str, int | float]:
+        """Snapshot the pool; warn (debounced) if occupancy is high."""
+        stats = pool_stats(pool, max_overflow)
+        self._warner.check(stats)
+        return stats
 
 
 # Process-wide watcher shared by DbPoolSamplerMiddleware and /health.

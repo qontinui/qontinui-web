@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import DateTime, String, Text
+from sqlalchemy import DateTime, Text
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -59,13 +59,13 @@ class AppDeployState(Base):
         doc="Runner device ID publishing this deployment state",
     )
     app_id: Mapped[str] = mapped_column(
-        String(64),
+        Text,
         primary_key=True,
         nullable=False,
         doc="Application ID (app_id from project.apps registry)",
     )
     deployed_sha: Mapped[str | None] = mapped_column(
-        String(40),
+        Text,
         nullable=True,
         doc="git commit SHA currently running (NULL if unknown or never deployed)",
     )
@@ -73,7 +73,7 @@ class AppDeployState(Base):
     # `Enum(...)` here would demand a `appdeploymentfreshness` type the
     # migration never creates.
     freshness: Mapped[str] = mapped_column(
-        String(16),
+        Text,
         nullable=False,
         default=AppDeploymentFreshness.FAILED.value,
         doc="Deployment state: fresh, building, failed",

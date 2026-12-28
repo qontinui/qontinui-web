@@ -68,14 +68,17 @@ describe("scrubPathTemplate", () => {
     ).toBe("/sessions/:id");
   });
 
-  it.each(["jspinak@gmail.com", "jspinak%2540gmail.com"])(
-    "templatizes emails (PII in path), however often encoded: %s",
-    (email) => {
-      expect(scrubPathTemplate(`https://qontinui.io/u/${email}`, ORIGIN)).toBe(
-        "/u/:id"
-      );
-    }
-  );
+  it.each([
+    "jspinak@gmail.com",
+    "jspinak%2540gmail.com",
+    "jspinak%40gmail.com%zz", // the broken sequence keeps it from being decoded
+    "jspinak%2540gmail.com%zz",
+    "jspinak%252540gmail.com%zz",
+  ])("templatizes emails (PII in path), however often encoded: %s", (email) => {
+    expect(scrubPathTemplate(`https://qontinui.io/u/${email}`, ORIGIN)).toBe(
+      "/u/:id"
+    );
+  });
 
   it("templatizes long opaque tokens", () => {
     const tok = "abcdefghijklmnopqrstuvwxyz0123456789";
@@ -201,6 +204,7 @@ describe("scrubStack", () => {
     "Error: Invite for anna.smith@example.com expired at 12:30:45",
     "Error: Invite for @anna:example.com expired at 12:30:45",
     "at Anna Smith's desk (floor:3:12:34)",
+    "see https://meet.example.com/anna-smith:12:30",
     "div@unknown:0:0", // React, for a page element in Firefox and Safari
   ])("takes no line for a frame that says no place: %s", (line) => {
     const frame = "    at send (https://qontinui.io/_next/app.js:10:5)";

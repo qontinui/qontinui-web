@@ -41,6 +41,7 @@ from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
+    constraint_state,
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
@@ -295,23 +296,6 @@ def _index_defs(engine: Engine) -> dict[str, str]:
         return {r.indexname: r.indexdef for r in conn.execute(sql)}
 
 
-def _check_clause(engine: Engine, name: str) -> str | None:
-    sql = text(
-        """
-        SELECT pg_get_constraintdef(c.oid) AS def
-          FROM pg_constraint c
-          JOIN pg_class t ON t.oid = c.conrelid
-          JOIN pg_namespace n ON n.oid = t.relnamespace
-         WHERE n.nspname = 'agent'
-           AND t.relname = 'work_artifacts'
-           AND c.conname = :name
-        """
-    )
-    with engine.connect() as conn:
-        row = conn.execute(sql, {"name": name}).first()
-    return row[0] if row is not None else None
-
-
 @_PG_SKIP
 def test_upgrade_downgrade_upgrade_round_trip() -> None:
     """head → downgrade past THIS revision → head.
@@ -345,10 +329,12 @@ def test_upgrade_downgrade_upgrade_round_trip() -> None:
             "states no source at all"
         )
 
-        clause = _check_clause(engine, "ck_work_artifacts_tenant_source")
-        assert clause is not None, "the tenant_source CHECK did not land"
+        check = constraint_state(
+            engine, "work_artifacts", "ck_work_artifacts_tenant_source", schema="agent"
+        )
+        assert check is not None, "the tenant_source CHECK did not land"
         for value in _VOCABULARY:
-            assert value in clause, f"{value!r} missing from the CHECK"
+            assert value in check.definition, f"{value!r} missing from the CHECK"
 
         indexes = _index_defs(engine)
         assert "ix_work_artifacts_tenant_id" in indexes
@@ -366,7 +352,15 @@ def test_upgrade_downgrade_upgrade_round_trip() -> None:
         run_alembic(root, db_url, "downgrade", parent)
         assert _column(engine, "tenant_id") is None, "tenant_id survived"
         assert _column(engine, "tenant_source") is None, "tenant_source survived"
-        assert _check_clause(engine, "ck_work_artifacts_tenant_source") is None
+        assert (
+            constraint_state(
+                engine,
+                "work_artifacts",
+                "ck_work_artifacts_tenant_source",
+                schema="agent",
+            )
+            is None
+        )
         after_down = _index_defs(engine)
         assert "ix_work_artifacts_tenant_id" not in after_down
         # Everything this revision did not create is still there.

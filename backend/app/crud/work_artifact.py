@@ -25,6 +25,13 @@ an accepted POST used to drop a corrected ``status`` on the floor whenever the
 body was already stored). When the digest differs, the head row is updated and
 a snapshot is appended in the SAME transaction.
 
+Of the metadata listed above, ``intent_refs`` alone is written only when the
+caller ASSERTED it: ``None`` means "this write says nothing about citations"
+and keeps the stored list, on both arms; ``[]`` clears it. No scanner derives
+that field, so an absent key there says nothing. The rest of that list stays
+full-replace, omitted or not. Tenancy is not in it: that comes from the
+credential, and :func:`_settle_tenant` decides what a write may move.
+
 Terminal-status contract
 ------------------------
 ``status`` is opaque free-form text. The single "done" reading is
@@ -99,8 +106,8 @@ from app.core.bounded_read import KeysetPosition, SortKey
 from app.crud.work_artifact_followup_identity import (
     _lock_followup_identity,
     _refuse_other_owner,
-    _violated_constraint,
 )
+from app.db.driver_errors import violated_constraint
 from app.models.work_artifact import (
     NIL_ORGANIZATION_ID,
     NOTE_TRIM_CHARS,
@@ -934,9 +941,28 @@ def resolve_scan_target(
 async def list_versions(
     db: AsyncSession, artifact_id: UUID
 ) -> list[WorkArtifactVersion]:
-    """Every snapshot of an artifact, oldest first."""
+    """Every snapshot of an artifact, oldest first, WITHOUT its body.
+
+    Metadata only: a long-lived plan has well over a hundred snapshots, and
+    loading every body could let a few parallel detail reads exhaust the
+    web process's memory. ``raiseload=True`` makes a later ``.body`` read on these
+    rows raise instead of lazy-loading it back one row at a time.
+    :func:`get_version` returns one snapshot with its body.
+    """
     stmt = (
         select(WorkArtifactVersion)
+        .options(
+            load_only(
+                WorkArtifactVersion.id,
+                WorkArtifactVersion.document_id,
+                WorkArtifactVersion.version_number,
+                WorkArtifactVersion.content_sha256,
+                WorkArtifactVersion.change_description,
+                WorkArtifactVersion.created_by,
+                WorkArtifactVersion.created_at,
+                raiseload=True,
+            )
+        )
         .where(WorkArtifactVersion.document_id == artifact_id)
         .order_by(WorkArtifactVersion.version_number)
     )
@@ -1025,6 +1051,10 @@ async def list_edges(
     ``"incoming"`` when it is the ``to_id``, and ``peer`` is the artifact at
     the far end (``None`` should not happen — the FKs cascade — but the read
     tolerates it rather than 500ing).
+
+    A peer carries its identity only (``id``, ``kind``, ``slug``, ``title``).
+    Nothing bounds the number of edges, so the peers' head bodies are never
+    loaded, and reading any other column off a peer raises.
     """
     stmt = (
         select(WorkArtifactEdge)
@@ -1054,7 +1084,19 @@ async def list_edges(
     peers = {
         row.id: row
         for row in (
-            await db.execute(select(WorkArtifact).where(WorkArtifact.id.in_(peer_ids)))
+            await db.execute(
+                select(WorkArtifact)
+                .options(
+                    load_only(
+                        WorkArtifact.id,
+                        WorkArtifact.kind,
+                        WorkArtifact.slug,
+                        WorkArtifact.title,
+                        raiseload=True,
+                    )
+                )
+                .where(WorkArtifact.id.in_(peer_ids))
+            )
         )
         .scalars()
         .all()
@@ -1130,6 +1172,9 @@ class _HeadMetadata:
     ``kind`` / ``kind_locked`` are identity (the kind-lock contract) and
     ``body`` / ``content_sha256`` / ``current_version`` are content, so none
     of them belongs here.
+
+    ``intent_refs`` is ``None`` when this write did not assert it: the stored
+    list is kept. ``[]`` is an assertion, and clears it.
     """
 
     title: str
@@ -1137,7 +1182,7 @@ class _HeadMetadata:
     source_path: str | None
     work_unit_slug: str | None
     repos: list[str]
-    intent_refs: list[str]
+    intent_refs: list[str] | None
     authored_at: datetime | None
     captured_by: str
     #: Which coord TENANT the writing credential asserted, and HOW that was
@@ -1268,6 +1313,9 @@ def _assign_head_metadata(
     value, not the session's dirty state, and does not commit for nothing.
     ``captured_by`` is among them on purpose: it records the door that last
     ASSERTED this metadata, which is exactly what a metadata-only write is.
+    The one exception among them is ``intent_refs``: ``None`` means not
+    asserted, so the stored list is kept, is not a move, and may have been
+    asserted by an earlier door than the one ``captured_by`` names.
 
     The ONE choke point both upsert arms pass through, which is why the
     cross-tenant detection hangs off it (:func:`_settle_tenant`) rather than
@@ -1285,6 +1333,8 @@ def _assign_head_metadata(
         ("authored_at", metadata.authored_at),
         ("captured_by", metadata.captured_by),
     ):
+        if field == "intent_refs" and value is None:
+            continue
         if getattr(existing, field) != value:
             setattr(existing, field, value)
             metadata_moved = True
@@ -1387,6 +1437,10 @@ async def upsert_artifact(
     * An existing key with different content bumps ``current_version``,
       rewrites the head row's metadata and appends a snapshot in the same
       transaction → ``(row, False, True)``.
+
+    ``intent_refs=None`` (the default) means the caller did not assert it: an
+    existing row keeps its stored list and a new row starts at ``[]``. A list,
+    ``[]`` included, is stored as sent.
 
     Both arms write the metadata through ONE helper so they cannot drift:
     the incident this repairs was a corrected ``status`` POSTed against an
@@ -1510,7 +1564,7 @@ async def upsert_artifact(
         source_path=source_path,
         work_unit_slug=work_unit_slug,
         repos=list(repos),
-        intent_refs=list(intent_refs or []),
+        intent_refs=None if intent_refs is None else list(intent_refs),
         authored_at=authored_at,
         captured_by=captured_by,
         tenant_id=tenant_id,
@@ -2015,7 +2069,7 @@ async def create_edge(
             if on_write is not None:
                 await on_write(edge, True)
     except IntegrityError as exc:
-        constraint = _violated_constraint(exc)
+        constraint = violated_constraint(exc)
         if constraint is not None and constraint not in _EDGE_IDENTITY_INDEXES:
             raise
         found = await _find_existing_edge(

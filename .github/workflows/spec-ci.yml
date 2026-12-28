@@ -123,7 +123,7 @@ jobs:
       postgres:
         # pgvector-bundled PG16 — same image backend-ci uses; alembic
         # migrations materialize Vector columns and need the extension.
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30 # released: 2026-12-08 pinned: 2026-12-24
         env:
           POSTGRES_USER: test_user
           POSTGRES_PASSWORD: test_password
@@ -145,7 +145,7 @@ jobs:
         ports:
           - 5432:5432
       redis:
-        image: redis:7-alpine
+        image: valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66 # released: 2026-12-05 pinned: 2026-12-24
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 10s
@@ -231,25 +231,16 @@ jobs:
 
       # ── Backend stack (hermetic) ─────────────────────────────────────────
 
-      # backend/pyproject.toml has path deps on ../../qontinui-schemas and
-      # ../../qontinui; qontinui-cloud-control is installed editable. Same
+      # backend/pyproject.toml has a path dep on ../../qontinui-schemas;
+      # qontinui-cloud-control is installed editable, at its pin. Same
       # clone set as e2e-tests.yml's backend-tests job.
       - name: Clone backend Python sibling deps
         id: siblings
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          for spec in \
-            "qontinui/qontinui-schemas" \
-            "qontinui/qontinui" \
-            "qontinui/qontinui-cloud-control" \
-          ; do
-            repo_name="${spec#*/}"
-            git clone --depth 1 \
-              "https://x-access-token:${GH_TOKEN}@github.com/${spec}.git" \
-              "../${repo_name}"
-          done
+          rm -rf ../qontinui-schemas
+          git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git ../qontinui-schemas
+          bash .github/scripts/cloud-control-pin.sh --clone ../qontinui-cloud-control
 
       - name: Set up Python
         id: setup_python
@@ -755,6 +746,16 @@ jobs:
           fi
           npx playwright install chromium
 
+      # Late 5xx and console findings are attributed to the document that issued
+      # them (tests/spec-ci/capture-attribution.ts). That rests on Chromium
+      # delivering `framenavigated` before the new document's requests, which
+      # this checks in the real browser through the production listeners. It
+      # fails on a mis-stamp, and when the late case never occurred.
+      - name: Issuing-document order probe
+        timeout-minutes: 2
+        working-directory: ./frontend
+        run: npx tsx tests/spec-ci/issuing-order-probe.ts
+
       - name: Build frontend
         working-directory: ./frontend
         run: npm run build
@@ -850,10 +851,10 @@ jobs:
             jq -r '.specs[] | select(.matchOutcome != "full_match") | "- \(.specId) (\(.matchOutcome), matchRate=\(.matchRate))"' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
             echo "" >> "$GITHUB_STEP_SUMMARY"
             echo "Specs with critical console errors:" >> "$GITHUB_STEP_SUMMARY"
-            jq -r '.specs[] | select((.consoleErrors // []) | length > 0) | .specId as $s | .consoleErrors[] | "- \($s) [\(.level)] \(.text)"' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
+            jq -r '.specs[] | select((.consoleErrors // []) | length > 0) | .specId as $s | .consoleErrors[] | "- \($s)\(if (.specId // $s) != $s then " (issued by \(.specId))" else "" end) [\(.level)] \(.text)"' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
             echo "" >> "$GITHUB_STEP_SUMMARY"
             echo "Specs with same-origin HTTP-5xx:" >> "$GITHUB_STEP_SUMMARY"
-            jq -r '.specs[] | select((.serverErrors // []) | length > 0) | .specId as $s | .serverErrors[] | "- \($s) [\(.method) \(.status)] \(.url)"' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
+            jq -r '.specs[] | select((.serverErrors // []) | length > 0) | .specId as $s | .serverErrors[] | "- \($s)\(if (.specId // $s) != $s then " (issued by \(.specId))" else "" end) [\(.method) \(.status)] \(.url)"' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
             echo "" >> "$GITHUB_STEP_SUMMARY"
             echo "Specs with failing API assertions:" >> "$GITHUB_STEP_SUMMARY"
             jq -r '.specs[] | select((.apiAssertions // []) | length > 0) | .specId as $s | .apiAssertions[] | select(.passed == false) | "- \($s) [\(.endpoint)] \(.error // (.assertionResults[] | select(.passed == false) | .reason))"' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true

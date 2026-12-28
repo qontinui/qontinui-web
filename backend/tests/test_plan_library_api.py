@@ -22,6 +22,8 @@ from __future__ import annotations
 import io
 import json
 import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
@@ -31,20 +33,21 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI, HTTPException
 from fastapi.routing import APIRoute
-from sqlalchemy import select, text
-from sqlalchemy.exc import OperationalError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import event, select, text
+from sqlalchemy.exc import InvalidRequestError, OperationalError
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from app.api.strict_query import StrictQueryRoute, accepted_query_keys
-from app.api.v1.endpoints.plan_library import (
+from app.core.bounded_read import KeysetPosition
+from app.crud import work_artifact as crud
+from app.models.work_artifact import WorkArtifact, WorkArtifactVersion
+from app.services.plan_library import coord_probe
+from app.services.plan_library.cursors import (
     candidates_fingerprint,
     followups_fingerprint,
     list_fingerprint,
     reconciliation_fingerprint,
 )
-from app.core.bounded_read import KeysetPosition
-from app.crud import work_artifact as crud
-from app.models.work_artifact import WorkArtifact, WorkArtifactVersion
 
 API_PREFIX = "/api/v1/plan-library"
 
@@ -84,12 +87,28 @@ async def _upsert(
         source_repo=source_repo,
         work_unit_slug=work_unit_slug,
         repos=repos or [],
-        intent_refs=intent_refs or [],
+        intent_refs=intent_refs,
         authored_at=None,
         captured_by="agent",
         change_description=change_description,
         created_by="test",
     )
+
+
+@contextmanager
+def _captured_sql(connection: AsyncConnection) -> Iterator[list[str]]:
+    """Every SQL statement the connection executes inside the block."""
+    statements: list[str] = []
+
+    def record(_conn, _cursor, statement, _params, _context, _many) -> None:
+        statements.append(statement)
+
+    target = connection.sync_connection
+    event.listen(target, "before_cursor_execute", record)
+    try:
+        yield statements
+    finally:
+        event.remove(target, "before_cursor_execute", record)
 
 
 # ===========================================================================
@@ -159,8 +178,10 @@ class TestUpsertContract:
         versions = await crud.list_versions(async_db_session, row.id)
         assert len(versions) == 1
         assert versions[0].version_number == 1
-        assert versions[0].body == "# hello"
         assert versions[0].content_sha256 == row.content_sha256
+        snapshot = await crud.get_version(async_db_session, row.id, 1)
+        assert snapshot is not None
+        assert snapshot.body == "# hello"
 
     async def test_identical_repost_is_a_noop(
         self, async_db_session: AsyncSession
@@ -258,9 +279,34 @@ class TestUpsertContract:
 
         versions = await crud.list_versions(async_db_session, first.id)
         assert [v.version_number for v in versions] == [1, 2]
-        assert versions[0].body == "v1 body"
-        assert versions[1].body == "v2 body"
         assert versions[1].change_description == "rewrote section 3"
+        v1 = await crud.get_version(async_db_session, first.id, 1)
+        v2 = await crud.get_version(async_db_session, first.id, 2)
+        assert v1 is not None
+        assert v2 is not None
+        assert v1.body == "v1 body"
+        assert v2.body == "v2 body"
+
+    async def test_version_log_is_read_without_bodies(
+        self, async_db_session: AsyncSession
+    ) -> None:
+        """The bodies must stay in the database, not merely off the wire."""
+        row, _, _ = await _upsert(
+            async_db_session, org_id=None, slug=_slug("log"), body="v1 body"
+        )
+        artifact_id = row.id
+        # Rows the upsert left in the session would keep their loaded bodies.
+        await async_db_session.flush()
+        async_db_session.expunge_all()
+
+        with _captured_sql(await async_db_session.connection()) as statements:
+            versions = await crud.list_versions(async_db_session, artifact_id)
+
+        assert [v.version_number for v in versions] == [1]
+        assert any("agent.work_artifact_versions" in sql for sql in statements)
+        assert not any("work_artifact_versions.body" in sql for sql in statements)
+        with pytest.raises(InvalidRequestError, match="raiseload"):
+            _ = versions[0].body
 
     async def test_source_repo_is_part_of_identity(
         self, async_db_session: AsyncSession
@@ -867,6 +913,56 @@ class TestEdges:
 
         assert edge.relation == "produced_report"
 
+    async def test_peers_load_without_their_bodies(
+        self, async_db_session: AsyncSession
+    ) -> None:
+        """A peer is its identity: nothing bounds how many edges a row has."""
+        org = uuid4()
+        prompt, _, _ = await _upsert(
+            async_db_session,
+            org_id=org,
+            kind="investigation_prompt",
+            slug=_slug("peer-prompt"),
+            title="The prompt",
+            body="a prompt body",
+        )
+        report_slug = _slug("peer-report")
+        report, _, _ = await _upsert(
+            async_db_session,
+            org_id=org,
+            kind="investigation_report",
+            slug=report_slug,
+            title="The report",
+            body="a report body",
+        )
+        await crud.create_edge(
+            async_db_session,
+            from_artifact=prompt,
+            to_artifact=report,
+            relation="produced_report",
+            note=None,
+            created_by="test",
+        )
+        prompt_id = prompt.id
+        # Rows the upserts left in the session would keep their loaded bodies.
+        await async_db_session.flush()
+        async_db_session.expunge_all()
+
+        with _captured_sql(await async_db_session.connection()) as statements:
+            edges = await crud.list_edges(async_db_session, prompt_id)
+
+        peer = edges[0][2]
+        assert peer is not None
+        assert (peer.kind, peer.slug, peer.title) == (
+            "investigation_report",
+            report_slug,
+            "The report",
+        )
+        assert any("agent.work_artifacts" in sql for sql in statements)
+        assert not any("work_artifacts.body" in sql for sql in statements)
+        with pytest.raises(InvalidRequestError, match="raiseload"):
+            _ = peer.body
+
     async def test_duplicate_edge_is_idempotent(
         self, async_db_session: AsyncSession
     ) -> None:
@@ -1008,6 +1104,89 @@ class TestHttpSurface:
 
         detail2 = await client.get(f"{API_PREFIX}/{artifact_id}")
         assert len(detail2.json()["versions"]) == 2
+
+    async def test_detail_serves_the_version_log_without_bodies(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        """The version log is metadata; only the head's body is served.
+
+        One long-lived plan had 153 snapshots, and the detail read shipped the
+        body of every one of them.
+        """
+        payload = _payload(body="first body")
+        created = await client.post(API_PREFIX, json=payload)
+        assert created.status_code == 201, created.text
+        artifact_id = created.json()["artifact"]["id"]
+        for body, why in (("second body", "revised"), ("third body", None)):
+            resp = await client.post(
+                API_PREFIX,
+                json={**payload, "body": body, "change_description": why},
+            )
+            assert resp.status_code == 200, resp.text
+
+        detail = await client.get(
+            f"/api/v1/plan-library/{artifact_id}", params={"include_coord": "false"}
+        )
+        assert detail.status_code == 200, detail.text
+        served = detail.json()
+        assert served["body"] == "third body"
+
+        versions = served["versions"]
+        for version in versions:
+            assert set(version) == {
+                "id",
+                "document_id",
+                "version_number",
+                "content_sha256",
+                "change_description",
+                "created_by",
+                "created_at",
+            }
+        assert [v["version_number"] for v in versions] == [1, 2, 3]
+        assert [v["change_description"] for v in versions] == [
+            "initial capture",
+            "revised",
+            None,
+        ]
+        assert [v["content_sha256"] for v in versions] == [
+            crud.compute_content_sha256(body)
+            for body in ("first body", "second body", "third body")
+        ]
+        assert {v["document_id"] for v in versions} == {artifact_id}
+        assert len({v["id"] for v in versions}) == 3
+        assert all(v["created_by"] and v["created_at"] for v in versions)
+
+    async def test_detail_reads_only_the_heads_body(
+        self, async_db_session: AsyncSession, client: httpx.AsyncClient
+    ) -> None:
+        """One detail read loads ONE body, whatever the versions and edges."""
+        ids = []
+        for kind in ("investigation_prompt", "investigation_report"):
+            resp = await client.post(API_PREFIX, json=_payload(kind=kind))
+            assert resp.status_code == 201, resp.text
+            ids.append(resp.json()["artifact"]["id"])
+        edge = await client.post(
+            f"{API_PREFIX}/{ids[0]}/edges",
+            json={"to_id": ids[1], "relation": "produced_report"},
+        )
+        assert edge.status_code == 201, edge.text
+
+        with _captured_sql(await async_db_session.connection()) as statements:
+            detail = await client.get(
+                f"/api/v1/plan-library/{ids[0]}",
+                params={"include_coord": "false"},
+            )
+
+        assert detail.status_code == 200, detail.text
+        served = detail.json()
+        assert [v["version_number"] for v in served["versions"]] == [1]
+        assert [e["peer_kind"] for e in served["edges"]] == ["investigation_report"]
+        body_reads = [
+            sql
+            for sql in statements
+            if "work_artifacts.body" in sql or "work_artifact_versions.body" in sql
+        ]
+        assert len(body_reads) == 1, body_reads
 
     async def test_organization_id_in_the_body_is_refused(
         self, client: httpx.AsyncClient
@@ -1397,6 +1576,128 @@ class TestHttpSurface:
         assert [i["id"] for i in moved_to_b.json()["items"]] == [artifact_id]
         left_a = await client.get(API_PREFIX, params={"intent_ref": "success_metric/a"})
         assert left_a.json()["total"] == 0
+
+    async def _create_cited(self, client: httpx.AsyncClient) -> tuple[dict, str]:
+        """Create a row citing ``success_metric/a``; return the same payload
+        WITHOUT the ``intent_refs`` key, and the row's id."""
+        payload = _payload(kind="diagnostic", body="stable body")
+        assert "intent_refs" not in payload
+        created = await client.post(
+            API_PREFIX, json={**payload, "intent_refs": ["success_metric/a"]}
+        )
+        assert created.status_code == 201, created.text
+        assert created.json()["artifact"]["intent_refs"] == ["success_metric/a"]
+        return payload, created.json()["artifact"]["id"]
+
+    async def _stored_and_filtered(
+        self, client: httpx.AsyncClient, artifact_id: str
+    ) -> tuple[list[str], list[str]]:
+        """The row's stored list, and the ids the ``intent_ref`` filter serves."""
+        detail = await client.get(f"{API_PREFIX}/{artifact_id}")
+        assert detail.status_code == 200, detail.text
+        listed = await client.get(API_PREFIX, params={"intent_ref": "success_metric/a"})
+        assert listed.status_code == 200, listed.text
+        return detail.json()["intent_refs"], [i["id"] for i in listed.json()["items"]]
+
+    async def test_an_upsert_without_intent_refs_keeps_the_stored_list(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        """An absent key says nothing about citations, so it clears none.
+
+        The runner's scanner and its loopback write door never send the key;
+        every re-push of theirs used to empty a list another door had set.
+        """
+        payload, artifact_id = await self._create_cited(client)
+
+        again = await client.post(API_PREFIX, json=payload)
+        assert again.status_code == 200, again.text
+        assert again.json()["changed"] is False
+
+        stored, filtered = await self._stored_and_filtered(client, artifact_id)
+        assert stored == ["success_metric/a"]
+        assert filtered == [artifact_id]
+
+    async def test_a_new_version_without_intent_refs_keeps_the_stored_list(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        """The same rule on the arm that appends a version."""
+        payload, artifact_id = await self._create_cited(client)
+
+        revised = await client.post(API_PREFIX, json={**payload, "body": "new body"})
+        assert revised.status_code == 200, revised.text
+        assert revised.json()["changed"] is True
+        assert revised.json()["artifact"]["current_version"] == 2
+
+        stored, filtered = await self._stored_and_filtered(client, artifact_id)
+        assert stored == ["success_metric/a"]
+        assert filtered == [artifact_id]
+
+    async def test_a_scanner_status_correction_keeps_the_stored_list(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        """What a runner scan posts: a heuristic ``kind`` guess that disagrees
+        with the locked row, a moved ``status`` and no ``intent_refs``. The
+        status lands; the locked kind and the list stay."""
+        payload, artifact_id = await self._create_cited(client)
+
+        rescanned = await client.post(
+            API_PREFIX,
+            json={
+                **payload,
+                "kind": "plan",
+                "kind_is_heuristic": True,
+                "captured_by": "runner_scan",
+                "status": "shipped",
+            },
+        )
+        assert rescanned.status_code == 200, rescanned.text
+        assert rescanned.json()["changed"] is True
+        artifact = rescanned.json()["artifact"]
+        assert artifact["id"] == artifact_id
+        assert artifact["kind"] == "diagnostic"
+        assert artifact["status"] == "shipped"
+        assert artifact["current_version"] == 1
+
+        stored, filtered = await self._stored_and_filtered(client, artifact_id)
+        assert stored == ["success_metric/a"]
+        assert filtered == [artifact_id]
+
+    async def test_an_explicit_empty_intent_refs_clears_the_list(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        payload, artifact_id = await self._create_cited(client)
+
+        cleared = await client.post(API_PREFIX, json={**payload, "intent_refs": []})
+        assert cleared.status_code == 200, cleared.text
+        assert cleared.json()["changed"] is True
+
+        stored, filtered = await self._stored_and_filtered(client, artifact_id)
+        assert stored == []
+        assert filtered == []
+
+    async def test_a_null_intent_refs_is_refused_and_writes_nothing(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        payload, artifact_id = await self._create_cited(client)
+
+        refused = await client.post(API_PREFIX, json={**payload, "intent_refs": None})
+        assert refused.status_code == 422, refused.text
+
+        stored, filtered = await self._stored_and_filtered(client, artifact_id)
+        assert stored == ["success_metric/a"]
+        assert filtered == [artifact_id]
+
+    async def test_a_first_write_without_intent_refs_starts_empty(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        payload = _payload(kind="diagnostic", body="uncited")
+        assert "intent_refs" not in payload
+        created = await client.post(API_PREFIX, json=payload)
+        assert created.status_code == 201, created.text
+
+        detail = await client.get(f"{API_PREFIX}/{created.json()['artifact']['id']}")
+        assert detail.status_code == 200, detail.text
+        assert detail.json()["intent_refs"] == []
 
     async def test_list_filters_over_http(self, client: httpx.AsyncClient) -> None:
         await client.post(
@@ -1978,7 +2279,7 @@ class TestCorpusHealth:
         afterwards. Mutation-proved: removing only ``begin_nested()`` (keeping
         the ``except``) fails the second request.
         """
-        from app.api.v1.endpoints import plan_library as endpoint
+        from app.services.plan_library import corpus_health
 
         await client.post(API_PREFIX, json=_payload(kind="plan"))
         await _seed_scan_roots(async_db_session, behinds=(3,))
@@ -1986,7 +2287,7 @@ class TestCorpusHealth:
         async def _broken(db: AsyncSession, **_kwargs: object) -> None:
             await db.execute(text("SELECT 1 / 0"))
 
-        monkeypatch.setattr(endpoint.scan_root_crud, "list_observations", _broken)
+        monkeypatch.setattr(corpus_health.scan_root_crud, "list_observations", _broken)
 
         resp = await client.get(API_PREFIX)
         assert resp.status_code == 200, resp.text
@@ -2283,12 +2584,10 @@ class TestDetailCoordBlock:
     async def test_a_404_from_coord_is_dangling_and_prs_are_a_real_zero(
         self, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from app.api.v1.endpoints import plan_library as endpoint
-
         async def _404(path, **kwargs):
             raise HTTPException(status_code=404, detail="no such work unit")
 
-        monkeypatch.setattr(endpoint, "_proxy_coord_get", _404)
+        monkeypatch.setattr(coord_probe, "_proxy_coord_get", _404)
 
         slug = f"phantom-{uuid4().hex[:8]}"
         created = await client.post(API_PREFIX, json=_payload(work_unit_slug=slug))
@@ -2304,12 +2603,10 @@ class TestDetailCoordBlock:
     async def test_an_unreachable_coord_is_unavailable_not_empty(
         self, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from app.api.v1.endpoints import plan_library as endpoint
-
         async def _boom(path, **kwargs):
             raise HTTPException(status_code=502, detail="coord is not reachable")
 
-        monkeypatch.setattr(endpoint, "_proxy_coord_get", _boom)
+        monkeypatch.setattr(coord_probe, "_proxy_coord_get", _boom)
 
         slug = f"unit-{uuid4().hex[:8]}"
         created = await client.post(API_PREFIX, json=_payload(work_unit_slug=slug))
@@ -2327,14 +2624,13 @@ class TestDetailCoordBlock:
         self, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Today's deployed coord has no HTTP citation LIST route (MCP-only)."""
-        from app.api.v1.endpoints import plan_library as endpoint
 
         async def _unit_ok_citations_404(path, **kwargs):
             if path.endswith("/citations"):
                 raise HTTPException(status_code=404, detail="no such route")
             return {"work_unit": {"status": "vetted", "title": "The unit"}}
 
-        monkeypatch.setattr(endpoint, "_proxy_coord_get", _unit_ok_citations_404)
+        monkeypatch.setattr(coord_probe, "_proxy_coord_get", _unit_ok_citations_404)
 
         slug = f"unit-{uuid4().hex[:8]}"
         created = await client.post(API_PREFIX, json=_payload(work_unit_slug=slug))
@@ -2350,8 +2646,6 @@ class TestDetailCoordBlock:
     async def test_citations_are_projected_with_their_merged_state(
         self, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from app.api.v1.endpoints import plan_library as endpoint
-
         async def _both_ok(path, **kwargs):
             if path.endswith("/citations"):
                 return {
@@ -2367,7 +2661,7 @@ class TestDetailCoordBlock:
                 }
             return {"work_unit": {"status": "in_progress", "title": "The unit"}}
 
-        monkeypatch.setattr(endpoint, "_proxy_coord_get", _both_ok)
+        monkeypatch.setattr(coord_probe, "_proxy_coord_get", _both_ok)
 
         slug = f"unit-{uuid4().hex[:8]}"
         created = await client.post(API_PREFIX, json=_payload(work_unit_slug=slug))

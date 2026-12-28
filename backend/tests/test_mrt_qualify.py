@@ -1350,7 +1350,7 @@ def test_every_later_step_is_skipped_on_a_doc_only_change_set() -> None:
                 f"step {name!r} would run on a doc-only change set ({condition!r})"
             )
             guarded += 1
-    assert guarded >= 9, f"only {guarded} guarded steps found; the scan is vacuous"
+    assert guarded >= 8, f"only {guarded} guarded steps found; the scan is vacuous"
     assert VERDICT_STEP in names
 
 

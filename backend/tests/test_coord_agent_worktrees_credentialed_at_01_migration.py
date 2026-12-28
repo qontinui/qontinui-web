@@ -26,7 +26,7 @@ coord door depends on rather than the DDL:
 
 Substrate comes from ``_alembic_harness`` (shared with the other migration
 tests): an ephemeral DB inside the test Postgres, skipped when none is
-reachable. Locally that means pointing ``DATABASE_URL`` at a reachable
+reachable. Locally that means pointing ``QONTINUI_TEST_PG_DSN`` at a throwaway
 instance; CI provisions one at the default ``localhost:5432``.
 """
 
@@ -124,7 +124,7 @@ def _columns(engine: Engine) -> set[str]:
         "names its parent. This skip is not a pass: the nullable/no-default "
         "contract below is what lets coord's single-shot credential door admit "
         "a first mint at all. CI provisions a postgres service; locally, bring "
-        "one up or point DATABASE_URL at a reachable instance."
+        "one up or point QONTINUI_TEST_PG_DSN at a throwaway instance."
     ),
 )
 def test_coord_agent_worktrees_credentialed_at_01_adds_nullable_stamp() -> None:

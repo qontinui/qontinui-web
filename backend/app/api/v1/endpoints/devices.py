@@ -73,6 +73,7 @@ from app.models.device_connection import DeviceConnection
 from app.models.user import User as UserModel
 from app.schemas.device import (
     AuthorizeRedeemResponse,
+    DeviceConnectionHistoryResponse,
     DeviceConnectionResponse,
     DeviceCredentialOverviewResponse,
     DeviceCredentialOverviewRow,
@@ -709,7 +710,7 @@ async def list_devices_endpoint(
     return wire
 
 
-@router.get("/connections", response_model=list[DeviceConnectionResponse])
+@router.get("/connections", response_model=DeviceConnectionHistoryResponse)
 async def list_connections(
     *,
     db: AsyncSession = Depends(get_async_db),
@@ -718,15 +719,18 @@ async def list_connections(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> Any:
-    """Return the device-connection audit log for the current user."""
-    connections, _total = await device_connection_crud.get_connection_history(
+    """Return one page of the current user's device-connection audit log."""
+    connections, total = await device_connection_crud.get_connection_history(
         db,
         current_user.id,
         device_id=device_id,
         limit=limit,
         offset=offset,
     )
-    return [DeviceConnectionResponse.model_validate(c) for c in connections]
+    return DeviceConnectionHistoryResponse(
+        connections=[DeviceConnectionResponse.model_validate(c) for c in connections],
+        total=total,
+    )
 
 
 # ---------------------------------------------------------------------------

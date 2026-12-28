@@ -21,7 +21,7 @@ Without a database (always runs):
    upgrade path, and there is no ``op.get_bind()`` read.
 
 Against a real Postgres (skipped when none is reachable — a skip proves
-nothing; set ``QONTINUI_TEST_PG_DSN`` (or ``DATABASE_URL``) to an admin URL of a
+nothing; set ``QONTINUI_TEST_PG_DSN`` to an admin URL of a
 test Postgres):
 
 3. **The declared shape** of all three tables: columns in order with types,
@@ -151,7 +151,7 @@ _needs_pg = pytest.mark.skipif(
     not can_connect(admin_database_url()),
     reason=(
         "Postgres not reachable at the conftest URL. CI provisions a postgres "
-        "service; locally, set QONTINUI_TEST_PG_DSN (or DATABASE_URL)."
+        "service; locally, set QONTINUI_TEST_PG_DSN."
     ),
 )
 

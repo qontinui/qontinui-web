@@ -124,16 +124,39 @@ POST /organizations/{org_id}/invitations
 ```json
 {
   "email": "user@example.com",
-  "role": "member",
-  "message": "Join our team!",
-  "expiresIn": 7
+  "role": "member"
 }
 ```
 
-### Accept Invitation
+Emails the address a link that expires in 7 days. The response's `email_sent` is
+`false` when the invitation was saved but the email failed. Inviting the same
+address again renews its unaccepted invitation and sends the email again. An
+existing member answers `409 ALREADY_MEMBER`. Limited to 30 requests an
+hour for each user.
+
+### Preview, Accept or Decline an Invitation
 
 ```http
-POST /invitations/{token}/accept
+POST /organizations/invitations/preview
+POST /organizations/invitations/accept
+POST /organizations/invitations/decline
+```
+
+**Request Body:**
+```json
+{
+  "token": "token-from-the-email-link"
+}
+```
+
+The caller must be signed in with the invited address. The preview adds `status`
+(`pending`, `accepted` or `expired`) and `organization`. Declining deletes the
+invitation.
+
+### Cancel Invitation
+
+```http
+DELETE /organizations/{org_id}/invitations/{invitation_id}
 ```
 
 ### List Invitations

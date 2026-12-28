@@ -8,23 +8,16 @@
  *
  * An action the page refuses or fails still answers HTTP 200: the relay reports
  * it as `success: false`, with a `code` (such as `UB-ELEM-BLOCKED` for a covered
- * target) and an `error`. So the envelope decides, not the status alone. Only
- * `success: true` counts as done. This app's own route refusals carry their
- * text in `message` instead of `error`.
+ * target) and an `error`. So the envelope decides, not the status alone; how it
+ * is read is `./action-envelope`.
  */
 
-interface ActionEnvelope {
-  success?: unknown;
-  code?: unknown;
-  error?: unknown;
-  message?: unknown;
-}
+import { actionFailureReason } from "./action-envelope";
 
-/** The response's JSON object, or null when its body is not one. */
-async function readEnvelope(resp: Response): Promise<ActionEnvelope | null> {
+/** The response's JSON body, or null when it has none. */
+async function readBody(resp: Response): Promise<unknown> {
   try {
-    const body: unknown = await resp.json();
-    return typeof body === "object" && body !== null ? body : null;
+    return await resp.json();
   } catch {
     return null;
   }
@@ -43,15 +36,12 @@ export async function executeSpecCiAction(
     body: JSON.stringify(params ? { action, params } : { action }),
     credentials: "include",
   });
-  const envelope = await readEnvelope(resp);
-  if (resp.ok && envelope?.success === true) return;
+  const failure = actionFailureReason(await readBody(resp));
+  if (resp.ok && failure === null) return;
 
-  const reason = [envelope?.code, envelope?.error ?? envelope?.message]
-    .filter((part) => typeof part === "string" && part !== "")
-    .join(": ");
   throw new Error(
     `executeAction HTTP ${resp.status} (element=${elementId} action=${action}): ${
-      reason || "the answer carries no success and no reason"
+      failure ?? "the status is not a success"
     }`
   );
 }

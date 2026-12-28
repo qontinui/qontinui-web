@@ -20,40 +20,6 @@ import { evaluateTutorialCondition } from "@/lib/safe-eval";
  */
 export type { Tutorial, TutorialStep, TutorialMode };
 
-/**
- * Validation state for interactive tutorial steps
- */
-export interface ValidationState {
-  /** Whether validation is currently in progress */
-  isValidating: boolean;
-  /** Whether the current step validation passed */
-  isValid: boolean;
-  /** Feedback message to show to the user */
-  feedback: string;
-}
-
-/**
- * Tooltip position coordinates
- */
-export interface TooltipPosition {
-  /** X coordinate in pixels */
-  x: number;
-  /** Y coordinate in pixels */
-  y: number;
-}
-
-/**
- * Validation attempt record
- */
-export interface ValidationAttempt {
-  /** Step ID */
-  stepId: string;
-  /** Timestamp of attempt */
-  timestamp: number;
-  /** Whether attempt was successful */
-  success: boolean;
-}
-
 export interface TutorialState {
   // ========================================================================
   // Core Tutorial State (Overlay Mode)
@@ -80,17 +46,6 @@ export interface TutorialState {
   currentMode: TutorialMode | null;
   /** Reference to currently highlighted element (not persisted) */
   targetElement: HTMLElement | null;
-  /** Tooltip position coordinates */
-  tooltipPosition: TooltipPosition | null;
-  /** Current validation state for interactive steps */
-  validationState: ValidationState | null;
-
-  // ========================================================================
-  // Validation Tracking (Persisted)
-  // ========================================================================
-
-  /** History of validation attempts */
-  validationAttempts: ValidationAttempt[];
 }
 
 export interface TutorialActions {
@@ -183,11 +138,6 @@ export interface TutorialActions {
   // ========================================================================
 
   /**
-   * Set the current tutorial mode
-   */
-  setMode: (mode: TutorialMode | null) => void;
-
-  /**
    * Set the target element for highlighting
    */
   setTargetElement: (element: HTMLElement | null) => void;
@@ -209,12 +159,7 @@ export interface TutorialActions {
   /**
    * Validate the current step
    */
-  validateStep: (stepId: string, context?: unknown) => Promise<boolean>;
-
-  /**
-   * Record a validation attempt
-   */
-  recordValidationAttempt: (stepId: string, success: boolean) => void;
+  validateStep: (stepId: string) => Promise<boolean>;
 }
 
 export type TutorialStore = TutorialState & TutorialActions;
@@ -235,11 +180,6 @@ const initialState: TutorialState = {
   // Contextual tutorial state
   currentMode: null,
   targetElement: null,
-  tooltipPosition: null,
-  validationState: null,
-
-  // Validation tracking
-  validationAttempts: [],
 };
 
 // ============================================================================
@@ -284,8 +224,6 @@ export const useTutorialStore = create<TutorialStore>()(
           isOpen: false,
           currentMode: null,
           targetElement: null,
-          tooltipPosition: null,
-          validationState: null,
         });
       },
 
@@ -314,7 +252,7 @@ export const useTutorialStore = create<TutorialStore>()(
         const maxSteps = currentTutorial.steps.length;
         if (currentStepIndex < maxSteps - 1) {
           const nextStepIndex = currentStepIndex + 1;
-          set({ currentStepIndex: nextStepIndex, validationState: null });
+          set({ currentStepIndex: nextStepIndex });
 
           // If contextual mode, highlight the next step's target element
           if (currentMode === "contextual" || currentMode === "hybrid") {
@@ -336,7 +274,7 @@ export const useTutorialStore = create<TutorialStore>()(
           get().clearHighlight();
 
           const prevStepIndex = currentStepIndex - 1;
-          set({ currentStepIndex: prevStepIndex, validationState: null });
+          set({ currentStepIndex: prevStepIndex });
 
           // If contextual mode, highlight the previous step's target element
           if (
@@ -362,7 +300,7 @@ export const useTutorialStore = create<TutorialStore>()(
           0,
           Math.min(stepIndex, currentTutorial.steps.length - 1)
         );
-        set({ currentStepIndex: clampedIndex, validationState: null });
+        set({ currentStepIndex: clampedIndex });
 
         // If contextual mode, highlight the target step's element
         if (currentMode === "contextual" || currentMode === "hybrid") {
@@ -399,8 +337,6 @@ export const useTutorialStore = create<TutorialStore>()(
           currentStepIndex: 0,
           currentMode: null,
           targetElement: null,
-          tooltipPosition: null,
-          validationState: null,
         });
       },
 
@@ -421,8 +357,6 @@ export const useTutorialStore = create<TutorialStore>()(
           currentStepIndex: 0,
           currentMode: null,
           targetElement: null,
-          tooltipPosition: null,
-          validationState: null,
         });
       },
 
@@ -504,25 +438,8 @@ export const useTutorialStore = create<TutorialStore>()(
       // Contextual Tutorial Actions
       // ========================================================================
 
-      setMode: (mode: TutorialMode | null) => {
-        set({ currentMode: mode });
-      },
-
       setTargetElement: (element: HTMLElement | null) => {
         set({ targetElement: element });
-
-        // Update tooltip position if element is provided
-        if (element) {
-          const rect = element.getBoundingClientRect();
-          set({
-            tooltipPosition: {
-              x: rect.left + rect.width / 2,
-              y: rect.top + rect.height / 2,
-            },
-          });
-        } else {
-          set({ tooltipPosition: null });
-        }
       },
 
       highlightElement: (selector: string): boolean => {
@@ -551,20 +468,14 @@ export const useTutorialStore = create<TutorialStore>()(
       },
 
       clearHighlight: () => {
-        set({
-          targetElement: null,
-          tooltipPosition: null,
-        });
+        set({ targetElement: null });
       },
 
       // ========================================================================
       // Validation Methods
       // ========================================================================
 
-      validateStep: async (
-        stepId: string,
-        _context?: unknown
-      ): Promise<boolean> => {
+      validateStep: async (stepId: string): Promise<boolean> => {
         const currentStep = get().getCurrentStep();
         if (!currentStep || currentStep.id !== stepId) {
           return false;
@@ -576,107 +487,27 @@ export const useTutorialStore = create<TutorialStore>()(
           return true;
         }
 
-        // Set validating state
-        set({
-          validationState: {
-            isValidating: true,
-            isValid: false,
-            feedback: "",
-          },
-        });
-
         try {
-          // Parse and execute the validation condition
-          // The condition is stored as a string and should be a function expression
-          let isValid = false;
-
-          try {
-            // Evaluate condition by registered name instead of executing arbitrary code
-            isValid = await evaluateTutorialCondition(validation.condition);
-          } catch (error) {
-            console.error("Validation error:", error);
-            isValid = false;
-          }
-
-          // Record the attempt
-          get().recordValidationAttempt(stepId, isValid);
-
-          // Update validation state with feedback
-          set({
-            validationState: {
-              isValidating: false,
-              isValid,
-              feedback: isValid
-                ? validation.feedback.success
-                : validation.feedback.failure,
-            },
-          });
-
-          return isValid;
+          // Evaluate condition by registered name instead of executing arbitrary code
+          return await evaluateTutorialCondition(validation.condition);
         } catch (error) {
-          console.error("Validation failed:", error);
-
-          set({
-            validationState: {
-              isValidating: false,
-              isValid: false,
-              feedback: validation.feedback.failure,
-            },
-          });
-
-          get().recordValidationAttempt(stepId, false);
+          console.error("Validation error:", error);
           return false;
         }
-      },
-
-      recordValidationAttempt: (stepId: string, success: boolean) => {
-        const attempt: ValidationAttempt = {
-          stepId,
-          timestamp: Date.now(),
-          success,
-        };
-
-        set((state) => ({
-          validationAttempts: [...state.validationAttempts, attempt],
-        }));
       },
     }),
     {
       name: "qontinui-tutorial-state",
-      version: 2, // Incremented version for new fields
+      // Do not bump without adding a `migrate`: persist discards state whose
+      // version differs, which would lose users' completed tutorials.
+      version: 2,
       partialize: (state) => ({
         completedTutorials: state.completedTutorials,
         dontShowTutorialsAgain: state.dontShowTutorialsAgain,
         inProgressTutorials: state.inProgressTutorials,
-        validationAttempts: state.validationAttempts,
-        // Note: targetElement, tooltipPosition, and validationState are not persisted
-        // as they are transient UI state that should not survive page reloads
+        // targetElement is not persisted: it is transient UI state that should
+        // not survive page reloads
       }),
     }
   )
 );
-
-// ============================================================================
-// Utility Hooks
-// ============================================================================
-
-/**
- * Hook to check if any tutorials are in progress
- */
-export function useHasInProgressTutorials(): boolean {
-  return useTutorialStore((state) => state.inProgressTutorials.length > 0);
-}
-
-/**
- * Hook to get completed tutorial count
- */
-export function useCompletedTutorialCount(): number {
-  return useTutorialStore((state) => state.completedTutorials.length);
-}
-
-/**
- * Hook to get in-progress tutorial count
- */
-export function useInProgressTutorialCount(): number {
-  return useTutorialStore((state) => state.inProgressTutorials.length);
-}

@@ -64,4 +64,10 @@ regexes = [
   # `key`, so generic-api-key reads `key: "<uuid>"` as a credential. They are
   # public identifiers, not secrets. Matches only those two literals.
   '''(7a1c2d3e-4b5a-4978-8a9b-0c1d2e3f4a51|8b1c2d3e-4b5a-4978-8a9b-0c1d2e3f4a52)''',
+  # backend/tests/test_memory_redaction.py checks that the memory redactor keeps
+  # two ordinary names, `glpat-rotation-runbook-for-the-build-hosts` and
+  # `glpat-rotation-runbook-2026-12`: gitlab-pat reads the first 26 characters
+  # of each as a token. Anchored so it matches those two extracted values only.
+  # Same range-scan rationale as above.
+  '''^glpat-rotation-runbook-(for|202)$''',
 ]

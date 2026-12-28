@@ -18,13 +18,12 @@ hardcoded) because coord re-points ``down_revision`` at land time —
 a hardcoded parent would silently rot.
 
 Requires pgvector in the target Postgres (the chain's
-``coord_memory_records`` revision hard-requires it); skips cleanly when
-Postgres or the extension is unavailable, same as the sibling test.
+``coord_memory_records`` revision hard-requires it). Without it the test
+skips locally and fails in CI, which provisions one.
 """
 
 from __future__ import annotations
 
-import os
 import uuid
 from pathlib import Path
 
@@ -32,7 +31,13 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
-from tests._alembic_harness import declared_parent_revision_id, run_alembic
+from tests._alembic_harness import (
+    admin_url_or_skip,
+    ci_promises_a_database,
+    constraint_state,
+    declared_parent_revision_id,
+    run_alembic,
+)
 
 # The revision under test.
 _REVISION_ID = "coord_memory_links"
@@ -59,18 +64,14 @@ def _parent_revision_id() -> str:
     return declared_parent_revision_id(source, "coord_memory_links.py")
 
 
-def _admin_database_url() -> str | None:
-    """Admin URL to the test Postgres (None when unreachable → skip)."""
-    url = os.environ.get(
-        "DATABASE_URL",
-        "postgresql://qontinui_user:qontinui_dev_password@localhost:5432/qontinui_test",
-    )
-    return url.replace("postgresql+asyncpg://", "postgresql://")
+def _admin_url_with_pgvector() -> str:
+    """The admin URL of a test Postgres that offers pgvector.
 
-
-def _can_connect_with_pgvector(admin_url: str) -> bool:
+    Skips locally when there is none; fails where CI promises one.
+    """
+    admin_url = admin_url_or_skip(fail_in_ci=True)
+    engine = create_engine(admin_url, isolation_level="AUTOCOMMIT")
     try:
-        engine = create_engine(admin_url, isolation_level="AUTOCOMMIT")
         with engine.connect() as conn:
             available = conn.execute(
                 text(
@@ -78,10 +79,17 @@ def _can_connect_with_pgvector(admin_url: str) -> bool:
                     "WHERE name = 'vector')"
                 )
             ).scalar()
+    finally:
         engine.dispose()
-        return bool(available)
-    except Exception:
-        return False
+    if not available:
+        if ci_promises_a_database():
+            pytest.fail(
+                "the test Postgres does not offer pgvector, but GITHUB_ACTIONS is "
+                "set. backend-ci.yml provisions a pgvector/pgvector:pg16 service, "
+                "so this is a broken CI database, not a reason to skip."
+            )
+        pytest.skip("the test Postgres does not offer the pgvector extension")
+    return admin_url
 
 
 def _table_exists(engine: Engine, schema: str, table: str) -> bool:
@@ -112,35 +120,14 @@ def _index_exists(engine: Engine, index_name: str) -> bool:
 
 def _kind_check_def(engine: Engine) -> str:
     """The current ``memory_records_kind_check`` definition text."""
-    sql = text(
-        """
-        SELECT pg_get_constraintdef(c.oid)
-        FROM pg_constraint c
-        JOIN pg_class t ON t.oid = c.conrelid
-        JOIN pg_namespace n ON n.oid = t.relnamespace
-        WHERE n.nspname = 'coord'
-          AND t.relname = 'memory_records'
-          AND c.conname = 'memory_records_kind_check'
-        """
-    )
-    with engine.connect() as conn:
-        row = conn.execute(sql).scalar()
-    assert row, "memory_records_kind_check should exist"
-    return str(row)
+    state = constraint_state(engine, "memory_records", "memory_records_kind_check")
+    assert state is not None, "memory_records_kind_check should exist"
+    return state.definition
 
 
-@pytest.mark.skipif(
-    not _can_connect_with_pgvector(_admin_database_url() or ""),
-    reason=(
-        "Postgres (with the pgvector extension available) not reachable at "
-        "the conftest URL. CI provisions a pgvector/pgvector:pg16 service; "
-        "locally, bring up a pgvector-enabled Postgres before running this."
-    ),
-)
 def test_coord_memory_links_idempotent_roundtrip() -> None:
     """upgrade → downgrade → upgrade leaves the schema in the same shape."""
-    admin_url = _admin_database_url()
-    assert admin_url, "DATABASE_URL must be set or default to qontinui_test"
+    admin_url = _admin_url_with_pgvector()
     parent_revision = _parent_revision_id()
 
     temp_db_name = f"coord_memory_links_test_{uuid.uuid4().hex[:12]}"

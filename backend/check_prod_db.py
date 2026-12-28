@@ -26,7 +26,7 @@ def check_production_database(database_url: str):
 
     try:
         # Create engine (read-only queries only)
-        engine = create_engine(database_url, echo=False)
+        engine = create_engine(database_url, echo=False, hide_parameters=True)
 
         with engine.connect() as conn:
             # 1. Check current alembic version

@@ -10,16 +10,26 @@
  * last answer (with its own `observed_at`) and says the refresh failed rather
  * than clearing to nothing. A project change drops the retained envelope
  * first, so one project's phases are never shown under another's name.
+ *
+ * Inside a document's `SharedReadsBoundary` the read is shared: every block
+ * that shows the schedule makes one read per poll interval between them, and
+ * all of them show the same envelope (a figure in a report cannot disagree
+ * with the same figure beside it). Outside a boundary, as on the Timeline page,
+ * the read is made directly.
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useSingleFlightPoll } from "@/components/operations/useSingleFlightPoll";
+import { useSharedRead } from "@/components/overview/editing/sharedReads";
 import {
   SCHEDULE_POLL_MS,
   fetchSchedule,
   isScheduleEnvelope,
   type ScheduleEnvelope,
 } from "../_lib/schedule-api";
+
+/** Numbers explicit refreshes, so each one reads past the shared window. */
+let refreshSeq = 0;
 
 export interface UseScheduleResult {
   data: ScheduleEnvelope | null;
@@ -36,6 +46,8 @@ export function useSchedule(
   const [data, setData] = useState<ScheduleEnvelope | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const share = useSharedRead();
+  const bypass = useRef(false);
   const [dataTenant, setDataTenant] = useState<string | null>(tenantId);
   if (dataTenant !== tenantId) {
     setDataTenant(tenantId);
@@ -48,7 +60,22 @@ export function useSchedule(
     async (isCurrent: () => boolean) => {
       if (hold) return;
       try {
-        const body = await fetchSchedule();
+        // The window is part of the key so a document that stays open reads
+        // again each interval instead of keeping its first answer for good.
+        // A poll that joins a shared read can therefore be up to one
+        // interval old (the server caches for that long anyway); an explicit
+        // `refresh()` takes a key of its own and so always reads afresh. The
+        // scope keeps only the latest read of this project, so the document's
+        // memory does not grow with the windows.
+        const asked = bypass.current;
+        bypass.current = false;
+        const key: unknown[] = [
+          "schedule",
+          tenantId,
+          Math.floor(Date.now() / SCHEDULE_POLL_MS),
+        ];
+        if (asked) key.push("refresh", ++refreshSeq);
+        const body = await share(key, fetchSchedule, `schedule:${tenantId}`);
         if (!isCurrent()) return;
         if (!isScheduleEnvelope(body)) {
           setError("the service answered without a schedule");
@@ -65,13 +92,17 @@ export function useSchedule(
     },
     // `tenantId` names the active-tenant header the request carries, so a new
     // `poll` identity is what makes the poll re-ask.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tenantId, hold]
+    [tenantId, hold, share]
   );
 
-  const { refresh } = useSingleFlightPoll(poll, SCHEDULE_POLL_MS, {
+  const { refresh: pollNow } = useSingleFlightPoll(poll, SCHEDULE_POLL_MS, {
     supersedeOnChange: true,
   });
+  /** Read again now, past any read the document already shares. */
+  const refresh = useCallback(() => {
+    bypass.current = true;
+    return pollNow();
+  }, [pollNow]);
 
   return { data, loading, error, refresh };
 }

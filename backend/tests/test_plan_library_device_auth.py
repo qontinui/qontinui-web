@@ -43,6 +43,7 @@ import pytest_asyncio
 from fastapi import FastAPI, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.plan_library import coord_probe
 from tests._ops_patch import setattr_ops
 
 API_PREFIX = "/api/v1/plan-library"
@@ -545,7 +546,7 @@ class TestDeviceCallerSkipsTheOperatorIdentityResolution:
         ContextVar directly, so the test fails if the capture stops reaching
         the thing that actually forwards it.
         """
-        from app.api.v1.endpoints import operations, plan_library
+        from app.api.v1.endpoints import operations
 
         seen: list[dict[str, str]] = []
 
@@ -553,7 +554,7 @@ class TestDeviceCallerSkipsTheOperatorIdentityResolution:
             seen.append(operations._tenant_headers(None))
             return {"work_unit": {"status": "shipped"}, "citations": []}
 
-        monkeypatch.setattr(plan_library, "_proxy_coord_get", _fake)
+        monkeypatch.setattr(coord_probe, "_proxy_coord_get", _fake)
         return seen
 
     async def test_a_device_read_skips_the_hop_and_still_forwards_the_bearer(

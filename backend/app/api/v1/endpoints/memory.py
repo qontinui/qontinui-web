@@ -130,6 +130,7 @@ from app.core.refusal import (
     RefusalHTTPException,
     refusal_error,
 )
+from app.db.driver_errors import violated_constraint
 from app.middleware.rate_limit import refusal_headers
 from app.models.user import User
 from app.schemas.memory import (
@@ -181,7 +182,11 @@ from app.services.coord_jwks import (
     describe_token_rejection,
     jwks_failure_log_fields,
 )
-from app.services.memory_redaction import log_redactions, redact_text
+from app.services.memory_redaction import (
+    log_redactions,
+    merge_counts,
+    redact_texts_off_loop,
+)
 from app.services.memory_retrieval import rrf_fuse
 from app.services.memory_vectors import EMBEDDING_MODEL_TAG
 
@@ -422,25 +427,19 @@ async def _existing_provenance(
 _USER_FK_CONSTRAINT = "memory_records_user_id_fkey"
 _DEVICE_FK_CONSTRAINT = "memory_records_device_id_fkey"
 
-#: Order matters only for reporting: :func:`_violated_provenance_fk`
-#: returns the FIRST name found in the rendered error, so if both ever
-#: appeared in one message the user column would win. Postgres reports
-#: one violated constraint per error, so that case is unreachable today —
-#: noted because ``constraint`` is a log field people will trust.
+#: The two a write degrades on. Postgres reports one violated constraint per
+#: error, so :func:`_violated_provenance_fk` names at most one of them.
 _PROVENANCE_FK_CONSTRAINTS = (_USER_FK_CONSTRAINT, _DEVICE_FK_CONSTRAINT)
 
 
 def _is_provenance_fk_violation(exc: IntegrityError) -> bool:
     """Is this the FK on one of the two provenance columns, and only that?
 
-    Matched against the rendered driver error rather than a driver
-    attribute: SQLAlchemy's asyncpg dialect re-wraps asyncpg's
-    ``ForeignKeyViolationError`` in its own DBAPI shim, so
-    ``exc.orig.constraint_name`` is not reliably present across drivers,
-    whereas the constraint NAME is in the message text on every one of
-    them. The names are checked explicitly, so any other integrity error
-    — including a foreign-key violation on a different column — falls
-    through and still raises.
+    Read from the constraint name the driver's error carries
+    (:func:`app.db.driver_errors.violated_constraint`), never from its text,
+    which the app's engines withhold. The names are checked explicitly, so
+    any other integrity error — including a foreign-key violation on a
+    different column — falls through and still raises.
     """
     return _violated_provenance_fk(exc) is not None
 
@@ -456,8 +455,8 @@ def _violated_provenance_fk(exc: IntegrityError) -> str | None:
     becomes visible — and it is visible for every arm, not just the
     coord-service one.
     """
-    rendered = str(exc.orig) if exc.orig is not None else str(exc)
-    return next((name for name in _PROVENANCE_FK_CONSTRAINTS if name in rendered), None)
+    constraint = violated_constraint(exc)
+    return constraint if constraint in _PROVENANCE_FK_CONSTRAINTS else None
 
 
 async def _write_degrading_dangling_provenance[T](
@@ -489,8 +488,8 @@ async def _write_degrading_dangling_provenance[T](
 
     **The degradation is NARROW: only the facet that actually dangled is
     dropped.** Postgres names the violated constraint in the error, and
-    :func:`_violated_provenance_fk` reads it straight out of the rendered
-    message — so identifying the bad column costs no extra round trip,
+    :func:`_violated_provenance_fk` reads it straight off that error
+    — so identifying the bad column costs no extra round trip,
     and there is no reason to discard a good id alongside a bad one. A
     coord-service token carrying a live ``user_id`` and a device that was
     reaped keeps its user attribution; only the device goes to NULL.
@@ -1121,18 +1120,13 @@ async def _write_records(
     """
 
     # 1. Redact (server-side pass; log counts only, never the secrets).
-    redaction_counts: dict[str, int] = {}
-    titles: list[str] = []
-    contents: list[str] = []
-    for rec in payload.records:
-        rt = redact_text(rec.title)
-        rc = redact_text(rec.content)
-        titles.append(rt.text)
-        contents.append(rc.text)
-        for counts in (rt.counts, rc.counts):
-            for cls, n in counts.items():
-                redaction_counts[cls] = redaction_counts.get(cls, 0) + n
-    log_redactions("memory_write", redaction_counts)
+    redacted = await redact_texts_off_loop(
+        [rec.title for rec in payload.records]
+        + [rec.content for rec in payload.records]
+    )
+    titles = [r.text for r in redacted[: len(payload.records)]]
+    contents = [r.text for r in redacted[len(payload.records) :]]
+    log_redactions("memory_write", merge_counts(redacted))
 
     # 2. Hash the stored (post-redaction) contents.
     hashes = [_content_hash(c) for c in contents]
@@ -2027,13 +2021,8 @@ async def supersede_record(
     )
     _require_agent_scope_ref(successor_scope, successor_scope_ref)
 
-    rt = redact_text(payload.title)
-    rc = redact_text(payload.content)
-    combined = {
-        cls: rt.counts.get(cls, 0) + rc.counts.get(cls, 0)
-        for cls in {*rt.counts, *rc.counts}
-    }
-    log_redactions("memory_supersede", combined)
+    rt, rc = await redact_texts_off_loop([payload.title, payload.content])
+    log_redactions("memory_supersede", merge_counts([rt, rc]))
 
     content_hash = _content_hash(rc.text)
 

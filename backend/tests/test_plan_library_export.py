@@ -203,6 +203,7 @@ class TestSingleExport:
         detail = resp.json()["detail"]
         assert "99" in detail
         assert "head is" in detail
+        assert "Recorded versions: [1]" in detail
 
     async def test_unknown_artifact_404s(self, client: httpx.AsyncClient) -> None:
         resp = await client.get(f"{API_PREFIX}/{uuid4()}/export")
@@ -366,7 +367,7 @@ class TestExportFilenames:
     pytestmark: list = []
 
     def test_path_traversal_is_folded_out(self) -> None:
-        from app.api.v1.endpoints.plan_library import _export_filename
+        from app.services.plan_library.export import _export_filename
 
         name = _export_filename("../../etc/passwd")
         assert "/" not in name
@@ -375,13 +376,13 @@ class TestExportFilenames:
         assert name.endswith(".md")
 
     def test_empty_or_unsafe_slug_still_yields_a_name(self) -> None:
-        from app.api.v1.endpoints.plan_library import _export_filename
+        from app.services.plan_library.export import _export_filename
 
         assert _export_filename("").endswith(".md")
         assert _export_filename("///").endswith(".md")
         assert _export_filename("!!!").endswith(".md")
 
     def test_long_slug_is_bounded(self) -> None:
-        from app.api.v1.endpoints.plan_library import _export_filename
+        from app.services.plan_library.export import _export_filename
 
         assert len(_export_filename("x" * 5000)) <= 210

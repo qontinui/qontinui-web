@@ -43,6 +43,7 @@ from app.schemas.plan_library import (
     WorkArtifactDetail,
     WorkArtifactSummary,
 )
+from app.services.plan_library import corpus_health
 from app.services.plan_scan_root_health import (
     FRESH_WITHIN_SECS,
     RETIRE_AFTER_SECS,
@@ -288,7 +289,7 @@ class TestSchemaHasNoDefault:
             )
 
     def test_a_work_unit_only_candidate_carries_null_currency(self) -> None:
-        from app.api.v1.endpoints.plan_library import _work_unit_candidate
+        from app.services.plan_library.presenters import _work_unit_candidate
 
         unit = crud.CandidateWorkUnit(
             id=uuid4(),
@@ -431,12 +432,12 @@ async def _row(
 
 async def _break_scan_root_read(monkeypatch: pytest.MonkeyPatch) -> None:
     """A REAL failing statement inside the inner savepoint."""
-    from app.api.v1.endpoints import plan_library as endpoint
+    from app.services.plan_library import corpus_health
 
     async def _broken(db: AsyncSession, **_kwargs: object) -> None:
         await db.execute(text("SELECT 1 / 0"))
 
-    monkeypatch.setattr(endpoint.scan_root_crud, "list_observations", _broken)
+    monkeypatch.setattr(corpus_health.scan_root_crud, "list_observations", _broken)
 
 
 @pytest.mark.asyncio
@@ -558,7 +559,7 @@ class TestRoutesCarryTheBlock:
     ) -> None:
         """The OUTER savepoint: the whole block is null, and so is no row's
         currency — each reads ``unknown`` with the block's own reason."""
-        from app.api.v1.endpoints import plan_library as endpoint
+        from app.services.plan_library import corpus_health
 
         await _seed_reading(async_db_session, source_repo=KEY)
         fed = await _row(async_db_session, source_repo=KEY)
@@ -566,7 +567,7 @@ class TestRoutesCarryTheBlock:
         async def _broken(db: AsyncSession, **_kwargs: object) -> None:
             await db.execute(text("SELECT 1 / 0"))
 
-        monkeypatch.setattr(endpoint.crud, "capture_health", _broken)
+        monkeypatch.setattr(corpus_health.crud, "capture_health", _broken)
 
         resp = await client.get(
             f"{API_PREFIX}/candidates",
@@ -585,12 +586,11 @@ class TestRoutesCarryTheBlock:
 
 def _break_scan_root_render(monkeypatch: pytest.MonkeyPatch) -> None:
     """A NON-SQL failure: the readings are read, then rendering raises."""
-    from app.api.v1.endpoints import plan_library as endpoint
 
     def _raises(*_args: object, **_kwargs: object) -> None:
         raise RuntimeError("renderer defect")
 
-    monkeypatch.setattr(endpoint, "scan_roots_health", _raises)
+    monkeypatch.setattr(corpus_health, "scan_roots_health", _raises)
 
 
 async def _break(mode: str, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -54,7 +54,7 @@ from app.services.memory_lifecycle import (
     job_input_hash,
     synthesized_title,
 )
-from app.services.memory_redaction import log_redactions, redact_text
+from app.services.memory_redaction import log_redactions, redact_texts_off_loop
 
 logger = structlog.get_logger(__name__)
 
@@ -4882,12 +4882,14 @@ async def record_synthesis_result(
     """
     now = now or datetime.now(UTC)
 
+    # Before the job row is locked: this can wait for a free worker thread.
+    (redaction,) = await redact_texts_off_loop([result_text])
+
     job = await _lock_claimed_job(session, tenant_id, job_id, expect_kind="synthesis")
     if job is None:
         return None
     member_ids = [UUID(str(m)) for m in job["target_ids"]]
 
-    redaction = redact_text(result_text)
     log_redactions("memory_synthesis_result", redaction.counts)
     redacted = redaction.text
 

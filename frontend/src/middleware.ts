@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withClientAddress } from "@/lib/client-address";
 import { isPublic } from "@/lib/public-routes";
 
 /**
@@ -25,8 +26,15 @@ import { isPublic } from "@/lib/public-routes";
  * session-expiry handler — see `lib/public-routes`).
  */
 
-export function middleware(request: NextRequest) {
+export async function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
+
+  if (pathname.startsWith("/api/")) {
+    // Public to this gate (the backend authenticates); only say who is asking.
+    return NextResponse.next({
+      request: { headers: await withClientAddress(request.headers) },
+    });
+  }
 
   if (isPublic(pathname)) {
     return NextResponse.next();
@@ -66,5 +74,7 @@ export function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     "/((?!_next/static|_next/image|favicon.ico|sw.js|sitemap.xml|robots.txt|.*\\.(?:png|jpg|jpeg|gif|svg|webp|avif|ico|json|js|css|map|woff|woff2|ttf|otf)$).*)",
+    // Every API path, whatever its extension, so each proxied one is signed.
+    "/api/:path*",
   ],
 };

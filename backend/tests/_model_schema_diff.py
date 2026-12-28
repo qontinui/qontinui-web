@@ -41,7 +41,7 @@ revision whose effect depended on which batch it was applied in (the
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
@@ -88,6 +88,7 @@ class _MigratedColumn:
     enum_labels: frozenset[str] | None
     generated: str | None
     nullable: bool
+    required: bool  # NOT NULL, and Postgres supplies no value
 
 
 @dataclass(frozen=True)
@@ -105,8 +106,17 @@ def tables_to_compare(metadata: MetaData) -> frozenset[str]:
     )
 
 
-def model_schema_diff(connection: Connection, metadata: MetaData) -> SchemaDiff:
-    """Compare ``metadata`` with the schema ``connection`` sees."""
+def model_schema_diff(
+    connection: Connection,
+    metadata: MetaData,
+    owned_elsewhere: Collection[str] = (),
+) -> SchemaDiff:
+    """Compare ``metadata`` with the schema ``connection`` sees.
+
+    ``owned_elsewhere`` holds the keys of tables another repository owns. A column there
+    that no model maps is not reported unless an insert must supply it: an insert through
+    the model would fail. A foreign key with no mapped column is not reported.
+    """
     wanted = tables_to_compare(metadata)
     compared: set[str] = set()
 
@@ -136,6 +146,10 @@ def model_schema_diff(connection: Connection, metadata: MetaData) -> SchemaDiff:
         described = _describe(operation)
         if described is not None:
             table_key, difference = described
+            if operation[0] == "remove_fk" and table_key in owned_elsewhere:
+                mapped = metadata.tables[table_key].columns
+                if all(name not in mapped for name in operation[1].column_keys):
+                    continue
             found.setdefault(table_key, set()).add(difference)
 
     inspector = inspect(connection)
@@ -146,7 +160,7 @@ def model_schema_diff(connection: Connection, metadata: MetaData) -> SchemaDiff:
             continue  # alembic reports the missing table
         found.setdefault(key, set()).update(
             [
-                *_column_differences(connection, table, types),
+                *_column_differences(connection, table, types, key in owned_elsewhere),
                 *_index_differences(connection, table),
                 *_primary_key_differences(
                     table,
@@ -198,7 +212,10 @@ def _describe(operation: tuple[Any, ...]) -> tuple[str, str] | None:
 
 
 def _column_differences(
-    connection: Connection, table: Table, types: dict[str, str]
+    connection: Connection,
+    table: Table,
+    types: dict[str, str],
+    owned_elsewhere: bool,
 ) -> Iterator[str]:
     """Columns on one side only, and shared columns of another type or expression.
 
@@ -206,7 +223,8 @@ def _column_differences(
     """
     migrated = _migrated_columns(connection, table)
     for name in migrated.keys() - {column.name for column in table.columns}:
-        yield f"column {name} {migrated[name].type}: only in the migrations"
+        if migrated[name].required or not owned_elsewhere:
+            yield f"column {name} {migrated[name].type}: only in the migrations"
     for column in table.columns:
         declared = column.type.compile(dialect=connection.dialect)
         if declared not in types:
@@ -256,7 +274,9 @@ def _migrated_columns(
                      WHERE e.enumtypid IN (t.oid, t.typelem)) AS labels,
                    CASE WHEN a.attgenerated <> ''
                         THEN pg_get_expr(d.adbin, d.adrelid) END AS generated,
-                   NOT a.attnotnull AS nullable
+                   NOT a.attnotnull AS nullable,
+                   a.attnotnull AND NOT a.atthasdef AND a.attidentity = ''
+                       AS required
               FROM pg_attribute a
               JOIN pg_type t ON t.oid = a.atttypid
               LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
@@ -272,6 +292,7 @@ def _migrated_columns(
             enum_labels=None if row.labels is None else frozenset(row.labels),
             generated=row.generated,
             nullable=row.nullable,
+            required=row.required,
         )
         for row in rows
     }

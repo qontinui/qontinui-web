@@ -38,6 +38,19 @@ function formatWhen(iso: string | null): string {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
 }
 
+/** The artifact's coord tenant, with an absent attribution stated as such. */
+function tenantLine(detail: WorkArtifactDetail): string {
+  // A backend that predates the field serves nothing: unknown, which is not
+  // the same reading as a served "unattributed".
+  if (!detail.tenant_source) return "tenant unknown — not served";
+  if (detail.tenant_source === "ambiguous") {
+    return "tenant contested — more than one tenant has written this row";
+  }
+  return detail.tenant_id
+    ? `tenant ${detail.tenant_id} (${detail.tenant_source})`
+    : "tenant unattributed";
+}
+
 /** A duration in seconds at a readable grain (`5s`, `12m`, `11h`, `3d`). */
 function formatAge(secs: number): string {
   if (secs < 120) return `${secs}s`;
@@ -556,6 +569,12 @@ export function ArtifactDetailPanel({
               {formatWhen(detail.authored_at)} · updated{" "}
               {formatWhen(detail.updated_at)}
             </p>
+            <p
+              className="text-xs text-muted-foreground"
+              data-testid="artifact-detail-tenant"
+            >
+              {tenantLine(detail)}
+            </p>
             <StatusCurrencyEvidence detail={detail} />
 
             {/* ── coord link ── */}
@@ -674,10 +693,8 @@ export function ArtifactDetailPanel({
            (`X-Content-Sha256`). Neither was on this surface at all before. */
         detail ? (
           <div className="break-all font-mono text-[10px] text-muted-foreground/60">
-            artifact_id: {detail.id} · kind: {detail.kind}
-            {detail.versions[0]
-              ? ` · head sha256: ${detail.versions[0].content_sha256}`
-              : ""}
+            artifact_id: {detail.id} · kind: {detail.kind} · head sha256:{" "}
+            {detail.content_sha256}
           </div>
         ) : undefined
       }

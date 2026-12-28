@@ -26,6 +26,7 @@ check are the only things stubbed.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections import defaultdict
 from datetime import UTC, date, datetime
@@ -38,7 +39,7 @@ import httpx
 import pytest
 import pytest_asyncio
 from fastapi import FastAPI
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 API = "/api/v1/overview"
@@ -2001,6 +2002,134 @@ class TestResources:
             .all()
         )
         assert sorted(rows) == ["create", "update"]
+
+
+class TestConcurrentWrites:
+    """Two writes naming ONE version, each request on its own connection and
+    committing for real, which the shared-session fixtures cannot show.
+
+    A third connection holds the row until both requests are waiting for it,
+    so they always overlap: without the lock on load both have read the same
+    version by then, and both succeed.
+    """
+
+    #: Its own project, so the committed rows touch no other test's.
+    TENANT = UUID("dddddddd-0000-4000-8000-000000000004")
+    RECORDS = {
+        "vendors": ({"name": "Contested", "category": "saas"}, "preset_key"),
+        "rules": ({"monthly_ceiling_micros": 1_000_000}, "note"),
+    }
+
+    @pytest_asyncio.fixture()
+    async def separate_connections(self, test_engine):
+        from types import SimpleNamespace
+
+        from sqlalchemy.ext.asyncio import async_sessionmaker
+
+        from app.api.deps import get_async_db
+        from app.models.overview import ChangeLog, SpendRule, Vendor
+
+        sessions = async_sessionmaker(test_engine, expire_on_commit=False)
+
+        async def _clear() -> None:
+            # Before as well as after: a run killed mid-test leaves its rows.
+            async with sessions() as session:
+                for model in (ChangeLog, SpendRule, Vendor):
+                    table = model.__table__
+                    await session.execute(
+                        table.delete().where(table.c.tenant_id == self.TENANT)
+                    )
+                await session.commit()
+
+        async def _fresh_session():
+            async with sessions() as session:
+                yield session
+
+        await _clear()
+        user = SimpleNamespace(id=uuid4(), email="racer@example.com")
+        app = _app(None, user, self.TENANT, ("admin",))  # type: ignore[arg-type]
+        app.dependency_overrides[get_async_db] = _fresh_session
+        try:
+            async with _client(app) as client:
+                yield client, sessions
+        finally:
+            await _clear()
+
+    async def _race(
+        self, sessions: Any, path: str, record_id: str, requests: list[Any]
+    ) -> list[httpx.Response]:
+        """Send ``requests`` so that all of them meet the row while it is
+        held, then let it go."""
+        from app.models.overview import SpendRule, Vendor
+
+        model: Any = Vendor if path == "vendors" else SpendRule
+        waiting = text(
+            "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+            "AND datname = current_database() AND query LIKE :table"
+        ).bindparams(table=f"%{model.__table__.fullname}%")
+        async with sessions() as holder, sessions() as watcher:
+            await holder.execute(
+                select(model.id).where(model.id == UUID(record_id)).with_for_update()
+            )
+            racing = [asyncio.ensure_future(r) for r in requests]
+            try:
+                async with asyncio.timeout(20):
+                    while await watcher.scalar(waiting) < len(requests):
+                        # A new transaction, or the activity view is a snapshot.
+                        await watcher.rollback()
+                        await asyncio.sleep(0.02)
+            finally:
+                await holder.rollback()
+        return await asyncio.gather(*racing)
+
+    @pytest.mark.parametrize("path", ["vendors", "rules"])
+    async def test_two_updates_naming_one_version_have_one_winner(
+        self, separate_connections, path: str
+    ) -> None:
+        client, sessions = separate_connections
+        body, field = self.RECORDS[path]
+        created = await client.post(f"{SPEND}/{path}", json=body)
+        assert created.status_code == 201, created.text
+        url = f"{SPEND}/{path}/{created.json()['item']['id']}"
+
+        responses = await self._race(
+            sessions,
+            path,
+            created.json()["item"]["id"],
+            [
+                client.patch(url, json={field: value}, headers={"If-Match": '"1"'})
+                for value in ("first", "second")
+            ],
+        )
+        assert sorted(r.status_code for r in responses) == [200, 409], [
+            r.text for r in responses
+        ]
+        won = next(r for r in responses if r.status_code == 200).json()["item"]
+        stored = (await client.get(url)).json()["item"]
+        assert stored["version"] == 2
+        assert stored[field] == won[field]
+
+    @pytest.mark.parametrize("path", ["vendors", "rules"])
+    async def test_an_update_and_a_delete_naming_one_version_have_one_winner(
+        self, separate_connections, path: str
+    ) -> None:
+        client, sessions = separate_connections
+        body, field = self.RECORDS[path]
+        created = await client.post(f"{SPEND}/{path}", json=body)
+        assert created.status_code == 201, created.text
+        url = f"{SPEND}/{path}/{created.json()['item']['id']}"
+
+        update, delete = await self._race(
+            sessions,
+            path,
+            created.json()["item"]["id"],
+            [
+                client.patch(url, json={field: "kept"}, headers={"If-Match": '"1"'}),
+                client.delete(url, headers={"If-Match": '"1"'}),
+            ],
+        )
+        # The loser is stale, or finds the record gone.
+        assert (update.status_code, delete.status_code) in {(200, 409), (404, 204)}
 
 
 class TestAlertPreferences:

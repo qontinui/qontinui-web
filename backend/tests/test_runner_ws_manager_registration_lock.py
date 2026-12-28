@@ -108,13 +108,10 @@ class _FakePubSub:
             item = await self.queue.get()
             yield item
 
-    async def unsubscribe(self) -> None:
+    async def aclose(self) -> None:
+        self.closed = True
         if self in self._bus.subs:
             self._bus.subs.remove(self)
-
-    async def close(self) -> None:
-        self.closed = True
-        await self.unsubscribe()
 
 
 class _FakeBus:

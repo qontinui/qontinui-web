@@ -330,7 +330,7 @@ describe("CoverageMatrix names what its live count leaves out", () => {
     it("is said beside the count while presenting", () => {
       present();
       expect(live()).toHaveTextContent(
-        "live observers responding (this tenant); 52 of 70 sub-spaces have no live probe here"
+        "live observers responding (this tenant); 53 of 71 sub-spaces have no live probe here"
       );
     });
 
@@ -374,7 +374,7 @@ describe("CoverageMatrix's cells", () => {
     const tiers = cells.map((id) => tierOf.get(id)!);
     expect(tiers).toEqual([...tiers].sort());
     expect([1, 2, 3].map((t) => tiers.filter((x) => x === t).length)).toEqual([
-      33, 26, 11,
+      33, 27, 11,
     ]);
   });
 
@@ -1253,7 +1253,11 @@ describe("CoverageMatrix's open drawer follows the probe", () => {
     expect(
       within(screen.getByRole("dialog")).getByRole("heading")
     ).toHaveTextContent("schema");
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    // Scoped to the drawer: page-wide, this names every button and takes
+    // over a second, which passed the 20 s limit on a throttled CI host.
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Close" })
+    );
     expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(screen.getByTestId("digital-twin-cell-memory"));
     expect(

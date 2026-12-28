@@ -1,7 +1,8 @@
 import type { Runner } from "@qontinui/shared-types";
 import type {
-  RunnerSessionFilters,
-  RunnerSessionsResponse,
+  DeviceConnection,
+  DeviceConnectionFilters,
+  DeviceConnectionHistory,
   DispatchPayload,
   DispatchResult,
   RegisteredDevice,
@@ -25,6 +26,31 @@ function toRegisteredDevice(row: DeviceRow): RegisteredDevice {
     tenant_bindings: Array.isArray(row.tenant_bindings)
       ? row.tenant_bindings
       : null,
+  };
+}
+
+/**
+ * Check a session-history body before anything renders it. A body of another
+ * shape is an error naming what was missing, so the tab shows its own error
+ * state rather than throwing mid-render.
+ */
+function parseConnectionHistory(body: unknown): DeviceConnectionHistory {
+  const { connections, total } = (body ?? {}) as Record<string, unknown>;
+  const rowsAreObjects =
+    Array.isArray(connections) &&
+    connections.every((row) => typeof row === "object" && row !== null);
+  const missing = [
+    ...(rowsAreObjects ? [] : ["connections"]),
+    ...(typeof total === "number" ? [] : ["total"]),
+  ];
+  if (missing.length > 0) {
+    throw new Error(
+      `The session history response is missing: ${missing.join(", ")}.`
+    );
+  }
+  return {
+    connections: connections as DeviceConnection[],
+    total: total as number,
   };
 }
 
@@ -112,18 +138,15 @@ export class RunnerService {
     return response.json();
   }
 
-  /** Fetch session history (audit log). */
+  /** Fetch one page of the device-connection audit log, newest first. */
   async getSessionHistory(
-    filters: RunnerSessionFilters = {}
-  ): Promise<RunnerSessionsResponse> {
+    filters: DeviceConnectionFilters = {}
+  ): Promise<DeviceConnectionHistory> {
     const params = new URLSearchParams();
     if (filters.limit !== undefined) params.set("limit", String(filters.limit));
     if (filters.offset !== undefined)
       params.set("offset", String(filters.offset));
-    if (filters.search) params.set("search", filters.search);
-    if (filters.start_date) params.set("start_date", filters.start_date);
-    if (filters.end_date) params.set("end_date", filters.end_date);
-    if (filters.runner_id) params.set("runner_id", filters.runner_id);
+    if (filters.device_id) params.set("device_id", filters.device_id);
 
     const url = `${this.baseUrl}/devices/connections${
       params.toString() ? `?${params.toString()}` : ""
@@ -134,6 +157,6 @@ export class RunnerService {
       throw new Error("Failed to fetch session history");
     }
 
-    return response.json();
+    return parseConnectionHistory(await response.json());
   }
 }

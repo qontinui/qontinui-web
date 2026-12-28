@@ -22,7 +22,7 @@ Without a database (always runs):
    ``op.get_bind()`` read.
 
 Against a real Postgres (skipped when none is reachable — a skip proves
-nothing; set ``DATABASE_URL`` to an admin URL of a test Postgres):
+nothing; set ``QONTINUI_TEST_PG_DSN`` to an admin URL of a test Postgres):
 
 4. **Upgrade creates the declared shape**: every column's name, order, type,
    nullability and default; ``id`` an ALWAYS identity; the primary key and the
@@ -117,7 +117,7 @@ _needs_pg = pytest.mark.skipif(
     not can_connect(admin_database_url()),
     reason=(
         "Postgres not reachable at the conftest URL. CI provisions a postgres "
-        "service; locally, bring one up or set DATABASE_URL."
+        "service; locally, bring one up or set QONTINUI_TEST_PG_DSN."
     ),
 )
 

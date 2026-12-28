@@ -681,7 +681,7 @@ _HOUR = "2026-10-27T13:00:00Z"
 
 _needs_pg = pytest.mark.skipif(
     not can_connect(admin_database_url()),
-    reason="test Postgres unreachable (set DATABASE_URL to a dev Postgres)",
+    reason="test Postgres unreachable (set QONTINUI_TEST_PG_DSN to a throwaway Postgres)",
 )
 
 

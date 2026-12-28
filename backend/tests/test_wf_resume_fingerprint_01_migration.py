@@ -109,6 +109,7 @@ from sqlalchemy.engine import Engine
 from tests._alembic_harness import (
     admin_url_or_skip,
     backend_root,
+    constraint_state,
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
@@ -239,29 +240,10 @@ def _column_comment(engine: Engine, table: str) -> str | None:
         ).scalar()
 
 
-def _uniq_constraint_columns(engine: Engine) -> tuple[str, ...]:
+def _uniq_constraint_columns(engine: Engine) -> tuple[str, ...] | None:
     """The columns of ``workflow_step_checkpoints_uniq``, in constraint order."""
-    sql = text(
-        """
-        SELECT a.attname
-          FROM pg_constraint con
-          JOIN LATERAL unnest(con.conkey) WITH ORDINALITY AS k(attnum, ord)
-               ON true
-          JOIN pg_attribute a
-               ON a.attrelid = con.conrelid AND a.attnum = k.attnum
-          JOIN pg_class c ON c.oid = con.conrelid
-          JOIN pg_namespace n ON n.oid = c.relnamespace
-         WHERE n.nspname = :schema AND con.conname = :name
-         ORDER BY k.ord
-        """
-    )
-    with engine.connect() as conn:
-        return tuple(
-            r[0]
-            for r in conn.execute(
-                sql, {"schema": _SCHEMA, "name": _UNIQ_CONSTRAINT}
-            ).fetchall()
-        )
+    state = constraint_state(engine, _CHECKPOINTS, _UNIQ_CONSTRAINT, schema=_SCHEMA)
+    return None if state is None else state.columns
 
 
 def _indexes_mentioning_the_column(engine: Engine) -> list[str]:

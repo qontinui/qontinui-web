@@ -20,7 +20,7 @@ UNIQUE ``uq_test_coverage_map_map_test``) to coord's live
 6. **Up -> down -> up** removes exactly what upgrade added, and re-applies.
 
 Substrate comes from ``_alembic_harness``; a skip proves nothing -- point
-``DATABASE_URL`` (which ``_alembic_harness.admin_database_url`` reads) at a live
+``QONTINUI_TEST_PG_DSN`` (which ``conftest.py`` builds ``DATABASE_URL`` from) at a throwaway
 pgvector instance.
 """
 
@@ -41,6 +41,7 @@ from tests._alembic_harness import (
     collapsed_upper,
     column_comment,
     comment_body_from_source,
+    constraint_state,
     declared_parent_revision_id,
     ephemeral_database,
     index_definition,
@@ -231,14 +232,9 @@ def _relfilenode(engine: Engine, table: str) -> int:
 
 
 def _convalidated(engine: Engine, name: str) -> bool:
-    return bool(
-        scalar(
-            engine,
-            "SELECT convalidated FROM pg_constraint "
-            "WHERE conrelid = 'coord.test_coverage_map'::regclass AND conname = :n",
-            n=name,
-        )
-    )
+    state = constraint_state(engine, "test_coverage_map", name)
+    assert state is not None, name
+    return state.validated
 
 
 def _seed_legacy_rows(engine: Engine, n: int) -> None:

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { actionFailureReason } from "@/lib/ui-bridge/action-envelope";
 import { runnerFetch } from "./api-client";
 import type { RunnerTarget } from "./target";
 import {
@@ -1076,12 +1077,14 @@ export function createRunnerApi(target: RunnerTarget) {
       runnerFetch<{ success: boolean }>(target, "/ui-bridge/sdk/connect", {
         method: "POST",
         body: JSON.stringify(config),
+        rejectRefusal: true,
         timeoutMs: 15000,
       }),
     uiBridgeSwitch: (url: string) =>
       runnerFetch<{ success: boolean }>(target, "/ui-bridge/sdk/switch", {
         method: "POST",
         body: JSON.stringify({ url }),
+        rejectRefusal: true,
       }),
     uiBridgeSnapshot: () =>
       runnerFetch<Record<string, unknown>>(target, "/ui-bridge/sdk/snapshot"),
@@ -1116,6 +1119,7 @@ export function createRunnerApi(target: RunnerTarget) {
       }>(target, "/ui-bridge/sdk/discover", {
         method: "POST",
         body: JSON.stringify(params),
+        rejectRefusal: true,
         timeoutMs: 15000,
       }),
     uiBridgeConnections: () =>
@@ -1142,19 +1146,24 @@ export function createRunnerApi(target: RunnerTarget) {
         target,
         `/ui-bridge/sdk/element/${encodeURIComponent(id)}`
       ),
-    uiBridgeElementAction: (
+    /** Throws unless the app reports the action done. */
+    uiBridgeElementAction: async (
       id: string,
       action: string,
       params?: Record<string, unknown>
-    ) =>
-      runnerFetch<Record<string, unknown>>(
+    ): Promise<void> => {
+      const envelope = await runnerFetch<unknown>(
         target,
         `/ui-bridge/sdk/element/${encodeURIComponent(id)}/action`,
         {
           method: "POST",
           body: JSON.stringify({ action, params }),
+          keepEnvelope: true,
         }
-      ),
+      );
+      const failure = actionFailureReason(envelope);
+      if (failure !== null) throw new Error(failure);
+    },
     uiBridgeTabs: () =>
       runnerFetch<{
         tabs: string[];
@@ -1171,6 +1180,7 @@ export function createRunnerApi(target: RunnerTarget) {
         "/ui-bridge/sdk/page/navigate",
         {
           method: "POST",
+          rejectRefusal: true,
           body: JSON.stringify({
             url,
             ...(targetTabId ? { targetTabId } : {}),

@@ -85,7 +85,7 @@ export function useProjectSharing({
    * Add a user to the project
    */
   const addUser = useCallback(
-    async (email: string, permission: PermissionLevel, _expiresAt?: string) => {
+    async (email: string, permission: PermissionLevel, expiresOn?: string) => {
       if (!projectId) {
         throw new Error("No project ID provided");
       }
@@ -96,7 +96,12 @@ export function useProjectSharing({
       // You may need to add a new endpoint like POST /api/v1/projects/{id}/share/by-email
 
       // Placeholder: In production, replace with actual API call
-      await collaborationService.shareProject(projectId, email, permission);
+      await collaborationService.shareProject(
+        projectId,
+        email,
+        permission,
+        expiresOn
+      );
 
       // Reload collaborators
       await loadCollaborators();
@@ -108,7 +113,7 @@ export function useProjectSharing({
    * Add an organization to the project
    */
   const addOrganization = useCallback(
-    async (orgId: string, permission: PermissionLevel, _expiresAt?: string) => {
+    async (orgId: string, permission: PermissionLevel, expiresOn?: string) => {
       if (!projectId) {
         throw new Error("No project ID provided");
       }
@@ -116,7 +121,8 @@ export function useProjectSharing({
       await collaborationService.shareWithOrganization(
         projectId,
         orgId,
-        permission
+        permission,
+        expiresOn
       );
 
       // Reload collaborators

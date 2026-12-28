@@ -11414,8 +11414,9 @@
             "type": "string"
           },
           "project_id": {
+            "format": "uuid",
             "title": "Project Id",
-            "type": "integer"
+            "type": "string"
           },
           "user_id": {
             "anyOf": [
@@ -17374,7 +17375,6 @@
             "title": "Git Checkpoint"
           },
           "id": {
-            "format": "uuid",
             "title": "Id",
             "type": "string"
           },
@@ -18667,6 +18667,28 @@
         "title": "DetectionStrategyType",
         "type": "string"
       },
+      "DeviceConnectionHistoryResponse": {
+        "description": "One page of the device connections audit log.\n\n``total`` counts every row matching the filters, not the rows in the page.",
+        "properties": {
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/DeviceConnectionResponse"
+            },
+            "title": "Connections",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "connections",
+          "total"
+        ],
+        "title": "DeviceConnectionHistoryResponse",
+        "type": "object"
+      },
       "DeviceConnectionResponse": {
         "description": "Slim response shape for one row in the device connections audit log.",
         "properties": {
@@ -18819,7 +18841,7 @@
                 "type": "null"
               }
             ],
-            "description": "The operator authorization awaiting the runner, or null."
+            "description": "The newest operator authorization the runner has not redeemed, or null. It has lapsed once expires_at is past."
           }
         },
         "required": [
@@ -28370,7 +28392,6 @@
             "title": "Git Checkpoint"
           },
           "id": {
-            "format": "uuid",
             "title": "Id",
             "type": "string"
           },
@@ -30223,29 +30244,6 @@
         "title": "FollowupWriteResponse",
         "type": "object"
       },
-      "ForecastUnavailable": {
-        "properties": {
-          "detail": {
-            "title": "Detail",
-            "type": "string"
-          },
-          "figure": {
-            "title": "Figure",
-            "type": "string"
-          },
-          "reason": {
-            "title": "Reason",
-            "type": "string"
-          }
-        },
-        "required": [
-          "figure",
-          "reason",
-          "detail"
-        ],
-        "title": "ForecastUnavailable",
-        "type": "object"
-      },
       "ForecastValue": {
         "properties": {
           "current_phase": {
@@ -30673,35 +30671,6 @@
           "passed"
         ],
         "title": "GateEvaluationResult",
-        "type": "object"
-      },
-      "GateRef": {
-        "properties": {
-          "code": {
-            "title": "Code",
-            "type": "string"
-          },
-          "criteria": {
-            "title": "Criteria",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "code",
-          "name",
-          "criteria"
-        ],
-        "title": "GateRef",
         "type": "object"
       },
       "GateRejectRequest": {
@@ -32697,7 +32666,7 @@
         "type": "object"
       },
       "InvitationAccept": {
-        "description": "Schema for accepting an invitation.",
+        "description": "An invitation token, as the preview, accept and decline routes take it.\n\nIt travels in the body because it is a credential: a URL is written to\naccess logs and browser history.",
         "properties": {
           "token": {
             "description": "Invitation token from email",
@@ -32709,6 +32678,124 @@
           "token"
         ],
         "title": "InvitationAccept",
+        "type": "object"
+      },
+      "InvitationAcceptResponse": {
+        "description": "The new membership, and the organization it is in.",
+        "properties": {
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Member avatar URL",
+            "title": "Avatar Url"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Member email",
+            "title": "Email"
+          },
+          "full_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Member full name",
+            "title": "Full Name"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invited_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invited By"
+          },
+          "joined_at": {
+            "title": "Joined At",
+            "type": "string"
+          },
+          "last_active_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Active At"
+          },
+          "organization": {
+            "$ref": "#/components/schemas/OrganizationResponse"
+          },
+          "organization_id": {
+            "format": "uuid",
+            "title": "Organization Id",
+            "type": "string"
+          },
+          "permissions": {
+            "additionalProperties": true,
+            "title": "Permissions",
+            "type": "object"
+          },
+          "role": {
+            "description": "Member role: owner, admin, member, viewer, helper",
+            "title": "Role",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Member username",
+            "title": "Username"
+          }
+        },
+        "required": [
+          "role",
+          "id",
+          "organization_id",
+          "user_id",
+          "joined_at",
+          "organization"
+        ],
+        "title": "InvitationAcceptResponse",
         "type": "object"
       },
       "InvitationCreate": {
@@ -32731,6 +32818,152 @@
           "email"
         ],
         "title": "InvitationCreate",
+        "type": "object"
+      },
+      "InvitationPreviewResponse": {
+        "description": "What the invited person sees before answering an invitation.",
+        "properties": {
+          "accepted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "email": {
+            "description": "Email address to invite",
+            "format": "email",
+            "title": "Email",
+            "type": "string"
+          },
+          "email_sent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the invitation email was handed to the mail service. Null on a response that sent no email.",
+            "title": "Email Sent"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invited_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invited By"
+          },
+          "inviter_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Email of inviter",
+            "title": "Inviter Email"
+          },
+          "inviter_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Username of inviter",
+            "title": "Inviter Username"
+          },
+          "is_accepted": {
+            "description": "Whether invitation was accepted",
+            "title": "Is Accepted",
+            "type": "boolean"
+          },
+          "is_expired": {
+            "description": "Whether invitation has expired",
+            "title": "Is Expired",
+            "type": "boolean"
+          },
+          "organization": {
+            "$ref": "#/components/schemas/OrganizationResponse"
+          },
+          "organization_id": {
+            "format": "uuid",
+            "title": "Organization Id",
+            "type": "string"
+          },
+          "organization_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Organization name",
+            "title": "Organization Name"
+          },
+          "role": {
+            "default": "member",
+            "description": "Role to assign: admin, member, viewer, helper",
+            "title": "Role",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "accepted",
+              "expired"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "id",
+          "organization_id",
+          "token",
+          "expires_at",
+          "created_at",
+          "is_expired",
+          "is_accepted",
+          "status",
+          "organization"
+        ],
+        "title": "InvitationPreviewResponse",
         "type": "object"
       },
       "InvitationResponse": {
@@ -32756,6 +32989,18 @@
             "format": "email",
             "title": "Email",
             "type": "string"
+          },
+          "email_sent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the invitation email was handed to the mail service. Null on a response that sent no email.",
+            "title": "Email Sent"
           },
           "expires_at": {
             "title": "Expires At",
@@ -33789,773 +34034,6 @@
           "variants"
         ],
         "title": "KindForkGroup",
-        "type": "object"
-      },
-      "KnownIssueCreate": {
-        "description": "Request to create a known issue.",
-        "properties": {
-          "category": {
-            "default": "other",
-            "maxLength": 50,
-            "title": "Category",
-            "type": "string"
-          },
-          "confidence": {
-            "default": 0.5,
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Confidence",
-            "type": "number"
-          },
-          "description": {
-            "title": "Description",
-            "type": "string"
-          },
-          "detection_config": {
-            "additionalProperties": true,
-            "title": "Detection Config",
-            "type": "object"
-          },
-          "detection_method": {
-            "default": "ai_judgment",
-            "maxLength": 50,
-            "title": "Detection Method",
-            "type": "string"
-          },
-          "last_checked_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Checked At"
-          },
-          "last_detected_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Detected At"
-          },
-          "pattern_template_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pattern Template Id"
-          },
-          "provenance": {
-            "default": "manual",
-            "maxLength": 50,
-            "title": "Provenance",
-            "type": "string"
-          },
-          "reproduction_context": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reproduction Context"
-          },
-          "scope_tags": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Scope Tags",
-            "type": "array"
-          },
-          "scope_type": {
-            "default": "global",
-            "maxLength": 50,
-            "title": "Scope Type",
-            "type": "string"
-          },
-          "scope_value": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Scope Value"
-          },
-          "severity": {
-            "default": "medium",
-            "maxLength": 20,
-            "title": "Severity",
-            "type": "string"
-          },
-          "source_finding_ids": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Source Finding Ids",
-            "type": "array"
-          },
-          "source_task_run_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Task Run Id"
-          },
-          "status": {
-            "default": "active",
-            "maxLength": 20,
-            "title": "Status",
-            "type": "string"
-          },
-          "times_checked": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Times Checked",
-            "type": "integer"
-          },
-          "times_detected": {
-            "default": 1,
-            "minimum": 0.0,
-            "title": "Times Detected",
-            "type": "integer"
-          },
-          "title": {
-            "maxLength": 500,
-            "title": "Title",
-            "type": "string"
-          },
-          "trigger_conditions": {
-            "items": {},
-            "title": "Trigger Conditions",
-            "type": "array"
-          },
-          "verification_hint": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Verification Hint"
-          },
-          "verification_step_template": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Verification Step Template"
-          }
-        },
-        "required": [
-          "title",
-          "description"
-        ],
-        "title": "KnownIssueCreate",
-        "type": "object"
-      },
-      "KnownIssueListResponse": {
-        "description": "Paginated list of known issues.",
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/KnownIssueResponse"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "pagination": {
-            "additionalProperties": true,
-            "title": "Pagination",
-            "type": "object"
-          }
-        },
-        "required": [
-          "items",
-          "pagination"
-        ],
-        "title": "KnownIssueListResponse",
-        "type": "object"
-      },
-      "KnownIssueResponse": {
-        "description": "Response for a known issue.",
-        "properties": {
-          "category": {
-            "title": "Category",
-            "type": "string"
-          },
-          "confidence": {
-            "title": "Confidence",
-            "type": "number"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "created_by_user_id": {
-            "format": "uuid",
-            "title": "Created By User Id",
-            "type": "string"
-          },
-          "description": {
-            "title": "Description",
-            "type": "string"
-          },
-          "detection_config": {
-            "additionalProperties": true,
-            "title": "Detection Config",
-            "type": "object"
-          },
-          "detection_method": {
-            "title": "Detection Method",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "last_checked_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Checked At"
-          },
-          "last_detected_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Detected At"
-          },
-          "organization_id": {
-            "format": "uuid",
-            "title": "Organization Id",
-            "type": "string"
-          },
-          "pattern_template_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pattern Template Id"
-          },
-          "provenance": {
-            "title": "Provenance",
-            "type": "string"
-          },
-          "reproduction_context": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reproduction Context"
-          },
-          "resolved_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Resolved At"
-          },
-          "scope_tags": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Scope Tags",
-            "type": "array"
-          },
-          "scope_type": {
-            "title": "Scope Type",
-            "type": "string"
-          },
-          "scope_value": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Scope Value"
-          },
-          "severity": {
-            "title": "Severity",
-            "type": "string"
-          },
-          "source_finding_ids": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Source Finding Ids",
-            "type": "array"
-          },
-          "source_task_run_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Task Run Id"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "times_checked": {
-            "title": "Times Checked",
-            "type": "integer"
-          },
-          "times_detected": {
-            "title": "Times Detected",
-            "type": "integer"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "trigger_conditions": {
-            "items": {},
-            "title": "Trigger Conditions",
-            "type": "array"
-          },
-          "updated_at": {
-            "format": "date-time",
-            "title": "Updated At",
-            "type": "string"
-          },
-          "verification_hint": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Verification Hint"
-          },
-          "verification_step_template": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Verification Step Template"
-          }
-        },
-        "required": [
-          "id",
-          "organization_id",
-          "created_by_user_id",
-          "title",
-          "description",
-          "category",
-          "severity",
-          "status",
-          "scope_type",
-          "scope_value",
-          "scope_tags",
-          "detection_method",
-          "detection_config",
-          "pattern_template_id",
-          "reproduction_context",
-          "trigger_conditions",
-          "confidence",
-          "provenance",
-          "source_finding_ids",
-          "source_task_run_id",
-          "verification_hint",
-          "verification_step_template",
-          "times_detected",
-          "times_checked",
-          "last_detected_at",
-          "last_checked_at",
-          "resolved_at",
-          "created_at",
-          "updated_at"
-        ],
-        "title": "KnownIssueResponse",
-        "type": "object"
-      },
-      "KnownIssueStats": {
-        "description": "Aggregated stats for known issues.",
-        "properties": {
-          "by_category": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "title": "By Category",
-            "type": "object"
-          },
-          "by_severity": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "title": "By Severity",
-            "type": "object"
-          },
-          "by_status": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "title": "By Status",
-            "type": "object"
-          },
-          "total": {
-            "title": "Total",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "total",
-          "by_status",
-          "by_severity",
-          "by_category"
-        ],
-        "title": "KnownIssueStats",
-        "type": "object"
-      },
-      "KnownIssueUpdate": {
-        "description": "Request to update a known issue. All fields optional.",
-        "properties": {
-          "category": {
-            "anyOf": [
-              {
-                "maxLength": 50,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Category"
-          },
-          "confidence": {
-            "anyOf": [
-              {
-                "maximum": 1.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Confidence"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "detection_config": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Detection Config"
-          },
-          "detection_method": {
-            "anyOf": [
-              {
-                "maxLength": 50,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Detection Method"
-          },
-          "last_checked_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Checked At"
-          },
-          "last_detected_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Detected At"
-          },
-          "pattern_template_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pattern Template Id"
-          },
-          "provenance": {
-            "anyOf": [
-              {
-                "maxLength": 50,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Provenance"
-          },
-          "reproduction_context": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reproduction Context"
-          },
-          "scope_tags": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Scope Tags"
-          },
-          "scope_type": {
-            "anyOf": [
-              {
-                "maxLength": 50,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Scope Type"
-          },
-          "scope_value": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Scope Value"
-          },
-          "severity": {
-            "anyOf": [
-              {
-                "maxLength": 20,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Severity"
-          },
-          "source_finding_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Finding Ids"
-          },
-          "source_task_run_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Task Run Id"
-          },
-          "status": {
-            "anyOf": [
-              {
-                "maxLength": 20,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Status"
-          },
-          "times_checked": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Times Checked"
-          },
-          "times_detected": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Times Detected"
-          },
-          "title": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
-          },
-          "trigger_conditions": {
-            "anyOf": [
-              {
-                "items": {},
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Trigger Conditions"
-          },
-          "verification_hint": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Verification Hint"
-          },
-          "verification_step_template": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Verification Step Template"
-          }
-        },
-        "title": "KnownIssueUpdate",
         "type": "object"
       },
       "LLMCostSummary": {
@@ -38493,320 +37971,6 @@
         "title": "MigrationAnchor",
         "type": "object"
       },
-      "MilestoneCreate": {
-        "properties": {
-          "completed_date": {
-            "anyOf": [
-              {
-                "format": "date",
-                "formatMaximum": "2200-12-31",
-                "formatMinimum": "1970-01-01",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Completed Date"
-          },
-          "description": {
-            "default": "",
-            "maxLength": 4000,
-            "title": "Description",
-            "type": "string"
-          },
-          "kind": {
-            "default": "milestone",
-            "enum": [
-              "milestone",
-              "pilot",
-              "first_value",
-              "other"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "phase_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Phase Id"
-          },
-          "status": {
-            "default": "planned",
-            "enum": [
-              "planned",
-              "in_progress",
-              "done",
-              "at_risk"
-            ],
-            "title": "Status",
-            "type": "string"
-          },
-          "target_date": {
-            "format": "date",
-            "formatMaximum": "2200-12-31",
-            "formatMinimum": "1970-01-01",
-            "title": "Target Date",
-            "type": "string"
-          },
-          "title": {
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "title",
-          "target_date"
-        ],
-        "title": "MilestoneCreate",
-        "type": "object"
-      },
-      "MilestoneRead": {
-        "description": "One milestone on the Timeline. Gates are phases, not milestones, so they\nare never duplicated here.",
-        "properties": {
-          "completed_date": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Completed Date"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "created_by": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created By"
-          },
-          "description": {
-            "title": "Description",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "kind": {
-            "enum": [
-              "milestone",
-              "pilot",
-              "first_value",
-              "other"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "phase_code": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Phase Code"
-          },
-          "phase_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Phase Id"
-          },
-          "status": {
-            "enum": [
-              "planned",
-              "in_progress",
-              "done",
-              "at_risk"
-            ],
-            "title": "Status",
-            "type": "string"
-          },
-          "target_date": {
-            "format": "date",
-            "title": "Target Date",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "updated_at": {
-            "format": "date-time",
-            "title": "Updated At",
-            "type": "string"
-          },
-          "updated_by": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Updated By"
-          },
-          "version": {
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "title",
-          "description",
-          "kind",
-          "phase_id",
-          "phase_code",
-          "target_date",
-          "completed_date",
-          "status",
-          "version",
-          "created_at",
-          "updated_at",
-          "created_by",
-          "updated_by"
-        ],
-        "title": "MilestoneRead",
-        "type": "object"
-      },
-      "MilestoneUpdate": {
-        "description": "Every field optional \u2014 an absent field is left alone. The done/date rule\nis checked on the milestone as it will be (by the store).",
-        "properties": {
-          "completed_date": {
-            "anyOf": [
-              {
-                "format": "date",
-                "formatMaximum": "2200-12-31",
-                "formatMinimum": "1970-01-01",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Completed Date"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "maxLength": 4000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "kind": {
-            "anyOf": [
-              {
-                "enum": [
-                  "milestone",
-                  "pilot",
-                  "first_value",
-                  "other"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Kind"
-          },
-          "phase_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Phase Id"
-          },
-          "status": {
-            "anyOf": [
-              {
-                "enum": [
-                  "planned",
-                  "in_progress",
-                  "done",
-                  "at_risk"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Status"
-          },
-          "target_date": {
-            "anyOf": [
-              {
-                "format": "date",
-                "formatMaximum": "2200-12-31",
-                "formatMinimum": "1970-01-01",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Target Date"
-          },
-          "title": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
-          }
-        },
-        "title": "MilestoneUpdate",
-        "type": "object"
-      },
       "MilestoneView": {
         "properties": {
           "decision_record": {
@@ -38868,65 +38032,6 @@
           "met_at"
         ],
         "title": "MilestoneView",
-        "type": "object"
-      },
-      "MilestonesItem": {
-        "properties": {
-          "can_edit": {
-            "title": "Can Edit",
-            "type": "boolean"
-          },
-          "item": {
-            "$ref": "#/components/schemas/MilestoneRead"
-          }
-        },
-        "required": [
-          "item",
-          "can_edit"
-        ],
-        "title": "MilestonesItem",
-        "type": "object"
-      },
-      "MilestonesList": {
-        "properties": {
-          "can_edit": {
-            "title": "Can Edit",
-            "type": "boolean"
-          },
-          "degraded": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Degraded"
-          },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/MilestoneRead"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "total": {
-            "title": "Total",
-            "type": "integer"
-          },
-          "withheld": {
-            "default": false,
-            "title": "Withheld",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "items",
-          "total",
-          "can_edit"
-        ],
-        "title": "MilestonesList",
         "type": "object"
       },
       "MilestonesSection": {
@@ -39875,7 +38980,8 @@
           "project_id": {
             "anyOf": [
               {
-                "type": "integer"
+                "format": "uuid",
+                "type": "string"
               },
               {
                 "type": "null"
@@ -39934,8 +39040,6 @@
           },
           "title": {
             "description": "Notification title",
-            "maxLength": 255,
-            "minLength": 1,
             "title": "Title",
             "type": "string"
           },
@@ -43714,436 +42818,14 @@
         "title": "PersonalityOut",
         "type": "object"
       },
-      "PhaseForecast": {
-        "properties": {
-          "code": {
-            "title": "Code",
-            "type": "string"
-          },
-          "finish_slip_days": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Finish Slip Days"
-          },
-          "forecast_end": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Forecast End"
-          },
-          "forecast_start": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Forecast Start"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "start_slip_days": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Start Slip Days"
-          },
-          "state": {
-            "enum": [
-              "not_started",
-              "in_progress",
-              "done"
-            ],
-            "title": "State",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "code",
-          "name",
-          "state",
-          "forecast_start",
-          "forecast_end",
-          "start_slip_days",
-          "finish_slip_days"
-        ],
-        "title": "PhaseForecast",
-        "type": "object"
-      },
-      "PhaseProgressItem": {
-        "properties": {
-          "can_edit": {
-            "title": "Can Edit",
-            "type": "boolean"
-          },
-          "item": {
-            "$ref": "#/components/schemas/PhaseProgressRead"
-          }
-        },
-        "required": [
-          "item",
-          "can_edit"
-        ],
-        "title": "PhaseProgressItem",
-        "type": "object"
-      },
-      "PhaseProgressList": {
-        "properties": {
-          "can_edit": {
-            "title": "Can Edit",
-            "type": "boolean"
-          },
-          "degraded": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Degraded"
-          },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/PhaseProgressRead"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "total": {
-            "title": "Total",
-            "type": "integer"
-          },
-          "withheld": {
-            "default": false,
-            "title": "Withheld",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "items",
-          "total",
-          "can_edit"
-        ],
-        "title": "PhaseProgressList",
-        "type": "object"
-      },
-      "PhaseProgressRead": {
-        "description": "What actually happened in one phase: its actual dates and its gate's\noutcome \u2014 the ``phase_progress`` resource. ``id`` is the phase's id.\n\nThe plan fields beside them (code, name, planned dates, the gate's\ncriteria) are the estimate's, served here so a reader of progress needs\nno second request. They are read-only on this resource and ``version``\ndoes not cover them: it moves when PROGRESS is written, never when the\nestimate's plan is.",
-        "properties": {
-          "actual_end": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Actual End"
-          },
-          "actual_start": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Actual Start"
-          },
-          "code": {
-            "title": "Code",
-            "type": "string"
-          },
-          "estimate_id": {
-            "format": "uuid",
-            "title": "Estimate Id",
-            "type": "string"
-          },
-          "gate_criteria": {
-            "title": "Gate Criteria",
-            "type": "string"
-          },
-          "gate_decided_at": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Gate Decided At"
-          },
-          "gate_notes": {
-            "title": "Gate Notes",
-            "type": "string"
-          },
-          "gate_status": {
-            "enum": [
-              "pending",
-              "passed",
-              "failed",
-              "waived"
-            ],
-            "title": "Gate Status",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "planned_end": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Planned End"
-          },
-          "planned_start": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Planned Start"
-          },
-          "sort_order": {
-            "title": "Sort Order",
-            "type": "integer"
-          },
-          "updated_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Updated At"
-          },
-          "updated_by": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Updated By"
-          },
-          "version": {
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "estimate_id",
-          "code",
-          "name",
-          "sort_order",
-          "planned_start",
-          "planned_end",
-          "gate_criteria",
-          "actual_start",
-          "actual_end",
-          "gate_status",
-          "gate_decided_at",
-          "gate_notes",
-          "version",
-          "updated_at",
-          "updated_by"
-        ],
-        "title": "PhaseProgressRead",
-        "type": "object"
-      },
-      "PhaseProgressUpdate": {
-        "description": "Every field optional \u2014 an absent field is left alone; ``null`` clears a\ndate. The rules (a phase ends on or after it starts, and only once it has\nstarted; a gate has a decision date exactly when it has been decided) are\nchecked on the phase AS IT WILL BE, so a write may change one field\nwithout restating the others.",
-        "properties": {
-          "actual_end": {
-            "anyOf": [
-              {
-                "format": "date",
-                "formatMaximum": "2200-12-31",
-                "formatMinimum": "1970-01-01",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Actual End"
-          },
-          "actual_start": {
-            "anyOf": [
-              {
-                "format": "date",
-                "formatMaximum": "2200-12-31",
-                "formatMinimum": "1970-01-01",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Actual Start"
-          },
-          "gate_decided_at": {
-            "anyOf": [
-              {
-                "format": "date",
-                "formatMaximum": "2200-12-31",
-                "formatMinimum": "1970-01-01",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Gate Decided At"
-          },
-          "gate_notes": {
-            "anyOf": [
-              {
-                "maxLength": 4000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Gate Notes"
-          },
-          "gate_status": {
-            "anyOf": [
-              {
-                "enum": [
-                  "pending",
-                  "passed",
-                  "failed",
-                  "waived"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Gate Status"
-          }
-        },
-        "title": "PhaseProgressUpdate",
-        "type": "object"
-      },
       "PhaseRead": {
         "properties": {
-          "actual_end": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Actual End"
-          },
-          "actual_start": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Actual Start"
-          },
           "code": {
             "title": "Code",
             "type": "string"
           },
           "gate_criteria": {
             "title": "Gate Criteria",
-            "type": "string"
-          },
-          "gate_decided_at": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Gate Decided At"
-          },
-          "gate_notes": {
-            "title": "Gate Notes",
-            "type": "string"
-          },
-          "gate_status": {
-            "enum": [
-              "pending",
-              "passed",
-              "failed",
-              "waived"
-            ],
-            "title": "Gate Status",
             "type": "string"
           },
           "id": {
@@ -44212,38 +42894,9 @@
           "planned_end",
           "stated_working_weeks",
           "gate_criteria",
-          "actual_start",
-          "actual_end",
-          "gate_status",
-          "gate_decided_at",
-          "gate_notes",
           "tasks"
         ],
         "title": "PhaseRead",
-        "type": "object"
-      },
-      "PhaseRef": {
-        "properties": {
-          "code": {
-            "title": "Code",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "code",
-          "name"
-        ],
-        "title": "PhaseRef",
         "type": "object"
       },
       "PhaseResultIngestRequest": {
@@ -44744,7 +43397,7 @@
         "type": "object"
       },
       "PhaseWrite": {
-        "description": "A phase as the PLAN states it.\n\nProgress (actual dates, the gate's outcome) is not part of it: it is\nwritten through ``phase_progress``, with its own version, so the estimate\neditor and the Timeline can never overwrite each other's fields. A content\nwrite naming a progress field is refused rather than half-applied.",
+        "description": "A phase as the PLAN states it.\n\nProgress (actual dates, the gate's outcome) is not part of it: it is\nderived, never typed in. A content write naming a progress field is\nrefused rather than half-applied.",
         "properties": {
           "code": {
             "maxLength": 50,
@@ -48753,6 +47406,20 @@
       "PushDeviceRegister": {
         "description": "Schema for registering a push device token.",
         "properties": {
+          "client_build": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Build number of the calling app (Android versionCode)",
+            "title": "Client Build"
+          },
           "device_name": {
             "anyOf": [
               {
@@ -48836,6 +47503,21 @@
           "updated_at"
         ],
         "title": "PushDeviceResponse",
+        "type": "object"
+      },
+      "PushDeviceUnregister": {
+        "description": "Schema for deactivating a push device token.",
+        "properties": {
+          "push_token": {
+            "maxLength": 255,
+            "title": "Push Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "push_token"
+        ],
+        "title": "PushDeviceUnregister",
         "type": "object"
       },
       "QontinuiSettings": {
@@ -54006,24 +52688,6 @@
           "confirm"
         ],
         "title": "ReposApplyDispatchResponse",
-        "type": "object"
-      },
-      "ResolveRequest": {
-        "description": "Request body for resolving an issue.",
-        "properties": {
-          "resolution_notes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Resolution Notes"
-          }
-        },
-        "title": "ResolveRequest",
         "type": "object"
       },
       "ResolvedOutcome": {
@@ -65786,263 +64450,6 @@
         "title": "StateImportRequest",
         "type": "object"
       },
-      "StateMachineConfigCreate": {
-        "description": "Schema for creating a state machine config.",
-        "properties": {
-          "configuration": {
-            "additionalProperties": true,
-            "description": "Full builder state: {states, transitions, fingerprintDetails}",
-            "title": "Configuration",
-            "type": "object"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "maxLength": 2000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "name": {
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
-          },
-          "tags": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 20,
-            "title": "Tags",
-            "type": "array"
-          }
-        },
-        "required": [
-          "name",
-          "configuration"
-        ],
-        "title": "StateMachineConfigCreate",
-        "type": "object"
-      },
-      "StateMachineConfigListResponse": {
-        "description": "Paginated list of configs.",
-        "properties": {
-          "configs": {
-            "items": {
-              "$ref": "#/components/schemas/StateMachineConfigSummary"
-            },
-            "title": "Configs",
-            "type": "array"
-          },
-          "has_more": {
-            "title": "Has More",
-            "type": "boolean"
-          },
-          "limit": {
-            "title": "Limit",
-            "type": "integer"
-          },
-          "offset": {
-            "title": "Offset",
-            "type": "integer"
-          },
-          "total": {
-            "title": "Total",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "configs",
-          "total",
-          "limit",
-          "offset",
-          "has_more"
-        ],
-        "title": "StateMachineConfigListResponse",
-        "type": "object"
-      },
-      "StateMachineConfigResponse": {
-        "description": "Full config response.",
-        "properties": {
-          "configuration": {
-            "additionalProperties": true,
-            "title": "Configuration",
-            "type": "object"
-          },
-          "created_at": {
-            "title": "Created At",
-            "type": "string"
-          },
-          "created_by": {
-            "format": "uuid",
-            "title": "Created By",
-            "type": "string"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "project_id": {
-            "format": "uuid",
-            "title": "Project Id",
-            "type": "string"
-          },
-          "tags": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Tags",
-            "type": "array"
-          },
-          "updated_at": {
-            "title": "Updated At",
-            "type": "string"
-          },
-          "version": {
-            "title": "Version",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "project_id",
-          "created_by",
-          "name",
-          "description",
-          "version",
-          "configuration",
-          "tags",
-          "created_at",
-          "updated_at"
-        ],
-        "title": "StateMachineConfigResponse",
-        "type": "object"
-      },
-      "StateMachineConfigSummary": {
-        "description": "Lightweight config summary for list views.",
-        "properties": {
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "tags": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Tags",
-            "type": "array"
-          },
-          "updated_at": {
-            "title": "Updated At",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "description",
-          "tags",
-          "updated_at"
-        ],
-        "title": "StateMachineConfigSummary",
-        "type": "object"
-      },
-      "StateMachineConfigUpdate": {
-        "description": "Schema for updating a state machine config.",
-        "properties": {
-          "configuration": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Configuration"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "maxLength": 2000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
-          },
-          "tags": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "maxItems": 20,
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tags"
-          }
-        },
-        "title": "StateMachineConfigUpdate",
-        "type": "object"
-      },
       "StateMachineExport-Input": {
         "description": "Portable export format for state machines.",
         "properties": {
@@ -72206,168 +70613,6 @@
         "title": "TimelineEvent",
         "type": "object"
       },
-      "TimelineForecast": {
-        "description": "Where an estimate's delivery stands against its plan, computed on read\n(``app.services.overview_forecast`` documents the model). A figure the\nforecast cannot produce is ``None`` and named in ``unavailable`` \u2014 never 0.",
-        "properties": {
-          "calendar_weeks": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Calendar Weeks"
-          },
-          "current_phase": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PhaseRef"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "estimate_id": {
-            "format": "uuid",
-            "title": "Estimate Id",
-            "type": "string"
-          },
-          "estimate_version": {
-            "title": "Estimate Version",
-            "type": "integer"
-          },
-          "forecast_finish": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Forecast Finish"
-          },
-          "next_gate": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GateRef"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "next_phase": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PhaseRef"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "phases": {
-            "items": {
-              "$ref": "#/components/schemas/PhaseForecast"
-            },
-            "title": "Phases",
-            "type": "array"
-          },
-          "planned_finish": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Planned Finish"
-          },
-          "planned_start": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Planned Start"
-          },
-          "position": {
-            "enum": [
-              "no_phases",
-              "not_started",
-              "in_progress",
-              "between_phases",
-              "finished"
-            ],
-            "title": "Position",
-            "type": "string"
-          },
-          "slip_days": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Slip Days"
-          },
-          "today": {
-            "format": "date",
-            "title": "Today",
-            "type": "string"
-          },
-          "unavailable": {
-            "items": {
-              "$ref": "#/components/schemas/ForecastUnavailable"
-            },
-            "title": "Unavailable",
-            "type": "array"
-          },
-          "working_weeks": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Working Weeks"
-          }
-        },
-        "required": [
-          "estimate_id",
-          "estimate_version",
-          "today",
-          "planned_start",
-          "planned_finish",
-          "calendar_weeks",
-          "working_weeks",
-          "position",
-          "current_phase",
-          "next_phase",
-          "next_gate",
-          "forecast_finish",
-          "slip_days",
-          "phases",
-          "unavailable"
-        ],
-        "title": "TimelineForecast",
-        "type": "object"
-      },
       "TimingInfo": {
         "description": "Precise timing information for an event.",
         "properties": {
@@ -78467,7 +76712,7 @@
         "type": "object"
       },
       "WorkArtifactDetail": {
-        "description": "Single-artifact read: body + full version log + edges BOTH ways.\n\n``coord`` carries the linked work unit and its PR citations, with the same\nhonesty flags ``/candidates`` uses \u2014 see :class:`CandidateCoordLink`. It is\nALWAYS present (defaulting to ``work_unit_state: \"unlinked\"``) so a\nconsumer never has to distinguish \"the field is missing\" from \"there is no\nlink\", and it is ``unavailable`` rather than empty whenever coord could not\nbe read. ``include_coord=false`` skips the fetch, which reports\n``unavailable`` for a linked artifact \u2014 deliberately, because \"we did not\nlook\" is not \"there is nothing there\".",
+        "description": "Single-artifact read: body + version log (metadata only) + edges BOTH ways.\n\n``coord`` carries the linked work unit and its PR citations, with the same\nhonesty flags ``/candidates`` uses \u2014 see :class:`CandidateCoordLink`. It is\nALWAYS present (defaulting to ``work_unit_state: \"unlinked\"``) so a\nconsumer never has to distinguish \"the field is missing\" from \"there is no\nlink\", and it is ``unavailable`` rather than empty whenever coord could not\nbe read. ``include_coord=false`` skips the fetch, which reports\n``unavailable`` for a linked artifact \u2014 deliberately, because \"we did not\nlook\" is not \"there is nothing there\".",
         "properties": {
           "authored_at": {
             "anyOf": [
@@ -79433,7 +77678,7 @@
       },
       "WorkArtifactUpsert": {
         "additionalProperties": false,
-        "description": "Upsert payload. Identity is ``(kind, slug, source_repo)`` + the\nserver-derived organization \u2014 those three fields are the natural key,\neverything else is content or metadata that the upsert overwrites.\n\nNOTE the absence of ``organization_id``. See the module docstring.",
+        "description": "Upsert payload. Identity is ``(kind, slug, source_repo)`` + the\nserver-derived organization \u2014 those three fields are the natural key,\neverything else is content or metadata that the upsert overwrites, with\none exception: a request that omits ``intent_refs`` keeps the stored list.\n\nNOTE the absence of ``organization_id``. See the module docstring.",
         "properties": {
           "authored_at": {
             "anyOf": [
@@ -79585,7 +77830,7 @@
         "type": "object"
       },
       "WorkArtifactUpsertResponse": {
-        "description": "Upsert outcome.\n\n``changed`` says whether THIS request moved anything on the head row \u2014\nthe body (a version bump and a snapshot) or only its metadata (``title``,\n``status``, ``repos``, ``intent_refs``, ``work_unit_slug``,\n``authored_at``, ``source_path``, ``captured_by``; no version bump). A byte-identical\nre-post is the \"304-equivalent\" the plan asks for: ``changed=False``, the\n``X-Artifact-Unchanged: true`` header and an ``ETag`` of the digest. A\nliteral HTTP 304 is not used because 304 must carry no body and the\ncaller still wants the current row back \u2014 notably ``current_version``,\nwhich it can then assert did NOT move.",
+        "description": "Upsert outcome.\n\n``changed`` says whether THIS request moved anything on the head row \u2014\nthe body (a version bump and a snapshot) or only its metadata (``title``,\n``status``, ``repos``, ``intent_refs``, ``work_unit_slug``,\n``authored_at``, ``source_path``, ``captured_by``; no version bump). An\nomitted ``intent_refs`` keeps the stored list, so it never moves. A\nbyte-identical re-post is the \"304-equivalent\" the plan asks for: ``changed=False``, the\n``X-Artifact-Unchanged: true`` header and an ``ETag`` of the digest. A\nliteral HTTP 304 is not used because 304 must carry no body and the\ncaller still wants the current row back \u2014 notably ``current_version``,\nwhich it can then assert did NOT move.",
         "properties": {
           "artifact": {
             "$ref": "#/components/schemas/WorkArtifactSummary"
@@ -79608,12 +77853,8 @@
         "type": "object"
       },
       "WorkArtifactVersionRead": {
-        "description": "One immutable revision snapshot.",
+        "description": "One immutable revision snapshot's metadata, never its body.\n\nOne snapshot's body is served by ``GET /{id}/export?version_number=N``.",
         "properties": {
-          "body": {
-            "title": "Body",
-            "type": "string"
-          },
           "change_description": {
             "anyOf": [
               {
@@ -79663,7 +77904,6 @@
           "id",
           "document_id",
           "version_number",
-          "body",
           "content_sha256",
           "change_description",
           "created_by",
@@ -82721,6 +80961,56 @@
         ]
       }
     },
+    "/api/v1/admin/analytics/summary": {
+      "get": {
+        "description": "Get comprehensive analytics summary for remember_me usage and user behavior.\n\nThis endpoint provides detailed insights into:\n- Login statistics (last 7/30 days)\n- Remember me adoption rate\n- Active sessions count\n- Device mismatch count\n- Top users by activity\n- Session and security metrics\n\nArgs:\n    days: Number of days to look back for trends (default: 30)\n\nReturns:\n    Comprehensive analytics summary with login stats, remember_me adoption,\n    active sessions, security events, and top user activity",
+        "operationId": "api_v1_admin_analytics_summary_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Analytics Summary Api V1 Admin Analytics Summary Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Get Analytics Summary",
+        "tags": [
+          "admin",
+          "admin-analytics"
+        ]
+      }
+    },
     "/api/v1/admin/cleanup/run": {
       "post": {
         "description": "Manually trigger cleanup of expired sessions and old data.\n\nThis endpoint allows admins to run cleanup tasks on-demand without\nwaiting for the scheduled cron job. Useful for testing or immediate cleanup needs.",
@@ -82961,6 +81251,56 @@
         ]
       }
     },
+    "/api/v1/admin/download-analytics": {
+      "get": {
+        "description": "Get runner download analytics.\n\nReturns aggregated download statistics including:\n- Total downloads and unique downloaders\n- Downloads by country, platform, browser\n- Daily download trends\n- UTM campaign attribution\n\nQuery params:\n    - days: Number of days to look back (default 30)",
+        "operationId": "api_v1_admin_download_analytics_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Download Analytics Api V1 Admin Download Analytics Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Get Download Analytics",
+        "tags": [
+          "admin",
+          "admin-downloads"
+        ]
+      }
+    },
     "/api/v1/admin/health/blacklist": {
       "get": {
         "description": "Get token blacklist statistics.\n\nReturns:\n- Storage mode (redis/memory/disabled)\n- Number of blacklisted tokens\n- Estimated size in MB\n- Redis keys count (if Redis mode)\n- Availability status",
@@ -83019,7 +81359,7 @@
     },
     "/api/v1/admin/health/overview": {
       "get": {
-        "description": "Get comprehensive health overview with all system metrics.\n\nReturns detailed status for:\n- Redis availability and performance\n- Database connection pool and status\n- Token blacklist statistics\n- System resources (CPU, memory, disk)\n\nCached for 30 seconds to avoid overwhelming system with health checks.",
+        "description": "Get comprehensive health overview with all system metrics.\n\nReturns detailed status for:\n- Redis availability and performance\n- Database connection pool and status\n- Token blacklist statistics\n- Security warnings and suspicious activity\n- Session statistics and adoption rates\n- System resources (CPU, memory, disk)\n\nCached for 30 seconds to avoid overwhelming system with health checks.",
         "operationId": "api_v1_admin_health_overview_get",
         "responses": {
           "200": {
@@ -83067,6 +81407,62 @@
           }
         ],
         "summary": "Get Health Redis",
+        "tags": [
+          "admin",
+          "admin-health"
+        ]
+      }
+    },
+    "/api/v1/admin/health/security": {
+      "get": {
+        "description": "Get security warnings and suspicious activity alerts.\n\nReturns (last 24 hours):\n- Device fingerprint mismatches\n- New device registrations\n- Failed login attempts\n- Untrusted devices count\n- Users with multiple devices\n- Alert level and recommendations",
+        "operationId": "api_v1_admin_health_security_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityWarnings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Get Health Security",
+        "tags": [
+          "admin",
+          "admin-health"
+        ]
+      }
+    },
+    "/api/v1/admin/health/sessions": {
+      "get": {
+        "description": "Get session statistics and adoption metrics.\n\nReturns:\n- Total active sessions\n- Remember me vs standard session counts\n- Remember me adoption rate (%)\n- Average session age\n- Sessions expiring soon (within 1 hour)\n- Recent activity metrics",
+        "operationId": "api_v1_admin_health_sessions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionStats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Get Health Sessions",
         "tags": [
           "admin",
           "admin-health"
@@ -89848,7 +88244,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "description": "One beacon event, as the ingest accepts it.\n\nEvery text value is bounded, and one containing ``@`` is refused: an\naddress or an e-mail in a \"template\" means the client failed to scrub it.\nSo is one containing a control character (U+0000-U+001F or U+007F-U+009F),\na line or paragraph separator (U+2028, U+2029) or a lone surrogate\n(U+D800-U+DFFF). ``route_template`` loses any ``?\u2026`` or ``#\u2026`` before its\nlength is checked. ``request_host`` is a lower-case name of letters, digits,\n``.``, ``-`` and ``_``, or an IPv6 address in brackets, with or without a\nport of at most 65535. A browser can report other characters in a host, and\nthe beacon sends ``_`` for each. ``vital_name`` and ``vital_rating`` are\nrequired for a ``web_vital`` and are dropped from any other kind.",
+                "description": "One beacon event, as the ingest accepts it.\n\nEvery text value is bounded, and one containing ``@`` or ``%40`` is refused,\nhowever often that ``%`` was itself encoded: an address or an e-mail in a\n\"template\" means the client failed to scrub it. So is one containing a\ncontrol character (U+0000-U+001F or U+007F-U+009F), a line or paragraph\nseparator (U+2028, U+2029) or a lone surrogate (U+D800-U+DFFF).\n``route_template`` loses any ``?\u2026`` or ``#\u2026`` before its length is checked.\n``request_host`` is a lower-case name of letters, digits, ``.``, ``-`` and\n``_``, or an IPv6 address in brackets, with or without a port of at most\n65535. A browser can report other characters in a host, and the beacon sends\n``_`` for each. ``vital_name`` and ``vital_rating`` are required for a\n``web_vital`` and are dropped from any other kind.",
                 "properties": {
                   "count": {
                     "default": 1,
@@ -98468,7 +96864,7 @@
         ]
       },
       "put": {
-        "description": "Set the caller's auto-enrollment policy, creating the row on first write.\n\n``target_environment_id`` must be an environment the caller OWNS. The\ncolumn carries no FK (it is a soft reference, matching\n``machines.environment_id``), so nothing at the database level stops a\nforeign or dangling id from being stored \u2014 and the engine already treats\none defensively, falling back to the single-environment rule. That defence\nis a backstop for rows written before this route existed, not a licence to\nwrite bad ones: a stored id that silently never resolves is exactly the\nquiet no-op this phase exists to eliminate, so it is rejected here.\n\nCross-owner ids resolve to 404, not 403, so this route cannot be used to\nprobe which environment ids exist.",
+        "description": "Set the caller's auto-enrollment policy, creating the row on first write.\n\n``target_environment_id`` must be an environment the caller OWNS. The\ncolumn carries no FK (it is a soft reference), so nothing at the database level stops a\nforeign or dangling id from being stored \u2014 and the engine already treats\none defensively, falling back to the single-environment rule. That defence\nis a backstop for rows written before this route existed, not a licence to\nwrite bad ones: a stored id that silently never resolves is exactly the\nquiet no-op this phase exists to eliminate, so it is rejected here.\n\nCross-owner ids resolve to 404, not 403, so this route cannot be used to\nprobe which environment ids exist.",
         "operationId": "api_v1_devenv_auto_enroll_policy_put",
         "requestBody": {
           "content": {
@@ -100373,7 +98769,7 @@
     },
     "/api/v1/devices/connections": {
       "get": {
-        "description": "Return the device-connection audit log for the current user.",
+        "description": "Return one page of the current user's device-connection audit log.",
         "operationId": "api_v1_devices_connections_get",
         "parameters": [
           {
@@ -100422,11 +98818,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/DeviceConnectionResponse"
-                  },
-                  "title": "Response List Connections Api V1 Devices Connections Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/DeviceConnectionHistoryResponse"
                 }
               }
             },
@@ -100745,7 +99137,8 @@
     },
     "/api/v1/devices/push-devices/{push_token}": {
       "delete": {
-        "description": "Deactivate a push device (e.g., on logout).",
+        "deprecated": true,
+        "description": "Deactivate a push device by a token in the path.\n\nDeprecated: the token reaches every log that records a URL. Use\n``POST /unregister-push``. Kept for app builds that predate it.",
         "operationId": "api_v1_devices_push_devices_push_token_delete",
         "parameters": [
           {
@@ -100763,7 +99156,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "title": "Response Unregister Push Device Api V1 Devices Push Devices  Push Token  Delete"
+                  "title": "Response Unregister Push Device By Path Api V1 Devices Push Devices  Push Token  Delete"
                 }
               }
             },
@@ -100795,7 +99188,7 @@
             "CookieOrBearerScheme": []
           }
         ],
-        "summary": "Unregister Push Device",
+        "summary": "Unregister Push Device By Path",
         "tags": [
           "push-devices"
         ]
@@ -100902,6 +99295,63 @@
         "summary": "Resolve which of the caller's devices should run a piece of work",
         "tags": [
           "devices"
+        ]
+      }
+    },
+    "/api/v1/devices/unregister-push": {
+      "post": {
+        "description": "Deactivate a push notification token of the authenticated user.\n\nMobile clients call this on logout. The token travels in the body, so no\nproxy or access log records it. An unknown token answers 200 too.",
+        "operationId": "api_v1_devices_unregister_push_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushDeviceUnregister"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Unregister Push Device Api V1 Devices Unregister Push Post"
+                }
+              }
+            },
+            "description": "Push device deactivated"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Not authenticated"
+                }
+              }
+            },
+            "description": "Not authenticated"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Unregister Push Device",
+        "tags": [
+          "push-devices"
         ]
       }
     },
@@ -108600,475 +107050,6 @@
         ]
       }
     },
-    "/api/v1/known-issues": {
-      "get": {
-        "operationId": "api_v1_known_issues_get",
-        "parameters": [
-          {
-            "description": "Filter by status",
-            "in": "query",
-            "name": "status",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Filter by status",
-              "title": "Status"
-            }
-          },
-          {
-            "description": "Filter by category",
-            "in": "query",
-            "name": "category",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Filter by category",
-              "title": "Category"
-            }
-          },
-          {
-            "description": "Filter by severity",
-            "in": "query",
-            "name": "severity",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Filter by severity",
-              "title": "Severity"
-            }
-          },
-          {
-            "description": "Filter by scope type",
-            "in": "query",
-            "name": "scope_type",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Filter by scope type",
-              "title": "Scope Type"
-            }
-          },
-          {
-            "description": "Filter by scope value",
-            "in": "query",
-            "name": "scope_value",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Filter by scope value",
-              "title": "Scope Value"
-            }
-          },
-          {
-            "description": "Filter by provenance",
-            "in": "query",
-            "name": "provenance",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Filter by provenance",
-              "title": "Provenance"
-            }
-          },
-          {
-            "description": "Search title and description",
-            "in": "query",
-            "name": "search",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Search title and description",
-              "title": "Search"
-            }
-          },
-          {
-            "description": "Pagination offset",
-            "in": "query",
-            "name": "offset",
-            "required": false,
-            "schema": {
-              "default": 0,
-              "description": "Pagination offset",
-              "minimum": 0,
-              "title": "Offset",
-              "type": "integer"
-            }
-          },
-          {
-            "description": "Pagination limit",
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 50,
-              "description": "Pagination limit",
-              "maximum": 200,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/KnownIssueListResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "List known issues",
-        "tags": [
-          "known-issues"
-        ]
-      },
-      "post": {
-        "operationId": "api_v1_known_issues_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/KnownIssueCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/KnownIssueResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Create a known issue",
-        "tags": [
-          "known-issues"
-        ]
-      }
-    },
-    "/api/v1/known-issues/stats": {
-      "get": {
-        "operationId": "api_v1_known_issues_stats_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/KnownIssueStats"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Get known issue stats",
-        "tags": [
-          "known-issues"
-        ]
-      }
-    },
-    "/api/v1/known-issues/{issue_id}": {
-      "delete": {
-        "operationId": "api_v1_known_issues_issue_id_delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "issue_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Issue Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Delete a known issue",
-        "tags": [
-          "known-issues"
-        ]
-      },
-      "get": {
-        "operationId": "api_v1_known_issues_issue_id_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "issue_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Issue Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/KnownIssueResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Get a known issue",
-        "tags": [
-          "known-issues"
-        ]
-      },
-      "put": {
-        "operationId": "api_v1_known_issues_issue_id_put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "issue_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Issue Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/KnownIssueUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/KnownIssueResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Update a known issue",
-        "tags": [
-          "known-issues"
-        ]
-      }
-    },
-    "/api/v1/known-issues/{issue_id}/resolve": {
-      "post": {
-        "operationId": "api_v1_known_issues_issue_id_resolve_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "issue_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Issue Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/ResolveRequest"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Data"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/KnownIssueResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Resolve a known issue",
-        "tags": [
-          "known-issues"
-        ]
-      }
-    },
     "/api/v1/library/api-requests": {
       "get": {
         "description": "List saved API requests for the current user.",
@@ -114645,6 +112626,66 @@
           }
         ],
         "summary": "Update Composition Rule",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
+    "/api/v1/operations/coord/dependency-advisories": {
+      "get": {
+        "description": "Proxy coord's ``GET /coord/dependency-advisories`` (tenant-scoped).\n\nResponse shape is coord-authored and passed through untouched::\n\n    {\"available\": true,\n     \"census\": [{\"repo\", \"ecosystem\", \"sha\", \"db_commit\",\n                 \"state\": \"clean|vulnerable|not_applicable|unknown\",\n                 \"reason\", \"advisory_count\", \"observed_at\", \"age_secs\",\n                 \"advisories\": [{\"advisory_id\", \"package\", \"version\",\n                                 \"patched\": [...], \"severity\", \"ignored\",\n                                 \"first_seen_at\", \"last_seen_at\",\n                                 \"resolved_at\"}]}],\n     \"truncated\": bool}\n\n``truncated`` is true when coord capped the census list, so it holds more\ncensus rows than it sent. A repo with no census row is ABSENT from ``census`` \u2014 the caller renders\nan empty list as \"no census recorded yet\" (UNKNOWN), never as clean.\n\nError answers pass through verbatim, status and JSON body, for the same\nreason as :func:`get_fleet_worktree_slots`. Coord's companion route lands\nafter this one: a coord build without it answers 404, and the route is\nspecified to answer\n``503 {\"error\": \"dependency_advisories_surface_unavailable\", ...}`` until\nits migration applies, which the section names specifically rather than as\na generic proxy failure. ``repo`` is forwarded only when set,\nso an absent filter reaches coord as absent.",
+        "operationId": "api_v1_operations_coord_dependency_advisories_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "repo",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Repo"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_resolved",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Resolved",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Coord Dependency Advisories Api V1 Operations Coord Dependency Advisories Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Coord Dependency Advisories",
         "tags": [
           "operations"
         ]
@@ -129449,6 +127490,93 @@
         ]
       }
     },
+    "/api/v1/organizations/invitations/decline": {
+      "post": {
+        "description": "Decline an invitation, expired or not. Its row is deleted.",
+        "operationId": "api_v1_organizations_invitations_decline_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationAccept"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Decline Invitation",
+        "tags": [
+          "organizations"
+        ]
+      }
+    },
+    "/api/v1/organizations/invitations/preview": {
+      "post": {
+        "description": "Show the invited person their invitation, whatever state it is in.",
+        "operationId": "api_v1_organizations_invitations_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationAccept"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationPreviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Preview Invitation",
+        "tags": [
+          "organizations"
+        ]
+      }
+    },
     "/api/v1/organizations/{organization_id}": {
       "delete": {
         "description": "Delete organization (owner only).",
@@ -129723,6 +127851,58 @@
           }
         ],
         "summary": "Create Invitation",
+        "tags": [
+          "organizations"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organization_id}/invitations/{invitation_id}": {
+      "delete": {
+        "description": "Cancel an invitation nobody has accepted. Requires admin role.",
+        "operationId": "api_v1_organizations_organization_id_invitations_invitation_id_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "invitation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invitation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Cancel Invitation",
         "tags": [
           "organizations"
         ]
@@ -130940,57 +129120,6 @@
         ]
       }
     },
-    "/api/v1/overview/estimates/{estimate_id}/forecast": {
-      "get": {
-        "description": "Where the delivery stands against the plan: the current phase, the next\ngate, the forecast finish and its slip. Computed on read against today\n(UTC); readable by any member. A figure that cannot be produced is null\nand named in ``unavailable``, never 0.",
-        "operationId": "api_v1_overview_estimates_estimate_id_forecast_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "estimate_id",
-            "required": true,
-            "schema": {
-              "title": "Estimate Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TimelineForecast"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          },
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Read Forecast",
-        "tags": [
-          "overview"
-        ]
-      }
-    },
     "/api/v1/overview/estimates/{estimate_id}/rollup": {
       "get": {
         "description": "Every derived planned figure, computed on read. Readable by any member.\n\nThe shape is documented on\n:func:`app.services.overview_rollup.compute_rollup`. Money is an integer\ncount of micros; every other decimal is a STRING, so nothing in the money\nor effort path ever passes through a float. Figures whose inputs are\nmissing are ``null`` and appear in ``unavailable`` with a machine\n``reason`` and a sentence \u2014 never 0.",
@@ -131714,286 +129843,6 @@
         ]
       }
     },
-    "/api/v1/overview/milestones": {
-      "get": {
-        "operationId": "api_v1_overview_milestones_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MilestonesList"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          },
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "List Milestones",
-        "tags": [
-          "overview",
-          "overview:milestones"
-        ]
-      },
-      "post": {
-        "operationId": "api_v1_overview_milestones_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MilestoneCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MilestonesItem"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          },
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Create Milestones",
-        "tags": [
-          "overview",
-          "overview:milestones"
-        ]
-      }
-    },
-    "/api/v1/overview/milestones/{record_id}": {
-      "delete": {
-        "operationId": "api_v1_overview_milestones_record_id_delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "record_id",
-            "required": true,
-            "schema": {
-              "title": "Record Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "If-Match",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "If-Match"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          },
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Delete Milestones",
-        "tags": [
-          "overview",
-          "overview:milestones"
-        ]
-      },
-      "get": {
-        "operationId": "api_v1_overview_milestones_record_id_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "record_id",
-            "required": true,
-            "schema": {
-              "title": "Record Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MilestonesItem"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          },
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Get Milestones",
-        "tags": [
-          "overview",
-          "overview:milestones"
-        ]
-      },
-      "patch": {
-        "operationId": "api_v1_overview_milestones_record_id_patch",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "record_id",
-            "required": true,
-            "schema": {
-              "title": "Record Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "If-Match",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "If-Match"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MilestoneUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MilestonesItem"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          },
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Update Milestones",
-        "tags": [
-          "overview",
-          "overview:milestones"
-        ]
-      }
-    },
     "/api/v1/overview/objectives": {
       "get": {
         "description": "What the project is aiming for, and how each measure is doing.\n\nReadable by any member of the active project holding a team role, under\nthe ``intent_documents`` resource's own rule (``coord_admin``). A member\nwithout a team role is refused with 403 ``not_shared_with_you``, because\nthis route declares no outside read: it joins every metric with coord's\nfindings, and those are not filtered per shared document. The Summary\nfalls back to its plain list for such a reader. A device principal gets the typed 403\n``device_not_supported_for_coord_backed_resource`` before anything is\nread. Coord authorizes the forwarded bearer on every upstream read, so\nthis route widens nothing. A gap upstream is a ``sources`` entry and an\nUNKNOWN on what it touches, never an error page and never a blank.",
@@ -132542,162 +130391,6 @@
         "tags": [
           "overview",
           "overview:pages"
-        ]
-      }
-    },
-    "/api/v1/overview/phase-progress": {
-      "get": {
-        "operationId": "api_v1_overview_phase_progress_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PhaseProgressList"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          },
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "List Phase Progress",
-        "tags": [
-          "overview",
-          "overview:phase-progress"
-        ]
-      }
-    },
-    "/api/v1/overview/phase-progress/{record_id}": {
-      "get": {
-        "operationId": "api_v1_overview_phase_progress_record_id_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "record_id",
-            "required": true,
-            "schema": {
-              "title": "Record Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PhaseProgressItem"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          },
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Get Phase Progress",
-        "tags": [
-          "overview",
-          "overview:phase-progress"
-        ]
-      },
-      "patch": {
-        "operationId": "api_v1_overview_phase_progress_record_id_patch",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "record_id",
-            "required": true,
-            "schema": {
-              "title": "Record Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "If-Match",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "If-Match"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PhaseProgressUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PhaseProgressItem"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          },
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Update Phase Progress",
-        "tags": [
-          "overview",
-          "overview:phase-progress"
         ]
       }
     },
@@ -135565,7 +133258,7 @@
         ]
       },
       "post": {
-        "description": "Insert or update one artifact.\n\nUnchanged content keeps the version log: neither ``current_version`` nor\na snapshot moves, and the response carries an ``ETag`` of the digest.\nThat is the plan's \"304-equivalent\" \u2014 a literal 304 cannot carry the body\nthe caller needs to assert the version did not move. The head row's\nMETADATA (``title``, ``status``, ``repos``, ``intent_refs``,\n``work_unit_slug``, ``authored_at``, ``source_path``, ``captured_by``) is\nstill stored when\nit differs, so ``changed`` reports whether THIS request moved anything:\na byte-identical re-post answers ``changed=false`` with\n``X-Artifact-Unchanged: true``; a corrected ``status`` against a stored\nbody answers ``changed=true`` and no header, with the version untouched.\n\n**``tenant_id`` / ``tenant_source`` are NOT in that list, deliberately.**\nThey are not ordinary payload metadata: they are resolved from the\nCREDENTIAL (:func:`_resolve_tenant`), and a write that asserts no tenant\nPRESERVES what the row already holds rather than overwriting it with\n``unknown`` (:func:`~app.crud.work_artifact._settle_tenant`). Absence of\nevidence is not evidence of absence, so an unattributed re-scan cannot\nblank a recorded tenant \u2014 nor clear a contested flag.",
+        "description": "Insert or update one artifact.\n\nUnchanged content keeps the version log: neither ``current_version`` nor\na snapshot moves, and the response carries an ``ETag`` of the digest.\nThat is the plan's \"304-equivalent\" \u2014 a literal 304 cannot carry the body\nthe caller needs to assert the version did not move. The head row's\nMETADATA (``title``, ``status``, ``repos``, ``intent_refs``,\n``work_unit_slug``, ``authored_at``, ``source_path``, ``captured_by``) is\nstill stored when\nit differs, so ``changed`` reports whether THIS request moved anything:\na byte-identical re-post answers ``changed=false`` with\n``X-Artifact-Unchanged: true``; a corrected ``status`` against a stored\nbody answers ``changed=true`` and no header, with the version untouched.\n\n**``tenant_id`` / ``tenant_source`` are NOT in that list, deliberately.**\nThey are not ordinary payload metadata: they are resolved from the\nCREDENTIAL (:func:`_resolve_tenant`), and a write that asserts no tenant\nPRESERVES what the row already holds rather than overwriting it with\n``unknown`` (:func:`~app.crud.work_artifact._settle_tenant`). Absence of\nevidence is not evidence of absence, so an unattributed re-scan cannot\nblank a recorded tenant \u2014 nor clear a contested flag.\n\nA request that omits ``intent_refs`` keeps the stored list, whether or not\nthe body changed; ``[]`` clears it and ``null`` is a 422. Every other\nmetadata field is replaced by the request, omitted or not.",
         "operationId": "api_v1_plan_library_post",
         "requestBody": {
           "content": {
@@ -136524,7 +134217,7 @@
     },
     "/api/v1/plan-library/reconciliation": {
       "get": {
-        "description": "Three writers share one fact \u2014 \"is this plan done?\" \u2014 and none reads the others.\n\n* **axis A** \u2014 coord ``work_units.status``, the STORED column.\n* **axis B** \u2014 the plan document's status stamp. **Here that is the\n  ARTIFACT STORE**, and every response says so in ``document_axis_source``.\n* **axis C** \u2014 coord's DERIVED ``delivery`` verdict\n  (``{shipped, evidence_complete, evidence_gaps}``), re-derived per read\n  and forwarded verbatim. Web never re-derives it (D4).\n\nThe classification is a first-match-wins cascade of twelve members whose\nORDER is part of the spec (D6), vendored from qontinui-dev-notes together\nwith its test vectors and pinned by digest (D7). Two properties the order\nbuys mechanically rather than by comment: ``EVIDENCE_INCOMPLETE`` precedes\nevery arm that reads ``shipped``, and the two AGREE members are LAST, so no\nunreadable axis can fall through into agreement.\n\n**Read ``evidence_complete`` before ``shipped``.** When it is false,\n``shipped: false`` means coord COULD NOT ESTABLISH delivery \u2014 UNKNOWN, not\n\"undelivered\". The two demand opposite responses.\n\n**What this surface's document axis cannot do.** ``agent.work_artifacts``\nis sparse (18 plan bodies against ~1500 addressable stems on 2026-09-03)\nand can be silently FROZEN: the runner's body sync is constructed only\nunder ``QONTINUI_PLAN_LIBRARY_SYNC=1`` and gated again on the tenant's\n``plan_capture`` dial, and a store frozen weeks ago looks identical to an\nempty one. A comparator that read that as agreement would manufacture\nfleet-wide FALSE AGREEMENT. So a stem with no artifact classifies UNKNOWN,\nnever AGREE, ``document_axis_complete`` reports it at both row and response\nlevel, and the body is REFUSED if any such row carried another verdict. The\ngit-side reconciler in qontinui-dev-notes is the primary surface precisely\nbecause its axis B is ``origin/main`` of the plans repo (D1).\n\n**Axis C is per-page, and the off-page rows are counted, not dropped.**\nCoord has no bulk delivery door; the per-unit read measured 0.145 s median\n/ 0.192 s p95 over 1421 units, so a corpus-wide axis C is ~4.5 minutes and\nno request can pay it (Phase 0.1). Every row outside the returned page is\nclassified ``UNKNOWN_AXIS_UNREADABLE`` with the reason naming axis C, and\nstays in the denominator. Page through the corpus to derive it row by row.\n\n**The facet block is the answer, not the item list** (D3): exhaustive\nfacets INCLUDING the zeros, an explicit denominator that equals their sum,\nand ``corpus_complete`` with every blind spot named. \"No rows of class X\"\nis a stated fact here rather than an absence.\n\nThis route WRITES NOTHING. It has no status write, no worker and no\n``shipped`` write anywhere \u2014 ``shipped`` is derived, and a direct write is\na ``422 status_is_derived`` on coord's side. Where the reconciler finds\ndrift, the correction path is the existing ``plan-steward`` (D5).\n\n**``q`` narrows the population, not the page.** The stem population is\ncoord units \u222a artifacts, so the list route's ``q`` cannot be applied as a\nsingle SQL predicate. It is applied with the SAME semantics in two halves\nbefore paging: the slug arm (:func:`~app.crud.work_artifact.stem_matches_q`,\na literal case-insensitive substring of the stem) and the full-text arm\nover the stem's artifacts\n(:func:`~app.crud.work_artifact.plan_artifact_ids_matching_q`). A stem\ncoord knows about but the artifact store does not is therefore matchable\nby slug only \u2014 there is no body for the full-text arm to read. Under\n``q``, ``total``, every facet and every completeness count describe the\nFILTERED population; the response echoes ``q`` so a consumer can tell.\n\n**Axis A carries coord's per-unit annotations.** ``status_class``,\n``vet_state`` and ``vet_checked_at`` are forwarded from coord's list row; under\n``include_custody`` the unit's ``live_sessions`` arrive with coord's\n``custody`` resolution, and ``custody_resolved`` says whether coord\nactually resolved them. Each absent value is UNKNOWN, never a default.\n\nCoord is reached over its HTTP API only; nothing here touches coord's\nPostgres (module invariant 4, enforced by\n``tests/test_coord_schema_boundary_guard.py``).\n\n**The page is a keyset walk over the stems** (plan\n``2026-09-05-every-bounded-read-is-a-page-that-reads-as-a-corpus``\nPhase 4): each stem's position is a pure function of the stem\n(:func:`~app.crud.work_artifact.stem_position` \u2014 its date prefix, then a\nuuid5 tiebreak), so a stem added or removed between two requests can no\nlonger shift the window the way ``offset`` did. The facets still cover\nthe WHOLE population on every page; ``facets.denominator`` is its size,\nand ``total`` counts the stems from this page's start.\n\n**Cost.** Coord's list is walked at most once per\n:data:`_RECONCILE_UNITS_TTL_S` per caller identity, and\n``work_unit_population_age_s`` states how old the walk behind this answer\nis. Axis C is always read live. Full rows are built for the page only; the\nfacets tally the rest (:func:`_tally_off_page`). Every response carries its\nper-stage timing in a ``Server-Timing`` header, and the same numbers go to\nthe ``plan_library.reconciliation_timing`` log event. The document read and\nthe coord walk run together, so those two stages overlap.",
+        "description": "Three writers share one fact \u2014 \"is this plan done?\" \u2014 and none reads the others.\n\n* **axis A** \u2014 coord ``work_units.status``, the STORED column.\n* **axis B** \u2014 the plan document's status stamp. **Here that is the\n  ARTIFACT STORE**, and every response says so in ``document_axis_source``.\n* **axis C** \u2014 coord's DERIVED ``delivery`` verdict\n  (``{shipped, evidence_complete, evidence_gaps}``), re-derived per read\n  and forwarded verbatim. Web never re-derives it (D4).\n\nThe classification is a first-match-wins cascade of twelve members whose\nORDER is part of the spec (D6), vendored from qontinui-dev-notes together\nwith its test vectors and pinned by digest (D7). Two properties the order\nbuys mechanically rather than by comment: ``EVIDENCE_INCOMPLETE`` precedes\nevery arm that reads ``shipped``, and the two AGREE members are LAST, so no\nunreadable axis can fall through into agreement.\n\n**Read ``evidence_complete`` before ``shipped``.** When it is false,\n``shipped: false`` means coord COULD NOT ESTABLISH delivery \u2014 UNKNOWN, not\n\"undelivered\". The two demand opposite responses.\n\n**What this surface's document axis cannot do.** ``agent.work_artifacts``\nis sparse (18 plan bodies against ~1500 addressable stems on 2026-09-03)\nand can be silently FROZEN: the runner's body sync is constructed only\nunder ``QONTINUI_PLAN_LIBRARY_SYNC=1`` and gated again on the tenant's\n``plan_capture`` dial, and a store frozen weeks ago looks identical to an\nempty one. A comparator that read that as agreement would manufacture\nfleet-wide FALSE AGREEMENT. So a stem with no artifact classifies UNKNOWN,\nnever AGREE, ``document_axis_complete`` reports it at both row and response\nlevel, and the body is REFUSED if any such row carried another verdict. The\ngit-side reconciler in qontinui-dev-notes is the primary surface precisely\nbecause its axis B is ``origin/main`` of the plans repo (D1).\n\n**Axis C is per-page, and the off-page rows are counted, not dropped.**\nCoord has no bulk delivery door; the per-unit read measured 0.145 s median\n/ 0.192 s p95 over 1421 units, so a corpus-wide axis C is ~4.5 minutes and\nno request can pay it (Phase 0.1). Every row outside the returned page is\nclassified ``UNKNOWN_AXIS_UNREADABLE`` with the reason naming axis C, and\nstays in the denominator. Page through the corpus to derive it row by row.\n\n**The facet block is the answer, not the item list** (D3): exhaustive\nfacets INCLUDING the zeros, an explicit denominator that equals their sum,\nand ``corpus_complete`` with every blind spot named. \"No rows of class X\"\nis a stated fact here rather than an absence.\n\nThis route WRITES NOTHING. It has no status write, no worker and no\n``shipped`` write anywhere \u2014 ``shipped`` is derived, and a direct write is\na ``422 status_is_derived`` on coord's side. Where the reconciler finds\ndrift, the correction path is the existing ``plan-steward`` (D5).\n\n**``q`` narrows the population, not the page.** The stem population is\ncoord units \u222a artifacts, so the list route's ``q`` cannot be applied as a\nsingle SQL predicate. It is applied with the SAME semantics in two halves\nbefore paging: the slug arm (:func:`~app.crud.work_artifact.stem_matches_q`,\na literal case-insensitive substring of the stem) and the full-text arm\nover the stem's artifacts\n(:func:`~app.crud.work_artifact.plan_artifact_ids_matching_q`). A stem\ncoord knows about but the artifact store does not is therefore matchable\nby slug only \u2014 there is no body for the full-text arm to read. Under\n``q``, ``total``, every facet and every completeness count describe the\nFILTERED population; the response echoes ``q`` so a consumer can tell.\n\n**Axis A carries coord's per-unit annotations.** ``status_class``,\n``vet_state`` and ``vet_checked_at`` are forwarded from coord's list row; under\n``include_custody`` the unit's ``live_sessions`` arrive with coord's\n``custody`` resolution, and ``custody_resolved`` says whether coord\nactually resolved them. Each absent value is UNKNOWN, never a default.\n\nCoord is reached over its HTTP API only; nothing here touches coord's\nPostgres (module invariant 4, enforced by\n``tests/test_coord_schema_boundary_guard.py``).\n\n**The page is a keyset walk over the stems** (plan\n``2026-09-05-every-bounded-read-is-a-page-that-reads-as-a-corpus``\nPhase 4): each stem's position is a pure function of the stem\n(:func:`~app.crud.work_artifact.stem_position` \u2014 its date prefix, then a\nuuid5 tiebreak), so a stem added or removed between two requests can no\nlonger shift the window the way ``offset`` did. The facets still cover\nthe WHOLE population on every page; ``facets.denominator`` is its size,\nand ``total`` counts the stems from this page's start.\n\n**Cost.** Coord's list is walked at most once per\n:data:`~app.services.plan_library.coord_probe._RECONCILE_UNITS_TTL_S` per caller identity, and\n``work_unit_population_age_s`` states how old the walk behind this answer\nis. Axis C is always read live. Full rows are built for the page only; the\nfacets tally the rest\n(:func:`~app.services.plan_library.reconciliation._tally_off_page`). Every\nresponse carries its per-stage timing in a ``Server-Timing`` header, and the same numbers go to\nthe ``plan_library.reconciliation_timing`` log event. The document read and\nthe coord walk run together, so those two stages overlap.",
         "operationId": "api_v1_plan_library_reconciliation_get",
         "parameters": [
           {
@@ -137324,7 +135017,7 @@
     },
     "/api/v1/projects/{project_id}": {
       "delete": {
-        "description": "Delete a project.\n\nRequires admin permission on the project (typically only owner has this).",
+        "description": "Delete a project.\n\nRequires admin permission on the project (typically only owner has this).\nA project locked by another user is not deleted.",
         "operationId": "api_v1_projects_project_id_delete",
         "parameters": [
           {
@@ -137382,6 +135075,28 @@
             },
             "description": "Project not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": "CONFLICT",
+                  "message": "Project was not deleted: rows in ai_prompt_templates still depend on it. Nothing was removed.",
+                  "refusal": {
+                    "code": "conflict",
+                    "detail": "Project was not deleted: rows in ai_prompt_templates still depend on it. Nothing was removed.",
+                    "discriminator": "delete_blocked_by_dependents",
+                    "glossary_terms": [],
+                    "next_action": {
+                      "kind": "fix_request"
+                    },
+                    "observed_at": "2026-01-01T12:00:00+00:00",
+                    "source": "web_backend"
+                  }
+                }
+              }
+            },
+            "description": "Rows in another table still depend on the project; nothing was removed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -137391,6 +135106,25 @@
               }
             },
             "description": "Validation Error"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": "RESOURCE_LOCKED",
+                  "lock_info": {
+                    "expires_at": "2026-01-01T12:00:00+00:00",
+                    "lock_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    "locked_by": "user@example.com",
+                    "locked_by_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+                    "resource_id": "550e8400-e29b-41d4-a716-446655440000",
+                    "resource_type": "project"
+                  },
+                  "message": "Project is currently locked by another user"
+                }
+              }
+            },
+            "description": "Project is locked by another user; nothing was changed"
           }
         },
         "security": [
@@ -137551,11 +135285,10 @@
             "content": {
               "application/json": {
                 "example": {
-                  "detail": {
-                    "current_version": 6,
-                    "expected_version": 5,
-                    "message": "Version conflict: project was modified"
-                  }
+                  "current_version": 6,
+                  "error": "CONFLICT",
+                  "expected_version": 5,
+                  "message": "Version conflict: project was modified"
                 }
               }
             },
@@ -137570,6 +135303,25 @@
               }
             },
             "description": "Validation Error"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": "RESOURCE_LOCKED",
+                  "lock_info": {
+                    "expires_at": "2026-01-01T12:00:00+00:00",
+                    "lock_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    "locked_by": "user@example.com",
+                    "locked_by_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+                    "resource_id": "550e8400-e29b-41d4-a716-446655440000",
+                    "resource_type": "project"
+                  },
+                  "message": "Project is currently locked by another user"
+                }
+              }
+            },
+            "description": "Project is locked by another user; nothing was changed"
           }
         },
         "security": [
@@ -144147,311 +141899,6 @@
         "summary": "Export State Machine",
         "tags": [
           "state-discovery-results"
-        ]
-      }
-    },
-    "/api/v1/projects/{project_id}/state-machine-configs": {
-      "get": {
-        "description": "List state machine configs for a project.",
-        "operationId": "api_v1_projects_project_id_state_machine_configs_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 50,
-              "maximum": 200,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "offset",
-            "required": false,
-            "schema": {
-              "default": 0,
-              "minimum": 0,
-              "title": "Offset",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StateMachineConfigListResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "List Configs",
-        "tags": [
-          "state-machine-configs"
-        ]
-      },
-      "post": {
-        "description": "Create a new state machine config.",
-        "operationId": "api_v1_projects_project_id_state_machine_configs_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StateMachineConfigCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StateMachineConfigResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Create Config",
-        "tags": [
-          "state-machine-configs"
-        ]
-      }
-    },
-    "/api/v1/projects/{project_id}/state-machine-configs/{config_id}": {
-      "delete": {
-        "description": "Delete a state machine config.",
-        "operationId": "api_v1_projects_project_id_state_machine_configs_config_id_delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "config_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Config Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Delete Config",
-        "tags": [
-          "state-machine-configs"
-        ]
-      },
-      "get": {
-        "description": "Get a state machine config by ID.",
-        "operationId": "api_v1_projects_project_id_state_machine_configs_config_id_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "config_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Config Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StateMachineConfigResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Get Config",
-        "tags": [
-          "state-machine-configs"
-        ]
-      },
-      "put": {
-        "description": "Update a state machine config.",
-        "operationId": "api_v1_projects_project_id_state_machine_configs_config_id_put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "config_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Config Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StateMachineConfigUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StateMachineConfigResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Update Config",
-        "tags": [
-          "state-machine-configs"
         ]
       }
     },
@@ -152038,7 +149485,7 @@
         ]
       },
       "post": {
-        "description": "Create a new task run. Called by runner when starting a task.",
+        "description": "Create a new task run. Called by runner when starting a task. Posting a run you already own returns it.",
         "operationId": "api_v1_task_runs_post",
         "requestBody": {
           "content": {
@@ -152435,20 +149882,20 @@
         "parameters": [
           {
             "in": "path",
-            "name": "task_run_id",
-            "required": true,
-            "schema": {
-              "title": "Task Run Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
             "name": "automation_id",
             "required": true,
             "schema": {
               "format": "uuid",
               "title": "Automation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task_run_id",
+            "required": true,
+            "schema": {
+              "title": "Task Run Id",
               "type": "string"
             }
           }
@@ -152633,20 +150080,19 @@
         "parameters": [
           {
             "in": "path",
-            "name": "task_run_id",
+            "name": "question_id",
             "required": true,
             "schema": {
-              "title": "Task Run Id",
+              "title": "Question Id",
               "type": "string"
             }
           },
           {
             "in": "path",
-            "name": "question_id",
+            "name": "task_run_id",
             "required": true,
             "schema": {
-              "format": "uuid",
-              "title": "Question Id",
+              "title": "Task Run Id",
               "type": "string"
             }
           }
@@ -152796,7 +150242,7 @@
         ]
       },
       "post": {
-        "description": "Sync a batch of findings. Creates new or updates existing based on signature_hash.",
+        "description": "Sync a batch of findings. Creates new or updates existing based on signature_hash or id.",
         "operationId": "api_v1_task_runs_task_run_id_findings_post",
         "parameters": [
           {
@@ -152863,20 +150309,20 @@
         "parameters": [
           {
             "in": "path",
-            "name": "task_run_id",
-            "required": true,
-            "schema": {
-              "title": "Task Run Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
             "name": "finding_id",
             "required": true,
             "schema": {
               "format": "uuid",
               "title": "Finding Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task_run_id",
+            "required": true,
+            "schema": {
+              "title": "Task Run Id",
               "type": "string"
             }
           }
@@ -152931,20 +150377,20 @@
         "parameters": [
           {
             "in": "path",
-            "name": "task_run_id",
-            "required": true,
-            "schema": {
-              "title": "Task Run Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
             "name": "finding_id",
             "required": true,
             "schema": {
               "format": "uuid",
               "title": "Finding Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task_run_id",
+            "required": true,
+            "schema": {
+              "title": "Task Run Id",
               "type": "string"
             }
           }
@@ -153107,20 +150553,20 @@
         "parameters": [
           {
             "in": "path",
-            "name": "task_run_id",
-            "required": true,
-            "schema": {
-              "title": "Task Run Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
             "name": "session_number",
             "required": true,
             "schema": {
               "title": "Session Number",
               "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task_run_id",
+            "required": true,
+            "schema": {
+              "title": "Task Run Id",
+              "type": "string"
             }
           }
         ],
@@ -153174,19 +150620,19 @@
         "parameters": [
           {
             "in": "path",
-            "name": "task_run_id",
+            "name": "checkpoint_id",
             "required": true,
             "schema": {
-              "title": "Task Run Id",
+              "title": "Checkpoint Id",
               "type": "string"
             }
           },
           {
             "in": "path",
-            "name": "checkpoint_id",
+            "name": "task_run_id",
             "required": true,
             "schema": {
-              "title": "Checkpoint Id",
+              "title": "Task Run Id",
               "type": "string"
             }
           }
@@ -156608,6 +154054,28 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": "CONFLICT",
+                  "message": "User was not deleted: rows in organizations still depend on it. Nothing was removed.",
+                  "refusal": {
+                    "code": "conflict",
+                    "detail": "User was not deleted: rows in organizations still depend on it. Nothing was removed.",
+                    "discriminator": "delete_blocked_by_dependents",
+                    "glossary_terms": [],
+                    "next_action": {
+                      "kind": "fix_request"
+                    },
+                    "observed_at": "2026-01-01T12:00:00+00:00",
+                    "source": "web_backend"
+                  }
+                }
+              }
+            },
+            "description": "Rows in another table still depend on the user; nothing was removed"
           },
           "422": {
             "content": {

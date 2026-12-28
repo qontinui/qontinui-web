@@ -13,6 +13,7 @@ import type { Runner } from "@qontinui/shared-types";
 import type { RunnerStatusEvent } from "@qontinui/shared-types/tauri-events";
 import { runnerService, httpClient } from "@/services/service-factory";
 import { createLogger } from "@/lib/logger";
+import { isReachable, ONLINE_STATUS_FILTER } from "@/lib/runners/reachability";
 import { openBearerWebSocket } from "@/lib/ws-bearer";
 
 const log = createLogger("RealtimeConnections");
@@ -23,9 +24,12 @@ const log = createLogger("RealtimeConnections");
 
 interface RealtimeConnectionsContextValue {
   /**
-   * Runners that are reachable right now — derivedStatus is one of
-   * `healthy`, `degraded`, or `starting`. Backed by `GET /api/v1/devices`
-   * (status filter) plus the `/runners/status` WebSocket push channel.
+   * Runners that are reachable right now, as `isReachable()` defines it.
+   * Backed by `GET /api/v1/devices` (status filter) plus the
+   * `/runners/status` WebSocket push channel, whose `initial_state` carries
+   * EVERY paired runner and is filtered here. A runner whose socket closes
+   * leaves at once, since no work can be relayed to it; the next load brings
+   * it back while its heartbeat still reads as reachable.
    */
   runners: Runner[];
   isConnected: boolean;
@@ -84,8 +88,6 @@ const RealtimeConnectionsContext = createContext<
 
 const MAX_RECONNECT_ATTEMPTS = 5;
 const POLLING_INTERVAL_MS = 30000;
-/** Status filter for "online" runners — anything actively reachable. */
-const ONLINE_STATUS_FILTER = "healthy,degraded,starting";
 
 export function RealtimeConnectionsProvider({
   children,
@@ -106,7 +108,9 @@ export function RealtimeConnectionsProvider({
   // Fetch runners via REST API (used for initial load and polling fallback)
   const fetchRunners = useCallback(async () => {
     try {
-      const data = await runnerService.getRunners(ONLINE_STATUS_FILTER);
+      const data = (
+        await runnerService.getRunners(ONLINE_STATUS_FILTER)
+      ).filter(isReachable);
       setRunners(data);
       setLoaded(true);
       setLoadError(null);
@@ -255,7 +259,7 @@ export function RealtimeConnectionsProvider({
             // type). The Python emitter serializes via the matching
             // `qontinui_schemas.runner.Runner` Pydantic model, so the
             // cast is safe at runtime.
-            setRunners(message.runners as Runner[]);
+            setRunners((message.runners as Runner[]).filter(isReachable));
             setLoaded(true);
             setIsLoading(false);
           } else if (message.type === "runner_connected") {
