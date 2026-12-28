@@ -2133,6 +2133,17 @@ def _edge_correction_conflict(
     )
 
 
+def _correction_target_not_found(to_id: UUID) -> HTTPException:
+    """The 404 for a correction whose new ``to_id`` the caller cannot see."""
+    return refusal_error(
+        status.HTTP_404_NOT_FOUND,
+        RefusalCode.not_found,
+        NextActionKind.fix_request,
+        f"Work artifact not found: {to_id}",
+        discriminator="edge_correction_target_not_found",
+    )
+
+
 # NOTE: declared BEFORE ``/{artifact_id}/kind``, same reason as the PATCH above.
 @router.put(
     "/edges/{edge_id}",
@@ -2194,21 +2205,23 @@ async def correct_work_artifact_edge(
     """
     open_target_ok = payload.relation in RELATIONS_ALLOWING_OPEN_TARGET
     if payload.to_id is None and not open_target_ok:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=(
-                f"Relation '{payload.relation}' requires a target: supply "
-                f"'to_id'. Only '{SPAWNED_FOLLOWUP_RELATION}' may be recorded "
-                "with no far end, because the work it names has no artifact yet."
-            ),
+        raise refusal_error(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            RefusalCode.invalid_request,
+            NextActionKind.fix_request,
+            f"Relation '{payload.relation}' requires a target: supply "
+            f"'to_id'. Only '{SPAWNED_FOLLOWUP_RELATION}' may be recorded "
+            "with no far end, because the work it names has no artifact yet.",
+            discriminator="edge_correction_target_required",
         )
     if open_target_ok and is_blank(payload.note):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=(
-                f"'{SPAWNED_FOLLOWUP_RELATION}' requires a non-empty 'note': it "
-                "is the record of what was surfaced."
-            ),
+        raise refusal_error(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            RefusalCode.invalid_request,
+            NextActionKind.fix_request,
+            f"'{SPAWNED_FOLLOWUP_RELATION}' requires a non-empty 'note': it "
+            "is the record of what was surfaced.",
+            discriminator="edge_correction_note_required",
         )
 
     org_id = await _resolve_org_id(db, current_user)
@@ -2220,20 +2233,18 @@ async def correct_work_artifact_edge(
     peer: WorkArtifact | None = None
     if payload.to_id is not None:
         if payload.to_id == edge.from_id:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=(
-                    "An artifact cannot be linked to itself: a 'depends_on' "
-                    "self-edge makes the artifact its own unmet dependency and "
-                    "it can never appear as ready in /candidates."
-                ),
+            raise refusal_error(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                RefusalCode.invalid_request,
+                NextActionKind.fix_request,
+                "An artifact cannot be linked to itself: a 'depends_on' "
+                "self-edge makes the artifact its own unmet dependency and "
+                "it can never appear as ready in /candidates.",
+                discriminator="edge_correction_self_edge",
             )
         peer = await crud.get_artifact(db, payload.to_id, org_id=org_id)
         if peer is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Work artifact not found: {payload.to_id}",
-            )
+            raise _correction_target_not_found(payload.to_id)
 
     actor = _actor(current_user)
     try:
@@ -2249,10 +2260,7 @@ async def correct_work_artifact_edge(
     except identity_crud.FollowupVanished as exc:
         raise _edge_not_found(edge_id) from exc
     except correction_crud.EdgeCorrectionTargetVanished as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Work artifact not found: {exc.to_id}",
-        ) from exc
+        raise _correction_target_not_found(exc.to_id) from exc
     except (
         correction_crud.EdgeCorrectionConflict,
         correction_crud.EdgeCorrectionRefused,
