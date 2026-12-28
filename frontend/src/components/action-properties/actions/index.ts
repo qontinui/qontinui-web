@@ -12,6 +12,7 @@ export { ClickActionProperties } from "./ClickActionProperties";
 export {
   MouseMoveProperties,
   MouseButtonProperties,
+  SimpleClickProperties,
 } from "./MouseActionProperties";
 export { KeyboardActionProperties } from "./KeyboardActionProperties";
 export { DragActionProperties } from "./DragActionProperties";
@@ -50,6 +51,7 @@ import { ClickActionProperties } from "./ClickActionProperties";
 import {
   MouseMoveProperties,
   MouseButtonProperties,
+  SimpleClickProperties,
 } from "./MouseActionProperties";
 import { KeyboardActionProperties } from "./KeyboardActionProperties";
 import { DragActionProperties } from "./DragActionProperties";
@@ -85,6 +87,10 @@ actionConfigRegistry.register("FIND", FindActionProperties);
 actionConfigRegistry.register("FIND_STATE", FindStateActionProperties);
 actionConfigRegistry.register("RAG_FIND", RagFindActionProperties);
 actionConfigRegistry.register("CLICK", ClickActionProperties);
+actionConfigRegistry.registerMultiple(
+  ["DOUBLE_CLICK", "RIGHT_CLICK"],
+  SimpleClickProperties
+);
 actionConfigRegistry.register("MOUSE_MOVE", MouseMoveProperties);
 actionConfigRegistry.registerMultiple(
   ["MOUSE_DOWN", "MOUSE_UP"],

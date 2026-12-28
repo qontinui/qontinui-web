@@ -6,12 +6,23 @@
  */
 
 import { ActionType, ActionConfigMap } from "./action-types";
+import type { ClickActionConfig } from "./configs/mouse-actions";
+
+/** Click types that the add-action menus offer beside CLICK. */
+interface ClickVariantConfigs {
+  DOUBLE_CLICK: ClickActionConfig;
+  RIGHT_CLICK: ClickActionConfig;
+}
+
+type DefaultConfigMap = ActionConfigMap & ClickVariantConfigs;
 
 /**
  * What a new action of each type starts with, in the fields that the qontinui
  * library reads. A setting that the user has to choose is empty.
  */
-const DEFAULT_CONFIGS: { [T in ActionType]: () => ActionConfigMap[T] } = {
+const DEFAULT_CONFIGS: {
+  [T in ActionType | keyof ClickVariantConfigs]: () => DefaultConfigMap[T];
+} = {
   // Find actions
   FIND: () => ({ target: { type: "image", imageIds: [] } }),
   FIND_STATE: () => ({ stateIds: [], outputVariable: "" }),
@@ -32,7 +43,9 @@ const DEFAULT_CONFIGS: { [T in ActionType]: () => ActionConfigMap[T] } = {
     mouseButton: "LEFT",
     numberOfClicks: 1,
   }),
-  MOUSE_MOVE: () => ({ target: { type: "currentPosition" } }),
+  DOUBLE_CLICK: () => ({ target: { type: "currentPosition" } }),
+  RIGHT_CLICK: () => ({ target: { type: "currentPosition" } }),
+  MOUSE_MOVE: () => ({ target: { type: "lastFindResult" } }),
   MOUSE_DOWN: () => ({ mouseButton: "LEFT" }),
   MOUSE_UP: () => ({ mouseButton: "LEFT" }),
   DRAG: () => ({
@@ -128,38 +141,8 @@ const DEFAULT_CONFIGS: { [T in ActionType]: () => ActionConfigMap[T] } = {
 /**
  * Get default configuration for a given action type
  */
-export function getDefaultConfig<T extends ActionType>(
+export function getDefaultConfig<T extends keyof typeof DEFAULT_CONFIGS>(
   type: T
-): ActionConfigMap[T] {
+): DefaultConfigMap[T] {
   return DEFAULT_CONFIGS[type]();
-}
-
-/**
- * Check if an action config is valid (has required fields)
- */
-export function isValidConfig<T extends ActionType>(
-  type: T,
-  config: unknown
-): config is ActionConfigMap[T] {
-  // Basic validation - could be expanded
-  const configObj = config as Record<string, unknown> | null | undefined;
-
-  switch (type) {
-    case "FIND":
-    case "VANISH": {
-      const target = configObj?.target as Record<string, unknown> | undefined;
-      return target?.type === "image";
-    }
-
-    case "TYPE":
-      return typeof configObj?.text === "string";
-
-    case "KEY_PRESS":
-    case "KEY_DOWN":
-    case "KEY_UP":
-      return typeof configObj?.key === "string";
-
-    default:
-      return true; // Assume valid for other types
-  }
 }

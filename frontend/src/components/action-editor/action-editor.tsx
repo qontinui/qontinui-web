@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useAutomation } from "@/contexts/automation-context";
 import type { Action, ActionEditorProps } from "./action-editor-types";
-import { getDefaultConfig } from "./action-editor-utils";
+import { getDefaultConfig } from "@/lib/action-schema/default-configs";
 import { AddActionMenu } from "./_components/add-action-menu";
 import { ActionListItem } from "./_components/action-list-item";
 import { EmptyActionsPlaceholder } from "./_components/empty-actions-placeholder";
@@ -21,7 +21,7 @@ export function ActionEditor({
     const newAction: Action = {
       id: `action-${Date.now()}`,
       type,
-      config: getDefaultConfig(type),
+      config: { ...getDefaultConfig(type) },
     };
 
     const updatedProcess = {

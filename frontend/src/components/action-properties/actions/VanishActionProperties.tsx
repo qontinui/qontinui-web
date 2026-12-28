@@ -9,7 +9,7 @@ import type { VanishActionConfig } from "@/lib/action-schema/configs/find-action
 
 /**
  * Properties component for VANISH action.
- * Uses the new target structure: {target: {type: "image", imageId: "..."}}
+ * The target is {type: "image", imageIds: ["..."]}
  */
 export function VanishActionProperties({
   action,
@@ -18,19 +18,12 @@ export function VanishActionProperties({
 }: ActionPropertiesComponentProps) {
   const config = action.config as unknown as VanishActionConfig;
 
-  // Extract imageId from the new target structure
   const imageId =
-    config.target?.type === "image"
-      ? (config.target as { imageId?: string }).imageId
-      : null;
+    config.target?.type === "image" ? config.target.imageIds?.[0] : null;
 
   const handleImageSelect = (selectedImageId: string | null) => {
     if (!selectedImageId) return;
-    // Generate the new target structure
-    updateConfig("target", {
-      type: "image",
-      imageId: selectedImageId,
-    });
+    updateConfig("target", { type: "image", imageIds: [selectedImageId] });
   };
 
   return (
@@ -49,7 +42,7 @@ export function VanishActionProperties({
           </div>
         )}
         <ImageSelector
-          selectedImage={imageId as string | null}
+          selectedImage={imageId ?? null}
           onSelectImage={handleImageSelect}
           images={images}
           placeholder="Select image to wait for disappearance"
