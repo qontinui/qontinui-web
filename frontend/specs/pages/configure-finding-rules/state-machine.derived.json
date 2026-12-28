@@ -6,7 +6,6 @@
   "provenance": { "source": "ai-generated", "appId": "qontinui-web" },
   "metadata": {
     "tags": ["configure", "finding-rules", "route-stub"],
-    "extraSettleMs": 2000,
     "routeStubs": [
       {
         "urlPattern": "**/api/v1/finding-categories/**",

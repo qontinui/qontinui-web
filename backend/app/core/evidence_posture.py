@@ -233,13 +233,21 @@ STORES: Final[dict[str, Store]] = {
         states=("pending", "labelled"),
         terminal=("pending", "labelled"),
     ),
-    # An overview record (a page, an estimate, a milestone, a file, a phase's
-    # progress). Nothing automatic moves either state: a live record rests
-    # until somebody edits it, and a deleted one is gone from its table, with
-    # its last full read shape kept in ``overview.change_log.before``.
+    # An overview record (a page, an estimate, a file). Nothing automatic
+    # moves either state: a live record rests until somebody edits it, and a
+    # deleted one is gone from its table, with its last full read shape kept
+    # in ``overview.change_log.before``.
     "overview_records": Store(
         states=("live", "deleted"),
         terminal=("live", "deleted"),
+    ),
+    # A spend import token (plan
+    # 2026-10-03-provider-reported-spend-collection-alerts-and-mobile). Nothing
+    # automatic moves either state: a live token stays live until revoked, and
+    # a revoked one is never un-revoked.
+    "spend_import_tokens": Store(
+        states=("live", "revoked"),
+        terminal=("live", "revoked"),
     ),
     # A design-refs record's review state (plan
     # 2026-11-13-design-reference-library-stores-described-web-examples-for-any-project-to-query).
@@ -270,6 +278,14 @@ STORES: Final[dict[str, Store]] = {
     "design_refs_principles": Store(
         states=("proposed", "approved", "retired"),
         terminal=("proposed", "retired"),
+    ),
+    # A stakeholder report's snapshot (plan 2026-11-07-interactive-stakeholder-
+    # reports-in-the-project-overview D1). Never edited or deleted: it is
+    # published, or withdrawn (hidden from readers, kept as history). Nothing
+    # automatic moves either state.
+    "report_snapshots": Store(
+        states=("published", "withdrawn"),
+        terminal=("published", "withdrawn"),
     ),
 }
 
@@ -329,7 +345,6 @@ _FOLLOWUP_RESOLUTION_VERB = Verb(
     admits=("open", "fixing", "fixed", "already_fixed", "dismissed"),
 )
 _MEMORY_DELETE = f"DELETE {_V1}/memory/records/{{memory_id}}"
-_TESTING = f"{_V1}/testing/runs"
 _IMAGE_ASSETS = f"{_V1}/image-assets"
 _SLOT_CANDIDATES = f"{_IMAGE_ASSETS}/slot-candidates"
 _TASTE_PAIRS = f"{_V1}/taste/pairs"
@@ -340,9 +355,39 @@ _OVERVIEW = f"{_V1}/overview"
 OVERVIEW_PUBLISHING_PLAN: Final = (
     "2026-10-07-agents-publish-documents-to-the-project-overview"
 )
+#: Owns the stakeholder reports and their snapshots.
+OVERVIEW_REPORTS_PLAN: Final = (
+    "2026-11-07-interactive-stakeholder-reports-in-the-project-overview"
+)
 
 
 _DESIGN_REFS = f"{_V1}/design-refs"
+#: Owns the capture-job correction gap below (a finished job has no door back).
+DESIGN_SURFACE_PLAN: Final = (
+    "2026-11-19-design-surface-defects-and-stale-records-found-by-the-design-loop-study"
+)
+#: A job that is still open (proposed, queued, running) is corrected by an
+#: operator's PATCH: approve or reject a proposal, cancel a queued or running
+#: job. PATCH does NOT move a done or failed job.
+_CAPTURE_JOB_OPEN_FIX: Final = Verb(
+    verb=f"PATCH {_DESIGN_REFS}/capture-jobs/{{job_id}}",
+    admits=("proposed", "queued", "running"),
+)
+#: A wrongly failed job is re-queued by an operator's retry.
+_CAPTURE_JOB_FAILED_FIX: Final = Verb(
+    verb=f"POST {_DESIGN_REFS}/capture-jobs/{{job_id}}/retry",
+    admits=("failed",),
+)
+#: A job that ended done, cancelled or rejected has no door back; submitting a
+#: new job for the URL is the only recourse.
+_CAPTURE_JOB_END_GAP: Final = Gap(
+    tracked_by=DESIGN_SURFACE_PLAN,
+    what=(
+        "a capture job wrongly completed done, or wrongly cancelled or "
+        "rejected, cannot be reopened; only a new job for the same URL "
+        "replaces it"
+    ),
+)
 _DR_REVIEW_STATES: Final = ("pending", "approved", "rejected")
 _DR_TAKEDOWN = Verb(verb=f"POST {_DESIGN_REFS}/takedown", admits=_DR_REVIEW_STATES)
 _DR_RETIRE = Verb(
@@ -581,6 +626,8 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
     #   provenance, where a bare re-POST would mint an unlinked row.
     ("POST", f"{_V1}/memory/records"): Evidence(
         closed_fields=(
+            "records[].anchors[].expect",
+            "records[].anchors[].kind",
             "records[].anchors[].type",
             "records[].kind",
             "records[].links[].relation",
@@ -600,7 +647,13 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
         ),
     ),
     ("POST", f"{_V1}/memory/records/{{memory_id}}/supersede"): Evidence(
-        closed_fields=("anchors[].type", "kind", "scope"),
+        closed_fields=(
+            "anchors[].expect",
+            "anchors[].kind",
+            "anchors[].type",
+            "kind",
+            "scope",
+        ),
         store="memory_records",
         # A wrong successor is itself superseded, forward, by the same verb.
         correction=Verb(
@@ -774,106 +827,6 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
             ),
         ),
     ),
-    # ── testing (runner → backend reports; ``get_runner_user``) ──────────
-    ("POST", _TESTING): Evidence(
-        closed_fields=(),
-        correction=Gap(
-            tracked_by=EVIDENCE_POSTURE_PLAN,
-            what=(
-                "a mis-created test run: its project, name, description and "
-                "workflow/configuration metadata are fixed at creation — PUT "
-                "…/complete finalizes status, completed_at, error_summary and "
-                "metrics — and no "
-                "device-reachable verb deletes or re-describes a run"
-            ),
-        ),
-    ),
-    ("POST", f"{_TESTING}/{{run_id}}/transitions"): Evidence(
-        closed_fields=(),
-        # ``_process_transition`` looks a row up by (test_run_id,
-        # sequence_number) and UPDATES it in place — not an append-only log.
-        correction=SupersedeArg(
-            property="transitions[].sequence_number",
-            how=(
-                "re-posting a transition with the same sequence_number "
-                "overwrites its status, started_at, completed_at, duration, "
-                "error_type, error_message, from_state/to_state and metadata "
-                "in place. It does NOT rewrite transition_name, the derived "
-                "transition_id, action_count or retry_count (set on first "
-                "write only). And every post adds its batch size to the run's "
-                "total_transitions and its per-outcome counts to "
-                "successful/failed_transitions, so a correcting "
-                "re-post double-counts them. Nothing resets all three by "
-                "itself: PUT …/coverage resets only total_transitions (from "
-                "total_transitions_executed); PUT …/complete resets "
-                "total/successful/failed only for the keys final_metrics "
-                "carries (total_transitions_executed / successful_transitions "
-                "/ failed_transitions) — send all three"
-            ),
-        ),
-        unserved_closed_fields=(
-            # Plain ``str`` checked by ``field_validator`` lists.
-            ("transitions[].error_type", EVIDENCE_POSTURE_PLAN),
-            ("transitions[].status", EVIDENCE_POSTURE_PLAN),
-        ),
-    ),
-    ("POST", f"{_TESTING}/{{run_id}}/deficiencies"): Evidence(
-        closed_fields=(),
-        correction=Gap(
-            tracked_by=EVIDENCE_POSTURE_PLAN,
-            what=(
-                "a reported deficiency (severity, type, title, linked "
-                "transition) cannot be changed or withdrawn by a device; "
-                "PATCH /testing/deficiencies/{id} is operator-only"
-            ),
-        ),
-        unserved_closed_fields=(
-            ("deficiencies[].deficiency_type", EVIDENCE_POSTURE_PLAN),
-            ("deficiencies[].severity", EVIDENCE_POSTURE_PLAN),
-        ),
-    ),
-    ("PUT", f"{_TESTING}/{{run_id}}/coverage"): Evidence(
-        closed_fields=(),
-        correction=SupersedeArg(
-            property="run_id",
-            how=(
-                "a re-PUT replaces the run's coverage metrics and coverage "
-                "maps wholesale, and also overwrites total_transitions, "
-                "unique_paths_found and unique_states_visited"
-            ),
-        ),
-    ),
-    ("PUT", f"{_TESTING}/{{run_id}}/complete"): Evidence(
-        closed_fields=(),
-        correction=SupersedeArg(
-            property="run_id",
-            how=(
-                "a re-PUT overwrites status and completed_at, and replaces "
-                "configuration_snapshot.final_metrics and error_summary "
-                "unconditionally; the run's counters and coverage fields "
-                "(total/successful/failed transitions, coverage_percentage, "
-                "deficiencies_found) are overwritten only for the keys "
-                "final_metrics carries, otherwise kept. Nothing refuses a "
-                "second completion"
-            ),
-        ),
-        unserved_closed_fields=(("status", EVIDENCE_POSTURE_PLAN),),
-    ),
-    ("POST", f"{_TESTING}/{{run_id}}/screenshots"): Evidence(
-        closed_fields=(),
-        correction=Gap(
-            tracked_by=EVIDENCE_POSTURE_PLAN,
-            what=(
-                "an uploaded screenshot and its metadata (the transition and "
-                "state it evidences, its type) cannot be deleted or "
-                "re-attached by a device"
-            ),
-        ),
-        unserved_closed_fields=(("screenshot_type", EVIDENCE_POSTURE_PLAN),),
-        # A multipart route: ``metadata`` arrives as a JSON string Form field
-        # and is parsed into this model by hand.
-        body_model="app.schemas.testing:ScreenshotMetadata",
-    ),
     # ── devices / events / audit ────────────────────────────────────────
     ("POST", f"{_V1}/devices/{{device_id}}/machine-credential/self-mint"): Ephemeral(
         "issues the calling device a fresh dmk_ machine credential; it asserts "
@@ -916,7 +869,9 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
     # overview D1), so every overview write admits a device JWT — except the
     # rules ``permissions.DEVICE_REFUSALS`` refuses a device outright
     # (coord-backed resources and the project settings), whose rows below
-    # are refusals.
+    # are refusals. Spend configuration (vendors, spend rules, import tokens)
+    # is ``spend_admin``, which admits an admin's device, so its rows are
+    # evidence rows.
     **_overview_record_rows(
         f"{_OVERVIEW}/pages",
         create=("kind",),
@@ -940,6 +895,62 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
             admits=("live",),
         ),
     ),
+    # Stakeholder reports: the narrative is versioned like a page.
+    **_overview_record_rows(
+        f"{_OVERVIEW}/reports",
+        create=(),
+        update=(),
+        deletion=Gap(
+            tracked_by=OVERVIEW_REPORTS_PLAN,
+            what=(
+                "a wrongly deleted report's history. Its report_versions and "
+                "report_snapshots rows cascade with it; the change log keeps "
+                "every version's metadata but not its body, and every "
+                "snapshot's row but not its document, so re-creating restores "
+                "the narrative's last version under a new id and no snapshot"
+            ),
+        ),
+    ),
+    (
+        "POST",
+        f"{_OVERVIEW}/reports/{{report_id}}/versions/{{version}}/revert",
+    ): Evidence(
+        closed_fields=(),
+        store="overview_records",
+        # A revert writes a NEW version; a wrong one is reverted again.
+        correction=Verb(
+            verb=f"POST {_OVERVIEW}/reports/{{report_id}}/versions/{{version}}/revert",
+            admits=("live",),
+        ),
+    ),
+    # A snapshot is immutable: a wrong one is withdrawn (hidden from readers,
+    # kept as history) and its correction published as a new snapshot. The
+    # document's closed sets are served by the contract's schema.
+    ("POST", f"{_OVERVIEW}/report-snapshots"): Evidence(
+        closed_fields=(
+            "data.figures[].better",
+            "data.figures[].verdict",
+            "data.items[].status",
+            "data.method.kind",
+            "data.schema",
+            "data.tables[].scale.better",
+        ),
+        store="report_snapshots",
+        correction=Verb(
+            verb=f"POST {_OVERVIEW}/report-snapshots",
+            first=f"PATCH {_OVERVIEW}/report-snapshots/{{record_id}}",
+            admits=("published",),
+        ),
+    ),
+    ("PATCH", f"{_OVERVIEW}/report-snapshots/{{record_id}}"): Evidence(
+        closed_fields=(),
+        store="report_snapshots",
+        # A wrong withdrawal is restored; a wrong restore is withdrawn again.
+        correction=Verb(
+            verb=f"PATCH {_OVERVIEW}/report-snapshots/{{record_id}}",
+            admits=("published", "withdrawn"),
+        ),
+    ),
     **_overview_record_rows(
         f"{_OVERVIEW}/estimates",
         create=(
@@ -957,25 +968,13 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
         deletion=Gap(
             tracked_by=EVIDENCE_POSTURE_PLAN,
             what=(
-                "a wrongly deleted estimate's recorded progress and ids. The "
-                "change log keeps the whole graph, so a re-create restores the "
-                "plan, but its phases get new ids: the phase_progress recorded "
-                "against the old ones and the milestones it detached do not "
-                "come back"
+                "a wrongly deleted estimate's ids, and what earlier typed "
+                "progress left stored against its phases. The change log keeps "
+                "the plan's whole graph, so a re-create restores the plan, but "
+                "its phases get new ids: the old rows' progress columns go "
+                "with them, in no log, and a stored milestone that named one "
+                "stays untied"
             ),
-        ),
-    ),
-    **_overview_record_rows(
-        f"{_OVERVIEW}/milestones",
-        create=("kind", "status"),
-        update=("kind", "status"),
-        deletion=None,
-    ),
-    ("PATCH", f"{_OVERVIEW}/phase-progress/{{record_id}}"): Evidence(
-        closed_fields=("gate_status",),
-        store="overview_records",
-        correction=Verb(
-            verb=f"PATCH {_OVERVIEW}/phase-progress/{{record_id}}", admits=("live",)
         ),
     ),
     ("POST", f"{_OVERVIEW}/files"): Evidence(
@@ -1017,6 +1016,63 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
     **_overview_record_rows(
         f"{_OVERVIEW}/cost-entries", create=(), update=(), deletion=None
     ),
+    # Provider-reported spend (plan
+    # 2026-10-03-provider-reported-spend-collection-alerts-and-mobile). Vendors
+    # and spend rules are overview records under the generic contract: a
+    # change-log row per write and If-Match on update.
+    **_overview_record_rows(
+        f"{_OVERVIEW}/spend/vendors",
+        create=("category", "connector"),
+        update=("category", "connector"),
+        deletion=None,
+    ),
+    **_overview_record_rows(
+        f"{_OVERVIEW}/spend/rules", create=(), update=(), deletion=None
+    ),
+    # Import tokens are minted and revoked under ``spend_admin``, which a
+    # paired device acting for an admin of the project may exercise. A wrong
+    # mint is revoked; a wrong revoke cannot be undone, so it is corrected by
+    # minting a replacement (a new id and value). Both append change_log.
+    ("POST", f"{_OVERVIEW}/spend/import-tokens"): Evidence(
+        closed_fields=(),
+        store="spend_import_tokens",
+        correction=Verb(
+            verb=f"DELETE {_OVERVIEW}/spend/import-tokens/{{token_id}}",
+            admits=("live",),
+        ),
+    ),
+    ("DELETE", f"{_OVERVIEW}/spend/import-tokens/{{token_id}}"): Evidence(
+        closed_fields=(),
+        store="spend_import_tokens",
+        correction=Verb(
+            verb=f"POST {_OVERVIEW}/spend/import-tokens", admits=("revoked",)
+        ),
+    ),
+    # Linking or unlinking a connector's vault credential runs under
+    # ``require_edit("project_admin")``, which ``DEVICE_REFUSALS`` refuses to
+    # a device outright.
+    ("PUT", f"{_OVERVIEW}/spend/connectors/{{connector}}/credential"): Read(
+        "refused to every device principal with 403 "
+        "device_not_supported_for_project_admin from its verified token alone, "
+        "before the body is read or any provider is called, so a device "
+        "mutates nothing through this door"
+    ),
+    ("DELETE", f"{_OVERVIEW}/spend/connectors/{{connector}}/credential"): Read(
+        "refused to every device principal with 403 "
+        "device_not_supported_for_project_admin from its verified token alone, "
+        "before any credential is removed, so a device mutates nothing through "
+        "this door"
+    ),
+    ("PUT", f"{_OVERVIEW}/spend/alert-preferences"): Evidence(
+        closed_fields=(),
+        correction=SupersedeArg(
+            property="the caller's own (tenant, user)",
+            how=(
+                "one muted switch per member; a later PUT by the same caller "
+                "replaces it, and nobody can set another member's"
+            ),
+        ),
+    ),
     # The settings decide who may edit (``editing_roles``), so a device may
     # not write them: ``project_admin`` is in ``DEVICE_REFUSALS``.
     ("PUT", f"{_OVERVIEW}/settings"): Read(
@@ -1041,6 +1097,50 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
         "device_not_supported_for_coord_backed_resource before the coord store "
         "runs, so a device mutates nothing through this door; a person's write "
         "is coord's, proxied, and outside this table's scope"
+    ),
+    # The /operations proxy for a work unit's schedule metadata. It is in the
+    # population only because it takes ``get_audit_actor_user_optional`` as an
+    # EXTRA (to label ``by_actor``); its gate is ``require_coord_tenant_admin``,
+    # which resolves a signed-in web operator, not a device.
+    ("PATCH", "/api/v1/operations/plans/{slug}/schedule-metadata"): Read(
+        "a person's door: gated by require_coord_tenant_admin, which needs a "
+        "signed-in web operator with the admin role in the effective tenant; "
+        "the one device-admitting dependency is the optional audit-actor "
+        "lookup that only labels by_actor, so a device mutates nothing "
+        "through this door; the write itself is coord's, proxied, and outside "
+        "this table's scope"
+    ),
+    ("POST", "/api/v1/operations/plans/{slug}/phase-attestations"): Read(
+        "a person's door: gated by require_coord_tenant_admin, which needs a "
+        "signed-in web operator with the admin role in the effective tenant; "
+        "the one device-admitting dependency is the optional audit-actor "
+        "lookup that only labels by_actor, so a device mutates nothing "
+        "through this door; the write itself is coord's, proxied, and outside "
+        "this table's scope"
+    ),
+    ("DELETE", "/api/v1/operations/plans/{slug}/phase-attestations"): Read(
+        "a person's door: gated by require_coord_tenant_admin, which needs a "
+        "signed-in web operator with the admin role in the effective tenant; "
+        "the one device-admitting dependency is the optional audit-actor "
+        "lookup that only labels by_actor, so a device mutates nothing "
+        "through this door; the write itself is coord's, proxied, and outside "
+        "this table's scope"
+    ),
+    ("POST", "/api/v1/operations/plans/{slug}/citations"): Read(
+        "a person's door: gated by require_coord_tenant_admin, which needs a "
+        "signed-in web operator with the admin role in the effective tenant; "
+        "the one device-admitting dependency is the optional audit-actor "
+        "lookup that only labels by_actor, so a device mutates nothing "
+        "through this door; the write itself is coord's, proxied, and outside "
+        "this table's scope"
+    ),
+    ("DELETE", "/api/v1/operations/plans/{slug}/citations"): Read(
+        "a person's door: gated by require_coord_tenant_admin, which needs a "
+        "signed-in web operator with the admin role in the effective tenant; "
+        "the one device-admitting dependency is the optional audit-actor "
+        "lookup that only labels by_actor, so a device mutates nothing "
+        "through this door; the write itself is coord's, proxied, and outside "
+        "this table's scope"
     ),
     # ── design reference library (``get_memory_tenant``) ─────────────────
     **_design_refs_record_rows(
@@ -1119,40 +1219,48 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
         ),
     ),
     ("POST", f"{_DESIGN_REFS}/capture-jobs"): Evidence(
-        closed_fields=("scope_kind", "source"),
+        closed_fields=("scope_kind", "source", "browser"),
         store="design_refs_capture_jobs",
-        correction=Verb(
-            verb=f"PATCH {_DESIGN_REFS}/capture-jobs/{{job_id}}",
-            admits=(
-                "proposed",
-                "rejected",
-                "queued",
-                "running",
-                "done",
-                "failed",
-                "cancelled",
-            ),
+        correction=_CAPTURE_JOB_OPEN_FIX,
+        aspects=(
+            ("a job that later failed", _CAPTURE_JOB_FAILED_FIX),
+            ("a job that ended done, cancelled or rejected", _CAPTURE_JOB_END_GAP),
+        ),
+    ),
+    ("POST", f"{_DESIGN_REFS}/capture-jobs/batch"): Evidence(
+        closed_fields=("scope_kind", "source", "browser"),
+        store="design_refs_capture_jobs",
+        correction=_CAPTURE_JOB_OPEN_FIX,
+        aspects=(
+            ("a job that later failed", _CAPTURE_JOB_FAILED_FIX),
+            ("a job that ended done, cancelled or rejected", _CAPTURE_JOB_END_GAP),
         ),
     ),
     ("PATCH", f"{_DESIGN_REFS}/capture-jobs/{{job_id}}"): Evidence(
         closed_fields=("derived_tier", "state"),
         store="design_refs_capture_jobs",
-        correction=Verb(
-            verb=f"PATCH {_DESIGN_REFS}/capture-jobs/{{job_id}}",
-            admits=(
-                "proposed",
-                "rejected",
-                "queued",
-                "running",
-                "done",
-                "failed",
-                "cancelled",
-            ),
+        correction=_CAPTURE_JOB_OPEN_FIX,
+        aspects=(("a move to cancelled or rejected", _CAPTURE_JOB_END_GAP),),
+    ),
+    ("POST", f"{_DESIGN_REFS}/capture-jobs/{{job_id}}/complete"): Evidence(
+        closed_fields=("outcome",),
+        store="design_refs_capture_jobs",
+        correction=_CAPTURE_JOB_FAILED_FIX,
+        aspects=(("an outcome of done", _CAPTURE_JOB_END_GAP),),
+    ),
+    ("POST", f"{_DESIGN_REFS}/capture-jobs/{{job_id}}/retry"): Evidence(
+        closed_fields=("browser",),
+        store="design_refs_capture_jobs",
+        correction=_CAPTURE_JOB_OPEN_FIX,
+        aspects=(
+            ("a job that ended done, cancelled or rejected", _CAPTURE_JOB_END_GAP),
         ),
     ),
     ("POST", f"{_DESIGN_REFS}/capture-jobs/claim"): Ephemeral(
         "leases the oldest queued capture job to this worker — a lease that "
-        "lapses and is re-claimed, asserting nothing a later reader relies on"
+        "lapses and is re-claimed, asserting nothing a later reader relies on. "
+        "A job the do-not-capture list covers is cancelled instead (terminal): "
+        "that restates the operator's takedown, which is the recorded assertion"
     ),
     ("POST", f"{_DESIGN_REFS}/uploads"): Read(
         "computes a blob's content-addressed key and an upload ticket; it "
@@ -1254,6 +1362,22 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
             "captured again"
         ),
     ),
+    # ── devenv ci-node (plan 2026-09-27-ci-node-shadow-dispatch-…, Phase 0b) ──
+    # A device JWT carrying ``user_id`` saves its owning user's desired
+    # ci_node config and has it dispatched through coord's agent door.
+    ("PUT", f"{_V1}/devenv/machines/{{machine_id}}/ci-node"): Evidence(
+        closed_fields=(),
+        correction=SupersedeArg(
+            property="the machine_id in the path",
+            how=(
+                "a PUT replaces the machine's whole desired ci_node config "
+                "(devenv.machines.ci_node_config) with the body and dispatches "
+                "it again, so a wrong config — an over-wide repo_allowlist, an "
+                "enabled node that should be off — is corrected by PUTting the "
+                "right one, enabled: false included"
+            ),
+        ),
+    ),
 }
 
 
@@ -1307,7 +1431,6 @@ def device_jwt_admitting_dependencies() -> frozenset[Callable[..., Any]]:
     from app.api import deps
     from app.api.v1.endpoints.design_refs import get_source_reader
     from app.api.v1.endpoints.memory import get_memory_tenant
-    from app.api.v1.endpoints.testing.deps import get_runner_user
     from app.overview.permissions import get_overview_principal
 
     return frozenset(
@@ -1315,6 +1438,7 @@ def device_jwt_admitting_dependencies() -> frozenset[Callable[..., Any]]:
             deps.get_authenticated_device,
             deps.get_authenticated_device_user,
             deps.get_audit_actor_principal,
+            deps.get_audit_actor_context,
             deps.get_audit_actor_user,
             deps.get_audit_actor_user_id,
             deps.get_audit_actor_user_optional,
@@ -1323,7 +1447,6 @@ def device_jwt_admitting_dependencies() -> frozenset[Callable[..., Any]]:
             get_memory_tenant,
             get_overview_principal,
             get_source_reader,
-            get_runner_user,
         }
     )
 

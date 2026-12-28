@@ -51,7 +51,7 @@ async def enqueue_task(
     Enqueue a background task.
 
     Args:
-        task_name: Name of the task function (e.g., 'send_email_task')
+        task_name: Name of the task function (e.g., 'run_training_job_task')
         *args: Positional arguments for the task
         **kwargs: Keyword arguments for the task
 

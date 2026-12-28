@@ -137,6 +137,7 @@ describe("useSidebarNavigation — AI Dev menu", () => {
     );
     expect(overview.map((i) => i.route)).toEqual([
       "/overview",
+      "/overview/objectives",
       "/overview/timeline",
       "/overview/financials",
       "/overview/team",
@@ -203,7 +204,7 @@ describe("useSidebarNavigation — AI Dev menu", () => {
     expect(devops()?.children?.map((c) => c.label)).toEqual(["Overview", "CI"]);
 
     isSuperuser = true;
-    expect(devops()?.children?.map((c) => c.label)).toContain("Runner Drain");
+    expect(devops()?.children?.map((c) => c.label)).toContain("Maintenance");
     expect(devops()?.children?.map((c) => c.label)).toContain("Computers");
     expect(devops()?.children?.map((c) => c.label)).toContain("Spawns");
     expect(devops()?.children?.map((c) => c.label)).toContain("Session load");

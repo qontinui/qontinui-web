@@ -14,6 +14,7 @@ import type {
   Screenshot,
   AutomationLog,
 } from "@/types/automation";
+import { openBearerWebSocket } from "@/lib/ws-bearer";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "";
 
@@ -1020,37 +1021,14 @@ class ApiClient {
   }
 
   /**
-   * Get WebSocket URL for real-time runner status updates (session start, logs, screenshots)
+   * Open the real-time runner status socket (session start, logs, screenshots).
+   * With no token the backend closes it with 1008.
    */
-  async getRunnerStatusWebSocketUrl(): Promise<string> {
+  async openRunnerStatusWebSocket(): Promise<WebSocket> {
     // Backend route is `/api/v1/runners/status` (runner_status_ws.py,
     // mounted unprefixed) — `/ws/runner/status` never existed.
-    const baseUrl = `${getWebSocketOrigin()}/api/v1/runners/status`;
-
-    // Get token for WebSocket authentication
-    const token = await this.getWebSocketToken();
-    if (token) {
-      return `${baseUrl}?token=${encodeURIComponent(token)}`;
-    }
-
-    // Fallback without token (backend will try cookie auth)
-    return baseUrl;
-  }
-
-  /**
-   * Get WebSocket URL for monitoring a specific session
-   */
-  async getMonitorWebSocketUrl(sessionId: string): Promise<string> {
-    const baseUrl = `${getWebSocketOrigin()}/api/v1/automation/ws/automation/monitor/${sessionId}`;
-
-    // Get token for WebSocket authentication
-    const token = await this.getWebSocketToken();
-    if (token) {
-      return `${baseUrl}?token=${encodeURIComponent(token)}`;
-    }
-
-    // Fallback without token (backend will try cookie auth)
-    return baseUrl;
+    const url = `${getWebSocketOrigin()}/api/v1/runners/status`;
+    return openBearerWebSocket(url, await this.getWebSocketToken());
   }
 
   // ===== Tree Events Endpoints =====

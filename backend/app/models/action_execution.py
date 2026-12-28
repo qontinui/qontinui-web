@@ -31,6 +31,7 @@ class ActionExecutionType(StrEnum):
     DRAG = "drag"
     HOVER = "hover"
     SCREENSHOT = "screenshot"
+    WAIT = "wait"
     # State actions
     GO_TO_STATE = "go_to_state"
     ASSERT_STATE = "assert_state"

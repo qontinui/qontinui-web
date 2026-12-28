@@ -70,7 +70,7 @@ from collections import defaultdict
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, BinaryIO, Final, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import structlog
 from fastapi import (
@@ -84,7 +84,7 @@ from fastapi import (
 )
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -122,9 +122,15 @@ from app.schemas.design_refs import (
     BalanceCell,
     BlobOut,
     CaptureCreate,
+    CaptureJobBatchCreate,
+    CaptureJobBatchOut,
+    CaptureJobBatchRefused,
     CaptureJobClaim,
+    CaptureJobClaimOut,
+    CaptureJobComplete,
     CaptureJobCreate,
     CaptureJobOut,
+    CaptureJobRetry,
     CaptureJobUpdate,
     CaptureOut,
     CaptureSourceCreate,
@@ -160,6 +166,8 @@ from app.schemas.design_refs import (
     FlowUpdate,
     JudgeBenchRunCreate,
     JudgeBenchRunOut,
+    MeasuredExampleOut,
+    PageIdentityOut,
     PageOut,
     PersonalityConfirm,
     PersonalityCreate,
@@ -179,6 +187,7 @@ from app.schemas.design_refs import (
     SimilarByStyleRequest,
     SimilarByStyleResponse,
     SiteCreate,
+    SiteIdentityOut,
     SiteOut,
     SiteUpdate,
     StyleFamilyOut,
@@ -286,6 +295,56 @@ def _actor_id(principal: MemoryPrincipal) -> str:
     if principal.device_id is not None:
         return f"{principal.actor}:device:{principal.device_id}"
     return principal.actor
+
+
+def _claimant_key(principal: MemoryPrincipal) -> str:
+    """Who holds a capture job, for authorization — NOT ``_actor_id``.
+
+    ``_actor_id`` prefers ``user_id``, and every device of one user carries
+    that user's id, so it would make all of a user's devices one claimant. A
+    claim belongs to the DEVICE that made it: any principal carrying a device
+    id is keyed ``device:<device_id>``, whatever its actor, so the device's own
+    JWT and a coord_service token naming the same device are one claimant,
+    while another device is not. The user id is used only for an ``operator``
+    (a human session, which has no device). Any other principal without a
+    device id — a device, or a service, carrying only a user id — is refused
+    rather than keyed by that user, which would make it every credential of
+    that user (403 ``unattributable``).
+    """
+    if principal.device_id is not None:
+        return f"device:{principal.device_id}"
+    if principal.actor == "operator" and principal.user_id is not None:
+        return f"{principal.actor}:{principal.user_id}"
+    raise _refusal(
+        status.HTTP_403_FORBIDDEN,
+        "unattributable",
+        "This credential carries no device id, so a capture job it held could "
+        "not be told apart from its user's other credentials'.",
+    )
+
+
+def _require_claimant(
+    principal: MemoryPrincipal,
+    job: CaptureJob,
+    claim_token: UUID | None,
+    action: str,
+) -> None:
+    """Refuse (403) a non-operator whose claimant key or claim token is not the
+    job's."""
+    if is_operator(principal):
+        return
+    if (
+        job.claimed_by_actor is None
+        or job.claimed_by_actor != _claimant_key(principal)
+        or job.claim_token is None
+        or job.claim_token != claim_token
+    ):
+        raise _refusal(
+            status.HTTP_403_FORBIDDEN,
+            "not_the_claimant",
+            f"Only the claim that holds this capture job may {action}.",
+            claimed_by=job.claimed_by,
+        )
 
 
 class PrincipleApprover:
@@ -1625,10 +1684,142 @@ _JOB_TRANSITIONS: Final[dict[tuple[str, str], str]] = {
     ("proposed", "cancelled"): "operator",
     ("queued", "cancelled"): "operator",
     ("running", "cancelled"): "operator",
-    ("failed", "queued"): "operator",
-    ("running", "done"): "any",
-    ("running", "failed"): "any",
 }
+# Not here, on purpose: a running job is finished (``done`` / ``failed``) only
+# through ``POST /capture-jobs/{id}/complete`` (claimant or operator), and a
+# failed job is re-queued only through ``POST /capture-jobs/{id}/retry``
+# (operator). PATCH offering either move would be a second door around those
+# rules. The one deliberate exception is ``running -> cancelled`` above: an
+# operator may stop a running job through PATCH without completing it.
+
+#: States a job does not leave through PATCH: its fields are no longer written.
+#: (``failed`` leaves only through ``/retry``, which clears them itself.)
+_JOB_TERMINAL_STATES: Final[frozenset[str]] = frozenset(
+    {"done", "failed", "cancelled", "rejected"}
+)
+
+
+def _locked_job_query(tenant_id: UUID, job_id: UUID) -> Any:
+    """One capture job of the tenant, ``FOR UPDATE``: the authorization check
+    and the write that follows it see the same row version, so a concurrent
+    re-claim cannot slip between them. ``populate_existing`` refreshes a row
+    the session already holds, rather than trusting the identity map's copy."""
+    return (
+        select(CaptureJob)
+        .where(CaptureJob.tenant_id == tenant_id, CaptureJob.id == job_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
+async def _locked_job(
+    db: AsyncSession, tenant_id: UUID, job_id: UUID
+) -> CaptureJob | None:
+    job: CaptureJob | None = (
+        await db.execute(_locked_job_query(tenant_id, job_id))
+    ).scalar_one_or_none()
+    return job
+
+
+def _log_job_field_writes(
+    db: AsyncSession,
+    principal: MemoryPrincipal,
+    job: CaptureJob,
+    body: CaptureJobUpdate,
+    lease_until: datetime | None,
+) -> None:
+    """One correction row per job field this PATCH changes (call before the
+    write, so ``from_value`` is the stored value)."""
+    changes: list[tuple[str, Any, Any]] = []
+    if body.derived_tier is not None and body.derived_tier != job.derived_tier:
+        changes.append(("derived_tier", job.derived_tier, body.derived_tier))
+    if body.tier_reason is not None and body.tier_reason != job.tier_reason:
+        changes.append(("tier_reason", job.tier_reason, body.tier_reason))
+    if body.error is not None and body.error != job.error:
+        changes.append(("error", job.error, body.error))
+    if lease_until is not None:
+        # Logged as the lease END it sets (timestamp -> timestamp): the same
+        # value the PATCH then writes.
+        changes.append(
+            (
+                "claimed_until",
+                job.claimed_until.isoformat() if job.claimed_until else None,
+                lease_until.isoformat(),
+            )
+        )
+    for field, before, after in changes:
+        db.add(
+            _correction(
+                principal.tenant_id,
+                principal,
+                "capture_job",
+                job.id,
+                field,
+                before,
+                after,
+            )
+        )
+
+
+def _check_job_source(principal: MemoryPrincipal, source: str) -> None:
+    if source == "operator" and not is_operator(principal):
+        raise _refusal(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "source_operator_requires_operator",
+            "source=operator is recorded only for an operator's session.",
+        )
+
+
+async def _require_capturable(db: AsyncSession, tenant_id: UUID, url: str) -> None:
+    """Refuse a URL that is not http(s) with a host (422) or that the tenant's
+    do-not-capture list covers (409). Every door that puts a job in the queue
+    asks: a takedown can come after the job was made, and a stored job can
+    predate the URL check."""
+    if not svc.is_capturable_url(url):
+        raise _refusal(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "invalid_url",
+            "A capture URL starts with http:// or https:// and names a host.",
+        )
+    blocked = await svc.blocked_by_do_not_capture(db, tenant_id, url)
+    if blocked is not None:
+        raise _refusal(
+            status.HTTP_409_CONFLICT,
+            "do_not_capture",
+            "This URL is on the tenant's do-not-capture list.",
+            entry=blocked.domain + blocked.path_prefix,
+        )
+
+
+async def _new_job(
+    db: AsyncSession,
+    principal: MemoryPrincipal,
+    *,
+    url: str,
+    body: CaptureJobCreate | CaptureJobBatchCreate,
+) -> CaptureJob:
+    """Validate one URL (http(s) with a host, not on the do-not-capture list)
+    and add its job (no commit). The tier is NOT set here: the worker's
+    pre-check derives it."""
+    await _require_capturable(db, principal.tenant_id, url)
+    domain, _path = svc.url_domain_and_path(url)
+    job = CaptureJob(
+        tenant_id=principal.tenant_id,
+        url=url,
+        domain=domain,
+        scope_kind=body.scope_kind,
+        crawl_depth=body.crawl_depth,
+        flow_goal=body.flow_goal,
+        notes=body.notes,
+        source=body.source,
+        submitter_kind=principal.actor,
+        submitter_id=_actor_id(principal),
+        is_reproduction=body.is_reproduction,
+        browser=body.browser,
+        state="proposed" if body.source == "discovery" else "queued",
+    )
+    db.add(job)
+    return job
 
 
 @router.post(
@@ -1640,40 +1831,61 @@ async def create_capture_job(
     """Queue a capture. A discovery proposal waits as ``proposed`` for the
     operator; anything else is ``queued``. The tier is NOT a field: the
     worker's pre-check derives it and writes it back."""
-    if body.source == "operator" and not is_operator(principal):
-        raise _refusal(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "source_operator_requires_operator",
-            "source=operator is recorded only for an operator's session.",
-        )
-    source = body.source
-    blocked = await svc.blocked_by_do_not_capture(db, principal.tenant_id, body.url)
-    if blocked is not None:
-        raise _refusal(
-            status.HTTP_409_CONFLICT,
-            "do_not_capture",
-            "This URL is on the tenant's do-not-capture list.",
-            entry=blocked.domain + blocked.path_prefix,
-        )
-    domain, _path = svc.url_domain_and_path(body.url)
-    job = CaptureJob(
-        tenant_id=principal.tenant_id,
-        url=body.url,
-        domain=domain,
-        scope_kind=body.scope_kind,
-        crawl_depth=body.crawl_depth,
-        flow_goal=body.flow_goal,
-        notes=body.notes,
-        source=source,
-        submitter_kind=principal.actor,
-        submitter_id=_actor_id(principal),
-        is_reproduction=body.is_reproduction,
-        state="proposed" if source == "discovery" else "queued",
-    )
-    db.add(job)
+    _check_job_source(principal, body.source)
+    job = await _new_job(db, principal, url=body.url, body=body)
     await db.commit()
     await db.refresh(job)
     return CaptureJobOut.model_validate(job)
+
+
+@router.post(
+    "/capture-jobs/batch",
+    response_model=CaptureJobBatchOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="One capture job per URL of a pasted list",
+)
+async def create_capture_jobs_batch(
+    body: CaptureJobBatchCreate, principal: Principal, db: Db
+) -> CaptureJobBatchOut:
+    """A do-not-capture URL is reported in ``refused`` and does not stop the
+    rest; every other URL gets its own job. Entries are stripped, as the
+    single-URL door strips its ``url``. An EMPTY entry (``""``) fails the
+    schema, so the whole list is a 422; only whitespace-only entries are
+    skipped, as are repeats, and a list with nothing left is a 422
+    ``no_urls``."""
+    _check_job_source(principal, body.source)
+    urls: list[str] = []
+    for raw in body.urls:
+        url = raw.strip()
+        if url and url not in urls:
+            urls.append(url)
+    if not urls:
+        raise _refusal(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "no_urls",
+            "Every entry of the list is blank; send at least one URL.",
+        )
+    created: list[CaptureJob] = []
+    refused: list[CaptureJobBatchRefused] = []
+    for url in urls:
+        try:
+            created.append(await _new_job(db, principal, url=url, body=body))
+        except HTTPException as exc:
+            detail: dict[str, Any] = exc.detail if isinstance(exc.detail, dict) else {}
+            refused.append(
+                CaptureJobBatchRefused(
+                    url=url,
+                    error=str(detail.get("error", "refused")),
+                    message=str(detail.get("message", exc.detail)),
+                )
+            )
+    await db.commit()
+    for job in created:
+        await db.refresh(job)
+    return CaptureJobBatchOut(
+        created=[CaptureJobOut.model_validate(job) for job in created],
+        refused=refused,
+    )
 
 
 @router.get("/capture-jobs", response_model=list[CaptureJobOut])
@@ -1704,45 +1916,105 @@ async def get_capture_job(job_id: UUID, principal: Principal, db: Db) -> Capture
     return CaptureJobOut.model_validate(job)
 
 
-@router.post("/capture-jobs/claim", response_model=CaptureJobOut | None)
+@router.post("/capture-jobs/claim", response_model=CaptureJobClaimOut | None)
 async def claim_capture_job(
     body: CaptureJobClaim, principal: Principal, db: Db
-) -> CaptureJobOut | None:
+) -> CaptureJobClaimOut | None:
     """Lease the oldest queued job — or a running one whose lease lapsed (a
-    dead worker's job is re-queued this way). ``null`` when none waits."""
+    dead worker's job is re-queued this way). ``null`` when none waits. A job
+    whose URL is invalid, or has joined the do-not-capture list since it was
+    queued, is cancelled here instead of being handed out."""
+    # Resolved before anything is selected or written: a principal with no
+    # device or user id cannot claim (403), since its claim could not be told
+    # apart from anyone else's.
+    claimant = _claimant_key(principal)
     now = datetime.now(UTC)
-    job = (
-        await db.execute(
-            select(CaptureJob)
-            .where(
-                CaptureJob.tenant_id == principal.tenant_id,
-                or_(
-                    CaptureJob.state == "queued",
-                    and_(CaptureJob.state == "running", CaptureJob.claimed_until < now),
-                ),
+    while True:
+        job = (
+            await db.execute(
+                select(CaptureJob)
+                .where(
+                    CaptureJob.tenant_id == principal.tenant_id,
+                    or_(
+                        CaptureJob.state == "queued",
+                        and_(
+                            CaptureJob.state == "running",
+                            CaptureJob.claimed_until < now,
+                        ),
+                    ),
+                )
+                .order_by(CaptureJob.created_at)
+                .limit(1)
+                .with_for_update(skip_locked=True)
             )
-            .order_by(CaptureJob.created_at)
-            .limit(1)
-            .with_for_update(skip_locked=True)
-        )
-    ).scalar_one_or_none()
-    if job is None:
-        return None
+        ).scalar_one_or_none()
+        if job is None:
+            await db.commit()
+            return None
+        if not svc.is_capturable_url(job.url):
+            error = svc.INVALID_URL_JOB_ERROR
+        elif await svc.blocked_by_do_not_capture(db, principal.tenant_id, job.url):
+            error = svc.DO_NOT_CAPTURE_JOB_ERROR
+        else:
+            break
+        job.state = "cancelled"
+        job.error = error
+        job.claimed_until = None
+        await db.flush()
     job.state = "running"
     job.claimed_by = body.worker
+    job.claimed_by_actor = claimant
+    job.claim_token = uuid4()
     job.claimed_until = now + timedelta(seconds=body.lease_seconds)
     await db.commit()
     await db.refresh(job)
-    return CaptureJobOut.model_validate(job)
+    return CaptureJobClaimOut.model_validate(job)
 
 
 @router.patch("/capture-jobs/{job_id}", response_model=CaptureJobOut)
 async def update_capture_job(
     job_id: UUID, body: CaptureJobUpdate, principal: Principal, db: Db
 ) -> CaptureJobOut:
-    job = await _owned(db, CaptureJob, principal.tenant_id, job_id)
+    job = await _locked_job(db, principal.tenant_id, job_id)
     if job is None:
         raise _not_found("capture_job")
+    writes_fields = any(
+        v is not None
+        for v in (body.derived_tier, body.tier_reason, body.error, body.lease_seconds)
+    )
+    # Who may write a job's pre-check result, error and lease depends on the
+    # state it is in when the write arrives (read under the row lock above):
+    #   - a finished job (done/failed/cancelled/rejected): nobody (409);
+    #   - a running job: its claimant, or an operator (logged when the
+    #     operator is not the claimant — a claimant's own writes are the worker
+    #     path and are not corrections; by contrast EVERY operator /complete is
+    #     logged, since an operator completion always overrides that path);
+    #   - a queued or proposed job: an operator only (logged).
+    lease_until = (
+        datetime.now(UTC) + timedelta(seconds=body.lease_seconds)
+        if body.lease_seconds is not None
+        else None
+    )
+    log_field_writes = False
+    if writes_fields:
+        if job.state in _JOB_TERMINAL_STATES:
+            raise _refusal(
+                status.HTTP_409_CONFLICT,
+                "invalid_state",
+                f"A {job.state} capture job's fields are not written any more.",
+            )
+        if job.state == "running":
+            _require_claimant(
+                principal, job, body.claim_token, "write to it while it runs"
+            )
+            log_field_writes = is_operator(principal) and (
+                job.claimed_by_actor != _claimant_key(principal)
+            )
+        else:
+            require_operator(principal, f"write to a {job.state} capture job")
+            log_field_writes = True
+    if log_field_writes:
+        _log_job_field_writes(db, principal, job, body, lease_until)
     if body.state is not None and body.state != job.state:
         who = _JOB_TRANSITIONS.get((job.state, body.state))
         if who is None:
@@ -1753,6 +2025,8 @@ async def update_capture_job(
             )
         if who == "operator":
             require_operator(principal, f"move a capture job to {body.state}")
+        if body.state == "queued":
+            await _require_capturable(db, principal.tenant_id, job.url)
         if is_operator(principal):
             db.add(
                 _correction(
@@ -1787,7 +2061,142 @@ async def update_capture_job(
                 "not_running",
                 "Only a running job's lease is extended.",
             )
-        job.claimed_until = datetime.now(UTC) + timedelta(seconds=body.lease_seconds)
+        job.claimed_until = lease_until
+    await db.commit()
+    await db.refresh(job)
+    return CaptureJobOut.model_validate(job)
+
+
+@router.post("/capture-jobs/{job_id}/retry", response_model=CaptureJobOut)
+async def retry_capture_job(
+    job_id: UUID, body: CaptureJobRetry, principal: Principal, db: Db
+) -> CaptureJobOut:
+    """Re-queue a failed job (operator only), optionally as ``attached``. The
+    derived tier is cleared so the worker's pre-check derives it afresh."""
+    require_operator(principal, "retry a capture job")
+    job = await _locked_job(db, principal.tenant_id, job_id)
+    if job is None:
+        raise _not_found("capture_job")
+    if job.state != "failed":
+        raise _refusal(
+            status.HTTP_409_CONFLICT,
+            "invalid_transition",
+            f"Only a failed capture job is retried; this one is {job.state}.",
+        )
+    await _require_capturable(db, principal.tenant_id, job.url)
+    db.add(
+        _correction(
+            principal.tenant_id,
+            principal,
+            "capture_job",
+            job.id,
+            "state",
+            "failed",
+            "queued",
+        )
+    )
+    if body.browser is not None and body.browser != job.browser:
+        db.add(
+            _correction(
+                principal.tenant_id,
+                principal,
+                "capture_job",
+                job.id,
+                "browser",
+                job.browser,
+                body.browser,
+            )
+        )
+        job.browser = body.browser
+    # The retry clears what the failed attempt left; each cleared value is
+    # logged so the correction log shows what the operator wiped.
+    for field, before in (
+        ("error", job.error),
+        ("derived_tier", job.derived_tier),
+        ("tier_reason", job.tier_reason),
+    ):
+        if before is not None:
+            db.add(
+                _correction(
+                    principal.tenant_id,
+                    principal,
+                    "capture_job",
+                    job.id,
+                    field,
+                    before,
+                    None,
+                )
+            )
+    job.state = "queued"
+    job.error = None
+    job.derived_tier = None
+    job.tier_reason = None
+    job.claimed_by = None
+    job.claimed_by_actor = None
+    job.claim_token = None
+    job.claimed_until = None
+    await db.commit()
+    await db.refresh(job)
+    return CaptureJobOut.model_validate(job)
+
+
+@router.post("/capture-jobs/{job_id}/complete", response_model=CaptureJobOut)
+async def complete_capture_job(
+    job_id: UUID, body: CaptureJobComplete, principal: Principal, db: Db
+) -> CaptureJobOut:
+    """The one door that FINISHES a running job: ``done``, or ``failed`` with
+    the reason the Jobs view shows. A non-operator completes only a job its own
+    claim holds (its ``_claimant_key`` equals the job's ``claimed_by_actor``
+    and it sends the job's ``claim_token``; otherwise 403
+    ``not_the_claimant``); an operator may
+    complete any running job, and that completion is written to the correction
+    log. The deliberate exception is an operator's PATCH ``running ->
+    cancelled``, which stops a running job without finishing it.
+
+    A job already ``running`` when ``design_refs_jobs_01`` or
+    ``design_refs_jobs_02`` deployed has no ``claimed_by_actor`` or no
+    ``claim_token``, so no worker can complete it here: it finishes when its
+    lease lapses and a worker re-claims it (which records both), or an
+    operator completes it."""
+    job = await _locked_job(db, principal.tenant_id, job_id)
+    if job is None:
+        raise _not_found("capture_job")
+    if job.state != "running":
+        raise _refusal(
+            status.HTTP_409_CONFLICT,
+            "invalid_transition",
+            f"Only a running capture job is completed; this one is {job.state}.",
+        )
+    if is_operator(principal):
+        db.add(
+            _correction(
+                principal.tenant_id,
+                principal,
+                "capture_job",
+                job.id,
+                "state",
+                job.state,
+                body.outcome,
+            )
+        )
+        new_error = body.error if body.outcome == "failed" else None
+        if new_error != job.error:
+            db.add(
+                _correction(
+                    principal.tenant_id,
+                    principal,
+                    "capture_job",
+                    job.id,
+                    "error",
+                    job.error,
+                    new_error,
+                )
+            )
+    else:
+        _require_claimant(principal, job, body.claim_token, "complete it")
+    job.state = body.outcome
+    job.error = body.error if body.outcome == "failed" else None
+    job.claimed_until = None
     await db.commit()
     await db.refresh(job)
     return CaptureJobOut.model_validate(job)
@@ -1801,19 +2210,33 @@ async def search_examples(
     body: DesignRefSearchRequest, principal: Principal, db: Db
 ) -> SearchResponse:
     include_holdout = gate_include_holdout(principal, body.include_holdout)
-    vector_arm, hits = await svc.search(
+    dumped = body.model_dump()
+    measured = {
+        facet: (bounds["min"], bounds["max"])
+        for facet, bounds in (dumped.pop("measured") or {}).items()
+    }
+    outcome = await svc.search(
         db,
         principal.tenant_id,
-        svc.SearchQuery(**{**body.model_dump(), "include_holdout": include_holdout}),
+        svc.SearchQuery(
+            **{
+                **dumped,
+                "include_holdout": include_holdout,
+                "measured": measured or None,
+            }
+        ),
     )
     return SearchResponse(
-        vector_arm=vector_arm,  # type: ignore[arg-type]
+        vector_arm=outcome.vector_arm,  # type: ignore[arg-type]
+        candidates_capped=outcome.candidates_capped,
+        measured_unknown=outcome.measured_unknown,
+        truncated=outcome.truncated,
         results=[
             SearchHit(
                 level=hit.level,  # type: ignore[arg-type]
                 target_id=hit.target_id,
                 site_id=hit.site.id,
-                domain=hit.site.domain,
+                domain=_shown_domain(hit.site, include_holdout),
                 tier=hit.record.tier,
                 review_state=hit.record.review_state,
                 quality=hit.record.quality,
@@ -1824,8 +2247,10 @@ async def search_examples(
                 personality_basis=hit.personality_basis,  # type: ignore[arg-type]
                 labels=hit.labels,
                 snippet=hit.snippet,
+                confirmation=hit.site.context_state,  # type: ignore[arg-type]
+                measured=hit.measured,
             )
-            for hit in hits
+            for hit in outcome.hits
         ],
     )
 
@@ -1895,7 +2320,11 @@ def _record_dict(level: str, row: Any) -> dict[str, Any]:
 
 
 @router.get(
-    "/examples/{level}/{target_id}", response_model=ExampleOut, summary="get_example"
+    "/examples/{level}/{target_id}",
+    response_model=Annotated[
+        ExampleOut | MeasuredExampleOut, Field(discriminator="content")
+    ],
+    summary="get_example",
 )
 async def get_example(
     level: Literal["site", "page", "flow", "component"],
@@ -1903,7 +2332,7 @@ async def get_example(
     principal: Principal,
     db: Db,
     include_holdout: bool = False,
-) -> ExampleOut:
+) -> ExampleOut | MeasuredExampleOut:
     include = gate_include_holdout(principal, include_holdout)
     found = await svc.candidate_entities(
         db,
@@ -1911,11 +2340,19 @@ async def get_example(
         level,
         include_holdout=include,
         include_anti_pattern=True,
+        proposed_facts=True,
         ids=[target_id],
     )
     if not found:
         raise _not_found(level)
     record, site = found[0]
+    if not include and site.context_state != "confirmed":
+        # Only a page of an unconfirmed REFERENCE site reaches here (page
+        # level is the only one proposed_facts widens): measured facts only,
+        # and never one marked anti_pattern.
+        if record.quality == "anti_pattern" or site.quality == "anti_pattern":
+            raise _not_found(level)
+        return await _measured_example(db, principal, record, site)
     descriptions = list(
         (
             await db.execute(
@@ -1977,6 +2414,8 @@ async def get_example(
     if record.review_state == "pending":
         labels.append("unreviewed")
     return ExampleOut(
+        content="full",
+        confirmation=site.context_state,  # type: ignore[arg-type]
         level=level,
         record=_record_dict(level, record),
         site=SiteOut.model_validate(site),
@@ -1987,6 +2426,54 @@ async def get_example(
         ratings=[RatingOut.model_validate(r) for r in ratings],
         comparisons=[ComparisonOut.model_validate(c) for c in comparisons],
         personality=[PersonalityOut.model_validate(p) for p in personality],
+    )
+
+
+def _shown_domain(site: Site, raw: bool) -> str | None:
+    """A site's domain as an agent read serves it: verbatim once the operator
+    confirmed the site (or to an operator's own review read), else only when it
+    is a DNS host name, since an unconfirmed site's domain is device-written."""
+    return (
+        site.domain
+        if raw or site.context_state == "confirmed"
+        else (svc.measured_domain(site.domain))
+    )
+
+
+async def _measured_example(
+    db: AsyncSession, principal: MemoryPrincipal, page: Any, site: Site
+) -> MeasuredExampleOut:
+    """A proposed page: identity plus :func:`svc.measured_capture` of each of
+    its captures. Nothing else of the page or its site is read."""
+    captures = (
+        await db.execute(
+            select(Capture)
+            .where(Capture.tenant_id == principal.tenant_id, Capture.page_id == page.id)
+            .order_by(Capture.created_at.desc())
+            .limit(svc.MEASURED_MAX_CAPTURES)
+        )
+    ).scalars()
+    labels = svc.site_labels(site)
+    if page.review_state == "pending":
+        labels.append("unreviewed")
+    return MeasuredExampleOut(
+        content="measured_facts",
+        confirmation="proposed",
+        level="page",
+        site=SiteIdentityOut(
+            id=site.id,
+            domain=svc.measured_domain(site.domain),
+            tier=site.tier,  # type: ignore[arg-type]
+        ),
+        page=PageIdentityOut(
+            id=page.id,
+            site_id=page.site_id,
+            url=svc.measured_url(page.url, site.domain),
+            captured_at=page.captured_at,
+            viewports=svc.measured_viewports(page.viewports),
+        ),
+        captures=[svc.measured_capture(c) for c in reversed(list(captures))],
+        labels=labels,
     )
 
 
@@ -2029,8 +2516,8 @@ def _require_measured_query(tokens: dict[str, Any]) -> None:
 
 
 def _split_measured(
-    candidates: list[tuple[Any, Site, dict[str, Any]]],
-) -> tuple[list[tuple[Any, Site, dict[str, Any]]], int]:
+    candidates: list[tuple[Any, Site, dict[str, Any], dict[str, Any]]],
+) -> tuple[list[tuple[Any, Site, dict[str, Any], dict[str, Any]]], int]:
     """The candidates that can be ranked, and how many could not be: every
     candidate whose token set is not a measurement (no capture, empty or
     leafless tokens, or the stated-unknown sentinel)."""
@@ -2044,14 +2531,51 @@ async def _style_candidates(
     level: str,
     role: str | None,
     include_holdout: bool,
-) -> list[tuple[Any, Site, dict[str, Any]]]:
+) -> list[tuple[Any, Site, dict[str, Any], dict[str, Any]]]:
+    """Every candidate as ``(row, site, tokens to compare, raw tokens)``
+    (``{}`` to compare when it has none); :func:`_split_measured` decides which
+    can be ranked. Page level also serves unconfirmed reference sites, through
+    the numeric-only filter: what is compared of them is measured numbers,
+    never text."""
     found = await svc.candidate_entities(
-        db, principal.tenant_id, level, include_holdout=include_holdout, role=role
+        db,
+        principal.tenant_id,
+        level,
+        include_holdout=include_holdout,
+        proposed_facts=level == "page",
+        role=role,
     )
     if level == "component":
-        return [(row, site, row.tokens or {}) for row, site in found]
-    tokens = await _page_tokens(db, principal.tenant_id, [row.id for row, _ in found])
-    return [(row, site, tokens.get(row.id, {})) for row, site in found]
+        raw = [(row, site, row.tokens or {}) for row, site in found]
+    else:
+        tokens = await _page_tokens(
+            db, principal.tenant_id, [row.id for row, _ in found]
+        )
+        raw = [(row, site, tokens.get(row.id, {})) for row, site in found]
+    out: list[tuple[Any, Site, dict[str, Any], dict[str, Any]]] = []
+    for row, site, tokens_ in raw:
+        shown = tokens_
+        if (
+            site.context_state != "confirmed"
+            and not include_holdout
+            and svc.is_measured_token_set(tokens_)
+        ):
+            shown, _dropped = svc.numeric_only(tokens_)
+            if shown is svc._DROPPED or not isinstance(shown, dict):
+                shown = {}
+        out.append((row, site, shown, tokens_))
+    return out
+
+
+def _ours_for(
+    site: Site, raw: bool, ours: dict[str, Any], ours_numeric: Any
+) -> dict[str, Any]:
+    """The caller's tokens as compared against ``site``: for an unconfirmed site
+    only their numeric part, so a distance cannot be used to test guesses of a
+    withheld (string) value."""
+    if raw or site.context_state == "confirmed":
+        return ours
+    return ours_numeric if isinstance(ours_numeric, dict) else {}
 
 
 @router.post(
@@ -2070,10 +2594,17 @@ async def similar_by_style(
     candidates, unmeasured = _split_measured(
         await _style_candidates(db, principal, body.level, body.role, include)
     )
+    ours_numeric = svc.numeric_only(body.tokens)[0]
     ranked = sorted(
         (
-            (svc.token_distance(body.tokens, tokens), row, site)
-            for row, site, tokens in candidates
+            (
+                svc.token_distance(
+                    _ours_for(site, include, body.tokens, ours_numeric), tokens
+                ),
+                row,
+                site,
+            )
+            for row, site, tokens, _raw in candidates
         ),
         key=lambda item: (item[0], -item[1].created_at.timestamp()),
     )[: body.limit]
@@ -2085,10 +2616,11 @@ async def similar_by_style(
                 level=body.level,
                 target_id=row.id,
                 site_id=site.id,
-                domain=site.domain,
+                domain=_shown_domain(site, include),
                 role=getattr(row, "role", None),
                 token_distance=distance,
                 labels=svc.site_labels(site),
+                confirmation=site.context_state,  # type: ignore[arg-type]
             )
             for distance, row, site in ranked
         ],
@@ -2114,10 +2646,20 @@ async def compare_to_references(
     candidates, unmeasured = _split_measured(
         await _style_candidates(db, principal, level, body.snapshot.role, include)
     )
+    ours_numeric = svc.numeric_only(body.snapshot.tokens)[0]
     ranked = sorted(
         (
-            (svc.token_distance(body.snapshot.tokens, tokens), row, site, tokens)
-            for row, site, tokens in candidates
+            (
+                svc.token_distance(
+                    _ours_for(site, include, body.snapshot.tokens, ours_numeric),
+                    tokens,
+                ),
+                row,
+                site,
+                tokens,
+                raw,
+            )
+            for row, site, tokens, raw in candidates
         ),
         key=lambda item: (item[0], -item[1].created_at.timestamp()),
     )[: body.limit]
@@ -2129,18 +2671,21 @@ async def compare_to_references(
                 target_id=row.id,
                 level=level,
                 site_id=site.id,
-                domain=site.domain,
+                domain=_shown_domain(site, include),
                 role=getattr(row, "role", None),
                 token_distance=distance,
                 differences=[
                     TokenDifference(token=name, ours=ours, reference=theirs)
                     for name, ours, theirs in svc.token_differences(
-                        body.snapshot.tokens, tokens
+                        _ours_for(site, include, body.snapshot.tokens, ours_numeric),
+                        tokens,
+                        raw,
                     )
                 ],
                 labels=svc.site_labels(site),
+                confirmation=site.context_state,  # type: ignore[arg-type]
             )
-            for distance, row, site, tokens in ranked
+            for distance, row, site, tokens, raw in ranked
         ],
     )
 

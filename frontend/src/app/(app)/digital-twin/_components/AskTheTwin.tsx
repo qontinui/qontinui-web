@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   AlertTriangle,
   MessageSquare,
@@ -13,7 +13,10 @@ import {
 import { useUIElement } from "@qontinui/ui-bridge/react";
 import { Button } from "@/components/ui/button";
 import { OperatorOnly } from "@/components/presentation";
-import { useDispatchTarget } from "@/contexts/active-runner-context";
+import {
+  type DispatchTargetReason,
+  useDispatchTarget,
+} from "@/contexts/active-runner-context";
 import { useChatWebSocket } from "@/hooks/useChatWebSocket";
 
 /**
@@ -67,6 +70,10 @@ function busyHint(
   return "Connecting to your runner…";
 }
 
+/** The panel, which takes the focus when it has no question box to give it to. */
+const PANEL_CLASS =
+  "rounded-lg border border-border bg-card p-4 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
+
 interface AskTheTwinProps {
   /**
    * A question handed over from elsewhere on the page (the sub-space drawer's
@@ -75,6 +82,13 @@ interface AskTheTwinProps {
    */
   draft?: string | null;
   onDraftApplied?: () => void;
+  /**
+   * A one-shot request to bring the panel into view and put the focus in the
+   * box, from the page's "Ask the Twin" control. It carries no question, so
+   * whatever is typed stays. `onFocusHandled` fires once it is taken up.
+   */
+  focusRequested?: boolean;
+  onFocusHandled?: () => void;
 }
 
 /**
@@ -114,32 +128,92 @@ export function AskTheTwin(props: AskTheTwinProps = {}) {
   );
 }
 
-function AskTheTwinPanel({ draft, onDraftApplied }: AskTheTwinProps) {
+/** What a reader does to go elsewhere on the page without moving the focus. */
+const LEAVING_EVENTS = ["wheel", "touchmove", "pointerdown", "keydown"];
+const SCROLL_KEYS = new Set([
+  " ",
+  "ArrowDown",
+  "ArrowUp",
+  "End",
+  "Home",
+  "PageDown",
+  "PageUp",
+]);
+
+/**
+ * The outcomes in which no answer said whether a runner can take new work:
+ * not known, which is not "none can".
+ */
+const UNREAD_REASONS: ReadonlySet<DispatchTargetReason> = new Set([
+  "list_unavailable",
+  "resolver_unavailable",
+  "drain_unreadable",
+  "unknown_outcome",
+] as const);
+
+function AskTheTwinPanel({
+  draft,
+  onDraftApplied,
+  focusRequested = false,
+  onFocusHandled,
+}: AskTheTwinProps) {
   // Asking starts a NEW AI session, so it goes only where new work may go:
   // the user's explicit choice or coord's resolved pick — never a read
   // fallback. Otherwise coord's outcome is shown.
   const dispatchTarget = useDispatchTarget();
   const runnerId = dispatchTarget.runnerId;
+  // No runner YET is not "no runner": the choice is still being made.
+  const choosing =
+    runnerId === null &&
+    (dispatchTarget.reason === "list_loading" ||
+      dispatchTarget.reason === "resolving");
+  const unread = UNREAD_REASONS.has(dispatchTarget.reason);
+  // While the choice is made, the notice alone says so.
+  const outcome = choosing ? null : dispatchTarget.message;
 
   const [input, setInput] = useState("");
   const [queued, setQueued] = useState<string | null>(null);
   const hasSessionRef = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  // Set when a handed-over draft is typed in; the effect after that commit
-  // focuses the box if it is mounted, and either way clears it — so focus
-  // never jumps here later (e.g. when a runner connects minutes after).
-  const [focusDraft, setFocusDraft] = useState(false);
+  const panelRef = useRef<HTMLElement | null>(null);
+  // Set by a handed-over draft and by the page's request to come here; the
+  // effect below spends it once, on the box or on the notice in its place, so
+  // focus never jumps here later (e.g. when a runner connects minutes after).
+  // Each request is an object of its own, so one made while another still
+  // waits for a runner is taken up afresh.
+  const [focusPending, setFocusPending] = useState<object | null>(null);
+  const headingId = useId();
+  const noticeId = useId();
+  const outcomeId = useId();
+  // What had the focus when a request met a runner choice still in flight;
+  // `undefined` while no request is waiting for one.
+  const focusAtRequestRef = useRef<Element | null | undefined>(undefined);
+  // The reader scrolled, or pressed elsewhere, while the runner was being
+  // chosen.
+  const wentElsewhereRef = useRef(false);
+  const requestFocus = useCallback(() => {
+    focusAtRequestRef.current = undefined;
+    wentElsewhereRef.current = false;
+    setFocusPending({});
+  }, []);
   // Read through a ref so a parent passing a fresh callback each render does
   // not re-run the effect and retype the draft over the operator's edits.
   const onDraftAppliedRef = useRef(onDraftApplied);
   onDraftAppliedRef.current = onDraftApplied;
+  const onFocusHandledRef = useRef(onFocusHandled);
+  onFocusHandledRef.current = onFocusHandled;
 
   useEffect(() => {
     if (!draft) return;
     setInput(draft);
-    setFocusDraft(true);
+    requestFocus();
     onDraftAppliedRef.current?.();
-  }, [draft]);
+  }, [draft, requestFocus]);
+  useEffect(() => {
+    if (!focusRequested) return;
+    requestFocus();
+    onFocusHandledRef.current?.();
+  }, [focusRequested, requestFocus]);
   const sentCountRef = useRef(0);
 
   const {
@@ -244,25 +318,87 @@ function AskTheTwinPanel({ draft, onDraftApplied }: AskTheTwinProps) {
   }, []);
 
   useEffect(() => {
-    if (!focusDraft) return;
-    const el = textareaRef.current;
-    if (el) {
-      el.focus();
-      el.scrollIntoView?.({ block: "center" });
+    if (!focusPending) return undefined;
+    if (choosing) {
+      // Into view at once; the focus waits for the choice to settle.
+      if (focusAtRequestRef.current === undefined) {
+        focusAtRequestRef.current = document.activeElement;
+        panelRef.current?.scrollIntoView?.({ block: "center" });
+      }
+      // Scrolling moves no focus, but it says the reader went elsewhere too.
+      // Read from what the reader does: the pane's own offset also changes
+      // when the browser holds the view still as figures arrive above it.
+      const wentElsewhere = (event: Event) => {
+        if (event instanceof KeyboardEvent && !SCROLL_KEYS.has(event.key)) {
+          return;
+        }
+        wentElsewhereRef.current = true;
+      };
+      for (const type of LEAVING_EVENTS) {
+        window.addEventListener(type, wentElsewhere, { passive: true });
+      }
+      return () => {
+        for (const type of LEAVING_EVENTS) {
+          window.removeEventListener(type, wentElsewhere);
+        }
+      };
     }
-    setFocusDraft(false);
-  }, [focusDraft]);
+    const before = focusAtRequestRef.current;
+    focusAtRequestRef.current = undefined;
+    const wentElsewhere = wentElsewhereRef.current;
+    wentElsewhereRef.current = false;
+    setFocusPending(null);
+    // The reader moved on while the runner was being chosen: leave them there.
+    // The focus is on the body without their doing when what had it has gone.
+    const now = document.activeElement;
+    const dropped = now === document.body && before?.isConnected === false;
+    const moved = before !== undefined && now !== before && !dropped;
+    if (moved || wentElsewhere) return undefined;
+    // The box, or the notice in its place when no runner can take a question.
+    const el = textareaRef.current ?? panelRef.current;
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView?.({ block: "center" });
+    return undefined;
+  }, [focusPending, choosing]);
 
   if (runnerId === null) {
     return (
-      <section className="rounded-lg border border-border bg-card p-4">
-        <h2 className="mb-1 flex items-center gap-2 text-sm font-semibold">
+      <section
+        ref={panelRef}
+        tabIndex={-1}
+        aria-labelledby={headingId}
+        aria-describedby={outcome ? `${noticeId} ${outcomeId}` : noticeId}
+        data-testid="ask-the-twin-panel"
+        className={PANEL_CLASS}
+      >
+        <h2
+          id={headingId}
+          className="mb-1 flex items-center gap-2 text-sm font-semibold"
+        >
           <MessageSquare className="size-4" /> Ask the Twin
         </h2>
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <WifiOff className="size-4" /> No runner can take a new question right
-          now.
-        </p>
+        {/* One element for both, so the change between them is announced. */}
+        <div id={noticeId} role="status">
+          {choosing ? (
+            <p
+              data-testid="ask-the-twin-choosing"
+              className="flex items-center gap-2 text-sm text-muted-foreground"
+            >
+              <Loader2 className="size-4 animate-spin" /> Finding a runner that
+              can take a question…
+            </p>
+          ) : (
+            <p
+              data-testid="ask-the-twin-no-runner"
+              className="flex items-center gap-2 text-sm text-muted-foreground"
+            >
+              <WifiOff className="size-4" />{" "}
+              {unread
+                ? "Whether a runner can take a new question is not known."
+                : "No runner can take a new question right now."}
+            </p>
+          )}
+        </div>
         {/* Whatever is in the box — typed, or handed over by the drawer — is
             kept and shown while no runner can take it (for as long as this
             tab stays mounted), so a handed-over question is not lost unseen. */}
@@ -274,12 +410,13 @@ function AskTheTwinPanel({ draft, onDraftApplied }: AskTheTwinProps) {
             Your question is kept for when one can: “{input.trim()}”
           </p>
         )}
-        {dispatchTarget.message && (
+        {outcome && (
           <p
+            id={outcomeId}
             data-testid="ask-the-twin-outcome"
             className="mt-1 text-xs text-muted-foreground"
           >
-            {dispatchTarget.message}
+            {outcome}
           </p>
         )}
       </section>
@@ -291,8 +428,17 @@ function AskTheTwinPanel({ draft, onDraftApplied }: AskTheTwinProps) {
   );
 
   return (
-    <section className="rounded-lg border border-border bg-card p-4">
-      <h2 className="mb-1 flex items-center gap-2 text-sm font-semibold">
+    <section
+      ref={panelRef}
+      tabIndex={-1}
+      aria-labelledby={headingId}
+      data-testid="ask-the-twin-panel"
+      className={PANEL_CLASS}
+    >
+      <h2
+        id={headingId}
+        className="mb-1 flex items-center gap-2 text-sm font-semibold"
+      >
         <MessageSquare className="size-4" /> Ask the Twin
       </h2>
       <p className="mb-3 text-xs text-muted-foreground">

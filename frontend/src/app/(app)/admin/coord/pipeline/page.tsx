@@ -21,6 +21,15 @@
  *    PR's own expansion (failing checks, the blast-radius gate's decision,
  *    every merge attempt, the cross-repo dependency DAG).
  *
+ * ## The plan of attack (2026-12-21)
+ *
+ * `PlanOfAttackPanel` sits between the recovery door and the hero: coord's
+ * tenant-wide RANKED work list (plan
+ * `2026-12-21-coord-derives-each-prs-next-step-and-a-plan-of-attack` D2/D3).
+ * It is not a second per-PR list — each PR's own next step rides in that PR's
+ * row — it is the ORDER across them (fleet blockers, shared-cause clusters,
+ * unblockers), a fact about all the PRs at once, which no row can carry.
+ *
  * ## Two panels, one axis (2026-09-19)
  *
  * The page used to be three components deep and the hero five sections tall,
@@ -69,7 +78,11 @@
  * `LandedFeaturesPanel` is deleted outright.
  */
 
-import { MergePipeline, StuckPrRecoveryPanel } from "@/components/operations";
+import {
+  MergePipeline,
+  PlanOfAttackPanel,
+  StuckPrRecoveryPanel,
+} from "@/components/operations";
 
 export default function CoordPipelinePage() {
   return (
@@ -87,6 +100,13 @@ export default function CoordPipelinePage() {
           alarm. Renders null when nothing is stuck, so a healthy day looks
           exactly as it did before. */}
       <StuckPrRecoveryPanel />
+
+      {/* coord's ranked answer to "which PR do I work on first" (plan
+          2026-12-21-coord-derives-each-prs-next-step-and-a-plan-of-attack,
+          D3). It is about ALL the PRs, so it sits above the list rather than
+          inside a row; on a coord that does not serve it, it shrinks to one
+          line saying so. */}
+      <PlanOfAttackPanel />
 
       {/* The hero, and the page: unified PR pipeline (health strip + one row
           per PR + one collapsed residue panel). */}

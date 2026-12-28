@@ -53,6 +53,7 @@ vi.mock("@/services/service-factory", () => ({
 vi.mock("@/components/operations", () => ({
   CiRepoStrip: () => <div data-testid="stub-ci-repo-strip" />,
   MergePipeline: () => <div data-testid="stub-merge-pipeline" />,
+  PlanOfAttackPanel: () => <div data-testid="stub-plan-of-attack" />,
   StuckPrRecoveryPanel: () => <div data-testid="stub-stuck-pr-recovery" />,
 }));
 
@@ -75,7 +76,7 @@ describe("/admin/coord/pipeline structure", () => {
     window.localStorage.clear();
   });
 
-  it("is the recovery panel and the hero — and nothing else", () => {
+  it("is the recovery panel, the plan of attack and the hero — and nothing else", () => {
     render(<CoordPipelinePage />);
 
     const page = screen.getByTestId("coord-pipeline-page");
@@ -86,7 +87,18 @@ describe("/admin/coord/pipeline structure", () => {
     // section appended because it was locally reasonable, until the page
     // answers one question five times. A third entry here is a decision that
     // should have to argue for itself in a diff.
-    expect(order).toEqual(["stub-stuck-pr-recovery", "stub-merge-pipeline"]);
+    //
+    // The plan of attack argued for itself (plan
+    // 2026-12-21-coord-derives-each-prs-next-step-and-a-plan-of-attack, D3):
+    // it is coord's ORDER across all the PRs — fleet blockers, shared-cause
+    // clusters, unblockers — a fact about every row at once that no single row
+    // can carry, and the page's one question ("where is my PR and is it
+    // stuck?") is answered faster with it than without it.
+    expect(order).toEqual([
+      "stub-stuck-pr-recovery",
+      "stub-plan-of-attack",
+      "stub-merge-pipeline",
+    ]);
   });
 
   it("does not mount per-repo CI status — the Train tab owns it now", () => {

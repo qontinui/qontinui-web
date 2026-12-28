@@ -31,11 +31,12 @@
  */
 
 /**
- * Captured same-origin HTTP-5xx response, attributed to the spec (and, when
- * known, the transition) that was executing when it landed. Per-transition
- * attribution is `null`/"initial-load" for the same reason as
- * `ConsoleErrorEntry`: the in-page transition walk runs inside `page.evaluate`,
- * opaque to the outer `page.on("response")` listener.
+ * Captured same-origin HTTP-5xx response, attributed to the spec or crawl route
+ * (and, when known, the transition) whose document issued the REQUEST (see
+ * `createRequestAttributor`, capture-attribution.ts), not to the one current
+ * when the response landed. Per-transition attribution is `null`/"initial-load"
+ * for the same reason as `ConsoleErrorEntry`: the in-page transition walk runs
+ * inside `page.evaluate`, opaque to the outer `page.on("response")` listener.
  */
 export interface ServerErrorEntry {
   specId: string;
@@ -60,7 +61,7 @@ export interface ServerErrorEntry {
 export function isSameOriginServerError(
   responseUrl: string,
   status: number,
-  baseOrigin: string,
+  baseOrigin: string
 ): boolean {
   if (status < 500) return false;
   let origin: string;
@@ -72,6 +73,34 @@ export function isSameOriginServerError(
     return false;
   }
   return origin === baseOrigin;
+}
+
+/**
+ * Request header the harness's own gateway re-probe (`confirmGatewayPersistence`
+ * in run-spec-ci.ts) sets on its `fetch`, so the `page.on("response")` capture
+ * can tell the harness's probe apart from a request the APP made.
+ *
+ * Without it the probe's own 502 is recorded as a fresh finding, attributed to
+ * whatever route's document the probe ran in.
+ *
+ * Spec CI run 48795118014 is the motivating incident, and it does not say which
+ * request caused it. A registry 502 (GET /api/v1/agent-registry/admin/registry,
+ * which /admin/coord/agent-registry waives) gated /admin/coord/agent-skills,
+ * which never calls that endpoint. Two registry GETs were in flight at the
+ * time: the page's own and this re-probe. Nothing in the run tells them apart.
+ * This header closes the re-probe half. Attribution to the issuing document
+ * (capture-attribution.ts) closes the page's own half; the bounds that remain
+ * are on `createRequestAttributor` there.
+ */
+export const REPROBE_HEADER = "x-spec-ci-reprobe";
+
+/**
+ * True iff the request carries {@link REPROBE_HEADER}, i.e. it is the harness's
+ * own re-probe, not an app request. `headers` is Playwright's
+ * `request.headers()` (lower-cased names).
+ */
+export function isHarnessReprobe(headers: Record<string, string>): boolean {
+  return headers[REPROBE_HEADER] !== undefined;
 }
 
 /**

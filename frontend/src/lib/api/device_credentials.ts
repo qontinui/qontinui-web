@@ -42,7 +42,10 @@ export interface DeviceCredentialOverviewRow {
   machine_key: MachineKeySummary;
   /** `coord.devices.credential_revoked_at` — the device-scoped deny. */
   credential_revoked_at: string | null;
-  /** An operator authorization the runner has not yet picked up, or null. */
+  /**
+   * The newest operator authorization the runner has not redeemed, or null.
+   * It has lapsed once `expires_at` is past.
+   */
   pending_redeem: {
     expires_at: string;
     /** When the runner collected the code, or null while uncollected. */

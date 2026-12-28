@@ -12,6 +12,15 @@ import {
   XCircle,
 } from "lucide-react";
 import { StatusBadge } from "./StatusBadge";
+import {
+  BuildLabel,
+  UncalibratedBadge,
+  isUncalibrated,
+  isVerdictStatus,
+  kindLabel,
+  oracleLabel,
+  triggerIsDispatched,
+} from "./facets";
 import type {
   Condition,
   ConditionRun,
@@ -29,6 +38,11 @@ interface RunHistoryProps {
   getRun: (runId: string) => Promise<ConditionRun | null>;
   /** Bumping this value forces a reload (e.g. after a run-now dispatch). */
   refreshKey: number;
+  /**
+   * The group's results are read from a source, not run from this page, so
+   * the empty state does not point at "Run now".
+   */
+  ingested?: boolean;
 }
 
 function fmtTime(iso: string | null | undefined): string {
@@ -92,6 +106,37 @@ function verdictLabel(verdict: string): string | null {
   return verdict === "unknown" ? "Unknown" : verdict;
 }
 
+/** Whether a run's verdicts are a model's (attention, never pass or fail). */
+function runIsUncalibrated(run: ConditionRun): boolean {
+  return isUncalibrated(
+    run.oracle,
+    run.calibrated,
+    // A run whose facets coord could not read has an unread judge: never an
+    // authoritative pass or fail.
+    triggerIsDispatched(run.trigger) || Boolean(run.facets_unavailable)
+  );
+}
+
+/**
+ * The text each check had when this run checked it, keyed by condition, read
+ * defensively from `checked` (the proxy passes coord's JSON through
+ * unchecked).
+ */
+function checkedTexts(run: ConditionRun): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!Array.isArray(run.checked)) return out;
+  for (const entry of run.checked) {
+    if (
+      entry &&
+      typeof entry.condition_id === "string" &&
+      typeof entry.text === "string"
+    ) {
+      out.set(entry.condition_id, entry.text);
+    }
+  }
+  return out;
+}
+
 /** A verdict's evidence: a plain string, or what was observed plus a note. */
 function Evidence({ evidence }: { evidence: ConditionRunResult["evidence"] }) {
   if (!evidence) return null;
@@ -118,12 +163,28 @@ interface VerdictRowProps {
   /** Text naming a non-pass, non-fail verdict. */
   label: string | null;
   evidence?: ConditionRunResult["evidence"];
+  /** The check's text has changed since this run checked it. */
+  changedSince?: boolean;
+  /** A model gave this verdict: it is attention, never a pass or a fail. */
+  uncalibrated?: boolean;
+  /** Who gave an uncalibrated verdict, in words ("model", "source"). */
+  saidBy?: string;
 }
 
-function VerdictRow({ condition, verdict, label, evidence }: VerdictRowProps) {
+function VerdictRow({
+  condition,
+  verdict,
+  label,
+  evidence,
+  changedSince = false,
+  uncalibrated = false,
+  saidBy = "model",
+}: VerdictRowProps) {
+  const modelVerdict = uncalibrated && isVerdictStatus(verdict);
+  const shownLabel = modelVerdict ? `${saidBy} said ${verdict}` : label;
   return (
     <li className="flex items-start gap-2">
-      <VerdictMark verdict={verdict} />
+      <VerdictMark verdict={modelVerdict ? "attention" : verdict} />
       <div className="min-w-0 flex-1">
         <p className="text-sm">
           {condition ?? (
@@ -131,8 +192,18 @@ function VerdictRow({ condition, verdict, label, evidence }: VerdictRowProps) {
               Condition not named in the report
             </span>
           )}
-          {label && (
-            <span className="ml-2 text-xs text-muted-foreground">{label}</span>
+          {shownLabel && (
+            <span className="ml-2 text-xs text-muted-foreground">
+              {shownLabel}
+            </span>
+          )}
+          {changedSince && (
+            <span
+              className="ml-2 text-xs font-medium text-muted-foreground"
+              data-testid="criterion-changed"
+            >
+              criterion changed since
+            </span>
           )}
         </p>
         <Evidence evidence={evidence} />
@@ -154,6 +225,7 @@ export function RunHistory({
   listRuns,
   getRun,
   refreshKey,
+  ingested = false,
 }: RunHistoryProps) {
   const [runs, setRuns] = useState<ConditionRun[]>([]);
   const [loading, setLoading] = useState(true);
@@ -176,6 +248,9 @@ export function RunHistory({
   useEffect(() => {
     void load();
   }, [load, refreshKey]);
+
+  const currentText = (conditionId: string): string | undefined =>
+    conditions.find((c) => c.condition_id === conditionId)?.text;
 
   const conditionText = (conditionId: string | null): string | null =>
     typeof conditionId === "string"
@@ -213,8 +288,9 @@ export function RunHistory({
         </p>
       ) : runs.length === 0 ? (
         <p className="rounded-md border border-dashed border-border px-3 py-4 text-center text-sm text-muted-foreground">
-          No runs yet. Use “Run now” to execute this group and record its first
-          result.
+          {ingested
+            ? "No run yet: coord has not read a result from this source."
+            : "No runs yet. Use “Run now” to execute this group and record its first result."}
         </p>
       ) : (
         <ul className="space-y-2">
@@ -224,6 +300,7 @@ export function RunHistory({
               run={run}
               getRun={getRun}
               conditionText={conditionText}
+              currentText={currentText}
             />
           ))}
         </ul>
@@ -236,9 +313,11 @@ interface RunRowProps {
   run: ConditionRun;
   getRun: (runId: string) => Promise<ConditionRun | null>;
   conditionText: (conditionId: string | null) => string | null;
+  /** The check's text now; `undefined` when this page does not hold it. */
+  currentText: (conditionId: string) => string | undefined;
 }
 
-function RunRow({ run, getRun, conditionText }: RunRowProps) {
+function RunRow({ run, getRun, conditionText, currentText }: RunRowProps) {
   const [expanded, setExpanded] = useState(false);
   const [detail, setDetail] = useState<ConditionRun | null>(
     run.results != null ? run : null
@@ -279,13 +358,25 @@ function RunRow({ run, getRun, conditionText }: RunRowProps) {
     shown.claimed_status && shown.claimed_status !== shown.status
       ? shown.claimed_status
       : null;
+  const uncalibrated = runIsUncalibrated(shown);
+  // Each check is labelled with the text it had in THIS run where the run
+  // recorded it, and marked where today's text differs.
+  const checked = checkedTexts(shown);
+  const labelFor = (conditionId: string | null) => {
+    const then = conditionId !== null ? checked.get(conditionId) : undefined;
+    const now = conditionId !== null ? currentText(conditionId) : undefined;
+    return {
+      text: then ?? conditionText(conditionId),
+      changedSince: then !== undefined && now !== undefined && then !== now,
+    };
+  };
 
   return (
     <li className="rounded-lg border border-border bg-card">
       <button
         type="button"
         onClick={() => void toggle()}
-        className="flex w-full items-center gap-3 px-3 py-2 text-left"
+        className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-left"
         aria-expanded={expanded}
       >
         {expanded ? (
@@ -293,13 +384,26 @@ function RunRow({ run, getRun, conditionText }: RunRowProps) {
         ) : (
           <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
         )}
-        <StatusBadge
-          status={shown.status}
-          reason={shown.unknown_reason}
-          detail={shown.unknown_detail}
-        />
+        {uncalibrated && isVerdictStatus(shown.status) ? (
+          <UncalibratedBadge said={shown.status} oracle={shown.oracle} />
+        ) : (
+          <StatusBadge
+            status={shown.status}
+            reason={shown.unknown_reason}
+            detail={shown.unknown_detail}
+          />
+        )}
         <span className="text-xs capitalize text-muted-foreground">
           {shown.trigger}
+        </span>
+        <BuildLabel
+          sha={shown.build_sha}
+          basis={shown.build_sha_basis}
+          branch={shown.source_git_ref}
+          unavailable={shown.facets_unavailable}
+        />
+        <span className="hidden text-xs text-muted-foreground sm:inline">
+          {oracleLabel(shown.oracle)}
         </span>
         <span className="ml-auto text-xs text-muted-foreground">
           {fmtTime(shown.started_at)}
@@ -345,27 +449,59 @@ function RunRow({ run, getRun, conditionText }: RunRowProps) {
             </p>
           ) : (
             <ul className="space-y-2">
-              {results.map((res, i) => (
-                <VerdictRow
-                  key={`${res.condition_id}-${i}`}
-                  condition={conditionText(res.condition_id)}
-                  verdict={res.verdict}
-                  label={verdictLabel(res.verdict)}
-                  evidence={res.evidence}
-                />
-              ))}
-              {missing.map((id) => (
-                <VerdictRow
-                  key={`missing-${id}`}
-                  condition={conditionText(id)}
-                  verdict="unknown"
-                  label="No verdict reported"
-                />
-              ))}
+              {results.map((res, i) => {
+                const label = labelFor(res.condition_id);
+                return (
+                  <VerdictRow
+                    key={`${res.condition_id}-${i}`}
+                    condition={label.text}
+                    changedSince={label.changedSince}
+                    verdict={res.verdict}
+                    label={verdictLabel(res.verdict)}
+                    evidence={res.evidence}
+                    uncalibrated={uncalibrated}
+                    saidBy={
+                      !shown.oracle || shown.oracle === "model"
+                        ? "model"
+                        : "source"
+                    }
+                  />
+                );
+              })}
+              {missing.map((id) => {
+                const label = labelFor(id);
+                return (
+                  <VerdictRow
+                    key={`missing-${id}`}
+                    condition={label.text}
+                    changedSince={label.changedSince}
+                    verdict="unknown"
+                    label="No verdict reported"
+                  />
+                );
+              })}
             </ul>
           )}
 
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            {shown.facets_unavailable ? (
+              <span data-testid="run-facets-unavailable">
+                Kind, oracle and build could not be read (
+                {shown.facets_unavailable})
+              </span>
+            ) : (
+              <>
+                <span data-testid="run-kind">
+                  Kind: {kindLabel(shown.kind)}
+                </span>
+                <span data-testid="run-oracle">
+                  Oracle: {oracleLabel(shown.oracle)}
+                  {uncalibrated && (!shown.oracle || shown.oracle === "model")
+                    ? " (uncalibrated)"
+                    : ""}
+                </span>
+              </>
+            )}
             <span>Started: {fmtTime(shown.started_at)}</span>
             <span>Finished: {fmtTime(shown.finished_at)}</span>
             {shown.device_id && <span>Device: {shown.device_id}</span>}

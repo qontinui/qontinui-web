@@ -17,6 +17,7 @@ from slowapi.util import get_remote_address
 from starlette.requests import HTTPConnection
 
 from app.core.config import Settings, settings
+from app.middleware.frontend_proxy import vouched_client_address
 
 logger = structlog.get_logger(__name__)
 
@@ -148,8 +149,15 @@ def peer_ip(connection: HTTPConnection) -> str:
 
 def peer_address(connection: HTTPConnection) -> str:
     """The caller's own address, as :func:`peer_ip` derives it but before it
-    is widened to a bucket (an IPv6 /64). ``"unknown"`` when there is none."""
+    is widened to a bucket (an IPv6 /64). ``"unknown"`` when there is none.
+
+    A visitor address the frontend proxy signed wins: the connection's own is
+    then the frontend host's (``app.middleware.frontend_proxy``)."""
     from app.middleware.logging_middleware import peer_ip_from
+
+    vouched = vouched_client_address(connection)
+    if vouched is not None:
+        return vouched
 
     client = getattr(connection, "client", None)
     host = getattr(client, "host", None) if client else None
@@ -271,6 +279,27 @@ def get_user_identifier(request: Request) -> str:
 get_authorization_identifier = get_user_identifier
 
 
+#: The ``request.state`` attribute :func:`get_signed_in_user_identifier` reads.
+RATE_LIMIT_USER_STATE = "rate_limit_user_id"
+
+
+def get_signed_in_user_identifier(request: Request) -> str:
+    """Per-USER bucket, however many tokens the user signs in with.
+
+    For a route whose limit bounds what one person can do to others, such as
+    sending email, where :func:`get_user_identifier`'s bucket per token would
+    give each new login another allowance. A key function sees only the raw
+    request, so the route's auth dependency must put the authenticated user's
+    id in ``request.state`` under :data:`RATE_LIMIT_USER_STATE`. Without it the
+    key is :func:`get_user_identifier`'s.
+
+    **Do not rename the ``request`` parameter** (see
+    :func:`get_user_identifier`).
+    """
+    user_id = getattr(request.state, RATE_LIMIT_USER_STATE, None)
+    return f"user:{user_id}" if user_id else get_user_identifier(request)
+
+
 def get_device_bearer_identifier(request: Request) -> str:
     """Per-DEVICE bucket for routes authenticated by an ``HTTPBearer`` device
     token (``app.api.deps.get_authenticated_device`` and its siblings).
@@ -298,6 +327,28 @@ def get_peer_ip_identifier(request: Request) -> str:
     return _peer_key(request)
 
 
+#: The client-telemetry ingest's one bucket (see
+#: :func:`get_client_telemetry_global_identifier`).
+CLIENT_TELEMETRY_GLOBAL_KEY = "global:client-telemetry"
+
+
+def get_client_telemetry_global_identifier(request: Request) -> str:
+    """ONE bucket for every caller of ``POST /api/v1/client-telemetry/events``.
+
+    The ingest is public and same-origin: every visitor reaches it through the
+    frontend host's rewrite, from a handful of egress addresses, so a per-peer
+    bucket would make one busy visitor everyone's limit (plan
+    ``2026-12-07-the-client-telemetry-beacon-reports-to-qontinui-web-not-sentry``,
+    D9). The key is a constant, ``global:client-telemetry``: it names no
+    caller, so the ingest keeps no address even in the limiter's storage.
+
+    **Do not rename the ``request`` parameter** (see
+    :func:`get_user_identifier`); it is unused.
+    """
+    del request
+    return CLIENT_TELEMETRY_GLOBAL_KEY
+
+
 # The app-wide limiter (``app.state.limiter``), keyed per peer.
 limiter = Limiter(
     key_func=get_peer_ip_identifier,
@@ -308,7 +359,7 @@ limiter = Limiter(
 
 # Per-caller limiter: keyed on the bearer digest, else the peer (see
 # ``get_user_identifier``). It does not key on the user id, so two logins of
-# one user are two buckets.
+# one user are two buckets, unless a route names ``get_signed_in_user_identifier``.
 # Note: headers_enabled=False because slowapi has issues injecting headers
 # when endpoints return non-Response objects (e.g., Pydantic models/lists)
 user_limiter = Limiter(
@@ -321,7 +372,8 @@ user_limiter = Limiter(
 
 #: What a rate-limit key's prefix says it is keyed on. Every key function in
 #: this module prefixes its key (``bearer:<digest>``, ``peer:<addr>``,
-#: ``user:<id>``, ``refresh-user:<sub>``, ``ip:<addr>``). No limiter here uses
+#: ``user:<id>``, ``refresh-user:<sub>``, ``ip:<addr>``, and the constant
+#: ``global:client-telemetry`` of a bucket every caller shares). No limiter here uses
 #: slowapi's own ``get_remote_address`` any more, but a decorator may still pass
 #: it as ``key_func``; it answers a bare address and is classified ``ip`` below.
 _KEY_KIND_BY_PREFIX: tuple[tuple[str, str], ...] = (
@@ -330,12 +382,14 @@ _KEY_KIND_BY_PREFIX: tuple[tuple[str, str], ...] = (
     ("user:", "user"),
     ("refresh-user:", "user"),
     ("ip:", "ip"),
+    ("global:", "global"),
 )
 
 
 def _refusal_key_kind(request: Request, key_func: Any) -> str:
-    """``user`` | ``bearer`` | ``peer`` | ``ip`` — what the refusing bucket is
-    keyed on — or ``unknown`` when that cannot be said.
+    """``user`` | ``bearer`` | ``peer`` | ``ip`` | ``global`` — what the
+    refusing bucket is keyed on, ``global`` being one bucket every caller
+    shares — or ``unknown`` when that cannot be said.
 
     Derived from the limit's own key function, by re-deriving the key it
     computed for this request and reading the key's KIND off its prefix. The
@@ -379,7 +433,7 @@ def _refusal_lane(request: Request, limit: Any) -> str:
 #: quota) and ``upstream`` (a service behind this backend refused us), and
 #: ``unknown`` when it cannot be said.
 REFUSAL_KEY_KINDS = frozenset(
-    {"user", "bearer", "peer", "ip", "tenant", "upstream", "unknown"}
+    {"user", "bearer", "peer", "ip", "global", "tenant", "upstream", "unknown"}
 )
 
 

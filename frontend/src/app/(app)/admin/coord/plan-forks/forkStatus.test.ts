@@ -77,6 +77,9 @@ const RESPONSE: DivergentResponse = {
     },
   ],
   kind_fork_total: 1,
+  contested_tenants: [],
+  contested_tenant_total: 0,
+  tenant_unattributed_count: 0,
 };
 
 describe("the palette agrees with its attention table (R3)", () => {
@@ -185,6 +188,9 @@ describe("a clean read is a measurement; a failed one is not", () => {
       total: 0,
       kind_forks: [],
       kind_fork_total: 0,
+      contested_tenants: [],
+      contested_tenant_total: 0,
+      tenant_unattributed_count: 0,
     });
     expect(census.measuredClean).toBe(true);
     const health = deriveForkHealth(census, true, false);
@@ -288,6 +294,7 @@ describe("a clean read is a measurement; a failed one is not", () => {
     expect(health.badges.map((b) => b.label)).toEqual([
       "content forks –",
       "kind forks –",
+      "tenant contests –",
     ]);
   });
 
@@ -405,5 +412,48 @@ describe("orphanVariantIds — a provenance fact, never a winner", () => {
     );
     expect(ORPHAN_MARKER_DETAIL).toMatch(/not a verdict/);
     expect(ORPHAN_MARKER_DETAIL).not.toMatch(/keep this/i);
+  });
+});
+
+describe("tenant contests — an empty list is not automatically clean", () => {
+  const CLEAN = {
+    groups: [],
+    total: 0,
+    kind_forks: [],
+    kind_fork_total: 0,
+    contested_tenants: [],
+    contested_tenant_total: 0,
+    tenant_unattributed_count: 0,
+  };
+  const health = (res: DivergentResponse) =>
+    deriveForkHealth(deriveForkCensus(res), true, false);
+
+  it("is red when a row is contested", () => {
+    const h = health({ ...CLEAN, contested_tenant_total: 2 });
+    expect(h.level).toBe("red");
+    expect(h.headline).toMatch(/two tenants/i);
+    expect(h.badges.find((b) => b.key === "tenant")?.label).toBe(
+      "tenant contests 2"
+    );
+  });
+
+  it("is amber, not green, while rows are unattributed", () => {
+    const h = health({ ...CLEAN, tenant_unattributed_count: 7 });
+    expect(h.level).toBe("amber");
+    expect(h.detail).toContain("7 rows have no tenant attributed");
+    expect(h.detail).not.toMatch(/fresh zero/i);
+  });
+
+  it("is amber when the route serves no contested fields", () => {
+    const h = health({
+      groups: [],
+      total: 0,
+      kind_forks: [],
+      kind_fork_total: 0,
+    });
+    expect(h.level).toBe("amber");
+    expect(h.badges.find((b) => b.key === "tenant")?.label).toBe(
+      "tenant contests –"
+    );
   });
 });

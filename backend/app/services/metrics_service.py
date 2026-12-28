@@ -1,117 +1,14 @@
-from datetime import UTC, datetime, timedelta
-from typing import Any
+from datetime import datetime
 from uuid import UUID
 
-import structlog
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.usage_metric import UsageMetric
 
-logger = structlog.get_logger(__name__)
-
 
 class MetricsService:
-    """Service for tracking and managing usage metrics with batching support"""
-
-    def __init__(self):
-        self._batch_buffer: list[dict[str, Any]] = []
-        self._batch_size = 10
-        self._last_flush = datetime.now(UTC)
-        self._flush_interval = timedelta(seconds=30)
-
-    async def track_api_call(
-        self,
-        db: AsyncSession,
-        user_id: UUID,
-        endpoint: str,
-        method: str,
-        response_time: float,
-        status_code: int,
-        metadata: dict[str, Any] | None = None,
-    ) -> None:
-        """Track an API call with automatic batching"""
-        # Merge all API call data into metadata
-        full_metadata = {
-            "endpoint": endpoint,
-            "method": method,
-            "response_time": response_time,
-            "status_code": status_code,
-        }
-        if metadata:
-            full_metadata.update(metadata)
-
-        metric_data = {
-            "user_id": user_id,
-            "metric_type": "api_call",
-            "value": 1,  # Count of API calls
-            "metric_metadata": full_metadata,
-            "timestamp": datetime.now(UTC),
-        }
-
-        self._batch_buffer.append(metric_data)
-
-        # Check if we should flush
-        if (
-            len(self._batch_buffer) >= self._batch_size
-            or datetime.now(UTC) - self._last_flush >= self._flush_interval
-        ):
-            await self._flush_batch(db)
-
-    async def track_event(
-        self,
-        db: AsyncSession,
-        user_id: UUID,
-        event_type: str,
-        value: float = 1,
-        metadata: dict[str, Any] | None = None,
-    ) -> None:
-        """
-        Track custom events like project_created, state_created, image_uploaded
-
-        Args:
-            db: Database session
-            user_id: User ID
-            event_type: Type of event (project_created, state_created, image_uploaded)
-            value: Numeric value for the metric (default 1 for count)
-            metadata: Additional metadata
-        """
-        metric_data = {
-            "user_id": user_id,
-            "metric_type": event_type,
-            "value": value,
-            "metric_metadata": metadata,
-            "timestamp": datetime.now(UTC),
-        }
-
-        self._batch_buffer.append(metric_data)
-
-        # Check if we should flush
-        if (
-            len(self._batch_buffer) >= self._batch_size
-            or datetime.now(UTC) - self._last_flush >= self._flush_interval
-        ):
-            await self._flush_batch(db)
-
-    async def _flush_batch(self, db: AsyncSession) -> None:
-        """Flush the batch buffer to the database"""
-        if not self._batch_buffer:
-            return
-
-        try:
-            metrics = [UsageMetric(**data) for data in self._batch_buffer]
-            db.add_all(metrics)
-            await db.commit()
-            logger.info(f"Flushed {len(self._batch_buffer)} metrics to database")
-            self._batch_buffer.clear()
-            self._last_flush = datetime.now(UTC)
-        except Exception as e:
-            logger.error(f"Error flushing metrics batch: {e}")
-            await db.rollback()
-
-    async def force_flush(self, db: AsyncSession) -> None:
-        """Force flush the batch buffer (useful for shutdown)"""
-        await self._flush_batch(db)
+    """Reads over the recorded usage metrics"""
 
     async def get_user_metrics(
         self,
@@ -226,5 +123,5 @@ class MetricsService:
         return result.scalar()
 
 
-# Global instance for batching across requests
+# Shared read-only instance
 metrics_service = MetricsService()

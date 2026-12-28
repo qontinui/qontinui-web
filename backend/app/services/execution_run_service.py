@@ -99,6 +99,7 @@ def _map_action_type_to_model(action_type: ActionType) -> ActionExecutionType:
         ActionType.KEY_PRESS: ActionExecutionType.KEY_PRESS,
         ActionType.SCROLL: ActionExecutionType.SCROLL,
         ActionType.DRAG: ActionExecutionType.DRAG,
+        ActionType.WAIT: ActionExecutionType.WAIT,
         ActionType.GO_TO_STATE: ActionExecutionType.GO_TO_STATE,
         ActionType.CUSTOM: ActionExecutionType.CUSTOM,
     }

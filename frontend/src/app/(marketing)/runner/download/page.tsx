@@ -180,54 +180,9 @@ export default function DownloadPage() {
     return grouped;
   }, [release]);
 
-  const handleDownload = async (asset: ReleaseAsset) => {
+  const handleDownload = (asset: ReleaseAsset) => {
     const key = `${asset.platform}-${asset.kind}-${asset.arch}`;
     setDownloading(key);
-
-    // Collect client-side analytics data (privacy-friendly, no PII)
-    const getUtmParams = () => {
-      if (typeof window === "undefined") return {};
-      const params = new URLSearchParams(window.location.search);
-      return {
-        utm_source: params.get("utm_source") || undefined,
-        utm_medium: params.get("utm_medium") || undefined,
-        utm_campaign: params.get("utm_campaign") || undefined,
-      };
-    };
-
-    const getScreenResolution = () => {
-      if (typeof window === "undefined") return undefined;
-      return `${window.screen.width}x${window.screen.height}`;
-    };
-
-    const getTimezone = () => {
-      try {
-        return Intl.DateTimeFormat().resolvedOptions().timeZone;
-      } catch {
-        return undefined;
-      }
-    };
-
-    // Track download (privacy-friendly, anonymized on server)
-    try {
-      await fetch("/api/v1/analytics/download", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          platform: asset.platform,
-          version: release?.version,
-          timestamp: new Date().toISOString(),
-          // Client-side data
-          timezone: getTimezone(),
-          screen_resolution: getScreenResolution(),
-          referrer: document.referrer || undefined,
-          ...getUtmParams(),
-        }),
-      });
-    } catch (e) {
-      // Silent fail - don&apos;t block download
-      console.error("Analytics error:", e);
-    }
 
     // Hand off to the version-free redirect endpoint, which 302s to the
     // matching asset in the latest release.
@@ -436,7 +391,7 @@ export default function DownloadPage() {
             <InstallInstructions
               platform="Windows"
               steps={[
-                "Download the .msi installer",
+                "Download the Windows installer (…_x64-setup.exe)",
                 "Run the installer",
                 "Windows SmartScreen warning will appear (app not yet signed)",
                 "Click 'More info' → 'Run anyway'",

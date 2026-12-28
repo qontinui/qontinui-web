@@ -121,7 +121,16 @@ interface SpecCiReport {
     serverErrors?: { total?: number };
     apiAssertionPassRate?: number;
   };
-  crawl?: { gatingFindings?: number; sessionLost?: boolean };
+  crawl?: {
+    gatingFindings?: number;
+    sessionLost?: boolean;
+    /**
+     * End-of-crawl re-sample of navigation timeouts (run-spec-ci.ts +
+     * tests/spec-ci/crawl-resample.ts). ABSENT on reports written before the
+     * re-sample existed — that is UNKNOWN, never zero.
+     */
+    resample?: CrawlResampleBlock;
+  };
   diagnostics?: {
     crawlSessionLost?: boolean;
     crawlSessionLostRoutes?: number;
@@ -147,6 +156,35 @@ interface SpecCiReport {
       githubSha?: string | null;
     };
   };
+}
+
+/** The report's `crawl.resample` block, as written by run-spec-ci.ts. */
+interface CrawlResampleBlock {
+  minSeparationMs?: number;
+  maxRoutes?: number;
+  maxTotalMs?: number;
+  resampledRoutes?: number;
+  clearedOnResample?: number;
+  failedBothAttempts?: number;
+  cappedRoutes?: number;
+  budgetSkippedRoutes?: number;
+  firstPassTimeouts?: number;
+  maxConsecutiveTimeouts?: number;
+  stallStartedAt?: string | null;
+  stallEndedAt?: string | null;
+}
+
+/** Per-run crawl re-sample counts; a field the report lacks stays null. */
+interface CrawlResampleRow {
+  resampledRoutes: number | null;
+  clearedOnResample: number | null;
+  failedBothAttempts: number | null;
+  cappedRoutes: number | null;
+  budgetSkippedRoutes: number | null;
+  firstPassTimeouts: number | null;
+  maxConsecutiveTimeouts: number | null;
+  stallStartedAt: string | null;
+  stallEndedAt: string | null;
 }
 
 interface Args {
@@ -272,6 +310,29 @@ interface FeatureRow {
   notableByRoute: Map<string, number>;
   /** Specs that did NOT full_match this run (the per-spec failure breakdown). */
   failingSpecs: Array<{ specId: string; matchOutcome: string; matchRate: number }>;
+  /** The run's crawl gating findings (`crawl.gatingFindings`); null if absent. */
+  crawlGatingFindings: number | null;
+  /**
+   * The run's `crawl.resample` counts. `null` = the report predates the
+   * re-sample (UNKNOWN, rendered "n/a"), never zeros.
+   */
+  crawlResample: CrawlResampleRow | null;
+}
+
+function toResampleRow(b: CrawlResampleBlock | undefined): CrawlResampleRow | null {
+  if (b === undefined || b === null) return null;
+  const n = (v: number | undefined) => (typeof v === "number" ? v : null);
+  return {
+    resampledRoutes: n(b.resampledRoutes),
+    clearedOnResample: n(b.clearedOnResample),
+    failedBothAttempts: n(b.failedBothAttempts),
+    cappedRoutes: n(b.cappedRoutes),
+    budgetSkippedRoutes: n(b.budgetSkippedRoutes),
+    firstPassTimeouts: n(b.firstPassTimeouts),
+    maxConsecutiveTimeouts: n(b.maxConsecutiveTimeouts),
+    stallStartedAt: b.stallStartedAt ?? null,
+    stallEndedAt: b.stallEndedAt ?? null,
+  };
 }
 
 function templatize(url: string): string {
@@ -320,6 +381,9 @@ function toRow(label: string, r: SpecCiReport): FeatureRow {
     durationMs: d.durationMs ?? 0,
     notableByRoute,
     failingSpecs,
+    crawlGatingFindings:
+      typeof r.crawl?.gatingFindings === "number" ? r.crawl.gatingFindings : null,
+    crawlResample: toResampleRow(r.crawl?.resample),
   };
 }
 
@@ -743,6 +807,30 @@ interface Analysis {
     outcomes: string;
     minMatchRate: number;
   }>;
+  /**
+   * Crawl navigation-timeout re-sample, per run (plan
+   * 2026-12-05-spec-ci-crawl-nav-timeouts-resampled-at-end-of-crawl, Phase 3).
+   * `withoutBlock` counts reports that predate the re-sample: their counts are
+   * UNKNOWN and are NOT folded into the totals as zeros.
+   */
+  crawlResample: {
+    withBlock: number;
+    withoutBlock: number;
+    /** Reports with the block whose first crawl pass had a timeout. */
+    runsWithFirstPassTimeouts: number;
+    /** Reports with the block where a re-sample cleared at least one route. */
+    runsClearedOnResample: number;
+    /** Reports with the block where some route failed both attempts. */
+    runsFailedBothAttempts: number;
+    /** Every run that had a first-pass timeout, or a cap/budget skip. */
+    runs: Array<{
+      label: string;
+      sha: string | null;
+      passed: boolean;
+      crawlGatingFindings: number | null;
+      resample: CrawlResampleRow;
+    }>;
+  };
 }
 
 function analyze(rows: FeatureRow[], runLevel?: RunLevelTally): Analysis {
@@ -854,6 +942,33 @@ function analyze(rows: FeatureRow[], runLevel?: RunLevelTally): Analysis {
     .sort((a, b) => b.failRuns - a.failRuns)
     .slice(0, 20);
 
+  const withBlock = rows.filter((r) => r.crawlResample !== null);
+  const has = (v: number | null) => v !== null && v > 0;
+  const crawlResample: Analysis["crawlResample"] = {
+    withBlock: withBlock.length,
+    withoutBlock: rows.length - withBlock.length,
+    runsWithFirstPassTimeouts: withBlock.filter((r) => has(r.crawlResample!.firstPassTimeouts))
+      .length,
+    runsClearedOnResample: withBlock.filter((r) => has(r.crawlResample!.clearedOnResample))
+      .length,
+    runsFailedBothAttempts: withBlock.filter((r) => has(r.crawlResample!.failedBothAttempts))
+      .length,
+    runs: withBlock
+      .filter(
+        (r) =>
+          has(r.crawlResample!.firstPassTimeouts) ||
+          has(r.crawlResample!.cappedRoutes) ||
+          has(r.crawlResample!.budgetSkippedRoutes),
+      )
+      .map((r) => ({
+        label: r.label,
+        sha: r.sha,
+        passed: r.passed,
+        crawlGatingFindings: r.crawlGatingFindings,
+        resample: r.crawlResample!,
+      })),
+  };
+
   return {
     total: rows.length,
     passes: passes.length,
@@ -874,6 +989,7 @@ function analyze(rows: FeatureRow[], runLevel?: RunLevelTally): Analysis {
     numericFeatures,
     failNotableConcentration,
     failingSpecBreakdown,
+    crawlResample,
   };
 }
 
@@ -1059,6 +1175,31 @@ function printText(a: Analysis): void {
   } else {
     for (const c of a.failNotableConcentration) {
       lines.push(`  ${c.route}  —  ${c.runs} run(s), ${c.total} total`);
+    }
+  }
+  lines.push("");
+  // Crawl navigation-timeout re-sample. A report that predates it is n/a,
+  // never 0: counting it as "no timeouts" would invent a clean stall record.
+  const cr = a.crawlResample;
+  const na = (v: number | null) => (v === null ? "n/a" : String(v));
+  lines.push(
+    `Crawl re-sample (navigation timeouts re-visited at end of crawl) — ${cr.withBlock} report(s) carry it, ` +
+      `${cr.withoutBlock} n/a (report predates re-sample).`,
+  );
+  if (cr.withBlock > 0) {
+    lines.push(
+      `  runs with first-pass timeouts: ${cr.runsWithFirstPassTimeouts}; ` +
+        `cleared on re-sample: ${cr.runsClearedOnResample}; failed both attempts: ${cr.runsFailedBothAttempts}`,
+    );
+    for (const r of cr.runs) {
+      const x = r.resample;
+      lines.push(
+        `  ${r.label} ${short(r.sha ?? "")} ${r.passed ? "PASS" : "FAIL"} crawlGating=${na(r.crawlGatingFindings)}: ` +
+          `firstPassTimeouts=${na(x.firstPassTimeouts)} maxConsecutive=${na(x.maxConsecutiveTimeouts)} ` +
+          `resampled=${na(x.resampledRoutes)} cleared=${na(x.clearedOnResample)} failedBoth=${na(x.failedBothAttempts)} ` +
+          `capped=${na(x.cappedRoutes)} budgetSkipped=${na(x.budgetSkippedRoutes)}` +
+          (x.stallStartedAt ? ` stall ${x.stallStartedAt}..${x.stallEndedAt}` : ""),
+      );
     }
   }
   lines.push("");

@@ -6,7 +6,6 @@
   "provenance": { "source": "ai-generated", "appId": "qontinui-web" },
   "metadata": {
     "tags": ["admin", "coord", "agent-log", "coverage-272", "route-stub-c2"],
-    "extraSettleMs": 4000,
     "routeStubs": [
       {
         "urlPattern": "**/api/v1/operations/agent-logs/by-agent/spec-ci-sentinel-agent**",

@@ -99,7 +99,7 @@ _SCREENSHOT_DIRS = ("screenshots", "playwright-screenshots")
 
 #: The co-located runner the route falls back to, and how long it waits for it.
 #: Module attributes, so a test can point the arm at a stand-in.
-_RUNNER_HOST = "localhost"
+_RUNNER_HOST = "127.0.0.1"
 _RUNNER_PORT = 9876
 _RUNNER_TIMEOUT_S = 10.0
 

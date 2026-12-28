@@ -131,7 +131,7 @@ jobs:
     # postgresql://test_user:test_password@localhost:5432/test_db.
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30 # released: 2026-12-08 pinned: 2026-12-24
         env:
           POSTGRES_USER: test_user
           POSTGRES_PASSWORD: test_password
@@ -302,14 +302,26 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      # The toolchain the pinned qontinui-schemas commit names, from the keyed,
+      # immutable store under the account's home (the action's README is the
+      # contract). Reading that checkout's file means the toolchain moves with
+      # style-gate.lock. The step exports RUSTUP_HOME and RUSTUP_TOOLCHAIN and
+      # puts the real cargo first on PATH, so no line below may use
+      # `cargo +<toolchain>`. Its `toolchain-store` annotation on the check run
+      # says which entry the job used and whether it installed it: every job
+      # here starts with an empty store, so `role=installed` is expected.
+      # No release tag names the pinned sha: it is a commit on qontinui-schemas
+      # main.
       - name: Set up Rust toolchain
         id: rust_toolchain
-        uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        uses: qontinui/qontinui-schemas/.github/actions/rust-toolchain-store@81ae9dfb7924f6b3f4f67edc684898b237d478c4
         with:
-          toolchain: stable
+          toolchain-file: qontinui-schemas/rust-toolchain.toml
 
-      # Cache cargo registry + the analyzer's build output, keyed on the pinned
-      # SHA so a schemas bump invalidates cleanly.
+      # Cache cargo registry + the analyzer's build output, keyed on the
+      # toolchain and the pinned SHA. The SHA alone fixes the version; the
+      # toolchain segment keeps `restore-keys` from reusing a target across a
+      # toolchain bump, and puts the host triple in the key.
       - name: Cache cargo build
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
@@ -317,9 +329,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             qontinui-schemas/target
-          key: ${{ runner.os }}-${{ runner.environment }}-vision-audit-${{ steps.lock.outputs.schemas_sha }}
+          key: ${{ runner.os }}-${{ runner.environment }}-vision-audit-${{ steps.rust_toolchain.outputs.toolchain }}-${{ steps.lock.outputs.schemas_sha }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.environment }}-vision-audit-
+            ${{ runner.os }}-${{ runner.environment }}-vision-audit-${{ steps.rust_toolchain.outputs.toolchain }}-
 
       # Verified build invocation (rust-vision-core crate, [[bin]] name
       # `vision-audit`, path src/bin/vision_audit.rs at the pinned SHA). Run from
@@ -336,6 +348,8 @@ jobs:
           # (Stage B). cargo's own net-retry plus the bounded outer
           # retry-with-backoff below neutralize that single observed flake vector
           # without masking a genuine build break (still fails after `max`).
+          # dtolnay/rust-toolchain used to export this; the store does not.
+          CARGO_INCREMENTAL: "0"
           CARGO_NET_RETRY: "5"
           CARGO_NET_GIT_FETCH_WITH_CLI: "true"
         run: |
@@ -594,7 +608,13 @@ jobs:
         # conservative by construction - it is sized for the MISS.
         timeout-minutes: 5
         working-directory: ./frontend
-        run: npx playwright install-deps chromium
+        # The hosted image's packages.microsoft.com source has answered 403 /
+        # "no longer signed" (runs 48923821938, 49181924206), failing `apt-get update`
+        # with exit 100 before any install. Playwright's deps come from the
+        # Ubuntu archive alone, so that source is dropped first.
+        run: |
+          { sudo grep -rlZ 'packages\.microsoft\.com' /etc/apt/sources.list.d/ 2>/dev/null || true; } | xargs -0 -r sudo rm -fv
+          npx playwright install-deps chromium
 
       # Hand whatever apt downloaded back across the privilege boundary so the
       # `actions/cache/save` step below (unprivileged) can save it. Local disk
@@ -726,8 +746,8 @@ jobs:
       # checkout at the in-workspace path `qontinui-schemas/` above — no collision.
       # ----------------------------------------------------------------------
 
-      # backend/pyproject.toml has path deps on ../../qontinui-schemas and
-      # ../../qontinui; without these clones `pip install -e .` fails ENOENT.
+      # backend/pyproject.toml has a path dep on ../../qontinui-schemas;
+      # without that clone `pip install -e .` fails ENOENT.
       # qontinui-cloud-control is needed for the test harness's side-effect
       # import (backend/tests/conftest.py). Same set + method as e2e-tests.yml's
       # "Clone backend Python sibling deps" step.
@@ -735,23 +755,11 @@ jobs:
         # SHADOW soft-fail: a provisioning failure must NOT abort the job — it
         # must flow through to no-snapshots -> CAPTURE-UNAVAILABLE (green shadow).
         continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          for spec in \
-            "qontinui/qontinui-schemas" \
-            "qontinui/qontinui" \
-            "qontinui/qontinui-cloud-control" \
-          ; do
-            repo_name="${spec#*/}"
-            target="../${repo_name}"
-            echo "::group::Cloning ${spec} → ${target}"
-            git clone --depth 1 \
-              "https://x-access-token:${GH_TOKEN}@github.com/${spec}.git" \
-              "${target}"
-            echo "::endgroup::"
-          done
+          rm -rf ../qontinui-schemas
+          git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git ../qontinui-schemas
+          bash .github/scripts/cloud-control-pin.sh --clone ../qontinui-cloud-control
 
       - name: Set up Python
         id: setup_python
@@ -891,14 +899,9 @@ jobs:
             --out-dir "$RUNNER_TEMP"/style-gate-idp)
           echo "QONTINUI_TEST_ID_TOKEN=$TOKEN" >> "$GITHUB_ENV"
           (cd "$RUNNER_TEMP"/style-gate-idp && python -m http.server 8770 --bind 127.0.0.1 > "$RUNNER_TEMP"/idp.log 2>&1 &)
-          for i in $(seq 1 15); do
-            if curl -fsS http://127.0.0.1:8770/.well-known/jwks.json > /dev/null; then
-              echo "local JWKS up after ${i}s"
-              break
-            fi
-            sleep 1
-          done
-          curl -fsS http://127.0.0.1:8770/.well-known/jwks.json > /dev/null
+          python "$GITHUB_WORKSPACE/scripts/ci/wait_for_http.py" \
+            --url http://127.0.0.1:8770/.well-known/jwks.json --deadline-s 30 \
+            --label "local JWKS" --log "$RUNNER_TEMP"/idp.log
 
       # Run the Phase 1 capture. The config's `webServer` boots `npm run dev` on
       # :3001 (PLAYWRIGHT_WEB_SERVER=dev below; the config's own default is a
@@ -1559,7 +1562,10 @@ jobs:
           # `apt_playwright` runs `npx playwright install-deps chromium` from
           # ./frontend, so its apt package list follows the Playwright version
           # the PR's lockfile pins. A PR editing either can cause that death.
-          HARNESS_PATHS_RE: '^\.github/workflows/style-gate\.yml$|^\.github/actions/|^\.github/scripts/declare-setup-death\.sh$|^\.github/scripts/harness-diff-guard\.sh$|^frontend/package(-lock)?\.json$|^rust-toolchain(\.toml)?$'
+          # Plus style-gate.lock: `Set up Rust toolchain` reads the toolchain
+          # file of the qontinui-schemas commit it pins. A repo-root
+          # rust-toolchain file is not listed, because that step never reads it.
+          HARNESS_PATHS_RE: '^\.github/workflows/style-gate\.yml$|^\.github/actions/|^\.github/scripts/declare-setup-death\.sh$|^\.github/scripts/harness-diff-guard\.sh$|^frontend/package(-lock)?\.json$|^style-gate\.lock$'
         run: |
           if [ ! -f .github/scripts/declare-setup-death.sh ]; then
             echo "declare-setup-death.sh is absent from this checkout, so no setup death can be declared."

@@ -57,7 +57,7 @@ from app.middleware.upstream_refusal import (
 router = APIRouter(dependencies=[Depends(require_admin)])
 
 #: The co-located runner: the one listening on this backend's own host.
-RUNNER_HOST = "localhost"
+RUNNER_HOST = "127.0.0.1"
 RUNNER_PORT = 9876
 _TIMEOUT = httpx.Timeout(15.0)
 

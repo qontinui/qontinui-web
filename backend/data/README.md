@@ -37,5 +37,8 @@ The geolocation service looks for the database in these locations (in order):
 
 ## Privacy Note
 
-The geolocation lookup happens BEFORE IP anonymization. The raw IP address
-is never stored - only the country/city information and an anonymized IP.
+The only caller of the geolocation lookup is `create_device_session` in
+`app/services/device_session_service.py`, and nothing calls it: its one
+caller, `get_or_create_device_session`, has none. If it ran, it would store
+the raw client IP (`ip_address`, `last_ip`) and log it, along with the country
+and city this database resolves. Nothing anonymizes the IP first.

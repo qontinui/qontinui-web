@@ -22,6 +22,7 @@ anyio.from_thread and fails on shared asyncpg connections.
 
 from __future__ import annotations
 
+import traceback
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
@@ -30,9 +31,12 @@ import httpx
 import pytest
 import pytest_asyncio
 from fastapi import FastAPI
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud import pair_code_crud
+from app.db.driver_errors import UNIQUE_VIOLATION, sqlstate
+from app.models.pair_code import PairCode
 
 _FIXTURE_TENANT_ID = UUID("11111111-2222-3333-4444-555555555555")
 _FIXTURE_DEVICE_ID = UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
@@ -110,6 +114,62 @@ async def test_mint_then_response_shape(
     assert len(out.code) == 6
     for ch in out.code:
         assert ch in pair_code_crud.PAIR_CODE_ALPHABET
+
+
+@pytest.mark.asyncio
+async def test_a_mint_that_keeps_colliding_names_no_code(
+    async_db_session: AsyncSession, test_user, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Giving up after every attempt collided names the sqlstate, never a code.
+
+    PostgreSQL's own text of a collision names the code it collided with, which
+    is another row's (``Key (code)=(<code>) already exists.``); the engine
+    withholds that text, and the refusal quotes none of it either way.
+    """
+    existing = await pair_code_crud.mint_pair_code(
+        async_db_session,
+        tenant_id=_FIXTURE_TENANT_ID,
+        issued_by_user_id=test_user.id,
+    )
+    code = existing.code
+    # Out of the identity map, so a second row with this key reaches the
+    # database as an INSERT instead of failing in the session's flush.
+    async_db_session.expunge(existing)
+
+    # The premise: this row is a real collision, and its error names no code.
+    now = datetime.now(UTC)
+    with pytest.raises(IntegrityError) as collided:
+        async with async_db_session.begin_nested():
+            async_db_session.add(
+                PairCode(
+                    code=code,
+                    tenant_id=_FIXTURE_TENANT_ID,
+                    issued_by_user_id=test_user.id,
+                    created_at=now,
+                    expires_at=now + timedelta(minutes=5),
+                )
+            )
+            await async_db_session.flush()
+    assert sqlstate(collided.value) == UNIQUE_VIOLATION
+    assert code not in str(collided.value.orig)
+
+    attempts: list[str] = []
+
+    def _the_existing_code() -> str:
+        attempts.append(code)
+        return code
+
+    monkeypatch.setattr(pair_code_crud, "generate_code", _the_existing_code)
+    with pytest.raises(RuntimeError) as gave_up:
+        await pair_code_crud.mint_pair_code(
+            async_db_session,
+            tenant_id=_FIXTURE_TENANT_ID,
+            issued_by_user_id=test_user.id,
+        )
+    assert len(attempts) == pair_code_crud.MAX_MINT_RETRIES
+    rendered = "".join(traceback.format_exception(gave_up.value))
+    assert code not in rendered, rendered
+    assert "23505" in str(gave_up.value)
 
 
 @pytest.mark.asyncio
@@ -206,12 +266,67 @@ async def test_sweep_expired_unredeemed(
         issued_by_user_id=test_user.id,
     )
     ancient.expires_at = datetime.now(UTC) - timedelta(hours=25)
+    just_lapsed = await pair_code_crud.mint_pair_code(
+        async_db_session,
+        tenant_id=_FIXTURE_TENANT_ID,
+        issued_by_user_id=test_user.id,
+    )
+    just_lapsed.expires_at = datetime.now(UTC) - timedelta(hours=23)
+    redeemed = await pair_code_crud.mint_pair_code(
+        async_db_session,
+        tenant_id=_FIXTURE_TENANT_ID,
+        issued_by_user_id=test_user.id,
+    )
+    redeemed.expires_at = datetime.now(UTC) - timedelta(hours=25)
+    redeemed.redeemed_at = datetime.now(UTC) - timedelta(hours=26)
     await async_db_session.flush()
+    ancient_code = ancient.code
+    kept = [fresh.code, just_lapsed.code, redeemed.code]
 
     deleted = await pair_code_crud.sweep_expired_unredeemed(async_db_session)
     assert deleted >= 1
-    survivor = await pair_code_crud.find_by_code(async_db_session, fresh.code)
-    assert survivor is not None
+    assert await pair_code_crud.find_by_code(async_db_session, ancient_code) is None
+    for code in kept:
+        assert await pair_code_crud.find_by_code(async_db_session, code) is not None
+
+
+@pytest.mark.asyncio
+async def test_the_sweep_job_commits_what_it_deletes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The scheduled job runs the sweep in a session it commits itself."""
+    from app.jobs import pair_code_sweep
+
+    calls: list[str] = []
+    db = MagicMock()
+
+    async def _commit() -> None:
+        calls.append("commit")
+
+    async def _sweep(session: MagicMock) -> int:
+        assert session is db
+        calls.append("sweep")
+        return 3
+
+    db.commit = _commit
+    session_cm = MagicMock()
+    session_cm.__aenter__ = AsyncMock(return_value=db)
+    session_cm.__aexit__ = AsyncMock(return_value=False)
+    monkeypatch.setattr(pair_code_sweep, "AsyncSessionLocal", lambda: session_cm)
+    monkeypatch.setattr(pair_code_sweep, "sweep_expired_unredeemed", _sweep)
+
+    assert await pair_code_sweep.run_pair_code_sweep() == {"deleted": 3}
+    assert calls == ["sweep", "commit"]
+
+
+def test_the_sweep_is_scheduled_hourly_and_at_boot() -> None:
+    from app.core import scheduler as scheduler_mod
+
+    task = scheduler_mod.scheduler._tasks["pair_code_sweep"]  # noqa: SLF001
+    assert task.coro is scheduler_mod._job_pair_code_sweep  # noqa: SLF001
+    assert task.interval_seconds == 3600.0
+    assert task.cron is None
+    assert task.run_at_boot is True
 
 
 # ---------------------------------------------------------------------------

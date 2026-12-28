@@ -152,12 +152,20 @@ const MINUTE_MS = 60_000;
  * Two paths in `relay-client.ts` reopen a stream AT ONCE, and the envelope
  * deliberately does not absorb either (an envelope sized to absorb a defect
  * hides it, so an overflow surfaces as a typed, logged refusal):
- *   - `forceReconnect`, after a heartbeat answered `tabRegistered: false`. The
- *     relay answers that from the instance's open stream listeners, so it is
- *     what every tab whose stream is down — including a stream this lane just
- *     refused — gets. It also clears the pending reconnect, so the steady
- *     state stays one open per heartbeat; the excess is one open in the
- *     window where the outage starts (the plan's Phase 7 (f)).
+ *   - `forceReconnect`, after `UNREGISTERED_BEFORE_RECONNECT` (2) consecutive
+ *     heartbeats answered `tabRegistered: false` (one false answer reopens
+ *     nothing since ui-bridge 0.69.0, commit 82f00eda). The relay answers
+ *     that from the fleet's open stream listeners, so it is what every tab
+ *     whose stream is down — including a stream this lane just refused —
+ *     gets. It also clears the pending reconnect, so for a refused stream the
+ *     forced reopen replaces the reconnect tick it cancels (in the test's
+ *     lockstep clock they coincide; in a browser the forced open is early by
+ *     the difference between the heartbeat and 503 latencies) and the steady
+ *     state stays one open per 10 s on average with no excess (measured in
+ *     `route.real-sdk.test.ts`; before 0.69.0 the first false answer added
+ *     one open in the window where the outage starts — the plan's Phase 7
+ *     (f)). A healthy stream reported unregistered twice in a row still gets
+ *     one unfloored reopen.
  *   - `handleVisibility`, reconnecting a dropped stream the moment the tab
  *     becomes visible again.
  */

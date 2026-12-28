@@ -716,7 +716,12 @@ def test_a_failed_stdout_flush_is_io_error_not_ok(tmp_path, monkeypatch, capsys)
     _verdict(capsys, 1, "io_error", stage="write")
 
 
-@pytest.mark.skipif(not Path("/dev/full").exists(), reason="needs /dev/full")
+# On Windows `/dev/full` names a path on the current drive, where a stray regular
+# file can exist. Only the device refuses the write.
+@pytest.mark.skipif(
+    not Path("/dev/full").is_char_device(),
+    reason="needs the /dev/full character device",
+)
 def test_a_full_stdout_exits_1_with_the_verdict_last_for_real(tmp_path):
     """The in-process test above cannot see interpreter shutdown; this one can.
 
@@ -1966,7 +1971,10 @@ def test_the_proposal_build_reports_drift_on_the_summary_page(tmp_path):
         },
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert "Found 1 junit files, not 6," in proc.stdout, "one shard of six is partial"
+    expected = _proposal_env()["EXPECTED_SHARDS"]
+    assert f"Found 1 junit files, not {expected}," in proc.stdout, (
+        f"one shard of {expected} is partial"
+    )
     assert "proposed=true" in output.read_text(encoding="utf-8")
     assert (tmp_path / "shard-durations-proposed.json").is_file()
     assert (
@@ -2320,19 +2328,22 @@ def _run_completeness(
     return proc, output.read_text(encoding="utf-8"), backend
 
 
-ALL_SIX = dict.fromkeys(range(1, 7), (True, True))
+#: The producer's shard count, read from its export job (pinned equal to the
+#: matrix by test_producer_matrix_shards_and_export_count_agree).
+PRODUCER_SHARDS = int(_producer_job(PRODUCER_EXPORT_JOB)["env"]["EXPECTED_SHARDS"])
+ALL_SHARDS = dict.fromkeys(range(1, PRODUCER_SHARDS + 1), (True, True))
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="runs the step under bash")
 @pytest.mark.parametrize("result", ["success", "failure"])
 def test_completeness_exports_when_every_shard_delivered(tmp_path, result):
     """`failure` included: a shard with failing tests still delivered a slice."""
-    proc, out, backend = _run_completeness(tmp_path, ALL_SIX, result)
+    proc, out, backend = _run_completeness(tmp_path, ALL_SHARDS, result)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "export=true" in out
     covs = (backend / "shard-coverage-files.txt").read_text().split()
     junits = (backend / "shard-junit-files.txt").read_text().split()
-    assert len(covs) == len(junits) == 6
+    assert len(covs) == len(junits) == PRODUCER_SHARDS
     assert covs[0].endswith("coverage-producer-shard-1/coverage-data-shard-1")
 
 
@@ -2340,9 +2351,9 @@ def test_completeness_exports_when_every_shard_delivered(tmp_path, result):
 @pytest.mark.parametrize(
     "delivered",
     [
-        {n: v for n, v in ALL_SIX.items() if n != 4},  # shard 4 cancelled
-        {**ALL_SIX, 2: (False, True)},  # coverage data missing
-        {**ALL_SIX, 6: (True, False)},  # junit missing
+        {n: v for n, v in ALL_SHARDS.items() if n != 4},  # shard 4 cancelled
+        {**ALL_SHARDS, 2: (False, True)},  # coverage data missing
+        {**ALL_SHARDS, 6: (True, False)},  # junit missing
         {},  # every shard cancelled
     ],
     ids=["shard-absent", "no-coverage", "no-junit", "none"],
@@ -2358,6 +2369,6 @@ def test_completeness_exports_nothing_when_any_shard_is_missing(tmp_path, delive
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="runs the step under bash")
 def test_completeness_refuses_a_cancelled_matrix_even_with_every_file(tmp_path):
-    proc, out, _ = _run_completeness(tmp_path, ALL_SIX, "cancelled")
+    proc, out, _ = _run_completeness(tmp_path, ALL_SHARDS, "cancelled")
     assert proc.returncode == 0
     assert "export=false" in out and "export=true" not in out

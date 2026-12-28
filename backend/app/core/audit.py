@@ -41,6 +41,7 @@ import structlog
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.middleware.rate_limit import peer_address
 from app.models.audit_log import AuditLog
 
 logger = structlog.get_logger(__name__)
@@ -71,26 +72,13 @@ class AuditLogger:
 
     @staticmethod
     def get_ip_address(request: Request | None) -> str | None:
-        """Extract IP address from request, handling proxies."""
+        """The caller's address as the rate limiter derives it: never an
+        ``X-Forwarded-For`` entry the caller chose."""
         if not request:
             return None
 
-        # Check for X-Forwarded-For header (proxy/load balancer)
-        forwarded_for = request.headers.get("X-Forwarded-For")
-        if forwarded_for:
-            # Take the first IP in the chain (original client)
-            return forwarded_for.split(",")[0].strip()
-
-        # Check for X-Real-IP header
-        real_ip = request.headers.get("X-Real-IP")
-        if real_ip:
-            return real_ip
-
-        # Fall back to direct client host
-        if request.client:
-            return request.client.host
-
-        return None
+        address = peer_address(request)
+        return None if address == "unknown" else address
 
     @staticmethod
     def get_correlation_id(request: Request | None) -> str:

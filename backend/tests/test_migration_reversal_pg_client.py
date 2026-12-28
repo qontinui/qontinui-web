@@ -54,7 +54,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "migration-reversal.yml"
 
 PROVISIONED_STEP_NAME = "Self-hosted: host provisioned"
-PG_SERVICE_IMAGE = re.compile(r"pgvector/pgvector:pg(\d+)")
+PG_SERVICE_IMAGE = re.compile(r"pgvector/pgvector:pg(\d+)(?:@sha256:[0-9a-f]{64})?")
 ENV_PG_MAJOR = re.compile(r"\$\{\{\s*env\.PG_MAJOR\s*\}\}")
 PGDG_KEY = "/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc"
 PGDG_SOURCES = "/etc/apt/sources.list.d/pgdg.sources"

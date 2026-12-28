@@ -8,6 +8,7 @@ import {
   startRunnerPoll,
   type RunnerTarget,
 } from "@/lib/runner";
+import { explicitRefusalReason } from "@/lib/ui-bridge/action-envelope";
 
 /** How often SDK snapshots are captured while recording (runner cadence). */
 const SNAPSHOT_POLL_INTERVAL_MS = 2000;
@@ -203,9 +204,11 @@ export function useSDKApps(target: RunnerTarget | null) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ url: appUrl }),
         });
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          throw new Error(err.error || "Connection failed");
+        // The runner refuses a connect over HTTP 200, with `success: false`.
+        const answer = await res.json().catch(() => ({}));
+        const refusal = explicitRefusalReason(answer);
+        if (!res.ok || refusal !== null) {
+          throw new Error(refusal ?? (answer.error || "Connection failed"));
         }
         // Refresh connections to get updated state
         await refreshConnections();
@@ -214,6 +217,8 @@ export function useSDKApps(target: RunnerTarget | null) {
         if (noteNeedsLocal(err)) return;
         const msg = err instanceof Error ? err.message : "Connection failed";
         toast.error(msg);
+        // A refusal can still drop a stored connection on the runner.
+        await refreshConnections();
       } finally {
         setIsConnecting(false);
       }
@@ -233,12 +238,18 @@ export function useSDKApps(target: RunnerTarget | null) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ url: appUrl }),
         });
-        if (res.ok) {
-          await refreshConnections();
+        // The runner refuses a switch over HTTP 200, with `success: false`.
+        const answer = await res.json().catch(() => ({}));
+        const refusal = explicitRefusalReason(answer);
+        if (!res.ok || refusal !== null) {
+          throw new Error(refusal ?? (answer.error || `HTTP ${res.status}`));
         }
+        await refreshConnections();
       } catch (err) {
         if (noteNeedsLocal(err)) return;
-        toast.error("Failed to switch active app");
+        const reason = err instanceof Error ? `: ${err.message}` : "";
+        toast.error(`Failed to switch active app${reason}`);
+        await refreshConnections();
       }
     },
     [target, refreshConnections, noteNeedsLocal]

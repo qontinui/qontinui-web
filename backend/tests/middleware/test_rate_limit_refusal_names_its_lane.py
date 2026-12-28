@@ -61,6 +61,7 @@ from structlog.testing import capture_logs
 
 from app.middleware.rate_limit import (
     get_authorization_identifier,
+    get_client_telemetry_global_identifier,
     get_peer_ip_identifier,
     get_user_identifier,
     rate_limit_exceeded_handler,
@@ -215,6 +216,10 @@ def _probe_app(
         # `request.state.user` is no longer read: a set user changes nothing,
         # and the user id never reaches the key.
         (get_user_identifier, True, "bearer"),
+        # The client-telemetry ingest's one shared bucket. Unregistered, the
+        # `global:` prefix reads `unknown`; registered but missing from
+        # REFUSAL_KEY_KINDS, `refusal_headers` raises and the refusal is a 500.
+        (get_client_telemetry_global_identifier, False, "global"),
     ],
     ids=[
         "bearer",
@@ -222,6 +227,7 @@ def _probe_app(
         "remote-address",
         "user-fn-bearer",
         "user-fn-ignores-state-user",
+        "global",
     ],
 )
 def test_the_refusal_names_the_key_kind_and_never_the_key(
@@ -901,6 +907,13 @@ RERENDERS: dict[str, tuple[str, bool, tuple[str, ...]]] = {
         False,
         ("resp.status_code",),
     ),
+    "app/api/v1/endpoints/device_bridge_ws.py:_runner_proxy_relay": (
+        "runner_relay.InvalidRequest carries the relay's own literal 400/413 "
+        "(an unsafe path, an oversized body); no frame reached the runner, so "
+        "never an upstream 429",
+        False,
+        ("outcome.status_code",),
+    ),
 }
 
 
@@ -951,8 +964,12 @@ def test_every_429_emitted_in_app_carries_the_refusal_headers() -> None:
         emissions.append(where)
         if not _headers_from_refusal_helper(node):
             missing.append(where)
-    # Positive control: the walk finds the 429s it exists to police.
-    assert len(emissions) >= 4, emissions
+    # Positive control: the walk finds the 429s it exists to police. 3 since
+    # 2026-12-19 (from 4): the resend-device-verification refusal left with
+    # ``endpoints/auth/verification.py``, deleted by plan
+    # 2026-12-07-the-factory-arq-path-enqueues-into-a-queue-nothing-reads
+    # Phase 2. A deletion; every remaining 429 still carries the headers.
+    assert len(emissions) >= 3, emissions
     assert not missing, "429 without headers=refusal_headers(...): " + ", ".join(
         missing
     )

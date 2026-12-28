@@ -34,7 +34,7 @@ pytestmark = pytest.mark.asyncio
 class _FakePubSub:
     """Minimal stub for ``redis.asyncio.client.PubSub``.
 
-    Records subscribe/unsubscribe/close calls and pops queued messages
+    Records subscribe/aclose calls and pops queued messages
     on ``get_message``. Returning ``None`` simulates a timeout tick;
     once the queue is empty subsequent ``get_message`` calls return
     ``None`` as well (so the dispatcher's own deadline drives termination).
@@ -43,16 +43,12 @@ class _FakePubSub:
     def __init__(self, messages: Sequence[dict[str, Any] | None]) -> None:
         self._messages = list(messages)
         self.subscribed: list[str] = []
-        self.unsubscribed: list[str] = []
         self.closed = False
 
     async def subscribe(self, channel: str) -> None:
         self.subscribed.append(channel)
 
-    async def unsubscribe(self, channel: str) -> None:
-        self.unsubscribed.append(channel)
-
-    async def close(self) -> None:
+    async def aclose(self) -> None:
         self.closed = True
 
     async def get_message(
@@ -127,7 +123,6 @@ async def test_dispatch_and_wait_happy_path() -> None:
     assert sent["request_id"] == request_id
     assert sent["command"] == "state_machine.discover_ui_bridge"
     # Cleanup ran.
-    assert pubsub.unsubscribed == [f"runner:responses:{runner_id}"]
     assert pubsub.closed is True
 
 

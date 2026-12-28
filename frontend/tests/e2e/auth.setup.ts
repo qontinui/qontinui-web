@@ -36,10 +36,39 @@ import { test as setup, type BrowserContext, type Page } from "@playwright/test"
 import { STORAGE_STATE_PATH } from "./auth.constants";
 
 /**
- * Replaces the old `waitForTimeout(1000)` after the authenticated reload
+ * Where the seeded session is hydrated. NOT a reload of `/`: an authenticated
+ * load of `/` is soft-redirected by `SignedInRedirect` to the signed-in home,
+ * and that soft navigation off a marketing entry path makes
+ * `MarketingAnalytics` (its D5 exit guard) call `window.location.reload()`,
+ * which races `page.reload()`'s wait for "load" and aborts it with
+ * `net::ERR_ABORTED; maybe frame was detached?`. Entering the signed-in home
+ * directly is a document entered on a non-marketing path, so nothing reloads
+ * it. Any authenticated, non-marketing path works; this is the one `/` would
+ * have forwarded to (`SIGNED_IN_HOME` in `src/app/_landing/signed-in-redirect.tsx`).
+ */
+const HYDRATE_PATH = "/admin/coord";
+
+/**
+ * Replaces the old `waitForTimeout(1000)` after the authenticated hydrate
  * (plan 2026-09-05-web-e2e-fixed-sleeps-red-main-one-test-at-a-time).
  */
 const HYDRATE_TIMEOUT = 5000;
+
+/**
+ * Let HYDRATE_PATH's own fetches finish before storageState is captured. A 403
+ * among them makes the http client clear the auth markers and hard-navigate to
+ * /login (http-client.ts maybeHandleAuthRejection); capturing while they are in
+ * flight would race that. Bounded and tolerated: a page that never goes idle
+ * (polling, websockets) must not fail the setup project, which every browser
+ * project depends on.
+ */
+async function settleHydration(page: Page): Promise<void> {
+  await page
+    .waitForLoadState("networkidle", { timeout: HYDRATE_TIMEOUT })
+    .catch(() =>
+      console.warn("[Auth Setup] network did not idle; capturing storageState anyway"),
+    );
+}
 
 // Cognito CI app client — see `frontend/tests/spec-ci/run-spec-ci.ts`. The id
 // is a public app-client id (USER_PASSWORD_AUTH, no secret), not a secret.
@@ -105,15 +134,16 @@ async function mintCognitoIdToken(
  * storageState that makes every captured route render the /login screen (the P0
  * "the gate audits the login page" failure).
  *
- * Returns true on a verified-authed seed, false on a rejected token (so the
- * caller can fall through to the next lane). Throws only on unexpected errors.
+ * Returns null on a verified-authed seed, or the probe's HTTP status when it
+ * was not 2xx, so the caller can report what the backend actually answered.
+ * Throws only on unexpected errors.
  */
 async function seedAndVerifyToken(
   page: Page,
   context: BrowserContext,
   idToken: string,
   lane: string,
-): Promise<boolean> {
+): Promise<number | null> {
   await page.goto("/");
   await page.waitForLoadState("domcontentloaded");
   const origin = new URL(page.url()).origin;
@@ -137,12 +167,12 @@ async function seedAndVerifyToken(
   });
   if (!probe.ok()) {
     console.warn(
-      `[Auth Setup] ${lane} token rejected by probe ` +
+      `[Auth Setup] ${lane} token failed the probe ` +
         `GET /api/v1/auth/users/me -> http_${probe.status()}.`,
     );
     // Clear the bad cookie so the next lane (or the storageState) is clean.
     await context.clearCookies();
-    return false;
+    return probe.status();
   }
 
   // Seed the client-side auth markers the route guard reads. CRITICAL: both
@@ -168,24 +198,45 @@ async function seedAndVerifyToken(
       // localStorage unavailable — best effort.
     }
   });
-  // The reload hydrates authenticated: checkAuth's `getCurrentUser()` round-
-  // trip (GET /api/v1/auth/users/me) is what the state used to be given a
-  // fixed second for. Register the wait before the reload so it cannot be
+  // Loading HYDRATE_PATH hydrates authenticated: checkAuth's `getCurrentUser()`
+  // round-trip (GET /api/v1/auth/users/me) is what the state used to be given a
+  // fixed second for. Register the wait before navigating so it cannot be
   // missed; tolerated, since the probe above already verified the token.
   const meRoundTrip = page
     .waitForResponse((r) => r.url().includes("/api/v1/auth/users/me"), {
       timeout: HYDRATE_TIMEOUT,
     })
     .catch(() => null);
-  await page.reload();
+  await page.goto(HYDRATE_PATH);
   await page.waitForLoadState("domcontentloaded");
   await meRoundTrip;
+  await settleHydration(page);
 
   await page.context().storageState({ path: STORAGE_STATE_PATH });
   console.log(
     `[Auth Setup] Authentication state (${lane}) saved to ${STORAGE_STATE_PATH}`,
   );
-  return true;
+  return null;
+}
+
+/** Where to look for the cause of a non-2xx probe, by HTTP status. */
+function probeFailureAdvice(status: number): string {
+  if (status === 401) {
+    return (
+      "The backend refused the token: check that COGNITO_ISSUER points at the " +
+      "run-local JWKS server, COGNITO_ALLOWED_AUDIENCES matches the token's " +
+      "`aud`, and the JWKS server is serving .well-known/jwks.json. If those " +
+      "are right, read the backend log for why the claims were refused."
+    );
+  }
+  if (status >= 500) {
+    return (
+      "The backend, or the Next proxy in front of it, failed, which says " +
+      "nothing about the token: check that the backend is up and BACKEND_URL " +
+      "is set, then read the backend log for a traceback."
+    );
+  }
+  return "Read the backend log for this request.";
 }
 
 setup("authenticate", async ({ page, context }) => {
@@ -197,18 +248,22 @@ setup("authenticate", async ({ page, context }) => {
   const injected = process.env.QONTINUI_TEST_ID_TOKEN;
   if (injected) {
     console.log("[Auth Setup] Using hermetic injected id token");
-    if (await seedAndVerifyToken(page, context, injected, "injected")) {
+    const failedStatus = await seedAndVerifyToken(
+      page,
+      context,
+      injected,
+      "injected",
+    );
+    if (failedStatus === null) {
       return;
     }
-    // A rejected INJECTED token means the hermetic stack is misconfigured —
-    // falling through to real Cognito would only mask it. Fail loudly.
+    // A failed INJECTED token means the hermetic stack is broken — falling
+    // through to real Cognito would only mask it. Fail loudly.
     throw new Error(
-      "[Auth Setup] QONTINUI_TEST_ID_TOKEN was set but the run-local backend " +
-        "rejected it (probe /api/v1/auth/users/me non-2xx). The hermetic stack " +
-        "is misconfigured: check that COGNITO_ISSUER points at the run-local " +
-        "JWKS server, COGNITO_ALLOWED_AUDIENCES matches the token's `aud`, and " +
-        "the JWKS server is serving .well-known/jwks.json. NOT falling back to " +
-        "real Cognito — that would mask a broken hermetic auth wiring.",
+      "[Auth Setup] QONTINUI_TEST_ID_TOKEN was set but the probe GET " +
+        `/api/v1/auth/users/me answered http_${failedStatus}. ` +
+        `${probeFailureAdvice(failedStatus)} NOT falling back to real ` +
+        "Cognito — that would mask a broken hermetic auth wiring.",
     );
   }
 
@@ -245,12 +300,18 @@ setup("authenticate", async ({ page, context }) => {
   const origin = new URL(page.url()).origin;
   // Seed the access_token cookie (backend routes it to the Cognito verifier by
   // `iss`) + the client-side `is_authenticated` flag the route guard reads,
-  // then reload so the app hydrates authenticated.
+  // then load HYDRATE_PATH so the app hydrates authenticated.
   await context.addCookies([
     { name: "access_token", value: idToken, url: origin },
   ]);
+  // `token_expiry` too, for the reason `seedAndVerifyToken` gives: without it
+  // checkAuth takes the refresh path, which fails with no refresh cookie.
   await page.addInitScript(() => {
     window.localStorage.setItem("is_authenticated", "true");
+    window.localStorage.setItem(
+      "token_expiry",
+      (Date.now() + 3600 * 1000).toString(),
+    );
   });
   // Same hydration round-trip as `seedAndVerifyToken`, tolerated.
   const meRoundTrip = page
@@ -258,9 +319,10 @@ setup("authenticate", async ({ page, context }) => {
       timeout: HYDRATE_TIMEOUT,
     })
     .catch(() => null);
-  await page.reload();
+  await page.goto(HYDRATE_PATH);
   await page.waitForLoadState("domcontentloaded");
   await meRoundTrip;
+  await settleHydration(page);
 
   await page.context().storageState({ path: STORAGE_STATE_PATH });
   console.log(

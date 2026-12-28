@@ -26,7 +26,7 @@ Source-level (never skip):
   ``RAISE`` placeholder).
 
 Live (skip without a reachable Postgres; a skip proves nothing — set
-``DATABASE_URL`` to an admin URL of a test Postgres):
+``QONTINUI_TEST_PG_DSN`` to an admin URL of a test Postgres):
 
 * after upgrade both columns exist, nullable, no default, carrying the
   revision's COMMENT; the CHECKs admit every word and refuse an unknown one;
@@ -48,13 +48,13 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     collapsed_upper,
     column_comment,
     column_info,
     comment_body_from_source,
+    constraint_state,
     ephemeral_database,
     load_revision_module,
     recorded_sql,
@@ -275,13 +275,6 @@ def test_every_op_execute_is_a_static_literal_with_no_percent() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _admin_url_or_skip() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no reachable Postgres at {url}; set DATABASE_URL")
-    return url
-
-
 def _new_subproject(engine: Engine, title_basis: str | None = None) -> str:
     with engine.begin() as conn:
         return str(
@@ -350,16 +343,6 @@ def _new_member_old_shape(engine: Engine, subproject: str, word: str) -> None:
         )
 
 
-def _constraint_count(engine: Engine, name: str) -> int:
-    with engine.connect() as conn:
-        return int(
-            conn.execute(
-                text("SELECT count(*) FROM pg_constraint WHERE conname = :c"),
-                {"c": name},
-            ).scalar_one()
-        )
-
-
 def _assert_columns_present(engine: Engine) -> None:
     source = _source()
     for table, column, pg_type in _COLUMNS:
@@ -375,7 +358,7 @@ def _assert_columns_present(engine: Engine) -> None:
 
 
 def test_live_columns_and_both_checks() -> None:
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "subp03") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         _assert_columns_present(engine)
@@ -393,18 +376,26 @@ def test_live_columns_and_both_checks() -> None:
 
 
 def test_live_rerun_leaves_one_constraint_of_each_name() -> None:
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "subp03s") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         run_alembic(backend_root(), db_url, "stamp", _PARENT_REVISION_ID)
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
-        assert _constraint_count(engine, "ck_subproject_members_joined_via") == 1
-        assert _constraint_count(engine, "ck_subprojects_title_basis") == 1
+        assert (
+            constraint_state(
+                engine, "subproject_members", "ck_subproject_members_joined_via"
+            )
+            is not None
+        )
+        assert (
+            constraint_state(engine, "subprojects", "ck_subprojects_title_basis")
+            is not None
+        )
         _assert_columns_present(engine)
 
 
 def test_live_downgrade_refuses_on_a_new_word_then_narrows_and_keeps_rows() -> None:
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "subp03d") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
         kept = _new_subproject_old_shape(engine)

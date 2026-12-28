@@ -77,7 +77,7 @@ graph TB
             G2[SecurityHeadersMiddleware]
             G3[RequestIDMiddleware]
             G4[SlidingWindowSessionMiddleware]
-            G5[MetricsMiddleware]
+            G5[DbPoolSamplerMiddleware]
             style G1 fill:#fff9c4,stroke:#f57f17,stroke-width:2px
             style G2 fill:#fff59d,stroke:#f57f17,stroke-width:2px
             style G3 fill:#fff176,stroke:#f57f17,stroke-width:2px
@@ -468,7 +468,7 @@ sequenceDiagram
 2. **SecurityHeadersMiddleware:** Adds CSP, HSTS, X-Frame-Options, etc.
 3. **RequestIDMiddleware:** Generates UUID, binds to logs for tracing
 4. **SlidingWindowSessionMiddleware:** Auto-refreshes tokens if expiring soon
-5. **MetricsMiddleware:** Tracks request timing, user activity
+5. **DbPoolSamplerMiddleware:** Samples database pool occupancy on every request
 
 #### 7. Authentication Layer
 - **Cookie/Bearer Transport:** Extracts token from cookie (preferred) or Authorization header
@@ -796,8 +796,7 @@ except Exception:
 - **Cache hit rate:** React Query devtools
 
 #### Backend Metrics
-- **Request duration:** MetricsMiddleware timing
-- **Endpoint usage:** Stored in analytics_events table
+- **Request duration:** LoggingMiddleware timing
 - **Error rates:** Logged per endpoint
 - **Database query time:** SQLAlchemy logging
 - **WebSocket connections:** Active connection count

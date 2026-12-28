@@ -11,6 +11,7 @@ import structlog
 from PIL import Image
 
 from app.core.config import settings
+from app.utils.png_save import save_png
 
 logger = structlog.get_logger(__name__)
 
@@ -38,7 +39,7 @@ class TemplateMatcherService:
         try:
             # Save image to bytes
             image_buffer = io.BytesIO()
-            image.save(image_buffer, format="PNG")
+            save_png(image, image_buffer)
             image_buffer.seek(0)
 
             # Call runner semantic analysis endpoint

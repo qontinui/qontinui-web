@@ -697,8 +697,9 @@ def _limit_mismatches(
     credential: ``get_user_identifier`` / ``get_authorization_identifier``
     (cookie first, then bearer) on the fastapi-users ``CookieOrBearerScheme``
     and nothing else; ``get_device_bearer_identifier`` (bearer only) on an
-    ``HTTPBearer`` device token and nothing else. Peer and refresh-subject
-    keys trust no credential, so any route. A route whose auth is optional
+    ``HTTPBearer`` device token and nothing else. Peer, refresh-subject and
+    the constant ``global:`` keys trust no credential, so any route. A route
+    whose auth is optional
     may carry no credential-keyed limit at all.
     """
     from fastapi.routing import APIRoute
@@ -706,6 +707,7 @@ def _limit_mismatches(
     credential_keys: dict[object, set[str]] = {
         get_user_identifier: {"cookie_or_bearer"},
         get_authorization_identifier: {"cookie_or_bearer"},
+        rate_limit.get_signed_in_user_identifier: {"cookie_or_bearer"},
     }
     device_key = getattr(rate_limit, "get_device_bearer_identifier", None)
     if device_key is not None:
@@ -713,6 +715,9 @@ def _limit_mismatches(
     credential_free_keys = {
         rate_limit.get_peer_ip_identifier,
         rate_limit._get_refresh_token_subject,
+        # One constant bucket every caller shares (the public client-telemetry
+        # ingest): it reads no credential and no address.
+        rate_limit.get_client_telemetry_global_identifier,
     }
     registered = _registered_limits(limiters)
 

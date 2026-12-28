@@ -43,7 +43,14 @@ import {
   type Attention,
   type AttentionMap,
 } from "./attention";
-import { AUTHOR_RED, CI_YELLOW, INERT, WAITING_AMBER } from "./statusRow";
+import {
+  ATTENTION_DOT_CLASS,
+  AUTHOR_DOT_RING,
+  AUTHOR_RED,
+  CI_YELLOW,
+  INERT,
+  WAITING_AMBER,
+} from "./statusRow";
 import { CONSOLE_PALETTES } from "./consoleSurfaces";
 
 // ---------------------------------------------------------------------------
@@ -156,9 +163,12 @@ const DISCOVERED_MODULES: Record<string, Record<string, unknown>> = {
   // The agent-text-units console files its table in a `_lib/` module that
   // predates the `*Status.ts` convention, like `prPipeline` above. It is
   // registered in `consoleSurfaces.ts`, so clause (2) needs it discovered.
-  ...import.meta.glob("../../app/(app)/admin/coord/_agent-text-units/_lib/unitRows.ts", {
-    eager: true,
-  }),
+  ...import.meta.glob(
+    "../../app/(app)/admin/coord/_agent-text-units/_lib/unitRows.ts",
+    {
+      eager: true,
+    }
+  ),
 };
 
 /**
@@ -166,7 +176,8 @@ const DISCOVERED_MODULES: Record<string, Record<string, unknown>> = {
  * (`TREE_ATTENTION_BY_KIND`, `PR_ATTENTION_BY_MERGE_STATUS`, …). Every table in
  * the registry is spelled one of these two ways.
  */
-const ATTENTION_TABLE_NAME = /^(?:[A-Z0-9]+(?:_[A-Z0-9]+)*_)?ATTENTION_BY_[A-Z0-9_]+$/;
+const ATTENTION_TABLE_NAME =
+  /^(?:[A-Z0-9]+(?:_[A-Z0-9]+)*_)?ATTENTION_BY_[A-Z0-9_]+$/;
 
 const ATTENTION_VALUES: ReadonlySet<string> = new Set<Attention>([
   "author",
@@ -198,7 +209,10 @@ const DISCOVERED_TABLES: ReadonlyArray<{
   table: AttentionMap<string>;
 }> = Object.entries(DISCOVERED_MODULES).flatMap(([module, mod]) =>
   Object.entries(mod)
-    .filter(([name, value]) => ATTENTION_TABLE_NAME.test(name) && isAttentionTable(value))
+    .filter(
+      ([name, value]) =>
+        ATTENTION_TABLE_NAME.test(name) && isAttentionTable(value)
+    )
     .map(([exportName, table]) => ({
       module,
       exportName,
@@ -228,12 +242,17 @@ const DISCOVERED_TABLES: ReadonlyArray<{
  * safe to assert on, and what makes a future non-empty result a real signal
  * rather than accumulated noise.
  */
-const SHAPED_BUT_UNNAMED: ReadonlyArray<{ module: string; exportName: string }> =
-  Object.entries(DISCOVERED_MODULES).flatMap(([module, mod]) =>
-    Object.entries(mod)
-      .filter(([name, value]) => !ATTENTION_TABLE_NAME.test(name) && isAttentionTable(value))
-      .map(([exportName]) => ({ module, exportName }))
-  );
+const SHAPED_BUT_UNNAMED: ReadonlyArray<{
+  module: string;
+  exportName: string;
+}> = Object.entries(DISCOVERED_MODULES).flatMap(([module, mod]) =>
+  Object.entries(mod)
+    .filter(
+      ([name, value]) =>
+        !ATTENTION_TABLE_NAME.test(name) && isAttentionTable(value)
+    )
+    .map(([exportName]) => ({ module, exportName }))
+);
 
 describe("the palette registry enrols every surface — mechanically", () => {
   it("discovery actually reaches modules (a zero here means the patterns rotted)", () => {
@@ -287,8 +306,33 @@ describe("the palette registry enrols every surface — mechanically", () => {
   });
 });
 
+describe("R3 — the status dot's fill agrees with its attention", () => {
+  it("is red iff author and amber iff waiting, over every attention", () => {
+    const attentions = Object.keys(ATTENTION_RANK) as Attention[];
+    expect(Object.keys(ATTENTION_DOT_CLASS).sort()).toEqual(
+      [...attentions].sort()
+    );
+    for (const attention of attentions) {
+      const cls = ATTENTION_DOT_CLASS[attention];
+      expect(/\bbg-red-/.test(cls), attention).toBe(attention === "author");
+      expect(/\bbg-amber-/.test(cls), attention).toBe(attention === "waiting");
+    }
+  });
+
+  it("draws the hollow author dot in the author dot's red", () => {
+    const red = ATTENTION_DOT_CLASS.author.replace(/^bg-/, "border-");
+    expect(AUTHOR_DOT_RING).toContain(red);
+    expect(AUTHOR_DOT_RING).not.toMatch(/\bbg-red-/);
+  });
+});
+
 describe("R3 — every console palette agrees with its attention table", () => {
-  for (const { surface, attentionByKind, palette, perRowKinds } of CONSOLE_PALETTES) {
+  for (const {
+    surface,
+    attentionByKind,
+    palette,
+    perRowKinds,
+  } of CONSOLE_PALETTES) {
     it(`${surface}: red iff author, amber iff waiting, ✕ iff red`, () => {
       expect(
         paletteDisagreements(attentionByKind, palette, { perRowKinds })
@@ -358,7 +402,10 @@ describe("R3 — every console palette agrees with its attention table", () => {
     expect(
       paletteDisagreements(
         attention,
-        { badgeClass: { unknown: INERT }, authorGlyphKinds: new Set<"unknown">() },
+        {
+          badgeClass: { unknown: INERT },
+          authorGlyphKinds: new Set<"unknown">(),
+        },
         { perRowKinds }
       )
     ).toEqual([]);
@@ -367,7 +414,10 @@ describe("R3 — every console palette agrees with its attention table", () => {
     expect(
       paletteDisagreements(
         attention,
-        { badgeClass: { unknown: AUTHOR_RED }, authorGlyphKinds: new Set<"unknown">() },
+        {
+          badgeClass: { unknown: AUTHOR_RED },
+          authorGlyphKinds: new Set<"unknown">(),
+        },
         { perRowKinds }
       )
     ).toContain("unknown: attention=waiting but badge is red");

@@ -4,9 +4,8 @@ Device session service for managing user device sessions.
 Provides CRUD operations and business logic for device session tracking.
 """
 
-import secrets
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 import structlog
 from sqlalchemy import select
@@ -197,31 +196,13 @@ class DeviceSessionService:
         """
         Mark a device as trusted.
 
-        If DEVICE_VERIFICATION_REQUIRED_FOR_TRUSTED is enabled,
-        the device must be email verified before it can be trusted.
-
         Args:
             db: Database session
             device_session: DeviceSession to trust
 
         Returns:
             Updated DeviceSession
-
-        Raises:
-            ValueError: If device verification is required but device is not verified
         """
-        from app.core.config import settings
-
-        # Check if verification is required before trusting
-        if (
-            settings.DEVICE_VERIFICATION_REQUIRED_FOR_TRUSTED
-            and not device_session.email_verified
-        ):
-            raise ValueError(
-                "Device must be email verified before it can be marked as trusted. "
-                "Please verify the device via email first."
-            )
-
         device_session.is_trusted = True
         await db.commit()
         await db.refresh(device_session)
@@ -340,141 +321,6 @@ class DeviceSessionService:
             return False
 
         return device_session.is_trusted
-
-    async def generate_verification_token(
-        self,
-        db: AsyncSession,
-        device_session: DeviceSession,
-    ) -> str:
-        """
-        Generate and store a verification token for a device session.
-
-        Args:
-            db: Database session
-            device_session: DeviceSession to generate token for
-
-        Returns:
-            Verification token string
-        """
-        # Generate a secure random token
-        verification_token = secrets.token_urlsafe(32)
-
-        device_session.verification_token = verification_token
-        device_session.verification_sent_at = datetime.now(UTC)
-
-        await db.commit()
-        await db.refresh(device_session)
-
-        logger.info(
-            "device_verification_token_generated",
-            user_id=str(device_session.user_id),
-            device_id=str(device_session.id),
-        )
-
-        return verification_token
-
-    async def verify_device_by_token(
-        self,
-        db: AsyncSession,
-        verification_token: str,
-    ) -> DeviceSession | None:
-        """
-        Verify a device using a verification token.
-
-        Args:
-            db: Database session
-            verification_token: Verification token
-
-        Returns:
-            DeviceSession if verified successfully, None otherwise
-        """
-        # Find device session by token
-        result = await db.execute(
-            select(DeviceSession).where(
-                DeviceSession.verification_token == verification_token
-            )
-        )
-        device_session = result.scalar_one_or_none()
-
-        if not device_session:
-            logger.warning(
-                "device_verification_failed",
-                reason="token_not_found",
-            )
-            return None
-
-        # Check if token is expired (24 hours)
-        if device_session.verification_sent_at:
-            token_age = datetime.now(UTC) - device_session.verification_sent_at
-            if token_age > timedelta(hours=24):
-                logger.warning(
-                    "device_verification_failed",
-                    reason="token_expired",
-                    user_id=str(device_session.user_id),
-                    device_id=str(device_session.id),
-                )
-                return None
-
-        # Mark device as verified
-        device_session.email_verified = True
-        device_session.verification_token = None  # Clear token after use
-
-        await db.commit()
-        await db.refresh(device_session)
-
-        logger.info(
-            "device_verified",
-            user_id=str(device_session.user_id),
-            device_id=str(device_session.id),
-        )
-
-        return device_session
-
-    async def get_device_session_by_token(
-        self,
-        db: AsyncSession,
-        verification_token: str,
-    ) -> DeviceSession | None:
-        """
-        Get device session by verification token.
-
-        Args:
-            db: Database session
-            verification_token: Verification token
-
-        Returns:
-            DeviceSession if found, None otherwise
-        """
-        result = await db.execute(
-            select(DeviceSession).where(
-                DeviceSession.verification_token == verification_token
-            )
-        )
-        return result.scalar_one_or_none()
-
-    async def is_device_verified(
-        self,
-        db: AsyncSession,
-        user_id: uuid.UUID,
-        device_fingerprint: str,
-    ) -> bool:
-        """
-        Check if a device is email verified.
-
-        Args:
-            db: Database session
-            user_id: User ID
-            device_fingerprint: Device fingerprint hash
-
-        Returns:
-            True if device is verified, False otherwise
-        """
-        device_session = await self.get_device_session(db, user_id, device_fingerprint)
-
-        if not device_session:
-            return False
-
-        return device_session.email_verified
 
 
 # Global instance

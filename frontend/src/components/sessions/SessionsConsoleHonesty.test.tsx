@@ -228,10 +228,8 @@ describe("U3 — the strip counts coord's answer; the facets narrow only the lis
       screen.getByTestId("sessions-console-query"),
       "outgoing"
     );
-    await waitFor(
-      () =>
-        expect(screen.getAllByTestId("sessions-console-row")).toHaveLength(1),
-      { timeout: 3000 }
+    await waitFor(() =>
+      expect(screen.getAllByTestId("sessions-console-row")).toHaveLength(1)
     );
     expect(fn.mock.calls.some(([a]) => a.q === "outgoing")).toBe(true);
     const health = screen.getByTestId("sessions-console-health");
@@ -268,13 +266,7 @@ describe("U3 — the strip counts coord's answer; the facets narrow only the lis
       screen.getByTestId("sessions-console-query"),
       "zzz-no-match"
     );
-    const empty = await screen.findByTestId(
-      "sessions-console-empty",
-      undefined,
-      {
-        timeout: 3000,
-      }
-    );
+    const empty = await screen.findByTestId("sessions-console-empty");
     expect(empty).toHaveTextContent("No sessions match this filter");
     expect(empty).toHaveTextContent("Clear a filter to widen the question.");
     const health = screen.getByTestId("sessions-console-health");

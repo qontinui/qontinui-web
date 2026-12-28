@@ -62,6 +62,7 @@ from app.overview.coord_schedule import (
     declared_phases,
     find_programmes,
     metadata_of,
+    parse_calendar,
     parse_initiative,
     parse_instant,
     parse_milestones,
@@ -816,7 +817,7 @@ async def _assemble(
             read=gates_extent,
         )
 
-    return ScheduleEnvelope(
+    envelope = ScheduleEnvelope(
         tenant_id=reads.tenant_id,
         door=reads.door,
         observed_at=now,
@@ -832,6 +833,8 @@ async def _assemble(
         work_units=extent,
         sources=_sources(now, doc_src if doc_failure is None else None, prog_src),
     )
+    envelope._calendar_declared = parse_calendar(facts)[0] is not None
+    return envelope
 
 
 def _phase_view(
@@ -876,9 +879,13 @@ def _phase_view(
     else:
         state = _known(outcome.state, src, now)
 
-    def when(value: dt.datetime | None, reason: str | None) -> Resolved[Any]:
+    def when(
+        value: dt.datetime | None,
+        reason: str | None,
+        basis_src: ResolvedSource = units_src,
+    ) -> Resolved[Any]:
         if value is not None:
-            return _known(_date_of(value), units_src, now)
+            return _known(_date_of(value), basis_src, now)
         return _unknown(cast(UnknownReason, reason or "not_recorded"), src, now)
 
     if state.state == "unknown":
@@ -886,7 +893,11 @@ def _phase_view(
         end = _unknown(cast(UnknownReason, state.unknown_reason), src, now)
     else:
         start = when(outcome.actual_start, outcome.start_reason)
-        end = when(outcome.actual_end, outcome.end_reason)
+        end = when(
+            outcome.actual_end,
+            outcome.end_reason,
+            delivery_src if outcome.end_basis == "attested" else units_src,
+        )
 
     planned: Resolved[Any]
     if doc_failure is not None:
@@ -908,6 +919,7 @@ def _phase_view(
         state=state,
         actual_start=start,
         actual_end=end,
+        actual_end_basis=outcome.end_basis if end.state == "known" else None,
         planned_end=planned,
         milestone_id=d.milestone,
     )
@@ -1103,6 +1115,13 @@ def compute_schedule_forecast(env: ScheduleEnvelope, now: dt.datetime) -> Resolv
     if not coord_phases:
         return _unknown("no_phases", src, now)
     if any(p.planned_end.state == "unknown" for p in coord_phases):
+        return _unknown("phase_dates_missing", src, now)
+    if env._calendar_declared:
+        # A calendar IS declared (the initiative document's ``calendar:``), so
+        # ``no_calendar`` would be false. Every planned end is known, but coord's
+        # phases carry a planned END only, so there is no planned START to
+        # forecast from: the missing input is still a phase date (the closed
+        # reason set has no narrower name for it), not the calendar.
         return _unknown("phase_dates_missing", src, now)
     return _unknown("no_calendar", src, now)
 

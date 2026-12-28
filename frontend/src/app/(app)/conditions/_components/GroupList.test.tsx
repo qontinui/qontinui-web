@@ -7,7 +7,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const get = vi.fn();
@@ -18,12 +18,13 @@ vi.mock("@/services/service-factory", () => ({
     get: (...args: unknown[]) => get(...args),
     fetch: (...args: unknown[]) => fetchMock(...args),
     post: (...args: unknown[]) => post(...args),
-    patch: vi.fn(),
+    patch: (...args: unknown[]) => patch(...args),
     put: vi.fn(),
     delete: vi.fn(),
   },
 }));
 
+const patch = vi.fn();
 const toastError = vi.fn();
 vi.mock("sonner", () => ({
   toast: {
@@ -84,6 +85,7 @@ beforeEach(() => {
   get.mockReset();
   fetchMock.mockReset();
   post.mockReset();
+  patch.mockReset();
   toastError.mockReset();
 });
 
@@ -189,5 +191,206 @@ describe("GroupList manual run veto", () => {
     expect(text).toContain("turned off for this project");
     expect(text).toContain(coord.hint);
     expect(text).not.toContain("Failed to start run");
+  });
+});
+
+/**
+ * The groups the store's kinds add (plan
+ * `2026-11-26-acceptance-results-are-not-kept-and-the-regression-tests-page-has-no-role-beside-ci`
+ * Phase 14).
+ */
+const INGESTED = {
+  group_id: "g-ci",
+  name: "Shop acceptance",
+  target_url: "https://github.com/meryts/shop/actions/workflows/spec-ci.yml",
+  enabled: true,
+  condition_count: 2,
+  last_status: "pass",
+  kind: "ingested-spec",
+  ingested: true,
+  ingest_source: {
+    producer: "github_job_log",
+    repo: "Meryts/bauhaus-b2b-shop",
+    workflow: "spec-ci.yml",
+    job: "spec-ci",
+    grammar: "uib-spec-ci-v1",
+  },
+  ingest_state: { state: "read", listed_at: "2026-11-30T10:00:00Z" },
+  oracle: "deterministic",
+  calibrated: null,
+  next_ingest_at: "2026-11-30T10:10:00Z",
+};
+const JUDGED = {
+  ...GROUP,
+  last_status: "pass",
+  kind: "judged",
+  ingested: false,
+  ingest_source: null,
+  ingest_state: null,
+  oracle: "model",
+  calibrated: false,
+};
+
+function rowOf(name: string): HTMLElement {
+  const row = screen.getByText(name).closest("div.rounded-lg");
+  if (!row) throw new Error(`no row for ${name}`);
+  return row as HTMLElement;
+}
+
+describe("GroupList kinds", () => {
+  it("an ingested group renders no edit control", async () => {
+    route({ groups: [JUDGED, INGESTED], health: { devices: [] } });
+    render(<GroupList />);
+    const ingested = rowOf(
+      await screen.findByText("Shop acceptance").then((e) => e.textContent!)
+    );
+    expect(within(ingested).queryByTestId("run-group")).toBeNull();
+    expect(within(ingested).queryByTestId("edit-group")).toBeNull();
+    expect(within(ingested).getByTestId("ingest-source").textContent).toContain(
+      "Meryts/bauhaus-b2b-shop › spec-ci.yml › spec-ci"
+    );
+    // The control: the judged group in the same list keeps its controls.
+    const judged = rowOf("Menu");
+    expect(within(judged).getByTestId("run-group")).toBeTruthy();
+    expect(within(judged).getByTestId("edit-group")).toBeTruthy();
+  });
+
+  it("an unread listing renders unknown", async () => {
+    route({
+      groups: [
+        {
+          ...INGESTED,
+          ingest_state: {
+            state: "unknown",
+            reason: "listing_unread",
+            unread_since: "2026-11-30T09:00:00Z",
+            last_error: "GitHub answered 403",
+          },
+          next_ingest_at: null,
+        },
+      ],
+      health: { devices: [] },
+    });
+    render(<GroupList />);
+    const state = await screen.findByTestId("ingest-state");
+    expect(state.textContent).toContain(
+      "Unknown — the source could not be read"
+    );
+    expect(state.textContent).toContain("GitHub answered 403");
+  });
+
+  it("a never-listed source renders unknown, not empty", async () => {
+    route({
+      groups: [
+        {
+          ...INGESTED,
+          last_status: null,
+          ingest_state: { state: "unknown", reason: "never_listed" },
+          next_ingest_at: null,
+        },
+      ],
+      health: { devices: [] },
+    });
+    render(<GroupList />);
+    expect((await screen.findByTestId("ingest-state")).textContent).toContain(
+      "Unknown — the source has not been read yet"
+    );
+    expect(screen.getByText("No run yet")).toBeTruthy();
+  });
+
+  it("a model verdict never renders the pass badge", async () => {
+    route({ groups: [JUDGED, INGESTED], health: { devices: [] } });
+    render(<GroupList />);
+    const judged = rowOf((await screen.findByText("Menu")).textContent!);
+    expect(within(judged).queryByText("Pass")).toBeNull();
+    expect(within(judged).getByTestId("uncalibrated-badge")).toBeTruthy();
+    // The control: the deterministic group's pass is a pass.
+    expect(within(rowOf("Shop acceptance")).getByText("Pass")).toBeTruthy();
+  });
+
+  it("the kind filter narrows the list", async () => {
+    route({ groups: [JUDGED, INGESTED], health: { devices: [] } });
+    render(<GroupList />);
+    await screen.findByText("Menu");
+    expect(screen.getByText("Shop acceptance")).toBeTruthy();
+    await userEvent.click(screen.getByTestId("kind-filter"));
+    await userEvent.click(
+      await screen.findByRole("option", { name: "CI acceptance" })
+    );
+    await waitFor(() => expect(screen.queryByText("Menu")).toBeNull());
+    expect(screen.getByText("Shop acceptance")).toBeTruthy();
+  });
+
+  it("drops a filter whose kind left the list, rather than hiding every group", async () => {
+    route({ groups: [JUDGED, INGESTED], health: { devices: [] } });
+    const { unmount } = render(<GroupList />);
+    await screen.findByText("Menu");
+    await userEvent.click(screen.getByTestId("kind-filter"));
+    await userEvent.click(
+      await screen.findByRole("option", { name: "CI acceptance" })
+    );
+    await waitFor(() => expect(screen.queryByText("Menu")).toBeNull());
+    // A reload drops the filtered kind: the list now holds only the judged
+    // group (as after the last ingested group was deleted elsewhere).
+    route({ groups: [JUDGED], health: { devices: [] } });
+    patch.mockResolvedValue(undefined);
+    await userEvent.click(
+      within(rowOf("Shop acceptance")).getByRole("switch", { name: "Enabled" })
+    );
+    expect(await screen.findByText("Menu")).toBeTruthy();
+    unmount();
+  });
+
+  it("offers no kind filter when every group is one kind", async () => {
+    route({ groups: [JUDGED], health: { devices: [] } });
+    render(<GroupList />);
+    await screen.findByText("Menu");
+    expect(screen.queryByTestId("kind-filter")).toBeNull();
+  });
+
+  it("puts a group that needs attention before one that passed", async () => {
+    const failing = {
+      ...INGESTED,
+      group_id: "g-f",
+      name: "Zeta checks",
+      last_status: "fail",
+    };
+    route({ groups: [INGESTED, failing], health: { devices: [] } });
+    render(<GroupList />);
+    await screen.findByText("Zeta checks");
+    const zeta = screen.getByText("Zeta checks");
+    const shop = screen.getByText("Shop acceptance");
+    // DOCUMENT_POSITION_FOLLOWING: the passing group comes after the failing one.
+    expect(
+      zeta.compareDocumentPosition(shop) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+});
+
+describe("GroupList refused writes", () => {
+  it("a 403 from a condition write shows its reason as text", async () => {
+    route({ groups: [JUDGED], health: { devices: [] } });
+    patch.mockRejectedValue(
+      new Error(
+        "PATCH /api/v1/conditions/groups/g1 failed: 403 - " +
+          JSON.stringify({
+            error: "forbidden",
+            message: JSON.stringify({
+              error: "insufficient role",
+              required: "operator",
+              held: ["helper"],
+            }),
+          })
+      )
+    );
+    render(<GroupList />);
+    await userEvent.click(
+      await screen.findByRole("switch", { name: "Enabled" })
+    );
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
+    const text = String(toastError.mock.calls[0]?.[0]);
+    expect(text).toContain("Not allowed: your role does not allow this");
+    expect(text).toContain("operator");
+    expect(text).not.toContain("Failed to update group");
   });
 });

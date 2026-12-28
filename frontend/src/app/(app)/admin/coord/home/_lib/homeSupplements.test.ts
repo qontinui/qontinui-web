@@ -1174,6 +1174,51 @@ describe("open operator approvals", () => {
       countOpenOperatorGates({ counts: { open: 0 } } as unknown as DevOverview)
     ).toBeNull();
   });
+
+  // Plan 2026-12-02-coord-gates-page-cannot-reach-gates-older-than-its-newest-200
+  // Phase 2 test 31.
+  const echoed = {
+    verdict: "open",
+    audience: "operator",
+    predicate_kind: "operator_approval",
+    muted: false,
+  } as const;
+
+  it("is coord's exact matching_total when it echoes the four filters", () => {
+    // 193 qualifying gates on the server; the page carries only one row.
+    // Break: count the rows instead of reading matching_total.
+    expect(
+      countOpenOperatorGates(
+        ov([g("operator_approval", "operator")], {
+          counts: { open: 5001 } as DevOverview["counts"],
+          matching_total: 193,
+          filters_applied: echoed,
+        })
+      )
+    ).toEqual({ count: 193, exact: true, kept: false });
+  });
+
+  it("falls back to counting rows when a filter is not echoed", () => {
+    expect(
+      countOpenOperatorGates(
+        ov([g("operator_approval", "operator")], {
+          matching_total: 193,
+          filters_applied: { ...echoed, muted: null },
+        })
+      )
+    ).toEqual({ count: 1, exact: true, kept: false });
+  });
+
+  it("excludes a muted approval from the row-counted fallback", () => {
+    // Break: drop `!g.muted` from isOpenOperatorApproval.
+    const muted = {
+      ...g("operator_approval", "operator"),
+      muted: true,
+    } as DevOverview["gates"][number];
+    expect(
+      countOpenOperatorGates(ov([g("operator_approval", "operator"), muted]))
+    ).toEqual({ count: 1, exact: true, kept: false });
+  });
 });
 
 describe("queueCountText", () => {

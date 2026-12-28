@@ -51,49 +51,39 @@ export const OPERATIONS_BASE = "/api/v1/operations";
 
 /**
  * The WebSocket URL of an `/operations` push channel: `path` (which starts
- * with `/`, and carries its own query string) under the operations base,
- * with the scheme translated for a WS upgrade.
+ * with `/`, and carries its own query string) under the operations base.
  *
- * Unlike every REST read here this is ABSOLUTE — `ApiConfig.API_BASE_URL`
- * plus {@link OPERATIONS_BASE} — because a WebSocket upgrade cannot ride the
- * Next.js `/api/:path*` rewrite the relative REST form goes through. It keeps
- * the three arms the retired `operationsWsBase()` of
- * `components/operations/utils.ts` had (deleted in Phase 7 batch 7, when its
- * last channel moved to `./coordEvents.ts`): `https://` → `wss://`,
- * `http://` → `ws://`, and a base with no scheme (an unset
- * `NEXT_PUBLIC_API_URL`) prefixed with `ws://`. Auth is not
- * this helper's business: each channel's builder puts its own `token` (and
- * {@link activeTenantWsParam}) into `path`, since a browser WebSocket cannot
- * set headers on the upgrade.
+ * Unlike every REST read here this is ABSOLUTE. The origin is
+ * `ApiConfig.resolveWebSocketBaseUrl()`: `NEXT_PUBLIC_WS_URL`, else
+ * `NEXT_PUBLIC_API_URL` with its scheme translated, else (the same-origin
+ * configuration) this page's own origin. That method documents what the
+ * same-origin arm needs from the host in front of the app. Auth is not
+ * this helper's business: the caller hands the URL and its token to
+ * `openBearerWebSocket` (`@/lib/ws-bearer`), and a token never enters a URL.
  */
 export function wsUrl(path: string): string {
-  const base = `${ApiConfig.API_BASE_URL}${OPERATIONS_BASE}`;
-  if (base.startsWith("https://")) {
-    return "wss://" + base.slice("https://".length) + path;
-  }
-  if (base.startsWith("http://")) {
-    return "ws://" + base.slice("http://".length) + path;
-  }
-  return "ws://" + base + path;
+  return `${ApiConfig.resolveWebSocketBaseUrl()}${OPERATIONS_BASE}${path}`;
 }
 
 /**
- * The dashboard tenant-switcher selection as a WS query param
- * (`&active_tenant=<id>`), or `""` when none is selected or storage is
- * unreadable. A browser WebSocket cannot send the `X-Qontinui-Active-Tenant`
+ * `path` with the dashboard tenant-switcher selection added as a WS query
+ * param (`active_tenant=<id>`), or `path` unchanged when none is selected or
+ * storage is unreadable. A browser WebSocket cannot send the `X-Qontinui-Active-Tenant`
  * header the REST calls carry (HttpClient attaches it from the same
  * localStorage key), so the WS bridges read `active_tenant` from the query
  * string instead; the backend membership-validates it. The one copy since
  * Phase 7 batch 7 deleted the private duplicate in
  * `components/operations/utils.ts`.
  */
-export function activeTenantWsParam(): string {
-  if (typeof window === "undefined") return "";
+export function withActiveTenant(path: string): string {
+  if (typeof window === "undefined") return path;
   try {
     const active = window.localStorage.getItem("qontinui.active_tenant_id");
-    return active ? `&active_tenant=${encodeURIComponent(active)}` : "";
+    if (!active) return path;
+    const separator = path.includes("?") ? "&" : "?";
+    return `${path}${separator}active_tenant=${encodeURIComponent(active)}`;
   } catch {
-    return "";
+    return path;
   }
 }
 

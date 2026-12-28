@@ -1,5 +1,6 @@
 /**
- * RegisteredDevicesList — per-device tenant binding chips.
+ * RegisteredDevicesList — the Online badge and filter, and the per-device
+ * tenant binding chips.
  *
  * The binding set the web backend serves is tri-state, and each state must
  * render its own chip on the device row:
@@ -26,9 +27,6 @@ vi.mock("@/lib/api/device_credentials", () => ({
   getDeviceCredentialOverview: async () => ({ devices: [] }),
   authorizeDeviceRedeem: vi.fn(),
   revokeDeviceMachineCredential: vi.fn(),
-}));
-vi.mock("@/hooks/useRealtimeConnections", () => ({
-  useRealtimeConnections: () => ({ runners: [] }),
 }));
 vi.mock("@/hooks/useRunners", async () => {
   const actual =
@@ -68,16 +66,42 @@ function device(
   };
 }
 
-function renderList() {
+function renderList(showOnlyOnline = false) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <RegisteredDevicesList showOnlyOnline={false} />
+      <RegisteredDevicesList showOnlyOnline={showOnlyOnline} />
     </QueryClientProvider>
   );
 }
+
+describe("RegisteredDevicesList reachability", () => {
+  const offline = device("5".repeat(32), null);
+  const healthy: RegisteredDevice = {
+    ...device("6".repeat(32), null),
+    derivedStatus: "healthy",
+    wsConnected: true,
+  };
+
+  beforeEach(() => {
+    getRunnersMock.mockReset();
+    getRunnersMock.mockResolvedValue([offline, healthy]);
+  });
+
+  it("badges only the reachable device Online", async () => {
+    renderList();
+    await screen.findByText("device-5");
+    expect(screen.getAllByText("Online")).toHaveLength(1);
+  });
+
+  it("hides the offline device under Online only", async () => {
+    renderList(true);
+    expect(await screen.findByText("device-6")).toBeInTheDocument();
+    expect(screen.queryByText("device-5")).toBeNull();
+  });
+});
 
 describe("RegisteredDevicesList tenant bindings", () => {
   beforeEach(() => {

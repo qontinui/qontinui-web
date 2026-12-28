@@ -6,7 +6,6 @@
   "provenance": { "source": "ai-generated", "appId": "qontinui-web" },
   "metadata": {
     "tags": ["admin", "coord", "lands", "push-land", "multi-repo-cascade", "route-stub"],
-    "extraSettleMs": 3500,
     "routeStubs": [
       {
         "urlPattern": "**/api/v1/operations/lands**",

@@ -247,9 +247,9 @@ describe("pinned requests through the real HttpClient", () => {
     // Every attempt went to the system tenant, which answered 200.
     expect(statusTenants()).toEqual([SYS, SYS, SYS]);
     localStorage.setItem(KEY, SYS);
-    expect(
-      await screen.findByTestId("publish-all", {}, { timeout: 3000 })
-    ).toHaveTextContent("Publish all changed (1)");
+    expect(await screen.findByTestId("publish-all")).toHaveTextContent(
+      "Publish all changed (1)"
+    );
     expect(screen.queryByTestId("adopt-all")).not.toBeInTheDocument();
   }, 20_000);
 

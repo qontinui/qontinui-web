@@ -51,6 +51,12 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/components/operations/OnboardingDoctor", () => ({
   OnboardingDoctor: () => null,
 }));
+// The held-elsewhere card reads coord's census on its own; it is driven in
+// its own suite (`HeldElsewhereRepos.test.tsx`).
+vi.mock("@/components/operations/HeldElsewhereRepos", () => ({
+  HeldElsewhereRepos: () => null,
+}));
+
 vi.mock("@/components/operations/RepoTenantBindings", () => ({
   RepoTenantBindings: () => null,
 }));

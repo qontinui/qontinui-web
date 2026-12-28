@@ -41,10 +41,11 @@ of those is held to its standard length or a byte budget
 data, each inflated to up to 1 MiB, are capped
 (:data:`MAX_PNG_COMPRESSED_CHUNKS_BEFORE_IMAGE_DATA`). EXIF and a JPEG's
 multi-picture index are TIFF directories, whose entries each point at a
-value Pillow reads afresh — many entries at one large value multiply it — so
-a directory is walked before Pillow reads it (a JPEG's in the header walk, an
-AVIF's before Pillow's open, a PNG's or WebP's in place of Pillow's EXIF
-reader): at most :data:`MAX_TIFF_ENTRIES` entries, whose values may not add
+value. Pillow 12 read every one afresh, so many entries at one large value
+multiplied it; 13 stops at the block's length, and a file built that way is
+still refused. So a directory is walked before Pillow reads it (a JPEG's in
+the header walk, an AVIF's before Pillow's open, a PNG's or WebP's in place of
+Pillow's EXIF reader): at most :data:`MAX_TIFF_ENTRIES` entries, whose values may not add
 up to more than the block that holds them, behind at most
 :data:`MAX_EXIF_HEADERS` ``Exif`` headers, in at most
 :data:`MAX_JPEG_EXIF_SEGMENTS` JPEG segments. Pillow's AVIF open may
@@ -166,8 +167,7 @@ MAX_FRAMES: Final = 1000
 #: graphic control block per frame, plus a loop block and perhaps a comment
 #: or an XMP packet before the first; 64 is far past any of them. Without a
 #: cap, 25 MB of empty three-byte comment blocks is 8.7 million blocks: 2.6 s
-#: for this walk, and — before the first frame, where Pillow's own walk joins
-#: the comments by concatenation — far longer for Pillow.
+#: for this walk, and Pillow's own walk of them comes on top.
 MAX_GIF_EXTENSIONS_PER_FRAME: Final = 64
 
 #: The most blocks (extensions and image descriptors) the GIF walk visits in
@@ -177,9 +177,9 @@ MAX_GIF_EXTENSIONS_PER_FRAME: Final = 64
 MAX_GIF_BLOCKS: Final = 8 * MAX_FRAMES
 
 #: The most data sub-blocks a GIF frame's comment extensions may hold
-#: together. Pillow joins them by ``bytes +=`` — each piece copies what came
-#: before — so its cost is quadratic in the pieces: one comment of 2 MB in
-#: one-byte sub-blocks took Pillow 8.6 s to open. 256 sub-blocks is up to
+#: together. Pillow 13 collects them in a list and joins it once; 12.x joined
+#: them by ``bytes +=``, at a cost quadratic in the pieces (one comment of
+#: 2 MB in one-byte sub-blocks took it 8.6 s to open). 256 sub-blocks is up to
 #: 64 KB of comment text in the 255-byte sub-blocks an encoder writes.
 MAX_GIF_COMMENT_SUB_BLOCKS_PER_FRAME: Final = 256
 
@@ -338,9 +338,10 @@ MAX_AVIF_TRACKS: Final = 8
 MAX_AVIF_SAMPLE_DESCRIPTIONS: Final = 4
 
 #: How many ``Exif\0\0`` headers may precede an EXIF block's TIFF structure.
-#: Pillow strips them one slice (a copy of the rest) at a time, so 25 MiB of
-#: them is quadratic. A JPEG's block carries one; a PNG ``eXIf`` chunk written
-#: with the header inside it carries two once Pillow adds its own.
+#: Pillow 13 strips at most two and raises on a third; 12.x stripped any number,
+#: one slice (a copy of the rest) at a time. A JPEG's block carries one; a PNG
+#: ``eXIf`` chunk written with the header inside it carries two once Pillow
+#: adds its own.
 MAX_EXIF_HEADERS: Final = 2
 
 #: The most bytes a JPEG's header may hold before its first SOS that are not
@@ -603,12 +604,16 @@ def _tiff_directory(
     of the TIFF structure ``block`` — none where the offset leaves no room for
     its count — and ``read`` plus the bytes of value it reads for them.
 
-    Pillow reads every entry, and each value too big for its entry (over four
-    bytes) with a read of its own, from wherever the entry points: N entries
-    pointing at one S-byte value cost it N×S — 20 000 entries at 23 MB took
-    it 65 s, 60 at 20 MB took 2.5 GB. So the walk reads the entries the way
-    Pillow does — an entry of a type Pillow skips is skipped, a read that
-    comes up short ends the directory — and raises :class:`_StructureRefused`
+    Pillow reads each value too big for its entry (over four bytes) with a
+    read of its own, from wherever the entry points. In Pillow 12, N entries
+    pointing at one S-byte value cost N×S — 20 000 entries at 23 MB took it
+    65 s, 60 at 20 MB took 2.5 GB; 13 stops reading such values once the
+    directory's declared sizes pass the block's length. The walk reads the
+    entries the way Pillow 13 does — an entry of a type Pillow skips is skipped, and so is
+    an entry of no values or a tag it already holds; an entry that takes the
+    directory's declared values past the block's length is skipped, with every
+    later value outside its entry; a read that comes up short before that ends
+    the directory — and raises :class:`_StructureRefused`
     past :data:`MAX_TIFF_ENTRIES` entries (``<code>_too_many_entries``), or
     once the values read add up to more than the block
     (``<code>_values_reread``): some byte is then read twice. Distinct values
@@ -625,15 +630,25 @@ def _tiff_directory(
             f"{code}_too_many_entries",
         )
     entries: list[_TiffEntry] = []
+    held: set[int] = set()
+    declared_size = 0
+    over_limit = False
     for _ in range(present):
         tag, entry_type, count, value = struct.unpack_from(endian + "HHL4s", block, pos)
         pos += 12
         unit = _TIFF_TYPE_SIZES.get(entry_type)
-        if unit is None:
+        if unit is None or count == 0 or tag in held:
             continue
         size = count * unit
         if size > 4:
+            if over_limit:
+                continue
             (at,) = struct.unpack_from(endian + "L", value)
+            declared_size += size
+            cut_short = at + size > len(block)
+            if cut_short and declared_size > len(block):
+                over_limit = True  # Pillow skips it, and reads on
+                continue
             read += max(0, min(size, len(block) - at))
             if read > len(block):
                 raise _StructureRefused(
@@ -641,8 +656,9 @@ def _tiff_directory(
                     f"{len(block)}-byte block that holds them",
                     f"{code}_values_reread",
                 )
-            if at + size > len(block):
+            if cut_short:
                 break  # Pillow's read comes up short, and it reads no further
+        held.add(tag)
         entries.append(_TiffEntry(tag, entry_type, count, value))
     return entries, read
 
@@ -666,8 +682,7 @@ def _tiff_first_directory(
 def _exif_tiff(raw: bytes) -> bytes:
     """The EXIF block ``raw`` past its ``Exif\\0\\0`` headers, as Pillow's
     EXIF reader strips them. Refused (``image_exif_header_repeated``) past
-    :data:`MAX_EXIF_HEADERS` headers — Pillow strips each with a copy of the
-    rest."""
+    :data:`MAX_EXIF_HEADERS` headers, the most Pillow strips."""
     start = 0
     while raw.startswith(_EXIF_HEADER, start):
         start += len(_EXIF_HEADER)
@@ -700,24 +715,23 @@ _INTEROP_SUB_DIRECTORY: Final = 0xA005
 def _directory_pointer(
     block: bytes, endian: str, entries: list[_TiffEntry], tag: int
 ) -> int | None:
-    """Where the last ``tag`` entry of ``entries`` points, read as Pillow
-    reads it (the first value of an integer type) — None where Pillow reads
-    no offset there (no such entry, or a type that is not an integer)."""
-    pointer: int | None = None
-    for entry in entries:
-        if entry.tag != tag:
-            continue
-        unpack = _INTEGER_TYPES.get(entry.entry_type)
-        pointer = None
-        if unpack is None or entry.count < 1:
-            continue
-        width = _TIFF_TYPE_SIZES[entry.entry_type]
-        if entry.count * width <= 4:
-            pointer = struct.unpack_from(endian + unpack, entry.value)[0]
-        else:  # the walk kept the entry, so its value lies inside the block
-            (at,) = struct.unpack_from(endian + "L", entry.value)
-            pointer = struct.unpack_from(endian + unpack, block, at)[0]
-    return pointer if pointer is not None and pointer >= 0 else None
+    """Where the ``tag`` entry of ``entries`` (which hold a tag once) points,
+    read as Pillow reads it (the first value of an integer type) — None where
+    Pillow reads no offset there (no such entry, or a type that is not an
+    integer)."""
+    entry = next((entry for entry in entries if entry.tag == tag), None)
+    if entry is None:
+        return None
+    unpack = _INTEGER_TYPES.get(entry.entry_type)
+    if unpack is None:
+        return None
+    pointer: int
+    if entry.count * _TIFF_TYPE_SIZES[entry.entry_type] <= 4:
+        (pointer,) = struct.unpack_from(endian + unpack, entry.value)
+    else:  # the walk kept the entry, so its value lies inside the block
+        (at,) = struct.unpack_from(endian + "L", entry.value)
+        (pointer,) = struct.unpack_from(endian + unpack, block, at)
+    return pointer if pointer >= 0 else None
 
 
 def _avif_exif_directories(raw: bytes) -> None:
@@ -767,7 +781,7 @@ def _orientation(raw_exif: object) -> int | None:
     carried (``info["exif"]``) — never by loading the image, which a PNG's
     ``getexif()`` would do for an eXIf chunk after its pixel data, and never
     with Pillow's EXIF reader, which reads every entry's value: tag 0x0112 is
-    read from its own entry's value field. As in Pillow, the last such entry
+    read from its own entry's value field. As in Pillow, the first such entry
     wins and its first value is the orientation; unlike Pillow, a value held
     outside the entry (three or more SHORTs — never written for a single
     number) is not read, and is no orientation. Pillow's AVIF reader folds
@@ -782,21 +796,15 @@ def _orientation(raw_exif: object) -> int | None:
     if directory is None:
         return None
     endian, entries = directory
-    value: int | None = None
-    for entry in entries:
-        if entry.tag == _EXIF_ORIENTATION_TAG:
-            unpack = _ORIENTATION_TYPES.get(entry.entry_type)
-            inline = (
-                unpack is not None
-                and 1 <= entry.count
-                and entry.count * _TIFF_TYPE_SIZES[entry.entry_type] <= 4
-            )
-            value = (
-                struct.unpack_from(endian + unpack, entry.value)[0]
-                if inline and unpack is not None
-                else None
-            )
-    return value if value is not None and 1 <= value <= 8 else None
+    entry = next((e for e in entries if e.tag == _EXIF_ORIENTATION_TAG), None)
+    if entry is None:
+        return None
+    unpack = _ORIENTATION_TYPES.get(entry.entry_type)
+    if unpack is None or entry.count * _TIFF_TYPE_SIZES[entry.entry_type] > 4:
+        return None
+    value: int
+    (value,) = struct.unpack_from(endian + unpack, entry.value)
+    return value if 1 <= value <= 8 else None
 
 
 def _avif_exif(data: bytes) -> bytes:
@@ -1465,10 +1473,12 @@ class _JpegHeaderSegments:
             )
 
 
-def _jpeg_header_end(data: bytes, start: int, end: int) -> int | None:
+def _jpeg_header_end(data: bytes, start: int, end: int) -> int:
     """Where Pillow's header parse of the JPEG at ``data[start:end]`` ends:
-    just past its first SOS segment — or None where Pillow raises before it
-    reaches one (a cut-off file, a byte after 0xFF that names no marker).
+    just past its first SOS segment. A header that reaches none (a cut-off
+    file, a byte after 0xFF that names no marker) is refused here, not left to
+    Pillow: 13 opens one cut between two segments as an image with no pixel
+    data, and decodes its EXIF on the way.
 
     The walk reads the markers the way Pillow's parser does — fill, stuffed
     0xFF00 and stray bytes skipped, a segment skipped by its length, a
@@ -1484,6 +1494,7 @@ def _jpeg_header_end(data: bytes, start: int, end: int) -> int | None:
     segments = 0
     skipped = 0
     parsed = _JpegHeaderSegments()
+    cut_off = "a JPEG header ends before its image data"
     while True:
         window = min(end, pos + MAX_JPEG_STRAY_BYTES - skipped + 1)
         run = _JPEG_SKIPPED.match(data, pos, window)
@@ -1499,11 +1510,11 @@ def _jpeg_header_end(data: bytes, start: int, end: int) -> int | None:
                 "stray bytes",
                 "image_too_many_stray_bytes",
             )
-        if pos + 1 >= end:  # cut off: Pillow reads past the end and raises
-            return None
+        if pos + 1 >= end:
+            raise _StructureRefused(cut_off)
         marker = 0xFF00 | data[pos + 1]
         if marker not in JpegImagePlugin.MARKER:
-            return None  # Pillow: "no marker found"
+            raise _StructureRefused("a JPEG header holds a byte that names no marker")
         segments += 1
         if segments > MAX_JPEG_SEGMENTS:
             raise _StructureRefused(
@@ -1514,12 +1525,12 @@ def _jpeg_header_end(data: bytes, start: int, end: int) -> int | None:
         pos += 2
         if JpegImagePlugin.MARKER[marker][2] is not None:  # a segment: a length
             if pos + 2 > end:
-                return None
+                raise _StructureRefused(cut_off)
             length = int.from_bytes(data[pos : pos + 2], "big")
             body = pos + 2
             pos = body + max(0, length - 2)
             if pos > end:
-                return None
+                raise _StructureRefused(cut_off)
             parsed.segment(marker, length, data, body, pos)
         if marker == _JPEG_SOS:
             parsed.finish()
@@ -1730,7 +1741,7 @@ def _picture_ranges(
     picture's header is how a file makes that open parse a LATER picture's
     bytes too, before its own parse of them.
 
-    Pillow's own MPO writer (12.x) records ``Size`` right for two pictures
+    Pillow's own MPO writer (12.x and 13.0) records ``Size`` right for two pictures
     only: for the third and later it subtracts the previous entry's SIZE
     where it means its offset, so a third picture's range overruns the file
     by the whole first picture — and a Pillow-written MPO of three or more

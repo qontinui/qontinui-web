@@ -2,30 +2,31 @@
 Pytest configuration and shared fixtures for integration tests.
 """
 
+import asyncio
 import os
+import re
+import sys
 import tempfile
-from collections.abc import AsyncGenerator, Generator
+from collections.abc import AsyncGenerator, Generator, Sequence
+from typing import Any
 from uuid import uuid4
 
+import psycopg2
 import pytest
 import pytest_asyncio
 from fastapi.testclient import TestClient
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy import make_url, text
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
 
-# Skip the integration test suite during collection. The conftest +
-# fixtures under tests/integration/ were authored against the legacy
-# RunnerConnection / runner_connections schema that the
-# unified-runner-architecture refactor (`unify_runner_concepts` /
-# `tighten_runner_schema` migrations) replaced with Runner +
-# RunnerSession in April 2026. The fixtures need a per-row rewrite
-# (Runner is now the parent, RunnerSession is the child) before
-# they can run again. Until then, importing tests/integration/conftest.py
-# fails with `ModuleNotFoundError: No module named
-# 'app.models.runner_connection'`, which prevents pytest from
-# collecting any sibling test files.
-collect_ignore = ["integration"]
+from tests._dsn_redaction import redact_dsn_passwords, redact_report, redacted_url
+from tests._expire_dead_tmp_locks import expire_dead_tmp_locks, keep_session_dir
 
 # Set test environment
 os.environ["TESTING"] = "1"
@@ -48,6 +49,14 @@ os.environ["ENVIRONMENT"] = "development"  # Use development for tests
 #   which rejects libpq-only keywords.
 # - QONTINUI_TEST_PG: host:port only, with the CI credentials and db name
 #   (e.g. the canonical dev stack publishes Postgres on 5433).
+#
+# One database per concurrent pytest session: `test_engine` creates every table
+# at the start of a session and drops them all at its end. `test_database_lock`
+# below holds an advisory lock on the database for as long as a session uses it,
+# and a second session that finds the lock held stops with exit code 4 (2 from
+# `pytest -n`) before touching anything. A session on a branch without that
+# fixture takes no lock, so it can still drop the tables of a session that holds
+# one.
 def _test_pg_dsn_tail() -> str:
     """The DSN with its scheme stripped: `user:pw@host:port/db`."""
     dsn = os.environ.get("QONTINUI_TEST_PG_DSN", "").strip()
@@ -63,6 +72,13 @@ def _test_pg_dsn_tail() -> str:
             raise RuntimeError(
                 "QONTINUI_TEST_PG_DSN must not carry a query string: the same "
                 "DSN feeds the asyncpg engine, which rejects libpq keywords"
+            )
+        if re.search(r"[/#\s]", tail.rpartition("@")[0]):
+            # SQLAlchemy accepts these, but no one can tell where such a password
+            # ends once the URL is inside other text, so reports would print it.
+            raise RuntimeError(
+                "QONTINUI_TEST_PG_DSN has an unencoded '/', '#' or space in its "
+                "user or password; percent-encode it"
             )
         return tail
     # Blank means unset here too, as for the DSN above: a set-but-empty value
@@ -164,9 +180,7 @@ def booted_app() -> Generator[TestClient, None, None]:
     Being autouse, this is the FIRST session fixture set up and therefore the
     LAST torn down, so it now boots BEFORE `test_engine` creates the tables and
     shuts down AFTER `test_engine` drops them. Both directions are safe only
-    because of those gates: nothing in boot or shutdown queries a table
-    (shutdown's `metrics_service.force_flush` returns immediately on an empty
-    buffer and swallows anything else).
+    because of those gates: nothing in boot or shutdown queries a table.
     """
     from app.core.scheduler import scheduler
     from app.main import app
@@ -247,30 +261,230 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(pytest.mark.slow)
 
 
+@pytest.hookimpl(tryfirst=True)  # before pytest deletes the session's directory
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    """Let pytest's exit-time cleanup delete the temp trees of killed sessions."""
+    try:
+        keep_session_dir(session.config)
+        expire_dead_tmp_locks(session.config)
+    except Exception as error:  # noqa: BLE001
+        # Raised from here, it would replace the session's failures and summary.
+        print(f"temp-tree housekeeping failed: {error!r}", file=sys.stderr)
+
+
+# ===== REPORT REDACTION =====
+#
+# The test database's URL carries its password, and `--showlocals` prints any
+# local that holds it. These two hooks mask it in every report. `tryfirst` makes
+# them the outermost wrappers, so they run after pytest's own have filled in the
+# report, and before an xdist worker serializes it.
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_makereport(item, call):
+    report = yield
+    redact_report(report)
+    return report
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_make_collect_report(collector):
+    report = yield
+    redact_report(report)
+    return report
+
+
 # ===== ASYNC DATABASE FIXTURES =====
 
 # PostgreSQL test database URL (overridable via QONTINUI_TEST_PG_DSN or
 # QONTINUI_TEST_PG; see the top of this file).
 TEST_DATABASE_URL = f"postgresql+asyncpg://{_TEST_PG_DSN}"
 
+# The advisory-lock key a pytest session holds on its test database:
+# `int.from_bytes(b"qonttest", "big")`, the convention of MIGRATION_LOCK_KEY in
+# `app/db/migration_lock.py`. Advisory locks are scoped to one database, so
+# sessions on different databases never contend.
+TEST_DATABASE_LOCK_KEY = 8173873295148807028
+
+# A session-level advisory lock on one bigint appears in pg_locks with classid =
+# high 32 bits, objid = low 32 bits and objsubid = 1.
+_LOCK_HOLDER_SQL = """
+    SELECT a.application_name, a.pid, a.backend_start
+      FROM pg_locks l
+      JOIN pg_stat_activity a ON a.pid = l.pid
+     WHERE l.locktype = 'advisory'
+       AND l.granted
+       AND l.objsubid = 1
+       AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+       AND ((l.classid::bigint << 32) | l.objid::bigint) = %s
+     LIMIT 1
+"""
+
+
+def _database_in_use_message(holder: tuple[Any, ...] | None) -> str:
+    """Why this run stopped. Names the database, never its user or password."""
+    url = make_url(f"postgresql://{_TEST_PG_DSN}")
+    database = f"{url.host}:{url.port or 5432}/{url.database}"
+    held_by = (
+        "{}, pid {}, connected since {}".format(*holder)
+        if holder
+        else "holder not visible"
+    )
+    return (
+        f"test database {database} is in use by another pytest session ({held_by}); "
+        "this run stopped before touching it. Give each concurrent run its own "
+        "database: bash qontinui-claude-config/scripts/ephemeral-db.sh start "
+        "pgvector, then export the DSN it prints as QONTINUI_TEST_PG_DSN"
+    )
+
+
+@pytest.fixture(scope="session")
+def test_database_lock(request: pytest.FixtureRequest) -> Generator[Any, None, None]:
+    """Hold the test database for this session, or stop the run.
+
+    Anything that runs DDL on `TEST_DATABASE_URL`, or deletes rows other tests
+    seeded there, must depend on this fixture first. It is not autouse, so a run
+    without database tests still needs no Postgres. It yields the connection that
+    holds the lock: closing it releases the lock, however the session ends.
+
+    Do not request it inside a `try/except Exception`: `pytest.exit` raises an
+    `Exception` subclass, and the handler would turn the refusal into a skip.
+    """
+    connection = psycopg2.connect(
+        f"postgresql://{_TEST_PG_DSN}",
+        application_name=f"qontinui-web-pytest:{os.getpid()}",
+    )
+    try:
+        # Autocommit, so it never sits idle in a transaction for the whole run.
+        connection.autocommit = True
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_try_advisory_lock(%s)", (TEST_DATABASE_LOCK_KEY,))
+            if not cursor.fetchone()[0]:
+                cursor.execute(_LOCK_HOLDER_SQL, (TEST_DATABASE_LOCK_KEY,))
+                message = _database_in_use_message(cursor.fetchone())
+                # For an xdist worker, whose own output is lost: the controller
+                # reads `shouldstop`, stops the run and prints it. Without it,
+                # the worker's unfinished tests crash the controller.
+                request.session.shouldstop = message
+                pytest.exit(message, returncode=pytest.ExitCode.USAGE_ERROR)
+        yield connection
+    finally:
+        connection.close()
+
+
+def _run_sql(engine: AsyncEngine, statements: Sequence[str]) -> None:
+    async def _go() -> None:
+        async with engine.begin() as connection:
+            for statement in statements:
+                await connection.execute(text(statement))
+
+    asyncio.run(_go())
+
+
+def _require_sql(engine: AsyncEngine, statement: str, missing: str) -> None:
+    """Run ``statement``; when it fails, skip, or fail where CI promises it works."""
+    try:
+        _run_sql(engine, [statement])
+        return
+    except Exception as error:  # noqa: BLE001 -- any failure means "not usable"
+        cause = redact_dsn_passwords(f"{type(error).__name__}: {error}")
+    # Imported here because the harness imports alembic, which most runs never need.
+    from tests._alembic_harness import ci_promises_a_database
+
+    # Outside the handler, so the report does not chain the driver's traceback.
+    reason = f"{missing} at {redacted_url(TEST_DATABASE_URL)}: {cause}"
+    if ci_promises_a_database():
+        pytest.fail(
+            f"{reason}\nGITHUB_ACTIONS is set, and every workflow that runs these "
+            "tests provisions a pgvector Postgres, so this is a broken CI database, "
+            "not a reason to skip.",
+            pytrace=False,
+        )
+    pytest.skip(f"{reason}; set QONTINUI_TEST_PG_DSN or QONTINUI_TEST_PG")
+
+
+def pgvector_test_engine(
+    request: pytest.FixtureRequest, *setup: Sequence[str]
+) -> Generator[AsyncEngine, None, None]:
+    """An engine on `TEST_DATABASE_URL` with pgvector, after running ``setup``.
+
+    For a module-scoped fixture: ``yield from pgvector_test_engine(request, SQL)``.
+    Without a usable database it skips locally and FAILS in CI, where a skip would
+    leave the module's contracts unchecked behind a green run.
+
+    NullPool, because each `asyncio.run` has its own event loop and an asyncpg
+    connection cannot cross loops.
+    """
+    engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool, echo=False)
+    try:
+        _require_sql(engine, "SELECT 1", "test PostgreSQL unavailable")
+        # Before any DDL, and outside any handler: see `test_database_lock`.
+        request.getfixturevalue("test_database_lock")
+        _require_sql(
+            engine, "CREATE EXTENSION IF NOT EXISTS vector", "pgvector unavailable"
+        )
+        for statements in setup:
+            _run_sql(engine, statements)
+        yield engine
+    finally:
+        asyncio.run(engine.dispose())
+
+
 # Session-scoped engine for reuse across tests
 _test_engine = None
 
 
+@pytest.fixture(scope="session")
+def migrated_url() -> Generator[str, None, None]:
+    """A throwaway database at the alembic heads, the shape production has.
+
+    Session-scoped because the chain takes minutes to run. Tests share its rows, so
+    each one creates its own user and reads only what that user owns.
+    """
+    from tests._alembic_harness import (
+        admin_url_or_skip,
+        backend_root,
+        ephemeral_database,
+        run_alembic,
+    )
+
+    admin_url = admin_url_or_skip(fail_in_ci=True)
+    with ephemeral_database(admin_url, "migrated") as (_, url):
+        run_alembic(backend_root(), url, "upgrade", "heads")
+        yield url
+
+
+@pytest_asyncio.fixture
+async def session_factory(
+    migrated_url: str,
+) -> AsyncGenerator[async_sessionmaker[AsyncSession], None]:
+    """Sessions on ``migrated_url``, with the application's own session setting."""
+    engine = create_async_engine(
+        migrated_url.replace("postgresql://", "postgresql+asyncpg://"),
+        poolclass=NullPool,
+    )
+    yield async_sessionmaker(engine, expire_on_commit=False)
+    await engine.dispose()
+
+
 @pytest_asyncio.fixture(scope="session")
-async def test_engine():
+async def test_engine(test_database_lock):
     """
     Create a shared async engine for the test session.
     Creates all tables once at start of test session.
     """
     global _test_engine
     from app.db.base import Base
+    from app.db.driver_errors import install_driver_error_scrub
 
     _test_engine = create_async_engine(
         TEST_DATABASE_URL,
         poolclass=NullPool,
         echo=False,
     )
+    # As the app's engines are, so that every suite reads a violation the way
+    # the app does: its text is withheld.
+    install_driver_error_scrub(_test_engine)
 
     # The models live in several named Postgres schemas (auth, project,
     # coord, web, devenv, ...). The test DB is created from template0 and has
@@ -297,6 +511,16 @@ async def test_engine():
             await ext_conn.execute(_sa_text("CREATE EXTENSION IF NOT EXISTS vector"))
     except Exception:  # noqa: BLE001 — best-effort; degrade gracefully
         vector_available = False
+
+    # pg_trgm: agent.work_artifacts declares a ``gin_trgm_ops`` index on slug
+    # (``plan_library_13_search_tsv_and_slug_trgm``), which create_all cannot
+    # build without the extension. Unguarded, unlike vector above: pg_trgm is
+    # a contrib module, which the official postgres and pgvector images (CI's
+    # substrate) and RDS all carry; a distro build packages contrib
+    # separately (e.g. ``postgresql-contrib``), and a substrate missing it
+    # should fail loudly rather than quietly drop a table.
+    async with _test_engine.begin() as ext_conn:
+        await ext_conn.execute(_sa_text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
 
     def _has_vector_column(table) -> bool:
         for col in table.columns:
@@ -338,7 +562,11 @@ async def test_engine():
 
     yield _test_engine
 
-    # Drop all tables at end of test session
+    # Drop all tables at end of test session, but only while the lock is still
+    # ours. If its connection died, another session may hold the database by now:
+    # this raises, and nothing is dropped.
+    with test_database_lock.cursor() as cursor:
+        cursor.execute("SELECT 1")
     async with _test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
 

@@ -38,6 +38,7 @@ from tests._alembic_harness import (
     backfill_statements,
     can_connect,
     column_info,
+    constraint_state,
     declared_parent_revision_id,
     drop_statements,
     ephemeral_database,
@@ -175,18 +176,8 @@ def _columns(engine: Engine) -> set[str]:
 
 
 def _identity_def(engine: Engine) -> str | None:
-    with engine.connect() as conn:
-        return conn.execute(
-            text(
-                """
-                SELECT pg_get_constraintdef(c.oid)
-                  FROM pg_constraint c
-                  JOIN pg_namespace n ON n.oid = c.connamespace
-                 WHERE n.nspname = 'coord' AND c.conname = :name
-                """
-            ),
-            {"name": _IDENTITY},
-        ).scalar_one_or_none()
+    state = constraint_state(engine, _TABLE, _IDENTITY)
+    return None if state is None else state.definition
 
 
 def _assert_present(engine: Engine, columns_at_parent: set[str]) -> None:
