@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keyFields, toLibraryFields } from "./library-fields";
+import { keyFields, toLibraryFields, withStateImages } from "./library-fields";
 
 describe("toLibraryFields", () => {
   it.each([
@@ -37,6 +37,32 @@ describe("toLibraryFields", () => {
       "CLICK",
       { target: "StateImage", stateId: "s" },
       { target: { type: "stateImage", stateId: "s", imageIds: [] } },
+    ],
+    [
+      "CLICK",
+      { target: "StateImage", stateImageId: "i", stateId: "s" },
+      { target: { type: "image", imageIds: ["i"] } },
+    ],
+    [
+      "TYPE",
+      {
+        text: "hello",
+        textSource: "stateString",
+        selectedState: "s",
+        selectedStateStrings: ["t"],
+      },
+      { textSource: { stateId: "s", stringIds: ["t"], useAll: false } },
+    ],
+    [
+      "TYPE",
+      { text: "hello", textSource: "manual", selectedState: "s" },
+      { text: "hello" },
+    ],
+    ["VANISH", { image: "i" }, { target: { type: "image", imageIds: ["i"] } }],
+    [
+      "VANISH",
+      { image: "old", target: { type: "image", imageIds: ["i"] } },
+      { target: { type: "image", imageIds: ["i"] } },
     ],
     [
       "VANISH",
@@ -96,5 +122,23 @@ describe("toLibraryFields", () => {
       keys: ["f1"],
       modifiers: undefined,
     });
+  });
+});
+
+describe("withStateImages", () => {
+  const states = [{ id: "s", stateImages: [{ id: "i" }, { id: "j" }] }];
+  const target = { type: "stateImage", stateId: "s", imageIds: [] };
+
+  it("names the images of the state in each target without any", () => {
+    const filled = { ...target, imageIds: ["i", "j"] };
+    expect(withStateImages({ target, destination: target }, states)).toEqual({
+      target: filled,
+      destination: filled,
+    });
+  });
+
+  it("keeps the images that a target names", () => {
+    const config = { target: { ...target, imageIds: ["j"] } };
+    expect(withStateImages(config, states)).toEqual(config);
   });
 });

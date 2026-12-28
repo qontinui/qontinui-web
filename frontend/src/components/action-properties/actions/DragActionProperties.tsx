@@ -19,7 +19,11 @@ export function DragActionProperties({
   images,
 }: ActionPropertiesComponentProps) {
   const { source, destination, dragDuration, removedImageTo } = action.config;
-  const { imageIds } = (destination ?? {}) as { imageIds?: string[] };
+  const { type, imageIds } = (destination ?? {}) as {
+    type?: string;
+    imageIds?: string[];
+  };
+  const endsElsewhere = destination && type !== "image" && !imageIds?.length;
 
   return (
     <>
@@ -51,7 +55,9 @@ export function DragActionProperties({
             )
           }
           images={images as ImageAsset[]}
-          placeholder="Select target image"
+          placeholder={
+            endsElsewhere ? "Another kind of target" : "Select target image"
+          }
         />
       </div>
 

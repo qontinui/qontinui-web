@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ConfigExporter } from "./config-exporter";
 import type { Workflow } from "@/lib/action-schema/action-types";
+import type { State } from "@/contexts/automation-context/types";
 import {
   getRetryCount,
   withRetryCount,
@@ -13,7 +14,10 @@ const CLICK = {
   position: [0, 0],
 };
 
-async function exportedAction(settings: Record<string, unknown>) {
+async function exportedAction(
+  settings: Record<string, unknown>,
+  states: State[] = []
+) {
   const workflow = {
     id: "w",
     name: "W",
@@ -25,7 +29,7 @@ async function exportedAction(settings: Record<string, unknown>) {
   const exported = await new ConfigExporter().exportConfiguration(
     [],
     [workflow],
-    [],
+    states,
     [],
     []
   );
@@ -114,6 +118,22 @@ describe("ConfigExporter: settings stored under other names", () => {
       expect((await exportedAction({ type, config })).config).toEqual(expected);
     }
   );
+
+  it("names the images of the state that a click is aimed at", async () => {
+    const state = {
+      id: "s",
+      name: "Home",
+      stateImages: [
+        { id: "i", name: "I", patterns: [] },
+        { id: "j", name: "J", patterns: [] },
+      ],
+      position: { x: 0, y: 0 },
+    } as unknown as State;
+    const config = { target: "StateImage", stateId: "s" };
+    expect((await exportedAction({ config }, [state])).config).toEqual({
+      target: { type: "stateImage", stateId: "s", imageIds: ["i", "j"] },
+    });
+  });
 
   it("reports an image that a target names and the project lacks", async () => {
     const exporter = new ConfigExporter();
