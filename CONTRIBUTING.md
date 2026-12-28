@@ -100,7 +100,8 @@ This repo has six workflows. They split into tiers by trigger type and load-bear
 
 **Not merge gates** (validated separately, not on PR):
 
-- `deploy-web.yml` — runs on a push to `main` touching `backend/**`, the workflow itself or `frontend/cloud-control.pin`, on a nightly schedule, and on `workflow_dispatch`. It builds the backend image and rolls it onto the `web` ECS service, whose deployment circuit breaker rolls a crash-looping image back. It runs after a merge, so its result is not a merge-readiness signal; check it before relying on a release.
+- `deploy-web.yml` — runs on a push to `main` touching `backend/**`, the workflow itself or `frontend/cloud-control.pin`, on a nightly schedule, and on `workflow_dispatch`. It builds the backend image on the production host and rolls it with qontinui-stack's `deploy.sh`, which puts the previous image back when the new one is not healthy. It runs after a merge, so its result is not a merge-readiness signal; check it before relying on a release.
+- `deploy-frontend.yml` — the same for the frontend image (`frontend/Dockerfile`), on a push to `main` touching `frontend/**` or the workflow itself, and on `workflow_dispatch`. After the roll it smokes the public site and rolls back on a genuine finding.
 
 ### Hidden-red discipline
 

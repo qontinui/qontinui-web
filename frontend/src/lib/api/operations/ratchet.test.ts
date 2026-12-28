@@ -25,7 +25,7 @@ import { describe, expect, it } from "vitest";
  * Pin 0 does NOT mean every `/operations` request is relative. The two
  * `/sessions/{id}/events` SSE readers in `sessions.ts` sit inside the client
  * (so this scan never counts them) and deliberately stay on the ABSOLUTE base
- * (`ApiConfig.getBaseUrl()`) until the Vercel rewrite is measured for
+ * (`ApiConfig.getBaseUrl()`) until the `/api/:path*` rewrite is measured for
  * long-lived streaming bodies.
  */
 const PINNED_COUNT = 0;

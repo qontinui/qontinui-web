@@ -319,7 +319,7 @@ export function usePromptDocumentProposals() {
    *
    * ## Deploy-order tolerance is the point of this function's shape
    *
-   * Vercel and ECS deploy independently, so a console carrying this read will
+   * The console and coord deploy independently, so a console carrying this read will
    * run against a coord that predates the `stale` status. That coord's
    * `get_list` rejects the value outright — `400 invalid status` — which the
    * web proxy forwards verbatim (it re-encodes no vocabulary, deliberately).

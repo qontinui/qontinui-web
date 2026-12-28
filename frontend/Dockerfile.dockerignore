@@ -1,0 +1,18 @@
+# Used by `docker build -f frontend/Dockerfile .` (context: the repository
+# root). Everything is out except frontend/, and in it nothing installed,
+# generated or secret goes in.
+*
+!frontend
+**/node_modules
+**/.next
+**/.env*
+**/.git
+**/.mcp.json
+**/*.pem
+**/*.key
+**/*.log
+**/*.tsbuildinfo
+frontend/coverage
+frontend/playwright-report
+frontend/test-results
+frontend/public/composed-build.json

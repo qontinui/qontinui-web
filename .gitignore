@@ -63,8 +63,8 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
-# ...but frontend/package-lock.json IS tracked and load-bearing: CI and Vercel
-# both run `npm ci`, which takes the lockfile as its input. See the sibling
+# ...but frontend/package-lock.json IS tracked and load-bearing: CI and the
+# image build both run `npm ci`, which takes the lockfile as its input. See the sibling
 # comment on frontend/pnpm-lock.yaml further down.
 package-lock.json
 !/frontend/package-lock.json
@@ -75,7 +75,11 @@ next.config.js
 frontend/scripts/*
 !frontend/scripts/inject-build-id.mjs
 !frontend/scripts/cloud-control-overlay.mjs
-!frontend/scripts/vercel-install.sh
+!frontend/scripts/composed-install.sh
+!frontend/scripts/deploy-build-env.mjs
+!frontend/scripts/deploy-build-env.test.mjs
+!frontend/scripts/post-deploy-smoke.sh
+!frontend/scripts/verify-frontend-image.sh
 !frontend/scripts/check-browser-safe-imports.mjs
 !frontend/scripts/check-doc-code-refs.mjs
 !frontend/scripts/export-test-coverage.mjs
@@ -168,20 +172,18 @@ CLAUDE.md
 
 # Coverage reports
 coverage.xml
-.vercel
 .claude/
 
 # AWS password reset example config
 backend/reset_aws_password.example.env
 .worktrees/
 
-.vercel
 .env*
 # ...but the two tracked, secret-free example templates are documentation.
 !/backend/.env.example
 !/backend/.env.staging.example
 
-# npm is the canonical package manager for frontend/ (CI npm ci + Vercel use
+# npm is the canonical package manager for frontend/ (CI and the image build use
 # package-lock.json); stray lockfiles from other managers must never be committed.
 frontend/pnpm-lock.yaml
 frontend/yarn.lock
@@ -194,8 +196,8 @@ frontend/yarn.lock
 # Git-Bash crash dumps — never commit
 *.stackdump
 
-# Composed cloud build (frontend/scripts/vercel-install.sh) — both generated
-# at install time on the deployment, never committed. See
+# Composed cloud build (frontend/scripts/composed-install.sh) — both generated
+# at install time in the image build, never committed. See
 # frontend/docs/composed-cloud-build.md.
 /.sibling/
 frontend/public/composed-build.json

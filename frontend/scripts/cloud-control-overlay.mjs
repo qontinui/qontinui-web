@@ -23,7 +23,7 @@
  * Because OSS installs must stay clean, and a `file:` entry is not opt-in:
  * it would put an absolute-ish sibling path into the committed
  * `package.json` + `package-lock.json`, and every `npm ci` in every OSS
- * checkout, CI job and Vercel build would then fail on a directory that is
+ * checkout, CI job and image build would then fail on a directory that is
  * not there. A `package.cloud.json` overlay was the other candidate; it
  * needs a second lockfile to stay honest and drifts from the real one
  * silently. A link created by an explicit post-install step keeps exactly

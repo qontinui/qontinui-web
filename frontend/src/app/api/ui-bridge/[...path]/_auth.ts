@@ -27,8 +27,7 @@
  *    30s keyed on the token hash to avoid hammering the backend.
  *
  * 2. **`isAllowedOrigin(origin)`** — Origin/Referer allowlist. Production
- *    accepts qontinui.io + *.qontinui.io + *.vercel.app (Vercel preview
- *    URLs use the vercel.app domain). Non-production additionally accepts
+ *    accepts qontinui.io + *.qontinui.io. Non-production additionally accepts
  *    `localhost` and `127.0.0.1` for dev tooling. Same-origin server-side
  *    fetches with no Origin header are allowed (Origin is browser-set;
  *    a missing one means the request didn't come from a browser).
@@ -73,7 +72,7 @@
  * SHA-256(token). It can be re-built at any time (transient miss → backend
  * round-trip). It MUST NOT persist across process restarts (memory only —
  * never written to disk or Redis) so a leaked process snapshot doesn't
- * leak a bearer cache. Vercel lambda restarts naturally enforce this.
+ * leak a bearer cache.
  */
 
 import { createHash } from "crypto";
@@ -689,7 +688,6 @@ export function originForbiddenResponse(): Response {
  *
  * Production allowlist:
  *   - qontinui.io and any `*.qontinui.io` subdomain
- *   - any `*.vercel.app` (Vercel preview/prod deploys)
  *
  * Non-production additionally accepts `localhost` and `127.0.0.1` on
  * any port for dev tooling.
@@ -704,7 +702,6 @@ export function isAllowedOrigin(origin: string | null): boolean {
   }
   if (host === "qontinui.io") return true;
   if (host.endsWith(".qontinui.io")) return true;
-  if (host.endsWith(".vercel.app")) return true;
   if (process.env.NODE_ENV !== "production") {
     if (host === "localhost" || host === "127.0.0.1") return true;
   }

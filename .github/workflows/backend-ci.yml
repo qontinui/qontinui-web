@@ -9,11 +9,6 @@ on:
       # Read by tests/test_compose_images_pinned.py: every image in them is
       # pinned by digest. A glob, so adding or deleting one needs no edit here.
       - 'docker-compose*.yml'
-      # Read by tests/test_vercel_deploys_main_only.py: Vercel reads
-      # frontend/vercel.json, the Root Directory's file, for
-      # git.deploymentEnabled, and the repo-root copy only when that file is absent.
-      - 'vercel.json'
-      - 'frontend/vercel.json'
       # Read by tests/test_secret_scan_download_guard.py and
       # tests/test_gitleaks_harness_guard.py: the gitleaks fetch script, its
       # harness-diff guard and the workflow that pins and runs them.
@@ -30,8 +25,7 @@ on:
       # qontinui-cloud-control at the sha it names. A pin bump changes what the
       # image contains while touching no path under backend/**, so without this
       # entry the `Test Docker Build` job below would not run for the one change
-      # most likely to break the image — and the frontend half redeploys on
-      # every push regardless, so the two halves would drift silently.
+      # most likely to break the image.
       - 'frontend/cloud-control.pin'
       # Its copy for the runner's CI lane and its reader:
       # tests/test_cloud_control_pin.py fails when the copy differs.
@@ -41,6 +35,8 @@ on:
       - '.qontinui/ci.toml'
       - '.github/workflows/coord-repair.yml'
       - '.github/workflows/deploy-web.yml'
+      # Its decision steps are run by tests/test_deploy_frontend_workflow.py.
+      - '.github/workflows/deploy-frontend.yml'
       # The frontend interfaces that tests/test_coord_down_envelope_contract.py
       # reads as the contract for the hand-written coord-down fallback
       # envelopes. A frontend-only commit adding a REQUIRED property is exactly
@@ -98,9 +94,9 @@ on:
       # The OTHER workflows `backend/tests/test_ci_timeout_marker.py` reads.
       # That module asserts, against the workflow FILES, that every marker
       # carries a job budget matching its job and an EXTERNAL_CANCEL_NOTE
-      # matching its workflow's real `concurrency:` config. It scans eight
+      # matching its workflow's real `concurrency:` config. It scans seven
       # workflows; only `backend-ci.yml` was listed here, so an edit to the
-      # other seven did not run the guard that asserts on it.
+      # other six did not run the guard that asserts on it.
       #
       # That is not hypothetical: `62ffe43ee` changed `e2e-tests.yml`'s
       # `cancel-in-progress` to an expression and left four prose copies of the
@@ -133,7 +129,6 @@ on:
       - '.github/workflows/migration-reversal.yml'
       - '.github/workflows/spec-ci.yml'
       - '.github/workflows/style-gate.yml'
-      - '.github/workflows/verify-frontend-run.yml'
       # Carries the soft-budget tripwire, not the marker (see above).
       - '.github/workflows/frontend-ci.yml'
       # The setup-death declarer (plan
@@ -156,11 +151,6 @@ on:
       - 'backend/**'
       - '.github/workflows/backend-ci.yml'
       - 'docker-compose*.yml'
-      # Read by tests/test_vercel_deploys_main_only.py: Vercel reads
-      # frontend/vercel.json, the Root Directory's file, for
-      # git.deploymentEnabled, and the repo-root copy only when that file is absent.
-      - 'vercel.json'
-      - 'frontend/vercel.json'
       # Read by tests/test_secret_scan_download_guard.py and
       # tests/test_gitleaks_harness_guard.py: the gitleaks fetch script, its
       # harness-diff guard and the workflow that pins and runs them.
@@ -198,7 +188,6 @@ on:
       - '.github/workflows/migration-reversal.yml'
       - '.github/workflows/spec-ci.yml'
       - '.github/workflows/style-gate.yml'
-      - '.github/workflows/verify-frontend-run.yml'
       # See the pull_request filter above (the soft-budget tripwire).
       - '.github/workflows/frontend-ci.yml'
       # See the pull_request filter above (the setup-death declarer).

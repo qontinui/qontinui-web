@@ -560,7 +560,7 @@ class TestRateLimits:
     def test_the_bucket_is_per_caller_not_per_ip(
         self, client: TestClient, session: _RecordingSession
     ):
-        """Behind Vercel/ALB every operator arrives from a handful of source
+        """Behind the frontend proxy every operator arrives from a handful of source
         IPs — the failure ``_get_refresh_token_subject`` was written for. An
         IP key would let one operator's cleanup run throttle everybody
         else's."""

@@ -419,14 +419,15 @@ string.
 
 ## Deploying the composed shape
 
-**Wired.** qontinui.io deploys through Vercel's Git integration, and
-`frontend/vercel.json` sets an `installCommand` that builds the composed shape:
+qontinui.io is served by a container on the production host, built from
+`frontend/Dockerfile` by `.github/workflows/deploy-frontend.yml`. The image's
+install step is:
 
-```json
-"installCommand": "bash scripts/vercel-install.sh --config-source frontend"
+```dockerfile
+RUN bash scripts/composed-install.sh --config-source image
 ```
 
-`scripts/vercel-install.sh` runs `npm ci`, clones
+`scripts/composed-install.sh` runs `npm ci`, clones
 `qontinui/qontinui-cloud-control` (public — no credential) at the commit
 pinned in `frontend/cloud-control.pin` into `<repo>/.sibling/`, links it with
 `npm run cloud:install -- --source <that>`, and then **verifies the overlay
@@ -435,20 +436,20 @@ clone failure that quietly fell back to the OSS shape would deploy qontinui.io
 without the org switcher, the beta banner, the subscription badge, and with
 `billingService` / `organizationService` as throwing stubs — and would report
 success. It is the same failure shape as the `.catch(() => {})` loader this
-mechanism replaced. Vercel keeps the previous deployment serving when a build
-fails, so failing loud costs no availability.
+mechanism replaced. A failed image build deploys nothing, so failing loud costs
+no availability.
 
-The layout mirrors `frontend-ci.yml`'s `composed-cloud-build` job exactly
-(sibling checked out to `.sibling/qontinui-cloud-control`, linked from there),
-so the deploy path is the path CI already proves green on every PR rather than
-a second arrangement nothing exercises.
+The layout mirrors `frontend-ci.yml`'s `composed-cloud-build` job (sibling
+checked out to `.sibling/qontinui-cloud-control`, linked from there).
 
 **Bumping cloud-control is a qontinui-web commit.** `cloud-control.pin` holds a
 full commit sha, and the script checks out that commit — it never follows a
 branch. cloud-control publishes no release tags, so a sha is the pin. A
 floating `main` would let a cloud-control push change what qontinui.io serves
 with no qontinui-web commit at all: an untracked input to a production build.
-Editing the pin puts the change through qontinui-web review and CI.
+Editing the pin puts the change through qontinui-web review and CI, and starts
+both deploy workflows, because `deploy-web.yml` and `deploy-frontend.yml` both
+watch that file.
 
 **CI reads the same pin.** `composed-cloud-build`, the `unit-composed` shards
 and every backend job that installs cloud-control check out the pinned commit,
@@ -458,70 +459,56 @@ bump also edits `.github/sibling-pins.conf`, which carries the same sha for the
 runner's CI lane (`backend/tests/test_cloud_control_pin.py` keeps the two equal),
 and regenerates the OpenAPI snapshots.
 
-### Which `vercel.json`, and how that was settled
+### What the build bakes in, and where it comes from
 
-Vercel reads `vercel.json` from the project's **Root Directory**, and this repo
-has both a `frontend/` and a `backend/`. That setting is recorded nowhere in the
-tree, so it was an open question when this landed. It is not any more: **the
-Root Directory is `frontend`**, so `frontend/vercel.json` is the file that
-carries the install command.
+`next build` writes two kinds of value into its output: every `NEXT_PUBLIC_*`
+name, and the upstreams of the rewrite table (`BACKEND_URL`, `COORD_URL`, the
+telemetry address). Changing one means building again, not restarting. In
+production they come from `/data/prod/build-env/frontend.env` on the host,
+`KEY=VALUE` lines that reach the build as a BuildKit secret mount, so they are in
+no layer's command, build argument or log. `scripts/deploy-build-env.mjs` is the
+list of names that file may carry: a missing required name or a
+development-only switch stops the build, by name.
 
-The read that settled it needs no Vercel credential: Vercel's GitHub App posts a
-comment on a PR it builds, whose body begins `[vc]: #<hash>:<base64>`, and that
-payload is the project config as Vercel itself sees it. Since `frontend/vercel.json` set
-`git.deploymentEnabled` to `{"main": true, "**": false}`, Vercel builds no PR
-branch, so PRs opened after that change get no Vercel comment. The recipe is
-therefore pinned to PR #2509, a merged PR from before the change that carries
-the comment:
+`BACKEND_URL`, `COORD_URL` and every other server-side variable are read again at
+run time by route handlers, from the container's own environment.
+
+### Deploying, smoking and rolling back
+
+`deploy-frontend.yml` builds `qontinui-prod-frontend:<commit>`, rolls it with
+`deploy.sh`, then runs `scripts/post-deploy-smoke.sh` against the public origin.
+The smoke can be run by hand against any deployment:
 
 ```console
-$ gh pr view 2509 --repo qontinui/qontinui-web --json comments \
-    --jq '.comments[]|select(.author.login=="vercel")|.body' \
-  | head -1 | sed 's/^\[vc\]: #[^:]*://' | base64 -d
-{"isMonorepo":true,...,"rootDirectory":"frontend"}
+$ SMOKE_BASE_URL=https://qontinui.io SMOKE_EXPECT_SHA=<commit> \
+    bash frontend/scripts/post-deploy-smoke.sh
 ```
 
-Worth keeping, because older evidence seems to point the other way. The
-**repo-root** `vercel.json` once steered Vercel: `39cb6f87` set
-`git.deploymentEnabled: false` there on 2026-05-02 and `aabaaf39` set it back on
-2026-05-17, and Vercel created zero deployments for main commits inside that
-window (`08db0242`, `4fb69ed1`, `26519749`, `0b83f939`, `12de6861`, `80ae61bd`)
-against `Production/vercel[bot]` deployments for `f2b72d06` just before and
-`096c7eb0` just after. That window predates `frontend/vercel.json`, and the Root
-Directory was already `frontend` (PRs #18-#22), so Vercel read the root file
-then because the Root Directory had none. With `frontend/vercel.json` present,
-Vercel reads that file for every key, `git` included: the root-only map that
-landed in `b8cd1a517` on 2026-12-14 stopped no preview (finding `f8d411f4`),
-which is why the map is in `frontend/vercel.json`. A backend test keeps the root
-copy equal; it applies only if `frontend/vercel.json` is removed.
+A genuine finding rolls production back to the image that served before the
+deploy. A smoke that could not run, or that had no login for the signed-in
+pages, rolls nothing back and says so in the run's summary. To redeploy an
+earlier image by hand, dispatch the workflow with `rollback=true` and
+`source_image_or_commit=<commit>`.
 
 ### Reading a deployment's shape back
 
-`--config-source` is recorded verbatim in `public/composed-build.json`, which the
-deployment serves. `middleware.ts`'s matcher excludes `*.json`, so the file needs
-no session:
+`public/composed-build.json` is served by the deployment and records what was
+composed. `middleware.ts`'s matcher excludes `*.json`, so the file needs no
+session:
 
 ```console
 $ curl -s https://qontinui.io/composed-build.json
-{ "composed": true, "configSource": "frontend", "cloudControlSha": "…", … }
+{ "composed": true, "configSource": "image", "cloudControlSha": "…", "webCommitSha": "…", … }
 ```
 
 It is written **last**, only on the path where the overlay verified, so an OSS
-build serves a 404 there rather than a claim it cannot back.
+build serves a 404 there rather than a claim it cannot back. Parse the response
+as JSON and treat a parse failure as _unknown_, never as _OSS_. `/api/health`
+answers the same commit as `buildId`.
 
-**Ask production, not a preview.** Vercel Deployment Protection covers preview
-deployments, and it fails in a disguised way: a protected `*.vercel.app` URL
-redirects to `vercel.com/sso-api` and — following that redirect — answers
-**HTTP 200** with a complete Next.js app that is Vercel's own login page. A
-naive marker or chunk grep against it reports "not composed" for a build it
-never looked at. The production alias is not protected (`verify-frontend-run.yml`
-crawls `https://qontinui.io` unauthenticated for exactly this reason), so
-production is where this probe is run. Parse the response as JSON and treat a
-parse failure as _unknown_, never as _OSS_.
+### What gates the install script and the image
 
-### What gates the install script
-
-`frontend-ci.yml`'s `vercel-install-script` job runs `vercel-install.sh`
+`frontend-ci.yml`'s `composed-install-script` job runs `composed-install.sh`
 end-to-end on Linux and asserts three things: the overlay resolves, the marker
 is valid JSON naming the same sha as `cloud-control.pin`, and — with the pin
 pointed at a sha that resolves to nothing — the script exits **non-zero and
@@ -533,16 +520,10 @@ It is a separate job from `composed-cloud-build` on purpose.
 the deploy script is broken. One job proves the two repos compose, and the other
 proves the script that ships them does what it says.
 
-### The claim this section replaces
-
-Until this landed, this document said the install and build commands _"live in
-the Vercel project settings, which this repo cannot change"_, and deferred the
-last mile as an operator-only change. That was wrong, and being wrong here is
-what kept the whole extension surface inert in production after the loader was
-fixed: `installCommand` and `buildCommand` in `vercel.json` take precedence
-over the dashboard settings, so it was always a code change. A doc that
-mis-scopes a code change as an operator change is how the same gap gets
-deferred a second time.
+The `frontend-image` job builds the production image with stand-in values and
+runs `scripts/verify-frontend-image.sh` against the container: the commit it
+answers with, the composed marker, `next/image`, its user, and that a visitor's
+address reaches the backend.
 
 ## CI
 

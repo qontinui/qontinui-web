@@ -13,7 +13,7 @@ export default function PrivacyPolicy() {
     <div className="legal-page min-h-screen bg-white">
       <div className="max-w-4xl mx-auto px-4 py-12">
         <h1 className="text-4xl font-bold mb-2">Privacy Policy</h1>
-        <p className="text-sm text-text-muted mb-8">Last updated: 2026-12-27</p>
+        <p className="text-sm text-text-muted mb-8">Last updated: 2026-12-28</p>
 
         <div className="space-y-8 text-muted-foreground">
           <section data-testid="privacy-overview-section">
@@ -63,32 +63,23 @@ export default function PrivacyPolicy() {
             </h2>
             <p>
               Our public pages — the home page, the product pages, and the legal
-              pages — load analytics from two other companies. Neither loads on
-              the sign-in page, on the sign-up page, on the page you return to
-              after signing in, or anywhere inside the application. The Sign In
-              button at the top of our public pages opens a box over the page
-              you are on, where Google Analytics is still running; you then type
-              your sign-in details on a separate sign-in page, auth.qontinui.io,
-              which Amazon Cognito runs for us.
+              pages — load analytics from one other company, Google. It does not
+              load on the sign-in page, on the sign-up page, on the page you
+              return to after signing in, or anywhere inside the application.
+              The Sign In button at the top of our public pages opens a box over
+              the page you are on, where Google Analytics is still running; you
+              then type your sign-in details on a separate sign-in page,
+              auth.qontinui.io, which Amazon Cognito runs for us.
             </p>
             <p className="mt-4">
-              Vercel Web Analytics, from Vercel, which hosts this site, counts
-              visits to these pages, except the home page. It sets no cookies.
-              Vercel says that it recognises a visitor by a hash of the request,
-              which it discards after 24 hours, and that it records the page
-              address, the referring page, the browser, the operating system,
-              the device type and an approximate location.
-            </p>
-            <p className="mt-4">
-              Google Analytics, from Google, runs on all of these pages. It
-              stores identifiers on your device in cookies whose names begin
-              with <code>_ga</code>, and it sends the page address and the
-              referring page to Google.
+              Google Analytics runs on all of these pages. It stores identifiers
+              on your device in cookies whose names begin with <code>_ga</code>,
+              and it sends the page address and the referring page to Google.
             </p>
             <p className="mt-4">
               Global Privacy Control and Do Not Track stop the error reports
-              described above. This site does not use them to turn off either
-              analytics service.
+              described above. This site does not use them to turn off Google
+              Analytics.
             </p>
           </section>
 

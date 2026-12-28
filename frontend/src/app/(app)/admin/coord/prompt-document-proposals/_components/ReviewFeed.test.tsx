@@ -17,7 +17,7 @@
  *     know [`verification-and-evidence` `silent-empty-is-unknown`], and it does
  *     so in exactly the calm chrome that makes nobody look twice.
  *
- *  2. **A 400 from an older coord is contained.** Vercel and ECS deploy
+ *  2. **A 400 from an older coord is contained.** The console and coord deploy
  *     independently, so this page WILL run against a coord that rejects
  *     `?status=stale` with `400 invalid status`. The plan chose the tolerant
  *     read over waiting for coord's deploy precisely so that failure costs

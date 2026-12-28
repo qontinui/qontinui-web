@@ -18403,7 +18403,7 @@ class _GroupMemberBody(BaseModel):
 #     stopping a membership-stripping loop within seconds.
 #
 # Keyed per caller (``get_authorization_identifier``) rather than per IP:
-# behind Vercel/ALB an IP key would collapse every operator into one bucket.
+# behind the frontend proxy an IP key would collapse every operator into one bucket.
 #
 # ``shared_limit`` with an explicit scope, NOT ``limit`` — and that is not a
 # style choice. slowapi's default ``key_style`` is ``"url"``, so a plain
