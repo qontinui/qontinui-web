@@ -14,6 +14,7 @@ from uuid import UUID
 
 import structlog
 from sqlalchemy import and_, desc, select
+from sqlalchemy.exc import NoResultFound
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -80,7 +81,7 @@ async def create_package(
 
     db.add(package)
     await db.commit()
-    await db.refresh(package)
+    package = await _load_written_package(db, package)
 
     logger.info("package_created", package_id=package.id, author_id=str(author_id))
     return package
@@ -98,6 +99,21 @@ async def get_package_by_id(db: AsyncSession, package_id: int) -> CodePackage | 
         )
     )
     return result.scalar_one_or_none()
+
+
+async def _load_written_package(db: AsyncSession, package: CodePackage) -> CodePackage:
+    """
+    Reload a just-committed package with the relationships its response serves.
+
+    ``PackageRead.category`` is read during response serialization, outside any
+    awaitable context, so a relationship left to lazy-load there raises
+    ``MissingGreenlet`` after the write has already been committed.
+    """
+    await db.refresh(package)
+    loaded = await get_package_by_id(db, int(package.id))
+    if loaded is None:  # deleted between the commit and this read
+        raise NoResultFound(f"Package {package.id} is gone")
+    return loaded
 
 
 async def get_package_by_slug(db: AsyncSession, slug: str) -> CodePackage | None:
@@ -135,7 +151,7 @@ async def update_package(
 
     package.updated_at = datetime.now(UTC)  # type: ignore[assignment]
     await db.commit()
-    await db.refresh(package)
+    package = await _load_written_package(db, package)
 
     logger.info("package_updated", package_id=package.id)
     return package

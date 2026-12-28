@@ -26,7 +26,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { components } from "@/lib/api-client/generated-types";
 
 import { ApiConfig } from "./api-config";
-import { CodePackageService } from "./code-package-service";
+import {
+  CodePackageService,
+  PublishVersionError,
+} from "./code-package-service";
 import type { HttpClient } from "./http-client";
 
 type PackageListResponse = components["schemas"]["PackageListResponse"];
@@ -37,6 +40,11 @@ type VersionRead = components["schemas"]["VersionRead"];
 type ProjectPackagesResponse = components["schemas"]["ProjectPackagesResponse"];
 type InstallResponse = components["schemas"]["InstallResponse"];
 type PackageRead = components["schemas"]["PackageRead"];
+type InstallRequest = components["schemas"]["InstallRequest"];
+type UninstallRequest = components["schemas"]["UninstallRequest"];
+
+/** Projects are keyed by UUID; packages and versions by integer. */
+const PROJECT_ID = "0b0c7a52-6d0e-4d4e-9a4e-3f1c2b5a7d10";
 
 const PREFIX = `${ApiConfig.API_BASE_URL}/api/v1/code-packages`;
 
@@ -141,8 +149,8 @@ describe("CodePackageService.searchPackages", () => {
     expect(result.page).toBe(1);
     expect(result.total_pages).toBe(1);
     expect(result.packages.map((p) => [p.id, p.slug, p.category])).toEqual([
-      ["7", "data-extractor", "data-processing"],
-      ["8", "other", "utilities"],
+      ["7", "data-extractor", "Data Processing"],
+      ["8", "other", "Utilities"],
       // An id the served list does not carry, and a package with no category,
       // leave it absent: never "other".
       ["9", "stray", undefined],
@@ -225,7 +233,7 @@ describe("CodePackageService.searchPackages", () => {
     );
     down = false;
     expect((await service.searchPackages()).packages[0].category).toBe(
-      "data-processing"
+      "Data Processing"
     );
   });
 
@@ -269,7 +277,7 @@ describe("CodePackageService.getPopularPackages", () => {
 
     expect(fetch).toHaveBeenCalledWith(`${PREFIX}/packages/popular`);
     expect(packages.map((p) => p.slug)).toEqual(["data-extractor"]);
-    expect(packages[0].category).toBe("data-processing");
+    expect(packages[0].category).toBe("Data Processing");
   });
 });
 
@@ -412,6 +420,7 @@ describe("CodePackageService.getPackage — the latest version's served scan", (
       id: "11",
       version: "1.2.0",
       package_id: "7",
+      function_name: "run",
       code: "def run():\n    return 1\n",
       changelog: "First release",
       dependencies: [
@@ -559,7 +568,7 @@ describe("payloads with no scan read unknown", () => {
           package_slug: "data-extractor",
           package_description: "Extracts data",
           version: "1.2.0",
-          status: "installed",
+          status: "active",
           installed_at: "2026-11-03T09:00:00Z",
           updated_at: "2026-11-03T09:00:00Z",
         },
@@ -591,8 +600,8 @@ describe("payloads with no scan read unknown", () => {
       id: 3,
       package_id: 7,
       version_id: 11,
-      project_id: 42,
-      status: "installed",
+      project_id: PROJECT_ID,
+      status: "active",
       installed_at: "2026-11-03T09:00:00Z",
       package_name: "Data Extractor",
       package_version: "1.2.0",
@@ -602,7 +611,7 @@ describe("payloads with no scan read unknown", () => {
     const installation = await service.installPackage({
       package_id: "7",
       version_id: "11",
-      project_id: "42",
+      project_id: PROJECT_ID,
     });
 
     expect(fetch).toHaveBeenCalledWith(
@@ -614,7 +623,8 @@ describe("payloads with no scan read unknown", () => {
       issues: [],
     });
     expect(installation.package.latest_version).toBeUndefined();
-    expect(installation.project_id).toBe("42");
+    expect(installation.project_id).toBe(PROJECT_ID);
+    expect(installation.enabled).toBe(true);
     expect(installation.package).not.toHaveProperty("category");
     expect(installation.package).not.toHaveProperty("author");
     expect(installation.package).not.toHaveProperty("total_downloads");
@@ -643,36 +653,61 @@ function packageRead(overrides: Partial<PackageRead> = {}): PackageRead {
   };
 }
 
+/** The JSON body of the one write request the service sent. */
+function sentBody(fetch: ReturnType<typeof stubClient>["fetch"]): unknown {
+  const writes = (
+    fetch.mock.calls as unknown as [string, { body?: string }?][]
+  ).filter((call) => call[1]?.body !== undefined);
+  expect(writes).toHaveLength(1);
+  return JSON.parse(writes[0][1]?.body as string);
+}
+
+/** A refusal as the served app shapes it (`error_handler.py`). */
+function refusal(message: string, extra: Record<string, unknown> = {}) {
+  return {
+    ...extra,
+    error: "bad_request",
+    message,
+    timestamp: 1798400000,
+    path: "https://api.example.test/api/v1/code-packages/packages",
+  };
+}
+
 describe("create and update map the served PackageRead", () => {
-  it("createPackage maps every served field and names no latest version", async () => {
-    const { fetch, service } = stubClient(packageRead(), 201);
+  it("createPackage sends exactly what the API stores and maps the answer", async () => {
+    const { fetch, service } = stubClient(
+      packageRead({ long_description: "# Usage" }),
+      201
+    );
 
     const pkg = await service.createPackage({
       name: "new-pkg",
       description: "A new package",
-      category: "integrations",
+      readme: "# Usage",
+      category_id: 23,
       tags: ["io"],
       license: "Apache-2.0",
-      code: "",
-      function_name: "run",
-      visibility: "public",
     });
 
     expect(fetch).toHaveBeenCalledWith(
       `${PREFIX}/packages`,
       expect.objectContaining({ method: "POST" })
     );
-    // The write names the served category's id, not a table's.
-    const post = fetch.mock.calls.find(
-      (call) => (call as unknown[])[1] !== undefined
-    ) as unknown as [string, { body: string }];
-    expect(JSON.parse(post[1].body).category_id).toBe(23);
+    expect(sentBody(fetch)).toEqual({
+      name: "new-pkg",
+      description: "A new package",
+      long_description: "# Usage",
+      category_id: 23,
+      tags: ["io"],
+      license: "Apache-2.0",
+    } satisfies components["schemas"]["PackageCreate"]);
     expect(pkg).toMatchObject({
       id: "9",
       slug: "new-pkg",
-      category: "integrations",
+      category: "Integrations",
       license: "Apache-2.0",
       tags: ["io"],
+      long_description: "# Usage",
       created_at: "2026-11-04T10:00:00Z",
       updated_at: "2026-11-05T10:00:00Z",
     });
@@ -682,24 +717,57 @@ describe("create and update map the served PackageRead", () => {
     expect(pkg).not.toHaveProperty("latest_version_number");
   });
 
-  it("createPackage refuses a category the API does not serve, rather than writing 'other'", async () => {
-    const { fetch, service } = stubClient(packageRead(), 201);
+  it("createPackage without a category reads no category list and sends none", async () => {
+    const { fetch, service } = stubClient(packageRead(), 201, []);
+
+    await service.createPackage({
+      name: "new-pkg",
+      description: "A new package",
+      tags: [],
+      license: "MIT",
+    });
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(sentBody(fetch)).not.toHaveProperty("category_id");
+  });
+
+  it("createPackage rejects with the served sentence and status", async () => {
+    const { service } = stubClient(
+      refusal("A package named 'new-pkg' already exists"),
+      409
+    );
 
     await expect(
       service.createPackage({
         name: "new-pkg",
         description: "A new package",
-        category: "ai-ml",
         tags: [],
-        license: "Apache-2.0",
-        code: "",
-        function_name: "run",
-        visibility: "public",
+        license: "MIT",
       })
-    ).rejects.toThrow("Unknown package category: ai-ml");
-    expect(
-      fetch.mock.calls.some((call) => (call as unknown[])[1] !== undefined)
-    ).toBe(false);
+    ).rejects.toMatchObject({
+      message: "A package named 'new-pkg' already exists",
+      status: 409,
+    });
+  });
+
+  it("updatePackage sends exactly what the API stores, null clearing a field", async () => {
+    const { fetch, service } = stubClient(packageRead());
+
+    await service.updatePackage("9", {
+      description: "Changed text",
+      readme: null,
+      category_id: null,
+      tags: ["io"],
+      license: "MIT",
+    });
+
+    expect(sentBody(fetch)).toEqual({
+      description: "Changed text",
+      long_description: null,
+      category_id: null,
+      tags: ["io"],
+      license: "MIT",
+    } satisfies components["schemas"]["PackageUpdate"]);
   });
 
   it("updatePackage: no category leaves category absent, no licence stays absent", async () => {
@@ -717,5 +785,213 @@ describe("create and update map the served PackageRead", () => {
     expect(pkg.license).toBeUndefined();
     expect(pkg).not.toHaveProperty("latest_version_number");
     expect(pkg.updated_at).toBe("2026-11-05T10:00:00Z");
+  });
+});
+
+describe("install and uninstall name the project by its UUID", () => {
+  const installed: InstallResponse = {
+    id: 3,
+    package_id: 7,
+    version_id: 11,
+    project_id: PROJECT_ID,
+    status: "active",
+    installed_at: "2026-11-03T09:00:00Z",
+    package_name: "Data Extractor",
+    package_version: "1.2.0",
+  };
+
+  it("installPackage sends the project and the version", async () => {
+    const { fetch, service } = stubClient(installed);
+
+    await service.installPackage({
+      package_id: "7",
+      version_id: "11",
+      project_id: PROJECT_ID,
+    });
+
+    expect(sentBody(fetch)).toEqual({
+      project_id: PROJECT_ID,
+      version_id: 11,
+    } satisfies InstallRequest);
+  });
+
+  it("installPackage with no version names only the project", async () => {
+    const { fetch, service } = stubClient(installed);
+
+    await service.installPackage({ package_id: "7", project_id: PROJECT_ID });
+
+    expect(sentBody(fetch)).toEqual({
+      project_id: PROJECT_ID,
+    } satisfies InstallRequest);
+  });
+
+  it("uninstallPackage sends the project", async () => {
+    const fetch = vi.fn(async () => new Response(null, { status: 204 }));
+    const service = new CodePackageService({ fetch } as unknown as HttpClient);
+
+    await service.uninstallPackage("7", PROJECT_ID);
+
+    expect(fetch).toHaveBeenCalledWith(`${PREFIX}/packages/7/uninstall`, {
+      method: "POST",
+      body: JSON.stringify({
+        project_id: PROJECT_ID,
+      } satisfies UninstallRequest),
+    });
+  });
+
+  it("both reject with the served sentence", async () => {
+    const { service } = stubClient(refusal("Project not found"), 404);
+
+    await expect(
+      service.installPackage({ package_id: "7", project_id: PROJECT_ID })
+    ).rejects.toThrow("Project not found");
+    await expect(service.uninstallPackage("7", PROJECT_ID)).rejects.toThrow(
+      "Project not found"
+    );
+  });
+});
+
+describe("publishVersion", () => {
+  const request = {
+    version: "1.0.0",
+    code: "def run():\n    return 1\n",
+    function_name: "run",
+  };
+
+  it("sends the code and its entry function, and returns the served version", async () => {
+    const { fetch, service } = stubClient(
+      versionRead({ id: 40, version: "1.0.0", security_scan_status: "passed" }),
+      201
+    );
+
+    const version = await service.publishVersion("7", request);
+
+    // One request: a published version is not made to depend on a second read.
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(sentBody(fetch)).toEqual({
+      version: "1.0.0",
+      code_content: request.code,
+      function_name: "run",
+    });
+    expect(version).toMatchObject({
+      id: "40",
+      version: "1.0.0",
+      security_scan: { status: "passed" },
+    });
+  });
+
+  it("a refused scan rejects with the sentence and the scanner's issues", async () => {
+    const { service } = stubClient(
+      refusal("Security scan failed - version cannot be published", {
+        scan_result: {
+          status: "failed",
+          issues: [
+            {
+              severity: "critical",
+              message: "eval is blocked",
+              line_number: 2,
+            },
+          ],
+        },
+      }),
+      400
+    );
+
+    const error = await service.publishVersion("7", request).catch((e) => e);
+
+    expect(error).toBeInstanceOf(PublishVersionError);
+    expect(error.message).toBe(
+      "Security scan failed - version cannot be published"
+    );
+    expect(error.issues).toEqual([
+      { severity: "critical", description: "eval is blocked", line_number: 2 },
+    ]);
+  });
+
+  it("any other refusal carries no issues, whatever the body is", async () => {
+    const { service } = stubClient(
+      refusal("Version 1.0.0 already exists"),
+      400
+    );
+    await expect(service.publishVersion("7", request)).rejects.toMatchObject({
+      message: "Version 1.0.0 already exists",
+      issues: [],
+    });
+
+    const html = new CodePackageService({
+      fetch: async () => new Response("<html>502</html>", { status: 502 }),
+    } as unknown as HttpClient);
+    await expect(html.publishVersion("7", request)).rejects.toMatchObject({
+      message: "HTTP 502",
+      issues: [],
+    });
+  });
+});
+
+describe("categories", () => {
+  it("the search filter sends the category's id", async () => {
+    const { fetch, service } = stubClient({
+      packages: [],
+      total: 0,
+      limit: 20,
+      offset: 0,
+      has_more: false,
+    } satisfies PackageListResponse);
+
+    await service.searchPackages({ category: 22 });
+
+    const url = new URL(fetch.mock.calls[0][0], "http://test");
+    expect(url.searchParams.get("category")).toBe("22");
+  });
+
+  it("getCategories serves id and name, and rejects when unread", async () => {
+    const ok = stubClient(null);
+    expect(await ok.service.getCategories()).toEqual([
+      { id: 21, name: "Data Processing" },
+      { id: 22, name: "Utilities" },
+      { id: 23, name: "Integrations" },
+    ]);
+
+    const down = stubClient(null, 200, null);
+    await expect(down.service.getCategories()).rejects.toThrow(
+      "Categories could not be loaded"
+    );
+  });
+
+  it("getCategories refreshes the list package categories resolve from", async () => {
+    let categories = [SERVED_CATEGORIES[0]];
+    const popular: PopularPackageResponse = {
+      packages: [
+        {
+          id: 1,
+          name: "p",
+          slug: "p",
+          description: "A package",
+          author_id: "4f1c2a9e-0000-4000-8000-000000000001",
+          category_id: 22,
+          category_name: null,
+          license: null,
+          tags: [],
+          is_verified: false,
+          total_downloads: 0,
+          avg_rating: null,
+          latest_version: null,
+          created_at: "2026-11-04T10:00:00Z",
+        },
+      ],
+      period: "all",
+    };
+    const service = new CodePackageService({
+      fetch: async (url: string) =>
+        jsonResponse(url.endsWith("/categories") ? categories : popular),
+    } as unknown as HttpClient);
+    expect((await service.getPopularPackages())[0]).not.toHaveProperty(
+      "category"
+    );
+
+    categories = SERVED_CATEGORIES;
+    await service.getCategories();
+
+    expect((await service.getPopularPackages())[0].category).toBe("Utilities");
   });
 });

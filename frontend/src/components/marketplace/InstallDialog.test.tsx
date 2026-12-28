@@ -62,7 +62,7 @@ const pkg: CodePackage = {
   slug: "data-extractor",
   name: "Data Extractor",
   description: "Extracts data",
-  category: "data-processing",
+  category: "Data Processing",
   tags: [],
   author: { id: "a", username: "a", verified: false, staff: false },
   license: "MIT",
