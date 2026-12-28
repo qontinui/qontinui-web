@@ -504,6 +504,24 @@ class TestOverviewSchemaBinding:
                 r"(?:CONSTRAINT |[\"'])(ck_overview_\w+)", path.read_text()
             )
         }
+        # ``bizclient_02`` extends these tables from outside the ``overview_*``
+        # files, and also creates tables no model maps yet. Its CHECKs count
+        # only on a table that has a model, so mapping one of those tables
+        # without its CHECKs turns this red.
+        modelled = {n for n in Base.metadata.tables if n.startswith("overview.")}
+        outside = versions / "bizclient_02_workspace_schema.py"
+        statements = re.split(
+            r"(?:CREATE TABLE IF NOT EXISTS|ALTER TABLE) (overview\.\w+)",
+            outside.read_text(encoding="utf-8"),
+        )
+        extended = {
+            name
+            for table, body in zip(statements[1::2], statements[2::2], strict=True)
+            if table in modelled
+            for name in re.findall(r"(?<!EXISTS )\b(ck_overview_\w+)", body)
+        }
+        assert extended, "bizclient_02's CHECK names could not be read"
+        in_migration |= extended
 
         assert in_migration, "the migration's CHECK names could not be read"
         assert in_models == in_migration, (
