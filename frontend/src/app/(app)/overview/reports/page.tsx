@@ -24,11 +24,11 @@ import { NOT_SHARED } from "../_hooks/useReportPage";
 import {
   reportHref,
   STOP_LIST_LIMIT,
-  stopDate,
   summariseStops,
   type ReportRecord,
   type SnapshotRecord,
 } from "../_lib/reports";
+import { stopDate } from "../_lib/timeline";
 
 function StopsLine({
   report,

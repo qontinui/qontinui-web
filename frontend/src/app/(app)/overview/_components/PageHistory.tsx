@@ -42,8 +42,8 @@ export interface VersionView {
 }
 
 /**
- * Where a record's versions are read and restored. Pages are the default;
- * reports pass their own (the same pattern over `/reports/{id}/versions`).
+ * Where a record's versions are read and restored. Pages use
+ * `pageHistorySource`; reports pass their own, over `/reports/{id}/versions`.
  */
 export interface HistorySource<R> {
   list: (id: string, options: RequestOptions) => Promise<PageVersionList>;
