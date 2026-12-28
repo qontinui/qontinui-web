@@ -23,9 +23,9 @@ run-name: "Deploy frontend${{ inputs.rollback == 'true' && ' [rollback]' || '' }
 # source_image_or_commit=<commit of an image on Nilan>. It waits for a deploy
 # that is already running, because the host has one runner; on Nilan, as root,
 # `deploy.sh frontend <commit>` waits only for the deploy lock. A deploy that was
-# already queued when the rollback ran refuses to undo it; it cannot see one made
-# on the host, so cancel queued runs of this workflow first. The next push to main
-# that touches the frontend DOES deploy main again: revert the bad change on main
+# queued before the rollback finished refuses to undo it; it cannot see one made
+# on the host, so cancel queued runs of this workflow first. The first push to
+# main after that which touches the frontend DOES deploy main again: revert the bad change on main
 # first, or disable this workflow until it is fixed.
 #
 # The host is the only place the build environment lives, so this workflow
@@ -86,11 +86,12 @@ jobs:
       cancel-in-progress: false
     # Worst case, minutes: image build ~20 (an estimate for a loaded host) +
     # deploy.sh's host-wide lock wait 15 + health 6 and rollback health 6 +
-    # smokes ~40 (the origin's build and marker 11, then two smokes of ~4, each
-    # run twice with up to ~10 of waiting for the backend when it has a finding) +
-    # a rollback with its own lock wait and health 21 = ~108.
+    # smokes ~53 (the origin's build and marker 11, then two smokes of up to 7.5
+    # with every page timing out twice, each run again after a finding, with up to
+    # 6 of waiting for the backend) + a rollback with its own lock wait and
+    # health 21 = ~121.
     # A timeout does not stop deploy.sh: it runs on as root.
-    timeout-minutes: 120
+    timeout-minutes: 135
     # Gated (`?`): registered by qontinui-stack's install-deploy-runner.sh.
     # coord-pools: ?[self-hosted, qontinui-prod-deploy-frontend]
     runs-on: [self-hosted, qontinui-prod-deploy-frontend]
@@ -235,11 +236,10 @@ jobs:
 
       # Tags are the bare commit sha (sudo admits nothing else). An image built
       # from the same commit and the same build environment is reused. When only
-      # the environment changed, the tag is rebuilt and the image it held is
-      # kept, under a repository name deploy.sh's retention does not manage, for
-      # the rollback step below.
+      # the environment changed, the tag is rebuilt, and if production is on that
+      # commit the image it held is kept, under a repository name deploy.sh's
+      # retention does not manage, for the rollback step below.
       - name: Build the frontend image
-        id: build
         if: ${{ steps.head.outputs.skip != 'true' && inputs.rollback != 'true' }}
         env:
           BUILD_ENV_SHA256: ${{ steps.buildenv.outputs.digest }}
@@ -256,8 +256,10 @@ jobs:
             echo "::notice::the build environment changed since $tag was built; rebuilding it"
             # One already here is from a rebuild that never went clean: it is
             # the original image, so it is not overwritten.
-            docker image inspect "$kept" >/dev/null 2>&1 || docker tag "$tag" "$kept"
-            echo "rebuilt=true" >> "$GITHUB_OUTPUT"
+            serving=$(docker inspect -f '{{.Config.Image}}' qontinui-prod-frontend 2>/dev/null || true)
+            if [ "$serving" = "$tag" ] && ! docker image inspect "$kept" >/dev/null 2>&1; then
+              docker tag "$tag" "$kept"
+            fi
           fi
           pin=$(bash .github/scripts/cloud-control-pin.sh)
           docker buildx build \
@@ -274,12 +276,13 @@ jobs:
 
       # A rollback has its own concurrency group, so one can run while this run
       # waits its turn, and deploying now would undo it with nobody told. A run
-      # created after the rollback, or re-run by hand (attempt 2 and up), is a
-      # decision made knowing about it. A rollback that failed counts too: it may
-      # have moved the service first. Unreadable = refuse, never guess.
+      # started, or re-run by hand, after the rollback finished is a decision made
+      # knowing about it: run_started_at is this ATTEMPT's start. A rollback that
+      # failed counts too: it may have moved the service first. Unreadable =
+      # refuse, never guess.
       - name: Refuse to undo a rollback that ran while this was queued
         id: undo
-        if: ${{ steps.head.outputs.skip != 'true' && inputs.rollback != 'true' && github.run_attempt == 1 }}
+        if: ${{ steps.head.outputs.skip != 'true' && inputs.rollback != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -298,9 +301,9 @@ jobs:
               print(f"::error::{why}")
               sys.exit(1)
           sha = os.environ["DEPLOY_SHA"]
-          rerun = "Re-run this run to deploy it anyway."
+          rerun = "To deploy it anyway, re-run this run once no rollback is running."
           try:
-              created = get(f"/runs/{os.environ['GITHUB_RUN_ID']}")["created_at"]
+              started = get(f"/runs/{os.environ['GITHUB_RUN_ID']}")["run_started_at"]
               runs = get("/workflows/deploy-frontend.yml/runs?event=workflow_dispatch&per_page=100")["workflow_runs"]
           except Exception as e:
               refuse(f"{sha} was NOT deployed: could not read whether a rollback ran while it was queued ({e}). {rerun}")
@@ -310,20 +313,23 @@ jobs:
               # Not started yet: it runs after this deploy, and wins.
               if run["status"] not in ("in_progress", "completed"):
                   continue
-              if run["status"] == "in_progress" or run["updated_at"] > created:
+              if run["status"] == "in_progress" or run["updated_at"] > started:
                   refuse(f"{sha} was NOT deployed: the rollback {run['html_url']} ran while it was queued, and deploying would undo that. {rerun}")
           PY
 
       # Exit codes are deploy.sh's contract: 0 deployed and healthy; 3 rolled
       # back to the previous tag, healthy; 1 state NOT known good; 2 refused or
-      # lock timeout, nothing changed. When this run REBUILT the commit that was
-      # serving, the previous tag is the new image: 3 then means the new image is
-      # what runs, so the kept one is restored (restore=true), as after a 1.
+      # lock timeout, nothing changed. When the commit that was serving has been
+      # REBUILT, the previous tag is the new image: 3 then means the new image is
+      # what runs, so the kept one is restored (restore=true), as after a 1. The
+      # kept image itself says so, not this run's build step: the rebuild may be an
+      # earlier attempt's. It counts only while production has stayed on that
+      # commit and the tag holds something else, and is dropped here otherwise.
       - name: Deploy on Nilan
         id: deploy
         if: ${{ steps.head.outputs.skip != 'true' }}
         env:
-          REBUILT: ${{ steps.build.outputs.rebuilt }}
+          ROLLBACK_MODE: ${{ inputs.rollback }}
         run: |
           set -uo pipefail
           failed() { echo "state=$1" >> "$GITHUB_OUTPUT"; echo "::error::$1"; exit 1; }
@@ -332,16 +338,25 @@ jobs:
           before="${before#"$IMAGE:"}"
           [[ "$before" =~ ^[0-9a-f]{40}$ ]] || before=""
           echo "previous=$before" >> "$GITHUB_OUTPUT"
+          kept="$IMAGE-pre-rebuild:$DEPLOY_SHA"
+          kept_id=$(docker image inspect -f '{{.Id}}' "$kept" 2>/dev/null || true)
+          tag_id=$(docker image inspect -f '{{.Id}}' "$IMAGE:$DEPLOY_SHA" 2>/dev/null || true)
+          if [ -n "$kept_id" ] && { [ "$kept_id" = "$tag_id" ] || { [ -n "$before" ] && [ "$before" != "$DEPLOY_SHA" ]; }; }; then
+            docker image rm "$kept" >/dev/null 2>&1 || true
+            kept_id=""
+          fi
           rc=0
           sudo -n "$DEPLOY" frontend "$DEPLOY_SHA" || rc=$?
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
-          if [ "$REBUILT" = "true" ] && [ "$before" = "$DEPLOY_SHA" ] && { [ "$rc" = 1 ] || [ "$rc" = 3 ]; }; then
+          if [ -n "$kept_id" ] && [ "$before" = "$DEPLOY_SHA" ] && [ "$ROLLBACK_MODE" != "true" ] && { [ "$rc" = 1 ] || [ "$rc" = 3 ]; }; then
             echo "restore=true" >> "$GITHUB_OUTPUT"
             failed "The rebuild of ${DEPLOY_SHA} with a new build environment was not healthy (deploy.sh exit $rc), and deploy.sh could only put the same rebuilt image back. The image it replaced is restored next. See $HOST_LOGS."
           fi
           case "$rc" in
             0) echo "deploy.sh: frontend now ${DEPLOY_SHA}, healthy through the edge (was ${before:-none})." ;;
-            3) failed "deploy.sh rolled back: ${DEPLOY_SHA} was not healthy, production is on the previous build (${before:-unknown}), healthy. See $HOST_LOGS." ;;
+            3) [ "$before" != "$DEPLOY_SHA" ] ||
+                 failed "deploy.sh restarted ${DEPLOY_SHA}, which was already serving, and it was not healthy at first; the same image was started again and is healthy. See $HOST_LOGS."
+               failed "deploy.sh rolled back: ${DEPLOY_SHA} was not healthy, production is on the previous build (${before:-unknown}), healthy. See $HOST_LOGS." ;;
             2) echo "::error::deploy.sh refused before changing anything (precondition, a 15-min host-wide deploy-lock timeout, or interrupted early); production unchanged. See $HOST_LOGS."
                exit 1 ;;
             *) failed "deploy.sh exited $rc: production state is NOT known good. Operator attention needed. See $HOST_LOGS." ;;
@@ -391,9 +406,12 @@ jobs:
           fi
           target="$PREVIOUS"
           if [ -n "$target" ] && [ "$target" = "$DEPLOY_SHA" ]; then
-            # This run rebuilt the serving commit with a new build environment.
-            if docker image inspect "$IMAGE-pre-rebuild:$DEPLOY_SHA" >/dev/null 2>&1; then
-              docker tag "$IMAGE-pre-rebuild:$DEPLOY_SHA" "$IMAGE:$DEPLOY_SHA"
+            # The serving commit was rebuilt with a new build environment. The kept
+            # image goes back under the commit's own tag, and its second name is
+            # dropped so that no later run takes it for a fresh one. The next
+            # deploy sees the old environment's digest and rebuilds.
+            if docker tag "$IMAGE-pre-rebuild:$DEPLOY_SHA" "$IMAGE:$DEPLOY_SHA"; then
+              docker image rm "$IMAGE-pre-rebuild:$DEPLOY_SHA" >/dev/null 2>&1 || true
             else
               target=""
             fi
