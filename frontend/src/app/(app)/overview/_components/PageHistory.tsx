@@ -10,6 +10,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { MarkdownView } from "@/components/overview/MarkdownView";
+import { isWithheld, Served } from "@/components/overview/blocks/served";
 import { useFocusAfterRender } from "@/components/overview/editing/focus";
 import {
   VersionConflictError,
@@ -244,7 +245,8 @@ export function PageHistory<R extends { id: string; version: number }>({
             >
               <div className="mb-3 flex flex-wrap items-center gap-3">
                 <p className="text-foreground">
-                  Version {shown.value.version}: {shown.value.title}
+                  Version {shown.value.version}:{" "}
+                  <Served text={shown.value.title} />
                 </p>
                 {canEdit && (
                   <Button
@@ -271,10 +273,14 @@ export function PageHistory<R extends { id: string; version: number }>({
                   className="mb-3 text-muted-foreground"
                   data-ui-bridge-id={`${uiBridgeId}.shown-summary`}
                 >
-                  Summary: {shown.value.summary}
+                  Summary: <Served text={shown.value.summary} />
                 </p>
               )}
-              {shown.value.body_md.trim() ? (
+              {isWithheld(shown.value.body_md) ? (
+                <p>
+                  <Served text={shown.value.body_md} />
+                </p>
+              ) : shown.value.body_md.trim() ? (
                 // A past version as it was written: a block fence shows its
                 // source, never today's data under an old version's name.
                 <MarkdownView headingOffset={2} liveBlocks={false}>
