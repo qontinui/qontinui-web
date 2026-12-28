@@ -62,6 +62,10 @@ def test_runner_release_hw_01_upgrades_downgrades_and_upgrades_again() -> None:
         run_alembic(root, url, "upgrade", _REVISION)
         with engine.connect() as conn:
             kept = conn.execute(
-                text("SELECT count(*) FROM web.runner_release_high_water")
-            ).scalar()
-        assert kept == 1
+                text(
+                    "SELECT major FROM web.runner_release_high_water "
+                    "WHERE key_id = :key_id"
+                ),
+                {"key_id": good["key_id"]},
+            ).scalar_one()
+        assert kept == good["major"]
