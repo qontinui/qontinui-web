@@ -88,7 +88,7 @@ export class WorkflowSnapshotsService {
       workflowId: workflow.id,
       name,
       description,
-      workflow: cloneWorkflow(workflow),
+      workflow: structuredClone(workflow),
       timestamp: new Date().toISOString(),
       tags,
       metadata: {
@@ -199,7 +199,7 @@ export class WorkflowSnapshotsService {
     }
 
     // Clone the workflow to ensure we don't modify the snapshot
-    return cloneWorkflow(snapshot.workflow, snapshot.workflow.id);
+    return structuredClone(snapshot.workflow);
   }
 
   /**
@@ -214,7 +214,7 @@ export class WorkflowSnapshotsService {
       return null;
     }
 
-    // Clone with new ID
+    // It is another workflow of the same project, so its actions get new IDs too
     const workflow = cloneWorkflow(snapshot.workflow);
     if (newName) {
       workflow.name = newName;
