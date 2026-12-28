@@ -30,9 +30,12 @@ Rules the columns follow
 ========================
 * **NULL is UNKNOWN**, and no figure or count has a default: the fold states
   each one.
-* **A window whose status nobody reads has no refused fields.** A sample's
-  ``status`` speaks for the weekly window only. A ``five_hour`` or
-  ``weekly_model`` row therefore carries ``refusal_basis =
+* **A window whose status nobody reads has no refused fields.** A sample's one
+  ``status`` is read for the weekly window only. A refusal that another window
+  on the same sample owns (the weekly figure is under 100, and a per-model cap
+  or the five-hour window reads 100 or over) is counted in
+  ``refused_by_another_window_samples``, not in ``refused_samples``. A
+  ``five_hour`` or ``weekly_model`` row carries ``refusal_basis =
   'status_not_observed_for_this_window'`` and NULL in all six refused and dark
   fields, never zero. On a ``weekly`` row the four counts and sums are required,
   ``first_refused_at`` is NULL exactly when no sample was refused, and
@@ -63,9 +66,10 @@ Posture
 =======
 Additive. The table is new, with its constraints inline. The two ALTERs take
 ACCESS EXCLUSIVE and scan the existing rows once to validate the CHECK, which
-every NULL passes; there is no rewrite. The lock WAIT is bounded by
+every NULL passes; there is no rewrite. Each lock WAIT is bounded by
 ``SET LOCAL lock_timeout = '3s'`` (``alembic/env.py`` resets it after each
-revision); a wait that runs out aborts the migration and changes nothing.
+revision), and the samples table stays locked while the second ALTER waits; a
+wait that runs out aborts the migration and changes nothing.
 
 alembic in qontinui-web is the sole author of ``coord.*`` (served policy
 ``production-and-cost`` ``alembic-sole-authorship``): this revision is applied
@@ -260,7 +264,14 @@ def upgrade() -> None:
     op.execute(
         """
         COMMENT ON COLUMN coord.account_window_cycles.refusal_basis IS
-            'weekly_status = the refused and dark fields were read from the samples'' status, which speaks for the weekly window. status_not_observed_for_this_window = no sample carries a status for this window, so those fields are NULL: unknown, not zero.'
+            'weekly_status = the refused and dark fields were read from the samples'' status, less the refusals another window on the same sample owns (refused_by_another_window_samples). status_not_observed_for_this_window = no sample''s status is read for this window, so those fields are NULL: unknown, not zero.'
+        """
+    )
+
+    op.execute(
+        """
+        COMMENT ON COLUMN coord.account_window_cycles.refused_by_another_window_samples IS
+            'Refusing samples whose refusal another window owns: the weekly figure is under 100 and a per-model cap or the five-hour window on the same sample reads 100 or over. They are not in refused_samples and add no weekly refused time.'
         """
     )
 
