@@ -23,7 +23,7 @@ import { useUIComponent } from "@qontinui/ui-bridge/react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { describeFailure } from "@/components/overview/LoadFailure";
 import { Provenance } from "@/components/presentation/Provenance";
-import { formatDay } from "@/app/(app)/overview/_lib/timeline";
+import { stopDate } from "@/app/(app)/overview/_lib/timeline";
 import { cn } from "@/lib/utils";
 import {
   stopsWithheldWhole,
@@ -300,7 +300,7 @@ export function StopWords({ stop }: { stop: ViewSnapshot }) {
     <>
       <Served text={stop.label} />
       {", "}
-      {formatDay(stop.as_of.slice(0, 10)) ?? "date unknown"}
+      {stopDate(stop.as_of)}
       {" · "}
       {methodWords(stop.method_kind)}
     </>

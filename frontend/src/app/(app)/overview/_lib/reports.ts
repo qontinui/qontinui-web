@@ -6,7 +6,6 @@
 
 import type { components } from "@/lib/api-client/generated-types";
 import type { PageVersionList } from "./pages";
-import { formatDay } from "./timeline";
 
 type Schemas = components["schemas"];
 
@@ -33,11 +32,6 @@ export function withheldNarrative(
     const words = NARRATIVE_WORDS[slot];
     return words ? [{ slot, words, reason }] : [];
   });
-}
-
-/** A stop's date as the report's blocks write it: "13 Oct 2026", its UTC day. */
-export function stopDate(asOf: string): string {
-  return formatDay(asOf.slice(0, 10)) ?? "date unknown";
 }
 
 /** The server serves at most this many stops in one list; a list that long may

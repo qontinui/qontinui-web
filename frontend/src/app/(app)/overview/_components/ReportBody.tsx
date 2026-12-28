@@ -129,7 +129,11 @@ export function ReportBody({
             className="text-sm text-muted-foreground focus:outline-none"
             data-ui-bridge-id={`${uiBridgeId}.withheld`}
           >
-            {`The text of this report can't be edited here: ${blocked.words} is withheld from you, because ${withheldBecause(blocked.reason)}.`}
+            {`${
+              editing
+                ? "What you wrote is still in the editor, but it can't be saved here"
+                : "The text of this report can't be edited here"
+            }: ${blocked.words} is withheld from you, because ${withheldBecause(blocked.reason)}.`}
           </p>
         )
       ) : (

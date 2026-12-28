@@ -614,7 +614,9 @@ describe("the report page, the review follow-ups", () => {
       return { items, total: items.length, can_edit: false, degraded: null };
     });
     render(<Page />);
-    expect(await screen.findByText(/Not all stops are shown/)).toBeTruthy();
+    expect(
+      await screen.findByText(/Any newer ones are not shown/)
+    ).toBeTruthy();
   });
 
   it.each(["title", "summary"])(
@@ -680,6 +682,13 @@ describe("the report page, the review follow-ups", () => {
     expect(
       screen.getAllByText(/My words about the review/).length
     ).toBeGreaterThan(0);
+    // The editor is still open, so the notice speaks of saving, not editing.
+    expect(
+      screen.getByText(
+        /What you wrote is still in the editor, but it can't be saved here: the title is withheld/
+      )
+    ).toBeTruthy();
+    expect(screen.queryByText(/can't be edited here/)).toBeNull();
   });
 
   it("moves focus to the withheld notice when the editor closes on a withheld copy", async () => {
@@ -923,5 +932,9 @@ describe("the report page, the review follow-ups", () => {
     await waitFor(() =>
       expect(api.fetchReportView.mock.calls.length).toBe(reads + 1)
     );
+    expect(api.fetchReportVersions).toHaveBeenCalledWith(now.id);
+    expect(api.fetchReportVersion).toHaveBeenCalledWith(now.id, 1);
+    // Version 1 is restored, written on version 2, never the other way round.
+    expect(api.revertReport).toHaveBeenCalledWith(now.id, 1, 2);
   });
 });

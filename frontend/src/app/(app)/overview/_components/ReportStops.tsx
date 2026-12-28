@@ -11,6 +11,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useUIComponent } from "@qontinui/ui-bridge/react";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { LoadFailure } from "@/components/overview/LoadFailure";
 import { isWithheld, Served } from "@/components/overview/blocks/served";
 import { EditGate } from "@/components/overview/editing/permissions";
@@ -22,9 +23,9 @@ import {
 import {
   MAX_WITHDRAWN_REASON,
   STOP_LIST_LIMIT,
-  stopDate,
   type SnapshotRecord,
 } from "../_lib/reports";
+import { stopDate } from "../_lib/timeline";
 
 type Patch = { withdrawn: boolean; withdrawn_reason?: string };
 type Change = (
@@ -158,7 +159,7 @@ function StopControls({
           >
             Everyone who can read this report sees the reason.
           </p>
-          <textarea
+          <Textarea
             ref={reasonRef}
             id={`${uiBridgeId}.reason`}
             value={reason}
@@ -166,7 +167,7 @@ function StopControls({
             rows={2}
             maxLength={MAX_WITHDRAWN_REASON}
             aria-describedby={`${uiBridgeId}.reason-help ${uiBridgeId}.reason-count`}
-            className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+            aria-invalid={tooLong}
             data-ui-bridge-id={`${uiBridgeId}.reason`}
           />
           <p
@@ -316,7 +317,8 @@ export function ReportStops({
           role="status"
           data-ui-bridge-id={`${uiBridgeId}.cut-off`}
         >
-          Not all stops are shown: this list is cut off at {STOP_LIST_LIMIT}.
+          This list stops at {STOP_LIST_LIMIT} stops, counted from the oldest.
+          Any newer ones are not shown.
         </p>
       )}
       {list.state === "ready" && !list.degraded && list.items.length === 0 && (

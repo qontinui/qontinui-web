@@ -22,7 +22,7 @@
 
 import { useId, useMemo, useRef, type KeyboardEvent } from "react";
 import { useUIComponent } from "@qontinui/ui-bridge/react";
-import { formatDay } from "@/app/(app)/overview/_lib/timeline";
+import { formatDay, stopDate } from "@/app/(app)/overview/_lib/timeline";
 import { cn } from "@/lib/utils";
 import type { ReportBlockProps, ReportTimelineArgs } from "./blockArgs";
 import {
@@ -39,14 +39,9 @@ import {
   useBlockIdState,
   useReport,
   type ReadyReport,
-  type ViewSnapshot,
 } from "./ReportContext";
 import { Served } from "./served";
 import { measuredWords, methodWords } from "./vocabulary";
-
-function stopDate(stop: ViewSnapshot): string {
-  return formatDay(stop.as_of.slice(0, 10)) ?? "date unknown";
-}
 
 /** Why the server withheld whole stops, in words. */
 function withheldWhy(reasons: string[], count: number): string {
@@ -200,7 +195,7 @@ function Stepper({
                 data-ui-bridge-id={`${uiBridgeId}.stop.${stop.seq}`}
                 data-selected={active ? "true" : "false"}
               >
-                <span className="block text-xs">{stopDate(stop)}</span>{" "}
+                <span className="block text-xs">{stopDate(stop.as_of)}</span>{" "}
                 <span className="block font-medium">
                   <Served text={stop.label} />
                 </span>{" "}
@@ -225,7 +220,7 @@ function Stepper({
             <span className="font-medium">
               <Served text={selected.label} />
             </span>
-            {` — ${measuredWords(selected.method_kind, stopDate(selected))}`}
+            {` — ${measuredWords(selected.method_kind, stopDate(selected.as_of))}`}
             {": "}
             <Served text={selected.method_label} />
           </p>
