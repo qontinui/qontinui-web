@@ -346,7 +346,7 @@ interface ActionExpectationsEditorProps {
   expectations: ActionExpectations | undefined;
   onChange: (expectations: ActionExpectations) => void;
   actionType: string;
-  /** How often to try again, or undefined for the run's default */
+  /** How often to try again, or undefined when the action sets none */
   retryCount: number | undefined;
   onRetryCountChange: (count: number | undefined) => void;
 }
