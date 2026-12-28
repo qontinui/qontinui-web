@@ -46,8 +46,8 @@ from tests._alembic_harness import (
     column_info,
     ephemeral_database,
     load_revision_module,
+    primary_key,
     run_alembic,
-    scalar,
 )
 
 # `_PARENT_REVISION_ID` MUST equal the revision's own `down_revision`; the
@@ -143,19 +143,6 @@ _INSERT = text(
 )
 
 
-def _pk(engine: Engine) -> object:
-    return scalar(
-        engine,
-        """
-        SELECT string_agg(a.attname, ',' ORDER BY k.ord)
-          FROM pg_constraint c
-          CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)
-          JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
-         WHERE c.conrelid = 'coord.fleet_machine_hourly'::regclass AND c.contype = 'p'
-        """,
-    )
-
-
 def _tenant_nullable(engine: Engine) -> bool:
     info = column_info(engine, _TABLE, "tenant_id", schema=_SCHEMA)
     assert info is not None, "tenant_id column missing"
@@ -199,7 +186,10 @@ def test_upgrade_keys_by_tenant_and_downgrade_restores_the_old_key() -> None:
             )
 
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
-        assert _pk(engine) == "tenant_id,machine_key,hour"
+        assert (
+            primary_key(engine, "fleet_machine_hourly")
+            == "PRIMARY KEY (tenant_id, machine_key, hour)"
+        )
         assert _tenant_nullable(engine) is False
         assert _rows(engine) == {_TENANT_A: 95.0}, "the NULL-tenant row must be gone"
         # A second tenant under the same key and hour is its own row.
@@ -227,11 +217,17 @@ def test_upgrade_keys_by_tenant_and_downgrade_restores_the_old_key() -> None:
                 )
 
         run_alembic(backend_root(), db_url, "downgrade", _PARENT_REVISION_ID)
-        assert _pk(engine) == "machine_key,hour"
+        assert (
+            primary_key(engine, "fleet_machine_hourly")
+            == "PRIMARY KEY (machine_key, hour)"
+        )
         assert _tenant_nullable(engine) is True
         # The narrower key holds one row: the smallest tenant's is kept.
         assert _rows(engine) == {_TENANT_A: 95.0}
 
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
-        assert _pk(engine) == "tenant_id,machine_key,hour"
+        assert (
+            primary_key(engine, "fleet_machine_hourly")
+            == "PRIMARY KEY (tenant_id, machine_key, hour)"
+        )
         assert _tenant_nullable(engine) is False

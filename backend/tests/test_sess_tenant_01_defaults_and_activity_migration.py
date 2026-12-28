@@ -27,7 +27,9 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_definition,
     index_exists,
+    primary_key,
     run_alembic,
+    table_constraints,
     table_exists,
 )
 
@@ -60,8 +62,8 @@ _ACTIVITY_COLUMNS: tuple[tuple[str, str, bool, str | None], ...] = (
     ("last_tool", "text", True, None),
 )
 _PRIMARY_KEYS = {
-    _DEFAULTS: ["agent_session_id", "device_id"],
-    _ACTIVITY: ["agent_session_id", "tenant_id"],
+    _DEFAULTS: "PRIMARY KEY (agent_session_id, device_id)",
+    _ACTIVITY: "PRIMARY KEY (agent_session_id, tenant_id)",
 }
 
 
@@ -127,41 +129,16 @@ def _columns(engine: Engine, table: str) -> list[tuple[str, str, bool, str | Non
         ]
 
 
-def _primary_key(engine: Engine, table: str) -> list[str]:
-    sql = text(
-        """
-        SELECT a.attname
-          FROM pg_constraint c
-          JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord) ON true
-          JOIN pg_attribute a
-            ON a.attrelid = c.conrelid AND a.attnum = k.attnum
-         WHERE c.contype = 'p'
-           AND c.conrelid = to_regclass(:qualified)
-         ORDER BY k.ord
-        """
-    )
-    with engine.connect() as conn:
-        return [r[0] for r in conn.execute(sql, {"qualified": f"{_SCHEMA}.{table}"})]
-
-
-def _cascade_fks(engine: Engine, table: str) -> list[tuple[bool, str]]:
+def _cascade_fks(engine: Engine, table: str) -> list[tuple[bool, str | None]]:
     """(references coord.agent_sessions?, delete action) for each FK on ``table``.
 
-    Compared by OID, not by ``regclass::text``, whose rendering drops the
-    schema when ``coord`` is on the connection's search_path.
+    The definition always names the schema: the reader pins the search path.
     """
-    sql = text(
-        """
-        SELECT c.confrelid = to_regclass('coord.agent_sessions'), c.confdeltype
-          FROM pg_constraint c
-         WHERE c.contype = 'f'
-           AND c.conrelid = to_regclass(:qualified)
-        """
-    )
-    with engine.connect() as conn:
-        return [
-            (r[0], r[1]) for r in conn.execute(sql, {"qualified": f"{_SCHEMA}.{table}"})
-        ]
+    return [
+        ("REFERENCES coord.agent_sessions(" in c.definition, c.on_delete)
+        for c in table_constraints(engine, table).values()
+        if c.kind == "f"
+    ]
 
 
 def _assert_shape(engine: Engine, label: str) -> None:
@@ -177,7 +154,7 @@ def _assert_shape(engine: Engine, label: str) -> None:
                 assert got is None, (label, table, name, got)
             else:
                 assert got is not None and default in got, (label, table, name, got)
-        assert _primary_key(engine, table) == _PRIMARY_KEYS[table], (label, table)
+        assert primary_key(engine, table) == _PRIMARY_KEYS[table], (label, table)
         # 'c' = ON DELETE CASCADE.
         assert _cascade_fks(engine, table) == [(True, "c")], (
             label,

@@ -95,8 +95,10 @@ from tests._alembic_harness import (
     declared_parent_revision_id,
     ephemeral_database,
     load_revision_module,
+    primary_key,
     run_alembic,
     scalar,
+    table_constraints,
     table_exists,
     upgrade_execute_calls,
 )
@@ -530,14 +532,7 @@ def test_no_column_is_shaped_to_hold_a_secret_value(upgraded: Engine) -> None:
 
 def test_every_table_has_a_primary_key_and_a_tenant_index(upgraded: Engine) -> None:
     for table in _TABLES:
-        has_pk = scalar(
-            upgraded,
-            """
-            SELECT EXISTS(SELECT 1 FROM pg_constraint
-                           WHERE conrelid = to_regclass(:rel) AND contype = 'p')
-            """,
-            rel=f"coord.{table}",
-        )
+        has_pk = primary_key(upgraded, table)
         assert has_pk, table
         leads_on_tenant = scalar(
             upgraded,
@@ -551,17 +546,13 @@ def test_every_table_has_a_primary_key_and_a_tenant_index(upgraded: Engine) -> N
             rel=f"coord.{table}",
         )
         assert leads_on_tenant, table
-        cascades = scalar(
-            upgraded,
-            """
-            SELECT EXISTS(
-                SELECT 1 FROM pg_constraint
-                 WHERE conrelid = to_regclass(:rel) AND contype = 'f'
-                   AND confrelid = to_regclass('coord.tenants')
-                   AND confdeltype = 'c')
-            """,
-            rel=f"coord.{table}",
-        )
+        cascades = [
+            name
+            for name, c in table_constraints(upgraded, table).items()
+            if c.kind == "f"
+            and c.on_delete == "c"
+            and " REFERENCES coord.tenants(" in c.definition
+        ]
         assert cascades, table
 
 

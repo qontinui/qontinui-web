@@ -81,8 +81,9 @@ def ci_promises_a_database() -> bool:
     return os.environ.get("GITHUB_ACTIONS") == "true"
 
 
-#: Seconds one connection attempt may take. A server that accepts and then says
-#: nothing would otherwise hold the test process for good.
+#: Seconds libpq waits for one address to finish connecting; ``localhost`` can be
+#: two. Without it, a server that accepts and then says nothing would hold the
+#: test process for good.
 _CONNECT_TIMEOUT_SECS = 5
 
 
@@ -475,10 +476,10 @@ def index_exists(engine: Engine, index_name: str, schema: str = "coord") -> bool
 # These were copied into every migration test that needed them, which is the
 # drift this module's docstring was written about. They live here now.
 #
-# Three families are still private in the older suites, on purpose: readers that
-# return every constraint or column of a table, catalog queries written inline in
-# a test body, and the `_column`/`_scalar`/`_column_comment` copies. New tests
-# use the readers below.
+# One object by name: [`column_info`], [`constraint_state`], [`index_state`]. Every
+# one of a table: [`table_columns`], [`table_constraints`], [`table_indexes`]. What
+# is still private reads something these do not hold, or is one of the
+# `_columns` readers, which return a dozen different shapes.
 # A private reader of ONE named constraint is refused by
 # `test_live_walk_helpers_are_not_copied.py`: use [`constraint_state`].
 # --------------------------------------------------------------------------
@@ -502,6 +503,26 @@ def column_info(
             sql, {"schema": schema, "table": table, "column": column}
         ).fetchone()
     return (row[0], row[1], row[2]) if row else None
+
+
+def table_columns(
+    engine: Engine, table: str, schema: str = "coord"
+) -> dict[str, tuple[str, str, str | None]]:
+    """Every column of ``schema.table`` in order, each as [`column_info`] has it.
+
+    Empty when the table is absent.
+    """
+    sql = text(
+        """
+        SELECT column_name, data_type, is_nullable, column_default
+          FROM information_schema.columns
+         WHERE table_schema = :schema AND table_name = :table
+         ORDER BY ordinal_position
+        """
+    )
+    with engine.connect() as conn:
+        rows = conn.execute(sql, {"schema": schema, "table": table}).all()
+    return {row[0]: (row[1], row[2], row[3]) for row in rows}
 
 
 def scalar(engine: Engine, sql: str, **params: object) -> object:
@@ -542,7 +563,8 @@ class ConstraintState(NamedTuple):
     """One constraint as the catalog holds it. See [`constraint_state`]."""
 
     kind: str
-    """``contype``: ``c`` CHECK, ``f`` foreign key, ``p`` primary key, ``u`` unique."""
+    """``contype``: ``c`` CHECK, ``f`` foreign key, ``p`` primary key, ``u`` unique,
+    ``x`` exclusion, ``t`` constraint trigger."""
     validated: bool
     """``convalidated``: False for a constraint added ``NOT VALID``."""
     definition: str
@@ -553,6 +575,35 @@ class ConstraintState(NamedTuple):
     """``confdeltype`` of a foreign key (``c`` cascade, ``n`` set null), else None."""
 
 
+_CONSTRAINTS_OF_A_TABLE = """
+    SELECT c.conname::text, c.contype::text, c.convalidated,
+           pg_get_constraintdef(c.oid),
+           ARRAY(
+               SELECT a.attname::text
+                 FROM unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)
+                 JOIN pg_attribute a
+                   ON a.attrelid = c.conrelid AND a.attnum = k.attnum
+                ORDER BY k.ord
+           ),
+           CASE WHEN c.contype = 'f' THEN c.confdeltype::text END
+      FROM pg_constraint c
+     WHERE c.conrelid = to_regclass(:schema || '.' || :table)
+"""
+
+
+def _read_constraints(
+    engine: Engine, condition: str, **params: object
+) -> dict[str, ConstraintState]:
+    """The search path is pinned so ``definition`` does not depend on the role's."""
+    with engine.begin() as conn:
+        conn.execute(text("SET LOCAL search_path = pg_catalog"))
+        rows = conn.execute(
+            text(f"{_CONSTRAINTS_OF_A_TABLE} AND {condition} ORDER BY c.conname"),
+            params,
+        ).all()
+    return {r[0]: ConstraintState(r[1], r[2], r[3], tuple(r[4]), r[5]) for r in rows}
+
+
 def constraint_state(
     engine: Engine, table: str, name: str, schema: str = "coord"
 ) -> ConstraintState | None:
@@ -560,33 +611,41 @@ def constraint_state(
 
     None both when the table is absent and when it carries no such constraint.
     The lookup is scoped to the table, because Postgres lets two tables carry
-    constraints of the same name. The search path is pinned so ``definition``
-    does not depend on the connecting role's own path.
+    constraints of the same name.
     """
-    with engine.begin() as conn:
-        conn.execute(text("SET LOCAL search_path = pg_catalog"))
-        row = conn.execute(
-            text(
-                """
-                SELECT c.contype::text, c.convalidated, pg_get_constraintdef(c.oid),
-                       ARRAY(
-                           SELECT a.attname::text
-                             FROM unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)
-                             JOIN pg_attribute a
-                               ON a.attrelid = c.conrelid AND a.attnum = k.attnum
-                            ORDER BY k.ord
-                       ),
-                       CASE WHEN c.contype = 'f' THEN c.confdeltype::text END
-                  FROM pg_constraint c
-                 WHERE c.conrelid = to_regclass(:schema || '.' || :table)
-                   AND c.conname = :name
-                """
-            ),
-            {"schema": schema, "table": table, "name": name},
-        ).one_or_none()
-    if row is None:
-        return None
-    return ConstraintState(row[0], row[1], row[2], tuple(row[3]), row[4])
+    return _read_constraints(
+        engine, "c.conname = :name", schema=schema, table=table, name=name
+    ).get(name)
+
+
+def table_constraints(
+    engine: Engine, table: str, schema: str = "coord"
+) -> dict[str, ConstraintState]:
+    """Every constraint on ``schema.table`` by name. Raises when it is absent.
+
+    Raising keeps a check that a table carries no such constraint from passing
+    because the table is gone or misnamed.
+
+    Without ``NOT NULL``, which Postgres 18 records as constraints of kind ``n``
+    and earlier versions do not. [`table_columns`] has the nullability.
+    """
+    found = _read_constraints(engine, "c.contype <> 'n'", schema=schema, table=table)
+    if not found and not table_exists(engine, schema, table):
+        raise LookupError(f"no table {schema}.{table}")
+    return found
+
+
+def primary_key(engine: Engine, table: str, schema: str = "coord") -> str | None:
+    """The primary key's whole definition, ``PRIMARY KEY (b, a)``; None without one.
+
+    The definition and not only the columns, so that a key which becomes
+    ``DEFERRABLE`` or gains ``INCLUDE`` columns is seen. Raises as
+    [`table_constraints`] does.
+    """
+    for state in table_constraints(engine, table, schema).values():
+        if state.kind == "p":
+            return state.definition
+    return None
 
 
 # --------------------------------------------------------------------------
@@ -622,6 +681,27 @@ def index_state(
             {"schema": schema, "idx": index_name},
         ).one()
     return bool(row[0]), bool(row[1]), str(row[2] or "")
+
+
+def table_indexes(engine: Engine, table: str, schema: str = "coord") -> dict[str, str]:
+    """Every index on ``schema.table``: name to definition, constraints' included.
+
+    Empty when the table is absent. The search path is pinned as for
+    [`table_constraints`].
+    """
+    with engine.begin() as conn:
+        conn.execute(text("SET LOCAL search_path = pg_catalog"))
+        rows = conn.execute(
+            text(
+                """
+                SELECT indexname::text, indexdef FROM pg_indexes
+                 WHERE schemaname = :schema AND tablename = :table
+                 ORDER BY indexname
+                """
+            ),
+            {"schema": schema, "table": table},
+        ).all()
+    return {row[0]: row[1] for row in rows}
 
 
 def index_definition(engine: Engine, index_name: str, schema: str = "coord") -> str:

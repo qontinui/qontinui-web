@@ -31,13 +31,12 @@ import sys
 from pathlib import Path
 
 import pytest
-from sqlalchemy import text
-from sqlalchemy.engine import Engine
 
 from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
+    column_info,
     ephemeral_database,
     load_revision_module,
     run_alembic,
@@ -165,29 +164,21 @@ def test_the_drop_guard_reads_the_upgrade_path_as_dropping_nothing() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _column(engine: Engine) -> tuple[str, str] | None:
-    with engine.connect() as conn:
-        row = conn.execute(
-            text(
-                "SELECT data_type, is_nullable FROM information_schema.columns "
-                "WHERE table_schema = 'coord' AND table_name = 'speculative_chains' "
-                "AND column_name = 'invalidated_reason'"
-            )
-        ).fetchone()
-    return None if row is None else (row[0], row[1])
-
-
 @_needs_pg
 def test_upgrade_adds_a_nullable_text_column_and_downgrade_removes_it() -> None:
     with ephemeral_database(admin_database_url(), "specchain01") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
-        assert _column(engine) is None
+        assert column_info(engine, "speculative_chains", "invalidated_reason") is None
 
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
-        assert _column(engine) == ("text", "YES")
+        assert column_info(engine, "speculative_chains", "invalidated_reason") == (
+            "text",
+            "YES",
+            None,
+        )
 
         run_alembic(backend_root(), db_url, "downgrade", _PARENT_REVISION_ID)
-        assert _column(engine) is None
+        assert column_info(engine, "speculative_chains", "invalidated_reason") is None
 
 
 @_needs_pg
@@ -199,4 +190,8 @@ def test_upgrade_is_idempotent() -> None:
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         run_alembic(backend_root(), db_url, "stamp", _PARENT_REVISION_ID)
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
-        assert _column(engine) == ("text", "YES")
+        assert column_info(engine, "speculative_chains", "invalidated_reason") == (
+            "text",
+            "YES",
+            None,
+        )

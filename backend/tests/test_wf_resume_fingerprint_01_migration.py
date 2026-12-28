@@ -109,6 +109,7 @@ from sqlalchemy.engine import Engine
 from tests._alembic_harness import (
     admin_url_or_skip,
     backend_root,
+    column_comment,
     constraint_state,
     declared_parent_revision_id,
     ephemeral_database,
@@ -221,23 +222,6 @@ def _columns(engine: Engine, table: str) -> dict[str, tuple[str, str, str | None
             r[0]: (r[1], r[2], r[3])
             for r in conn.execute(sql, {"schema": _SCHEMA, "t": table}).fetchall()
         }
-
-
-def _column_comment(engine: Engine, table: str) -> str | None:
-    """The ``COMMENT ON COLUMN`` text for ``project.<table>.step_fingerprint``."""
-    sql = text(
-        """
-        SELECT col_description(c.oid, a.attnum)
-          FROM pg_attribute a
-          JOIN pg_class c ON c.oid = a.attrelid
-          JOIN pg_namespace n ON n.oid = c.relnamespace
-         WHERE n.nspname = :schema AND c.relname = :t AND a.attname = :col
-        """
-    )
-    with engine.connect() as conn:
-        return conn.execute(
-            sql, {"schema": _SCHEMA, "t": table, "col": _COLUMN}
-        ).scalar()
 
 
 def _uniq_constraint_columns(engine: Engine) -> tuple[str, ...] | None:
@@ -681,7 +665,7 @@ def test_the_null_means_miss_contract_is_recorded_on_both_columns(
     engine = _upgraded
 
     for table in _JOURNALS:
-        comment = _column_comment(engine, table)
+        comment = column_comment(engine, table, _COLUMN, _SCHEMA)
         assert comment, (
             f"{_SCHEMA}.{table}.{_COLUMN} has no COMMENT. The NULL-means-"
             f"MISS rule is recorded nowhere else in this repo — the "
@@ -701,7 +685,9 @@ def test_the_null_means_miss_contract_is_recorded_on_both_columns(
     # is the property the first test enforces. Keeping the two in the same
     # place means an operator about to change the constraint sees the rule
     # that forbids it.
-    checkpoints_comment = (_column_comment(engine, _CHECKPOINTS) or "").lower()
+    checkpoints_comment = (
+        column_comment(engine, _CHECKPOINTS, _COLUMN, _SCHEMA) or ""
+    ).lower()
     assert "non-key" in checkpoints_comment, (
         f"{_SCHEMA}.{_CHECKPOINTS}.{_COLUMN}'s COMMENT no longer records "
         f"that the column is NON-KEY — the one decision that keeps the "
@@ -837,7 +823,7 @@ def test_up_down_up_leaves_no_residue_and_upgrade_is_idempotent(
         _assert_column_present(engine)
         assert _uniq_constraint_columns(engine) == _UNIQ_COLUMNS
         for table in _JOURNALS:
-            assert _column_comment(engine, table), (
+            assert column_comment(engine, table, _COLUMN, _SCHEMA), (
                 f"{_SCHEMA}.{table}.{_COLUMN} lost its COMMENT on the re-run"
             )
         assert _checkpoint_rows(engine, execution_id) == before_checkpoints, (
@@ -987,12 +973,15 @@ def test_the_contract_still_holds_at_head(_at_head: Engine) -> None:
     # The ``COMMENT`` still carries the contract at head — it is the only
     # machine-readable trace of it on the web side.
     for table in _JOURNALS:
-        comment = (_column_comment(engine, table) or "").lower()
+        comment = (column_comment(engine, table, _COLUMN, _SCHEMA) or "").lower()
         assert "null" in comment and "miss" in comment, (
             f"at head, {_SCHEMA}.{table}.{_COLUMN}'s COMMENT no longer states "
             f"the NULL-means-MISS rule: {comment!r}"
         )
-    assert "non-key" in (_column_comment(engine, _CHECKPOINTS) or "").lower(), (
+    assert (
+        "non-key"
+        in (column_comment(engine, _CHECKPOINTS, _COLUMN, _SCHEMA) or "").lower()
+    ), (
         f"at head, {_SCHEMA}.{_CHECKPOINTS}.{_COLUMN}'s COMMENT no longer "
         f"records that the column is NON-KEY"
     )

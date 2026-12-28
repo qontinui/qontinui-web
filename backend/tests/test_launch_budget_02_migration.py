@@ -52,6 +52,8 @@ from tests._alembic_harness import (
     drop_statements,
     ephemeral_database,
     run_alembic,
+    table_constraints,
+    table_indexes,
     upgrade_execute_calls,
 )
 
@@ -175,34 +177,10 @@ def _column_default(engine: Engine, column: str) -> object:
 
 
 def _constraints(engine: Engine) -> dict[str, tuple[str, str]]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT conname, contype::text, pg_get_constraintdef(oid)
-                  FROM pg_constraint
-                 WHERE conrelid = to_regclass('coord.' || :table)
-                   AND contype <> 'n'
-                """
-            ),
-            {"table": _SAMPLES},
-        ).all()
-    return {name: (contype, definition) for name, contype, definition in rows}
-
-
-def _indexes(engine: Engine) -> dict[str, str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT indexname, indexdef
-                  FROM pg_indexes
-                 WHERE schemaname = 'coord' AND tablename = :table
-                """
-            ),
-            {"table": _SAMPLES},
-        ).all()
-    return {str(name): str(definition) for name, definition in rows}
+    return {
+        name: (c.kind, c.definition)
+        for name, c in table_constraints(engine, _SAMPLES).items()
+    }
 
 
 def _windows(engine: Engine) -> dict[str, str | None]:
@@ -251,7 +229,7 @@ def _assert_shape(engine: Engine) -> None:
     check = constraint_state(engine, _SAMPLES, _CHECK_NAME)
     assert check is not None
     assert check.validated is True
-    assert _indexes(engine) == _LB01_SAMPLE_INDEXES
+    assert table_indexes(engine, _SAMPLES) == _LB01_SAMPLE_INDEXES
     comment = column_comment(engine, _SAMPLES, "session_window")
     assert comment is not None
     # The three words, what NULL means, and where caps-read lives instead.
@@ -269,7 +247,7 @@ def _assert_shape(engine: Engine) -> None:
 def _assert_absent(engine: Engine) -> None:
     assert _columns(engine) == _LB01_SAMPLE_COLUMNS
     assert _constraints(engine) == _LB01_SAMPLE_CONSTRAINTS
-    assert _indexes(engine) == _LB01_SAMPLE_INDEXES
+    assert table_indexes(engine, _SAMPLES) == _LB01_SAMPLE_INDEXES
     assert column_comment(engine, _SAMPLES, "session_window") is None
 
 

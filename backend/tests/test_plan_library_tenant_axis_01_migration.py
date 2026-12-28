@@ -35,16 +35,17 @@ import re
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.engine import Engine
 
 from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
+    column_info,
     constraint_state,
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
+    table_indexes,
 )
 
 _REVISION_ID = "plan_library_tenant_axis_01"
@@ -269,33 +270,6 @@ _PG_SKIP = pytest.mark.skipif(
 )
 
 
-def _column(engine: Engine, name: str) -> dict[str, object] | None:
-    sql = text(
-        """
-        SELECT column_name, data_type, is_nullable, column_default
-          FROM information_schema.columns
-         WHERE table_schema = 'agent'
-           AND table_name = 'work_artifacts'
-           AND column_name = :name
-        """
-    )
-    with engine.connect() as conn:
-        row = conn.execute(sql, {"name": name}).mappings().first()
-    return dict(row) if row is not None else None
-
-
-def _index_defs(engine: Engine) -> dict[str, str]:
-    sql = text(
-        """
-        SELECT indexname, indexdef
-          FROM pg_indexes
-         WHERE schemaname = 'agent' AND tablename = 'work_artifacts'
-        """
-    )
-    with engine.connect() as conn:
-        return {r.indexname: r.indexdef for r in conn.execute(sql)}
-
-
 @_PG_SKIP
 def test_upgrade_downgrade_upgrade_round_trip() -> None:
     """head → downgrade past THIS revision → head.
@@ -312,19 +286,19 @@ def test_upgrade_downgrade_upgrade_round_trip() -> None:
     with ephemeral_database(admin_url, "planlib_tenantaxis") as (engine, db_url):
         run_alembic(root, db_url, "upgrade", "head")
 
-        tenant_id = _column(engine, "tenant_id")
+        tenant_id = column_info(engine, "work_artifacts", "tenant_id", "agent")
         assert tenant_id is not None, "tenant_id did not land"
-        assert tenant_id["data_type"] == "uuid"
-        assert tenant_id["is_nullable"] == "YES", (
+        assert tenant_id[0] == "uuid"
+        assert tenant_id[1] == "YES", (
             "tenant_id must be nullable — NOT NULL would have forced the "
             "migration to GUESS a tenant for every existing row"
         )
 
-        tenant_source = _column(engine, "tenant_source")
+        tenant_source = column_info(engine, "work_artifacts", "tenant_source", "agent")
         assert tenant_source is not None, "tenant_source did not land"
-        assert tenant_source["data_type"] == "text"
-        assert tenant_source["is_nullable"] == "NO"
-        assert "unknown" in str(tenant_source["column_default"]), (
+        assert tenant_source[0] == "text"
+        assert tenant_source[1] == "NO"
+        assert "unknown" in str(tenant_source[2]), (
             "the backfill IS the default; without it a pre-existing row "
             "states no source at all"
         )
@@ -336,7 +310,7 @@ def test_upgrade_downgrade_upgrade_round_trip() -> None:
         for value in _VOCABULARY:
             assert value in check.definition, f"{value!r} missing from the CHECK"
 
-        indexes = _index_defs(engine)
+        indexes = table_indexes(engine, "work_artifacts", "agent")
         assert "ix_work_artifacts_tenant_id" in indexes
         assert "UNIQUE" not in indexes["ix_work_artifacts_tenant_id"].upper()
 
@@ -350,8 +324,12 @@ def test_upgrade_downgrade_upgrade_round_trip() -> None:
         assert "tenant_id" not in indexes["ix_work_artifacts_scan_identity"]
 
         run_alembic(root, db_url, "downgrade", parent)
-        assert _column(engine, "tenant_id") is None, "tenant_id survived"
-        assert _column(engine, "tenant_source") is None, "tenant_source survived"
+        assert column_info(engine, "work_artifacts", "tenant_id", "agent") is None, (
+            "tenant_id survived"
+        )
+        assert (
+            column_info(engine, "work_artifacts", "tenant_source", "agent") is None
+        ), "tenant_source survived"
         assert (
             constraint_state(
                 engine,
@@ -361,7 +339,7 @@ def test_upgrade_downgrade_upgrade_round_trip() -> None:
             )
             is None
         )
-        after_down = _index_defs(engine)
+        after_down = table_indexes(engine, "work_artifacts", "agent")
         assert "ix_work_artifacts_tenant_id" not in after_down
         # Everything this revision did not create is still there.
         assert "uq_work_artifacts_identity" in after_down
@@ -378,8 +356,10 @@ def test_upgrade_downgrade_upgrade_round_trip() -> None:
             )
 
         run_alembic(root, db_url, "upgrade", "head")
-        assert _column(engine, "tenant_id") is not None
-        assert _column(engine, "tenant_source") is not None
+        assert column_info(engine, "work_artifacts", "tenant_id", "agent") is not None
+        assert (
+            column_info(engine, "work_artifacts", "tenant_source", "agent") is not None
+        )
         with engine.connect() as conn:
             row = conn.execute(
                 text(

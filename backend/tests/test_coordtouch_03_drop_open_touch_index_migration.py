@@ -35,6 +35,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     run_alembic,
+    table_indexes,
 )
 
 _REVISION_ID = "coordtouch_03_drop_open_touch_index"
@@ -81,17 +82,9 @@ def _indexdef(engine: Engine, index_name: str) -> str | None:
 
 def _touch_indexes(engine: Engine) -> dict[str, str]:
     """Every index on the two touch tables, name -> indexdef."""
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT indexname, indexdef FROM pg_indexes
-                 WHERE schemaname = 'coord'
-                   AND tablename IN ('operator_touches', 'operator_touch_closes')
-                """
-            )
-        ).all()
-    return {str(row[0]): str(row[1]) for row in rows}
+    return table_indexes(engine, "operator_touches") | table_indexes(
+        engine, "operator_touch_closes"
+    )
 
 
 def _touch_count(engine: Engine, touch: uuid.UUID) -> int:

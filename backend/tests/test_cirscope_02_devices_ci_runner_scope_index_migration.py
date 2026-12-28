@@ -44,6 +44,7 @@ from tests._alembic_harness import (
     invalidate_index,
     is_superuser,
     run_alembic,
+    table_indexes,
 )
 
 _REVISION_ID = "cirscope_02_devices_ci_runner_scope_index"
@@ -116,17 +117,6 @@ def _insert_device(engine: Engine, tenant_id: str, hostname: str, ci: bool) -> s
     return device_id
 
 
-def _device_indexes(engine: Engine) -> set[str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                "SELECT indexname FROM pg_indexes "
-                "WHERE schemaname = 'coord' AND tablename = 'devices'"
-            )
-        ).all()
-    return {str(r[0]) for r in rows}
-
-
 def _scope_rows(engine: Engine, scope: str) -> set[str]:
     with engine.connect() as conn:
         rows = conn.execute(text(_COORD_SCOPE_READ), {"scope": scope}).all()
@@ -188,10 +178,10 @@ def test_cirscope_02_indexes_the_ci_runner_scope_scan() -> None:
         assert index_oid(engine, _INDEX) == oid
 
         # 5. Downgrade drops only this index; re-apply works.
-        before = _device_indexes(engine)
+        before = set(table_indexes(engine, "devices"))
         run_alembic(root, url, "downgrade", _PARENT_REVISION_ID)
         assert not index_exists(engine, _INDEX)
-        assert _device_indexes(engine) == before - {_INDEX}
+        assert set(table_indexes(engine, "devices")) == before - {_INDEX}
         assert _scope_rows(engine, "acme/shop") == {mine, odd}
         run_alembic(root, url, "upgrade", _REVISION_ID)
         _assert_shape(engine)

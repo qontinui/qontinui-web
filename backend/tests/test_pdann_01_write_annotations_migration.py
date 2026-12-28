@@ -75,6 +75,7 @@ from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
+    column_info,
     ephemeral_database,
     run_alembic,
     table_exists,
@@ -107,24 +108,6 @@ _needs_pg = pytest.mark.skipif(
 def _revision_source() -> str:
     path = backend_root() / "alembic" / "versions" / _REVISION_FILENAME
     return path.read_text(encoding="utf-8")
-
-
-def _column(
-    engine: Engine, table: str, column: str
-) -> tuple[str, str, str | None] | None:
-    """``(data_type, is_nullable, column_default)`` for the column, or None."""
-    sql = text(
-        """
-        SELECT data_type, is_nullable, column_default
-          FROM information_schema.columns
-         WHERE table_schema = 'coord'
-           AND table_name = :table
-           AND column_name = :column
-        """
-    )
-    with engine.connect() as conn:
-        row = conn.execute(sql, {"table": table, "column": column}).fetchone()
-    return (row[0], row[1], row[2]) if row else None
 
 
 def test_pin_matches_the_revisions_own_down_revision() -> None:
@@ -205,7 +188,7 @@ def test_columns_land_on_the_versions_table_only() -> None:
 
         assert table_exists(engine, "coord", _VERSIONS_TABLE)
         for column, expected_type in _COLUMNS:
-            found = _column(engine, _VERSIONS_TABLE, column)
+            found = column_info(engine, _VERSIONS_TABLE, column)
             assert found is not None, f"coord.{_VERSIONS_TABLE}.{column} was not added"
             data_type, is_nullable, default = found
             assert data_type == expected_type, (
@@ -225,7 +208,7 @@ def test_columns_land_on_the_versions_table_only() -> None:
             )
 
             # The deliberate asymmetry, asserted rather than assumed.
-            assert _column(engine, _PARENT_TABLE, column) is None, (
+            assert column_info(engine, _PARENT_TABLE, column) is None, (
                 f"coord.{_PARENT_TABLE}.{column} exists. These annotate a WRITE, "
                 "not a document; a parent copy could only mean 'was the latest "
                 "write a loosening', which goes stale on the next version."
@@ -402,7 +385,7 @@ def test_downgrade_removes_both_columns_and_keeps_the_data() -> None:
         run_alembic(backend_root(), db_url, "downgrade", _PARENT_REVISION_ID)
 
         for column, _type in _COLUMNS:
-            assert _column(engine, _VERSIONS_TABLE, column) is None, (
+            assert column_info(engine, _VERSIONS_TABLE, column) is None, (
                 f"downgrade left coord.{_VERSIONS_TABLE}.{column} behind"
             )
         assert table_exists(engine, "coord", _VERSIONS_TABLE), (

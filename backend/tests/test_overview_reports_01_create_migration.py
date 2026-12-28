@@ -50,6 +50,7 @@ from tests._alembic_harness import (
     index_exists,
     run_alembic,
     statement_shape,
+    table_constraints,
     table_exists,
     upgrade_execute_calls,
 )
@@ -301,15 +302,9 @@ def _columns(engine, table: str) -> dict[str, tuple[str, str, bool]]:
 
 
 def _constraints(engine, table: str) -> dict[str, str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                "SELECT conname, contype FROM pg_constraint "
-                "WHERE conrelid = CAST(:t AS regclass)"
-            ),
-            {"t": f"overview.{table}"},
-        ).all()
-    return {str(name): str(kind) for name, kind in rows}
+    return {
+        name: c.kind for name, c in table_constraints(engine, table, "overview").items()
+    }
 
 
 def _index_is_valid_and_partial(engine, name: str) -> tuple[bool, bool, bool]:

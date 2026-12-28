@@ -44,7 +44,9 @@ from tests._alembic_harness import (
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
+    table_constraints,
     table_exists,
+    table_indexes,
 )
 
 _REVISION_ID = "spawnledger_01_spawn_requests"
@@ -292,34 +294,10 @@ def _columns(engine: Engine, table: str) -> dict[str, tuple[str, str]]:
 
 
 def _constraints(engine: Engine, table: str) -> dict[str, tuple[str, str]]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT conname, contype::text, pg_get_constraintdef(oid)
-                  FROM pg_constraint
-                 WHERE conrelid = to_regclass('coord.' || :table)
-                   -- NOT NULL is pinned by ``_columns``.
-                   AND contype <> 'n'
-                """
-            ),
-            {"table": table},
-        ).all()
-    return {name: (contype, definition) for name, contype, definition in rows}
-
-
-def _indexes(engine: Engine, table: str) -> dict[str, str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT indexname, indexdef FROM pg_indexes
-                 WHERE schemaname = 'coord' AND tablename = :table
-                """
-            ),
-            {"table": table},
-        ).all()
-    return {str(name): str(definition) for name, definition in rows}
+    return {
+        name: (c.kind, c.definition)
+        for name, c in table_constraints(engine, table).items()
+    }
 
 
 def _identity_generation(engine: Engine, table: str, column: str) -> str | None:
@@ -342,14 +320,14 @@ def _assert_shape(engine: Engine) -> None:
     assert _identity_generation(engine, _EVENTS, "id") == "ALWAYS"
     assert _constraints(engine, _REQUESTS) == _EXPECTED_REQUEST_CONSTRAINTS
     assert _constraints(engine, _EVENTS) == _EXPECTED_EVENT_CONSTRAINTS
-    assert _indexes(engine, _REQUESTS) == _EXPECTED_REQUEST_INDEXES
-    assert _indexes(engine, _EVENTS) == _EXPECTED_EVENT_INDEXES
+    assert table_indexes(engine, _REQUESTS) == _EXPECTED_REQUEST_INDEXES
+    assert table_indexes(engine, _EVENTS) == _EXPECTED_EVENT_INDEXES
 
 
 def _assert_absent(engine: Engine) -> None:
     for table in (_REQUESTS, _EVENTS):
         assert not table_exists(engine, "coord", table), f"coord.{table} is present"
-        assert _indexes(engine, table) == {}, f"coord.{table} left indexes behind"
+        assert table_indexes(engine, table) == {}, f"coord.{table} left indexes behind"
 
 
 def _count(engine: Engine, table: str) -> int:

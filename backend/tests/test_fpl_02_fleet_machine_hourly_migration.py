@@ -42,6 +42,7 @@ from tests._alembic_harness import (
     can_connect,
     ephemeral_database,
     load_revision_module,
+    primary_key,
     run_alembic,
     scalar,
     table_exists,
@@ -244,17 +245,8 @@ def test_shape_primary_key_and_no_metric_defaults() -> None:
                 assert got_default is None, (name, got_default)
             else:
                 assert got_default is not None and default in got_default, name
-        pk = scalar(
-            engine,
-            """
-            SELECT string_agg(a.attname, ',' ORDER BY k.ord)
-              FROM pg_constraint c
-              CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)
-              JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
-             WHERE c.conrelid = 'coord.fleet_machine_hourly'::regclass AND c.contype = 'p'
-            """,
-        )
-        assert pk == "machine_key,hour"
+        pk = primary_key(engine, "fleet_machine_hourly")
+        assert pk == "PRIMARY KEY (machine_key, hour)"
         for index in _INDEXES:
             assert (
                 scalar(

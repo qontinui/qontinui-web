@@ -49,7 +49,9 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     run_alembic,
+    table_constraints,
     table_exists,
+    table_indexes,
 )
 
 _REVISION_ID = "coordinput_01_operator_inputs"
@@ -156,19 +158,10 @@ def _index_columns(engine: Engine) -> dict[str, tuple[str, ...]]:
 
     The primary-key index is left out: it is pinned by the constraint check.
     """
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT indexname, indexdef FROM pg_indexes
-                 WHERE schemaname = 'coord' AND tablename = :table
-                   AND indexname <> 'operator_inputs_pkey'
-                """
-            ),
-            {"table": _TABLE},
-        ).all()
     parsed: dict[str, tuple[str, ...]] = {}
-    for name, indexdef in rows:
+    for name, indexdef in table_indexes(engine, _TABLE).items():
+        if name == "operator_inputs_pkey":
+            continue
         match = re.search(r"USING btree \(([^)]*)\)", indexdef)
         assert match, f"unexpected index definition for {name}: {indexdef}"
         parsed[name] = tuple(col.strip() for col in match.group(1).split(","))
@@ -177,18 +170,7 @@ def _index_columns(engine: Engine) -> dict[str, tuple[str, ...]]:
 
 def _constraint_types(engine: Engine) -> list[str]:
     """Every ``pg_constraint.contype`` on ``coord.operator_inputs``."""
-    with engine.connect() as conn:
-        return [
-            row[0]
-            for row in conn.execute(
-                text(
-                    """
-                    SELECT contype::text FROM pg_constraint
-                     WHERE conrelid = 'coord.operator_inputs'::regclass
-                    """
-                )
-            ).all()
-        ]
+    return [c.kind for c in table_constraints(engine, _TABLE).values()]
 
 
 @pytest.mark.skipif(

@@ -52,8 +52,10 @@ from tests._alembic_harness import (
     column_comment,
     comment_body_from_source,
     ephemeral_database,
+    index_definition,
     index_exists,
     load_revision_module,
+    primary_key,
     run_alembic,
     scalar,
     table_exists,
@@ -348,32 +350,6 @@ def _assert_shape(
     assert set(got) == {c[0] for c in expected}, f"{table}: unexpected {set(got)}"
 
 
-def _pk(engine: Engine, table: str) -> object:
-    return scalar(
-        engine,
-        f"""
-        SELECT string_agg(a.attname, ',' ORDER BY k.ord)
-          FROM pg_constraint c
-          CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)
-          JOIN pg_attribute a
-            ON a.attrelid = c.conrelid AND a.attnum = k.attnum
-         WHERE c.conrelid = 'coord.{table}'::regclass
-           AND c.contype = 'p'
-        """,
-    )
-
-
-def _index_definition(engine: Engine, index: str) -> str:
-    value = scalar(
-        engine,
-        "SELECT indexdef FROM pg_indexes WHERE schemaname = :s AND indexname = :i",
-        s=_SCHEMA,
-        i=index,
-    )
-    assert isinstance(value, str)
-    return value
-
-
 def _seed_tenant(engine: Engine, tenant_id: uuid.UUID) -> None:
     with engine.begin() as conn:
         conn.execute(
@@ -498,24 +474,26 @@ def test_both_tables_shape_and_keys() -> None:
 
         _assert_shape(_columns(engine, _HOSTS), _HOST_COLUMNS, _HOSTS)
         _assert_shape(_columns(engine, _WINDOWS), _WINDOW_COLUMNS, _WINDOWS)
-        assert _pk(engine, _HOSTS) == "tenant_id,device_id,ci_host"
-        assert _pk(engine, _WINDOWS) == "id"
+        assert (
+            primary_key(engine, _HOSTS) == "PRIMARY KEY (tenant_id, device_id, ci_host)"
+        )
+        assert primary_key(engine, _WINDOWS) == "PRIMARY KEY (id)"
 
         for index, column in (
             (_OPEN_MACHINE_INDEX, "machine_device_id"),
             (_OPEN_HOST_INDEX, "ci_host"),
         ):
-            definition = _index_definition(engine, index)
+            definition = index_definition(engine, index)
             assert definition.startswith("CREATE UNIQUE INDEX"), definition
             assert f"(tenant_id, {column})" in definition, definition
             assert definition.endswith(
                 f"WHERE (({column} IS NOT NULL) AND (state = 'open'::text))"
             ), definition
-        open_until = _index_definition(engine, _OPEN_UNTIL_INDEX)
+        open_until = index_definition(engine, _OPEN_UNTIL_INDEX)
         assert not open_until.startswith("CREATE UNIQUE"), open_until
         assert "(until)" in open_until, open_until
         assert open_until.endswith("WHERE (state = 'open'::text)"), open_until
-        assert "(tenant_id, opened_at DESC)" in _index_definition(
+        assert "(tenant_id, opened_at DESC)" in index_definition(
             engine, _TENANT_OPENED_INDEX
         )
 

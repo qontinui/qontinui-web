@@ -71,6 +71,7 @@ from tests._alembic_harness import (
     load_revision_module,
     run_alembic,
     scalar,
+    table_constraints,
     table_exists,
     upgrade_execute_calls,
 )
@@ -334,47 +335,22 @@ def test_the_key_the_foreign_key_and_the_index(upgraded: Engine) -> None:
         ("tenant_id",),
     )
 
-    with upgraded.connect() as conn:
-        foreign_keys = conn.execute(
-            text(
-                """
-                SELECT con.conname::text,
-                       con.confrelid = to_regclass('coord.tenants'),
-                       con.confdeltype::text,
-                       ARRAY(SELECT a.attname::text
-                               FROM unnest(con.conkey) AS k(attnum)
-                               JOIN pg_attribute a
-                                 ON a.attrelid = con.conrelid
-                                AND a.attnum = k.attnum),
-                       ARRAY(SELECT a.attname::text
-                               FROM unnest(con.confkey) AS k(attnum)
-                               JOIN pg_attribute a
-                                 ON a.attrelid = con.confrelid
-                                AND a.attnum = k.attnum)
-                  FROM pg_constraint con
-                 WHERE con.conrelid = to_regclass(:rel) AND con.contype = 'f'
-                """
-            ),
-            {"rel": _QUALIFIED},
-        ).fetchall()
-    # confdeltype 'c' is ON DELETE CASCADE.
-    assert [tuple(fk) for fk in foreign_keys] == [
-        (_FKEY, True, "c", ["tenant_id"], ["tenant_id"])
+    foreign_keys = [
+        (name, c.definition)
+        for name, c in table_constraints(upgraded, _TABLE).items()
+        if c.kind == "f"
+    ]
+    assert foreign_keys == [
+        (
+            _FKEY,
+            "FOREIGN KEY (tenant_id) REFERENCES coord.tenants(tenant_id) "
+            "ON DELETE CASCADE",
+        )
     ], foreign_keys
 
-    with upgraded.connect() as conn:
-        checks = {
-            row[0]
-            for row in conn.execute(
-                text(
-                    """
-                    SELECT conname FROM pg_constraint
-                     WHERE conrelid = to_regclass(:rel) AND contype = 'c'
-                    """
-                ),
-                {"rel": _QUALIFIED},
-            )
-        }
+    checks = {
+        name for name, c in table_constraints(upgraded, _TABLE).items() if c.kind == "c"
+    }
     assert checks == _EXPECTED_CHECKS, sorted(checks)
 
     # Replica identity is the primary key asserted above: a fresh table's

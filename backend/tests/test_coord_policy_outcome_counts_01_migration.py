@@ -75,6 +75,7 @@ from tests._alembic_harness import (
     load_revision_module,
     run_alembic,
     scalar,
+    table_constraints,
     table_exists,
     upgrade_execute_calls,
 )
@@ -515,16 +516,12 @@ def test_tables_keys_and_replica_identity(migrated: Engine) -> None:
             "(policy_id, surface)"
         )
 
-        checks = conn.execute(
-            text(
-                """
-                SELECT count(*) FROM pg_constraint
-                 WHERE conrelid = 'coord.policy_outcome_counts'::regclass
-                   AND contype = 'c'
-                """
-            )
-        ).scalar_one()
-        assert checks == 0, "n must carry no CHECK: an unseeded key may go negative"
+        checks = [
+            name
+            for name, c in table_constraints(engine, "policy_outcome_counts").items()
+            if c.kind == "c"
+        ]
+        assert checks == [], "n must carry no CHECK: an unseeded key may go negative"
 
         ident = dict(
             conn.execute(
@@ -542,16 +539,12 @@ def test_tables_keys_and_replica_identity(migrated: Engine) -> None:
 
         # The singleton: a primary key (so DEFAULT replica identity), and a
         # CHECK that admits only id = true.
-        cons = dict(
-            conn.execute(
-                text(
-                    """
-                    SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint
-                     WHERE conrelid = 'coord.policy_outcome_counts_seed_state'::regclass
-                    """
-                )
-            ).all()
-        )
+        cons = {
+            name: c.definition
+            for name, c in table_constraints(
+                engine, "policy_outcome_counts_seed_state"
+            ).items()
+        }
         assert cons == {
             "policy_outcome_counts_seed_state_pkey": "PRIMARY KEY (id)",
             "policy_outcome_counts_seed_state_singleton_check": "CHECK (id)",

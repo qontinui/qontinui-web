@@ -48,6 +48,7 @@ from tests._alembic_harness import (
     can_connect,
     column_comment,
     column_info,
+    constraint_state,
     ephemeral_database,
     load_revision_module,
     run_alembic,
@@ -377,25 +378,11 @@ def test_upgrade_is_idempotent_keeps_a_set_value_and_round_trips() -> None:
         run_alembic(backend_root(), db_url, "stamp", _PARENT_REVISION_ID)
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         assert _caps(engine, _RUNNER_REPO) == ["os:windows", "shell:powershell"]
-        assert (
-            scalar(
-                engine,
-                "SELECT count(*) FROM pg_constraint WHERE conname = :c",
-                c=_CONSTRAINT,
-            )
-            == 1
-        )
+        assert constraint_state(engine, _TABLE, _CONSTRAINT) is not None
 
         run_alembic(backend_root(), db_url, "downgrade", _PARENT_REVISION_ID)
         assert column_info(engine, _TABLE, _COLUMN) is None
-        assert (
-            scalar(
-                engine,
-                "SELECT count(*) FROM pg_constraint WHERE conname = :c",
-                c=_CONSTRAINT,
-            )
-            == 0
-        )
+        assert constraint_state(engine, _TABLE, _CONSTRAINT) is None
 
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         assert _caps(engine, _RUNNER_REPO) == []

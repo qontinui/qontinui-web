@@ -25,6 +25,7 @@ from tests._alembic_harness import (
     load_revision_module,
     recorded_sql,
     run_alembic,
+    table_constraints,
     upgrade_execute_calls,
 )
 
@@ -136,19 +137,7 @@ def _insert_policy_row(engine: Engine, tenant_id: str, consumers_sql: str) -> in
 
 def _constraints(engine: Engine, table: str) -> dict[str, bool]:
     """``{name: convalidated}`` for every constraint on ``coord.<table>``."""
-    with engine.connect() as conn:
-        return {
-            str(name): bool(validated)
-            for name, validated in conn.execute(
-                text(
-                    "SELECT c.conname::text, c.convalidated FROM pg_constraint c "
-                    "JOIN pg_class r ON r.oid = c.conrelid "
-                    "JOIN pg_namespace n ON n.oid = r.relnamespace "
-                    "WHERE n.nspname = 'coord' AND r.relname = :t"
-                ),
-                {"t": table},
-            ).all()
-        }
+    return {name: c.validated for name, c in table_constraints(engine, table).items()}
 
 
 def _refused_by(

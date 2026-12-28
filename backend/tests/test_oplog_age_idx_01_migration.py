@@ -87,6 +87,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     run_alembic,
+    table_constraints,
 )
 
 _REVISION_ID = "oplog_age_idx_01"
@@ -211,24 +212,11 @@ def _relax_value_constraints(engine: Engine, table: str) -> None:
     statistics fodder, and neither constraint kind is visible to the plans this
     test asserts.
     """
-    with engine.connect() as conn:
-        names = [
-            str(r[0])
-            for r in conn.execute(
-                text(
-                    """
-                    SELECT con.conname
-                      FROM pg_constraint con
-                      JOIN pg_class rel ON rel.oid = con.conrelid
-                      JOIN pg_namespace ns ON ns.oid = rel.relnamespace
-                     WHERE ns.nspname = 'coord'
-                       AND rel.relname = :t
-                       AND con.contype IN ('c', 'f')
-                    """
-                ),
-                {"t": table},
-            ).all()
-        ]
+    names = [
+        name
+        for name, c in table_constraints(engine, table).items()
+        if c.kind in ("c", "f")
+    ]
     with engine.begin() as conn:
         for name in names:
             conn.execute(text(f'ALTER TABLE coord.{table} DROP CONSTRAINT "{name}"'))

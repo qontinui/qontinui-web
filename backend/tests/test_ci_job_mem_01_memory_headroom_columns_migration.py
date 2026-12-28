@@ -90,6 +90,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     load_revision_module,
     run_alembic,
+    table_constraints,
     table_exists,
 )
 
@@ -804,21 +805,11 @@ def test_an_unsampled_job_and_a_sampled_one_round_trip(_admin_url: str) -> None:
         # Asserted from the catalogue rather than by inserting each label: the
         # catalogue answers for every value at once, including the ones nobody
         # has thought of, which is the actual property being defended.
-        with engine.connect() as conn:
-            checks = conn.execute(
-                text(
-                    """
-                    SELECT c.conname, pg_get_constraintdef(c.oid)
-                      FROM pg_constraint c
-                      JOIN pg_attribute a
-                        ON a.attrelid = c.conrelid
-                       AND a.attnum = ANY (c.conkey)
-                     WHERE c.conrelid = 'coord.ci_job_observations'::regclass
-                       AND c.contype = 'c'
-                       AND a.attname = 'resource_source'
-                    """
-                )
-            ).fetchall()
+        checks = [
+            (name, c.definition)
+            for name, c in table_constraints(engine, "ci_job_observations").items()
+            if c.kind == "c" and "resource_source" in c.columns
+        ]
         assert checks == [], (
             f"a CHECK now governs resource_source ({checks}); it sits on the "
             f"free-text side of the split this table already makes for outcome "

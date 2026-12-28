@@ -46,7 +46,9 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     run_alembic,
+    table_constraints,
     table_exists,
+    table_indexes,
 )
 
 _REVISION_ID = "escalation_verdicts_01"
@@ -127,19 +129,10 @@ def _index_shapes(
     engine: Engine,
 ) -> dict[str, tuple[tuple[str, ...], str | None]]:
     """``{index_name: (key columns, partial predicate)}`` from ``indexdef``."""
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT indexname, indexdef FROM pg_indexes
-                 WHERE schemaname = 'coord' AND tablename = :table
-                   AND indexname <> 'escalation_verdicts_pkey'
-                """
-            ),
-            {"table": _TABLE},
-        ).all()
     parsed: dict[str, tuple[tuple[str, ...], str | None]] = {}
-    for name, indexdef in rows:
+    for name, indexdef in table_indexes(engine, _TABLE).items():
+        if name == "escalation_verdicts_pkey":
+            continue
         match = re.search(r"USING btree \(([^)]*)\)(?: WHERE (.+))?$", indexdef)
         assert match, f"unexpected index definition for {name}: {indexdef}"
         columns = tuple(col.strip() for col in match.group(1).split(","))
@@ -221,14 +214,9 @@ def test_escalation_verdicts_01_is_append_only_replayable_and_linear() -> None:
         assert _columns(engine) == _EXPECTED_COLUMNS
         assert _index_shapes(engine) == _EXPECTED_INDEXES
         with engine.connect() as conn:
-            delete_action = conn.execute(
-                text(
-                    """
-                    SELECT confdeltype::text FROM pg_constraint
-                     WHERE conname = 'fk_escalation_verdicts_supersedes'
-                    """
-                )
-            ).scalar_one()
+            delete_action = table_constraints(engine, _TABLE)[
+                "fk_escalation_verdicts_supersedes"
+            ].on_delete
             comment = conn.execute(
                 text("SELECT obj_description('coord.escalation_verdicts'::regclass)")
             ).scalar_one()

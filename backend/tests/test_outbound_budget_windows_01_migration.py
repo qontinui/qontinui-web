@@ -35,7 +35,9 @@ from tests._alembic_harness import (
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
+    table_constraints,
     table_exists,
+    table_indexes,
 )
 
 _REVISION_ID = "outbound_budget_windows_01"
@@ -190,40 +192,16 @@ def _columns(engine: Engine) -> dict[str, tuple[str, str]]:
 
 
 def _constraints(engine: Engine) -> dict[str, tuple[str, str]]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT conname, contype::text, pg_get_constraintdef(oid)
-                  FROM pg_constraint
-                 WHERE conrelid = to_regclass('coord.' || :table)
-                   AND contype <> 'n'
-                """
-            ),
-            {"table": _TABLE},
-        ).all()
-    return {name: (contype, definition) for name, contype, definition in rows}
-
-
-def _indexes(engine: Engine) -> dict[str, str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT indexname, indexdef
-                  FROM pg_indexes
-                 WHERE schemaname = 'coord' AND tablename = :table
-                """
-            ),
-            {"table": _TABLE},
-        ).all()
-    return {str(name): str(definition) for name, definition in rows}
+    return {
+        name: (c.kind, c.definition)
+        for name, c in table_constraints(engine, _TABLE).items()
+    }
 
 
 def _assert_shape(engine: Engine) -> None:
     assert _columns(engine) == _EXPECTED_COLUMNS
     assert _constraints(engine) == _EXPECTED_CONSTRAINTS
-    assert _indexes(engine) == _EXPECTED_INDEXES
+    assert table_indexes(engine, _TABLE) == _EXPECTED_INDEXES
     with engine.connect() as conn:
         comment = conn.execute(
             text("SELECT obj_description(to_regclass('coord.' || :t), 'pg_class')"),
@@ -242,7 +220,7 @@ def _assert_shape(engine: Engine) -> None:
 
 def _assert_absent(engine: Engine) -> None:
     assert not table_exists(engine, "coord", _TABLE), f"coord.{_TABLE} is present"
-    assert _indexes(engine) == {}, f"coord.{_TABLE} left indexes behind"
+    assert table_indexes(engine, _TABLE) == {}, f"coord.{_TABLE} left indexes behind"
 
 
 def _count(engine: Engine) -> int:

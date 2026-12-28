@@ -43,7 +43,9 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     run_alembic,
+    table_constraints,
     table_exists,
+    table_indexes,
 )
 
 _REVISION_ID = "coord_session_census_01"
@@ -134,35 +136,16 @@ def _constraint_defs(engine: Engine, table: str) -> list[tuple[str, str]]:
 
     A list, not a dict: two constraints of one type must both be visible.
     """
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT contype::text, pg_get_constraintdef(oid)
-                  FROM pg_constraint
-                 WHERE conrelid = ('coord.' || :table)::regclass
-                   AND contype <> 'n'
-                """
-            ),
-            {"table": table},
-        ).all()
-    return sorted((contype, definition) for contype, definition in rows)
+    return sorted(
+        (c.kind, c.definition) for c in table_constraints(engine, table).values()
+    )
 
 
 def _non_pk_index_columns(engine: Engine) -> dict[str, tuple[str, ...]]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT indexname, indexdef FROM pg_indexes
-                 WHERE schemaname = 'coord' AND tablename = :table
-                   AND indexname <> 'session_census_pkey'
-                """
-            ),
-            {"table": _SESSION_TABLE},
-        ).all()
     parsed: dict[str, tuple[str, ...]] = {}
-    for name, indexdef in rows:
+    for name, indexdef in table_indexes(engine, _SESSION_TABLE).items():
+        if name == "session_census_pkey":
+            continue
         match = re.search(r"USING btree \(([^)]*)\)", indexdef)
         assert match, f"unexpected index definition for {name}: {indexdef}"
         parsed[name] = tuple(col.strip() for col in match.group(1).split(","))

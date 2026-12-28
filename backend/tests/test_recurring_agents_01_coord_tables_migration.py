@@ -50,7 +50,9 @@ from tests._alembic_harness import (
     ephemeral_database,
     load_revision_module,
     run_alembic,
+    table_constraints,
     table_exists,
+    table_indexes,
 )
 
 _REVISION_ID = "recurring_agents_01"
@@ -340,32 +342,7 @@ def _column_default(engine: Engine, table: str, column: str) -> str | None:
 
 
 def _constraints(engine: Engine, table: str) -> dict[str, str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT conname, contype::text FROM pg_constraint
-                 WHERE conrelid = to_regclass('coord.' || :table)
-                   AND contype <> 'n'
-                """
-            ),
-            {"table": table},
-        ).all()
-    return {str(name): str(contype) for name, contype in rows}
-
-
-def _indexes(engine: Engine, schema: str, table: str) -> dict[str, str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT indexname, indexdef FROM pg_indexes
-                 WHERE schemaname = :schema AND tablename = :table
-                """
-            ),
-            {"schema": schema, "table": table},
-        ).all()
-    return {str(name): str(definition) for name, definition in rows}
+    return {name: c.kind for name, c in table_constraints(engine, table).items()}
 
 
 def _task_columns(engine: Engine) -> dict[str, tuple[str, str, str | None]]:
@@ -391,10 +368,10 @@ def _assert_shape(engine: Engine) -> None:
     assert _constraints(engine, _VERSIONS) == _EXPECTED_VERSION_CONSTRAINTS
     assert _constraints(engine, _STATUS) == _EXPECTED_STATUS_CONSTRAINTS
     assert _constraints(engine, _REQUESTS) == _EXPECTED_REQUEST_CONSTRAINTS
-    assert _indexes(engine, "coord", _AGENTS) == _EXPECTED_AGENT_INDEXES
-    assert _indexes(engine, "coord", _VERSIONS) == _EXPECTED_VERSION_INDEXES
-    assert _indexes(engine, "coord", _STATUS) == _EXPECTED_STATUS_INDEXES
-    assert _indexes(engine, "coord", _REQUESTS) == _EXPECTED_REQUEST_INDEXES
+    assert table_indexes(engine, _AGENTS, "coord") == _EXPECTED_AGENT_INDEXES
+    assert table_indexes(engine, _VERSIONS, "coord") == _EXPECTED_VERSION_INDEXES
+    assert table_indexes(engine, _STATUS, "coord") == _EXPECTED_STATUS_INDEXES
+    assert table_indexes(engine, _REQUESTS, "coord") == _EXPECTED_REQUEST_INDEXES
     assert _column_default(engine, _STATUS, "reported_at") is None, (
         "reported_at must be supplied by the device, never defaulted"
     )
@@ -405,7 +382,7 @@ def _assert_shape(engine: Engine) -> None:
             f"project.scheduled_tasks.{name} is {task_cols[name]}, expected "
             f"nullable undefaulted {dtype}"
         )
-    task_indexes = _indexes(engine, "project", "scheduled_tasks")
+    task_indexes = table_indexes(engine, "scheduled_tasks", "project")
     assert task_indexes.get("uq_scheduled_tasks_managed_key") == _MANAGED_KEY_INDEXDEF
     with engine.connect() as conn:
         valid = conn.execute(
@@ -425,8 +402,8 @@ def _assert_absent(engine: Engine) -> None:
     for name in _EXPECTED_TASK_COLUMNS:
         assert name not in task_cols, f"project.scheduled_tasks.{name} is present"
     assert "conditions" in task_cols, "sched_cond_01's column was removed"
-    assert "uq_scheduled_tasks_managed_key" not in _indexes(
-        engine, "project", "scheduled_tasks"
+    assert "uq_scheduled_tasks_managed_key" not in table_indexes(
+        engine, "scheduled_tasks", "project"
     )
 
 

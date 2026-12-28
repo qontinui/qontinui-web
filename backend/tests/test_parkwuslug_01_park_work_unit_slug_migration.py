@@ -107,6 +107,7 @@ from tests._alembic_harness import (
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
+    table_indexes,
 )
 
 # The revision under test and its parent. Both are pinned explicitly rather
@@ -272,20 +273,11 @@ def _xmin(engine: Engine, to_address: str) -> str:
 
 def _indexes_mentioning(engine: Engine, column: str) -> list[str]:
     """Index names on ``session_messages`` whose definition references ``column``."""
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT indexname FROM pg_indexes
-                 WHERE schemaname = 'coord'
-                   AND tablename = 'session_messages'
-                   AND indexdef LIKE '%%' || :column || '%%'
-                 ORDER BY indexname
-                """
-            ),
-            {"column": column},
-        ).all()
-    return [r[0] for r in rows]
+    return [
+        name
+        for name, definition in table_indexes(engine, "session_messages").items()
+        if column in definition
+    ]
 
 
 @pytest.mark.skipif(

@@ -65,6 +65,7 @@ from tests._alembic_harness import (
     can_connect,
     ephemeral_database,
     run_alembic,
+    table_constraints,
 )
 
 _REVISION = "provfacets_01"
@@ -261,31 +262,12 @@ def _fk_delete_rules(engine: Engine) -> dict[tuple[str, str], tuple[str, str]]:
     column would leave the source saying one thing and the catalogue
     another.
     """
-    sql = text(
-        """
-        SELECT c.relname       AS table_name,
-               a.attname       AS column_name,
-               con.conname     AS constraint_name,
-               con.confdeltype AS delete_rule
-          FROM pg_constraint con
-          JOIN pg_class c ON c.oid = con.conrelid
-          JOIN pg_namespace n ON n.oid = c.relnamespace
-          JOIN unnest(con.conkey) AS k(attnum) ON true
-          JOIN pg_attribute a
-            ON a.attrelid = con.conrelid AND a.attnum = k.attnum
-         WHERE con.contype = 'f'
-           AND n.nspname = 'coord'
-           AND c.relname IN ('memory_records', 'findings')
-        """
-    )
-    with engine.connect() as conn:
-        rows = conn.execute(sql).all()
     return {
-        (str(r.table_name), str(r.column_name)): (
-            str(r.constraint_name),
-            str(r.delete_rule),
-        )
-        for r in rows
+        (table, column): (name, str(c.on_delete))
+        for table in ("memory_records", "findings")
+        for name, c in table_constraints(engine, table).items()
+        if c.kind == "f"
+        for column in c.columns
     }
 
 

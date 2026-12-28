@@ -26,15 +26,16 @@ import uuid
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.engine import Engine
 
 from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
+    column_info,
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
+    table_indexes,
 )
 
 _REVISION_ID = "plan_library_02_kind_lock"
@@ -97,33 +98,6 @@ _PG_SKIP = pytest.mark.skipif(
 )
 
 
-def _column(engine: Engine, name: str) -> dict[str, object] | None:
-    sql = text(
-        """
-        SELECT column_name, data_type, is_nullable, column_default
-          FROM information_schema.columns
-         WHERE table_schema = 'agent'
-           AND table_name = 'work_artifacts'
-           AND column_name = :name
-        """
-    )
-    with engine.connect() as conn:
-        row = conn.execute(sql, {"name": name}).mappings().first()
-    return dict(row) if row is not None else None
-
-
-def _index_defs(engine: Engine) -> dict[str, str]:
-    sql = text(
-        """
-        SELECT indexname, indexdef
-          FROM pg_indexes
-         WHERE schemaname = 'agent' AND tablename = 'work_artifacts'
-        """
-    )
-    with engine.connect() as conn:
-        return {r.indexname: r.indexdef for r in conn.execute(sql)}
-
-
 @_PG_SKIP
 def test_upgrade_downgrade_upgrade_round_trip() -> None:
     """head → downgrade past THIS revision → head.
@@ -141,13 +115,13 @@ def test_upgrade_downgrade_upgrade_round_trip() -> None:
 
     with ephemeral_database(admin_url, "planlib_kindlock") as (engine, db_url):
         run_alembic(root, db_url, "upgrade", "head")
-        col = _column(engine, "kind_locked")
+        col = column_info(engine, "work_artifacts", "kind_locked", "agent")
         assert col is not None, "kind_locked did not land"
-        assert col["data_type"] == "boolean"
-        assert col["is_nullable"] == "NO"
-        assert "false" in str(col["column_default"]).lower()
+        assert col[0] == "boolean"
+        assert col[1] == "NO"
+        assert "false" in str(col[2]).lower()
 
-        indexes = _index_defs(engine)
+        indexes = table_indexes(engine, "work_artifacts", "agent")
         assert "ix_work_artifacts_scan_identity" in indexes
         scan_idx = indexes["ix_work_artifacts_scan_identity"]
         assert "UNIQUE" not in scan_idx.upper(), (
@@ -159,18 +133,20 @@ def test_upgrade_downgrade_upgrade_round_trip() -> None:
         assert "kind_locked" in indexes["ix_work_artifacts_kind_locked"]
 
         run_alembic(root, db_url, "downgrade", _PARENT_REVISION_ID)
-        assert _column(engine, "kind_locked") is None, (
+        assert column_info(engine, "work_artifacts", "kind_locked", "agent") is None, (
             "kind_locked survived the downgrade"
         )
-        after_down = _index_defs(engine)
+        after_down = table_indexes(engine, "work_artifacts", "agent")
         assert "ix_work_artifacts_scan_identity" not in after_down
         assert "ix_work_artifacts_kind_locked" not in after_down
         # Phase 1's tables are untouched by this revision's downgrade.
         assert "uq_work_artifacts_identity" in after_down
 
         run_alembic(root, db_url, "upgrade", "head")
-        assert _column(engine, "kind_locked") is not None
-        assert "ix_work_artifacts_scan_identity" in _index_defs(engine)
+        assert column_info(engine, "work_artifacts", "kind_locked", "agent") is not None
+        assert "ix_work_artifacts_scan_identity" in table_indexes(
+            engine, "work_artifacts", "agent"
+        )
 
 
 @_PG_SKIP
@@ -182,7 +158,7 @@ def test_existing_rows_backfill_to_unlocked() -> None:
     with ephemeral_database(admin_url, "planlib_backfill") as (engine, db_url):
         # Stop at phase 1 — the schema as it was before this fix.
         run_alembic(root, db_url, "upgrade", _PARENT_REVISION_ID)
-        assert _column(engine, "kind_locked") is None
+        assert column_info(engine, "work_artifacts", "kind_locked", "agent") is None
 
         artifact_id = uuid.uuid4()
         with engine.begin() as conn:

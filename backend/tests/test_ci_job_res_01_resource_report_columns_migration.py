@@ -40,6 +40,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     load_revision_module,
     run_alembic,
+    table_constraints,
     table_exists,
 )
 
@@ -351,20 +352,11 @@ def test_an_unreported_job_and_a_reported_one_round_trip(_admin_url: str) -> Non
         assert tuple(got) == (0, False, True)
 
         # No CHECK on either TEXT column.
-        with engine.connect() as conn:
-            checks = conn.execute(
-                text(
-                    """
-                    SELECT c.conname
-                      FROM pg_constraint c
-                      JOIN pg_attribute a
-                        ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
-                     WHERE c.conrelid = 'coord.ci_job_observations'::regclass
-                       AND c.contype = 'c'
-                       AND a.attname IN ('resource_os', 'build_outcome')
-                    """
-                )
-            ).fetchall()
+        checks = [
+            (name, c.definition)
+            for name, c in table_constraints(engine, "ci_job_observations").items()
+            if c.kind == "c" and {"resource_os", "build_outcome"} & set(c.columns)
+        ]
         assert checks == [], f"a CHECK governs a report label column: {checks}"
 
 

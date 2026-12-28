@@ -97,6 +97,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     run_alembic,
+    table_indexes,
 )
 
 _REVISION_ID = "coord_iops_idx_01"
@@ -335,15 +336,7 @@ def _index_is_valid(engine: Engine, index_name: str) -> bool:
 
 def _index_set(engine: Engine) -> set[str]:
     """Every index on the three tables this revision touches."""
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                "SELECT indexname FROM pg_indexes "
-                "WHERE schemaname = 'coord' AND tablename = ANY(:t)"
-            ),
-            {"t": list(_TABLES)},
-        ).all()
-    return {r[0] for r in rows}
+    return {name for table in _TABLES for name in table_indexes(engine, table)}
 
 
 def _seed_telemetry(conn: Connection) -> None:

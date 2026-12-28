@@ -42,9 +42,12 @@ from tests._alembic_harness import (
     column_comment,
     column_info,
     comment_body_from_source,
+    constraint_state,
     ephemeral_database,
     load_revision_module,
+    primary_key,
     run_alembic,
+    table_constraints,
     table_exists,
 )
 
@@ -239,21 +242,8 @@ def test_shape_after_upgrade() -> None:
             assert info is not None, col
             assert info[:2] == (data_type, nullable), (col, info)
             assert (info[2] is not None) == has_default, (col, info)
-        with engine.connect() as conn:
-            pk = conn.execute(
-                text(
-                    """
-                    SELECT array_agg(a.attname ORDER BY k.ord)
-                      FROM pg_constraint c
-                      CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY k(attnum, ord)
-                      JOIN pg_attribute a
-                        ON a.attrelid = c.conrelid AND a.attnum = k.attnum
-                     WHERE c.conrelid = 'coord.spawn_launch_settings'::regclass
-                       AND c.contype = 'p'
-                    """
-                )
-            ).scalar_one()
-        assert list(pk) == ["tenant_id", "spawn_type"]
+        pk = primary_key(engine, "spawn_launch_settings")
+        assert pk == "PRIMARY KEY (tenant_id, spawn_type)"
         for col in _SESSION_COLUMNS:
             assert column_info(engine, _SESSIONS, col) == ("text", "YES", None), col
             assert column_comment(engine, _SESSIONS, col) == comment_body_from_source(
@@ -295,15 +285,12 @@ def test_checks_refuse_out_of_vocabulary_values_and_accept_null() -> None:
         with pytest.raises(IntegrityError), engine.begin() as conn:
             conn.execute(insert, {"t": tenant, "s": "cleared", "m": "opus", "e": None})
         # No FK: the settings table references nothing.
-        with engine.connect() as conn:
-            fks = conn.execute(
-                text(
-                    "SELECT count(*) FROM pg_constraint "
-                    "WHERE conrelid = 'coord.spawn_launch_settings'::regclass "
-                    "AND contype = 'f'"
-                )
-            ).scalar_one()
-        assert fks == 0
+        fks = [
+            name
+            for name, c in table_constraints(engine, "spawn_launch_settings").items()
+            if c.kind == "f"
+        ]
+        assert fks == []
 
 
 @_needs_pg
@@ -352,12 +339,5 @@ def test_up_down_up_leaves_no_residue() -> None:
         for sql in _execute_literals(_function("upgrade")):
             with engine.begin() as conn:
                 conn.execute(text(sql))
-        with engine.connect() as conn:
-            n = conn.execute(
-                text(
-                    "SELECT count(*) FROM pg_constraint "
-                    "WHERE conrelid = 'coord.agent_sessions'::regclass "
-                    "AND conname = 'agent_sessions_effort_chk'"
-                )
-            ).scalar_one()
-        assert n == 1
+        n = constraint_state(engine, "agent_sessions", "agent_sessions_effort_chk")
+        assert n is not None

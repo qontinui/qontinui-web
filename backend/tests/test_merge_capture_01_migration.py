@@ -70,7 +70,9 @@ from tests._alembic_harness import (
     load_revision_module,
     run_alembic,
     scalar,
+    table_constraints,
     table_exists,
+    table_indexes,
 )
 
 _REVISION_ID = "merge_capture_01"
@@ -768,34 +770,10 @@ def _defaults(engine: Engine, table: str) -> dict[str, str | None]:
 
 
 def _constraints(engine: Engine, table: str) -> dict[str, tuple[str, str]]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT conname, contype::text, pg_get_constraintdef(oid)
-                  FROM pg_constraint
-                 WHERE conrelid = to_regclass('coord.' || :table)
-                   -- NOT NULL is pinned by ``_columns``.
-                   AND contype <> 'n'
-                """
-            ),
-            {"table": table},
-        ).all()
-    return {name: (contype, definition) for name, contype, definition in rows}
-
-
-def _indexes(engine: Engine, table: str) -> dict[str, str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT indexname, indexdef FROM pg_indexes
-                 WHERE schemaname = 'coord' AND tablename = :table
-                """
-            ),
-            {"table": table},
-        ).all()
-    return {str(name): str(definition) for name, definition in rows}
+    return {
+        name: (c.kind, c.definition)
+        for name, c in table_constraints(engine, table).items()
+    }
 
 
 def _jobs_shape(
@@ -805,7 +783,7 @@ def _jobs_shape(
     return (
         _columns(engine, _JOBS),
         _defaults(engine, _JOBS),
-        _indexes(engine, _JOBS),
+        table_indexes(engine, _JOBS),
     )
 
 
@@ -824,7 +802,7 @@ def _assert_shape(engine: Engine) -> None:
         assert _columns(engine, table) == _EXPECTED_COLUMNS[table], table
         assert _defaults(engine, table) == _EXPECTED_DEFAULTS[table], table
         assert _constraints(engine, table) == _EXPECTED_CONSTRAINTS[table], table
-        assert _indexes(engine, table) == _EXPECTED_INDEXES[table], table
+        assert table_indexes(engine, table) == _EXPECTED_INDEXES[table], table
         assert _storage_options(engine, table) == _EXPECTED_STORAGE[table], table
 
     assert column_info(engine, _JOBS, "steps") == ("jsonb", "YES", None)
@@ -837,7 +815,7 @@ def _assert_shape(engine: Engine) -> None:
 def _assert_absent(engine: Engine) -> None:
     for table in _TABLES:
         assert not table_exists(engine, "coord", table), f"coord.{table} is present"
-        assert _indexes(engine, table) == {}, f"coord.{table} left indexes behind"
+        assert table_indexes(engine, table) == {}, f"coord.{table} left indexes behind"
     assert column_info(engine, _JOBS, "steps") is None, "steps survived the downgrade"
 
 

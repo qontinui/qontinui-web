@@ -69,6 +69,7 @@ from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
+    constraint_state,
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
@@ -549,23 +550,7 @@ def test_the_advertised_rerun_repairs_a_negative_counter() -> None:
         assert _counters(engine)[tenants["a"]] == _EXPECT_A, (
             "the re-run must repair the negative counter, not abort on it"
         )
-        with engine.connect() as conn:
-            restored = conn.execute(
-                text(
-                    """
-                    SELECT EXISTS(
-                        SELECT 1
-                          FROM pg_constraint c
-                          JOIN pg_class t ON t.oid = c.conrelid
-                          JOIN pg_namespace n ON n.oid = t.relnamespace
-                         WHERE n.nspname = 'coord'
-                           AND t.relname = 'tenant_warm_bytes'
-                           AND c.conname = :name
-                    )
-                    """
-                ),
-                {"name": _CHECK_NAME},
-            ).scalar()
+        restored = constraint_state(engine, "tenant_warm_bytes", _CHECK_NAME)
         assert restored, (
             "the DO $$ guard must re-attach the CHECK the repair run dropped "
             "— and it can only do that after the backfill made the rows valid"

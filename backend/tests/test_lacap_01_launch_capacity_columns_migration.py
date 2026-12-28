@@ -53,6 +53,7 @@ from tests._alembic_harness import (
     column_comment,
     column_info,
     comment_body_from_source,
+    constraint_state,
     ephemeral_database,
     index_definition,
     index_exists,
@@ -62,6 +63,7 @@ from tests._alembic_harness import (
     is_superuser,
     load_revision_module,
     run_alembic,
+    table_constraints,
     table_exists,
     upgrade_execute_calls,
 )
@@ -499,17 +501,9 @@ def test_live_columns_check_and_null_semantics() -> None:
         with pytest.raises(Exception, match="(?i)check"):
             _insert_sample(engine, uuid.uuid4(), "admit")
 
-        with engine.connect() as conn:
-            validated = conn.execute(
-                text(
-                    """
-                    SELECT convalidated FROM pg_constraint
-                     WHERE conname = :c
-                       AND conrelid = 'coord.device_resource_samples'::regclass
-                    """
-                ),
-                {"c": _module()._VERDICT_CHECK_NAME},
-            ).scalar_one()
+        validated = table_constraints(engine, "device_resource_samples")[
+            _module()._VERDICT_CHECK_NAME
+        ].validated
         assert validated is False, (
             "the CHECK must be added NOT VALID (no scan of existing rows under "
             "ACCESS EXCLUSIVE)"
@@ -529,18 +523,10 @@ def test_live_rerun_skips_the_existing_check_for_any_role() -> None:
         run_alembic(backend_root(), db_url, "stamp", _PARENT_REVISION_ID)
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
 
-        with engine.connect() as conn:
-            count = conn.execute(
-                text(
-                    """
-                    SELECT count(*) FROM pg_constraint
-                     WHERE conname = :c
-                       AND conrelid = 'coord.device_resource_samples'::regclass
-                    """
-                ),
-                {"c": _module()._VERDICT_CHECK_NAME},
-            ).scalar_one()
-        assert count == 1
+        check = constraint_state(
+            engine, "device_resource_samples", _module()._VERDICT_CHECK_NAME
+        )
+        assert check is not None
         _assert_columns_present(engine)
         _assert_index_present(engine)
 

@@ -51,8 +51,10 @@ from tests._alembic_harness import (
     declared_parent_revision_id,
     ephemeral_database,
     index_exists,
+    primary_key,
     run_alembic,
     table_exists,
+    table_indexes,
     upgrade_execute_calls,
 )
 
@@ -193,45 +195,14 @@ def _columns(engine: Engine, table: str) -> dict[str, tuple[str, str]]:
 
 
 def _index_defs(engine: Engine, table: str, *, exclude: str) -> dict[str, str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT indexname, indexdef FROM pg_indexes
-                 WHERE schemaname = 'project' AND tablename = :table
-                   AND indexname <> :exclude
-                """
-            ),
-            {"table": table, "exclude": exclude},
-        ).all()
     parsed: dict[str, str] = {}
-    for name, indexdef in rows:
+    for name, indexdef in table_indexes(engine, table, "project").items():
+        if name == exclude:
+            continue
         _, sep, tail = indexdef.partition("USING btree ")
         assert sep, f"unexpected index definition for {name}: {indexdef}"
         parsed[name] = tail
     return parsed
-
-
-def _primary_key(engine: Engine, qualified: str) -> list[str]:
-    with engine.connect() as conn:
-        return [
-            row[0]
-            for row in conn.execute(
-                text(
-                    """
-                    SELECT a.attname
-                      FROM pg_constraint c
-                      JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)
-                        ON TRUE
-                      JOIN pg_attribute a
-                        ON a.attrelid = c.conrelid AND a.attnum = k.attnum
-                     WHERE c.conrelid = CAST(:rel AS regclass) AND c.contype = 'p'
-                     ORDER BY k.ord
-                    """
-                ),
-                {"rel": qualified},
-            ).all()
-        ]
 
 
 # A JSON null — ``CAST('null' AS jsonb)`` — which is NOT SQL NULL.
@@ -356,12 +327,11 @@ def test_journey_01_creates_the_contract_tables_and_enforces_their_vocabularies(
         assert all_valid is True
         # The frontier carries no index but its primary key.
         assert _index_defs(engine, _FRONTIER, exclude="journey_frontier_pkey") == {}
-        assert _primary_key(engine, f"project.{_EDGES}") == ["id"]
-        assert _primary_key(engine, f"project.{_FRONTIER}") == [
-            "app_id",
-            "node_key",
-            "affordance_fingerprint",
-        ]
+        assert primary_key(engine, _EDGES, "project") == "PRIMARY KEY (id)"
+        assert (
+            primary_key(engine, _FRONTIER, "project")
+            == "PRIMARY KEY (app_id, node_key, affordance_fingerprint)"
+        )
         assert not table_exists(engine, "project", "journey_explorations"), (
             "journey_explorations belongs to Phase 3, with the explorer that writes it"
         )

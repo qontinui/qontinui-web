@@ -51,6 +51,7 @@ from tests._alembic_harness import (
     is_superuser,
     run_alembic,
     scalar,
+    table_constraints,
     table_exists,
     upgrade_execute_calls,
 )
@@ -424,16 +425,11 @@ def test_every_index_is_valid_and_is_the_intended_one(endings_db: Engine) -> Non
 def test_every_check_in_the_database_has_a_row_that_breaks_it(
     endings_db: Engine, table: str
 ) -> None:
-    with endings_db.connect() as conn:
-        live = set(
-            conn.execute(
-                text(
-                    "SELECT conname::text FROM pg_constraint "
-                    "WHERE conrelid = to_regclass(:t) AND contype = 'c'"
-                ),
-                {"t": f"coord.{table}"},
-            ).scalars()
-        )
+    live = {
+        name
+        for name, c in table_constraints(endings_db, table).items()
+        if c.kind == "c"
+    }
     broken = {f"ck_{table}_{c}" for t, _, c in _BROKEN if t == table}
     assert live == broken
 

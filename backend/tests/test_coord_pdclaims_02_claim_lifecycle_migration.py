@@ -38,12 +38,14 @@ from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
+    constraint_state,
     declared_parent_revision_id,
     ephemeral_database,
     load_revision_module,
     run_alembic,
     scalar,
     statement_shape,
+    table_constraints,
 )
 from tests._e6_mirror import destructive_words_outside_downgrade
 
@@ -242,14 +244,7 @@ def test_shape_existing_rows_and_both_checks() -> None:
         assert sorted(rows) == [("aspirational", None, None)] * 2, rows
 
         # NOT VALID: the invariant checks writes but skipped the existing rows.
-        assert (
-            scalar(
-                engine,
-                "SELECT convalidated FROM pg_constraint "
-                f"WHERE conname = '{_CK_ESTABLISHED}'",
-            )
-            is False
-        )
+        assert table_constraints(engine, _TABLE)[_CK_ESTABLISHED].validated is False
 
         # A fresh write lands aspirational by default.
         _insert(engine, "c1")
@@ -304,12 +299,7 @@ def test_up_down_up_leaves_no_residue() -> None:
         for name, _, _, _ in _NEW_COLUMNS:
             assert name not in got, name
         for ck in (_CK_LIFECYCLE, _CK_ESTABLISHED):
-            assert (
-                scalar(
-                    engine, f"SELECT count(*) FROM pg_constraint WHERE conname = '{ck}'"
-                )
-                == 0
-            ), ck
+            assert constraint_state(engine, _TABLE, ck) is None, ck
         assert scalar(engine, f"SELECT count(*) FROM {_SCHEMA}.{_TABLE}") == 1
 
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)

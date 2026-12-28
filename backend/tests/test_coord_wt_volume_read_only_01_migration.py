@@ -46,6 +46,8 @@ from tests._alembic_harness import (
     ephemeral_database,
     load_revision_module,
     run_alembic,
+    table_columns,
+    table_indexes,
 )
 
 _REVISION_ID = "coord_wt_volume_read_only_01"
@@ -250,34 +252,6 @@ def test_comments_name_the_writer_the_reader_and_the_unknown_arm() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _table_columns(engine: Engine) -> set[str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT column_name FROM information_schema.columns
-                 WHERE table_schema = :schema AND table_name = :table
-                """
-            ),
-            {"schema": _SCHEMA, "table": _TABLE},
-        ).all()
-    return {row[0] for row in rows}
-
-
-def _table_indexes(engine: Engine) -> set[tuple[str, str]]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT indexname, indexdef FROM pg_indexes
-                 WHERE schemaname = :schema AND tablename = :table
-                """
-            ),
-            {"schema": _SCHEMA, "table": _TABLE},
-        ).all()
-    return {(name, indexdef) for name, indexdef in rows}
-
-
 def _assert_columns_present_and_nullable(engine: Engine) -> None:
     for col, _, data_type in _COLUMNS:
         info = column_info(engine, _TABLE, col)
@@ -305,23 +279,23 @@ def test_live_shape_nullability_no_index_and_up_down_up() -> None:
     with ephemeral_database(admin_database_url(), "wtvolro01") as (engine, db_url):
         # 1. Parent revision: the table exists, the column does not.
         run_alembic(root, db_url, "upgrade", parent)
-        baseline_columns = _table_columns(engine)
+        baseline_columns = set(table_columns(engine, _TABLE))
         assert "free_bytes" in baseline_columns, (
             "coord.worktree_volume missing at parent"
         )
         assert not (baseline_columns & _COLUMN_NAMES), baseline_columns & _COLUMN_NAMES
-        baseline_indexes = _table_indexes(engine)
+        baseline_indexes = table_indexes(engine, _TABLE)
 
         # 2. Apply: exactly the column, nullable with no default and the
         #    comment the source authors; no index added.
         run_alembic(root, db_url, "upgrade", _REVISION_ID)
         _assert_columns_present_and_nullable(engine)
-        assert _table_columns(engine) == baseline_columns | _COLUMN_NAMES
+        assert set(table_columns(engine, _TABLE)) == baseline_columns | _COLUMN_NAMES
         for col, _, _ in _COLUMNS:
             assert column_comment(engine, _TABLE, col) == comment_body_from_source(
                 _revision_source(), f"{_SCHEMA}.{_TABLE}.{col}"
             ), col
-        assert _table_indexes(engine) == baseline_indexes, (
+        assert table_indexes(engine, _TABLE) == baseline_indexes, (
             "this revision must add no index on coord.worktree_volume"
         )
 
@@ -356,8 +330,8 @@ def test_live_shape_nullability_no_index_and_up_down_up() -> None:
         run_alembic(root, db_url, "downgrade", parent)
         for col, _, _ in _COLUMNS:
             assert column_info(engine, _TABLE, col) is None, col
-        assert _table_columns(engine) == baseline_columns
-        assert _table_indexes(engine) == baseline_indexes
+        assert set(table_columns(engine, _TABLE)) == baseline_columns
+        assert table_indexes(engine, _TABLE) == baseline_indexes
 
         # 5. Re-upgrade applies cleanly, and IF NOT EXISTS is exercised for
         #    real by re-running the module's upgrade DDL on top of it.
@@ -367,4 +341,4 @@ def test_live_shape_nullability_no_index_and_up_down_up() -> None:
             with engine.begin() as conn:
                 conn.execute(text(sql))
         _assert_columns_present_and_nullable(engine)
-        assert _table_columns(engine) == baseline_columns | _COLUMN_NAMES
+        assert set(table_columns(engine, _TABLE)) == baseline_columns | _COLUMN_NAMES

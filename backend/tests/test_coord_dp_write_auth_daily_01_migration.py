@@ -53,6 +53,7 @@ from tests._alembic_harness import (
     comment_body_from_source,
     ephemeral_database,
     load_revision_module,
+    primary_key,
     run_alembic,
     scalar,
     table_exists,
@@ -73,7 +74,7 @@ _PARENT_REVISION_ID = "coord_test_result_heads_01"
 _SCHEMA = "coord"
 _TABLE = "data_plane_write_auth_daily"
 _QUALIFIED = f"{_SCHEMA}.{_TABLE}"
-_PK_COLUMNS = "day,route,outcome,device_id,served_git_sha"
+_PRIMARY_KEY = "PRIMARY KEY (day, route, outcome, device_id, served_git_sha)"
 
 _NIL_UUID = uuid.UUID(int=0)
 
@@ -298,21 +299,6 @@ def _columns(engine: Engine) -> dict[str, tuple[str, bool, str | None]]:
     return {r[0]: (r[1], r[2] == "YES", r[3]) for r in rows}
 
 
-def _pk(engine: Engine) -> object:
-    return scalar(
-        engine,
-        f"""
-        SELECT string_agg(a.attname, ',' ORDER BY k.ord)
-          FROM pg_constraint c
-          CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)
-          JOIN pg_attribute a
-            ON a.attrelid = c.conrelid AND a.attnum = k.attnum
-         WHERE c.conrelid = '{_QUALIFIED}'::regclass
-           AND c.contype = 'p'
-        """,
-    )
-
-
 def _upsert(
     engine: Engine,
     *,
@@ -362,7 +348,7 @@ def test_table_shape_and_primary_key() -> None:
             else:
                 assert got_default is not None and default in got_default
         assert set(got) == {c[0] for c in _COLUMNS}, f"unexpected {set(got)}"
-        assert _pk(engine) == _PK_COLUMNS
+        assert primary_key(engine, _TABLE) == _PRIMARY_KEY
 
 
 @_needs_pg

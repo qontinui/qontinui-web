@@ -62,12 +62,12 @@ import uuid
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.engine import Engine
 
 from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
+    column_info,
     ephemeral_database,
     run_alembic,
     table_exists,
@@ -94,22 +94,6 @@ _needs_pg = pytest.mark.skipif(
     not can_connect(admin_database_url()),
     reason="test Postgres unreachable (set QONTINUI_TEST_PG=host:port)",
 )
-
-
-def _column(engine: Engine, table: str) -> tuple[str, str, str | None] | None:
-    """``(data_type, is_nullable, column_default)`` for the column, or None."""
-    sql = text(
-        """
-        SELECT data_type, is_nullable, column_default
-          FROM information_schema.columns
-         WHERE table_schema = 'coord'
-           AND table_name = :table
-           AND column_name = :column
-        """
-    )
-    with engine.connect() as conn:
-        row = conn.execute(sql, {"table": table, "column": _COLUMN}).fetchone()
-    return (row[0], row[1], row[2]) if row else None
 
 
 def test_pin_matches_the_revisions_own_down_revision() -> None:
@@ -176,7 +160,7 @@ def test_column_lands_on_both_tables_with_the_right_shape() -> None:
 
         for table in (_PARENT_TABLE, _VERSIONS_TABLE):
             assert table_exists(engine, "coord", table), f"coord.{table} missing"
-            found = _column(engine, table)
+            found = column_info(engine, table, _COLUMN)
             assert found is not None, (
                 f"coord.{table}.{_COLUMN} was not added. A parent-only widening "
                 "produces no error and no warning — this assertion is the only "
@@ -325,7 +309,7 @@ def test_downgrade_removes_it_from_both_tables_and_keeps_the_data() -> None:
         run_alembic(backend_root(), db_url, "downgrade", _PARENT_REVISION_ID)
 
         for table in (_PARENT_TABLE, _VERSIONS_TABLE):
-            assert _column(engine, table) is None, (
+            assert column_info(engine, table, _COLUMN) is None, (
                 f"downgrade left coord.{table}.{_COLUMN} behind. Removing it from "
                 "only one table gives a snapshot that can hold payload the parent "
                 "cannot — the partial-widening defect, mirrored."
@@ -358,5 +342,5 @@ def test_downgrade_removes_it_from_both_tables_and_keeps_the_data() -> None:
         # And up again, cleanly — the column comes back on both.
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         for table in (_PARENT_TABLE, _VERSIONS_TABLE):
-            found = _column(engine, table)
+            found = column_info(engine, table, _COLUMN)
             assert found is not None and found[0] == _EXPECTED_TYPE

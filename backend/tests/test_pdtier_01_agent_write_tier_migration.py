@@ -94,8 +94,13 @@ from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
+    column_comment,
+    column_info,
     ephemeral_database,
+    primary_key,
     run_alembic,
+    scalar,
+    table_constraints,
     table_exists,
 )
 
@@ -152,45 +157,6 @@ def _load_revision_module() -> ModuleType:
     return module
 
 
-def _column(
-    engine: Engine, table: str, column: str
-) -> tuple[str, str, str | None] | None:
-    """``(data_type, is_nullable, column_default)`` for the column, or None."""
-    sql = text(
-        """
-        SELECT data_type, is_nullable, column_default
-          FROM information_schema.columns
-         WHERE table_schema = 'coord'
-           AND table_name = :table
-           AND column_name = :column
-        """
-    )
-    with engine.connect() as conn:
-        row = conn.execute(sql, {"table": table, "column": column}).fetchone()
-    return (row[0], row[1], row[2]) if row else None
-
-
-def _scalar(engine: Engine, sql: str, **params: object) -> object:
-    with engine.connect() as conn:
-        return conn.execute(text(sql), params).scalar_one()
-
-
-def _column_comment(engine: Engine, table: str, column: str) -> str | None:
-    return _scalar(  # type: ignore[return-value]
-        engine,
-        """
-        SELECT col_description(att.attrelid, att.attnum)
-          FROM pg_attribute att
-         WHERE att.attrelid = to_regclass('coord.' || :table)
-           AND att.attname = :column
-           AND att.attnum > 0
-           AND NOT att.attisdropped
-        """,
-        table=table,
-        column=column,
-    )
-
-
 def _insert_document(
     engine: Engine, tenant: uuid.UUID, name: str, *, legacy: bool | None
 ) -> uuid.UUID:
@@ -234,31 +200,18 @@ def _kind_vocabulary(engine: Engine) -> list[str]:
     spelling would surface as a PK ``IntegrityError`` that reads like a schema
     bug rather than like a parse bug.
     """
-    definition = _scalar(
-        engine,
-        """
-        SELECT pg_get_constraintdef(con.oid)
-          FROM pg_constraint con
-          JOIN pg_class rel ON rel.oid = con.conrelid
-          JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
-         WHERE nsp.nspname = 'coord'
-           AND rel.relname = 'prompt_documents'
-           AND con.contype = 'c'
-           AND EXISTS (
-               SELECT 1
-                 FROM unnest(con.conkey) AS k(attnum)
-                 JOIN pg_attribute att
-                   ON att.attrelid = con.conrelid
-                  AND att.attnum = k.attnum
-                WHERE att.attname = 'kind'
-           )
-        """,
+    definitions = [
+        c.definition
+        for c in table_constraints(engine, "prompt_documents").values()
+        if c.kind == "c" and "kind" in c.columns
+    ]
+    assert len(definitions) == 1, (
+        f"expected one CHECK on coord.prompt_documents.kind, found {definitions}"
     )
-    assert isinstance(definition, str), "no CHECK found on coord.prompt_documents.kind"
-    kinds = sorted(set(re.findall(r"'([a-z_]+)'", definition)))
+    kinds = sorted(set(re.findall(r"'([a-z_]+)'", definitions[0])))
     assert len(kinds) >= 13, (
         f"expected at least the thirteen kinds coord_prompt_docs_05 admits, "
-        f"parsed {kinds!r} out of {definition!r}"
+        f"parsed {kinds!r} out of {definitions[0]!r}"
     )
     return kinds
 
@@ -379,7 +332,7 @@ def test_tier_replaces_the_boolean_on_both_tables() -> None:
         for table in (_PARENT_TABLE, _VERSIONS_TABLE):
             assert table_exists(engine, "coord", table), f"coord.{table} missing"
 
-            found = _column(engine, table, _TIER_COLUMN)
+            found = column_info(engine, table, _TIER_COLUMN)
             assert found is not None, (
                 f"coord.{table}.{_TIER_COLUMN} was not added. A parent-only "
                 "replacement produces no error and no warning — this assertion "
@@ -404,7 +357,7 @@ def test_tier_replaces_the_boolean_on_both_tables() -> None:
                 "silently opens the three meta-policies."
             )
 
-            assert _column(engine, table, _LEGACY_COLUMN) is None, (
+            assert column_info(engine, table, _LEGACY_COLUMN) is None, (
                 f"coord.{table}.{_LEGACY_COLUMN} survived the upgrade. "
                 "Delete-over-deprecate: two columns spelling the same authority "
                 "is the two-column disagreement this revision exists to remove."
@@ -421,13 +374,13 @@ def test_kind_tier_table_shape() -> None:
             f"coord.{_KIND_TIER_TABLE} was not created"
         )
 
-        tenant = _column(engine, _KIND_TIER_TABLE, "tenant_id")
+        tenant = column_info(engine, _KIND_TIER_TABLE, "tenant_id")
         assert tenant is not None and tenant[0] == "uuid" and tenant[1] == "NO"
 
-        kind = _column(engine, _KIND_TIER_TABLE, "kind")
+        kind = column_info(engine, _KIND_TIER_TABLE, "kind")
         assert kind is not None and kind[0] == "text" and kind[1] == "NO"
 
-        tier = _column(engine, _KIND_TIER_TABLE, "tier")
+        tier = column_info(engine, _KIND_TIER_TABLE, "tier")
         assert tier is not None and tier[0] == "text", (
             f"coord.{_KIND_TIER_TABLE}.tier must be text, got {tier!r}"
         )
@@ -437,43 +390,20 @@ def test_kind_tier_table_shape() -> None:
             "of the same fact"
         )
 
-        updated_at = _column(engine, _KIND_TIER_TABLE, "updated_at")
+        updated_at = column_info(engine, _KIND_TIER_TABLE, "updated_at")
         assert updated_at is not None
         assert updated_at[0] == "timestamp with time zone"
         assert updated_at[1] == "NO"
         assert updated_at[2] is not None and "now()" in updated_at[2]
 
-        updated_by = _column(engine, _KIND_TIER_TABLE, "updated_by")
+        updated_by = column_info(engine, _KIND_TIER_TABLE, "updated_by")
         assert updated_by is not None and updated_by[0] == "text"
         assert updated_by[1] == "YES", "updated_by is a record, not a requirement"
 
         # Composite PK on (tenant_id, kind) — the only thing that makes two
         # conflicting tiers for one (tenant, kind) unrepresentable.
-        with engine.connect() as conn:
-            pk_cols = [
-                r[0]
-                for r in conn.execute(
-                    text(
-                        """
-                        SELECT att.attname
-                          FROM pg_constraint con
-                          JOIN pg_class rel ON rel.oid = con.conrelid
-                          JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
-                          JOIN unnest(con.conkey) WITH ORDINALITY AS k(attnum, ord)
-                            ON TRUE
-                          JOIN pg_attribute att
-                            ON att.attrelid = con.conrelid
-                           AND att.attnum = k.attnum
-                         WHERE nsp.nspname = 'coord'
-                           AND rel.relname = :table
-                           AND con.contype = 'p'
-                         ORDER BY k.ord
-                        """
-                    ),
-                    {"table": _KIND_TIER_TABLE},
-                ).fetchall()
-            ]
-        assert pk_cols == ["tenant_id", "kind"], (
+        pk_cols = primary_key(engine, _KIND_TIER_TABLE)
+        assert pk_cols == "PRIMARY KEY (tenant_id, kind)", (
             f"expected PRIMARY KEY (tenant_id, kind), got {pk_cols!r}"
         )
 
@@ -492,7 +422,7 @@ def test_comments_land_on_every_column_the_revision_documents() -> None:
     with ephemeral_database(admin_url, "pdtier01_comments") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
 
-        parent_comment = _column_comment(engine, _PARENT_TABLE, _TIER_COLUMN)
+        parent_comment = column_comment(engine, _PARENT_TABLE, _TIER_COLUMN)
         assert parent_comment, f"coord.{_PARENT_TABLE}.{_TIER_COLUMN} has no comment"
         for tier in _TIERS:
             assert tier in parent_comment, (
@@ -500,7 +430,7 @@ def test_comments_land_on_every_column_the_revision_documents() -> None:
                 f"the tier {tier!r}: {parent_comment!r}"
             )
 
-        versions_comment = _column_comment(engine, _VERSIONS_TABLE, _TIER_COLUMN)
+        versions_comment = column_comment(engine, _VERSIONS_TABLE, _TIER_COLUMN)
         assert versions_comment, (
             f"coord.{_VERSIONS_TABLE}.{_TIER_COLUMN} has no comment — the "
             "snapshot column is documented separately because it means a "
@@ -518,16 +448,16 @@ def test_comments_land_on_every_column_the_revision_documents() -> None:
         assert "NULL is NOT deny" in parent_comment
 
         for column in ("kind", "tier", "updated_at"):
-            assert _column_comment(engine, _KIND_TIER_TABLE, column), (
+            assert column_comment(engine, _KIND_TIER_TABLE, column), (
                 f"coord.{_KIND_TIER_TABLE}.{column} has no comment"
             )
-        updated_at_comment = _column_comment(engine, _KIND_TIER_TABLE, "updated_at")
+        updated_at_comment = column_comment(engine, _KIND_TIER_TABLE, "updated_at")
         assert updated_at_comment is not None and "UPSERT" in updated_at_comment, (
             "updated_at's comment must state that the writer maintains it — "
             "DEFAULT now() fires on INSERT only and there is no trigger"
         )
 
-        table_comment = _scalar(
+        table_comment = scalar(
             engine,
             "SELECT obj_description(to_regclass('coord.' || :table), 'pg_class')",
             table=_KIND_TIER_TABLE,
@@ -555,7 +485,7 @@ def test_boolean_to_tier_migration_maps_all_three_states() -> None:
 
         expected = {open_doc: "allow", shut_doc: "deny", unset_doc: None}
         for doc_id, want in expected.items():
-            got_parent = _scalar(
+            got_parent = scalar(
                 engine,
                 f"SELECT {_TIER_COLUMN} FROM coord.prompt_documents WHERE id = :id",
                 id=doc_id,
@@ -564,7 +494,7 @@ def test_boolean_to_tier_migration_maps_all_three_states() -> None:
                 f"parent row {doc_id} mapped to {got_parent!r}, expected {want!r}"
             )
 
-            got_child = _scalar(
+            got_child = scalar(
                 engine,
                 f"""
                 SELECT {_TIER_COLUMN} FROM coord.prompt_document_versions
@@ -583,7 +513,7 @@ def test_boolean_to_tier_migration_maps_all_three_states() -> None:
         # compile-time default into data and make the constant inert. Scoped by
         # tenant so a future seeding revision cannot break it for an unrelated
         # reason.
-        opinionated = _scalar(
+        opinionated = scalar(
             engine,
             "SELECT count(*) FROM coord.prompt_documents "
             f"WHERE tenant_id = :t AND {_TIER_COLUMN} IS NOT NULL",
@@ -606,7 +536,7 @@ def test_boolean_to_tier_migration_maps_all_three_states() -> None:
                 {"id": unset_doc},
             )
         assert (
-            _scalar(
+            scalar(
                 engine,
                 f"SELECT {_TIER_COLUMN} FROM coord.prompt_documents WHERE id = :id",
                 id=unset_doc,
@@ -735,7 +665,7 @@ def test_kind_column_is_unconstrained_text() -> None:
                     {"tenant": tenant, "kind": kind},
                 )
 
-        stored = _scalar(
+        stored = scalar(
             engine,
             f"SELECT count(*) FROM coord.{_KIND_TIER_TABLE} WHERE tenant_id = :t",
             t=tenant,
@@ -766,7 +696,7 @@ def test_kind_column_is_unconstrained_text() -> None:
                 {"tenant": tenant, "kind": probe_kind},
             )
         assert (
-            _scalar(
+            scalar(
                 engine,
                 f"SELECT tier FROM coord.{_KIND_TIER_TABLE} "
                 "WHERE tenant_id = :t AND kind = :k",
@@ -822,7 +752,7 @@ def test_upgrade_and_downgrade_are_both_rerunnable() -> None:
         # Nothing was disturbed: the tier survives (a re-run must not re-migrate
         # from a boolean that no longer exists), and so does the kind-tier row.
         assert (
-            _scalar(
+            scalar(
                 engine,
                 f"SELECT {_TIER_COLUMN} FROM coord.prompt_documents WHERE id = :id",
                 id=doc_id,
@@ -830,7 +760,7 @@ def test_upgrade_and_downgrade_are_both_rerunnable() -> None:
             == "allow_with_notification"
         )
         assert (
-            _scalar(
+            scalar(
                 engine,
                 f"SELECT tier FROM coord.{_KIND_TIER_TABLE} "
                 "WHERE tenant_id = :t AND kind = 'initiative'",
@@ -857,23 +787,12 @@ def test_upgrade_and_downgrade_are_both_rerunnable() -> None:
             ),
             (_KIND_TIER_TABLE, _KIND_TIER_CHECK, "tier"),
         ):
-            count = _scalar(
-                engine,
-                """
-                SELECT count(*)
-                  FROM pg_constraint con
-                  JOIN pg_class rel ON rel.oid = con.conrelid
-                  JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
-                  JOIN pg_attribute att
-                    ON att.attrelid = con.conrelid
-                   AND att.attnum = ANY (con.conkey)
-                 WHERE nsp.nspname = 'coord'
-                   AND rel.relname = :table
-                   AND con.contype = 'c'
-                   AND att.attname = :column
-                """,
-                table=table,
-                column=column,
+            count = len(
+                [
+                    name
+                    for name, c in table_constraints(engine, table).items()
+                    if c.kind == "c" and column in c.columns
+                ]
             )
             assert count == 1, (
                 f"expected exactly one CHECK over coord.{table}.{column} after "
@@ -888,7 +807,7 @@ def test_upgrade_and_downgrade_are_both_rerunnable() -> None:
             with engine.begin() as conn:
                 with Operations.context(MigrationContext.configure(conn)):
                     module.downgrade()
-            assert _column(engine, _PARENT_TABLE, _TIER_COLUMN) is None, (
+            assert column_info(engine, _PARENT_TABLE, _TIER_COLUMN) is None, (
                 f"downgrade pass {pass_number} left the tier column behind"
             )
             assert not table_exists(engine, "coord", _KIND_TIER_TABLE), (
@@ -901,7 +820,7 @@ def test_upgrade_and_downgrade_are_both_rerunnable() -> None:
         # a second pass that re-derived it from a column that no longer exists
         # is the failure this asserts against.
         assert (
-            _scalar(
+            scalar(
                 engine,
                 f"SELECT {_LEGACY_COLUMN} FROM coord.prompt_documents WHERE id = :id",
                 id=doc_id,
@@ -969,7 +888,7 @@ def test_downgrade_restores_the_boolean_lossily_and_drops_the_new_table() -> Non
                 f"downgrade dropped coord.{table} itself; it belongs to an "
                 "earlier revision and must survive"
             )
-            restored = _column(engine, table, _LEGACY_COLUMN)
+            restored = column_info(engine, table, _LEGACY_COLUMN)
             assert restored is not None and restored[0] == "boolean", (
                 f"downgrade must restore coord.{table}.{_LEGACY_COLUMN} as a "
                 f"boolean, got {restored!r}"
@@ -978,10 +897,10 @@ def test_downgrade_restores_the_boolean_lossily_and_drops_the_new_table() -> Non
                 "the restored boolean keeps pdaw_01's shape: nullable, no "
                 f"default, got {restored!r}"
             )
-            assert _column(engine, table, _TIER_COLUMN) is None, (
+            assert column_info(engine, table, _TIER_COLUMN) is None, (
                 f"downgrade left coord.{table}.{_TIER_COLUMN} behind"
             )
-            assert _column_comment(engine, table, _LEGACY_COLUMN), (
+            assert column_comment(engine, table, _LEGACY_COLUMN), (
                 f"downgrade must restore pdaw_01's comment on coord.{table}."
                 f"{_LEGACY_COLUMN} — DROP COLUMN took it with the column, and a "
                 "bare re-ADD leaves the restored column undocumented"
@@ -991,13 +910,13 @@ def test_downgrade_restores_the_boolean_lossily_and_drops_the_new_table() -> Non
         # separately: only the parent's carries the "NULL is NOT false" warning
         # that pdaw_01 exists to state, and only the snapshot's explains why the
         # version row is the attributable record.
-        parent_legacy_comment = _column_comment(engine, _PARENT_TABLE, _LEGACY_COLUMN)
+        parent_legacy_comment = column_comment(engine, _PARENT_TABLE, _LEGACY_COLUMN)
         assert parent_legacy_comment is not None
         assert "NULL is NOT false" in parent_legacy_comment, (
             "the restored parent comment must keep pdaw_01's three-state "
             f"warning verbatim; got {parent_legacy_comment!r}"
         )
-        versions_legacy_comment = _column_comment(
+        versions_legacy_comment = column_comment(
             engine, _VERSIONS_TABLE, _LEGACY_COLUMN
         )
         assert versions_legacy_comment is not None
@@ -1017,7 +936,7 @@ def test_downgrade_restores_the_boolean_lossily_and_drops_the_new_table() -> Non
         }
         actual: dict[str, object] = {}
         for tier, expected in want.items():
-            got = _scalar(
+            got = scalar(
                 engine,
                 f"SELECT {_LEGACY_COLUMN} FROM coord.prompt_documents WHERE id = :id",
                 id=docs[tier],
@@ -1026,7 +945,7 @@ def test_downgrade_restores_the_boolean_lossily_and_drops_the_new_table() -> Non
             assert got is expected, (
                 f"tier {tier!r} downgraded to {got!r}, expected {expected!r}"
             )
-            got_child = _scalar(
+            got_child = scalar(
                 engine,
                 f"""
                 SELECT {_LEGACY_COLUMN} FROM coord.prompt_document_versions
@@ -1060,7 +979,7 @@ def test_downgrade_restores_the_boolean_lossily_and_drops_the_new_table() -> Non
         )
 
         # No row was destroyed by the walk.
-        assert _scalar(
+        assert scalar(
             engine,
             "SELECT count(*) FROM coord.prompt_documents WHERE tenant_id = :t",
             t=tenant,
@@ -1071,12 +990,12 @@ def test_downgrade_restores_the_boolean_lossily_and_drops_the_new_table() -> Non
         # `deny`, never as `allow`.
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         for table in (_PARENT_TABLE, _VERSIONS_TABLE):
-            found = _column(engine, table, _TIER_COLUMN)
+            found = column_info(engine, table, _TIER_COLUMN)
             assert found is not None and found[0] == _EXPECTED_TYPE
-            assert _column(engine, table, _LEGACY_COLUMN) is None
+            assert column_info(engine, table, _LEGACY_COLUMN) is None
         assert table_exists(engine, "coord", _KIND_TIER_TABLE)
 
-        round_tripped = _scalar(
+        round_tripped = scalar(
             engine,
             f"SELECT {_TIER_COLUMN} FROM coord.prompt_documents WHERE id = :id",
             id=docs["allow_with_notification"],

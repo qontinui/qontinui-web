@@ -47,6 +47,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     run_alembic,
+    table_constraints,
 )
 
 _REVISION_ID = "devconn_inst_01_device_connections_instance"
@@ -95,19 +96,6 @@ def _columns(engine: Engine) -> set[str]:
                 """
             ),
             {"table": _TABLE},
-        ).all()
-    return {r[0] for r in rows}
-
-
-def _constraints(engine: Engine) -> set[str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT conname FROM pg_constraint
-                 WHERE conrelid = 'coord.device_connections'::regclass
-                """
-            )
         ).all()
     return {r[0] for r in rows}
 
@@ -213,19 +201,16 @@ def test_devconn_inst_01_adds_instance_identity() -> None:
         assert {
             "ck_device_connections_instance_role",
             "ck_device_connections_port_range",
-        } <= _constraints(engine)
+        } <= set(table_constraints(engine, "device_connections"))
         assert index_exists(engine, _INDEX)
         # NOT VALID → VALIDATE must have completed, and the CONCURRENTLY build
         # must have produced a VALID index (an interrupted one is INVALID).
         with engine.connect() as conn:
-            unvalidated = conn.execute(
-                text(
-                    "SELECT conname FROM pg_constraint "
-                    "WHERE conrelid = 'coord.device_connections'::regclass "
-                    "AND conname LIKE 'ck_device_connections_%' "
-                    "AND NOT convalidated"
-                )
-            ).all()
+            unvalidated = [
+                name
+                for name, c in table_constraints(engine, "device_connections").items()
+                if name.startswith("ck_device_connections_") and not c.validated
+            ]
             index_valid = conn.execute(
                 text(
                     "SELECT indisvalid FROM pg_index "
@@ -278,7 +263,7 @@ def test_devconn_inst_01_adds_instance_identity() -> None:
                 "ck_device_connections_instance_role",
                 "ck_device_connections_port_range",
             }
-            & _constraints(engine)
+            & set(table_constraints(engine, "device_connections"))
         )
 
         # -- and comes back ----------------------------------------------------

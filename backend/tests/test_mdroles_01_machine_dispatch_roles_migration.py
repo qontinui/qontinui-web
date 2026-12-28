@@ -721,14 +721,6 @@ def test_upgrade_is_idempotent_and_up_down_up_leaves_no_residue() -> None:
         run_alembic(backend_root(), db_url, "downgrade", parent)
         assert not table_exists(engine, _SCHEMA, _TABLE)
         assert not table_exists(engine, _SCHEMA, _VERSIONS)
-        assert (
-            scalar(
-                engine,
-                "SELECT count(*) FROM pg_constraint WHERE conname = :c",
-                c=_UQ_MACHINE,
-            )
-            == 0
-        )
 
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         assert table_exists(engine, _SCHEMA, _VERSIONS)

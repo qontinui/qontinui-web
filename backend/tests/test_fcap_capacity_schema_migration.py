@@ -48,6 +48,7 @@ from tests._alembic_harness import (
     load_revision_module,
     recorded_sql,
     run_alembic,
+    table_constraints,
     table_exists,
 )
 
@@ -281,17 +282,12 @@ def _assert_advice_log_present(engine: Engine) -> None:
         assert info is not None, f"{_ADVICE}.{name} missing"
         assert (info[0], info[1]) == (pg_type, nullable), f"{_ADVICE}.{name}: {info}"
     assert index_exists(engine, _ADVICE_INDEX)
-    with engine.connect() as conn:
-        fks = conn.execute(
-            text(
-                """
-                SELECT count(*) FROM pg_constraint
-                 WHERE conrelid = 'coord.capacity_advice_log'::regclass
-                   AND contype = 'f'
-                """
-            )
-        ).scalar_one()
-    assert fks == 0, (
+    fks = [
+        name
+        for name, c in table_constraints(engine, "capacity_advice_log").items()
+        if c.kind == "f"
+    ]
+    assert fks == [], (
         "an append-only log carries no FK (computer_id's waits on web#1598)"
     )
     src3 = _source()

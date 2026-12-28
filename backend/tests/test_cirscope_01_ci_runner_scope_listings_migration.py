@@ -36,7 +36,10 @@ from tests._alembic_harness import (
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
+    scalar,
+    table_constraints,
     table_exists,
+    table_indexes,
 )
 
 _REVISION_ID = "cirscope_01_ci_runner_scope_listings"
@@ -106,33 +109,10 @@ def _column_defaults(engine: Engine) -> dict[str, object]:
 
 
 def _constraints(engine: Engine) -> dict[str, tuple[str, str]]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT conname, contype::text, pg_get_constraintdef(oid)
-                  FROM pg_constraint
-                 WHERE conrelid = to_regclass('coord.' || :table)
-                   AND contype <> 'n'
-                """
-            ),
-            {"table": _TABLE},
-        ).all()
-    return {name: (contype, definition) for name, contype, definition in rows}
-
-
-def _indexes(engine: Engine) -> dict[str, str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT indexname, indexdef FROM pg_indexes
-                 WHERE schemaname = 'coord' AND tablename = :table
-                """
-            ),
-            {"table": _TABLE},
-        ).all()
-    return {str(name): str(definition) for name, definition in rows}
+    return {
+        name: (c.kind, c.definition)
+        for name, c in table_constraints(engine, _TABLE).items()
+    }
 
 
 def _table_comment(engine: Engine) -> str | None:
@@ -152,16 +132,11 @@ def _assert_shape(engine: Engine) -> None:
         "listed_at": None,
     }
     assert _constraints(engine) == _EXPECTED_CONSTRAINTS
-    assert _indexes(engine) == _EXPECTED_INDEXES
+    assert table_indexes(engine, _TABLE) == _EXPECTED_INDEXES
     comment = _table_comment(engine)
     assert comment is not None and "COMPLETE" in comment
     assert "UNKNOWN" in comment
     _assert_owner_only(engine)
-
-
-def _scalar(engine: Engine, sql: str, params: dict[str, object]) -> object:
-    with engine.connect() as conn:
-        return conn.execute(text(sql), params).scalar_one()
 
 
 def _assert_owner_only(engine: Engine) -> None:
@@ -170,15 +145,15 @@ def _assert_owner_only(engine: Engine) -> None:
     # Non-vacuity: both roles exist, and coord's default privileges grant them
     # on a new table, so their absence below is the REVOKE's doing.
     assert (
-        _scalar(
+        scalar(
             engine,
             "SELECT count(*) FROM pg_roles WHERE rolname = ANY(:roles)",
-            {"roles": list(_TENANT_ROLES)},
+            roles=list(_TENANT_ROLES),
         )
         == 2
     )
     assert (
-        _scalar(
+        scalar(
             engine,
             """
             SELECT count(DISTINCT r.rolname)
@@ -191,17 +166,20 @@ def _assert_owner_only(engine: Engine) -> None:
                AND n.nspname = 'coord' AND d.defaclobjtype = 'r'
                AND r.rolname = ANY(:roles)
             """,
-            {"rel": rel, "roles": list(_TENANT_ROLES)},
+            rel=rel,
+            roles=list(_TENANT_ROLES),
         )
         == 2
     )
     for role in _TENANT_ROLES:
         for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
             assert (
-                _scalar(
+                scalar(
                     engine,
                     "SELECT has_table_privilege(:role, :rel, :privilege)",
-                    {"role": role, "rel": rel, "privilege": privilege},
+                    role=role,
+                    rel=rel,
+                    privilege=privilege,
                 )
                 is False
             ), (role, privilege)
@@ -209,7 +187,7 @@ def _assert_owner_only(engine: Engine) -> None:
 
 def _assert_absent(engine: Engine) -> None:
     assert not table_exists(engine, "coord", _TABLE), f"coord.{_TABLE} is present"
-    assert _indexes(engine) == {}, f"coord.{_TABLE} left indexes behind"
+    assert table_indexes(engine, _TABLE) == {}, f"coord.{_TABLE} left indexes behind"
 
 
 def _execute(engine: Engine, sql: str, params: dict[str, object]) -> None:

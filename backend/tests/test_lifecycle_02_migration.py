@@ -37,6 +37,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     load_revision_module,
     run_alembic,
+    table_constraints,
 )
 
 _REVISION_ID = "lifecycle_02_session_message_leases_tenant_fk"
@@ -73,17 +74,11 @@ def _exec(engine: Engine, sql: str, params: dict[str, Any] | None = None) -> Any
 
 
 def _tenant_keys(engine: Engine) -> list[tuple[str, str, bool]]:
-    rows = _exec(
-        engine,
-        """
-        SELECT c.conname, pg_get_constraintdef(c.oid), c.convalidated
-          FROM pg_constraint c
-         WHERE c.conrelid = 'coord.session_message_leases'::regclass
-           AND c.contype = 'f'
-           AND c.confrelid = 'coord.tenants'::regclass
-        """,
-    ).fetchall()
-    return [(r[0], r[1], r[2]) for r in rows]
+    return [
+        (name, c.definition, c.validated)
+        for name, c in table_constraints(engine, "session_message_leases").items()
+        if c.kind == "f" and " REFERENCES coord.tenants(" in c.definition
+    ]
 
 
 def _insert_tenant(engine: Engine) -> uuid.UUID:

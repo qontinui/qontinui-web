@@ -53,7 +53,9 @@ from tests._alembic_harness import (
     ephemeral_database,
     load_revision_module,
     run_alembic,
+    table_constraints,
     table_exists,
+    table_indexes,
 )
 from tests.test_coord_session_census_01_migration import (
     _EXPECTED_DEVICE_COLUMNS as _CENSUS_01_DEVICE_COLUMNS,
@@ -687,41 +689,7 @@ def _index_state(engine: Engine, name: str) -> tuple[bool, bool, str, str] | Non
 
 def _table_constraints(engine: Engine, table: str) -> dict[str, str]:
     """Every constraint on ``coord.<table>``, name -> pg_get_constraintdef."""
-    with engine.begin() as conn:
-        conn.execute(text(_CATALOG_SEARCH_PATH))
-        rows = conn.execute(
-            text(
-                """
-                SELECT c.conname, pg_get_constraintdef(c.oid)
-                  FROM pg_constraint c
-                  JOIN pg_class t ON t.oid = c.conrelid
-                  JOIN pg_namespace n ON n.oid = t.relnamespace
-                 WHERE n.nspname = 'coord' AND t.relname = :table
-                """
-            ),
-            {"table": table},
-        ).all()
-    return {row[0]: row[1] for row in rows}
-
-
-def _table_indexes(engine: Engine, table: str) -> dict[str, str]:
-    """Every index on ``coord.<table>``, name -> pg_get_indexdef."""
-    with engine.begin() as conn:
-        conn.execute(text(_CATALOG_SEARCH_PATH))
-        rows = conn.execute(
-            text(
-                """
-                SELECT c.relname, pg_get_indexdef(i.indexrelid)
-                  FROM pg_index i
-                  JOIN pg_class c ON c.oid = i.indexrelid
-                  JOIN pg_class t ON t.oid = i.indrelid
-                  JOIN pg_namespace n ON n.oid = t.relnamespace
-                 WHERE n.nspname = 'coord' AND t.relname = :table
-                """
-            ),
-            {"table": table},
-        ).all()
-    return {row[0]: row[1] for row in rows}
+    return {name: c.definition for name, c in table_constraints(engine, table).items()}
 
 
 def _constraint_def(engine: Engine, table: str, name: str) -> str | None:
@@ -761,7 +729,7 @@ def _assert_revision_present(engine: Engine) -> None:
         assert _table_constraints(engine, table) == _NEW_TABLE_CONSTRAINTS[table], (
             f"coord.{table}'s constraint set moved"
         )
-        assert _table_indexes(engine, table) == _NEW_TABLE_INDEX_DEFS[table], (
+        assert table_indexes(engine, table) == _NEW_TABLE_INDEX_DEFS[table], (
             f"coord.{table}'s index set moved"
         )
     for name in _NEW_TABLE_INDEXES:

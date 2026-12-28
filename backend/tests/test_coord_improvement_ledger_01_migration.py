@@ -31,6 +31,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     run_alembic,
+    table_constraints,
     table_exists,
 )
 
@@ -577,17 +578,10 @@ def test_no_row_can_reference_another_tenants_row(conn: Connection) -> None:
 def test_every_check_has_a_refusing_case(conn: Connection) -> None:
     """A CHECK no test refuses is a CHECK nobody has seen work."""
     declared = {
-        str(name)
-        for name in conn.execute(
-            text(
-                "SELECT c.conname FROM pg_constraint c "
-                "JOIN pg_class t ON t.oid = c.conrelid "
-                "JOIN pg_namespace n ON n.oid = t.relnamespace "
-                "WHERE n.nspname = 'coord' AND c.contype = 'c' "
-                "AND t.relname = ANY(:tables)"
-            ),
-            {"tables": list(_TABLES)},
-        ).scalars()
+        name
+        for table in _TABLES
+        for name, c in table_constraints(conn.engine, table).items()
+        if c.kind == "c"
     }
     exercised = {
         f"ck_{table}_{constraint}"

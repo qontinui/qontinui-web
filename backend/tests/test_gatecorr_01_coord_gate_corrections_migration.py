@@ -47,6 +47,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     run_alembic,
+    table_constraints,
     table_exists,
 )
 
@@ -177,17 +178,11 @@ def _columns(engine: Engine) -> dict[str, tuple[str, str]]:
 
 
 def _foreign_keys(engine: Engine) -> set[str]:
-    with engine.connect() as conn:
-        return {
-            r[0]
-            for r in conn.execute(
-                text(
-                    "SELECT conname FROM pg_constraint "
-                    "WHERE conrelid = 'coord.gate_corrections'::regclass "
-                    "AND contype = 'f'"
-                )
-            )
-        }
+    return {
+        name
+        for name, c in table_constraints(engine, "gate_corrections").items()
+        if c.kind == "f"
+    }
 
 
 def _insert(engine: Engine, **overrides: object) -> uuid.UUID:

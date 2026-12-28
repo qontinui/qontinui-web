@@ -39,7 +39,9 @@ from tests._alembic_harness import (
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
+    table_constraints,
     table_exists,
+    table_indexes,
 )
 
 _REVISION_ID = "plan_library_01_work_artifacts"
@@ -162,32 +164,12 @@ _PG_SKIP = pytest.mark.skipif(
 )
 
 
-def _index_defs(engine: Engine, table: str) -> dict[str, str]:
-    sql = text(
-        """
-        SELECT indexname, indexdef
-          FROM pg_indexes
-         WHERE schemaname = 'agent' AND tablename = :table
-        """
-    )
-    with engine.connect() as conn:
-        return {r.indexname: r.indexdef for r in conn.execute(sql, {"table": table})}
-
-
 def _constraint_names(engine: Engine, table: str, contype: str) -> set[str]:
-    sql = text(
-        """
-        SELECT con.conname
-          FROM pg_constraint con
-          JOIN pg_class rel ON rel.oid = con.conrelid
-          JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
-         WHERE nsp.nspname = 'agent'
-           AND rel.relname = :table
-           AND con.contype = :contype
-        """
-    )
-    with engine.connect() as conn:
-        return {r[0] for r in conn.execute(sql, {"table": table, "contype": contype})}
+    return {
+        name
+        for name, c in table_constraints(engine, table, "agent").items()
+        if c.kind == contype
+    }
 
 
 def _insert_artifact(
@@ -269,7 +251,7 @@ def test_upgrade_downgrade_upgrade_round_trip() -> None:
             assert table_exists(engine, "agent", table), table
 
         # ── shape ────────────────────────────────────────────────────────
-        indexes = _index_defs(engine, "work_artifacts")
+        indexes = table_indexes(engine, "work_artifacts", "agent")
         assert "uq_work_artifacts_identity" in indexes
         identity = indexes["uq_work_artifacts_identity"]
         assert "UNIQUE" in identity
@@ -285,11 +267,11 @@ def test_upgrade_downgrade_upgrade_round_trip() -> None:
         assert "gin" in indexes["ix_work_artifacts_search_tsv"].lower()
         assert "(search_tsv)" in indexes["ix_work_artifacts_search_tsv"]
 
-        version_indexes = _index_defs(engine, "work_artifact_versions")
+        version_indexes = table_indexes(engine, "work_artifact_versions", "agent")
         assert "uq_work_artifact_versions_doc_version" in version_indexes
         assert "UNIQUE" in version_indexes["uq_work_artifact_versions_doc_version"]
 
-        edge_indexes = _index_defs(engine, "work_artifact_edges")
+        edge_indexes = table_indexes(engine, "work_artifact_edges", "agent")
         # ``plan_library_12_followup_identity_is_the_note`` replaced this
         # revision's full pair index at head with one narrowed to every relation
         # but the follow-up: a follow-up is identified by its note, not by the
@@ -319,27 +301,12 @@ def test_upgrade_downgrade_upgrade_round_trip() -> None:
         )
 
         # work_unit_slug carries NO foreign key — coord owns work units.
-        with engine.connect() as conn:
-            fk_columns = {
-                r[0]
-                for r in conn.execute(
-                    text(
-                        """
-                        SELECT att.attname
-                          FROM pg_constraint con
-                          JOIN pg_class rel ON rel.oid = con.conrelid
-                          JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
-                          JOIN unnest(con.conkey) AS k(attnum) ON true
-                          JOIN pg_attribute att
-                            ON att.attrelid = con.conrelid
-                           AND att.attnum = k.attnum
-                         WHERE nsp.nspname = 'agent'
-                           AND rel.relname = 'work_artifacts'
-                           AND con.contype = 'f'
-                        """
-                    )
-                )
-            }
+        fk_columns = {
+            column
+            for c in table_constraints(engine, "work_artifacts", "agent").values()
+            if c.kind == "f"
+            for column in c.columns
+        }
         assert "work_unit_slug" not in fk_columns
         assert "organization_id" not in fk_columns
 

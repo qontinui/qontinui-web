@@ -65,6 +65,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     load_revision_module,
+    primary_key,
     run_alembic,
     table_exists,
 )
@@ -278,20 +279,6 @@ def _constraint_def(engine: Engine, name: str) -> str | None:
     return None if state is None else state.definition
 
 
-def _primary_key_def(engine: Engine) -> str:
-    with engine.connect() as conn:
-        return str(
-            conn.execute(
-                text(
-                    "SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c "
-                    "WHERE c.conrelid = 'coord.test_result_heads'::regclass "
-                    "AND c.contype = 'p'"
-                )
-            ).scalar()
-            or ""
-        )
-
-
 def _index_def(engine: Engine, name: str) -> str:
     with engine.connect() as conn:
         return str(
@@ -332,7 +319,7 @@ def test_ledger_round_trips_and_serves_the_two_newest_heads_read() -> None:
                     info,
                 )
         assert _is_identity_always(engine), "id must be GENERATED ALWAYS AS IDENTITY"
-        assert _primary_key_def(engine) == "PRIMARY KEY (id)", (
+        assert primary_key(engine, "test_result_heads") == "PRIMARY KEY (id)", (
             "a SINGLE-column surrogate key: coord's retention prune_sql batches "
             "over one pk column"
         )

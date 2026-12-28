@@ -51,6 +51,7 @@ from tests._alembic_harness import (
     is_superuser,
     run_alembic,
     scalar,
+    table_constraints,
     table_exists,
     upgrade_execute_calls,
 )
@@ -387,14 +388,7 @@ def test_no_rewrite_and_both_constraints_end_validated(
     assert before == after, "the upgrade rewrote coord.test_coverage_map"
     assert _convalidated(engine, _CHECK)
     assert _convalidated(engine, _FK)
-    fk = str(
-        scalar(
-            engine,
-            "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
-            "WHERE conrelid = 'coord.test_coverage_map'::regclass AND conname = :n",
-            n=_FK,
-        )
-    )
+    fk = table_constraints(engine, "test_coverage_map")[_FK].definition
     assert fk.startswith("FOREIGN KEY (map_id, repo, head_sha) "), fk
     assert (
         "REFERENCES coord.test_coverage_maps(id, repo, head_sha) ON DELETE CASCADE"
@@ -540,23 +534,12 @@ def test_downgrade_then_reupgrade() -> None:
     with ephemeral_database(url, "coord_test_coverage_maps_01_rt") as (engine, db_url):
         run_alembic(root, db_url, "upgrade", _PARENT_REVISION_ID)
         parent_cols = set(_columns(engine, _ROWS))
-        parent_constraints = scalar(
-            engine,
-            "SELECT string_agg(conname, ',' ORDER BY conname) FROM pg_constraint "
-            "WHERE conrelid = 'coord.test_coverage_map'::regclass",
-        )
+        parent_constraints = set(table_constraints(engine, "test_coverage_map"))
         run_alembic(root, db_url, "upgrade", _REVISION_ID)
         run_alembic(root, db_url, "downgrade", _PARENT_REVISION_ID)
         assert not table_exists(engine, "coord", _MAPS)
         assert set(_columns(engine, _ROWS)) == parent_cols
-        assert (
-            scalar(
-                engine,
-                "SELECT string_agg(conname, ',' ORDER BY conname) FROM pg_constraint "
-                "WHERE conrelid = 'coord.test_coverage_map'::regclass",
-            )
-            == parent_constraints
-        )
+        assert set(table_constraints(engine, "test_coverage_map")) == parent_constraints
         assert not index_exists(engine, _MAP_TEST_INDEX)
         assert index_exists(engine, _LEGACY_UNIQUE)
         run_alembic(root, db_url, "upgrade", _REVISION_ID)

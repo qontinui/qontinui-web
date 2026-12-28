@@ -53,6 +53,7 @@ from tests._alembic_harness import (
     load_revision_module,
     run_alembic,
     scalar,
+    table_constraints,
     table_exists,
 )
 
@@ -503,15 +504,7 @@ def test_table_shape_and_both_partial_indexes() -> None:
                 is True
             ), f"{index} is not valid"
 
-        assert (
-            scalar(
-                engine,
-                "SELECT contype::text FROM pg_constraint WHERE conname = :c "
-                f"AND conrelid = 'coord.{_TABLE}'::regclass",
-                c=_UNIQUE,
-            )
-            == "u"
-        )
+        assert table_constraints(engine, _TABLE)[_UNIQUE].kind == "u"
 
 
 @_needs_pg

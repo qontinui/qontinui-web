@@ -28,6 +28,8 @@ from tests._alembic_harness import (
     load_revision_module,
     recorded_sql,
     run_alembic,
+    table_columns,
+    table_constraints,
 )
 
 _REVISION_ID = "capmodel_01"
@@ -176,33 +178,8 @@ def _catalog_shape(
     engine: Engine, table: str
 ) -> tuple[list[tuple[str, str]], list[str]]:
     """Every column (name, type) in order, and every constraint name, of a table."""
-    with engine.connect() as conn:
-        columns = [
-            (str(name), str(data_type))
-            for name, data_type in conn.execute(
-                text(
-                    "SELECT column_name::text, data_type::text "
-                    "FROM information_schema.columns "
-                    "WHERE table_schema = 'coord' AND table_name = :t "
-                    "ORDER BY ordinal_position"
-                ),
-                {"t": table},
-            ).all()
-        ]
-        constraints = [
-            str(name)
-            for name in conn.execute(
-                text(
-                    "SELECT c.conname::text FROM pg_constraint c "
-                    "JOIN pg_class r ON r.oid = c.conrelid "
-                    "JOIN pg_namespace n ON n.oid = r.relnamespace "
-                    "WHERE n.nspname = 'coord' AND r.relname = :t "
-                    "ORDER BY c.conname"
-                ),
-                {"t": table},
-            ).scalars()
-        ]
-    return columns, constraints
+    columns = [(name, info[0]) for name, info in table_columns(engine, table).items()]
+    return columns, list(table_constraints(engine, table))
 
 
 def _assert_check_violation(

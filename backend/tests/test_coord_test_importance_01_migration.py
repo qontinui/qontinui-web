@@ -69,7 +69,9 @@ from tests._alembic_harness import (
     load_revision_module,
     run_alembic,
     scalar,
+    table_constraints,
     table_exists,
+    table_indexes,
     upgrade_execute_calls,
 )
 
@@ -600,36 +602,7 @@ def _columns(
 
 
 def _constraints(engine: Engine, table: str) -> dict[str, str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT conname, pg_get_constraintdef(oid)
-                  FROM pg_constraint
-                 WHERE conrelid = to_regclass('coord.' || :table)
-                   AND contype <> 'n'
-                """
-            ),
-            {"table": table},
-        ).all()
-    # contype 'n' excluded: PostgreSQL 18 records each NOT NULL as a named
-    # pg_constraint row; nullability is asserted through the column read.
-    return {r[0]: r[1] for r in rows}
-
-
-def _indexes(engine: Engine, table: str) -> dict[str, str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT indexname, indexdef
-                  FROM pg_indexes
-                 WHERE schemaname = 'coord' AND tablename = :table
-                """
-            ),
-            {"table": table},
-        ).all()
-    return {r[0]: r[1] for r in rows}
+    return {name: c.definition for name, c in table_constraints(engine, table).items()}
 
 
 def _invalid_indexes(engine: Engine) -> list[str]:
@@ -735,7 +708,7 @@ def _assert_full_shape(engine: Engine, when: str) -> None:
             f"{when}: coord.{table} constraints differ"
         )
     for table, expected_indexes in _INDEXES.items():
-        assert _indexes(engine, table) == expected_indexes, (
+        assert table_indexes(engine, table) == expected_indexes, (
             f"{when}: coord.{table} indexes differ"
         )
     assert _invalid_indexes(engine) == [], f"{when}: invalid or unready indexes"

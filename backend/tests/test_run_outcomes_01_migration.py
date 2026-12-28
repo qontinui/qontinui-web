@@ -58,6 +58,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     load_revision_module,
+    primary_key,
     run_alembic,
     scalar,
     table_exists,
@@ -407,13 +408,8 @@ def test_table_shape_key_and_indexes() -> None:
             )
         assert set(got) == {c[0] for c in _COLUMNS}, f"unexpected columns {set(got)}"
 
-        pk = scalar(
-            engine,
-            "SELECT string_agg(a.attname, ',') FROM pg_constraint c "
-            "JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey) "
-            "WHERE c.conrelid = 'coord.run_outcomes'::regclass AND c.contype = 'p'",
-        )
-        assert pk == "id"
+        pk = primary_key(engine, _TABLE)
+        assert pk == "PRIMARY KEY (id)"
 
         latest_def = scalar(
             engine,

@@ -55,6 +55,8 @@ from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
+    column_comment,
+    column_info,
     ephemeral_database,
     run_alembic,
 )
@@ -131,41 +133,6 @@ def _load_revision_module() -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-def _column(
-    engine: Engine, table: str, column: str
-) -> tuple[str, str, str | None] | None:
-    """``(data_type, is_nullable, column_default)`` for the column, or None."""
-    sql = text(
-        """
-        SELECT data_type, is_nullable, column_default
-          FROM information_schema.columns
-         WHERE table_schema = 'coord'
-           AND table_name = :table
-           AND column_name = :column
-        """
-    )
-    with engine.connect() as conn:
-        row = conn.execute(sql, {"table": table, "column": column}).fetchone()
-    return (row[0], row[1], row[2]) if row else None
-
-
-def _column_comment(engine: Engine, table: str, column: str) -> str | None:
-    with engine.connect() as conn:
-        return conn.execute(
-            text(
-                """
-                SELECT col_description(att.attrelid, att.attnum)
-                  FROM pg_attribute att
-                 WHERE att.attrelid = to_regclass('coord.' || :table)
-                   AND att.attname = :column
-                   AND att.attnum > 0
-                   AND NOT att.attisdropped
-                """
-            ),
-            {"table": table, "column": column},
-        ).scalar()
 
 
 def _insert_document(
@@ -373,10 +340,10 @@ def test_both_tables_lose_the_boolean_and_keep_the_tier():
         _assert_ok(_upgrade_to(url, _REVISION_ID), f"upgrade {_REVISION_ID}")
 
         for table in (_PARENT_TABLE, _VERSIONS_TABLE):
-            assert _column(engine, table, _LEGACY_COLUMN) is None, (
+            assert column_info(engine, table, _LEGACY_COLUMN) is None, (
                 f"coord.{table}.{_LEGACY_COLUMN} survived the upgrade"
             )
-            tier = _column(engine, table, _TIER_COLUMN)
+            tier = column_info(engine, table, _TIER_COLUMN)
             assert tier is not None, f"coord.{table}.{_TIER_COLUMN} went missing"
             data_type, is_nullable, default = tier
             assert data_type == "text"
@@ -463,7 +430,7 @@ def test_class_c_refuses_and_leaves_the_column_present():
 
         # And the column must still be there on BOTH tables — nothing half-done.
         for table in (_PARENT_TABLE, _VERSIONS_TABLE):
-            assert _column(engine, table, _LEGACY_COLUMN) is not None, (
+            assert column_info(engine, table, _LEGACY_COLUMN) is not None, (
                 f"coord.{table}.{_LEGACY_COLUMN} was dropped despite the refusal"
             )
 
@@ -512,7 +479,7 @@ def test_allow_with_notification_is_never_a_conflict_under_either_boolean():
             "allow_with_notification",
         )
         for table in (_PARENT_TABLE, _VERSIONS_TABLE):
-            assert _column(engine, table, _LEGACY_COLUMN) is None
+            assert column_info(engine, table, _LEGACY_COLUMN) is None
 
 
 @_needs_pg
@@ -555,7 +522,7 @@ def test_a_conflict_only_in_the_versions_table_still_drops_nothing():
 
         # The parent's drop must have been rolled back with the refusal.
         for table in (_PARENT_TABLE, _VERSIONS_TABLE):
-            assert _column(engine, table, _LEGACY_COLUMN) is not None, (
+            assert column_info(engine, table, _LEGACY_COLUMN) is not None, (
                 f"coord.{table}.{_LEGACY_COLUMN} stayed dropped after a refusal "
                 "in a later table — the upgrade is not atomic across _TABLES"
             )
@@ -588,11 +555,11 @@ def test_round_trip_restores_column_comments_and_destroys_no_rows():
         )
 
         for table in (_PARENT_TABLE, _VERSIONS_TABLE):
-            assert _column(engine, table, _LEGACY_COLUMN) is not None, (
+            assert column_info(engine, table, _LEGACY_COLUMN) is not None, (
                 f"coord.{table}.{_LEGACY_COLUMN} was not restored by downgrade"
             )
             assert (
-                _column_comment(engine, table, _LEGACY_COLUMN)
+                column_comment(engine, table, _LEGACY_COLUMN)
                 == _EXPECTED_COMMENTS[table]
             ), f"coord.{table}.{_LEGACY_COLUMN} lost its comment on the way down"
 
@@ -633,7 +600,7 @@ def test_round_trip_restores_column_comments_and_destroys_no_rows():
 
         _assert_ok(_upgrade_to(url, _REVISION_ID), "re-upgrade")
         for table in (_PARENT_TABLE, _VERSIONS_TABLE):
-            assert _column(engine, table, _LEGACY_COLUMN) is None
+            assert column_info(engine, table, _LEGACY_COLUMN) is None
 
 
 @_needs_pg
@@ -652,5 +619,5 @@ def test_upgrade_is_rerunnable_against_an_already_upgraded_database():
                 module.upgrade()  # must be a clean no-op, not an error
 
         for table in (_PARENT_TABLE, _VERSIONS_TABLE):
-            assert _column(engine, table, _LEGACY_COLUMN) is None
-            assert _column(engine, table, _TIER_COLUMN) is not None
+            assert column_info(engine, table, _LEGACY_COLUMN) is None
+            assert column_info(engine, table, _TIER_COLUMN) is not None

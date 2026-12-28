@@ -34,6 +34,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     run_alembic,
+    table_constraints,
     table_exists,
     upgrade_execute_calls,
 )
@@ -276,17 +277,10 @@ def test_table_has_its_columns_constraints_and_comment(
             ),
             {"table": table},
         ).all()
-        constraints = conn.execute(
-            text(
-                """
-                SELECT conname, contype::text, pg_get_constraintdef(oid)
-                  FROM pg_constraint
-                 WHERE conrelid = CAST(:table AS regclass)
-                   AND contype <> 'n'
-                """
-            ),
-            {"table": f"coord.{table}"},
-        ).all()
+        constraints = [
+            (name, c.kind, c.definition)
+            for name, c in table_constraints(migrated, table).items()
+        ]
         comment = conn.execute(
             text("SELECT obj_description(CAST(:table AS regclass), 'pg_class')"),
             {"table": f"coord.{table}"},

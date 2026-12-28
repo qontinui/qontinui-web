@@ -46,7 +46,9 @@ from tests._alembic_harness import (
     declared_parent_revision_id,
     ephemeral_database,
     index_exists,
+    primary_key,
     run_alembic,
+    scalar,
     table_exists,
     upgrade_execute_calls,
 )
@@ -241,11 +243,6 @@ def _refused_at(engine: Engine, row: dict[str, object], constraint: str) -> None
     assert got == constraint, f"refused at {got!r}, expected {constraint!r}"
 
 
-def _scalar(engine: Engine, sql: str, **params: object) -> object:
-    with engine.connect() as conn:
-        return conn.execute(text(sql), params).scalar_one()
-
-
 @pytest.fixture(scope="module")
 def decisions_db() -> Iterator[Engine]:
     """One ephemeral database upgraded to the revision, shared by the row tests.
@@ -276,7 +273,7 @@ def test_the_column_contract_comments_and_indexes(decisions_db: Engine) -> None:
     assert "'{}'::text[]" in str(cols["reasons"][2]), cols["reasons"]
     assert "now()" in str(cols["ingested_at"][2]), cols["ingested_at"]
 
-    identity = _scalar(
+    identity = scalar(
         engine,
         "SELECT is_identity || '/' || identity_generation "
         "FROM information_schema.columns "
@@ -284,15 +281,10 @@ def test_the_column_contract_comments_and_indexes(decisions_db: Engine) -> None:
         t=_TABLE,
     )
     assert identity == "YES/ALWAYS", identity
-    pk = _scalar(
-        engine,
-        "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
-        "WHERE conrelid = to_regclass('coord.test_selection_decisions') "
-        "AND contype = 'p'",
-    )
+    pk = primary_key(engine, _TABLE)
     assert pk == "PRIMARY KEY (id)", pk
 
-    table_comment = _scalar(
+    table_comment = scalar(
         engine, "SELECT obj_description(to_regclass('coord.test_selection_decisions'))"
     )
     assert table_comment == comment_body_from_source(
@@ -303,7 +295,7 @@ def test_the_column_contract_comments_and_indexes(decisions_db: Engine) -> None:
         assert index_exists(engine, index), f"missing index {index}"
     defs = {
         name: str(
-            _scalar(
+            scalar(
                 engine,
                 "SELECT indexdef FROM pg_indexes "
                 "WHERE schemaname = 'coord' AND indexname = :n",
@@ -463,12 +455,12 @@ def test_the_partial_unique_is_the_ingest_conflict_target(decisions_db: Engine) 
     _refused_at(
         engine, _row(check_run_id=5000), "uq_test_selection_decisions_repo_check_run"
     )
-    before = _scalar(
+    before = scalar(
         engine, f"SELECT count(*) FROM coord.{_TABLE} WHERE check_run_id IS NULL"
     )
     _insert(engine, _shadow())
     _insert(engine, _shadow())
-    after = _scalar(
+    after = scalar(
         engine, f"SELECT count(*) FROM coord.{_TABLE} WHERE check_run_id IS NULL"
     )
     assert int(str(after)) == int(str(before)) + 2

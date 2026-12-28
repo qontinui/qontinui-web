@@ -126,6 +126,7 @@ from tests._alembic_harness import (
     index_exists,
     load_revision_module,
     run_alembic,
+    table_constraints,
     table_exists,
 )
 
@@ -340,21 +341,11 @@ def test_the_table_lands_with_exactly_the_declared_columns_and_no_tenant_id() ->
         # `source_tenant_id` is audit only, and deliberately unconstrained: an FK
         # to coord.tenants would turn coord's warn-and-continue seeding into a
         # hard failure. The PK is the only constraint this table is meant to have.
-        with engine.connect() as conn:
-            constraints = {
-                (row[0], row[1])
-                for row in conn.execute(
-                    text(
-                        """
-                        SELECT conname, contype FROM pg_constraint
-                         WHERE conrelid = to_regclass(:t)
-                        """
-                    ),
-                    {"t": _QUALIFIED},
-                )
-            }
-        assert constraints == {(f"{_TABLE}_pkey", "p")}, (
-            f"unexpected constraints on {_QUALIFIED}: {sorted(constraints)}"
+        constraints = {
+            name: c.kind for name, c in table_constraints(engine, _TABLE).items()
+        }
+        assert constraints == {f"{_TABLE}_pkey": "p"}, (
+            f"unexpected constraints on {_QUALIFIED}: {constraints}"
         )
 
 

@@ -52,8 +52,10 @@ from tests._alembic_harness import (
     comment_body_from_source,
     ephemeral_database,
     load_revision_module,
+    primary_key,
     run_alembic,
     scalar,
+    table_constraints,
     table_exists,
 )
 
@@ -348,19 +350,8 @@ def test_table_shape_and_key() -> None:
                 )
         assert set(got) == {c[0] for c in _COLUMNS}, f"unexpected columns {set(got)}"
 
-        pk = scalar(
-            engine,
-            f"""
-            SELECT string_agg(a.attname, ',' ORDER BY k.ord)
-              FROM pg_constraint c
-              CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)
-              JOIN pg_attribute a
-                ON a.attrelid = c.conrelid AND a.attnum = k.attnum
-             WHERE c.conrelid = 'coord.{_TABLE}'::regclass
-               AND c.contype = 'p'
-            """,
-        )
-        assert pk == "tenant_id,repo,pool"
+        pk = primary_key(engine, _TABLE)
+        assert pk == "PRIMARY KEY (tenant_id, repo, pool)"
 
 
 @_needs_pg
@@ -438,32 +429,17 @@ def test_tenant_fk_cascades_on_tenant_delete() -> None:
     with ephemeral_database(admin_database_url(), "cpb01_fk") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
 
-        with engine.connect() as conn:
-            fks = conn.execute(
-                text(
-                    f"""
-                    SELECT con.conname,
-                           con.confdeltype::text,
-                           tn.nspname || '.' || tc.relname,
-                           (SELECT string_agg(a.attname, ',')
-                              FROM pg_attribute a
-                             WHERE a.attrelid = con.conrelid
-                               AND a.attnum = ANY (con.conkey)),
-                           (SELECT string_agg(a.attname, ',')
-                              FROM pg_attribute a
-                             WHERE a.attrelid = con.confrelid
-                               AND a.attnum = ANY (con.confkey))
-                      FROM pg_constraint con
-                      JOIN pg_class tc ON tc.oid = con.confrelid
-                      JOIN pg_namespace tn ON tn.oid = tc.relnamespace
-                     WHERE con.conrelid = 'coord.{_TABLE}'::regclass
-                       AND con.contype = 'f'
-                    """
-                )
-            ).all()
-        # confdeltype 'c' is ON DELETE CASCADE.
-        assert [tuple(r) for r in fks] == [
-            (f"{_TABLE}_tenant_id_fkey", "c", "coord.tenants", "tenant_id", "tenant_id")
+        fks = [
+            (name, c.definition)
+            for name, c in table_constraints(engine, _TABLE).items()
+            if c.kind == "f"
+        ]
+        assert fks == [
+            (
+                f"{_TABLE}_tenant_id_fkey",
+                "FOREIGN KEY (tenant_id) REFERENCES coord.tenants(tenant_id) "
+                "ON DELETE CASCADE",
+            )
         ]
 
         _seed_tenant(engine, _TENANT)

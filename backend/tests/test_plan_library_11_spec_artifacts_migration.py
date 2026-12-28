@@ -50,6 +50,8 @@ from tests._alembic_harness import (
     ephemeral_database,
     load_revision_module,
     run_alembic,
+    table_constraints,
+    table_indexes,
 )
 
 _REVISION_ID = "plan_library_11_spec_artifacts"
@@ -140,28 +142,11 @@ _PG_SKIP = pytest.mark.skipif(
 
 
 def _checks(engine: Engine, table: str) -> dict[str, str]:
-    sql = text(
-        """
-        SELECT con.conname AS name, pg_get_constraintdef(con.oid) AS clause
-          FROM pg_constraint con
-          JOIN pg_class rel ON rel.oid = con.conrelid
-          JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
-         WHERE nsp.nspname = 'agent'
-           AND rel.relname = :table
-           AND con.contype = 'c'
-        """
-    )
-    with engine.connect() as conn:
-        return {row.name: row.clause for row in conn.execute(sql, {"table": table})}
-
-
-def _index_names(engine: Engine) -> set[str]:
-    sql = text(
-        "SELECT indexname FROM pg_indexes "
-        "WHERE schemaname = 'agent' AND tablename = 'work_artifacts'"
-    )
-    with engine.connect() as conn:
-        return {r.indexname for r in conn.execute(sql)}
+    return {
+        name: c.definition
+        for name, c in table_constraints(engine, table, "agent").items()
+        if c.kind == "c"
+    }
 
 
 def _has_column(engine: Engine, column: str) -> bool:
@@ -258,7 +243,9 @@ def test_upgrade_downgrade_upgrade_round_trip() -> None:
         assert "ck_work_artifact_edges_followup_only_columns" in rels
 
         assert _has_column(engine, "spec_ref")
-        assert "uq_work_artifacts_spec_ref" in _index_names(engine)
+        assert "uq_work_artifacts_spec_ref" in table_indexes(
+            engine, "work_artifacts", "agent"
+        )
         assert _has_counters(engine)
 
         # Rows the downgrade must remove, and rows it must keep.
@@ -287,7 +274,9 @@ def test_upgrade_downgrade_upgrade_round_trip() -> None:
         assert "ck_work_artifact_edges_followup_only_columns" in down_rels
 
         assert not _has_column(engine, "spec_ref")
-        assert "uq_work_artifacts_spec_ref" not in _index_names(engine)
+        assert "uq_work_artifacts_spec_ref" not in table_indexes(
+            engine, "work_artifacts", "agent"
+        )
         assert not _has_counters(engine)
         assert (
             _count(

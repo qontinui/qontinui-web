@@ -52,6 +52,9 @@ from tests._alembic_harness import (
     ephemeral_database,
     load_revision_module,
     run_alembic,
+    table_columns,
+    table_constraints,
+    table_indexes,
 )
 
 _REVISION_ID = "coord_conditions_02_honest_runs"
@@ -224,48 +227,6 @@ def test_the_file_carries_the_idempotency_marker_the_classifier_reads() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _table_columns(engine: Engine) -> set[str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT column_name FROM information_schema.columns
-                 WHERE table_schema = :schema AND table_name = :table
-                """
-            ),
-            {"schema": _SCHEMA, "table": _TABLE},
-        ).all()
-    return {row[0] for row in rows}
-
-
-def _table_constraints(engine: Engine) -> set[tuple[str, str]]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint
-                 WHERE conrelid = to_regclass(:qualified)
-                """
-            ),
-            {"qualified": f"{_SCHEMA}.{_TABLE}"},
-        ).all()
-    return {(name, definition) for name, definition in rows}
-
-
-def _table_indexes(engine: Engine) -> set[tuple[str, str]]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT indexname, indexdef FROM pg_indexes
-                 WHERE schemaname = :schema AND tablename = :table
-                """
-            ),
-            {"schema": _SCHEMA, "table": _TABLE},
-        ).all()
-    return {(name, definition) for name, definition in rows}
-
-
 def _assert_the_six(engine: Engine, *, present: bool) -> None:
     for name, _, data_type in _COLUMNS:
         info = column_info(engine, _TABLE, name)
@@ -344,13 +305,13 @@ def test_live_up_down_up_adds_and_drops_exactly_the_six_columns() -> None:
     with ephemeral_database(admin_database_url(), "condruns02") as (engine, db_url):
         # 1. Parent revision: the table exists, none of the six columns do.
         run_alembic(root, db_url, "upgrade", parent)
-        baseline_columns = _table_columns(engine)
+        baseline_columns = set(table_columns(engine, _TABLE))
         assert "report_token" in baseline_columns, (
             f"{_SCHEMA}.{_TABLE} is missing at the parent revision"
         )
         assert not baseline_columns & set(_COLUMN_NAMES)
-        baseline_constraints = _table_constraints(engine)
-        baseline_indexes = _table_indexes(engine)
+        baseline_constraints = table_constraints(engine, _TABLE)
+        baseline_indexes = table_indexes(engine, _TABLE)
         existing = sorted(baseline_columns)
         run_id = _seed_run(engine)
         seeded = _row(engine, run_id, existing)
@@ -359,33 +320,39 @@ def test_live_up_down_up_adds_and_drops_exactly_the_six_columns() -> None:
         #    changes, no constraint, no index.
         run_alembic(root, db_url, "upgrade", _REVISION_ID)
         _assert_the_six(engine, present=True)
-        assert _table_columns(engine) == baseline_columns | set(_COLUMN_NAMES)
-        assert _table_constraints(engine) == baseline_constraints
-        assert _table_indexes(engine) == baseline_indexes
+        assert set(table_columns(engine, _TABLE)) == baseline_columns | set(
+            _COLUMN_NAMES
+        )
+        assert table_constraints(engine, _TABLE) == baseline_constraints
+        assert table_indexes(engine, _TABLE) == baseline_indexes
         assert _row(engine, run_id, existing) == seeded
         assert _row(engine, run_id, list(_COLUMN_NAMES)) == (None,) * len(_COLUMNS)
 
         # 3. Downgrade: the six are gone and nothing else moved.
         run_alembic(root, db_url, "downgrade", parent)
         _assert_the_six(engine, present=False)
-        assert _table_columns(engine) == baseline_columns
-        assert _table_constraints(engine) == baseline_constraints
-        assert _table_indexes(engine) == baseline_indexes
+        assert set(table_columns(engine, _TABLE)) == baseline_columns
+        assert table_constraints(engine, _TABLE) == baseline_constraints
+        assert table_indexes(engine, _TABLE) == baseline_indexes
         assert _row(engine, run_id, existing) == seeded
 
         # 4. Re-applying downgrade() there is a no-op: if_exists=True is
         #    exercised for real, not only read off the source.
         _reapply(engine, module.downgrade)
-        assert _table_columns(engine) == baseline_columns
+        assert set(table_columns(engine, _TABLE)) == baseline_columns
 
         # 5. Re-upgrade: the six are back.
         run_alembic(root, db_url, "upgrade", _REVISION_ID)
         _assert_the_six(engine, present=True)
-        assert _table_columns(engine) == baseline_columns | set(_COLUMN_NAMES)
+        assert set(table_columns(engine, _TABLE)) == baseline_columns | set(
+            _COLUMN_NAMES
+        )
 
         # 6. Re-applying upgrade() on top is a no-op: if_not_exists=True is
         #    exercised for real, not only read off the source.
         _reapply(engine, module.upgrade)
         _assert_the_six(engine, present=True)
-        assert _table_columns(engine) == baseline_columns | set(_COLUMN_NAMES)
+        assert set(table_columns(engine, _TABLE)) == baseline_columns | set(
+            _COLUMN_NAMES
+        )
         assert _row(engine, run_id, existing) == seeded

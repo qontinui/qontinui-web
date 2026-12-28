@@ -64,6 +64,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     run_alembic,
+    table_indexes,
 )
 
 _REVISION_ID = "coord_iops_idx_02"
@@ -320,17 +321,6 @@ def _index_is_valid(engine: Engine) -> bool:
         )
 
 
-def _alerts_indexes(engine: Engine) -> set[str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                "SELECT indexname FROM pg_indexes "
-                "WHERE schemaname = 'coord' AND tablename = 'alerts'"
-            )
-        ).all()
-    return {r[0] for r in rows}
-
-
 _SKIP_NO_PG = pytest.mark.skipif(
     not can_connect(admin_database_url()),
     reason=(
@@ -355,7 +345,7 @@ def test_coord_iops_idx_02_index_serves_the_giveup_scan() -> None:
         assert not index_exists(engine, _IDX), (
             f"{_IDX} must be created by this revision, not an earlier one"
         )
-        parent_indexes = _alerts_indexes(engine)
+        parent_indexes = set(table_indexes(engine, "alerts"))
 
         # Claim 2. Apply: exists, VALID, intended definition, nothing else.
         run_alembic(root, url, "upgrade", _REVISION_ID)
@@ -371,7 +361,7 @@ def test_coord_iops_idx_02_index_serves_the_giveup_scan() -> None:
             f"expected: {_EXPECTED_INDEXDEF}\n"
             f"got:      {definition}"
         )
-        assert _alerts_indexes(engine) == parent_indexes | {_IDX}, (
+        assert set(table_indexes(engine, "alerts")) == parent_indexes | {_IDX}, (
             "the revision must add exactly this index on coord.alerts"
         )
 
@@ -446,7 +436,7 @@ def test_coord_iops_idx_02_index_serves_the_giveup_scan() -> None:
 
         # Claim 8. Downgrade removes exactly this index; rows survive.
         run_alembic(root, url, "downgrade", _PARENT_REVISION_ID)
-        assert _alerts_indexes(engine) == parent_indexes
+        assert set(table_indexes(engine, "alerts")) == parent_indexes
         with engine.connect() as conn:
             alerts = conn.execute(text("SELECT count(*) FROM coord.alerts")).scalar()
             gates = conn.execute(text("SELECT count(*) FROM coord.gates")).scalar()

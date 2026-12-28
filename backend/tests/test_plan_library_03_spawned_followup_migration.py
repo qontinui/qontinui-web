@@ -40,6 +40,8 @@ from tests._alembic_harness import (
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
+    table_constraints,
+    table_indexes,
 )
 
 _REVISION_ID = "plan_library_03_spawned_followup"
@@ -150,31 +152,11 @@ def _to_id_is_nullable(engine: Engine) -> bool:
 
 
 def _checks(engine: Engine) -> dict[str, str]:
-    sql = text(
-        """
-        SELECT con.conname AS name, pg_get_constraintdef(con.oid) AS clause
-          FROM pg_constraint con
-          JOIN pg_class rel ON rel.oid = con.conrelid
-          JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
-         WHERE nsp.nspname = 'agent'
-           AND rel.relname = 'work_artifact_edges'
-           AND con.contype = 'c'
-        """
-    )
-    with engine.connect() as conn:
-        return {row.name: row.clause for row in conn.execute(sql)}
-
-
-def _indexes(engine: Engine) -> dict[str, str]:
-    sql = text(
-        """
-        SELECT indexname, indexdef
-          FROM pg_indexes
-         WHERE schemaname = 'agent' AND tablename = 'work_artifact_edges'
-        """
-    )
-    with engine.connect() as conn:
-        return {r.indexname: r.indexdef for r in conn.execute(sql)}
+    return {
+        name: c.definition
+        for name, c in table_constraints(engine, "work_artifact_edges", "agent").items()
+        if c.kind == "c"
+    }
 
 
 def _seed_artifact(engine: Engine, slug: str) -> uuid.UUID:
@@ -242,7 +224,7 @@ def test_upgrade_downgrade_upgrade_round_trip() -> None:
         assert "ck_work_artifact_edges_open_target" in checks
         assert "ck_work_artifact_edges_followup_note" in checks
 
-        indexes = _indexes(engine)
+        indexes = table_indexes(engine, "work_artifact_edges", "agent")
         assert "uq_work_artifact_edges_open_followup" in indexes
         open_idx = indexes["uq_work_artifact_edges_open_followup"]
         assert "UNIQUE" in open_idx.upper()
@@ -257,13 +239,15 @@ def test_upgrade_downgrade_upgrade_round_trip() -> None:
         assert "spawned_followup" not in after_down["ck_work_artifact_edges_relation"]
         assert "ck_work_artifact_edges_open_target" not in after_down
         assert "ck_work_artifact_edges_followup_note" not in after_down
-        assert "uq_work_artifact_edges_open_followup" not in _indexes(engine)
+        assert "uq_work_artifact_edges_open_followup" not in table_indexes(
+            engine, "work_artifact_edges", "agent"
+        )
         # Phase 1's own index is untouched by this revision's downgrade. Walking
         # down from head, it is also RESTORED by
         # ``plan_library_12_followup_identity_is_the_note``'s downgrade, which
         # replaced it with a narrowed index and a note-keyed owned-follow-up one:
         # the full, unconditional pair index is back and the two new ones are gone.
-        after_down_indexes = _indexes(engine)
+        after_down_indexes = table_indexes(engine, "work_artifact_edges", "agent")
         assert "uq_work_artifact_edges_from_to_relation" in after_down_indexes
         restored = after_down_indexes["uq_work_artifact_edges_from_to_relation"]
         assert "UNIQUE" in restored and "(from_id, to_id, relation)" in restored
@@ -275,7 +259,9 @@ def test_upgrade_downgrade_upgrade_round_trip() -> None:
 
         run_alembic(root, db_url, "upgrade", "head")
         assert _to_id_is_nullable(engine)
-        assert "uq_work_artifact_edges_open_followup" in _indexes(engine)
+        assert "uq_work_artifact_edges_open_followup" in table_indexes(
+            engine, "work_artifact_edges", "agent"
+        )
 
 
 @_PG_SKIP

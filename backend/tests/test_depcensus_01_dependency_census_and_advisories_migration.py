@@ -40,7 +40,9 @@ from tests._alembic_harness import (
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
+    table_constraints,
     table_exists,
+    table_indexes,
 )
 
 _REVISION_ID = "depcensus_01"
@@ -227,34 +229,10 @@ def _columns(engine: Engine, table: str) -> dict[str, tuple[str, str]]:
 
 
 def _constraints(engine: Engine, table: str) -> dict[str, tuple[str, str]]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT conname, contype::text, pg_get_constraintdef(oid)
-                  FROM pg_constraint
-                 WHERE conrelid = to_regclass('coord.' || :table)
-                   AND contype <> 'n'
-                """
-            ),
-            {"table": table},
-        ).all()
-    return {name: (contype, definition) for name, contype, definition in rows}
-
-
-def _indexes(engine: Engine, table: str) -> dict[str, str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT indexname, indexdef
-                  FROM pg_indexes
-                 WHERE schemaname = 'coord' AND tablename = :table
-                """
-            ),
-            {"table": table},
-        ).all()
-    return {str(name): str(definition) for name, definition in rows}
+    return {
+        name: (c.kind, c.definition)
+        for name, c in table_constraints(engine, table).items()
+    }
 
 
 def _assert_shape(engine: Engine) -> None:
@@ -262,8 +240,8 @@ def _assert_shape(engine: Engine) -> None:
     assert _columns(engine, _ADVISORIES) == _EXPECTED_ADVISORY_COLUMNS
     assert _constraints(engine, _CENSUS) == _EXPECTED_CENSUS_CONSTRAINTS
     assert _constraints(engine, _ADVISORIES) == _EXPECTED_ADVISORY_CONSTRAINTS
-    assert _indexes(engine, _CENSUS) == _EXPECTED_CENSUS_INDEXES
-    assert _indexes(engine, _ADVISORIES) == _EXPECTED_ADVISORY_INDEXES
+    assert table_indexes(engine, _CENSUS) == _EXPECTED_CENSUS_INDEXES
+    assert table_indexes(engine, _ADVISORIES) == _EXPECTED_ADVISORY_INDEXES
     with engine.connect() as conn:
         # patched is a text[], not some other array.
         udt = conn.execute(
@@ -296,7 +274,7 @@ def _assert_shape(engine: Engine) -> None:
 def _assert_absent(engine: Engine) -> None:
     for table in (_CENSUS, _ADVISORIES):
         assert not table_exists(engine, "coord", table), f"coord.{table} is present"
-        assert _indexes(engine, table) == {}, f"coord.{table} left indexes behind"
+        assert table_indexes(engine, table) == {}, f"coord.{table} left indexes behind"
 
 
 def _count(engine: Engine, table: str, *, tenant: uuid.UUID) -> int:

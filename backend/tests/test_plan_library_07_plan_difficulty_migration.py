@@ -35,6 +35,7 @@ from tests._alembic_harness import (
     can_connect,
     ephemeral_database,
     run_alembic,
+    table_constraints,
 )
 
 # The head gate's own parser — see the 06 revision's test for why.
@@ -167,16 +168,11 @@ def _columns(engine: Engine) -> dict[str, tuple[str, str]]:
 
 
 def _checks(engine: Engine) -> set[str]:
-    with engine.connect() as conn:
-        return {
-            r[0]
-            for r in conn.execute(
-                text(
-                    "SELECT conname FROM pg_constraint "
-                    "WHERE conrelid = 'agent.work_artifacts'::regclass AND contype = 'c'"
-                )
-            )
-        }
+    return {
+        name
+        for name, c in table_constraints(engine, "work_artifacts", "agent").items()
+        if c.kind == "c"
+    }
 
 
 def _insert_plan(engine: Engine, *, body: str) -> uuid.UUID:

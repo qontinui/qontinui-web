@@ -49,6 +49,7 @@ from tests._alembic_harness import (
     load_revision_module,
     run_alembic,
     scalar,
+    table_constraints,
     table_exists,
 )
 
@@ -279,12 +280,9 @@ def test_upgrade_creates_the_table_and_downgrade_removes_it() -> None:
         assert "LATEST" in str(
             scalar(engine, f"SELECT obj_description('{_SCHEMA}.{_TABLE}'::regclass)")
         )
-        assert scalar(
-            engine,
-            "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
-            "WHERE conname = 'ci_node_directives_credential_arm_check' "
-            f"AND conrelid = '{_SCHEMA}.{_TABLE}'::regclass",
-        ) == (
+        assert table_constraints(engine, _TABLE)[
+            "ci_node_directives_credential_arm_check"
+        ].definition == (
             "CHECK ((credential_arm = ANY (ARRAY['operator'::text, 'device'::text])))"
         )
 

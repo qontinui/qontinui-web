@@ -36,6 +36,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     run_alembic,
+    table_constraints,
     table_exists,
     upgrade_execute_calls,
 )
@@ -187,16 +188,8 @@ def test_verified_adv_01_creates_the_table_and_enforces_its_contract() -> None:
                 ).all()
             }
             constraints = {
-                name: str(kind)
-                for name, kind in conn.execute(
-                    text(
-                        """
-                        SELECT conname, contype
-                          FROM pg_constraint
-                         WHERE conrelid = 'coord.verified_advances'::regclass
-                        """
-                    )
-                ).all()
+                name: c.kind
+                for name, c in table_constraints(engine, "verified_advances").items()
             }
             comment = conn.execute(
                 text("SELECT obj_description('coord.verified_advances'::regclass)")

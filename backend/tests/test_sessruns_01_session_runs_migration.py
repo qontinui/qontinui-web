@@ -47,7 +47,9 @@ from tests._alembic_harness import (
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
+    table_constraints,
     table_exists,
+    table_indexes,
 )
 
 _REVISION_ID = "sessruns_01_session_runs"
@@ -316,34 +318,10 @@ def _columns(engine: Engine, table: str) -> dict[str, tuple[str, str]]:
 
 
 def _constraints(engine: Engine, table: str) -> dict[str, tuple[str, str]]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT conname, contype::text, pg_get_constraintdef(oid)
-                  FROM pg_constraint
-                 WHERE conrelid = to_regclass('coord.' || :table)
-                   -- NOT NULL is pinned by ``_columns``.
-                   AND contype <> 'n'
-                """
-            ),
-            {"table": table},
-        ).all()
-    return {name: (contype, definition) for name, contype, definition in rows}
-
-
-def _indexes(engine: Engine, table: str) -> dict[str, str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT indexname, indexdef FROM pg_indexes
-                 WHERE schemaname = 'coord' AND tablename = :table
-                """
-            ),
-            {"table": table},
-        ).all()
-    return {str(name): str(definition) for name, definition in rows}
+    return {
+        name: (c.kind, c.definition)
+        for name, c in table_constraints(engine, table).items()
+    }
 
 
 def _table_comment(engine: Engine, table: str) -> str | None:
@@ -360,8 +338,8 @@ def _assert_shape(engine: Engine) -> None:
     assert _columns(engine, _HOURLY) == _EXPECTED_HOURLY_COLUMNS
     assert _constraints(engine, _RUNS) == _EXPECTED_RUN_CONSTRAINTS
     assert _constraints(engine, _HOURLY) == _EXPECTED_HOURLY_CONSTRAINTS
-    assert _indexes(engine, _RUNS) == _EXPECTED_RUN_INDEXES
-    assert _indexes(engine, _HOURLY) == _EXPECTED_HOURLY_INDEXES
+    assert table_indexes(engine, _RUNS) == _EXPECTED_RUN_INDEXES
+    assert table_indexes(engine, _HOURLY) == _EXPECTED_HOURLY_INDEXES
     runs_comment = _table_comment(engine, _RUNS)
     assert runs_comment is not None and "400 days" in runs_comment
     assert "coord.sessions" in runs_comment
@@ -372,7 +350,7 @@ def _assert_shape(engine: Engine) -> None:
 def _assert_absent(engine: Engine) -> None:
     for table in (_RUNS, _HOURLY):
         assert not table_exists(engine, "coord", table), f"coord.{table} is present"
-        assert _indexes(engine, table) == {}, f"coord.{table} left indexes behind"
+        assert table_indexes(engine, table) == {}, f"coord.{table} left indexes behind"
 
 
 def _count(engine: Engine, table: str) -> int:

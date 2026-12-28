@@ -42,6 +42,7 @@ from tests._alembic_harness import (
     declared_parent_revision_id,
     load_revision_module,
     run_alembic,
+    table_constraints,
 )
 from tests.test_coordconv_00_production_shape import (
     clone_of,
@@ -115,14 +116,11 @@ def _downgrade(url: str) -> None:
 
 
 def _constraints(engine: Engine) -> dict[str, str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                "SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint "
-                "WHERE conrelid = 'coord.memories'::regclass AND contype = 'u'"
-            )
-        ).fetchall()
-    return {str(n): str(d) for n, d in rows}
+    return {
+        name: c.definition
+        for name, c in table_constraints(engine, "memories").items()
+        if c.kind == "u"
+    }
 
 
 def _indexes(engine: Engine) -> dict[str, tuple[str, bool]]:

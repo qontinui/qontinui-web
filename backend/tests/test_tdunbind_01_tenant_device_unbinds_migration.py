@@ -46,6 +46,7 @@ from tests._alembic_harness import (
     constraint_state,
     ephemeral_database,
     load_revision_module,
+    primary_key,
     run_alembic,
     scalar,
     table_exists,
@@ -283,17 +284,8 @@ def test_shape_primary_key_index_and_devices_column() -> None:
                 assert got_default is None, (name, got_default)
             else:
                 assert got_default is not None and default in got_default, name
-        pk = scalar(
-            engine,
-            """
-            SELECT string_agg(a.attname, ',' ORDER BY k.ord)
-              FROM pg_constraint c
-              CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)
-              JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
-             WHERE c.conrelid = 'coord.tenant_device_unbinds'::regclass AND c.contype = 'p'
-            """,
-        )
-        assert pk == "tenant_id,device_id"
+        pk = primary_key(engine, _TABLE)
+        assert pk == "PRIMARY KEY (tenant_id, device_id)"
         assert _index_count(engine) == 1
         assert constraint_state(engine, _TABLE, _REASON_CHECK) is not None
         assert constraint_state(engine, "devices", _AUTOBIND_CHECK) is not None

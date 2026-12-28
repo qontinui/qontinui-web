@@ -78,6 +78,9 @@ from tests._alembic_harness import (
     run_alembic,
     scalar,
     statement_shape,
+    table_columns,
+    table_constraints,
+    table_indexes,
     upgrade_execute_calls,
 )
 from tests._e6_mirror import destructive_words_outside_downgrade
@@ -539,44 +542,22 @@ Catalog = dict[str, dict[tuple[str, str], object]]
 
 def _catalog(engine: Engine) -> Catalog:
     """Columns, constraints and indexes of the two tables, as the catalog says."""
-    with engine.connect() as conn:
-        columns = conn.execute(
-            text(
-                """
-                SELECT table_name, column_name, data_type, is_nullable, column_default
-                  FROM information_schema.columns
-                 WHERE table_schema = 'coord' AND table_name = ANY(:tables)
-                """
-            ),
-            {"tables": list(_TABLES)},
-        ).all()
-        constraints = conn.execute(
-            text(
-                """
-                SELECT c.relname, k.conname, k.contype, k.convalidated,
-                       pg_get_constraintdef(k.oid)
-                  FROM pg_constraint k
-                  JOIN pg_class c ON c.oid = k.conrelid
-                  JOIN pg_namespace n ON n.oid = c.relnamespace
-                 WHERE n.nspname = 'coord' AND c.relname = ANY(:tables)
-                """
-            ),
-            {"tables": list(_TABLES)},
-        ).all()
-        indexes = conn.execute(
-            text(
-                """
-                SELECT tablename, indexname, indexdef
-                  FROM pg_indexes
-                 WHERE schemaname = 'coord' AND tablename = ANY(:tables)
-                """
-            ),
-            {"tables": list(_TABLES)},
-        ).all()
     return {
-        "columns": {(r[0], r[1]): (r[2], r[3], r[4]) for r in columns},
-        "constraints": {(r[0], r[1]): (r[2], bool(r[3]), r[4]) for r in constraints},
-        "indexes": {(r[0], r[1]): r[2] for r in indexes},
+        "columns": {
+            (table, name): info
+            for table in _TABLES
+            for name, info in table_columns(engine, table).items()
+        },
+        "constraints": {
+            (table, name): (c.kind, c.validated, c.definition)
+            for table in _TABLES
+            for name, c in table_constraints(engine, table).items()
+        },
+        "indexes": {
+            (table, name): definition
+            for table in _TABLES
+            for name, definition in table_indexes(engine, table).items()
+        },
     }
 
 

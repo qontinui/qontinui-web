@@ -37,6 +37,7 @@ from tests._alembic_harness import (
     declared_parent_revision_id,
     ephemeral_database,
     load_revision_module,
+    primary_key,
     run_alembic,
 )
 
@@ -110,19 +111,6 @@ def _identities(engine: Engine) -> dict[str, tuple[str, str | None]]:
     return {row[0]: (row[1], row[2]) for row in rows}
 
 
-def _has_primary_key(engine: Engine, table: str) -> bool:
-    with engine.connect() as conn:
-        return bool(
-            conn.execute(
-                text(
-                    "SELECT EXISTS (SELECT 1 FROM pg_constraint "
-                    "WHERE conrelid = to_regclass(:t) AND contype = 'p')"
-                ),
-                {"t": f"coord.{table}"},
-            ).scalar_one()
-        )
-
-
 def _publication_refuses_delete(engine: Engine, table: str) -> bool:
     """Whether a publication over ``table`` refuses a DELETE on it (rolled back).
 
@@ -174,7 +162,7 @@ def test_upgrade_gives_each_table_its_unique_index_and_round_trips(
 
     assert _identities(engine) == _DEFAULT
     for table in _EXPECTED_INDEX:
-        assert not _has_primary_key(engine, table), table
+        assert not primary_key(engine, table), table
         assert _publication_refuses_delete(engine, table), table
 
     run_alembic(cwd, db_url, "upgrade", _REVISION_ID)

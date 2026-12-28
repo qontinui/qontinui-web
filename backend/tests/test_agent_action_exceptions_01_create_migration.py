@@ -72,6 +72,7 @@ from tests._alembic_harness import (
     index_definition,
     load_revision_module,
     run_alembic,
+    table_constraints,
     table_exists,
     upgrade_execute_calls,
 )
@@ -304,18 +305,11 @@ def _columns(engine: Engine, table: str) -> list[Any]:
 
 
 def _constraints(engine: Engine, table: str, contype: str) -> dict[str, str]:
-    with engine.connect() as conn:
-        return {
-            r.conname: r.def_
-            for r in conn.execute(
-                text(
-                    "SELECT conname, pg_get_constraintdef(oid) AS def_ "
-                    "FROM pg_constraint "
-                    "WHERE conrelid = to_regclass(:t) AND contype = :c"
-                ),
-                {"t": f"coord.{table}", "c": contype},
-            )
-        }
+    return {
+        name: c.definition
+        for name, c in table_constraints(engine, table).items()
+        if c.kind == contype
+    }
 
 
 def _assert_shape(

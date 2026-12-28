@@ -102,6 +102,7 @@ from tests._alembic_harness import (
     load_revision_module,
     run_alembic,
     scalar,
+    table_indexes,
     upgrade_execute_calls,
 )
 
@@ -617,17 +618,6 @@ def _assert_shape(engine: Engine) -> None:
     assert index_definition(engine, _INDEX_NAME) == _EXPECTED_DEFINITION
 
 
-def _pr_events_indexes(engine: Engine) -> set[str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                "SELECT indexname FROM pg_indexes "
-                "WHERE schemaname = 'coord' AND tablename = 'pr_events'"
-            )
-        ).all()
-    return {str(r[0]) for r in rows}
-
-
 def _row_count(engine: Engine) -> int:
     return cast(int, scalar(engine, "SELECT count(*) FROM coord.pr_events"))
 
@@ -770,10 +760,10 @@ def test_pr_events_escalate_matched_idx_01_serves_detector_3() -> None:
 
         # 11. Downgrade drops only this index, and every row survives. Re-upgrade
         #     works.
-        indexes = _pr_events_indexes(engine)
+        indexes = set(table_indexes(engine, "pr_events"))
         run_alembic(root, url, "downgrade", _PARENT_REVISION_ID)
         assert not index_exists(engine, _INDEX_NAME)
-        assert _pr_events_indexes(engine) == indexes - {_INDEX_NAME}
+        assert set(table_indexes(engine, "pr_events")) == indexes - {_INDEX_NAME}
         assert _row_count(engine) == rows, "downgrade must not touch a row"
         run_alembic(root, url, "upgrade", _REVISION_ID)
         _assert_shape(engine)

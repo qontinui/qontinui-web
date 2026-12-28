@@ -46,6 +46,7 @@ from tests._alembic_harness import (
     index_exists,
     load_revision_module,
     run_alembic,
+    table_constraints,
     table_exists,
     upgrade_execute_calls,
 )
@@ -348,16 +349,10 @@ def test_upgrade_creates_the_keys_partial_index_and_comments(
 ) -> None:
     with launches_db.connect() as conn:
         constraints = {
-            r.conname: r.condef
-            for r in conn.execute(
-                text(
-                    """
-                    SELECT conname, pg_get_constraintdef(oid) AS condef
-                      FROM pg_constraint
-                     WHERE conrelid = to_regclass('coord.agent_launch_dispatches')
-                    """
-                )
-            )
+            name: c.definition
+            for name, c in table_constraints(
+                launches_db, "agent_launch_dispatches"
+            ).items()
         }
         index = conn.execute(
             text(

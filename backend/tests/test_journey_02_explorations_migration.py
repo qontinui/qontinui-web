@@ -42,8 +42,10 @@ from tests._alembic_harness import (
     declared_parent_revision_id,
     ephemeral_database,
     index_exists,
+    primary_key,
     run_alembic,
     table_exists,
+    table_indexes,
     upgrade_execute_calls,
 )
 
@@ -169,19 +171,10 @@ def _columns(engine: Engine) -> dict[str, tuple[str, str]]:
 
 
 def _index_defs(engine: Engine) -> dict[str, str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT indexname, indexdef FROM pg_indexes
-                 WHERE schemaname = 'project' AND tablename = :table
-                   AND indexname <> 'journey_explorations_pkey'
-                """
-            ),
-            {"table": _TABLE},
-        ).all()
     parsed: dict[str, str] = {}
-    for name, indexdef in rows:
+    for name, indexdef in table_indexes(engine, _TABLE, "project").items():
+        if name == "journey_explorations_pkey":
+            continue
         _, sep, tail = indexdef.partition("USING btree ")
         assert sep, f"unexpected index definition for {name}: {indexdef}"
         parsed[name] = tail
@@ -247,22 +240,9 @@ def test_journey_02_creates_the_explorations_table_and_enforces_its_rules() -> N
                 ),
                 {"names": list(_EXPECTED_INDEXES)},
             ).scalar_one()
-            primary_key = [
-                row[0]
-                for row in conn.execute(
-                    text(
-                        """
-                        SELECT a.attname FROM pg_constraint c
-                          JOIN pg_attribute a
-                            ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
-                         WHERE c.conrelid = 'project.journey_explorations'::regclass
-                           AND c.contype = 'p'
-                        """
-                    )
-                ).all()
-            ]
+            key = primary_key(engine, _TABLE, "project")
         assert valid is True
-        assert primary_key == ["run_id"]
+        assert key == "PRIMARY KEY (run_id)"
         info = column_info(engine, _TABLE, "finished_at", schema="project")
         assert info is not None and info[2] == "now()", info
 

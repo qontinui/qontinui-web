@@ -46,6 +46,8 @@ from tests._alembic_harness import (
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
+    table_constraints,
+    table_indexes,
 )
 
 _REVISION_ID = "plan_library_04_diagnostic_refutes"
@@ -176,31 +178,11 @@ _PG_SKIP = pytest.mark.skipif(
 
 
 def _checks(engine: Engine, table: str) -> dict[str, str]:
-    sql = text(
-        """
-        SELECT con.conname AS name, pg_get_constraintdef(con.oid) AS clause
-          FROM pg_constraint con
-          JOIN pg_class rel ON rel.oid = con.conrelid
-          JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
-         WHERE nsp.nspname = 'agent'
-           AND rel.relname = :table
-           AND con.contype = 'c'
-        """
-    )
-    with engine.connect() as conn:
-        return {row.name: row.clause for row in conn.execute(sql, {"table": table})}
-
-
-def _indexes(engine: Engine, table: str) -> dict[str, str]:
-    sql = text(
-        """
-        SELECT indexname, indexdef
-          FROM pg_indexes
-         WHERE schemaname = 'agent' AND tablename = :table
-        """
-    )
-    with engine.connect() as conn:
-        return {r.indexname: r.indexdef for r in conn.execute(sql, {"table": table})}
+    return {
+        name: c.definition
+        for name, c in table_constraints(engine, table, "agent").items()
+        if c.kind == "c"
+    }
 
 
 def _column(engine: Engine, table: str, column: str) -> dict[str, str] | None:
@@ -339,7 +321,7 @@ def test_upgrade_downgrade_upgrade_round_trip() -> None:
         assert column["is_nullable"] == "NO"
         assert "'{}'" in column["column_default"]
 
-        indexes = _indexes(engine, "work_artifacts")
+        indexes = table_indexes(engine, "work_artifacts", "agent")
         assert "ix_work_artifacts_intent_refs" in indexes
         assert "gin" in indexes["ix_work_artifacts_intent_refs"].lower()
         # Spelled like the repos index it mirrors.
@@ -365,9 +347,13 @@ def test_upgrade_downgrade_upgrade_round_trip() -> None:
         assert "ck_work_artifact_edges_followup_note" in after_down_rels
 
         assert _column(engine, "work_artifacts", "intent_refs") is None
-        assert "ix_work_artifacts_intent_refs" not in _indexes(engine, "work_artifacts")
+        assert "ix_work_artifacts_intent_refs" not in table_indexes(
+            engine, "work_artifacts", "agent"
+        )
         # Phase 1's own index is untouched by this revision's downgrade.
-        assert "ix_work_artifacts_repos" in _indexes(engine, "work_artifacts")
+        assert "ix_work_artifacts_repos" in table_indexes(
+            engine, "work_artifacts", "agent"
+        )
 
         run_alembic(root, db_url, "upgrade", "head")
         assert (
@@ -375,7 +361,9 @@ def test_upgrade_downgrade_upgrade_round_trip() -> None:
             in _checks(engine, "work_artifacts")["ck_work_artifacts_kind"]
         )
         assert _column(engine, "work_artifacts", "intent_refs") is not None
-        assert "ix_work_artifacts_intent_refs" in _indexes(engine, "work_artifacts")
+        assert "ix_work_artifacts_intent_refs" in table_indexes(
+            engine, "work_artifacts", "agent"
+        )
 
 
 @_PG_SKIP

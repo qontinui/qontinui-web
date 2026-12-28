@@ -47,6 +47,7 @@ from tests._alembic_harness import (
     load_revision_module,
     run_alembic,
     scalar,
+    table_constraints,
     table_exists,
 )
 
@@ -364,15 +365,11 @@ def test_up_down_up_leaves_no_residue() -> None:
 
 
 def _check_names(engine: Engine) -> set[str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                "SELECT conname FROM pg_constraint "
-                "WHERE conrelid = 'coord.work_unit_verifications'::regclass "
-                "AND contype = 'c'"
-            )
-        ).all()
-    return {r[0] for r in rows}
+    return {
+        name
+        for name, c in table_constraints(engine, "work_unit_verifications").items()
+        if c.kind == "c"
+    }
 
 
 @_needs_pg

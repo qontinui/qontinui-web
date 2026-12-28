@@ -34,8 +34,6 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
-from sqlalchemy import text
-from sqlalchemy.engine import Engine
 
 from app.models.saved_session_list import SavedSessionList
 from tests._alembic_harness import (
@@ -46,7 +44,10 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     load_revision_module,
+    primary_key,
     run_alembic,
+    scalar,
+    table_constraints,
     table_exists,
 )
 
@@ -94,11 +95,6 @@ def _revision_source() -> str:
 
 def _revision_module() -> ModuleType:
     return load_revision_module(_revision_path(), f"_test_{_REVISION_ID}")
-
-
-def _scalar(engine: Engine, sql: str, **params: object) -> object:
-    with engine.connect() as conn:
-        return conn.execute(text(sql), params).scalar()
 
 
 # ---------------------------------------------------------------------------
@@ -176,7 +172,7 @@ def test_upgrade_creates_the_shape_and_downgrade_removes_it() -> None:
             data_type, is_nullable, _default = info
             assert data_type == expected_type, (name, info)
             assert (is_nullable == "YES") is nullable, (name, info)
-        n_columns = _scalar(
+        n_columns = scalar(
             engine,
             "SELECT count(*) FROM information_schema.columns "
             "WHERE table_schema = :s AND table_name = :t",
@@ -190,30 +186,19 @@ def test_upgrade_creates_the_shape_and_downgrade_removes_it() -> None:
             name: nullable for name, _t, nullable in _EXPECTED_COLUMNS
         }
 
-        assert (
-            _scalar(
-                engine,
-                "SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c "
-                "WHERE c.conrelid = 'project.saved_session_lists'::regclass "
-                "AND c.contype = 'p'",
-            )
-            == "PRIMARY KEY (id)"
-        )
-        assert (
-            _scalar(
-                engine,
-                "SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c "
-                "WHERE c.conrelid = 'project.saved_session_lists'::regclass "
-                "AND c.contype = 'f'",
-            )
-            == "FOREIGN KEY (created_by_user_id) REFERENCES auth.users(id) "
-            "ON DELETE CASCADE"
-        )
+        assert primary_key(engine, _TABLE, _SCHEMA) == "PRIMARY KEY (id)"
+        assert [
+            c.definition
+            for c in table_constraints(engine, _TABLE, _SCHEMA).values()
+            if c.kind == "f"
+        ] == [
+            "FOREIGN KEY (created_by_user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+        ]
         assert "gen_random_uuid()" in str(
             column_info(engine, _TABLE, "id", schema=_SCHEMA)
         )
         for name, columns in _INDEXES.items():
-            definition = _scalar(
+            definition = scalar(
                 engine,
                 "SELECT indexdef FROM pg_indexes WHERE schemaname = :s AND indexname = :i",
                 s=_SCHEMA,

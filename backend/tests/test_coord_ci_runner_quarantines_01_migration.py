@@ -52,8 +52,10 @@ from tests._alembic_harness import (
     column_comment,
     comment_body_from_source,
     ephemeral_database,
+    index_definition,
     index_exists,
     load_revision_module,
+    primary_key,
     run_alembic,
     scalar,
     table_exists,
@@ -341,21 +343,6 @@ def _assert_shape(
     assert set(got) == {c[0] for c in expected}, f"{table}: unexpected {set(got)}"
 
 
-def _pk(engine: Engine, table: str) -> object:
-    return scalar(
-        engine,
-        f"""
-        SELECT string_agg(a.attname, ',' ORDER BY k.ord)
-          FROM pg_constraint c
-          CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)
-          JOIN pg_attribute a
-            ON a.attrelid = c.conrelid AND a.attnum = k.attnum
-         WHERE c.conrelid = 'coord.{table}'::regclass
-           AND c.contype = 'p'
-        """,
-    )
-
-
 def _insert_quarantine(engine: Engine, **overrides: object) -> uuid.UUID:
     params: dict[str, object] = {
         "tenant_id": _TENANT,
@@ -407,17 +394,6 @@ def _count(engine: Engine, table: str) -> int:
     return value
 
 
-def _index_definition(engine: Engine, index: str) -> str:
-    value = scalar(
-        engine,
-        "SELECT indexdef FROM pg_indexes WHERE schemaname = :s AND indexname = :i",
-        s=_SCHEMA,
-        i=index,
-    )
-    assert isinstance(value, str)
-    return value
-
-
 @_needs_pg
 def test_both_tables_shape_and_keys() -> None:
     with ephemeral_database(admin_database_url(), "crq01_shape") as (engine, db_url):
@@ -425,10 +401,10 @@ def test_both_tables_shape_and_keys() -> None:
 
         _assert_shape(_columns(engine, _QUARANTINES), _QUARANTINE_COLUMNS, _QUARANTINES)
         _assert_shape(_columns(engine, _PROBES), _PROBE_COLUMNS, _PROBES)
-        assert _pk(engine, _QUARANTINES) == "id"
-        assert _pk(engine, _PROBES) == "id"
+        assert primary_key(engine, _QUARANTINES) == "PRIMARY KEY (id)"
+        assert primary_key(engine, _PROBES) == "PRIMARY KEY (id)"
 
-        definition = _index_definition(engine, _ACTIVE_INDEX)
+        definition = index_definition(engine, _ACTIVE_INDEX)
         assert definition.startswith("CREATE UNIQUE INDEX"), definition
         assert "(tenant_id, runner_name, routing_label)" in definition, definition
         assert definition.endswith("WHERE (state = 'active'::text)"), definition

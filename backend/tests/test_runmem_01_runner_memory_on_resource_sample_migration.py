@@ -58,6 +58,7 @@ from tests._alembic_harness import (
     load_revision_module,
     recorded_sql,
     run_alembic,
+    table_constraints,
     table_exists,
 )
 
@@ -352,21 +353,12 @@ def _assert_no_constraint_covers_the_columns(engine: Engine) -> None:
     ``test_ci_job_mem_01_memory_headroom_columns_migration.py`` does: the
     catalogue answers for every constraint at once, however it was spelled.
     """
-    with engine.connect() as conn:
-        covering = conn.execute(
-            text(
-                """
-                SELECT c.conname
-                  FROM pg_constraint c
-                  JOIN pg_attribute a
-                    ON a.attrelid = c.conrelid
-                   AND a.attnum = ANY (c.conkey)
-                 WHERE c.conrelid = 'coord.device_resource_samples'::regclass
-                   AND a.attname IN ('runner_private_bytes', 'runner_rss_bytes',
-                                     'runner_started_at')
-                """
-            )
-        ).fetchall()
+    covering = [
+        name
+        for name, c in table_constraints(engine, "device_resource_samples").items()
+        if {"runner_private_bytes", "runner_rss_bytes", "runner_started_at"}
+        & set(c.columns)
+    ]
     assert covering == [], (
         f"a constraint now covers a runner self-memory column ({covering}); "
         "the range is validated app-side by coord's lenient decoder, and a "

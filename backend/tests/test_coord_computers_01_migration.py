@@ -58,6 +58,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     run_alembic,
+    table_constraints,
     table_exists,
 )
 
@@ -379,17 +380,12 @@ def _assert_shape(engine: Engine) -> None:
         "parent_computer_id"
     ]
     assert _set_null_columns(engine, "fk_tenant_devices_computer") == ["computer_id"]
-    with engine.connect() as conn:
-        sample_fks = conn.execute(
-            text(
-                """
-                SELECT COUNT(*) FROM pg_constraint
-                 WHERE conrelid = 'coord.device_resource_samples'::regclass
-                   AND contype = 'f'
-                """
-            )
-        ).scalar_one()
-    assert sample_fks == 0, "the hot sample table must carry no FK"
+    sample_fks = [
+        name
+        for name, c in table_constraints(engine, "device_resource_samples").items()
+        if c.kind == "f"
+    ]
+    assert sample_fks == [], "the hot sample table must carry no FK"
     assert _indexdefs(engine) == {
         name: (True, indexdef) for name, indexdef in _EXPECTED_INDEXDEFS.items()
     }, "every index must exist, be VALID, and match its exact definition"

@@ -70,7 +70,9 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     load_revision_module,
+    primary_key,
     run_alembic,
+    scalar,
     table_exists,
 )
 
@@ -333,11 +335,6 @@ def test_table_in_transaction_indexes_concurrently_and_no_bind_reads() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _scalar(engine: Engine, sql: str, **params: object) -> object:
-    with engine.connect() as conn:
-        return conn.execute(text(sql), params).scalar()
-
-
 def _constraint_def(engine: Engine, name: str) -> str | None:
     state = constraint_state(engine, _TABLE, name)
     return None if state is None else state.definition
@@ -345,7 +342,7 @@ def _constraint_def(engine: Engine, name: str) -> str | None:
 
 def _index_def(engine: Engine, name: str) -> str:
     return str(
-        _scalar(
+        scalar(
             engine,
             "SELECT pg_get_indexdef(c.oid) FROM pg_class c "
             "JOIN pg_namespace n ON n.oid = c.relnamespace "
@@ -414,18 +411,14 @@ def test_upgrade_creates_the_declared_shape(ledger_db: Engine) -> None:
             assert default is None, (name, info)
         else:
             assert default is not None and default_fragment in default, (name, info)
-    n_columns = _scalar(
+    n_columns = scalar(
         engine,
         "SELECT count(*) FROM information_schema.columns "
         "WHERE table_schema = 'coord' AND table_name = :t",
         t=_TABLE,
     )
     assert n_columns == len(_EXPECTED_COLUMNS), "a column was added or dropped"
-    pk = _scalar(
-        engine,
-        "SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c "
-        "WHERE c.conrelid = 'coord.test_result_runs'::regclass AND c.contype = 'p'",
-    )
+    pk = primary_key(engine, _TABLE)
     assert pk == "PRIMARY KEY (id)", (
         "a SINGLE-column key: coord's retention prune_sql batches over one pk column"
     )

@@ -55,6 +55,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     load_revision_module,
+    primary_key,
     run_alembic,
     scalar,
     table_exists,
@@ -380,21 +381,6 @@ def _count(engine: Engine, table: str) -> int:
     return value
 
 
-def _primary_key(engine: Engine, table: str) -> object:
-    return scalar(
-        engine,
-        f"""
-        SELECT string_agg(a.attname, ',' ORDER BY k.ord)
-          FROM pg_constraint c
-          CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)
-          JOIN pg_attribute a
-            ON a.attrelid = c.conrelid AND a.attnum = k.attnum
-         WHERE c.conrelid = 'coord.{table}'::regclass
-           AND c.contype = 'p'
-        """,
-    )
-
-
 @_needs_pg
 def test_table_shape_keys_and_indexes() -> None:
     with ephemeral_database(admin_database_url(), "prbc01_shape") as (engine, db_url):
@@ -416,8 +402,8 @@ def test_table_shape_keys_and_indexes() -> None:
                 )
             assert set(got) == {c[0] for c in columns}, f"unexpected columns {set(got)}"
 
-        assert _primary_key(engine, _WATERMARKS) == "repo,pr_number"
-        assert _primary_key(engine, _RETRACTIONS) == "id"
+        assert primary_key(engine, _WATERMARKS) == "PRIMARY KEY (repo, pr_number)"
+        assert primary_key(engine, _RETRACTIONS) == "PRIMARY KEY (id)"
 
         assert index_exists(engine, "idx_work_unit_citation_retractions_one_pending")
         assert index_exists(engine, "idx_work_unit_citation_retractions_repo_pr")

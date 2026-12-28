@@ -50,6 +50,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     run_alembic,
+    table_constraints,
     table_exists,
 )
 
@@ -132,17 +133,10 @@ def _indexdef(engine: Engine, index_name: str) -> str | None:
 
 def _constraints(engine: Engine) -> dict[str, tuple[str, str]]:
     """``{conname: (contype, definition)}`` for every constraint on the sidecar."""
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT conname, contype::text, pg_get_constraintdef(oid)
-                  FROM pg_constraint
-                 WHERE conrelid = 'coord.operator_touch_closes'::regclass
-                """
-            )
-        ).all()
-    return {name: (contype, definition) for name, contype, definition in rows}
+    return {
+        name: (c.kind, c.definition)
+        for name, c in table_constraints(engine, "operator_touch_closes").items()
+    }
 
 
 def _insert_touch(engine: Engine, key: str) -> uuid.UUID:

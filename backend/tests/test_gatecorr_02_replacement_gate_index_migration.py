@@ -41,6 +41,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     run_alembic,
+    scalar,
 )
 
 _REVISION_ID = "gatecorr_02_replacement_gate_index"
@@ -100,11 +101,6 @@ def _index_row(engine: Engine) -> tuple[bool, str | None, str]:
             {"idx": _INDEX_NAME},
         ).one()
     return bool(row[0]), row[1], str(row[2])
-
-
-def _scalar(engine: Engine, sql: str, params: dict | None = None) -> int:
-    with engine.connect() as conn:
-        return int(conn.execute(text(sql), params or {}).scalar_one())
 
 
 def _analyze(engine: Engine) -> None:
@@ -186,15 +182,15 @@ def test_gatecorr_02_index_serves_the_lineage_read() -> None:
 
         # 4. Idempotency — re-running over its own schema is a no-op.
         oid_sql = f"SELECT 'coord.{_INDEX_NAME}'::regclass::oid"
-        oid_before = _scalar(engine, oid_sql)
+        oid_before = scalar(engine, oid_sql)
         run_alembic(root, url, "stamp", _PARENT_REVISION_ID)
         run_alembic(root, url, "upgrade", _REVISION_ID)
-        assert _scalar(engine, oid_sql) == oid_before and _index_row(engine)[0]
+        assert scalar(engine, oid_sql) == oid_before and _index_row(engine)[0]
 
         # 5. Downgrade removes it; rows survive.
         run_alembic(root, url, "downgrade", _PARENT_REVISION_ID)
         assert not index_exists(engine, _INDEX_NAME)
         assert (
-            _scalar(engine, "SELECT count(*) FROM coord.gate_corrections")
+            scalar(engine, "SELECT count(*) FROM coord.gate_corrections")
             == _SEED_ROWS + 1
         )

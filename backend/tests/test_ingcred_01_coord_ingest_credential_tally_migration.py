@@ -45,6 +45,7 @@ from tests._alembic_harness import (
     load_revision_module,
     run_alembic,
     scalar,
+    table_constraints,
     table_exists,
 )
 
@@ -220,17 +221,11 @@ def _upgrade_sql() -> list[str]:
 
 
 def _check_definitions(engine: Engine) -> dict[str, str]:
-    sql = text(
-        """
-        SELECT con.conname, pg_get_constraintdef(con.oid)
-          FROM pg_constraint con
-         WHERE con.conrelid = to_regclass(:rel)
-           AND con.contype = 'c'
-        """
-    )
-    with engine.connect() as conn:
-        rows = conn.execute(sql, {"rel": f"{_SCHEMA}.{_TABLE}"}).fetchall()
-    return {row[0]: row[1] for row in rows}
+    return {
+        name: c.definition
+        for name, c in table_constraints(engine, _TABLE).items()
+        if c.kind == "c"
+    }
 
 
 def _literal_set(definition: str) -> frozenset[str]:

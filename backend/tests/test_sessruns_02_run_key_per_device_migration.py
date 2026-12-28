@@ -41,6 +41,8 @@ from tests._alembic_harness import (
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
+    table_constraints,
+    table_indexes,
 )
 
 _REVISION_ID = "sessruns_02_run_key_per_device"
@@ -97,31 +99,10 @@ def _run(**overrides: object) -> dict[str, object]:
 
 
 def _constraints(engine: Engine) -> dict[str, tuple[str, str]]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT conname, contype::text, pg_get_constraintdef(oid)
-                  FROM pg_constraint
-                 WHERE conrelid = to_regclass('coord.session_runs')
-                   AND contype <> 'n'
-                """
-            )
-        ).all()
-    return {name: (contype, definition) for name, contype, definition in rows}
-
-
-def _indexes(engine: Engine) -> dict[str, str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT indexname, indexdef FROM pg_indexes
-                 WHERE schemaname = 'coord' AND tablename = 'session_runs'
-                """
-            )
-        ).all()
-    return {str(name): str(definition) for name, definition in rows}
+    return {
+        name: (c.kind, c.definition)
+        for name, c in table_constraints(engine, "session_runs").items()
+    }
 
 
 def _comments(engine: Engine) -> tuple[str | None, str | None]:
@@ -186,7 +167,7 @@ def test_sessruns_02_makes_the_run_key_per_device() -> None:
         # 1. Parent revision — the sessruns_01 key and comments.
         run_alembic(root, url, "upgrade", _PARENT_REVISION_ID)
         parent_constraints = _constraints(engine)
-        parent_indexes = _indexes(engine)
+        parent_indexes = table_indexes(engine, "session_runs")
         parent_comments = _comments(engine)
         assert parent_constraints[_OLD_KEY] == ("u", _OLD_KEY_DEF)
         assert _NEW_KEY not in parent_constraints
@@ -202,7 +183,7 @@ def test_sessruns_02_makes_the_run_key_per_device() -> None:
             assert _without(constraints, _NEW_KEY) == _without(
                 parent_constraints, _OLD_KEY
             )
-            indexes = _indexes(engine)
+            indexes = table_indexes(engine, "session_runs")
             assert indexes[_NEW_KEY] == _NEW_KEY_INDEX
             assert _without(indexes, _NEW_KEY) == _without(parent_indexes, _OLD_KEY)
             table_comment, run_seq_comment = _comments(engine)
@@ -249,7 +230,7 @@ def test_sessruns_02_makes_the_run_key_per_device() -> None:
             )
         run_alembic(root, url, "downgrade", _PARENT_REVISION_ID)
         assert _constraints(engine) == parent_constraints
-        assert _indexes(engine) == parent_indexes
+        assert table_indexes(engine, "session_runs") == parent_indexes
         assert _comments(engine) == parent_comments
 
         # 6. Re-apply — the downgrade left no residue that blocks a second run.

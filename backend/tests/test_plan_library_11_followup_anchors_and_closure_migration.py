@@ -50,6 +50,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     load_revision_module,
     run_alembic,
+    table_constraints,
     table_exists,
     upgrade_execute_calls,
 )
@@ -228,15 +229,11 @@ def _index(engine: Engine, name: str) -> tuple[str, bool] | None:
 
 
 def _constraint_defs(engine: Engine, table: str) -> dict[str, str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                "SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint "
-                "WHERE conrelid = to_regclass(:table) AND contype = 'c'"
-            ),
-            {"table": f"agent.{table}"},
-        ).all()
-    return {str(name): str(definition) for name, definition in rows}
+    return {
+        name: c.definition
+        for name, c in table_constraints(engine, table, "agent").items()
+        if c.kind == "c"
+    }
 
 
 def _model_defs(

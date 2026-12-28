@@ -58,6 +58,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     run_alembic,
+    table_indexes,
     upgrade_execute_calls,
 )
 
@@ -171,18 +172,6 @@ def test_the_comment_names_the_plan_and_phase() -> None:
     assert "'" not in body, "the body carries no apostrophe, so needs no escaping"
 
 
-def _index_names(engine: Engine) -> set[str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                "SELECT indexname FROM pg_indexes "
-                "WHERE schemaname = 'coord' AND tablename = :t"
-            ),
-            {"t": _TABLE},
-        ).all()
-    return {str(r[0]) for r in rows}
-
-
 def _plan(engine: Engine, sql: str, params: dict[str, object] | None = None) -> str:
     with engine.connect() as conn:
         conn.execute(text("SET enable_seqscan = off"))
@@ -213,7 +202,7 @@ def test_route_serving_method_idx_01_up_down_up() -> None:
         # 1. Parent: the index does not exist.
         run_alembic(root, url, "upgrade", _PARENT_REVISION_ID)
         assert not index_exists(engine, _INDEX)
-        parent_indexes = _index_names(engine)
+        parent_indexes = set(table_indexes(engine, _TABLE))
 
         # 2. Upgrade: valid, exact definition, commented.
         run_alembic(root, url, "upgrade", _REVISION_ID)
@@ -284,7 +273,7 @@ def test_route_serving_method_idx_01_up_down_up() -> None:
 
         # 5. Downgrade removes exactly this index; rows survive; re-upgrade.
         run_alembic(root, url, "downgrade", _PARENT_REVISION_ID)
-        assert _index_names(engine) == parent_indexes
+        assert set(table_indexes(engine, _TABLE)) == parent_indexes
         with engine.connect() as conn:
             kept = conn.execute(
                 text("SELECT count(*) FROM coord.route_serving_observations")

@@ -51,6 +51,8 @@ from tests._alembic_harness import (
     ephemeral_database,
     load_revision_module,
     run_alembic,
+    table_constraints,
+    table_indexes,
     upgrade_execute_calls,
 )
 
@@ -258,32 +260,10 @@ def _columns(engine: Engine, table: str) -> set[str]:
 
 
 def _constraints(engine: Engine, table: str) -> dict[str, tuple[str, bool]]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT conname, pg_get_constraintdef(oid), convalidated
-                  FROM pg_constraint
-                 WHERE conrelid = to_regclass(:qualified)
-                """
-            ),
-            {"qualified": f"{_SCHEMA}.{table}"},
-        ).all()
-    return {name: (definition, validated) for name, definition, validated in rows}
-
-
-def _indexes(engine: Engine, table: str) -> dict[str, str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT indexname, indexdef FROM pg_indexes
-                 WHERE schemaname = :schema AND tablename = :table
-                """
-            ),
-            {"schema": _SCHEMA, "table": table},
-        ).all()
-    return {row[0]: row[1] for row in rows}
+    return {
+        name: (c.definition, c.validated)
+        for name, c in table_constraints(engine, table).items()
+    }
 
 
 _Catalog = dict[str, tuple[set[str], dict[str, tuple[str, bool]], dict[str, str]]]
@@ -294,7 +274,7 @@ def _catalog(engine: Engine) -> _Catalog:
         table: (
             _columns(engine, table),
             _constraints(engine, table),
-            _indexes(engine, table),
+            table_indexes(engine, table),
         )
         for table in _TABLES
     }
@@ -396,7 +376,7 @@ def _assert_planned_objects(engine: Engine, *, present: bool) -> None:
         else:
             assert info is None, (table, column, info)
     for table, name in _INDEXES:
-        assert (name in _indexes(engine, table)) is present, (table, name)
+        assert (name in table_indexes(engine, table)) is present, (table, name)
     for table, name in _CHECKS:
         assert (name in _constraints(engine, table)) is present, (table, name)
 
@@ -427,7 +407,7 @@ def test_live_up_down_up_adds_and_drops_exactly_the_planned_objects() -> None:
             assert set(_constraints(engine, table)) == set(constraints) | {
                 n for t, n in _CHECKS if t == table
             }
-            assert set(_indexes(engine, table)) == set(indexes) | {
+            assert set(table_indexes(engine, table)) == set(indexes) | {
                 n for t, n in _INDEXES if t == table
             }
         for table, key, value in (

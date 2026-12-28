@@ -42,6 +42,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     run_alembic,
+    table_constraints,
     table_exists,
     upgrade_execute_calls,
 )
@@ -168,17 +169,12 @@ def _columns(engine: Engine) -> dict[str, tuple[str, str]]:
 
 
 def _constraints(engine: Engine) -> dict[str, str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT conname, contype
-                  FROM pg_constraint
-                 WHERE conrelid = 'coord.success_metric_checkpoint_results'::regclass
-                """
-            )
-        ).all()
-    return {name: str(kind) for name, kind in rows}
+    return {
+        name: c.kind
+        for name, c in table_constraints(
+            engine, "success_metric_checkpoint_results"
+        ).items()
+    }
 
 
 def test_coord_smckpt_01_upgrade_is_shaped_for_the_migration_classifier() -> None:

@@ -47,6 +47,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     run_alembic,
+    table_indexes,
 )
 
 _REVISION_ID = "pr_fix_ctx_head_sha_01"
@@ -110,17 +111,6 @@ def _index_is_valid(engine: Engine) -> bool:
                 {"n": _INDEX},
             ).scalar()
         )
-
-
-def _index_set(engine: Engine) -> set[str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                "SELECT indexname FROM pg_indexes "
-                "WHERE schemaname = 'coord' AND tablename = 'policy_rule_resolutions'"
-            )
-        ).all()
-    return {r[0] for r in rows}
 
 
 def _row_count(engine: Engine) -> int:
@@ -210,7 +200,7 @@ def test_pr_fix_ctx_head_sha_01_index_serves_the_idempotency_probe() -> None:
         # 1. Parent revision: the index does not exist yet.
         run_alembic(root, url, "upgrade", _PARENT_REVISION_ID)
         assert not index_exists(engine, _INDEX)
-        parent_indexes = _index_set(engine)
+        parent_indexes = set(table_indexes(engine, "policy_rule_resolutions"))
 
         # 1/2. Apply: exists, VALID, intended definition, nothing else added.
         run_alembic(root, url, "upgrade", _REVISION_ID)
@@ -228,7 +218,9 @@ def test_pr_fix_ctx_head_sha_01_index_serves_the_idempotency_probe() -> None:
             "agent_decision in an index key or predicate blocks HOT updates of "
             "the most-written coord table"
         )
-        assert _index_set(engine) == parent_indexes | {_INDEX}
+        assert set(
+            table_indexes(engine, "policy_rule_resolutions")
+        ) == parent_indexes | {_INDEX}
 
         # Seed AFTER the build, so the index maintains itself (no REINDEX).
         with engine.begin() as conn:
@@ -300,5 +292,5 @@ def test_pr_fix_ctx_head_sha_01_index_serves_the_idempotency_probe() -> None:
         # 6. Downgrade removes exactly the new index; rows survive.
         run_alembic(root, url, "downgrade", _PARENT_REVISION_ID)
         assert not index_exists(engine, _INDEX)
-        assert _index_set(engine) == parent_indexes
+        assert set(table_indexes(engine, "policy_rule_resolutions")) == parent_indexes
         assert _row_count(engine) == rows

@@ -42,7 +42,9 @@ from tests._alembic_harness import (
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
+    table_constraints,
     table_exists,
+    table_indexes,
 )
 
 _REVISION_ID = "plan_library_05_scan_root_observations"
@@ -166,38 +168,12 @@ def _rows(engine: Engine, device_id: uuid.UUID) -> list[tuple[object, ...]]:
         ]
 
 
-def _indexes(engine: Engine) -> dict[str, str]:
-    with engine.connect() as conn:
-        return {
-            r.indexname: r.indexdef
-            for r in conn.execute(
-                text(
-                    "SELECT indexname, indexdef FROM pg_indexes "
-                    "WHERE schemaname = 'agent' AND tablename = :t"
-                ),
-                {"t": _TABLE},
-            )
-        }
-
-
 def _checks(engine: Engine) -> set[str]:
-    with engine.connect() as conn:
-        return {
-            r.conname
-            for r in conn.execute(
-                text(
-                    """
-                    SELECT con.conname
-                      FROM pg_constraint con
-                      JOIN pg_class rel ON rel.oid = con.conrelid
-                      JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
-                     WHERE nsp.nspname = 'agent' AND rel.relname = :t
-                       AND con.contype = 'c'
-                    """
-                ),
-                {"t": _TABLE},
-            )
-        }
+    return {
+        name
+        for name, c in table_constraints(engine, _TABLE, "agent").items()
+        if c.kind == "c"
+    }
 
 
 @_PG_SKIP
@@ -209,7 +185,7 @@ def test_upgrade_upsert_downgrade_upgrade_round_trip() -> None:
         run_alembic(root, db_url, "upgrade", "head")
 
         assert table_exists(engine, "agent", _TABLE)
-        indexes = _indexes(engine)
+        indexes = table_indexes(engine, _TABLE, "agent")
         identity = indexes["uq_plan_scan_root_observations_identity"]
         assert "UNIQUE" in identity
         assert "COALESCE(organization_id" in identity
@@ -289,8 +265,10 @@ def test_upgrade_upsert_downgrade_upgrade_round_trip() -> None:
 
         run_alembic(root, db_url, "downgrade", _PARENT_REVISION_ID)
         assert not table_exists(engine, "agent", _TABLE)
-        assert _indexes(engine) == {}
+        assert table_indexes(engine, _TABLE, "agent") == {}
 
         run_alembic(root, db_url, "upgrade", "head")
         assert table_exists(engine, "agent", _TABLE)
-        assert "uq_plan_scan_root_observations_identity" in _indexes(engine)
+        assert "uq_plan_scan_root_observations_identity" in table_indexes(
+            engine, _TABLE, "agent"
+        )

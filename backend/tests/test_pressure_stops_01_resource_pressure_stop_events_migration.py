@@ -43,6 +43,7 @@ from tests._alembic_harness import (
     index_exists,
     load_revision_module,
     run_alembic,
+    table_constraints,
     table_exists,
     upgrade_execute_calls,
 )
@@ -300,16 +301,10 @@ def test_upgrade_creates_every_column_in_contract_order(
 def test_upgrade_creates_the_keys_index_and_comment(stop_events_db: Engine) -> None:
     with stop_events_db.connect() as conn:
         constraints = {
-            r.conname: r.condef
-            for r in conn.execute(
-                text(
-                    """
-                    SELECT conname, pg_get_constraintdef(oid) AS condef
-                      FROM pg_constraint
-                     WHERE conrelid = to_regclass('coord.resource_pressure_stop_events')
-                    """
-                )
-            )
+            name: c.definition
+            for name, c in table_constraints(
+                stop_events_db, "resource_pressure_stop_events"
+            ).items()
         }
         index = conn.execute(
             text(

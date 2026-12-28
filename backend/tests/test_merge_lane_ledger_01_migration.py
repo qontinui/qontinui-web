@@ -45,7 +45,9 @@ from tests._alembic_harness import (
     ephemeral_database,
     load_revision_module,
     run_alembic,
+    table_constraints,
     table_exists,
+    table_indexes,
 )
 
 _REVISION_ID = "merge_lane_ledger_01"
@@ -264,34 +266,10 @@ def _defaults(engine: Engine, table: str) -> dict[str, str | None]:
 
 
 def _constraints(engine: Engine, table: str) -> dict[str, tuple[str, str]]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT conname, contype::text, pg_get_constraintdef(oid)
-                  FROM pg_constraint
-                 WHERE conrelid = to_regclass('coord.' || :table)
-                   -- NOT NULL is pinned by ``_columns``.
-                   AND contype <> 'n'
-                """
-            ),
-            {"table": table},
-        ).all()
-    return {name: (contype, definition) for name, contype, definition in rows}
-
-
-def _indexes(engine: Engine, table: str) -> dict[str, str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT indexname, indexdef FROM pg_indexes
-                 WHERE schemaname = 'coord' AND tablename = :table
-                """
-            ),
-            {"table": table},
-        ).all()
-    return {str(name): str(definition) for name, definition in rows}
+    return {
+        name: (c.kind, c.definition)
+        for name, c in table_constraints(engine, table).items()
+    }
 
 
 def _count_terms(engine: Engine, *, scope: str) -> int:
@@ -334,8 +312,8 @@ def _assert_shape(engine: Engine) -> None:
     assert _columns(engine, _INTERVALS) == _EXPECTED_INTERVAL_COLUMNS
     assert _constraints(engine, _TERMS) == _EXPECTED_TERM_CONSTRAINTS
     assert _constraints(engine, _INTERVALS) == _EXPECTED_INTERVAL_CONSTRAINTS
-    assert _indexes(engine, _TERMS) == _EXPECTED_TERM_INDEXES
-    assert _indexes(engine, _INTERVALS) == _EXPECTED_INTERVAL_INDEXES
+    assert table_indexes(engine, _TERMS) == _EXPECTED_TERM_INDEXES
+    assert table_indexes(engine, _INTERVALS) == _EXPECTED_INTERVAL_INDEXES
 
     term_defaults = _defaults(engine, _TERMS)
     assert "nextval(" in (term_defaults["id"] or "")
@@ -351,7 +329,7 @@ def _assert_shape(engine: Engine) -> None:
 def _assert_absent(engine: Engine) -> None:
     for table in (_TERMS, _INTERVALS):
         assert not table_exists(engine, "coord", table), f"coord.{table} is present"
-        assert _indexes(engine, table) == {}, f"coord.{table} left indexes behind"
+        assert table_indexes(engine, table) == {}, f"coord.{table} left indexes behind"
 
 
 def test_revision_is_wired_to_one_real_parent() -> None:

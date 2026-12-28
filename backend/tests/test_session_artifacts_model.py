@@ -61,7 +61,9 @@ from tests._alembic_harness import (
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
+    table_constraints,
     table_exists,
+    table_indexes,
 )
 
 _REVISION_ID = "session_repo_01_session_artifacts"
@@ -376,32 +378,12 @@ _PG_SKIP = pytest.mark.skipif(
 )
 
 
-def _index_defs(engine: Engine, table: str) -> dict[str, str]:
-    sql = text(
-        """
-        SELECT indexname, indexdef
-          FROM pg_indexes
-         WHERE schemaname = 'agent' AND tablename = :table
-        """
-    )
-    with engine.connect() as conn:
-        return {r.indexname: r.indexdef for r in conn.execute(sql, {"table": table})}
-
-
 def _constraint_names(engine: Engine, table: str, contype: str) -> set[str]:
-    sql = text(
-        """
-        SELECT con.conname
-          FROM pg_constraint con
-          JOIN pg_class rel ON rel.oid = con.conrelid
-          JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
-         WHERE nsp.nspname = 'agent'
-           AND rel.relname = :table
-           AND con.contype = :contype
-        """
-    )
-    with engine.connect() as conn:
-        return {r[0] for r in conn.execute(sql, {"table": table, "contype": contype})}
+    return {
+        name
+        for name, c in table_constraints(engine, table, "agent").items()
+        if c.kind == contype
+    }
 
 
 def _insert_session(
@@ -464,7 +446,7 @@ def test_upgrade_downgrade_upgrade_round_trip() -> None:
         assert table_exists(engine, "agent", "session_artifacts")
 
         # ── shape ────────────────────────────────────────────────────────
-        indexes = _index_defs(engine, "session_artifacts")
+        indexes = table_indexes(engine, "session_artifacts", "agent")
         identity = indexes["uq_session_artifacts_identity"]
         assert "UNIQUE" in identity
         assert "COALESCE" in identity.upper()

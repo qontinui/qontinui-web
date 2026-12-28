@@ -41,6 +41,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     load_revision_module,
     run_alembic,
+    table_constraints,
 )
 
 _REVISION_ID = "coord_agent_questions_multi_pick_01"
@@ -183,21 +184,12 @@ def _check_names(engine: Engine) -> list[str]:
     Matched on the definition, not the name: a second run that added an
     auto-named twin would otherwise go unseen.
     """
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT conname
-                  FROM pg_constraint
-                 WHERE conrelid = 'coord.agent_questions'::regclass
-                   AND contype = 'c'
-                   AND (pg_get_constraintdef(oid) LIKE '%multi_pick%'
-                        OR pg_get_constraintdef(oid) LIKE '%response_picks%')
-                 ORDER BY conname
-                """
-            )
-        )
-        return [row[0] for row in rows]
+    return [
+        name
+        for name, c in table_constraints(engine, "agent_questions").items()
+        if c.kind == "c"
+        and ("multi_pick" in c.definition or "response_picks" in c.definition)
+    ]
 
 
 def _assert_schema(engine: Engine, *, present: bool) -> None:

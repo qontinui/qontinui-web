@@ -36,6 +36,7 @@ from tests._alembic_harness import (
     load_revision_module,
     run_alembic,
     scalar,
+    table_constraints,
     table_exists,
     upgrade_execute_calls,
 )
@@ -250,13 +251,10 @@ def test_credential_probe_specs_schema_roundtrip() -> None:
         # insert can be refused by ck_..._token_no_account_id ALONE. Evaluate
         # the installed expression directly, so a regression in it (e.g. back
         # to a dash-sensitive run) still fails here.
-        check_def = scalar(
-            engine,
-            "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
-            "WHERE conname = 'ck_credential_probe_specs_token_no_account_id' "
-            "AND conrelid = 'coord.credential_probe_specs'::regclass",
-        )
-        assert isinstance(check_def, str) and check_def.startswith("CHECK "), check_def
+        check_def = table_constraints(engine, "credential_probe_specs")[
+            "ck_credential_probe_specs_token_no_account_id"
+        ].definition
+        assert check_def.startswith("CHECK "), check_def
         expr = check_def.removeprefix("CHECK ")
         for token, admitted in (
             ("cred:aws-ssm:eu-central-1", True),

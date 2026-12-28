@@ -37,7 +37,9 @@ from tests._alembic_harness import (
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
+    table_constraints,
     table_exists,
+    table_indexes,
 )
 
 _REVISION_ID = "launch_budget_01"
@@ -238,34 +240,10 @@ def _columns(engine: Engine, table: str) -> dict[str, tuple[str, str]]:
 
 
 def _constraints(engine: Engine, table: str) -> dict[str, tuple[str, str]]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT conname, contype::text, pg_get_constraintdef(oid)
-                  FROM pg_constraint
-                 WHERE conrelid = to_regclass('coord.' || :table)
-                   AND contype <> 'n'
-                """
-            ),
-            {"table": table},
-        ).all()
-    return {name: (contype, definition) for name, contype, definition in rows}
-
-
-def _indexes(engine: Engine, table: str) -> dict[str, str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT indexname, indexdef
-                  FROM pg_indexes
-                 WHERE schemaname = 'coord' AND tablename = :table
-                """
-            ),
-            {"table": table},
-        ).all()
-    return {str(name): str(definition) for name, definition in rows}
+    return {
+        name: (c.kind, c.definition)
+        for name, c in table_constraints(engine, table).items()
+    }
 
 
 def _assert_shape(engine: Engine) -> None:
@@ -273,8 +251,8 @@ def _assert_shape(engine: Engine) -> None:
     assert _columns(engine, _LEDGER) == _EXPECTED_LEDGER_COLUMNS
     assert _constraints(engine, _SAMPLES) == _EXPECTED_SAMPLE_CONSTRAINTS
     assert _constraints(engine, _LEDGER) == _EXPECTED_LEDGER_CONSTRAINTS
-    assert _indexes(engine, _SAMPLES) == _EXPECTED_SAMPLE_INDEXES
-    assert _indexes(engine, _LEDGER) == _EXPECTED_LEDGER_INDEXES
+    assert table_indexes(engine, _SAMPLES) == _EXPECTED_SAMPLE_INDEXES
+    assert table_indexes(engine, _LEDGER) == _EXPECTED_LEDGER_INDEXES
     with engine.connect() as conn:
         for table in (_SAMPLES, _LEDGER):
             comment = conn.execute(
@@ -298,7 +276,7 @@ def _assert_shape(engine: Engine) -> None:
 def _assert_absent(engine: Engine) -> None:
     for table in (_SAMPLES, _LEDGER):
         assert not table_exists(engine, "coord", table), f"coord.{table} is present"
-        assert _indexes(engine, table) == {}, f"coord.{table} left indexes behind"
+        assert table_indexes(engine, table) == {}, f"coord.{table} left indexes behind"
 
 
 def _count(engine: Engine, table: str) -> int:

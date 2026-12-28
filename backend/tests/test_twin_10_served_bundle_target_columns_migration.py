@@ -42,11 +42,13 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     column_info,
+    constraint_state,
     ephemeral_database,
     index_exists,
     load_revision_module,
     run_alembic,
     scalar,
+    table_constraints,
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -330,18 +332,12 @@ def _index_is_valid(engine: Engine, index_name: str) -> bool:
 
 
 def _fk_delete_action(engine: Engine) -> object:
-    return scalar(
-        engine,
-        f"""
-        SELECT c.confdeltype
-          FROM pg_constraint c
-          JOIN pg_attribute a
-            ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
-         WHERE c.conrelid = '{_OBSERVATIONS}'::regclass
-           AND c.contype = 'f'
-           AND a.attname = 'tenant_id'
-        """,
-    )
+    [action] = [
+        c.on_delete
+        for c in table_constraints(engine, "client_telemetry_observations").values()
+        if c.kind == "f" and "tenant_id" in c.columns
+    ]
+    return action
 
 
 @_needs_pg
@@ -360,14 +356,11 @@ def test_columns_fk_and_partial_index() -> None:
             None,
         )
         assert _fk_delete_action(engine) == "n"  # SET NULL
-        assert (
-            scalar(
-                engine,
-                "SELECT confrelid = 'coord.tenants'::regclass "
-                "FROM pg_constraint WHERE conname = :n",
-                n=_FK,
-            )
-            is True
+        assert table_constraints(engine, "client_telemetry_observations")[
+            _FK
+        ].definition == (
+            "FOREIGN KEY (tenant_id) REFERENCES coord.tenants(tenant_id) "
+            "ON DELETE SET NULL NOT VALID"
         )
         assert index_exists(engine, _INDEX)
         assert _index_is_valid(engine, _INDEX), "a half-built CONCURRENTLY index"
@@ -414,14 +407,7 @@ def test_up_down_up_leaves_no_residue() -> None:
         assert column_info(engine, "twin_targets", "production_url") is None
         assert column_info(engine, "client_telemetry_observations", "tenant_id") is None
         assert not index_exists(engine, _INDEX)
-        assert (
-            scalar(
-                engine,
-                "SELECT count(*) FROM pg_constraint WHERE conname = :n",
-                n=_FK,
-            )
-            == 0
-        )
+        assert constraint_state(engine, "client_telemetry_observations", _FK) is None
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         assert column_info(engine, "twin_targets", "production_url") is not None
         assert index_exists(engine, _INDEX)

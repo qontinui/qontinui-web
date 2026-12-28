@@ -67,7 +67,9 @@ from tests._alembic_harness import (
     declared_parent_revision_id,
     ephemeral_database,
     load_revision_module,
+    primary_key,
     run_alembic,
+    table_constraints,
     table_exists,
     upgrade_execute_calls,
 )
@@ -258,17 +260,9 @@ def _columns(engine: Engine, table: str) -> list[Any]:
 
 
 def _check_constraints(engine: Engine, table: str) -> list[str]:
-    with engine.connect() as conn:
-        return [
-            r.conname
-            for r in conn.execute(
-                text(
-                    "SELECT conname FROM pg_constraint "
-                    "WHERE conrelid = to_regclass(:t) AND contype = 'c'"
-                ),
-                {"t": f"coord.{table}"},
-            )
-        ]
+    return [
+        name for name, c in table_constraints(engine, table).items() if c.kind == "c"
+    ]
 
 
 @pytest.fixture(scope="module")
@@ -355,14 +349,7 @@ def test_the_observed_names_table_has_the_declared_shape(
             assert row.column_default is None, (name, row)
         else:
             assert default in (row.column_default or ""), (name, row)
-    with engine.connect() as conn:
-        pk = conn.execute(
-            text(
-                "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
-                "WHERE conrelid = to_regclass('coord.agent_registry_observed_names') "
-                "AND contype = 'p'"
-            )
-        ).scalar_one()
+    pk = primary_key(engine, _OBSERVED)
     assert pk == "PRIMARY KEY (tenant_id, agent_name)"
     assert _check_constraints(engine, _OBSERVED) == []
 

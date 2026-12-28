@@ -72,6 +72,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     load_revision_module,
+    primary_key,
     run_alembic,
     scalar,
     table_exists,
@@ -542,21 +543,7 @@ def test_table_shape_primary_key_and_both_indexes() -> None:
                 )
         assert set(got) == {c[0] for c in _COLUMNS}, f"unexpected columns: {set(got)}"
 
-        assert (
-            scalar(
-                engine,
-                f"""
-                SELECT string_agg(a.attname, ',' ORDER BY k.ord)
-                  FROM pg_constraint c
-                  CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)
-                  JOIN pg_attribute a
-                    ON a.attrelid = c.conrelid AND a.attnum = k.attnum
-                 WHERE c.conrelid = 'coord.{_TABLE}'::regclass
-                   AND c.contype = 'p'
-                """,
-            )
-            == "id"
-        )
+        assert primary_key(engine, _TABLE) == "PRIMARY KEY (id)"
 
         # NULLS NOT DISTINCT read out of the catalog, not pattern-matched on
         # indexdef: the property is what coord's identity argument rests on.

@@ -54,6 +54,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     run_alembic,
+    scalar,
 )
 
 _REVISION_ID = "coord_alerts_resolvedidx_01"
@@ -117,11 +118,6 @@ def _has_resolved_index_cond(plan: str) -> bool:
     )
 
 
-def _scalar(engine: Engine, sql: str) -> int:
-    with engine.connect() as conn:
-        return int(conn.execute(text(sql)).scalar_one())
-
-
 def _analyze(engine: Engine, vacuum: bool = False) -> None:
     """Committed (auto-commit) ANALYZE, optionally with VACUUM."""
     stmt = "VACUUM ANALYZE coord.alerts" if vacuum else "ANALYZE coord.alerts"
@@ -170,8 +166,8 @@ def test_coord_alerts_resolvedidx_01_index_serves_the_resolved_window() -> None:
                 {"n": _SEED_ROWS},
             )
         _analyze(engine)
-        assert _scalar(engine, _OPEN_SQL) == _OPEN_ROWS
-        assert _scalar(engine, _WINDOW_SQL) == _RESOLVED_IN_WINDOW_ROWS
+        assert scalar(engine, _OPEN_SQL) == _OPEN_ROWS
+        assert scalar(engine, _WINDOW_SQL) == _RESOLVED_IN_WINDOW_ROWS
 
         # 1. Sensitivity — at the parent no index keys resolved_at.
         parent_plan = _plan_for(engine, _WINDOW_SQL)
@@ -194,12 +190,12 @@ def test_coord_alerts_resolvedidx_01_index_serves_the_resolved_window() -> None:
         plan = _plan_for(engine, _WINDOW_SQL)
         assert _INDEX_NAME in plan, f"the window read must ride the index:\n{plan}"
         assert _has_resolved_index_cond(plan), plan
-        assert _scalar(engine, _WINDOW_SQL) == _RESOLVED_IN_WINDOW_ROWS
+        assert scalar(engine, _WINDOW_SQL) == _RESOLVED_IN_WINDOW_ROWS
 
         # 4. Set the visibility map on purpose and re-plan.
         _analyze(engine, vacuum=True)
         assert (
-            _scalar(
+            scalar(
                 engine,
                 "SELECT relallvisible FROM pg_class "
                 "WHERE oid = 'coord.alerts'::regclass",
@@ -209,7 +205,7 @@ def test_coord_alerts_resolvedidx_01_index_serves_the_resolved_window() -> None:
         vm_plan = _plan_for(engine, _WINDOW_SQL)
         assert _INDEX_NAME in vm_plan, vm_plan
         assert _has_resolved_index_cond(vm_plan), vm_plan
-        assert _scalar(engine, _WINDOW_SQL) == _RESOLVED_IN_WINDOW_ROWS
+        assert scalar(engine, _WINDOW_SQL) == _RESOLVED_IN_WINDOW_ROWS
 
         # 5. The open-alert complement cannot use the partial index.
         open_plan = _plan_for(engine, _OPEN_SQL)
@@ -217,10 +213,10 @@ def test_coord_alerts_resolvedidx_01_index_serves_the_resolved_window() -> None:
 
         # 6. Idempotency — re-running over its own schema is a no-op.
         oid_sql = f"SELECT 'coord.{_INDEX_NAME}'::regclass::oid"
-        oid_before = _scalar(engine, oid_sql)
+        oid_before = scalar(engine, oid_sql)
         run_alembic(root, url, "stamp", _PARENT_REVISION_ID)
         run_alembic(root, url, "upgrade", _REVISION_ID)
-        assert _scalar(engine, oid_sql) == oid_before and _index_row(engine)[0]
+        assert scalar(engine, oid_sql) == oid_before and _index_row(engine)[0]
 
         # Seeded span over: restore the table's autovacuum setting.
         with engine.begin() as conn:
@@ -229,4 +225,4 @@ def test_coord_alerts_resolvedidx_01_index_serves_the_resolved_window() -> None:
         # 7. Downgrade removes it; rows survive.
         run_alembic(root, url, "downgrade", _PARENT_REVISION_ID)
         assert not index_exists(engine, _INDEX_NAME)
-        assert _scalar(engine, "SELECT count(*) FROM coord.alerts") == _SEED_ROWS
+        assert scalar(engine, "SELECT count(*) FROM coord.alerts") == _SEED_ROWS

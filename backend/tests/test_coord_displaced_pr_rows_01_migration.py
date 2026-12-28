@@ -59,6 +59,7 @@ from tests._alembic_harness import (
     comment_body_from_source,
     ephemeral_database,
     load_revision_module,
+    primary_key,
     run_alembic,
     scalar,
     table_exists,
@@ -369,19 +370,8 @@ def test_table_shape_matches_repo_branches_and_the_contract() -> None:
             "tenant-agnostic shape"
         )
 
-        pk = scalar(
-            engine,
-            """
-            SELECT string_agg(a.attname, ',' ORDER BY k.ord)
-              FROM pg_constraint c
-              CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)
-              JOIN pg_attribute a
-                ON a.attrelid = c.conrelid AND a.attnum = k.attnum
-             WHERE c.conrelid = 'coord.displaced_pr_rows'::regclass
-               AND c.contype = 'p'
-            """,
-        )
-        assert pk == "repo,pr_number"
+        pk = primary_key(engine, "displaced_pr_rows")
+        assert pk == "PRIMARY KEY (repo, pr_number)"
 
 
 @_needs_pg

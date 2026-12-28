@@ -49,8 +49,10 @@ from tests._alembic_harness import (
     index_state,
     invalidate_index,
     is_superuser,
+    primary_key,
     run_alembic,
     scalar,
+    table_constraints,
     table_exists,
     upgrade_execute_calls,
 )
@@ -334,25 +336,15 @@ def test_the_column_contract_comments_and_indexes(shadow_db: Engine) -> None:
     assert "'{}'::text[]" in str(inputs["trigger_hits"][2]), inputs["trigger_hits"]
     assert "'{}'::text[]" in str(inputs["deferred_groups"][2])
 
-    pk_inputs = scalar(
-        engine,
-        "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
-        "WHERE conrelid = to_regclass('coord.test_selection_inputs') AND contype = 'p'",
-    )
+    pk_inputs = primary_key(engine, "test_selection_inputs")
     assert pk_inputs == "PRIMARY KEY (decision_id)", pk_inputs
-    fk = scalar(
-        engine,
-        "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
-        "WHERE conrelid = to_regclass('coord.test_selection_inputs') AND contype = 'f'",
-    )
-    assert "REFERENCES coord.test_selection_decisions(id) ON DELETE CASCADE" in str(
-        fk
-    ), fk
-    pk_core = scalar(
-        engine,
-        "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
-        "WHERE conrelid = to_regclass('coord.test_selection_core_sets') AND contype = 'p'",
-    )
+    [fk] = [
+        c.definition
+        for c in table_constraints(engine, "test_selection_inputs").values()
+        if c.kind == "f"
+    ]
+    assert "REFERENCES coord.test_selection_decisions(id) ON DELETE CASCADE" in fk, fk
+    pk_core = primary_key(engine, "test_selection_core_sets")
     assert pk_core == "PRIMARY KEY (tenant_id, pinned_digest)", pk_core
 
     for index in _INDEXES:

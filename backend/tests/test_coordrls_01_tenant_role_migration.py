@@ -59,6 +59,7 @@ from tests._alembic_harness import (
     declared_parent_revision_id,
     ephemeral_database,
     load_revision_module,
+    primary_key,
     run_alembic,
     scalar,
 )
@@ -719,22 +720,11 @@ def test_the_upgrade_enables_no_row_level_security(upgraded: Engine) -> None:
 
 
 def test_the_census_tables_have_their_keys(upgraded: Engine) -> None:
-    with upgraded.connect() as conn:
-        keys = {
-            row[0]: row[1]
-            for row in conn.execute(
-                text(
-                    """
-                    SELECT c.conrelid::regclass::text, pg_get_constraintdef(c.oid)
-                      FROM pg_constraint c
-                     WHERE c.contype = 'p'
-                       AND c.conrelid IN (to_regclass('coord.db_scope_census'),
-                                          to_regclass('coord.db_scope_census_flushes'))
-                    """
-                )
-            ).fetchall()
-        }
+    keys = {
+        table: primary_key(upgraded, table)
+        for table in ("db_scope_census", "db_scope_census_flushes")
+    }
     assert keys == {
-        "coord.db_scope_census": "PRIMARY KEY (day, scope, source, label, site)",
-        "coord.db_scope_census_flushes": "PRIMARY KEY (replica_id, day)",
+        "db_scope_census": "PRIMARY KEY (day, scope, source, label, site)",
+        "db_scope_census_flushes": "PRIMARY KEY (replica_id, day)",
     }, keys

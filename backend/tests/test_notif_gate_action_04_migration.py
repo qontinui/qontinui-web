@@ -43,6 +43,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_exists,
     run_alembic,
+    table_constraints,
     table_exists,
 )
 
@@ -81,21 +82,6 @@ _INSERT_TEST_PREFS = text(
          '{}'::jsonb, '{}'::jsonb, '{}'::jsonb, '{}'::jsonb, now(), now())
     """
 )
-
-
-def _constraint_names(engine: Engine, table: str) -> set[str]:
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT conname
-                  FROM pg_constraint
-                 WHERE conrelid = to_regclass('project.' || :table)
-                """
-            ),
-            {"table": table},
-        ).all()
-    return {str(r[0]) for r in rows}
 
 
 def _fk_delete_rule(engine: Engine, constraint: str) -> str | None:
@@ -277,7 +263,7 @@ def test_notif_gate_action_04_drops_columns_and_table() -> None:
             "the table is recreated EMPTY — the downgrade restores shape, not data"
         )
         assert index_exists(engine, _INDEX, "project")
-        names = _constraint_names(engine, _TABLE)
+        names = set(table_constraints(engine, _TABLE, "project"))
         assert {
             "test_notification_preferences_pkey",
             "test_notification_preferences_project_id_fkey",
