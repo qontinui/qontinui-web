@@ -41,6 +41,11 @@ describe("summarizeInputAction", () => {
       "Double click on last find result",
     ],
     ["RIGHT_CLICK", { target: point }, "Right click at (3, 4)"],
+    [
+      "RIGHT_CLICK",
+      { target: point, numberOfClicks: 2 },
+      "Right click ×2 at (3, 4)",
+    ],
     ["MOUSE_MOVE", { target: point }, "Move mouse to (3, 4)"],
     ["MOUSE_DOWN", { mouseButton: "RIGHT" }, "Press right button"],
     [

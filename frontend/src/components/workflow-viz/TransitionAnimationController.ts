@@ -42,9 +42,13 @@ const logger = createLogger("TransitionAnimation");
 // Controller Class
 // ============================================================================
 
+/** The point itself, or the centre of a region. */
 function toPoint(value: unknown): { x: number; y: number } | undefined {
-  const { x, y } = value as { x?: number; y?: number };
-  return x === undefined || y === undefined ? undefined : { x, y };
+  const { x, y, width, height } = value as Partial<
+    Record<"x" | "y" | "width" | "height", number>
+  >;
+  if (x === undefined || y === undefined) return undefined;
+  return { x: x + (width ?? 0) / 2, y: y + (height ?? 0) / 2 };
 }
 
 export class TransitionAnimationController {
@@ -823,12 +827,7 @@ export class TransitionAnimationController {
 
     const target = value as Record<string, unknown>;
     if (target.type === "lastFindResult") {
-      return (
-        lastFindRegion && {
-          x: lastFindRegion.x + lastFindRegion.width / 2,
-          y: lastFindRegion.y + lastFindRegion.height / 2,
-        }
-      );
+      return lastFindRegion && toPoint(lastFindRegion);
     }
     if (target.type === "stateLocation") {
       return this.getStateLocationPosition(String(target.locationId), states);
@@ -836,8 +835,8 @@ export class TransitionAnimationController {
 
     const { stateImageId, imageId } = this.extractImageIdsFromTarget(target);
     const id = stateImageId ?? imageId;
-    // A drag can end at bare coordinates
-    if (!id) return toPoint(target.coordinates ?? target);
+    // A drag can end at bare coordinates or a bare region
+    if (!id) return toPoint(target.coordinates ?? target.region ?? target);
     const position = this.getStateImagePosition(id, states);
     if (position) return position;
     const owner = this.findStateImageByImageAssetId(id, states);

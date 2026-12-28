@@ -65,6 +65,14 @@ describe("the animation of an action", () => {
     }
   });
 
+  it.each([region, { type: "region", region }])(
+    "drags to the centre of the region in %j",
+    (destination) => {
+      const drag = animated(["DRAG", { source: image, destination }]);
+      expect(drag.endPosition).toEqual({ x: 110, y: 220 });
+    }
+  );
+
   it("does not guess where the mouse is", () => {
     const config = { target: { type: "currentPosition" }, x: 3, y: 4 };
     expect(animated(["CLICK", config]).endPosition).toBeUndefined();

@@ -55,6 +55,21 @@ describe("the check of an action on any image of a state", () => {
     expect(about(both)).toEqual([]);
   });
 
+  it("reports a state that was deleted", () => {
+    expect(messages(click)).toEqual([
+      'Action "Click" looks for any image of a state that no longer exists',
+    ]);
+  });
+
+  it("reports an image target without images that also names a state", () => {
+    const target = { type: "image", stateId: "s", imageIds: [] };
+    const found = [
+      validateWorkflow(workflowWith("CLICK", { target })),
+      validateWorkflow(drag({ source: target, destination: target })),
+    ].map((result) => result.errors.length);
+    expect(found).toEqual([1, 2]);
+  });
+
   it("reports a state without images", () => {
     expect(messages(click, [{ id: "s", name: "S", stateImages: [] }])).toEqual([
       'Action "Click" looks for any image of a state that has no images',

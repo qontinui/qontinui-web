@@ -93,6 +93,13 @@ function withImageIds({ imageId, imageIds }: Config): Config {
   return { type: "image", imageIds: ids };
 }
 
+/** The library's target for one of the old type "StateImage". */
+function fromOldStateImage(target: Config): Config {
+  const { imageId, imageIds, stateImageId, ...rest } = target;
+  const ids = withImageIds({ imageId: stateImageId || imageId, imageIds });
+  return { ...rest, type: "stateImage", imageIds: ids.imageIds };
+}
+
 function convertTargets(config: Config): void {
   for (const field of TARGET_FIELDS) {
     const target = config[field];
@@ -106,6 +113,8 @@ function convertTargets(config: Config): void {
       } else if (field === "destination") {
         config[field] = { type: "image", imageIds: [target] };
       }
+    } else if ((target as Config | undefined)?.type === "StateImage") {
+      config[field] = fromOldStateImage(target as Config);
     } else if (
       typeof target === "object" &&
       (target as Config).type === "image" &&
@@ -209,7 +218,8 @@ export function toLibraryFields(type: string, stored: Config): Config {
 /**
  * The config with every target that means any image of a state naming the
  * images of that state, as the library needs them. The list stays empty when
- * the state has none.
+ * the state has none. In an exported file it is a fixed list: a project that
+ * imports the file does not look for images added to the state later.
  */
 export function withStateImages(
   config: Config,
@@ -221,8 +231,8 @@ export function withStateImages(
     if (target?.type !== "stateImage" || !target.stateId) continue;
     if (Array.isArray(target.imageIds) && target.imageIds.length > 0) continue;
     const state = states.find(({ id }) => id === target.stateId);
-    const imageIds = (state?.stateImages ?? []).map(({ id }) => id);
-    filled[field] = { ...target, imageIds };
+    const imageIds = new Set((state?.stateImages ?? []).map(({ id }) => id));
+    filled[field] = { ...target, imageIds: [...imageIds] };
   }
   return filled;
 }
