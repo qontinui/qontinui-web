@@ -109,6 +109,10 @@ SPEC_FRONT_END_PLAN: Final = "2026-10-09-spec-front-end-of-the-software-factory"
 JUNK_ROW_PLAN: Final = (
     "2026-09-12-plan-library-has-no-delete-so-a-junk-row-is-permanent"
 )
+#: Owns the memory redaction sweep.
+REDACTION_SWEEP_PLAN: Final = (
+    "2026-12-24-memory-rows-stored-before-the-url-redaction-fix-keep-their-secrets"
+)
 #: Owns the plan-library edge retract/correct verbs (qontinui-web #1459).
 EDGE_CORRECTION_PLAN: Final = (
     "2026-09-20-a-recorded-delivery-scope-is-permanent-so-a-mis-declared-"
@@ -675,6 +679,39 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
         # with its own content: not live, so no dedup 409, and the tombstone
         # points at the live successor through ``superseded_by``.
         correction=Verb(verb=_MEMORY_SUPERSEDE, admits=("tombstoned",)),
+    ),
+    ("POST", f"{_V1}/memory/redaction-sweep"): Evidence(
+        closed_fields=(),
+        store="memory_records",
+        # Only ``apply: true`` writes. Supersede redacts its payload with the
+        # same rules, so the original text alone comes back redacted (409 on a
+        # live record): supersede with text the rule does not match, or with
+        # the original once the rule is fixed. The caller must still have it.
+        # The sweep also rewrites rows its caller may not read; those are
+        # corrected by a principal that can.
+        correction=Verb(
+            verb=_MEMORY_SUPERSEDE, admits=("live", "superseded", "tombstoned")
+        ),
+        aspects=(
+            (
+                # A redacted title, or anchors a merge moved.
+                "unchanged content",
+                Verb(
+                    verb=_MEMORY_SUPERSEDE, first=_MEMORY_DELETE, admits=("tombstoned",)
+                ),
+            ),
+            (
+                "job copies and link descriptions",
+                Gap(
+                    tracked_by=REDACTION_SWEEP_PLAN,
+                    what=(
+                        "the sweep overwrites them in place and keeps no copy, "
+                        "because a kept original would be a kept secret; no verb "
+                        "writes either one again"
+                    ),
+                ),
+            ),
+        ),
     ),
     ("PUT", f"{_V1}/memory/records/{{memory_id}}/hold"): Evidence(
         closed_fields=(),

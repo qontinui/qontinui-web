@@ -101,7 +101,13 @@ from app.core.evidence_posture import (
 #:   with the report while the change log keeps neither, owned by that plan.
 #:
 #: Then -3 when the testing-runs store and its three Gaps were deleted.
-GAP_COUNT_PIN = 13
+#:
+#: Then +1 with the memory redaction sweep (2026-12-28, plan
+#: ``2026-12-24-memory-rows-stored-before-the-url-redaction-fix-keep-their-secrets``):
+#:
+#: * ``POST /memory/redaction-sweep`` [job copies and link descriptions] — text
+#:   replaced in place with no copy kept, owned by that plan.
+GAP_COUNT_PIN = 14
 
 #: The number of declared closed fields whose schema serves no ``enum``.
 #: Same ratchet rules. At landing: ``POST /events/workflow`` ``event_type``;
