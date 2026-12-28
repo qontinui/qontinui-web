@@ -286,9 +286,15 @@ export function useResourceRecord<T extends VersionedRecord>(
     };
   }, [path, id, hold, reloadKey, nonce, share, pin, setRecord]);
 
+  // A write that lands after the page moved to another record is not that
+  // record's: it must not take the new one's place.
   const replace = useCallback(
     (item: T) => {
-      setRecord((prev) => (prev.state === "ready" ? { ...prev, item } : prev));
+      setRecord((prev) =>
+        prev.state === "ready" && prev.item.id === item.id
+          ? { ...prev, item }
+          : prev
+      );
     },
     [setRecord]
   );

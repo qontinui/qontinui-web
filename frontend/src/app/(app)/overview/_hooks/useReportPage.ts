@@ -28,7 +28,8 @@ export type ReportPageState =
   | { state: "loading" }
   | { state: "error"; message: string; status: number | null }
   | { state: "missing" }
-  /** The report exists but is not shared with this reader. */
+  /** The list says it left something out for this reader: whether that is a
+   *  report at this address is not known, so neither answer is given. */
   | { state: "not-shared" }
   /** The project's reports are refused to this reader as a whole, before any
    *  one is looked up: whether this one exists is not said. */
@@ -94,7 +95,7 @@ export function useReportPage(
           };
   else if (!match) {
     // The store answered but could not see its data: "none" would be a guess.
-    // And a report withheld from this reader exists: it is not "no such".
+    // And a list with something withheld can't say there is "no such" report.
     if (found.list.degraded)
       state = { state: "error", message: found.list.degraded, status: null };
     else if (found.list.withheld) state = { state: "not-shared" };

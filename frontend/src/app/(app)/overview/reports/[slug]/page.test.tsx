@@ -418,7 +418,7 @@ describe("the report page, the review follow-ups", () => {
   const withdrawStop2 = () =>
     screen.getByRole("button", { name: "Withdraw this stop: Checkpoint 1" });
 
-  it("says a report that exists but is not shared is not shared, never that there is none", async () => {
+  it("says none at this address is shared when the list left something out, never that one exists or that there is none", async () => {
     serve({ editor: false });
     api.listResource.mockResolvedValue({
       items: [],
@@ -428,8 +428,11 @@ describe("the report page, the review follow-ups", () => {
       withheld: true,
     });
     render(<Page />);
-    expect(await screen.findByText(/not shared with you/)).toBeTruthy();
+    expect(
+      await screen.findByText(/No report at this address is shared with you/)
+    ).toBeTruthy();
     expect(screen.queryByText(/no such report/)).toBeNull();
+    expect(screen.queryByText(/exists/)).toBeNull();
   });
 
   it("reads the report once on open: one list and one view, the blocks loading nothing of their own", async () => {
@@ -705,6 +708,85 @@ describe("the report page, the review follow-ups", () => {
     );
     await waitFor(() => expect(document.activeElement).toBe(notice));
     expect(screen.queryByRole("button", { name: /^Edit:/ })).toBeNull();
+  });
+
+  it("offers no way to overwrite a conflicting text withheld from the writer", async () => {
+    serve({ editor: true });
+    api.updateResource.mockRejectedValue(
+      new VersionConflictError(
+        report({
+          body_md: "[withheld]",
+          version: 2,
+          withheld: [{ slot: "body_md", reason: "confidential_term" }],
+        })
+      )
+    );
+    render(<Page />);
+    await opened();
+    fireEvent.click(await screen.findByRole("button", { name: /^Edit:/ }));
+    fireEvent.change(screen.getByLabelText(/^Text of/), {
+      target: { value: "My words about the review." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByText(/Their text is withheld from you/)
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Save mine over theirs" })
+    ).toBeNull();
+    expect(document.body.textContent).not.toContain("[withheld]");
+  });
+
+  it("shows no withheld marker anywhere on the page, its stops or its history", async () => {
+    const hidden = report({
+      title: "[withheld]",
+      summary: "[withheld]",
+      body_md: "[withheld]",
+      version: 2,
+      withheld: ["title", "summary", "body_md"].map((slot) => ({
+        slot,
+        reason: "confidential_term",
+      })),
+    });
+    serve({ editor: true, record: hidden });
+    api.listResource.mockImplementation(async (path: string) => {
+      const items =
+        path === "reports"
+          ? [hidden]
+          : stops().map((stop) => ({
+              ...stop,
+              label: "[withheld]",
+              method_label: "[withheld]",
+            }));
+      return { items, total: items.length, can_edit: true, degraded: null };
+    });
+    api.fetchReportVersions.mockResolvedValue({
+      versions: [2, 1].map((version) => ({
+        version,
+        title: "[withheld]",
+        created_at: "2026-11-20T00:00:00Z",
+        created_by: null,
+      })),
+      current_version: 2,
+    });
+    api.fetchReportVersion.mockResolvedValue({
+      version: 1,
+      title: "[withheld]",
+      summary: "[withheld]",
+      body_md: "[withheld]",
+    });
+    render(<Page />);
+    // Each stop's control keeps a name of its own.
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Withdraw this stop: stop 2" })
+    );
+    expect(screen.getByLabelText(/Why is stop 2 being withdrawn/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Version history/ }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Read version 1" })
+    );
+    await screen.findByText(/^Summary:/);
+    expect(document.body.innerHTML).not.toContain("[withheld]");
   });
 
   it("dates a stop in the list the way the report's blocks do", async () => {
