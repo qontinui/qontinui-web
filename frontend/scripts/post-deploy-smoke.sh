@@ -13,8 +13,9 @@
 #   SMOKE_BASE_URL          required; the origin to smoke
 #   SMOKE_EXPECT_SHA        optional; wait until /api/health's buildId is this
 #                           commit, and require /composed-build.json to name it
-#   PROD_API_BASE           the backend the signed-in smoke logs in to
-#                           (default https://api.qontinui.io)
+#   PROD_API_BASE           the backend's own origin (default
+#                           https://api.qontinui.io): the signed-in smoke logs in
+#                           there, and a finding is weighed against its health
 #   SMOKE_CREDENTIALS_FILE  optional; KEY=VALUE lines with
 #                           QONTINUI_TEST_AUTO_LOGIN_EMAIL and
 #                           QONTINUI_TEST_AUTO_LOGIN_PASSWORD. Without it the
@@ -23,20 +24,25 @@
 #                           finding did not repeat, not_repeated= lines are
 #                           appended to it (pass "$GITHUB_OUTPUT" in a workflow)
 #   SMOKE_DOCKER_NETWORK    optional; the docker network the browser runs in
+#   SMOKE_IMAGE             optional; the name to build the browser image under,
+#                           for callers that share a docker daemon
 #
 # The two smokes are frontend/tests/spec-ci/verify-deploy-smoke.ts and
 # verify-deploy-authed-smoke.ts, run in the browser image beside them.
 #
 # A finding makes production roll back, so one is reported only when it repeats:
 # a backend deploy that happens to run during the smoke answers 5xx through this
-# origin too. After a finding this waits for the backend to answer ready through
-# the origin, then runs that smoke once more; the second run is the answer.
+# origin too. After a finding this waits for the backend to answer ready, then
+# runs that smoke once more; the second run is the answer. The backend is asked
+# through the origin and, when that fails, directly: a build that broke its own
+# route to a healthy backend is exactly what has to be a finding.
 #
 # Exit codes:
 #   0  every smoke that ran is clean (read authed= for a skip)
 #   1  a genuine finding about the deployed site
 #   2  the smoke could not say: it could not run, a page or the composed marker
-#      could not be read, or the backend was not ready after a finding
+#      could not be read, or the backend was not ready after a finding, neither
+#      through the origin nor directly
 #   3  the origin does not serve SMOKE_EXPECT_SHA
 
 set -euo pipefail
@@ -56,14 +62,15 @@ if [ -n "$EXPECT" ] && ! [[ "$EXPECT" =~ ^[0-9a-f]{40}$ ]]; then
   exit 2
 fi
 export SMOKE_BASE_URL="$BASE"
-export PROD_API_BASE="${PROD_API_BASE:-https://api.qontinui.io}"
+PROD_API_BASE="${PROD_API_BASE:-https://api.qontinui.io}"
+export PROD_API_BASE="${PROD_API_BASE%/}"
 
 # json_field BODY NAME: the string or boolean value of one top-level field.
 json_field() {
   printf '%s' "$1" | tr -d '\n' |
     sed -nE "s/.*\"$2\"[[:space:]]*:[[:space:]]*\"?([^\",}]*)\"?.*/\1/p"
 }
-fetch() { curl -fsS --max-time 20 "$BASE$1" 2>/dev/null; }
+fetch() { curl -fsS --max-time 20 "${2:-$BASE}$1" 2>/dev/null; }
 
 if [ -n "$EXPECT" ]; then
   served=""
@@ -111,7 +118,7 @@ if [ -n "$EXPECT" ]; then
 fi
 
 SPEC_CI="$(cd "$(dirname "${BASH_SOURCE[0]}")/../tests/spec-ci" && pwd)"
-IMAGE=qontinui-frontend-smoke:latest
+IMAGE="${SMOKE_IMAGE:-qontinui-frontend-smoke:latest}"
 # Relative paths from inside the directory: Git Bash would otherwise hand
 # docker a path it cannot read.
 if ! (cd "$SPEC_CI" && docker build -q -f post-deploy-smoke.Dockerfile -t "$IMAGE" . >/dev/null); then
@@ -142,17 +149,25 @@ run_smoke() {
   esac
 }
 
-# Ready three times in a row, so an old backend container answering its last
-# request before it is replaced does not count. Bounded at about 5 minutes of
-# waiting plus the requests.
+# Ready three times in a row through the origin, so an old backend container
+# answering its last request before it is replaced does not count. Or six rounds
+# in a row in which the backend answered one way or the other: it is up, and the
+# origin is what fails to reach it. The deadline is five minutes plus one round.
 backend_ready() {
-  local streak=0
+  local through=0 up=0 deadline=$((SECONDS + 300))
   for _ in $(seq 1 60); do
+    [ "$SECONDS" -lt "$deadline" ] || return 1
     if fetch /api/v1/health/ready >/dev/null; then
-      streak=$((streak + 1))
-      [ "$streak" -lt 3 ] || return 0
+      through=$((through + 1)) up=$((up + 1))
+    elif fetch /api/v1/health/ready "$PROD_API_BASE" >/dev/null; then
+      through=0 up=$((up + 1))
     else
-      streak=0
+      through=0 up=0
+    fi
+    [ "$through" -lt 3 ] || return 0
+    if [ "$up" -ge 6 ]; then
+      say "the backend is ready at $PROD_API_BASE but not reliably through $BASE" >&2
+      return 0
     fi
     sleep 5
   done
@@ -168,7 +183,7 @@ confirmed_smoke() {
   if [ "$result" = finding ]; then
     say "$name: a finding; waiting for the backend, then smoking once more" >&2
     if ! backend_ready; then
-      say "$name: the backend is not ready through $BASE, so the finding cannot be confirmed" >&2
+      say "$name: the backend is not ready, through $BASE or at $PROD_API_BASE, so the finding cannot be confirmed" >&2
       echo harness
       return
     fi

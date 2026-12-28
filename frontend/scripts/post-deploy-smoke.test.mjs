@@ -45,7 +45,8 @@ curl() {
   case "$url" in
     */api/health) name=health ;;
     */composed-build.json) name=marker ;;
-    */api/v1/health/ready) name=ready ;;
+    https://site.test/api/v1/health/ready) name=ready ;;
+    https://api.test/api/v1/health/ready) name=direct ;;
   esac
   body=$(answer "$name")
   [ "$body" != - ] || return 22
@@ -80,6 +81,7 @@ function smoke(answers = {}, env = {}) {
     health: [`{"status":"ok","buildId":"${SHA}"}`],
     marker: [MARKER],
     ready: ["{}"],
+    direct: ["-"],
     public: [CLEAN],
     authed: [CLEAN],
     ...answers,
@@ -97,6 +99,7 @@ function smoke(answers = {}, env = {}) {
       STUB_DIR: posix(dir),
       SCRIPT: posix(SCRIPT),
       SMOKE_BASE_URL: "https://site.test",
+      PROD_API_BASE: "https://api.test",
       SMOKE_EXPECT_SHA: SHA,
       SMOKE_CREDENTIALS_FILE: "",
       SMOKE_RESULT_FILE: posix(result),
@@ -191,6 +194,47 @@ describe("post-deploy-smoke.sh", { timeout: 60_000 }, () => {
       expect(recorded).toContain("public=harness");
       expect(runs).toBe(1);
     });
+  });
+
+  // A build whose own route to the backend is broken: deploy.sh cannot see it.
+  describe("a finding while only the site cannot reach the backend", () => {
+    it("is a finding when it repeats, without waiting out the clock", () => {
+      const { status, recorded, runs } = smoke({
+        ready: ["-"],
+        direct: ["{}"],
+        public: [FINDING],
+      });
+      expect(status).toBe(1);
+      expect(recorded).toContain("public=finding");
+      expect(runs).toBe(2);
+      expect(readIfThere("ready.n").trim()).toBe("6");
+    });
+
+    it("is clean when it does not repeat", () => {
+      const { status } = smoke({
+        ready: ["-"],
+        direct: ["{}"],
+        public: [FINDING, CLEAN],
+      });
+      expect(status).toBe(0);
+    });
+
+    it("needs the backend up six rounds in a row, not now and then", () => {
+      const { status } = smoke({
+        ready: ["-"],
+        direct: ["{}", "{}", "{}", "{}", "{}", "-", "{}"],
+        public: [FINDING],
+      });
+      expect(status).toBe(1);
+      expect(readIfThere("direct.n").trim()).toBe("12");
+    });
+  });
+
+  it("builds and runs the browser image under the caller's name", () => {
+    smoke({}, { SMOKE_IMAGE: "smoke:mine" });
+    const calls = readIfThere("docker.log").trim().split("\n");
+    expect(calls).toHaveLength(2);
+    for (const call of calls) expect(call).toContain("smoke:mine");
   });
 
   it.each([

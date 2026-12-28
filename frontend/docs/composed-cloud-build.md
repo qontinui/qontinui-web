@@ -486,17 +486,21 @@ $ SMOKE_BASE_URL=https://qontinui.io SMOKE_EXPECT_SHA=<commit> \
 
 A genuine finding rolls production back to the image that served before the
 deploy. The smoke reports one only when it repeats against a ready backend, so a
-backend deploy running at the same moment does not roll the frontend back. A
+backend deploy running at the same moment does not roll the frontend back. The
+backend is asked directly too, so a build that cannot reach a healthy one is
+still a finding. A
 smoke that could not run, could not load a page, or had no login for the
 signed-in pages rolls nothing back and says so in the run's summary.
 
 To redeploy an earlier image by hand, dispatch the workflow with `rollback=true`
 and `source_image_or_commit=<commit>`. What happens to that rollback next:
 
-- A deploy that was already queued when the rollback ran refuses to undo it, goes
-  red and says so. Re-run it to deploy anyway.
-- The next push to `main` that touches the frontend deploys `main` again. Revert
-  the bad change on `main` first, or disable the workflow until it is fixed.
+- A deploy queued before the rollback finished, including one for a push made
+  while it was running, refuses to undo it, goes red and says so. Re-run it
+  after the rollback to deploy anyway.
+- The first push to `main` after the rollback has finished that touches the
+  frontend deploys `main` again. Revert the bad change on `main` first, or disable
+  the workflow until it is fixed.
 - The rollback waits for a deploy that is already running, because the host has
   one runner. On the host, as root, `deploy.sh frontend <commit>` waits only for
   the deploy lock. A queued deploy cannot see a rollback made that way and would

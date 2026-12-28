@@ -751,7 +751,7 @@ jobs:
 
       - name: Remove the images
         if: always()
-        run: docker image rm -f "qontinui-frontend:ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" qontinui-frontend-smoke:latest >/dev/null 2>&1 || true
+        run: docker image rm -f "qontinui-frontend:ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "qontinui-frontend-smoke:ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >/dev/null 2>&1 || true
 
   # The cloud-control commit the composed lane builds against, read once from
   # frontend/cloud-control.pin: the commit qontinui.io ships. All seven

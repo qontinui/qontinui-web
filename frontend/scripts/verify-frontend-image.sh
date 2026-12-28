@@ -16,6 +16,8 @@ set -euo pipefail
 
 IMAGE="${1:?image}" WEB_SHA="${2:?web commit sha}" CC_SHA="${3:?cloud-control sha}"
 RUN="frontend-verify-$$-${RANDOM}"
+# Named after the image under test: jobs on one daemon must not share it.
+SMOKE_IMAGE="qontinui-frontend-smoke:${IMAGE##*:}"
 fail() { echo "[verify-frontend-image] FAIL: $*" >&2; exit 1; }
 ok() { echo "[verify-frontend-image] ok: $*"; }
 cleanup() {
@@ -23,6 +25,7 @@ cleanup() {
   [ "$rc" = 0 ] || docker logs --tail 60 "$RUN" 2>&1 || true
   docker rm -fv "$RUN" "$RUN-echo" >/dev/null 2>&1 || true
   docker network rm "$RUN" >/dev/null 2>&1 || true
+  docker image rm "$SMOKE_IMAGE" >/dev/null 2>&1 || true
   exit "$rc"
 }
 trap cleanup EXIT
@@ -93,7 +96,7 @@ ok "docker history names no build value"
 # In the container's own network, because a page on plain http is a secure
 # context, as production is, only on a loopback address.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SMOKE_BASE_URL=http://127.0.0.1:3000 SMOKE_DOCKER_NETWORK="container:$RUN" \
+SMOKE_BASE_URL=http://127.0.0.1:3000 SMOKE_DOCKER_NETWORK="container:$RUN" SMOKE_IMAGE="$SMOKE_IMAGE" \
   SMOKE_EXPECT_SHA='' SMOKE_CREDENTIALS_FILE='' SMOKE_RESULT_FILE='' \
   bash "$here/post-deploy-smoke.sh" || fail "the post-deploy smoke of this container"
 ok "the post-deploy smoke runs, and is clean on this container"
@@ -101,6 +104,6 @@ ok "the post-deploy smoke runs, and is clean on this container"
 # The signed-in smoke has no account here; that it says so in its own words
 # proves it starts.
 rc=0
-said="$(docker run --rm qontinui-frontend-smoke:latest verify-deploy-authed-smoke.ts)" || rc=$?
+said="$(docker run --rm "$SMOKE_IMAGE" verify-deploy-authed-smoke.ts)" || rc=$?
 [ "$rc $said" = "2 SMOKE-RESULT harness" ] || fail "the signed-in smoke does not start (exit $rc, '$said')"
 ok "the signed-in smoke starts"
