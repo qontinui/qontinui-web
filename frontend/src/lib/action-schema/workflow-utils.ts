@@ -369,7 +369,9 @@ export function cloneWorkflow(
   for (const [sourceId, outputs] of Object.entries(clone.connections)) {
     const newSourceId = newIds.get(sourceId);
     if (!newSourceId) continue;
-    for (const target of Object.values(outputs).flat(2)) {
+    // An output without connections can be stored as null, as can an unused index
+    for (const target of Object.values(outputs ?? {}).flat(2)) {
+      if (!target) continue;
       target.action = newIds.get(target.action) ?? target.action;
     }
     connections[newSourceId] = outputs;

@@ -10,6 +10,7 @@ import type {
   ActionType,
 } from "@/lib/action-schema/action-types";
 import { getDefaultConfig } from "@/lib/action-schema/default-configs";
+import { cloneWorkflow } from "@/lib/action-schema/workflow-utils";
 import type { PermissionLevel } from "@/types/collaboration";
 import type { ProjectValidationResult } from "@/lib/project-validator";
 import { validateProject } from "@/lib/project-validator";
@@ -236,8 +237,7 @@ export function useBuilderState() {
 
     const isLinear = isLinearWorkflow(selectedItem);
     const duplicated: Workflow = {
-      ...selectedItem,
-      id: `workflow-${Date.now()}`,
+      ...cloneWorkflow(selectedItem),
       name: `${selectedItem.name} (Copy)`,
       metadata: {
         ...selectedItem.metadata,
