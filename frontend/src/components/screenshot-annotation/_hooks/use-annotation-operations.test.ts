@@ -172,7 +172,7 @@ describe("editing a region annotation", () => {
     linkedStateObjectId: "image-1",
   });
 
-  it("keeps the monitors of the state's item", async () => {
+  it("keeps the monitors of the state's item: region", async () => {
     const saved = await editRegion(
       stateWith({ regions: [stateRegion] }),
       moved
@@ -203,6 +203,26 @@ describe("editing a region annotation", () => {
       annotatedRegion()
     );
     expect(saved.regions[0]!.referenceImageId).toBeUndefined();
+  });
+
+  it("drops the place on the old image when the link changes", async () => {
+    const placed = {
+      ...stateRegion,
+      position: { percentW: 0, percentH: 1 },
+      offsetX: 5,
+      offsetY: 6,
+    };
+    const relinked = await editRegion(
+      stateWith({ regions: [placed] }),
+      annotatedRegion({ linkedStateObjectId: "image-2" })
+    );
+    expect(relinked.regions[0]).toMatchObject({
+      referenceImageId: "image-2",
+      monitors: [1, 2],
+    });
+    expect(relinked.regions[0]!.position).toBeUndefined();
+    expect(relinked.regions[0]!.offsetX).toBeUndefined();
+    expect(relinked.regions[0]!.offsetY).toBeUndefined();
   });
 
   it("leaves an item of another id untouched", async () => {
@@ -289,7 +309,7 @@ describe("editing a location annotation", () => {
     percentH: 0,
   });
 
-  it("keeps the monitors of the state's item", async () => {
+  it("keeps the monitors of the state's item: location", async () => {
     const saved = await editLocation(
       stateWith({ locations: [stateLocation] }),
       moved

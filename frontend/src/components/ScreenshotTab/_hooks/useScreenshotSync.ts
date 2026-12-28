@@ -1,12 +1,6 @@
 import { useState, useEffect } from "react";
-import { Screenshot } from "../../../types/Screenshot";
-
-interface ProjectScreenshot {
-  id: string;
-  name: string;
-  url: string;
-  uploadedAt: Date;
-}
+import { Screenshot, ScreenshotLocation } from "../../../types/Screenshot";
+import type { Screenshot as ProjectScreenshot } from "../../../contexts/automation-context/types";
 
 export function useScreenshotSync(projectScreenshots: ProjectScreenshot[]) {
   const [screenshots, setScreenshots] = useState<Screenshot[]>([]);
@@ -28,7 +22,8 @@ export function useScreenshotSync(projectScreenshots: ProjectScreenshot[]) {
                   uploadedAt: ps.uploadedAt,
                   associatedStates: [],
                   regions: [],
-                  locations: [],
+                  // The export reads where a location sits on its image here
+                  locations: (ps.locations || []) as ScreenshotLocation[],
                 });
               };
               img.onerror = () => {
@@ -41,7 +36,8 @@ export function useScreenshotSync(projectScreenshots: ProjectScreenshot[]) {
                   uploadedAt: ps.uploadedAt,
                   associatedStates: [],
                   regions: [],
-                  locations: [],
+                  // The export reads where a location sits on its image here
+                  locations: (ps.locations || []) as ScreenshotLocation[],
                 });
               };
               img.src = ps.url;
