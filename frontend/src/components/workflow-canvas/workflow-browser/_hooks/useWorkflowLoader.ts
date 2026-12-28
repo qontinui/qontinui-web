@@ -1,6 +1,5 @@
 import { useState, useCallback, useEffect } from "react";
 import { workflowFileManager } from "../../../../services/workflow-file-manager";
-import { workflowSnapshots } from "../../../../services/workflow-snapshots";
 import { workflowFolderManager } from "../../../../services/workflow-folder-manager";
 import { workflowAnalyticsService } from "../../../../services/workflow-analytics-service";
 import { workflowComplexityAnalyzer } from "../../../../services/workflow-complexity-analyzer";
@@ -40,8 +39,6 @@ export function useWorkflowLoader(open: boolean) {
         if (result.success && result.workflow) {
           const workflow = result.workflow;
 
-          const snapshotCount = workflowSnapshots.getSnapshotCount(workflow.id);
-
           const folderAssoc = workflowFolderManager.getWorkflowFolder(
             workflow.id
           );
@@ -67,7 +64,6 @@ export function useWorkflowLoader(open: boolean) {
             key,
             workflow,
             lastModified,
-            snapshotCount,
             folderId,
             folderPath,
             complexity: complexityAnalysis.complexityScore,
