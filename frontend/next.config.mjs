@@ -92,6 +92,15 @@ const hideDevOverlays = process.env.NEXT_PUBLIC_HIDE_DEV_OVERLAYS === '1';
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
+  experimental: {
+    // src/middleware.ts matches /api, so this server copies each request body into
+    // memory and silently cuts it here (Next's default is 10 MB) before the
+    // backend sees it. Just above the 100 MB Cloudflare lets through, so no upload
+    // that gets this far is cut. backend/tests/test_frontend_upload_limit.py holds
+    // it to the backend's own caps and reads this line.
+    // Next 16 renames this option to `proxyClientMaxBodySize`: carry it over.
+    middlewareClientMaxBodySize: 101 * 1024 * 1024,
+  },
   ...(hideDevOverlays ? { devIndicators: false } : {}),
   // `next dev` refuses hot reload and error-overlay requests from a page opened
   // at any host but localhost and those named here.

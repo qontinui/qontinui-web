@@ -2,7 +2,7 @@
 #
 # Prove a built production frontend image by running it: the right commit, the
 # composed shape, not root, healthy, image optimisation working, and the visitor's
-# address reaching the backend it proxies to. Then smoke it in a browser with the
+# address and a large upload reaching the backend it proxies to. Then smoke it in a browser with the
 # post-deploy smoke itself, which proves that smoke can run.
 #
 #   bash frontend/scripts/verify-frontend-image.sh IMAGE WEB_SHA CLOUD_CONTROL_SHA
@@ -36,10 +36,12 @@ js() { docker exec -i "$RUN" node --input-type=module -; }
 docker network create "$RUN" >/dev/null
 docker run -d --name "$RUN-echo" --network "$RUN" --network-alias echo \
   --entrypoint node "$IMAGE" -e '
-    require("http").createServer((q, s) => {
+    require("http").createServer(async (q, s) => {
+      let bytes = 0;
+      try { for await (const chunk of q) bytes += chunk.length; } catch { return; }
       s.setHeader("content-type", "application/json");
       s.end(JSON.stringify({ host: q.headers.host, xff: q.headers["x-forwarded-for"] ?? null,
-        signed: q.headers["x-qontinui-client-address"] ?? null }));
+        signed: q.headers["x-qontinui-client-address"] ?? null, bytes }));
     }).listen(8000, "0.0.0.0");' >/dev/null
 docker run -d --name "$RUN" --network "$RUN" \
   -e BACKEND_URL=http://echo:8000 -e COORD_URL=http://echo:8000 \
@@ -84,6 +86,9 @@ const location = gated.headers.get("location") ?? "";
 check("a signed-out redirect names no container address", gated.status >= 300 && gated.status < 400 && !location.includes("0.0.0.0"), [gated.status, location]);
 const via = await (await fetch(base + "/api/v1/echo", { headers: { "cf-connecting-ip": "203.0.113.7", "x-forwarded-for": "198.51.100.9, 172.30.0.4" } })).json();
 check("unsigned, the visitor's address reaches the backend last in x-forwarded-for", via.xff?.split(",").at(-1).trim() === "203.0.113.7" && via.signed === null, via);
+// 100 MiB: Cloudflare's own limit, so the largest upload production can receive.
+const upload = await fetch(base + "/api/v1/echo", { method: "POST", body: Buffer.alloc(100 * 1024 * 1024), signal: AbortSignal.timeout(60_000) }).then((r) => r.json()).catch(String);
+check("a 100 MiB upload reaches the backend whole", upload.bytes === 100 * 1024 * 1024, upload);
 JS
 
 docker exec "$RUN" sh -c 'ls -A .next/cache | grep -q .' || fail ".next/cache is not written to"

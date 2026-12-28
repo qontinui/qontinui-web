@@ -148,11 +148,19 @@ OLD_ENV, NEW_ENV = "old-environment", "new-environment"
 
 
 class Host:
-    """A stand-in Nilan whose image tags survive from one step to the next."""
+    """A stand-in Nilan whose image tags survive from one step to the next.
 
-    def __init__(self, tmp_path: Path, serving: str, **images: str):
+    ``tag`` and ``kept`` are the serving commit's two names; ``ran`` is the image
+    the container was started from.
+    """
+
+    def __init__(
+        self, tmp_path: Path, serving: str, ran: str = OLD_ENV, state="up", **images
+    ):
         self.tmp_path = tmp_path
         self.serving = serving
+        self.ran = ran
+        self.state = state
         self.tags = tmp_path / "tags"
         self.tags.mkdir()
         for name, environment in images.items():
@@ -163,17 +171,33 @@ class Host:
         return run(
             step,
             self.tmp_path,
-            rf"""
+            f"""
 file() {{ case "$1" in *-pre-rebuild:{NEW}) echo "{self.tags.as_posix()}/kept" ;;
+  *-pre-rebuild:*) echo "{self.tags.as_posix()}/kept-${{1##*:}}" ;;
   {image}:{NEW}) echo "{self.tags.as_posix()}/tag" ;; *) echo /nowhere/x ;; esac; }}
 docker() {{
   echo "docker $*" >> "$CALLS"
   case "$1 $2" in
-    "inspect -f") echo "{image}:{self.serving}" ;;
+    "inspect -f")
+      case "{self.state} $3" in
+        "absent "*) return 1 ;;
+        "down "*.State.Running*) echo; return ;;
+        "unhealthy "*.State.Health.Status*) echo; return ;;
+        "restarting "*.State.Restarting*) echo; return ;;
+      esac
+      case "$3" in *" {{{{.Image}}}}"*) echo "{image}:{self.serving} {self.ran}" ;;
+        *) echo "{image}:{self.serving}" ;; esac ;;
     "image inspect") cat "$(file "${{@: -1}}")" 2>/dev/null ;;
     "image rm") rm "$(file "$3")" ;;
+    "image ls")
+      [ "$4" = "reference={image}-pre-rebuild" ] || return 1
+      for f in "{self.tags.as_posix()}"/kept*; do
+        [ -e "$f" ] || continue
+        case "$f" in */kept) echo "{image}-pre-rebuild:{NEW}" ;;
+          *) echo "{image}-pre-rebuild:${{f##*-}}" ;; esac
+      done ;;
     "buildx build") echo "$BUILD_ENV_SHA256" > "$(file "{image}:{NEW}")" ;;
-    tag\ *) cp "$(file "$2")" "$(file "$3")" 2>/dev/null ;;
+    tag\\ *) cp "$(file "$2")" "$(file "$3")" 2>/dev/null ;;
   esac
 }}
 bash() {{ echo pin; }}
@@ -190,11 +214,68 @@ sudo() {{ echo "sudo $*" >> "$CALLS"; return {deploy_rc}; }}
         assert code == 0, output
         return files["CALLS"]
 
+    def finish(self, smoke_rc: str = "") -> dict[str, str]:
+        """Run the two always() steps that end the job."""
+        for step in (PUT_BACK, "Clean up images"):
+            assert STEPS[step]["if"] == "${{ always() }}"
+            code, output, _ = self.run(step, SMOKE_RC=smoke_rc)
+            assert code == 0, output
+        return self.holds()
+
     def holds(self) -> dict[str, str]:
         return {
             file.name: file.read_text(encoding="utf-8").strip()
             for file in self.tags.iterdir()
         }
+
+
+PUT_BACK = "Put the running image back on its tag"
+
+
+@pytest.mark.parametrize("stopped_by", ["exit-2", "undo-refused", "cancelled"])
+def test_a_rebuild_that_was_never_deployed_does_not_keep_the_tag(tmp_path, stopped_by):
+    host = Host(tmp_path, NEW, tag=OLD_ENV)
+    host.build()
+    assert host.holds() == {"tag": NEW_ENV, "kept": OLD_ENV}
+    if stopped_by == "exit-2":
+        host.run("Deploy on Nilan", deploy_rc=2)
+    # Refused or cancelled, the job goes from the build to its always() steps.
+    assert host.finish() == {"tag": OLD_ENV}
+    names = list(STEPS)
+    assert names.index("Roll back") < names.index(PUT_BACK)
+    assert names.index(PUT_BACK) < names.index("Clean up images")
+
+
+@pytest.mark.parametrize("smoke_rc", ["2", "0"])
+def test_a_rebuild_that_runs_keeps_the_tag(tmp_path, smoke_rc):
+    host = Host(tmp_path, NEW, ran=NEW_ENV, tag=NEW_ENV, kept=OLD_ENV)
+    kept = {} if smoke_rc == "0" else {"kept": OLD_ENV}
+    assert host.finish(smoke_rc) == {"tag": NEW_ENV, **kept}
+
+
+@pytest.mark.parametrize("state", ["down", "absent"])
+def test_with_nothing_running_no_tag_moves(tmp_path, state):
+    images = {"tag": NEW_ENV, "kept": OLD_ENV, f"kept-{OLD}": OLD_ENV}
+    host = Host(tmp_path, NEW, state=state, **images)
+    assert host.finish() == images
+
+
+def test_clean_up_drops_the_images_kept_for_other_commits(tmp_path):
+    images = {"tag": NEW_ENV, "kept": OLD_ENV, f"kept-{OLD}": OLD_ENV}
+    host = Host(tmp_path, NEW, ran=NEW_ENV, **images)
+    assert host.finish() == {"tag": NEW_ENV, "kept": OLD_ENV}
+
+
+@pytest.mark.parametrize("state", ["down", "restarting", "unhealthy", "absent"])
+def test_a_failed_first_deploy_is_not_kept(tmp_path, state):
+    host = Host(tmp_path, NEW, state=state, tag=OLD_ENV)
+    host.build()
+    assert host.holds() == {"tag": NEW_ENV}
+
+
+def test_a_container_that_is_down_is_not_what_served_before(tmp_path):
+    _, _, files = Host(tmp_path, OLD, state="down").run("Deploy on Nilan")
+    assert "previous=\n" in files["GITHUB_OUTPUT"]
 
 
 @pytest.mark.parametrize("rc", [1, 3])
