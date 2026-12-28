@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  imageNameFinder,
+  itemNameFinder,
   summarizeInputAction,
   type InputActionType,
 } from "./input-summary";
@@ -17,6 +17,17 @@ const point = { type: "coordinates", coordinates: { x: 3, y: 4 } };
 describe("summarizeInputAction", () => {
   it.each<[InputActionType, Record<string, unknown>, string]>([
     ["CLICK", { target: image }, "left click on Login"],
+    ["CLICK", { target: image, numberOfClicks: 2 }, "left click ×2 on Login"],
+    [
+      "CLICK",
+      { target: "StateImage", stateId: "s" },
+      "left click on any image of Home",
+    ],
+    [
+      "DOUBLE_CLICK",
+      { target: image, mouseButton: "RIGHT" },
+      "Double click with the right button on Login",
+    ],
     [
       "CLICK",
       { target: { type: "image", imageIds: ["j", "i"] }, mouseButton: "RIGHT" },
@@ -62,22 +73,35 @@ describe("summarizeInputAction", () => {
     ],
     ["SCROLL", { direction: "up", amount: 5 }, "Scroll up 5 clicks"],
     ["VANISH", { target: image }, "Wait for Login to vanish"],
+    ["VANISH", { image: "j" }, "Wait for Logo to vanish"],
     ["KEY_PRESS", { key: "{CTRL+A}" }, "Press key: Ctrl + A"],
     ["KEY_DOWN", { keys: ["pageup"] }, "Hold key down: Page Up"],
     ["KEY_UP", { keys: [] }, "No key selected"],
   ])("describes %s %j", (type, config, text) => {
-    const names = imageNameFinder(STATES, IMAGES);
+    const names = itemNameFinder(STATES, IMAGES);
     expect(summarizeInputAction(type, config, names)).toBe(text);
   });
 
-  it("describes a drag the same way in both editors", () => {
+  it.each<[InputActionType, string]>([
+    ["CLICK", "left click on Login"],
+    ["DOUBLE_CLICK", "Double click on Login"],
+    ["RIGHT_CLICK", "Right click on Login"],
+    ["MOUSE_MOVE", "Move mouse to Login"],
+    ["MOUSE_DOWN", "Press left button at Login"],
+    ["MOUSE_UP", "Release left button at Login"],
+    ["DRAG", "Drag from Login to Login"],
+    ["SCROLL", "Scroll down 3 clicks"],
+    ["VANISH", "Wait for Login to vanish"],
+    ["KEY_PRESS", "Press key: A"],
+    ["KEY_DOWN", "Hold key down: A"],
+    ["KEY_UP", "Release key: A"],
+  ])("describes %s the same way in both editors", (type, text) => {
     const action = {
       id: "a",
-      type: "DRAG" as const,
-      config: { source: { type: "lastFindResult" }, destination: image },
+      type,
+      config: { target: image, source: image, destination: image, keys: ["a"] },
       position: [0, 0] as [number, number],
     };
-    const text = "Drag from last find result to Login";
     expect(builderSummary(action as never, STATES, [], IMAGES)).toBe(text);
     expect(editorSummary(action, STATES, [], IMAGES)).toBe(text);
   });

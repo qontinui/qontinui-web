@@ -1,5 +1,5 @@
 import {
-  imageNameFinder,
+  itemNameFinder,
   summarizeInputAction,
 } from "@/lib/action-schema/shared/input-summary";
 import { toLibraryFields } from "@/lib/action-schema/shared/library-fields";
@@ -179,7 +179,7 @@ export function getActionSummary(
       return summarizeInputAction(
         action.type,
         config,
-        imageNameFinder(states, images)
+        itemNameFinder(states, images)
       );
     case "TYPE": {
       const typeConfig = config as {

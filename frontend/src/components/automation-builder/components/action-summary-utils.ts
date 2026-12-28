@@ -7,8 +7,9 @@
 
 import type { Action } from "@/lib/action-schema/action-types";
 import {
-  imageNameFinder,
+  itemNameFinder,
   summarizeInputAction,
+  type InputActionType,
 } from "@/lib/action-schema/shared/input-summary";
 import { toLibraryFields } from "@/lib/action-schema/shared/library-fields";
 import type {
@@ -28,7 +29,9 @@ export function getActionSummary(
     action.config as Record<string, unknown>
   );
 
-  switch (action.type) {
+  // The add menu also offers clicks that the action types leave out
+  const type = action.type as Action["type"] | InputActionType;
+  switch (type) {
     case "FIND": {
       if (config.removedImage) {
         return `[REMOVED: ${config.removedImage as string}]`;
@@ -98,6 +101,8 @@ export function getActionSummary(
       return "No image selected";
     }
     case "CLICK":
+    case "DOUBLE_CLICK":
+    case "RIGHT_CLICK":
     case "MOUSE_MOVE":
     case "MOUSE_DOWN":
     case "MOUSE_UP":
@@ -107,11 +112,7 @@ export function getActionSummary(
     case "KEY_PRESS":
     case "KEY_DOWN":
     case "KEY_UP":
-      return summarizeInputAction(
-        action.type,
-        config,
-        imageNameFinder(states, images)
-      );
+      return summarizeInputAction(type, config, itemNameFinder(states, images));
     case "TYPE": {
       const typeConfig = config as {
         text?: string;

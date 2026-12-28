@@ -16,8 +16,12 @@ vi.mock("@/components/image-selector", () => ({
   ImageSelector: (props: {
     selectedImage?: string | null;
     onSelectImage?: (id: string) => void;
+    placeholder?: string;
   }) => (
-    <button onClick={() => props.onSelectImage?.("new")}>
+    <button
+      title={props.placeholder}
+      onClick={() => props.onSelectImage?.("new")}
+    >
       image: {props.selectedImage ?? "none"}
     </button>
   ),
@@ -94,6 +98,17 @@ describe("the settings of mouse actions", () => {
     const config = show("DOUBLE_CLICK", getDefaultConfig("DOUBLE_CLICK"));
     await choose("Target", "Last Find Result");
     expect(config()).toEqual({ target: { type: "lastFindResult" } });
+  });
+
+  it.each([
+    [{ x: 1, y: 2 }, "Another kind of target"],
+    [{ type: "image", imageIds: [] }, "Select target image"],
+  ])("shows what a drag that ends at %j has", (destination, text) => {
+    show("DRAG", { source: { type: "lastFindResult" }, destination });
+    expect(screen.getByRole("button", { name: "image: none" })).toHaveAttribute(
+      "title",
+      text
+    );
   });
 
   it("converts a drag saved under old names when it is edited", async () => {

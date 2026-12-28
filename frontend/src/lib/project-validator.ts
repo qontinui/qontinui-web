@@ -15,7 +15,10 @@ import {
   validateMonitorAssociations,
   type MonitorValidationError,
 } from "./monitor-validation";
-import { toLibraryFields } from "@/lib/action-schema/shared/library-fields";
+import {
+  toLibraryFields,
+  withStateImages,
+} from "@/lib/action-schema/shared/library-fields";
 import { validateWorkflowConnections } from "./workflow-validator";
 
 /**
@@ -172,9 +175,9 @@ export function validateProject(
       if (!action || !action.config) continue;
 
       const actionName = getActionDisplayName(action);
-      const config = toLibraryFields(
-        action.type,
-        action.config as Record<string, unknown>
+      const config = withStateImages(
+        toLibraryFields(action.type, action.config as Record<string, unknown>),
+        states
       );
 
       // Validate IF actions
@@ -573,14 +576,15 @@ function validateTargetConfig(
 
     case "stateImage": {
       // For stateImage targets:
-      // - stateId references a State (to get all its images)
+      // - stateId references a State (its images are already in imageIds)
       // - imageIds contains StateImage IDs (not library image IDs)
-      // We only validate that at least one selection method is present
       const stateId = target.stateId as string | undefined;
       const imageIds = target.imageIds as string[] | undefined;
-      if (!stateId && (!imageIds || imageIds.length === 0)) {
+      if (!imageIds || imageIds.length === 0) {
         return {
-          message: `Action "${actionName}" has target type "State Image" but no state selected`,
+          message: stateId
+            ? `Action "${actionName}" looks for any image of a state that has no images`
+            : `Action "${actionName}" has target type "State Image" but no state selected`,
           isImageRef: false,
         };
       }
