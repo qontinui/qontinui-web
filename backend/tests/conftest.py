@@ -117,6 +117,9 @@ os.environ["BACKEND_CORS_ORIGINS"] = '["http://localhost:3000"]'
 os.environ["BACKEND_CORS_ORIGIN_REGEX"] = r"^https://([a-z0-9-]+\.)*qontinui\.io$"
 os.environ["STORAGE_BACKEND"] = "local"
 os.environ["REDIS_ENABLED"] = "false"  # Disable Redis for tests
+# An agent session exports its own coord address; the tests expect the default.
+os.environ.pop("COORD_URL", None)
+os.environ.pop("COORD_DEVICE_URL", None)
 
 # Keep the app's background scheduler OUT of the test session.
 #
