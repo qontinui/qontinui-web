@@ -935,7 +935,9 @@ export function enrichElement(el: Record<string, unknown>): void {
     // compared only heights before it existed, so every ellipsised label
     // passed. Emitted whenever both widths were measured, fitting content
     // included: the Rust side reads absence as "not measured" and passes an
-    // element only when both arms were measured. A `scrollWidth` of 0 (an
+    // element only when the width was measured and the vertical arm was
+    // measured or estimated (this gate sends no height, so that arm is
+    // always estimated). A `scrollWidth` of 0 (an
     // inline box reports 0/0) is omitted, because sent as 0 it would read as
     // fitting.
     if (el.scroll_width_px === undefined) {
