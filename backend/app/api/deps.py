@@ -546,13 +546,13 @@ async def _verify_device_jwt(token: str) -> tuple[dict, User]:
             error=str(exc),
             failure=type(exc).__name__,
         )
-        # Terminal caller, so this arm is a real wiring bug — see the same
-        # alarm in `devices_ws` for why it does not live in `verify_token`.
-        if isinstance(exc, CoordTokenForeignIssuerError):
+        # Terminal caller, so a coord kid here is a real wiring bug — see the
+        # same alarm in `devices_ws` for why it does not live in `verify_token`.
+        if isinstance(exc, CoordTokenForeignIssuerError) and exc.names_a_coord_key:
             logger.warning(
                 "coord_identity_mismatch",
                 coord_url=exc.coord_url,
-                token_kid=exc.token_kid,
+                presented_kid=exc.token_kid,
                 served_kids=exc.served_kids,
                 note=(
                     "caller presented a token minted by a different coord "

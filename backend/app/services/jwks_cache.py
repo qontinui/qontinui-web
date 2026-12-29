@@ -11,7 +11,8 @@ across it: a request the cached set can answer never waits for the network.
 * With no usable set, a request waits for the shared fetch.
 * A failed fetch is remembered. For 10 s after it no fetch starts: a request
   with a usable set gets it, and any other is refused at once with that
-  failure.
+  failure. A cache built with ``hold_off_without_set=False`` waits for a new
+  fetch instead while it has no usable set.
 * A forced read (a ``kid`` the set does not have) waits for the fetch in flight,
   else forces one, at most once per ``forced_cooldown_s``. While the last fetch
   failed it is refused rather than answered from the old set.
@@ -28,6 +29,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import time
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
@@ -39,7 +41,21 @@ from app.core.single_flight_cache import SingleFlight
 # How long after a failed fetch no other starts.
 _FAILURE_MEMORY_S = 10.0
 
+# The share of a fetch's total deadline that httpx gets for each phase.
+_PHASE_SHARE = 0.8
+
 _FLIGHT = "jwks"
+
+
+def http_phase_timeout_s(total_s: float) -> float:
+    """httpx's ``timeout=`` for a fetch with ``total_s`` in all.
+
+    httpx bounds each phase (connect, each read), not the request. A phase gets
+    less than the total, so a hung connect or read is raised by httpx, whose
+    class name says which it was, before the total deadline cuts it off as a
+    bare ``TimeoutError``.
+    """
+    return total_s * _PHASE_SHARE
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,7 +69,7 @@ class JWKSCache[E: RuntimeError](ABC):
 
     A subclass names its ``*Unavailable`` error, which every refusal made here
     is raised as, supplies :meth:`_load_jwks`, and logs through
-    :meth:`_on_fetched` and :meth:`_on_refresh_failed`.
+    :meth:`_on_fetched`, :meth:`_on_refresh_failed` and :meth:`_on_fetch_failed`.
     """
 
     _unavailable_error: type[E]
@@ -65,11 +81,13 @@ class JWKSCache[E: RuntimeError](ABC):
         refresh_after_s: float | None,
         fetch_wait_s: float,
         forced_cooldown_s: float,
+        hold_off_without_set: bool = True,
     ) -> None:
         self._max_age_s = max_age_s
         self._refresh_after_s = refresh_after_s
         self._fetch_wait_s = fetch_wait_s
         self._forced_cooldown_s = forced_cooldown_s
+        self._hold_off_without_set = hold_off_without_set
         self._jwks: dict[str, Any] | None = None
         # ``None`` means "never", not "at zero": monotonic's origin sits near
         # host boot, so a 0.0 stamp would read as a moment ago on a machine
@@ -95,6 +113,10 @@ class JWKSCache[E: RuntimeError](ABC):
         self, refusal: E, *, keys_age_s: float, usable_for_s: float | None
     ) -> None:
         """A fetch failed while the cached set can still be served."""
+
+    @abstractmethod
+    def _on_fetch_failed(self, refusal: E) -> None:
+        """A fetch failed and there is no usable set to serve."""
 
     @contextlib.asynccontextmanager
     async def _bounded_key_reads(self, *, url: str) -> AsyncIterator[None]:
@@ -158,9 +180,17 @@ class JWKSCache[E: RuntimeError](ABC):
     def _start_fetch(
         self, *, forced: bool = False, background: bool = False
     ) -> asyncio.Task[dict[str, Any]]:
-        """The fetch in flight, or a new one."""
-        return self._flight.start(
-            _FLIGHT, lambda: self._fetch(forced=forced, background=background)
+        """The fetch in flight, or a new one.
+
+        A new one runs in an empty context. A copy of the starting request's,
+        its bearer included, would stay reachable from a remembered
+        ``TimeoutError`` (through its ``asyncio.Timeout`` and so the task)
+        until a later fetch succeeds.
+        """
+        return contextvars.Context().run(
+            self._flight.start,
+            _FLIGHT,
+            lambda: self._fetch(forced=forced, background=background),
         )
 
     async def _fetch(self, *, forced: bool, background: bool) -> dict[str, Any]:
@@ -181,6 +211,9 @@ class JWKSCache[E: RuntimeError](ABC):
         now = time.monotonic()
         self._failure = _Failure(error, now)
         if self._usable_jwks(now) is None or self._fetched_at is None:
+            # Every waiter may have stopped waiting already, and then no other
+            # line says why this fetch failed.
+            self._on_fetch_failed(self._refusal(error))
             return
         age = now - self._fetched_at
         self._on_refresh_failed(
@@ -217,6 +250,8 @@ class JWKSCache[E: RuntimeError](ABC):
         """The last failure, while it still keeps another fetch from starting."""
         failure = self._failure
         if failure is None or now - failure.at >= _FAILURE_MEMORY_S:
+            return None
+        if not self._hold_off_without_set and self._usable_jwks(now) is None:
             return None
         return failure
 
