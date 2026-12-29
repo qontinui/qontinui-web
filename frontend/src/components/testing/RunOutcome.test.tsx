@@ -84,14 +84,14 @@ describe("how the steps of a run ended", () => {
     ];
 
     expect(outcome(run({ status: "running" }), steps)).toEqual([
-      "0 succeeded, 2 failed, 1 skipped, 1 look for an image found nothing, 1 pending, of 5 steps",
+      "0 succeeded, 2 failed, 1 skipped, 1 image search found nothing, 1 pending, of 5 steps",
       "First failed step: 3 of 5, Pay (click). No reason was recorded.",
     ]);
   });
 
   it("writes 0 failed out for a run with looks that found nothing", () => {
     expect(outcome(run(), [step(), look, look, step()])).toEqual([
-      "2 succeeded, 0 failed, 2 looks for an image found nothing, of 4 steps",
+      "2 succeeded, 0 failed, 2 image searches found nothing, of 4 steps",
     ]);
   });
 
@@ -125,6 +125,19 @@ describe("how the steps of a run ended", () => {
     expect(outcome(stopped)).toEqual([
       "499 of 501 steps succeeded",
       "The run stopped with: The window was closed",
+    ]);
+  });
+
+  it("says that the step has no reason before it gives the one of the run", () => {
+    const stopped = run({
+      status: "failed",
+      error_message: "The window was closed",
+    });
+    const steps = [step({ action_name: "Pay", status: "failed" })];
+
+    expect(outcome(stopped, steps)).toEqual([
+      "0 succeeded, 1 failed, of 1 step",
+      "First failed step: 1 of 1, Pay (click). No reason was recorded for it. The run stopped with: The window was closed",
     ]);
   });
 
@@ -169,7 +182,7 @@ describe.each(["failed", "timeout", "cancelled"] as const)(
       const stopped = run({ status, error_message: "The application closed" });
 
       expect(outcome(stopped, [look, last])).toEqual([
-        "1 succeeded, 0 failed, 1 look for an image found nothing, of 2 steps",
+        "1 succeeded, 0 failed, 1 image search found nothing, of 2 steps",
         "No step is marked as failed. The last recorded step is 2, Open cart (click). The run stopped with: The application closed",
       ]);
     });

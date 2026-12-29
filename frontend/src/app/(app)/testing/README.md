@@ -268,8 +268,8 @@ store; no `/api/v1/testing/*` route backs it:
 - Export is built client-side from the run with both lists (`exportTestRun`)
 
 The API answers 422 to a `limit` above these numbers. A list that is needed
-whole is read page after page until `pagination.has_more` is false
-(`src/services/fetch-all-pages.ts`).
+whole is read page after page; `src/services/fetch-all-pages.ts` says when that
+ends.
 
 ### Deficiencies
 
