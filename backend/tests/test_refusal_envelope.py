@@ -292,7 +292,7 @@ async def test_dual_auth_bearer_rejection_sends_a_browser_user_to_sign_in(
     assert _kind(info.value) == (code, kind, discriminator)
     if kind == "sign_in":
         assert "sign in again" in str(info.value.detail)
-        assert "different coord" not in str(info.value.detail)
+        assert "not issued by the coord" not in str(info.value.detail)
 
 
 @pytest.mark.asyncio

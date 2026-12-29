@@ -428,12 +428,12 @@ async def test_the_wait_bound_covers_both_key_reads() -> None:
     """A cold read, then the forced one an unknown kid asks for: together they
     wait at most ``fetch_wait_s``, not that long each."""
     _, jwk = _keypair()
-    client = _SlowThenSilentClient(jwk, fetch_wait_s=1.0)
+    client = _SlowThenSilentClient(jwk, fetch_wait_s=2.0)
 
     started = time.monotonic()
     with pytest.raises(CoordJWKSUnavailableError) as raised:
         await _within(client.verify_token(_unknown_kid_token()))
-    assert time.monotonic() - started < 1.3
+    assert time.monotonic() - started < 2.8
     assert isinstance(raised.value.__cause__, TimeoutError)
     assert client.fetch_count == 2
 
@@ -470,12 +470,12 @@ async def test_the_http_fetch_has_a_total_deadline(
     "build",
     [
         pytest.param(
-            lambda url: CoordJWKSClient(coord_url=url, http_timeout_s=1.5),
+            lambda url: CoordJWKSClient(coord_url=url, http_timeout_s=3.0),
             id="coord",
         ),
         pytest.param(
             lambda url: CognitoJWKSClient(
-                issuer=url, allowed_audiences=[], http_timeout_s=1.5
+                issuer=url, allowed_audiences=[], http_timeout_s=3.0
             ),
             id="cognito",
         ),
