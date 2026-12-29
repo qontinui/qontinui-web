@@ -175,12 +175,12 @@ function VolumeRow({ reading }: { reading: VolumeReading }) {
     >
       <div className="flex items-baseline justify-between gap-2 text-sm">
         <span className="font-mono text-foreground">
-          {reading.volume}
+          {reading.volume}{" "}
           {isTempVolume(reading) && (
             <span className="ml-1 font-sans text-xs text-muted-foreground">
               temp
             </span>
-          )}
+          )}{" "}
           {reading.read_only === true && (
             <span className="ml-1 font-sans text-xs text-muted-foreground">
               read-only
