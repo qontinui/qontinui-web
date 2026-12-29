@@ -7,6 +7,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { CheckCircle2, XCircle, Loader2 } from "lucide-react";
 import { useAuth } from "@/contexts/auth-context";
+import { SIGN_IN_UNCHECKED_MESSAGE } from "@/services/auth/user-fetch-error";
 import {
   consumePkceState,
   exchangeCodeForTokens,
@@ -35,6 +36,7 @@ function AuthCallbackContent() {
     "exchanging"
   );
   const [errorMessage, setErrorMessage] = useState("");
+  const [loginHref, setLoginHref] = useState("/login");
   // The OAuth `code` is single-use; React 18 StrictMode double-invokes effects
   // in dev, so guard against a second exchange that would 400.
   const hasRun = useRef(false);
@@ -81,6 +83,7 @@ function AuthCallbackContent() {
       try {
         // CSRF / replay guard + recover the optional post-login destination.
         const next = verifyStateAndExtractNext(returnedState);
+        if (next) setLoginHref(`/login?next=${encodeURIComponent(next)}`);
 
         const tokens = await exchangeCodeForTokens(code);
 
@@ -205,11 +208,15 @@ function AuthCallbackContent() {
                   </div>
                 </div>
                 <div>
-                  <h2 className="text-2xl font-bold mb-2">Sign-in failed</h2>
+                  <h2 className="text-2xl font-bold mb-2">
+                    {errorMessage === SIGN_IN_UNCHECKED_MESSAGE
+                      ? "Sign-in not checked"
+                      : "Sign-in failed"}
+                  </h2>
                   <p className="text-muted-foreground mb-4">{errorMessage}</p>
                 </div>
                 <Button asChild className="w-full">
-                  <Link href="/login">Back to sign in</Link>
+                  <Link href={loginHref}>Back to sign in</Link>
                 </Button>
               </>
             )}

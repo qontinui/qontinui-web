@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.refusal import NextActionKind, RefusalCode, refusal_error
 from app.models.user import User
+from app.services.jwks_cache import FAILURE_MEMORY_S
 
 logger = structlog.get_logger(__name__)
 
@@ -47,12 +48,6 @@ class CognitoAuthUnavailableError(CognitoAuthError):
     still serves them. A key set that could not be read is not this error; it
     is an ``HTTPException`` (see :func:`verify_cognito_token_and_resolve_user`).
     """
-
-
-# How long a client is asked to wait after a sign-in whose keys could not be
-# read. Matches the time ``JWKSCache`` remembers a failed fetch: a sooner retry
-# would be refused from that memory.
-_KEYS_UNAVAILABLE_RETRY_AFTER_S = 10
 
 
 async def verify_cognito_token_and_resolve_user(
@@ -124,7 +119,7 @@ async def verify_cognito_token_and_resolve_user(
             NextActionKind.retry_later,
             "We could not check your sign-in. Try again in a few seconds.",
             discriminator="cognito_sign_in_unavailable",
-            retry_after_s=_KEYS_UNAVAILABLE_RETRY_AFTER_S,
+            retry_after_s=FAILURE_MEMORY_S,
         ) from exc
     except CognitoTokenInvalidError as exc:
         logger.warning("cognito_token_invalid", error=str(exc))
