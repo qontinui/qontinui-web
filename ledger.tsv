@@ -32,3 +32,4 @@
 2026-12-28T19:53:52Z	gates	1							close_gate=5547f15f-69a4-4bac-b992-86c49be1d46d backstop_gate=8c91385a-d0fc-47ec-9c40-35611d63db62 pr_gate=none
 2026-12-28T23:50:19Z	closer	1							session=3daef18f-41c3-4d7f-bb0c-503345c9203c device=bcf4751a worktree=/data/qontinui/checkouts/qontinui-web
 2026-12-28T23:55:58Z	acquire	1	2026-12-28-web-key-cache-survives-coord-outage					8ec035ae062cc808eb74018f929211e9b1f19f48	session=3daef18f-41c3-4d7f-bb0c-503345c9203c device=bcf4751a worktree=/data/qontinui/agent-worktrees/01a2b0ef-8f56-7693-a093-13535f0900c9/qontinui-web
+2026-12-29T04:13:42Z	gates	1							close_gate=142123b7-9434-4aba-9318-0b5a85502905 backstop_gate=feb21405-bd9d-4531-b9c4-6c84ae292e22 pr_gate=none
