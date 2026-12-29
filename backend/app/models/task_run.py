@@ -468,9 +468,9 @@ class TaskRunFinding(Base):
     )
 
     # User input handling
-    needs_input: Mapped[bool] = mapped_column(
+    needs_input: Mapped[bool | None] = mapped_column(
         Boolean,
-        nullable=False,
+        nullable=True,
         default=False,
         comment="Whether user input is required",
     )
@@ -558,9 +558,9 @@ class DeferredQuestion(Base):
         comment="The deferred question text",
     )
 
-    context_json: Mapped[str] = mapped_column(
+    context_json: Mapped[str | None] = mapped_column(
         Text,
-        nullable=False,
+        nullable=True,
         default="{}",
         server_default=text("'{}'"),
         comment="JSON context for the question",
@@ -605,9 +605,9 @@ class DeferredQuestion(Base):
         comment="Git commit/ref at the time of the question",
     )
 
-    contingent_iterations: Mapped[str] = mapped_column(
+    contingent_iterations: Mapped[str | None] = mapped_column(
         Text,
-        nullable=False,
+        nullable=True,
         default="[]",
         server_default=text("'[]'"),
         comment="JSON array of iteration numbers contingent on this question",

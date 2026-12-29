@@ -15,7 +15,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import structlog
-from sqlalchemy import BigInteger, Boolean, DateTime, Dialect, Text, text
+from sqlalchemy import BigInteger, Boolean, DateTime, Dialect, ForeignKey, Text, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -361,6 +361,7 @@ class UnifiedWorkflow(Base):
     # Provenance
     generated_by_task_run_id: Mapped[str | None] = mapped_column(
         Text,
+        ForeignKey("project.task_runs.id", ondelete="SET NULL"),
         nullable=True,
         comment="Task run ID that generated this workflow (e.g. error-fix generator)",
     )
