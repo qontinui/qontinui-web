@@ -11,9 +11,9 @@
  *   start_command }`. No runner needed.
  * - **runner** — the runner's own `GET /apps` over the relay (the digital
  *   twin's `useRunnerApps`): `{ ok, apps: [App] }` with qontinui-schemas
- *   `rust/src/apps.rs` `App` rows, which add `ui_bridge_url` and
- *   `last_seen_at_ms`. A runner on its embedded database keeps its own rows,
- *   so the two registries can legitimately differ.
+ *   `rust/src/apps.rs` `App` rows, spelled in camelCase, which add
+ *   `uiBridgeUrl` and `lastSeenAtMs`. A runner on its embedded database keeps
+ *   its own rows, so the two registries can legitimately differ.
  *
  * **Presence is a cross-registry claim, so it needs both answers.** With both
  * registries read, an app is on both, the web only, or this runner only —
@@ -162,7 +162,7 @@ export function mergeAppRegistries(
   }
   const runnerById = new Map<string, RegisteredApp>();
   for (const app of runner ?? []) {
-    const id = text(app?.app_id);
+    const id = text(app?.appId);
     if (id && !runnerById.has(id)) runnerById.set(id, app);
   }
   const ids = [...new Set([...webById.keys(), ...runnerById.keys()])].sort();
@@ -179,22 +179,22 @@ export function mergeAppRegistries(
           : inWeb
             ? "web-only"
             : "runner-only";
-    const lastSeen = r?.last_seen_at_ms;
+    const lastSeen = r?.lastSeenAtMs;
     return {
       appId,
-      displayName: text(w?.display_name) ?? text(r?.display_name),
+      displayName: text(w?.display_name) ?? text(r?.displayName),
       presence,
       inWeb,
       onRunner,
-      updateStrategy: text(w?.update_strategy) ?? text(r?.update_strategy),
+      updateStrategy: text(w?.update_strategy) ?? text(r?.updateStrategy),
       lastSeenAtMs:
         typeof lastSeen === "number" &&
         Number.isFinite(lastSeen) &&
         lastSeen > 0
           ? lastSeen
           : null,
-      uiBridgeUrl: text(r?.ui_bridge_url),
-      repoRoot: text(w?.repo_root) ?? text(r?.repo_root),
+      uiBridgeUrl: text(r?.uiBridgeUrl),
+      repoRoot: text(w?.repo_root) ?? text(r?.repoRoot),
     };
   });
 }

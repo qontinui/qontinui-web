@@ -20,12 +20,12 @@ import {
 
 const RUNNER_APPS = [
   {
-    app_id: "qontinui-runner",
-    display_name: "Qontinui Runner (runner row)",
-    ui_bridge_url: "http://127.0.0.1:9876",
-    last_seen_at_ms: 1761209000000,
+    appId: "qontinui-runner",
+    displayName: "Qontinui Runner (runner row)",
+    uiBridgeUrl: "http://127.0.0.1:9876",
+    lastSeenAtMs: 1761209000000,
   },
-  { app_id: "local-only", display_name: "Local only", last_seen_at_ms: 0 },
+  { appId: "local-only", displayName: "Local only", lastSeenAtMs: 0 },
 ];
 
 describe("mergeAppRegistries", () => {
@@ -167,7 +167,12 @@ describe("updateStrategyLabel", () => {
   });
 
   it("calls any other value 'other' — a registry's string is never echoed", () => {
-    for (const strategy of ["nightly_rebuild", "Acme Corp rollout", "", "PULL_ONLY"]) {
+    for (const strategy of [
+      "nightly_rebuild",
+      "Acme Corp rollout",
+      "",
+      "PULL_ONLY",
+    ]) {
       expect(updateStrategyLabel(strategy), strategy).toBe("other");
     }
   });
