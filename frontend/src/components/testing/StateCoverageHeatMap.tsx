@@ -9,6 +9,7 @@ import {
   useEdgesState,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
+import { LoadFailure } from "@/components/overview/LoadFailure";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type {
   StateCoverageHeatMapProps,
@@ -67,10 +68,12 @@ export function StateCoverageHeatMap({
   if (error) {
     return (
       <Card className="bg-surface-raised/50 border-border-subtle/50">
-        <CardContent className="p-12 text-center">
-          <div className="text-red-400">
-            Error loading coverage heat map: {error.message}
-          </div>
+        <CardContent className="p-6">
+          <LoadFailure
+            what="the coverage heat map"
+            message={error.message}
+            announce={false}
+          />
         </CardContent>
       </Card>
     );
