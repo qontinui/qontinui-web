@@ -26,28 +26,28 @@ test.describe("Connect Runner Page", () => {
     const pageContent = await page.content();
     expect(pageContent).not.toContain("Internal Server Error");
 
-    // Verify the Connect Device heading (unified-devices rename, PR #159)
+    // Opened without a pairing link, the page is titled for the visitor's goal
     await expect(
-      page.getByRole("heading", { name: "Connect Device" })
+      page.getByRole("heading", { name: "Connect a runner" })
     ).toBeVisible({
       timeout: 15000,
     });
   });
 
-  test("shows validation message when opened without query params", async ({
+  test("says how to connect a runner when opened without query params", async ({
     page,
   }) => {
     await page.goto("/connect-runner");
     await page.waitForLoadState("domcontentloaded");
 
-    // Without state/callback/runner_name query params, the page shows the
-    // invalid-state branch. This is the only state reachable directly via
-    // navigation — the full flow requires the runner to provide the params.
+    // Without any pairing parameter the page is not a broken link: it names
+    // both routes to a connected runner and shows no warning.
+    await expect(page.getByText("New install")).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText("Already set up")).toBeVisible();
     await expect(
       page.getByText(/Missing or invalid state parameter/i)
-    ).toBeVisible({ timeout: 15000 });
+    ).toHaveCount(0);
 
-    // The fallback branch offers a "Back to Runners" button.
     await expect(
       page.getByRole("button", { name: "Back to Runners" })
     ).toBeVisible();
