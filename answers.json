@@ -1,15 +1,39 @@
 {
  "schema": "lane-resolution-answers/1",
- "reviewer": "code-reviewer-subagent-of-2ffb2ea1",
- "arm": "code-reviewer",
+ "reviewer": "",
+ "arm": "",
  "answers": {
-  "ccf80a9b4b0281f1": {
-   "verdict": "accept",
-   "landed_needs": "Nothing calls `useOnlineRunners`, so fe8b4c5279f7 deletes the hook together with the query keys `runnerKeys.list` and `runnerKeys.online` and the two imports that only it used, and none of them may come back.",
-   "lane_needs": "No query may set its own number of repetitions, because the shared rule in `frontend/src/lib/providers/query-retry.ts` decides that, so at this place f5e8f0953770 takes `retry: 1` and `retryDelay: 1000` off `useOnlineRunners` and changes nothing else in it.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "frontend/src/lib/providers/query-retry.census.test.ts::no file under src/ sets a positive numeric retry (lines 94-100, `expect(...).toEqual([])`: it lists `hooks/useRunners.ts` when the hook is kept with its `retry: 1`, or when one of the lane's two other removals in this file is lost; I found no test that notices the hook coming back without a `retry`)"
+  "e5125b0cc7baa168": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "09d893e02aadd39e": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "3d695fead491ce4a": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "eef552e4a063c8f5": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
   }
  }
 }
