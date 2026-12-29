@@ -1,4 +1,4 @@
-"""Redis connection-pool gauges for ``/health``, beside ``db_pool``."""
+"""Gauges of both Redis connection pools for ``/health``, beside ``db_pool``."""
 
 from redis.asyncio import ConnectionPool
 
@@ -6,6 +6,7 @@ from app.core.db_pool_metrics import OccupancyWarner
 
 # Process-wide, so the debounce holds across /health polls.
 _warner = OccupancyWarner("redis_pool_high_occupancy")
+_subscriber_warner = OccupancyWarner("redis_subscriber_pool_high_occupancy")
 
 
 def redis_pool_stats(pool: ConnectionPool) -> dict[str, int | float]:
@@ -21,7 +22,14 @@ def redis_pool_stats(pool: ConnectionPool) -> dict[str, int | float]:
 
 
 def observe_redis_pool(pool: ConnectionPool) -> dict[str, int | float]:
-    """Snapshot the pool; warn (debounced) if occupancy is high."""
+    """Snapshot the command pool; warn (debounced) if occupancy is high."""
     stats = redis_pool_stats(pool)
     _warner.check(stats)
+    return stats
+
+
+def observe_redis_subscriber_pool(pool: ConnectionPool) -> dict[str, int | float]:
+    """Snapshot the subscriber pool; warn (debounced) if occupancy is high."""
+    stats = redis_pool_stats(pool)
+    _subscriber_warner.check(stats)
     return stats

@@ -16,6 +16,7 @@ from sqlalchemy import select
 
 from app.api.deps import accept_ws, get_current_user_from_ws, resolve_ws_bearer
 from app.config.redis_config import get_redis
+from app.core.config import settings
 from app.db.session import AsyncSessionLocal
 from app.middleware.rate_limit import peer_ip
 from app.models.automation_session import AutomationSession
@@ -97,6 +98,16 @@ async def websocket_monitor_endpoint(
             session_id=session_id,
             limit=5,
             window=60,
+        )
+        return
+
+    # Session events only arrive over Redis; without it the listener would retry
+    # for as long as the page is open.
+    if not settings.REDIS_ENABLED:
+        await safe_close(
+            websocket,
+            status.WS_1008_POLICY_VIOLATION,
+            reason="Automation monitor requires Redis.",
         )
         return
 
