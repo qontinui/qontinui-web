@@ -144,7 +144,7 @@ describe("FleetOverview — per-lane sample freshness on the machine card", () =
   });
 });
 
-describe("FleetOverview — tightest volume with no readable disk", () => {
+describe("FleetOverview — tightest volume", () => {
   afterEach(() => {
     fetchMock.mockReset();
     volumes.read = { state: "loading" };
@@ -165,5 +165,31 @@ describe("FleetOverview — tightest volume with no readable disk", () => {
     await vi.waitFor(() =>
       expect(c.textContent).toMatch(new RegExp(`Tightest volume:?\\s*${label}`))
     );
+  });
+
+  it("does not colour a healthy small disk red", async () => {
+    const esp = {
+      volume: "/boot/efi",
+      total_bytes: 1024 ** 3,
+      free_bytes: 0.9 * 1024 ** 3,
+      danger_bar: "scaled_floor",
+      projected_danger: false,
+    };
+    volumes.read = indexDeviceVolumes([
+      {
+        device_id: "7a2e9b10-3c44-4d21-9a6e-1f0b8c5d2e33",
+        hostname: "nawa",
+        volumes: [toVolumeReading(esp)!],
+      },
+    ]);
+    const c = renderFleet([nawa({})]);
+    await vi.waitFor(() => {
+      const label = Array.from(c.querySelectorAll("span")).find(
+        (e) => e.textContent === "Tightest volume"
+      );
+      const badge = label?.nextElementSibling;
+      expect(badge?.textContent).toContain("/boot/efi");
+      expect(badge?.className).toContain("bg-success");
+    });
   });
 });

@@ -622,9 +622,15 @@ export interface VolumeReading {
   purpose?: string | null;
   /**
    * Coord's byte verdict for this volume; `null` or absent when it has none.
-   * Read here for temp mounts only (`volumeGrade.ts`).
+   * Read here only where the disk bands do not apply (`volumeGrade.ts`).
    */
   projected_danger?: boolean | null;
+  /**
+   * What coord held `projected_danger` against: `"reserve"` on a disk large
+   * enough for its disk floor, another name on a smaller one, a read-only
+   * volume or a temp mount.
+   */
+  danger_bar?: string | null;
   /** `true` for a volume nothing can write to; `null` or absent is unknown. */
   read_only?: boolean | null;
   /** Coord's inode grade. Absent means unknown, never healthy. */

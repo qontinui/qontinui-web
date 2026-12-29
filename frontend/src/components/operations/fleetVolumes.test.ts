@@ -10,6 +10,7 @@ import {
   resolveMachineVolumes,
   tightestVolume,
   toVolumeReading,
+  volumesFetchFromPayload,
   volumesReliabilityWarning,
   VOLUMES_NOT_YET_READ,
 } from "./fleetVolumes";
@@ -327,6 +328,7 @@ describe("parseFleetVolumes", () => {
         free_bytes: 90,
         purpose: "temp",
         projected_danger: false,
+        danger_bar: "temp_used_pct",
         inode_grade: "breach",
         inodes_total: 1_048_576,
         inodes_free: 782,
@@ -336,6 +338,7 @@ describe("parseFleetVolumes", () => {
     ).toMatchObject({
       purpose: "temp",
       projected_danger: false,
+      danger_bar: "temp_used_pct",
       inode_grade: "breach",
       inodes_total: 1_048_576,
       inodes_free: 782,
@@ -635,6 +638,34 @@ describe("tightestVolume", () => {
     expect(tightestVolume(indexDeviceVolumes(parsed.devices))?.volume).toBe(
       "/"
     );
+  });
+
+  it("lets a small disk win only when coord calls it in danger", () => {
+    const esp = (free_bytes: number, projected_danger: boolean | null) => ({
+      volume: "/boot/efi",
+      total_bytes: 1_000,
+      free_bytes,
+      danger_bar:
+        projected_danger === null ? "read_only_unknown" : "scaled_floor",
+      projected_danger,
+    });
+    const tightest = (...volumes: unknown[]) => {
+      const fetched = volumesFetchFromPayload({
+        devices: [{ device_id: DEVICE, volumes }],
+      });
+      return tightestVolume(fetched)?.volume ?? null;
+    };
+    const root = {
+      volume: "/",
+      total_bytes: 9_000,
+      free_bytes: 2_000,
+      danger_bar: "reserve",
+    };
+    expect(tightest(esp(900, false), root)).toBe("/");
+    expect(tightest(esp(50, true), root)).toBe("/boot/efi");
+    expect(tightest(esp(0, null), root)).toBe("/");
+    expect(tightest(esp(900, false))).toBe("/boot/efi");
+    expect(tightest(esp(0, null))).toBeNull();
   });
 
   it("tells unreadable rows from no rows", () => {

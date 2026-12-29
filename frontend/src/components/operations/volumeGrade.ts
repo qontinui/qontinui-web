@@ -7,8 +7,9 @@
  * no file can then be created on it, and a row coloured by free bytes alone
  * reads green.
  *
- * Coord grades inodes, and grades the bytes of a temp mount. This module maps
- * those grades to severities and words; it applies no threshold to either.
+ * Coord grades inodes, and grades the bytes of temp mounts and small disks. This
+ * module maps those grades to severities and words; it applies no threshold to
+ * them.
  */
 
 import type { VolumeReading } from "./types";
@@ -20,18 +21,31 @@ export function isTempVolume(v: VolumeReading): boolean {
 }
 
 /**
+ * Whether coord classed this as a small disk: one too small to hold the disk
+ * floor, such as an EFI partition, and not known to be read-only. Coord holds
+ * it to a bar scaled to its size, or leaves it undecided (`read_only_unknown`).
+ * A read-only volume is not matched, whatever its size.
+ */
+export function isSmallDisk(v: VolumeReading): boolean {
+  return (
+    !isTempVolume(v) &&
+    (v.danger_bar === "scaled_floor" || v.danger_bar === "read_only_unknown")
+  );
+}
+
+/**
  * Severity of a volume's free bytes, or `null` when it is unknown.
  *
- * The fixed 100 / 25 GiB bands are for disks. A temp mount can be smaller than
- * 25 GiB in total, so those bands would show an empty one as critical; it takes
- * coord's verdict (`projected_danger`) instead. A read-only volume is never low
- * on space, because nothing can write to it, however little is free (often 0 on
- * a mounted image).
+ * The fixed 100 / 25 GiB bands are for full-size disks. A temp mount or a small
+ * disk can be smaller than 25 GiB in total, so those bands would show an empty
+ * one as critical; it takes coord's verdict (`projected_danger`) instead. A
+ * read-only volume is never low on space, because nothing can write to it,
+ * however little is free (often 0 on a mounted image).
  */
 export function volumeByteSeverity(v: VolumeReading): VolumeSeverity | null {
   if (!Number.isFinite(v.free_bytes)) return null;
   if (v.read_only === true) return "ok";
-  if (!isTempVolume(v)) return volumeSeverity(v.free_bytes);
+  if (!isTempVolume(v) && !isSmallDisk(v)) return volumeSeverity(v.free_bytes);
   if (v.projected_danger === true) return "critical";
   if (v.projected_danger === false) return "ok";
   return null;

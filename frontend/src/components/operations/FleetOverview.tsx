@@ -21,12 +21,7 @@ import { TaskRunCard } from "./TaskRunCard";
 import type { UseDeviceStatusStreamResult } from "./useDeviceStatusStream";
 import { useSymbolClaimsStream } from "./useSymbolClaimsStream";
 import { coordDeviceHostKey } from "./coordCredentialStatus";
-import {
-  formatBytes,
-  POLL_INTERVAL_MS,
-  relativeTime,
-  volumeSeverity,
-} from "./utils";
+import { formatBytes, POLL_INTERVAL_MS, relativeTime } from "./utils";
 import { statusOnlyErrorText } from "@/lib/api/operations/base";
 import { CollapsiblePanel, INERT } from "@/components/console";
 import { cn } from "@/lib/utils";
@@ -45,6 +40,7 @@ import {
   type VolumesFetch,
 } from "./fleetVolumes";
 import { useFleetVolumes } from "./useFleetVolumes";
+import { volumeByteSeverity } from "./volumeGrade";
 import { useSingleFlightPoll } from "./useSingleFlightPoll";
 import { isCiRunnerDevice } from "./useFleetHealth";
 import {
@@ -697,13 +693,14 @@ export function FleetOverview({
    * first thing an operator looks at and they are different facts: "not read"
    * (the fleet-volumes read did not answer — says nothing about any disk) vs
    * "none reported" (the read answered, and no device has telemetry yet) vs
-   * "unknown" (rows were reported, and none is a disk whose bytes were read).
+   * "unknown" (rows were reported, and none is a writable disk whose space
+   * could be graded).
    * Collapsing both into "unknown" is the same conflation the parse layer was
    * fixed for.
    */
   const worstFreeVolume = useMemo(() => tightestVolume(volumes), [volumes]);
   const worstSeverity = worstFreeVolume
-    ? volumeSeverity(worstFreeVolume.free_bytes)
+    ? volumeByteSeverity(worstFreeVolume)
     : null;
   const volumesRead = volumes.state === "ok";
   /**
