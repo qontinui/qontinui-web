@@ -1,0 +1,23 @@
+{
+ "schema": "lane-resolution-answers/1",
+ "reviewer": "",
+ "arm": "",
+ "answers": {
+  "91fb8d8e6e0da062": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "d5485bcd95db6ea9": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  }
+ }
+}
