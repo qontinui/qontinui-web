@@ -14,6 +14,8 @@ import {
   RUN_ID,
 } from "@/test/executionApiFixture";
 
+import { NO_STATE } from "@/components/testing/utils";
+
 const address = vi.hoisted(() => ({ projectId: "project-1", runId: "" }));
 /** What the gate around the pages of a selected project goes by. */
 const browser = vi.hoisted(() => ({
@@ -147,11 +149,14 @@ it("leaves out what was not recorded instead of naming it", async () => {
   openPage();
   await screen.findByRole("list", { name: "Steps" });
 
-  expect(rowsOf("Steps")[0]).not.toHaveTextContent("0ms");
+  const [step] = rowsOf("Steps");
+  expect(step).not.toHaveTextContent("0ms");
+  await userEvent.click(within(step!).getByRole("button"));
+  expect(step).toHaveTextContent("Durationnot recorded, or under 1ms");
   await openTab(/^Deficiencies/);
   expect(rowsOf("Deficiencies")[0]).not.toHaveTextContent("State:");
   await openTab(/^Coverage$/);
-  expect(await screen.findByText("No step led to a state.")).toBeVisible();
+  expect(await screen.findByText(NO_STATE)).toBeVisible();
 });
 
 describe("while something is still read", () => {
@@ -328,7 +333,7 @@ describe("the summary of a run", () => {
 
     expect(
       await screen.findByText(
-        "1 succeeded, 1 failed, 1 skipped, 1 look for an image found nothing, of 4 steps"
+        "1 succeeded, 1 failed, 1 skipped, 1 image search found nothing, of 4 steps"
       )
     ).toBeVisible();
     expect(failedStepLine()).toHaveTextContent(
@@ -343,7 +348,7 @@ describe("the summary of a run", () => {
 
     expect(
       await screen.findByText(
-        "2 succeeded, 0 failed, 1 look for an image found nothing, of 3 steps"
+        "2 succeeded, 0 failed, 1 image search found nothing, of 3 steps"
       )
     ).toBeVisible();
     expect(screen.queryByText(/First failed step/)).not.toBeInTheDocument();
@@ -407,7 +412,7 @@ describe("the list of steps", () => {
     expect(rows.map((row) => row.textContent)).toEqual([
       expect.stringMatching(/^1Succeeded\s*Open cart\s*click/),
       expect.stringMatching(/^2skipped\s*Enter voucher\s*type/),
-      expect.stringMatching(/^3not found\s*Find banner\s*find/),
+      expect.stringMatching(/^3found nothing\s*Find banner\s*find/),
       expect.stringMatching(/^4Failed\s*Submit order\s*click/),
       expect.stringMatching(/^5pending\s*Close cart\s*click/),
     ]);
@@ -466,6 +471,22 @@ describe("the coverage of a run", () => {
   });
 
   it.each([
+    [[300, 0], "Avg: 300ms"],
+    [[0], null],
+  ])("averages the recorded durations of %j ms", async (durations, average) => {
+    record(
+      {},
+      durations.map((duration_ms) => ({ duration_ms }))
+    );
+    openPage();
+    await openTab(/^Coverage$/);
+    await screen.findByRole("list", { name: "States" });
+
+    const [state] = rowsOf("States");
+    expect(/Avg.*ms/.exec(state?.textContent ?? "")?.[0] ?? null).toBe(average);
+  });
+
+  it.each([
     ["the runner sent no total", recorded(4, 0), 4],
     ["the run recorded no coverage", null, 2],
   ])("has no percentage when %s", async (_cause, coverage, visited) => {
@@ -477,9 +498,9 @@ describe("the coverage of a run", () => {
       await screen.findByText(`States visited: ${visited} (total not recorded)`)
     ).toBeVisible();
     expect(screen.getByText(EXPLANATION)).toBeVisible();
-    // The state the run began in is counted above, and no step led to it.
+    // The state the run began in is counted above, and no step ended in it.
     expect(
-      screen.getByText(/^How many steps led to each state\. The state the run/)
+      screen.getByText(/^How many steps ended in each state\. A state can be/)
     ).toBeVisible();
     expect(screen.queryByText("0.0%")).not.toBeInTheDocument();
   });
@@ -499,7 +520,7 @@ describe("the coverage of a run", () => {
         .queryAllByText(/\d+ states$|^States visited/)
         .map((element) => element.textContent)
     ).toEqual(shown);
-    expect(screen.queryByText(/^No state/)).not.toBeInTheDocument();
+    expect(screen.queryByText(NO_STATE)).not.toBeInTheDocument();
   });
 });
 
@@ -522,6 +543,9 @@ describe("whatever the browser remembers of projects", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Couldn’t load this run."
     );
+    expect(
+      screen.getByText(/^The service that holds this information isn't/)
+    ).toBeVisible();
     expect(tryAgain()).toBeEnabled();
     expect(screen.queryByText("No projects yet")).not.toBeInTheDocument();
   });

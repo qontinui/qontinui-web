@@ -39,7 +39,7 @@ const MARKS: Record<StepOutcome, Mark & { word: string }> = {
     word: "Failed",
   },
   skipped: { ...GREY, word: "skipped" },
-  not_found: { ...GREY, word: "not found" },
+  not_found: { ...GREY, word: "found nothing" },
   pending: { ...GREY, word: "pending" },
 };
 

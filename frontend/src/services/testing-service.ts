@@ -102,7 +102,8 @@ export interface TestRunSteps {
   states_visited: number;
 }
 
-export interface TestRunDetail extends TestRunOverview, TestRunSteps {
+export interface TestRunDetail
+  extends TestRunOverview, Omit<TestRunSteps, "states_visited"> {
   /** Counted from the steps: the API's own count leaves some failures out. */
   failed_transitions: number;
   /** What the run recorded, or else the states its steps visited. */
@@ -150,7 +151,8 @@ export interface StateCoverage {
   times_visited: number;
   successful_visits: number;
   failed_visits: number;
-  average_duration_ms: number;
+  /** Null when none of its steps has a duration. */
+  average_duration_ms: number | null;
 }
 
 export interface CoverageTrend {
@@ -268,7 +270,7 @@ export interface DeficienciesDiff {
 }
 
 export interface ExecutionTimeDiff {
-  /** Null unless both runs have a duration. */
+  /** Null unless both runs have a duration that can be right. */
   seconds_change: number | null;
   /** Null, too, when the first run took no time. */
   percentage_change: number | null;
@@ -296,6 +298,13 @@ export interface TestRunComparisonData {
     unchanged_count: number;
   };
 }
+
+/**
+ * A run's start and end come from two clocks. When they disagree the duration
+ * can be negative, and then nothing can be worked out from it.
+ */
+const possibleDuration = ({ duration_seconds }: TestRunOverview) =>
+  duration_seconds !== null && duration_seconds >= 0 ? duration_seconds : null;
 
 /** No difference where one of the two has no number. */
 function difference(
@@ -390,17 +399,19 @@ export class TestingService {
    */
   async getTestRun(id: string): Promise<TestRunDetail> {
     const run = await this.getTestRunOverview(id);
-    const [steps, deficiencies] = await Promise.all([
-      this.getTestRunSteps(id),
-      this.getTestRunDeficiencies(id, run.project_id),
-    ]);
+    const [{ transitions, state_coverage, states_visited }, deficiencies] =
+      await Promise.all([
+        this.getTestRunSteps(id),
+        this.getTestRunDeficiencies(id, run.project_id),
+      ]);
 
     return {
       ...run,
-      ...steps,
-      failed_transitions: steps.transitions.filter(isFailedStep).length,
-      states_covered: run.states_covered ?? steps.states_visited,
+      failed_transitions: transitions.filter(isFailedStep).length,
+      states_covered: run.states_covered ?? states_visited,
+      transitions,
       deficiencies,
+      state_coverage,
     };
   }
 
@@ -454,7 +465,7 @@ export class TestingService {
     // went to no state, so it counts neither as a visit nor as a failed one.
     const visits = new Map<
       string,
-      { total: number; success: number; duration: number }
+      { total: number; success: number; timed: number; duration: number }
     >();
     const visited = new Set<string>();
     for (const step of transitions) {
@@ -466,22 +477,27 @@ export class TestingService {
       const state = visits.get(step.to_state) ?? {
         total: 0,
         success: 0,
+        timed: 0,
         duration: 0,
       };
       state.total++;
-      state.duration += step.duration_ms;
+      // The API sends 0 for a duration that nobody recorded.
+      if (step.duration_ms > 0) {
+        state.timed++;
+        state.duration += step.duration_ms;
+      }
       if (outcome === "succeeded") state.success++;
       visits.set(step.to_state, state);
     }
 
     const state_coverage: StateCoverage[] = Array.from(
       visits,
-      ([state_name, { total, success, duration }]) => ({
+      ([state_name, { total, success, timed, duration }]) => ({
         state_name,
         times_visited: total,
         successful_visits: success,
         failed_visits: total - success,
-        average_duration_ms: Math.round(duration / total),
+        average_duration_ms: timed ? Math.round(duration / timed) : null,
       })
     );
 
@@ -505,7 +521,10 @@ export class TestingService {
         }>(
           `/api/v1/execution/runs/${id}/issues?limit=${limit}&offset=${offset}`
         );
-        return { items: page.issues, hasMore: page.pagination.has_more };
+        return {
+          items: page.issues,
+          hasMore: page.pagination.has_more,
+        };
       }
     );
     return issues.map((issue) => this.toDeficiency(issue, projectId));
@@ -522,7 +541,10 @@ export class TestingService {
       }>(
         `/api/v1/execution/runs/${runId}/actions?limit=${limit}&offset=${offset}`
       );
-      return { items: page.actions, hasMore: page.pagination.has_more };
+      return {
+        items: page.actions,
+        hasMore: page.pagination.has_more,
+      };
     });
   }
 
@@ -964,7 +986,10 @@ export class TestingService {
           issues: ExecutionIssueBackend[];
           pagination: Pagination;
         }>(`/api/v1/execution/issues?${params.toString()}`);
-        return { items: page.issues, hasMore: page.pagination.has_more };
+        return {
+          items: page.issues,
+          hasMore: page.pagination.has_more,
+        };
       }
     );
     const items = issues.map((issue) =>
@@ -1065,8 +1090,8 @@ export class TestingService {
     }
 
     const seconds_change = difference(
-      run1.duration_seconds,
-      run2.duration_seconds
+      possibleDuration(run1),
+      possibleDuration(run2)
     );
 
     return {
