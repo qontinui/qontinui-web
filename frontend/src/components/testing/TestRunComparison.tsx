@@ -39,7 +39,9 @@ export function TestRunComparison({ run1Id, run2Id }: TestRunComparisonProps) {
     return (
       <Card className="bg-surface-raised/50 border-border-subtle/50">
         <CardContent className="p-12 text-center">
-          <div className="text-text-muted">Loading…</div>
+          <div role="status" className="text-text-muted">
+            Loading…
+          </div>
         </CardContent>
       </Card>
     );
@@ -176,7 +178,7 @@ function Comparison({ run1, run2, comparison: comp }: TestRunComparisonData) {
                     <span className="font-medium">{transition.to_state}</span>
                   </div>
                   {transition.run2_error && (
-                    <div className="text-sm text-red-400 bg-red-500/10 p-2 rounded mt-2">
+                    <div className="whitespace-pre-wrap break-words text-sm text-red-400 bg-red-500/10 p-2 rounded mt-2">
                       {transition.run2_error}
                     </div>
                   )}

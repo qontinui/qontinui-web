@@ -8,7 +8,12 @@ import {
   CardDescription,
 } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { formatCoverage, STATE_EXPLANATION } from "@/components/testing/utils";
+import {
+  formatCoverage,
+  NO_STATE,
+  STATE_EXPLANATION,
+  STATE_LIST_EXPLANATION,
+} from "@/components/testing/utils";
 import type { RunRead } from "@/hooks/useTesting";
 import type { TestRunOverview, TestRunSteps } from "@/services/testing-service";
 import { LoadedList } from "./LoadedList";
@@ -20,8 +25,7 @@ interface CoverageTabProps {
 
 export function CoverageTab({ run, steps }: CoverageTabProps) {
   // A run without a record of its own leaves the counting to its steps.
-  const states_covered =
-    run.states_covered ?? steps.data?.state_coverage.length;
+  const states_covered = run.states_covered ?? steps.data?.states_visited;
   const coverage =
     states_covered === undefined
       ? null
@@ -42,7 +46,7 @@ export function CoverageTab({ run, steps }: CoverageTabProps) {
           </p>
         )}
         <CardDescription>{STATE_EXPLANATION}</CardDescription>
-        <CardDescription>How many times each state was visited</CardDescription>
+        <CardDescription>{STATE_LIST_EXPLANATION}</CardDescription>
       </CardHeader>
       <CardContent>
         <LoadedList what="the steps" read={steps}>
@@ -68,7 +72,7 @@ export function CoverageTab({ run, steps }: CoverageTabProps) {
                           {state.state_name}
                         </div>
                         <div className="flex items-center gap-4 text-sm text-muted-foreground">
-                          <span>Visited: {state.times_visited} times</span>
+                          <span>Visited: {state.times_visited}</span>
                           <span className="text-green-500">
                             Success: {state.successful_visits}
                           </span>
@@ -100,7 +104,7 @@ export function CoverageTab({ run, steps }: CoverageTabProps) {
               </ul>
               {state_coverage.length === 0 && (
                 <div className="text-center py-12 text-muted-foreground">
-                  No state coverage data yet
+                  {NO_STATE}
                 </div>
               )}
             </ScrollArea>

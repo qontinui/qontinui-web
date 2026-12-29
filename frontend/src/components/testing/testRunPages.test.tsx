@@ -141,6 +141,17 @@ describe.each([
     );
   });
 
+  it("leads back to the runs of the run's project", async () => {
+    api.record();
+    renderWithQueries(<Page />);
+    await screen.findByText("Order a book");
+
+    await userEvent.click(header().getByRole("button", { name: "Back" }));
+
+    // Without a project in its address the list says that there are no runs.
+    expect(push).toHaveBeenCalledWith(`${runs}?project=project-1`);
+  });
+
   it("offers the way back, and no export of a run that is not there", async () => {
     renderWithQueries(<Page />);
     await screen.findByText(/^This run was not found/);

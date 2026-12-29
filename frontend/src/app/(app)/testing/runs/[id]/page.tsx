@@ -28,7 +28,14 @@ export default function TestRunDetailPage() {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => router.push("/testing/runs")}
+            // Without a project in its address the list shows no run.
+            onClick={() =>
+              router.push(
+                run
+                  ? `/testing/runs?project=${encodeURIComponent(run.project_id)}`
+                  : "/testing/runs"
+              )
+            }
             data-testid="testing-page-run-details-back-btn"
           >
             <ArrowLeft className="w-4 h-4 mr-1" />

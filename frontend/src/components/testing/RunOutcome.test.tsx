@@ -84,14 +84,14 @@ describe("how the steps of a run ended", () => {
     ];
 
     expect(outcome(run({ status: "running" }), steps)).toEqual([
-      "0 succeeded, 2 failed, 1 skipped, 1 image not found, 1 pending, of 5 steps",
-      "First failed step: 3 of 5, Pay (click): (no reason recorded)",
+      "0 succeeded, 2 failed, 1 skipped, 1 look for an image found nothing, 1 pending, of 5 steps",
+      "First failed step: 3 of 5, Pay (click). No reason was recorded.",
     ]);
   });
 
   it("writes 0 failed out for a run with looks that found nothing", () => {
     expect(outcome(run(), [step(), look, look, step()])).toEqual([
-      "2 succeeded, 0 failed, 2 images not found, of 4 steps",
+      "2 succeeded, 0 failed, 2 looks for an image found nothing, of 4 steps",
     ]);
   });
 
@@ -100,8 +100,40 @@ describe("how the steps of a run ended", () => {
 
     expect(outcome(run(), steps)).toEqual([
       "1 succeeded, 1 failed, of 2 steps",
-      "First failed step: 2 of 2, Find banner (find): (no reason recorded)",
+      "First failed step: 2 of 2, Find banner (find). No reason was recorded.",
     ]);
+  });
+
+  it("gives the run's own reason beside that of the failed step", () => {
+    const steps = [
+      step({
+        action_name: "Pay",
+        status: "failed",
+        error_message: "No button",
+      }),
+    ];
+    const stopped = run({
+      status: "failed",
+      error_message: "The window was closed",
+    });
+
+    expect(outcome(stopped, steps)).toEqual([
+      "0 succeeded, 1 failed, of 1 step",
+      "First failed step: 1 of 1, Pay (click): No button",
+      "The run stopped with: The window was closed",
+    ]);
+    expect(outcome(stopped)).toEqual([
+      "499 of 501 steps succeeded",
+      "The run stopped with: The window was closed",
+    ]);
+  });
+
+  it("does not say the same reason twice", () => {
+    const steps = [step({ status: "failed", error_message: "No button" })];
+
+    expect(
+      outcome(run({ status: "failed", error_message: "No button" }), steps)
+    ).toHaveLength(2);
   });
 
   it("reads right for one step", () => {
@@ -137,7 +169,7 @@ describe.each(["failed", "timeout", "cancelled"] as const)(
       const stopped = run({ status, error_message: "The application closed" });
 
       expect(outcome(stopped, [look, last])).toEqual([
-        "1 succeeded, 0 failed, 1 image not found, of 2 steps",
+        "1 succeeded, 0 failed, 1 look for an image found nothing, of 2 steps",
         "No step is marked as failed. The last recorded step is 2, Open cart (click). The run stopped with: The application closed",
       ]);
     });

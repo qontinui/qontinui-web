@@ -50,8 +50,11 @@ function ComparePageContent() {
           Compare Test Runs
         </h1>
         <Button
+          // The list reads the project under this name.
           onClick={() =>
-            router.push(`/qa-dashboard/runs?project_id=${projectIdParam}`)
+            router.push(
+              `/qa-dashboard/runs?project=${encodeURIComponent(projectIdParam)}`
+            )
           }
           variant="outline"
           size="sm"

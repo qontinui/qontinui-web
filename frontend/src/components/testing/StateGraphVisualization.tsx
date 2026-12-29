@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { useStateGraph } from "@/hooks/useTesting";
+import { LoadFailure } from "@/components/overview/LoadFailure";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   ReactFlow,
@@ -166,10 +167,12 @@ export function StateGraphVisualization({
   if (error) {
     return (
       <Card className="bg-surface-raised/50 border-border-subtle/50">
-        <CardContent className="p-12 text-center">
-          <div className="text-red-400">
-            Error loading state graph: {error.message}
-          </div>
+        <CardContent className="p-6">
+          <LoadFailure
+            what="the state graph"
+            message={error.message}
+            announce={false}
+          />
         </CardContent>
       </Card>
     );

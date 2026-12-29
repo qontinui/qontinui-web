@@ -54,6 +54,8 @@ describe("the duration of a run", () => {
     // It ended within its first second, which is not the same as not ending.
     [0, "0m 0s"],
     [null, "not finished"],
+    // The clock of the runner was behind that of the server.
+    [-62, "unknown"],
   ])("reads %s seconds as %s", (seconds, text) => {
     expect(formatRunDuration(seconds)).toBe(text);
   });

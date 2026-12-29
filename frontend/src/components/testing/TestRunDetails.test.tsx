@@ -71,7 +71,7 @@ describe("a run that was read", () => {
 
     expect(
       await screen.findByText(
-        "2 succeeded, 1 failed, 1 skipped, 1 image not found, of 5 steps"
+        "2 succeeded, 1 failed, 1 skipped, 1 look for an image found nothing, of 5 steps"
       )
     ).toBeInTheDocument();
     expect(screen.getByText(/^First failed step/)).toHaveTextContent(
@@ -122,7 +122,7 @@ describe("a run that was read", () => {
 
     expect(
       await screen.findByText(
-        "1 succeeded, 0 failed, 1 image not found, of 2 steps"
+        "1 succeeded, 0 failed, 1 look for an image found nothing, of 2 steps"
       )
     ).toBeInTheDocument();
     expect(screen.queryByText(/^First failed step/)).not.toBeInTheDocument();
@@ -181,6 +181,25 @@ describe("a run that was read", () => {
     expect(rows()[0]).toHaveTextContent("critical");
   });
 
+  it("leaves out what was not recorded instead of naming it", async () => {
+    api.record(
+      {},
+      [{ duration_ms: 0, to_state: null }],
+      [{ state_name: null }]
+    );
+    showRun();
+    await waitFor(() => expect(rows()[0]).toHaveTextContent("Step 1"));
+
+    expect(rows()[0]).not.toHaveTextContent("0ms");
+    await openTab("Deficiencies");
+    await waitFor(() => expect(rows()[0]).toHaveTextContent("Issue 1"));
+    expect(rows()[0]).not.toHaveTextContent("State:");
+    await openTab("State Coverage");
+    expect(
+      await screen.findByText("No step led to a state.")
+    ).toBeInTheDocument();
+  });
+
   it("says that it found no deficiency", async () => {
     api.record();
     showRun();
@@ -210,7 +229,7 @@ describe("the coverage of a run", () => {
       ["States visited: 8 (total not recorded)"],
     ],
     // Its steps still tell which states it visited.
-    ["nothing was recorded", null, ["States visited: 1 (total not recorded)"]],
+    ["nothing was recorded", null, ["States visited: 2 (total not recorded)"]],
   ])("heads its tab when %s", async (_what, recorded, texts) => {
     api.record({ coverage: recorded }, STEPS);
     showRun();
@@ -225,6 +244,11 @@ describe("the coverage of a run", () => {
       )
     ).toBeInTheDocument();
     expect(tab.getByText("Cart")).toBeInTheDocument();
+    // Only a step's goal is listed; the run began in "Home".
+    expect(tab.queryByText("Home")).not.toBeInTheDocument();
+    expect(
+      tab.getByText(/^How many steps led to each state\. The state the run/)
+    ).toBeInTheDocument();
   });
 
   it("stands also when the steps cannot be read, if the run recorded it", async () => {
@@ -256,7 +280,7 @@ describe("a run that cannot be shown", () => {
     api.waitsFor = () => new Promise(() => {});
     showRun();
 
-    expect(screen.getByText("Loading test run details...")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Loading…");
   });
 
   it.each([
