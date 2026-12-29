@@ -2,7 +2,7 @@
   "version": "1.0",
   "id": "connect-runner",
   "name": "ConnectRunner",
-  "description": "The Connect Device page (route /connect-runner) for the qontinui-web app is a landing target opened by a local device's Settings panel when the user chooses 'Connect with web login' to pair that runner/device with their web account. A user who arrives without a valid pairing link is told how to start pairing (open a runner's Settings and click Connect with web login), and is offered a way back to the Runners list. This spec covers that informational landing state, which is what the captured snapshot shows.",
+  "description": "The runner-connection page (route /connect-runner) for the qontinui-web app. Opened without a pairing link, from the web app's own links, it says how to connect a runner: a new install and an already set-up runner each get one route, with links to the Runners list and to the download. The runner's browser pairing (`device pair --browser`) opens it with pairing parameters, and it then asks the user to confirm the device; a link with some of them missing or wrong keeps a warning. This spec covers the visit without pairing parameters, the only state reachable by navigation alone.",
   "provenance": {
     "source": "ai-generated",
     "appId": "qontinui-web"
@@ -13,19 +13,22 @@
   "states": [
     {
       "id": "connect-runner-header",
-      "name": "Connect Device header",
-      "description": "Top-of-page heading anchoring the device-pairing landing page.",
+      "name": "Connect a runner header",
+      "description": "Top-of-page heading naming what a visitor without a pairing link came to do.",
       "assertions": [
         {
           "id": "connect-runner-header-elem-0",
-          "description": "h1 Connect Device heading anchors the page.",
+          "description": "h1 Connect a runner heading anchors the page.",
           "category": "element-presence",
           "severity": "critical",
           "assertionType": "exists",
           "target": {
             "type": "search",
-            "criteria": { "id": "heading-1-connect-device", "role": "heading" },
-            "label": "Connect Device heading"
+            "criteria": {
+              "id": "heading-1-connect-a-runner",
+              "role": "heading"
+            },
+            "label": "Connect a runner heading"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -33,37 +36,44 @@
         },
         {
           "id": "connect-runner-header-elem-1",
-          "description": "Heading text reads 'Connect Device' (role+text cross-check on the same h1).",
+          "description": "Heading text reads 'Connect a runner' (role+text cross-check on the same h1).",
           "category": "text-content",
           "severity": "warning",
           "assertionType": "exists",
           "target": {
             "type": "search",
-            "criteria": { "role": "heading", "text": "Connect Device" },
-            "label": "Connect Device heading by role+text"
+            "criteria": {
+              "role": "heading",
+              "text": "Connect a runner"
+            },
+            "label": "Connect a runner heading by role+text"
           },
           "source": "ai-generated",
           "reviewed": false,
           "enabled": true
         }
       ],
-      "provenance": { "source": "ai-generated" }
+      "provenance": {
+        "source": "ai-generated"
+      }
     },
     {
       "id": "connect-runner-instructions",
-      "name": "Pairing instructions",
-      "description": "Explanatory paragraph naming the next action: open a runner's Settings and click Connect with web login, which opens this page with the right details. Its id, content-paragraph-to-pair-a-runner-ope-0, was not captured from a dump: UI Bridge derives it from the paragraph text as content-<type>-<slugify(text, 20)>-<sibling index>: the whole text is slugified and the slug is then cut to 20 characters, unless a parent data-testid or id supplies the name instead. So rewording the paragraph renames the anchor. The paragraph read 'This page is opened by your device's Settings panel ... there's nothing to do.' until the refusal states named the next action.",
+      "name": "Connection routes",
+      "description": "The two ways to connect, one list item each: a new install, and a runner that is already set up. UI Bridge derives each id from the item's text as content-<type>-<slugify(text, 20)>-<sibling index>: the whole text is slugified and the slug is then cut to 20 characters, unless a parent data-testid or id supplies the name instead. So rewording an item renames its anchor.",
       "assertions": [
         {
           "id": "connect-runner-instructions-elem-0",
-          "description": "Instructional paragraph describing how this page is reached is rendered.",
+          "description": "The route for a new install is rendered.",
           "category": "element-presence",
           "severity": "critical",
           "assertionType": "exists",
           "target": {
             "type": "search",
-            "criteria": { "id": "content-paragraph-to-pair-a-runner-ope-0" },
-            "label": "Pairing instructions paragraph"
+            "criteria": {
+              "id": "content-list-item-new-installopen-qont-0"
+            },
+            "label": "New install route"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -71,26 +81,66 @@
         },
         {
           "id": "connect-runner-instructions-elem-1",
-          "description": "Instruction copy names the action that starts pairing: Connect with web login.",
+          "description": "The new-install route names the choice the runner's first screen offers: Sign in to Qontinui.",
           "category": "text-content",
           "severity": "warning",
           "assertionType": "exists",
           "target": {
             "type": "search",
-            "criteria": { "id": "content-paragraph-to-pair-a-runner-ope-0", "text_contains": "Connect with web login" },
-            "label": "Next-action mention"
+            "criteria": {
+              "id": "content-list-item-new-installopen-qont-0",
+              "text_contains": "Sign in to Qontinui"
+            },
+            "label": "New install next action"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "connect-runner-instructions-elem-2",
+          "description": "The route for a runner that is already set up is rendered.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "content-list-item-already-set-upopen-s-1"
+            },
+            "label": "Already set up route"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "connect-runner-instructions-elem-3",
+          "description": "The already-set-up route names the runner's control: Sign in with Qontinui.",
+          "category": "text-content",
+          "severity": "warning",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "content-list-item-already-set-upopen-s-1",
+              "text_contains": "Sign in with Qontinui"
+            },
+            "label": "Already set up next action"
           },
           "source": "ai-generated",
           "reviewed": false,
           "enabled": true
         }
       ],
-      "provenance": { "source": "ai-generated" }
+      "provenance": {
+        "source": "ai-generated"
+      }
     },
     {
       "id": "connect-runner-navigation",
-      "name": "Back to runners navigation",
-      "description": "Navigation control returning the user to the Runners list, the page's only actionable element.",
+      "name": "Onward navigation",
+      "description": "Where the visitor goes next: the Runners list, where a connected computer appears, and the download for a computer without the runner.",
       "assertions": [
         {
           "id": "connect-runner-navigation-elem-0",
@@ -100,7 +150,10 @@
           "assertionType": "exists",
           "target": {
             "type": "search",
-            "criteria": { "id": "button-back-to-runners", "role": "button" },
+            "criteria": {
+              "id": "button-back-to-runners",
+              "role": "button"
+            },
             "label": "Back to Runners button"
           },
           "source": "ai-generated",
@@ -115,15 +168,56 @@
           "assertionType": "exists",
           "target": {
             "type": "search",
-            "criteria": { "id": "button-back-to-runners", "text": "Back to Runners" },
+            "criteria": {
+              "id": "button-back-to-runners",
+              "text": "Back to Runners"
+            },
             "label": "Back to Runners label"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "connect-runner-navigation-elem-2",
+          "description": "Link to the Runners list, where the connected computer appears.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "link-runners",
+              "role": "link"
+            },
+            "label": "Runners link"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "connect-runner-navigation-elem-3",
+          "description": "Link to the download, for a computer without the runner.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "link-download-the-runner",
+              "role": "link"
+            },
+            "label": "Download the runner link"
           },
           "source": "ai-generated",
           "reviewed": false,
           "enabled": true
         }
       ],
-      "provenance": { "source": "ai-generated" }
+      "provenance": {
+        "source": "ai-generated"
+      }
     }
   ],
   "transitions": []
