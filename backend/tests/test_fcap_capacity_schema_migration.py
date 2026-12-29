@@ -36,9 +36,8 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     column_comment,
     column_info,
     comment_body_from_source,
@@ -265,13 +264,6 @@ def test_the_comments_state_what_null_means() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _admin_url_or_skip() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no reachable Postgres at {url}; set QONTINUI_TEST_PG")
-    return url
-
-
 def _assert_parts_1_2_present(engine: Engine) -> None:
     for name, ddl in _SAMPLE_COLUMNS:
         info = column_info(engine, _SAMPLES, name)
@@ -324,7 +316,7 @@ def _assert_advice_log_present(engine: Engine) -> None:
 
 
 def test_full_chain_up_down_up_and_round_trips() -> None:
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "fcap") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _BASE_PARENT)
 
@@ -531,7 +523,7 @@ def test_full_chain_up_down_up_and_round_trips() -> None:
 def test_upgrade_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> None:
     """Re-running the revision's own upgrade() SQL is a no-op, not an error."""
     statements = _recorded_sql(monkeypatch, "upgrade")
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "fcapi") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REV)
         with engine.begin() as conn:

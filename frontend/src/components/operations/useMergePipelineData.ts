@@ -71,6 +71,7 @@ import { httpClient } from "@/services/service-factory";
 import { httpBodyOf, httpStatusOf } from "@/components/admin/coord/httpStatus";
 import { statusOnlyErrorText } from "@/lib/api/operations/base";
 import { coordEventsWsUrl } from "@/lib/api/operations/coordEvents";
+import { openBearerWebSocket } from "@/lib/ws-bearer";
 import {
   actOnMergeSuggestion,
   fetchBlastRadiusBlocks,
@@ -650,10 +651,10 @@ export function useMergePipelineData(
       return;
     }
 
-    const url = coordEventsWsUrl(WS_SUBSCRIPTION, token);
+    const url = coordEventsWsUrl(WS_SUBSCRIPTION);
     let ws: WebSocket;
     try {
-      ws = new WebSocket(url);
+      ws = openBearerWebSocket(url, token);
     } catch (err) {
       log.warn("WebSocket constructor failed", err);
       return;

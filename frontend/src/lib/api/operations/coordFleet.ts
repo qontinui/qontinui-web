@@ -39,6 +39,7 @@ import type {
   AggregatedTaskRuns,
   FleetStatus,
 } from "@/components/operations/types";
+import type { LaneAge } from "@/components/operations/laneFreshnessStatus";
 import type { WorktreeSlotsResponse } from "@/components/operations/useFleetWorktreeSlots";
 import type { HttpOptions } from "@/services/http-client";
 import { httpClient } from "@/services/service-factory";
@@ -87,6 +88,33 @@ export interface FleetHealthDevice {
    * `state`, which would manufacture agreement the wire never claimed.
    */
   heartbeat_state?: string;
+  /**
+   * Seconds since this device's newest resource sample, on ANY lane — coord's
+   * `DeviceHealthSnapshot.newest_sample_age_secs`. `null` = no sample inside
+   * the lookback, or the freshness read failed: UNKNOWN, not zero.
+   */
+  newest_sample_age_secs?: number | null;
+  /**
+   * Seconds since the newest sample of this device's STALEST expected lane —
+   * the age `state` is graded on (plan
+   * `2026-11-04-devops-a-silent-wsl-lane-reads-healthy-because-freshness-is-graded-on-the-newest-lane`).
+   * Equal to `newest_sample_age_secs` on a one-lane device. Absent on a coord
+   * predating the field.
+   */
+  stalest_sample_age_secs?: number | null;
+  /**
+   * The threshold coord graded freshness against — on the STALEST expected
+   * lane, not the newest one. `null` = no verdict computed this tick.
+   */
+  sample_stale_after_secs?: number | null;
+  /**
+   * The expected lanes past `sample_stale_after_secs`, each with its age.
+   * `[]` = the read succeeded and nothing is stale; `null` = the freshness
+   * read FAILED (coord never sends `[]` then); absent = a coord predating the
+   * field. Both of the last two are UNKNOWN, never "no stale lanes" —
+   * `resolveLaneFreshness` is the one place that decides.
+   */
+  stale_lanes?: LaneAge[] | null;
   /**
    * **Can this machine still reach coord?** — coord's join of the runner's own
    * `coord.device_status.details.coord_credential` onto the device row
@@ -816,6 +844,8 @@ export interface FleetDrainRequest {
 export interface FleetUndrainRequest {
   device_id: string;
   reason: string;
+  /** Release only these drain lanes (`agent`, `ci`); absent releases the whole drain. */
+  lanes?: string[];
 }
 
 /**
@@ -1101,4 +1131,98 @@ export async function fetchComputer(
     idempotent: true,
   });
   return readJson<unknown>(res, `GET ${url}`);
+}
+
+/**
+ * `GET /fleet/capacity` (`get_fleet_capacity`) — coord's per-device capacity
+ * read (plan `2026-11-05-one-free-resource-model-places-sessions-builds-and-ci`
+ * Phase 11), passed through verbatim from coord's operator door
+ * `/coord/fleet/capacity/operator`. Validated field by field by
+ * `parseFleetCapacity` (`components/operations/fleetCapacity.ts`), so this
+ * returns `unknown`.
+ */
+export async function fetchFleetCapacity(
+  options: HttpOptions = {}
+): Promise<unknown> {
+  const url = `${OPERATIONS_BASE}/fleet/capacity`;
+  const res = await httpClient.fetch(url, {
+    ...options,
+    method: "GET",
+    idempotent: true,
+  });
+  return readJson<unknown>(res, `GET ${url}`);
+}
+
+/**
+ * The capacity-model dial (plan D9) as coord resolves it — `CapacityModelDial`
+ * in the operations proxy. `mode_source: "default"` means the row stores NULL,
+ * which D9 reads as `enforce`.
+ */
+export interface CapacityModelDial {
+  mode: "off" | "enforce";
+  mode_source: "default" | "stored";
+  off_consumers: string[];
+  ignored_off_consumers: string[];
+  permitted_consumers: string[];
+  /** Every consumer this coord build knows: the off list's vocabulary. */
+  consumers: string[];
+}
+
+/** `CapacityModelView`: `dial === null` is UNKNOWN, never `enforce`. */
+export interface CapacityModelView {
+  dial: CapacityModelDial | null;
+  unknown_reason: string | null;
+  can_edit: boolean;
+}
+
+/** `PUT /fleet/capacity-model` body (`CapacityModelPut`, closed). */
+export interface CapacityModelWrite {
+  mode: "off" | "enforce";
+  off_consumers: string[];
+  change_note?: string | null;
+}
+
+/**
+ * `CapacityModelWriteResult`: `effective === null` with `readback_error` set
+ * is UNKNOWN — the write may have landed, and only a read says what resolves.
+ */
+export interface CapacityModelWriteResult {
+  ok: boolean;
+  version: number | null;
+  versioned: boolean | null;
+  effective: CapacityModelView | null;
+  readback_error: string | null;
+}
+
+/**
+ * `GET /fleet/capacity-model` (`get_fleet_capacity_model`). Returns `unknown`:
+ * `parseCapacityModelView` (`components/operations/fleetCapacity.ts`) checks
+ * the body before anything renders it as a dial.
+ */
+export async function fetchCapacityModel(
+  options: HttpOptions = {}
+): Promise<unknown> {
+  const url = `${OPERATIONS_BASE}/fleet/capacity-model`;
+  const res = await httpClient.fetch(url, {
+    ...options,
+    method: "GET",
+    idempotent: true,
+  });
+  return readJson<unknown>(res, `GET ${url}`);
+}
+
+/**
+ * `PUT /fleet/capacity-model` (`put_fleet_capacity_model`). `idempotent:
+ * false`: a 5xx is not re-issued, because coord may have versioned the write.
+ */
+export async function putCapacityModel(
+  write: CapacityModelWrite
+): Promise<CapacityModelWriteResult> {
+  const url = `${OPERATIONS_BASE}/fleet/capacity-model`;
+  const res = await httpClient.fetch(url, {
+    method: "PUT",
+    body: JSON.stringify(write),
+    idempotent: false,
+  });
+  return readJson<CapacityModelWriteResult>(res, `PUT ${url}`);
 }

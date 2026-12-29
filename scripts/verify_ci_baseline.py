@@ -131,7 +131,10 @@ def fetch_baseline(coord_url: str, repo: str, workflow_name: str) -> dict | None
         f"{coord_url.rstrip('/')}/coord/ci-baseline/"
         f"{encoded_repo}/{encoded_workflow}"
     )
-    req = urllib.request.Request(url, method="GET")
+    # The edge in front of coord refuses urllib's default agent (403).
+    req = urllib.request.Request(
+        url, method="GET", headers={"User-Agent": "qontinui-web-verify-ci-baseline"}
+    )
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
             return json.loads(resp.read())

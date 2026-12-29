@@ -3641,34 +3641,59 @@ class TestRev12:
 # ===========================================================================
 
 
+def _process_time_step() -> float:
+    """The smallest of three observed increments of ``process_time``.
+
+    Observed, not read from ``time.get_clock_info``: Windows reports a
+    resolution of 1e-07 s there while the clock moves in steps of 0.015625 s."""
+
+    def increment() -> float:
+        started = time.process_time()
+        while (now := time.process_time()) == started:
+            pass
+        return now - started
+
+    return min(increment() for _ in range(3))
+
+
 def _scaling_ratio(run: Any, small: Any, large: Any) -> float:
     """CPU time of ``run(large)`` / ``run(small)`` where ``large`` is twice
     ``small``: ~2 for a linear operation, ~4 for a quadratic one. Uses
     ``process_time`` and the minimum of several repeats, so a slow or
     instrumented interpreter (coverage) scales both sides alike."""
 
-    # Calibrate: enough repetitions that the SMALL input costs >= 20 ms, so
-    # the ratio is not timer granularity or a GC pause over sub-millisecond
-    # runs (which made a linear pattern read as 3x under coverage).
-    reps = 1
-    while True:
-        started = time.process_time()
-        for _ in range(reps):
-            run(small)
-        if time.process_time() - started >= 0.02 or reps >= 4096:
-            break
-        reps *= 2
-
-    def cost(arg: Any) -> float:
+    def cost(arg: Any, reps: int) -> float:
         best = float("inf")
         for _ in range(5):
             started = time.process_time()
             for _ in range(reps):
                 run(arg)
             best = min(best, time.process_time() - started)
-        return max(best, 1e-6)
+        return best
 
-    return cost(large) / cost(small)
+    # Calibrate: enough repetitions that the SMALL input costs >= 20 ms and
+    # >= 10 clock steps, so the ratio is not timer granularity or a GC pause
+    # over sub-millisecond runs (which made a linear pattern read as 3x under
+    # coverage, and as 4x on a clock whose one step is 15.6 ms). The floor
+    # applies to the minimum the ratio divides by: a single timing on a loaded
+    # machine can reach it while the minimum is still 3 steps. No cap on the
+    # repetitions: one that stopped short of the floor would bring that back.
+    floor = max(0.02, 10 * _process_time_step())
+    reps = 1
+    while (small_cost := cost(small, reps)) < floor:
+        reps *= 2
+
+    # The two sizes are timed one after the other, so load that arrives in
+    # between can slow only the large one and make a linear pattern read above
+    # the bound. Load only ever adds time, so time both sizes again and keep
+    # the best of each before believing a high ratio.
+    large_cost = cost(large, reps)
+    for _ in range(4):
+        if large_cost / small_cost < 3.0:
+            break
+        small_cost = min(small_cost, cost(small, reps))
+        large_cost = min(large_cost, cost(large, reps))
+    return large_cost / small_cost
 
 
 class TestRedos:
@@ -3710,12 +3735,16 @@ class TestRedos:
     @pytest.mark.parametrize(
         ("pattern", "make", "full"),
         [
-            ("_EMAIL_RE", lambda n: "a." * (n // 2), False),
-            ("_EMAIL_RE", lambda n: "a" * n, False),
-            ("_INFIX_SYMBOL_RE", lambda n: "a" + " " * n + "b", False),
-            ("_INFIX_SYMBOL_RE", lambda n: "a" + " " * n + "\u00b7" + " " * n, False),
-            ("_UUID_RE", lambda n: "a" * n, False),
-            ("_UUID_RE", lambda n: "0123456789abcdef-" * (n // 17), False),
+            ("text_scan.EMAIL_RE", lambda n: "a." * (n // 2), False),
+            ("text_scan.EMAIL_RE", lambda n: "a" * n, False),
+            ("text_scan._INFIX_SYMBOL_RE", lambda n: "a" + " " * n + "b", False),
+            (
+                "text_scan._INFIX_SYMBOL_RE",
+                lambda n: "a" + " " * n + "\u00b7" + " " * n,
+                False,
+            ),
+            ("text_scan.UUID_RE", lambda n: "a" * n, False),
+            ("text_scan.UUID_RE", lambda n: "0123456789abcdef-" * (n // 17), False),
             ("_PATH_RUN_RE", lambda n: "a." * (n // 2), False),
             ("_INDEX_RE", lambda n: "[" + "1" * n, False),
             ("_UNKNOWN_RE", lambda n: "a" * n, True),
@@ -3729,10 +3758,14 @@ class TestRedos:
     def test_every_regex_scales_linearly(
         self, pattern: str, make: Any, full: bool
     ) -> None:
-        """Doubling an adversarial input must not quadruple the cost."""
+        """Doubling an adversarial input must not quadruple the cost. A
+        ``text_scan.`` name is read from the shared scanner module, every
+        other from the build-record allowlist."""
         from app.services import build_record_allowlist as allowlist
+        from app.services import text_scan
 
-        compiled = getattr(allowlist, pattern)
+        module, _, name = pattern.rpartition(".")
+        compiled = getattr(text_scan if module == "text_scan" else allowlist, name)
 
         def run(n: int) -> None:
             text = make(n)
@@ -4061,8 +4094,8 @@ class TestRevalidationHerd:
 
 
 def test_spaced_slash_collapse_is_linear_and_per_slash() -> None:
-    from app.services.build_record_allowlist import (
-        _collapse_spaced_slashes,
+    from app.services.text_scan import (
+        collapse_spaced_slashes,
         normalize_for_scan,
     )
 
@@ -4070,8 +4103,8 @@ def test_spaced_slash_collapse_is_linear_and_per_slash() -> None:
     assert normalize_for_scan(" a / b ") == " a/b "
 
     def run(n: int) -> None:
-        _collapse_spaced_slashes(" " * n + "/" + " " * n)
-        _collapse_spaced_slashes("/ " * n)
+        collapse_spaced_slashes(" " * n + "/" + " " * n)
+        collapse_spaced_slashes("/ " * n)
 
     assert _scaling_ratio(run, 20_000, 40_000) < 3.0
 
@@ -4167,18 +4200,18 @@ class TestExcludedNameExemptions:
         ]
 
     def test_the_lookalike_table_is_tr39_plus_the_supplement(self) -> None:
-        from app.services import build_record_allowlist as al
         from app.services import build_record_slash_confusables as tr39
+        from app.services import text_scan as ts
 
-        assert set(al._LOOKALIKE_SLASHES) == {
+        assert set(ts.LOOKALIKE_SLASHES) == {
             *tr39.TR39_SLASH_CONFUSABLES,
-            *al.SLASH_LOOKALIKE_SUPPLEMENT,
+            *ts.SLASH_LOOKALIKE_SUPPLEMENT,
         }
         # Every entry the hand-picked table used to carry is still folded.
         for (
             ch
         ) in "\u2215\u2044\u29f8\u2571\u1735\u27cb\u2afb\u2afd\u30ce\uff89\u4e3f\u2f03":
-            assert ord(ch) in al._LOOKALIKE_SLASHES, hex(ord(ch))
+            assert ord(ch) in ts.LOOKALIKE_SLASHES, hex(ord(ch))
         assert tr39.CONFUSABLES_VERSION and tr39.CONFUSABLES_DATE
 
     @pytest.mark.parametrize("title", ["50/50", "50 / 50", "(lint)/(test)"])

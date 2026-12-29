@@ -16,6 +16,7 @@ Migrated from ai_tasks.py - renamed for unified architecture.
 
 import re
 from datetime import date
+from typing import Annotated
 from uuid import UUID
 
 import structlog
@@ -102,6 +103,31 @@ def get_verification_service() -> TaskRunVerificationService:
     return TaskRunVerificationService()
 
 
+async def _owned_task_run_id(
+    task_run_id: str,
+    db: AsyncSession = Depends(get_async_db),
+    current_user: User = Depends(current_active_user),
+    service: TaskRunService = Depends(get_task_run_service),
+) -> UUID:
+    """The run named in the path: 404 if it does not exist, 403 if it is not yours."""
+    parsed_id = _parse_task_run_id(task_run_id)
+    owner = await service.get_task_run_owner(db, parsed_id)
+    if owner is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Task run {task_run_id} not found",
+        )
+    if owner.created_by_user_id != current_user.id and not current_user.is_superuser:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You don't have access to this task run",
+        )
+    return parsed_id
+
+
+OwnedTaskRunId = Annotated[UUID, Depends(_owned_task_run_id)]
+
+
 # =============================================================================
 # Task Runs Endpoints
 # =============================================================================
@@ -112,7 +138,7 @@ def get_verification_service() -> TaskRunVerificationService:
     response_model=TaskRunResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create a new task run",
-    description="Create a new task run. Called by runner when starting a task.",
+    description="Create a new task run. Called by runner when starting a task. Posting a run you already own returns it.",
 )
 async def create_task_run(
     task_data: TaskRunCreate,
@@ -212,24 +238,16 @@ async def list_pending_deferred_questions(
     description="Get detailed task run information including sessions, findings, and automations.",
 )
 async def get_task_run_detail(
-    task_run_id: str,
+    task_run_id: OwnedTaskRunId,
     db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(current_active_user),
     service: TaskRunService = Depends(get_task_run_service),
 ) -> TaskRunDetail:
     """Get task run detail with sessions, findings, and automations."""
-    parsed_id = _parse_task_run_id(task_run_id)
-    task_run = await service.get_task_run_detail(db, parsed_id)
+    task_run = await service.get_task_run_detail(db, task_run_id)
     if not task_run:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Task run {task_run_id} not found",
-        )
-    # Verify ownership
-    if task_run.created_by_user_id != current_user.id and not current_user.is_superuser:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You don't have access to this task run",
         )
     return task_run
 
@@ -241,28 +259,13 @@ async def get_task_run_detail(
     description="Update a task run's status, output, or other fields.",
 )
 async def update_task_run(
-    task_run_id: str,
+    task_run_id: OwnedTaskRunId,
     update_data: TaskRunUpdate,
     db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(current_active_user),
     service: TaskRunService = Depends(get_task_run_service),
 ) -> TaskRunResponse:
     """Update a task run."""
-    parsed_id = _parse_task_run_id(task_run_id)
-    # First check if task exists and user has access
-    existing = await service.get_task_run(db, parsed_id)
-    if not existing:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Task run {task_run_id} not found",
-        )
-    if existing.created_by_user_id != current_user.id and not current_user.is_superuser:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You don't have access to this task run",
-        )
-
-    result = await service.update_task_run(db, parsed_id, update_data)
+    result = await service.update_task_run(db, task_run_id, update_data)
     if not result:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -278,27 +281,12 @@ async def update_task_run(
     description="Delete a task run and all associated data.",
 )
 async def delete_task_run(
-    task_run_id: str,
+    task_run_id: OwnedTaskRunId,
     db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(current_active_user),
     service: TaskRunService = Depends(get_task_run_service),
 ) -> None:
     """Delete a task run."""
-    parsed_id = _parse_task_run_id(task_run_id)
-    # First check if task exists and user has access
-    existing = await service.get_task_run(db, parsed_id)
-    if not existing:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Task run {task_run_id} not found",
-        )
-    if existing.created_by_user_id != current_user.id and not current_user.is_superuser:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You don't have access to this task run",
-        )
-
-    deleted = await service.delete_task_run(db, parsed_id)
+    deleted = await service.delete_task_run(db, task_run_id)
     if not deleted:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -319,15 +307,13 @@ async def delete_task_run(
     description="Record the start of a Claude session within a task run.",
 )
 async def create_session(
-    task_run_id: str,
+    task_run_id: OwnedTaskRunId,
     session_data: TaskRunSessionCreate,
     db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(current_active_user),
     service: TaskRunService = Depends(get_task_run_service),
 ) -> TaskRunSessionResponse:
     """Record a session start."""
-    parsed_id = _parse_task_run_id(task_run_id)
-    result = await service.create_session(db, parsed_id, session_data)
+    result = await service.create_session(db, task_run_id, session_data)
     if not result:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -343,16 +329,14 @@ async def create_session(
     description="Record the end of a Claude session with duration and output summary.",
 )
 async def update_session(
-    task_run_id: str,
+    task_run_id: OwnedTaskRunId,
     session_number: int,
     update_data: TaskRunSessionUpdate,
     db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(current_active_user),
     service: TaskRunService = Depends(get_task_run_service),
 ) -> TaskRunSessionResponse:
     """Record a session end."""
-    parsed_id = _parse_task_run_id(task_run_id)
-    result = await service.update_session(db, parsed_id, session_number, update_data)
+    result = await service.update_session(db, task_run_id, session_number, update_data)
     if not result:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -368,14 +352,12 @@ async def update_session(
     description="Get all sessions for a task run.",
 )
 async def get_sessions(
-    task_run_id: str,
+    task_run_id: OwnedTaskRunId,
     db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(current_active_user),
     service: TaskRunService = Depends(get_task_run_service),
 ) -> list[TaskRunSessionResponse]:
     """Get all sessions for a task run."""
-    parsed_id = _parse_task_run_id(task_run_id)
-    return await service.get_sessions(db, parsed_id)
+    return await service.get_sessions(db, task_run_id)
 
 
 # =============================================================================
@@ -388,18 +370,16 @@ async def get_sessions(
     response_model=list[TaskRunFindingResponse],
     status_code=status.HTTP_201_CREATED,
     summary="Sync findings",
-    description="Sync a batch of findings. Creates new or updates existing based on signature_hash.",
+    description="Sync a batch of findings. Creates new or updates existing based on signature_hash or id.",
 )
 async def sync_findings(
-    task_run_id: str,
+    task_run_id: OwnedTaskRunId,
     batch: TaskRunFindingsBatch,
     db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(current_active_user),
     service: TaskRunService = Depends(get_task_run_service),
 ) -> list[TaskRunFindingResponse]:
     """Sync findings for a task run."""
-    parsed_id = _parse_task_run_id(task_run_id)
-    return await service.sync_findings(db, parsed_id, batch)
+    return await service.sync_findings(db, task_run_id, batch)
 
 
 @router.get(
@@ -409,19 +389,17 @@ async def sync_findings(
     description="Get all findings for a task run with optional filtering.",
 )
 async def get_findings(
-    task_run_id: str,
+    task_run_id: OwnedTaskRunId,
     db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(current_active_user),
     service: TaskRunService = Depends(get_task_run_service),
     category: str | None = Query(None, description="Filter by category"),
     severity: str | None = Query(None, description="Filter by severity"),
     status: str | None = Query(None, description="Filter by status"),
 ) -> TaskRunFindingsListResponse:
     """Get findings for a task run."""
-    parsed_id = _parse_task_run_id(task_run_id)
     return await service.get_findings(
         db,
-        parsed_id,
+        task_run_id,
         category=category,
         severity=severity,
         status=status,
@@ -435,16 +413,14 @@ async def get_findings(
     description="Update a finding's status, resolution, or other fields.",
 )
 async def update_finding(
-    task_run_id: str,
+    task_run_id: OwnedTaskRunId,
     finding_id: UUID,
     update_data: TaskRunFindingUpdate,
     db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(current_active_user),
     service: TaskRunService = Depends(get_task_run_service),
 ) -> TaskRunFindingResponse:
     """Update a finding."""
-    parsed_id = _parse_task_run_id(task_run_id)
-    result = await service.update_finding(db, parsed_id, finding_id, update_data)
+    result = await service.update_finding(db, task_run_id, finding_id, update_data)
     if not result:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -466,17 +442,15 @@ class FindingResponseSubmit(BaseModel):
     description="Submit a user response to a finding that needs input.",
 )
 async def submit_finding_response(
-    task_run_id: str,
+    task_run_id: OwnedTaskRunId,
     finding_id: UUID,
     body: FindingResponseSubmit,
     db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(current_active_user),
     service: TaskRunService = Depends(get_task_run_service),
 ) -> TaskRunFindingResponse:
     """Submit a user response to a finding."""
-    parsed_id = _parse_task_run_id(task_run_id)
     result = await service.submit_finding_response(
-        db, parsed_id, finding_id, body.response
+        db, task_run_id, finding_id, body.response
     )
     if not result:
         raise HTTPException(
@@ -499,15 +473,13 @@ async def submit_finding_response(
     description="Record the start of a GUI automation execution within a task run.",
 )
 async def create_automation(
-    task_run_id: str,
+    task_run_id: OwnedTaskRunId,
     automation_data: TaskRunAutomationCreate,
     db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(current_active_user),
     service: TaskRunService = Depends(get_task_run_service),
 ) -> TaskRunAutomationResponse:
     """Create an automation record."""
-    parsed_id = _parse_task_run_id(task_run_id)
-    result = await service.create_automation(db, parsed_id, automation_data)
+    result = await service.create_automation(db, task_run_id, automation_data)
     if not result:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -523,16 +495,16 @@ async def create_automation(
     description="Update an automation record with completion status and metrics.",
 )
 async def update_automation(
-    task_run_id: str,
+    task_run_id: OwnedTaskRunId,
     automation_id: UUID,
     update_data: TaskRunAutomationUpdate,
     db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(current_active_user),
     service: TaskRunService = Depends(get_task_run_service),
 ) -> TaskRunAutomationResponse:
     """Update an automation record."""
-    parsed_id = _parse_task_run_id(task_run_id)
-    result = await service.update_automation(db, parsed_id, automation_id, update_data)
+    result = await service.update_automation(
+        db, task_run_id, automation_id, update_data
+    )
     if not result:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -548,14 +520,12 @@ async def update_automation(
     description="Get all automation records for a task run.",
 )
 async def get_automations(
-    task_run_id: str,
+    task_run_id: OwnedTaskRunId,
     db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(current_active_user),
     service: TaskRunService = Depends(get_task_run_service),
 ) -> list[TaskRunAutomationResponse]:
     """Get all automation records for a task run."""
-    parsed_id = _parse_task_run_id(task_run_id)
-    return await service.get_automations(db, parsed_id)
+    return await service.get_automations(db, task_run_id)
 
 
 # =============================================================================
@@ -571,15 +541,13 @@ async def get_automations(
     description="Sync a batch of deferred questions from the runner.",
 )
 async def sync_deferred_questions(
-    task_run_id: str,
+    task_run_id: OwnedTaskRunId,
     batch: DeferredQuestionBatch,
     db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(current_active_user),
     service: TaskRunService = Depends(get_task_run_service),
 ) -> list[DeferredQuestionResponse]:
     """Sync deferred questions for a task run."""
-    parsed_id = _parse_task_run_id(task_run_id)
-    return await service.sync_deferred_questions(db, parsed_id, batch)
+    return await service.sync_deferred_questions(db, task_run_id, batch)
 
 
 @router.get(
@@ -589,17 +557,15 @@ async def sync_deferred_questions(
     description="Get all deferred questions for a task run with optional status filtering.",
 )
 async def list_deferred_questions(
-    task_run_id: str,
+    task_run_id: OwnedTaskRunId,
     status_filter: str | None = Query(
         None, alias="status", description="Filter by status"
     ),
     db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(current_active_user),
     service: TaskRunService = Depends(get_task_run_service),
 ) -> list[DeferredQuestionResponse]:
     """List deferred questions for a task run."""
-    parsed_id = _parse_task_run_id(task_run_id)
-    return await service.list_deferred_questions(db, parsed_id, status_filter)
+    return await service.list_deferred_questions(db, task_run_id, status_filter)
 
 
 @router.put(
@@ -609,17 +575,15 @@ async def list_deferred_questions(
     description="Update the status and reviewer comment of a deferred question.",
 )
 async def review_deferred_question(
-    task_run_id: str,
-    question_id: UUID,
+    task_run_id: OwnedTaskRunId,
+    question_id: str,
     update_data: DeferredQuestionUpdate,
     db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(current_active_user),
     service: TaskRunService = Depends(get_task_run_service),
 ) -> DeferredQuestionResponse:
     """Review a deferred question."""
-    parsed_id = _parse_task_run_id(task_run_id)
     result = await service.review_deferred_question(
-        db, parsed_id, question_id, update_data
+        db, task_run_id, question_id, update_data
     )
     if not result:
         raise HTTPException(
@@ -641,10 +605,9 @@ async def review_deferred_question(
     description="Get real-time progress information for a specific execution step.",
 )
 async def get_step_progress(
-    task_run_id: str,
+    task_run_id: OwnedTaskRunId,
     checkpoint_id: str,
     db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(current_active_user),
     service: TaskRunService = Depends(get_task_run_service),
 ) -> StepProgressResponse:
     """
@@ -660,8 +623,7 @@ async def get_step_progress(
 
     Used by the frontend to display progress indicators during step execution.
     """
-    parsed_id = _parse_task_run_id(task_run_id)
-    result = await service.get_step_progress(db, parsed_id, checkpoint_id)
+    result = await service.get_step_progress(db, task_run_id, checkpoint_id)
     if not result:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -683,28 +645,13 @@ async def get_step_progress(
     description="Batch upsert verification phase results. Called by runner after each verification phase.",
 )
 async def upsert_verification_results(
-    task_run_id: str,
+    task_run_id: OwnedTaskRunId,
     batch: VerificationResultsBatchRequest,
     db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(current_active_user),
     service: TaskRunVerificationService = Depends(get_verification_service),
 ) -> list[VerificationResultResponse]:
     """Batch upsert verification results for a task run."""
-    parsed_id = _parse_task_run_id(task_run_id)
-    # Verify task exists and user has access
-    task_run_service = get_task_run_service()
-    existing = await task_run_service.get_task_run(db, parsed_id)
-    if not existing:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Task run {task_run_id} not found",
-        )
-    if existing.created_by_user_id != current_user.id and not current_user.is_superuser:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You don't have access to this task run",
-        )
-    return await service.batch_upsert_verification_results(db, parsed_id, batch)
+    return await service.batch_upsert_verification_results(db, task_run_id, batch)
 
 
 @router.get(
@@ -714,23 +661,9 @@ async def upsert_verification_results(
     description="Get all verification phase results for a task run.",
 )
 async def list_verification_results(
-    task_run_id: str,
+    task_run_id: OwnedTaskRunId,
     db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(current_active_user),
     service: TaskRunVerificationService = Depends(get_verification_service),
 ) -> VerificationResultsListResponse:
     """List verification results for a task run."""
-    parsed_id = _parse_task_run_id(task_run_id)
-    task_run_service = get_task_run_service()
-    existing = await task_run_service.get_task_run(db, parsed_id)
-    if not existing:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Task run {task_run_id} not found",
-        )
-    if existing.created_by_user_id != current_user.id and not current_user.is_superuser:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You don't have access to this task run",
-        )
-    return await service.list_verification_results(db, parsed_id)
+    return await service.list_verification_results(db, task_run_id)

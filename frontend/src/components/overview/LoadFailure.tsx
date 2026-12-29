@@ -6,9 +6,14 @@
  */
 
 /** A plain-language cause for the common failure shapes `httpClient`
- *  reports (`"<METHOD> <path> failed: <status> - <body>"`). */
-export function describeFailure(message: string): string {
-  const status = /failed: (\d{3})\b/.exec(message)?.[1];
+ *  reports (`"<METHOD> <path> failed: <status> - <body>"`). A caller holding
+ *  the answer's status passes it: a `ResourceError`'s message is the server's
+ *  own sentence and names no status. */
+export function describeFailure(message: string, httpStatus?: number): string {
+  const status =
+    httpStatus !== undefined
+      ? String(httpStatus)
+      : /failed: (\d{3})\b/.exec(message)?.[1];
   if (status === "401")
     return "Your session has expired. Sign in again to see it.";
   if (status === "403")

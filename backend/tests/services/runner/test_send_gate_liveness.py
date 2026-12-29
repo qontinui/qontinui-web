@@ -76,8 +76,7 @@ def _redis() -> MagicMock:
     redis.publish = AsyncMock(return_value=1)
     pubsub = MagicMock()
     pubsub.subscribe = AsyncMock()
-    pubsub.unsubscribe = AsyncMock()
-    pubsub.close = AsyncMock()
+    pubsub.aclose = AsyncMock()
     pubsub.get_message = AsyncMock(return_value=None)
     redis.pubsub = MagicMock(return_value=pubsub)
     return redis

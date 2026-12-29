@@ -40,7 +40,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import Editor from "@monaco-editor/react";
+import Editor from "@/components/ui/code-editor";
 
 /**
  * CodeBlockActionProperties - Main properties component for CODE_BLOCK action

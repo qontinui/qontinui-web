@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Pins `deviceStatus`'s two URLs: the RELATIVE REST read (a LITERAL, with the
@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  */
 
 const fetchMock = vi.fn();
-const apiConfig = vi.hoisted(() => ({ API_BASE_URL: "http://localhost:8000" }));
 
 vi.mock("@/services/service-factory", () => ({
   httpClient: {
@@ -15,14 +14,16 @@ vi.mock("@/services/service-factory", () => ({
   },
 }));
 
-vi.mock("@/services/api-config", () => ({ ApiConfig: apiConfig }));
-
-const { deviceStatusWsUrl, fetchDeviceStatusResponse } = await import(
-  "./deviceStatus"
-);
+const { deviceStatusWsUrl, fetchDeviceStatusResponse } =
+  await import("./deviceStatus");
 
 describe("deviceStatus", () => {
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_WS_URL", "");
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "http://localhost:8000");
+  });
   afterEach(() => {
+    vi.unstubAllEnvs();
     fetchMock.mockReset();
     window.localStorage.clear();
   });
@@ -54,10 +55,10 @@ describe("deviceStatus", () => {
     ).resolves.toBe(res);
   });
 
-  it("deviceStatusWsUrl translates http:// to ws:// and encodes the token", () => {
+  it("deviceStatusWsUrl translates http:// to ws:// and carries no token", () => {
     window.localStorage.setItem("qontinui.active_tenant_id", "t-1");
-    expect(deviceStatusWsUrl("x/y")).toBe(
-      "ws://localhost:8000/api/v1/operations/device-status/ws?token=x%2Fy&active_tenant=t-1"
+    expect(deviceStatusWsUrl()).toBe(
+      "ws://localhost:8000/api/v1/operations/device-status/ws?active_tenant=t-1"
     );
   });
 });

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { AlertTriangle, Loader2, Plus, RefreshCw, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -165,9 +166,10 @@ export interface DispatchRefusal {
   /**
    * True when the coordinator ACCEPTED the save (a 2xx) but did not send it:
    * nothing was refused, so it is rendered without the destructive tone, and
-   * Apply stays off for an unchanged re-send while this verdict is shown. A
-   * reload loses the verdict (a GET carries no `dispatch_error`), after which
-   * the panel can only say the saved settings were not sent since.
+   * Apply stays off for an unchanged re-send while this verdict is shown. The
+   * verdict is recorded with the save, so a reload reads it back (a GET
+   * carries it with `dispatched` null, see {@link withRecordedVerdict}) and
+   * Apply stays off after the reload too, until the next save replaces it.
    */
   notRefused?: boolean;
   /**
@@ -175,6 +177,38 @@ export interface DispatchRefusal {
    * newer change for the same machine is held and will be used instead.
    */
   superseded?: boolean;
+}
+
+/**
+ * True when `state` is a READ carrying the verdict recorded for the last save:
+ * `dispatched` is null (a GET attempts nothing) but `dispatch_status` or
+ * `dispatch_error` records what coord answered when the save at
+ * `requested_at` was dispatched. A refusal coord sent with no machine code
+ * is recorded with a status and a null error, so either field counts. The
+ * verdict describes that save only and says nothing about the machine since.
+ */
+export function isRecordedVerdict(state: CiNodeConfigState): boolean {
+  return (
+    state.dispatched === null &&
+    state.configured &&
+    (state.dispatch_status !== null || state.dispatch_error !== null)
+  );
+}
+
+/**
+ * The one place a read's recorded verdict is mapped onto the PUT-time shape:
+ * a recorded verdict is classified as the `dispatched: false` answer that
+ * produced it, so the refusal card and Apply behave after a reload as they
+ * did right after the Apply. One detail is not recorded: a read carries no
+ * `consent_relay_errors`, so a save where several consent-relay choices
+ * failed is headlined by the first one only. Every other state is returned unchanged; in
+ * particular a read with no recorded verdict (all three `dispatch_*` null)
+ * stays `dispatched: null` and falls back to {@link savedButUnsent}.
+ */
+export function withRecordedVerdict(
+  state: CiNodeConfigState
+): CiNodeConfigState {
+  return isRecordedVerdict(state) ? { ...state, dispatched: false } : state;
 }
 
 /**
@@ -191,8 +225,9 @@ export interface DispatchRefusal {
  * is not evidence that the answer would have been no.
  */
 export function dispatchRefusalCopy(
-  state: CiNodeConfigState
+  current: CiNodeConfigState
 ): DispatchRefusal | null {
+  const state = withRecordedVerdict(current);
   if (state.dispatched !== false) return null;
   const detail = state.dispatch_detail;
   const status = state.dispatch_status;
@@ -451,8 +486,10 @@ export function consentRelayHeadline(codes: string[]): string | undefined {
 /**
  * True when the saved settings have not been sent since they were last saved:
  * saved here (`requested_at`) after the last accepted send (`dispatched_at`),
- * or never sent. Read from persisted fields, so it survives a reload — a GET
- * carries no `dispatched` verdict.
+ * or never sent. Read from persisted fields, so it survives a reload. It is
+ * the fallback for a read with NO recorded verdict (coord never answered,
+ * nothing paired, or a row older than the record); a recorded verdict wins
+ * over it, see {@link canResendUnchanged}.
  */
 export function savedButUnsent(state: CiNodeConfigState): boolean {
   if (!state.configured || !state.requested_at) return false;
@@ -465,15 +502,22 @@ export function savedButUnsent(state: CiNodeConfigState): boolean {
  * own copy tells the owner to apply again: a deferred delivery, the
  * consent-relay outcomes (model access and the toolchain-convergence grant,
  * not carried or not confirmed), a transport failure (coord never answered, so
- * `dispatch_status` is null and the copy says to try again shortly), or — read
- * (`dispatched === null`, after a reload) — settings saved but not sent since.
- * Also for a save coord accepted but did not send for no named reason
- * (`coord_not_dispatched`): no newer change is known that a re-send could
- * undo. Never right after a superseded save, which a re-send would undo.
- * Never for a machine with no runner, and never right after a refusal coord
- * answered (an unchanged re-send would be refused again).
+ * `dispatch_status` is null and the copy says to try again shortly), or — on a
+ * read with no recorded verdict (`dispatched === null`, all three `dispatch_*`
+ * null) — settings saved but not sent since. Also for a save coord accepted
+ * but did not send for no named reason (`coord_not_dispatched`): no newer
+ * change is known that a re-send could undo. Never for a superseded save,
+ * which a re-send would undo. Never for a machine with no runner, and never
+ * for a refusal coord answered (an unchanged re-send would be refused again).
+ *
+ * "Right after Apply" and "after a reload" are the same case: a read carries
+ * the last save's recorded verdict, and {@link withRecordedVerdict} turns it
+ * back into `dispatched: false`, so a superseded save or an answered refusal
+ * falls through to `false` here exactly as the PUT answer did, rather than
+ * reaching the {@link savedButUnsent} fallback.
  */
-export function canResendUnchanged(state: CiNodeConfigState): boolean {
+export function canResendUnchanged(current: CiNodeConfigState): boolean {
+  const state = withRecordedVerdict(current);
   if (state.reachability === "unlinked") return false;
   if (dispatchRefusalCopy(state)?.deferred) return true;
   // Accepted but not sent for no named reason: no newer change is known to
@@ -855,8 +899,15 @@ export function CiNodeConfigPanel({ machine }: CiNodeConfigPanelProps) {
   // The draft with any pending concurrency text committed. Save sends THIS,
   // not `draft`: relying on the input's blur alone would let a typed value
   // show on the page while the old one saved.
-  const effectiveDraft: CiNodeConfig =
-    buildsDraft === null
+  //
+  // When the machine's dispatch role closes the CI lane the role, not this
+  // switch, decides whether it runs CI (plan fleet-machine-roles D8): the
+  // switch is shown off and disabled, but the STORED `enabled` is preserved
+  // by Apply (the server never publishes it as enabled while the role is
+  // closed), so reopening the role restores the owner's choice.
+  const roleClosed = state?.role_closes_ci_lane === true;
+  const effectiveDraft: CiNodeConfig = {
+    ...(buildsDraft === null
       ? draft
       : {
           ...draft,
@@ -864,12 +915,20 @@ export function CiNodeConfigPanel({ machine }: CiNodeConfigPanelProps) {
             buildsDraft,
             draft.max_concurrent_builds
           ),
-        };
+        }),
+    ...(roleClosed && state ? { enabled: state.requested.enabled } : {}),
+  };
 
   const handleApply = async () => {
     setSaving(true);
     try {
-      const next = await setCiNodeConfig(machine.id, effectiveDraft);
+      const saved = await setCiNodeConfig(machine.id, effectiveDraft);
+      // The save response does not re-read the role; keep what the load said.
+      const next = {
+        ...saved,
+        role_closes_ci_lane:
+          saved.role_closes_ci_lane ?? state?.role_closes_ci_lane ?? null,
+      };
       setState(next);
       setDraft(next.requested);
       setBuildsDraft(null);
@@ -964,6 +1023,35 @@ export function CiNodeConfigPanel({ machine }: CiNodeConfigPanelProps) {
         </p>
       </div>
 
+      {roleClosed && (
+        <div
+          className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
+          data-testid="ci-node-role-controlled"
+        >
+          This machine&apos;s dispatch role does not run CI, so the switch below
+          is controlled by the role and is off. Your repository list and limits
+          are kept, and CI resumes under them if the role is changed back.{" "}
+          <Link
+            href="/admin/coord/devops"
+            className="underline"
+            data-testid="ci-node-role-link"
+          >
+            Change the role in the dev-ops Roles panel
+          </Link>
+          .
+        </div>
+      )}
+      {/* Absent (a backend predating the field) is UNKNOWN too. */}
+      {(state.role_closes_ci_lane ?? null) === null && (
+        <p
+          className="text-xs text-muted-foreground"
+          data-testid="ci-node-role-unknown"
+        >
+          This machine&apos;s dispatch role could not be read, so whether it may
+          run CI is unknown. Saving with CI on is refused until it can be read.
+        </p>
+      )}
+
       <label
         className="flex items-center gap-3 rounded-md border border-border px-3 py-2"
         htmlFor={`ci-node-enabled-${machine.id}`}
@@ -971,15 +1059,23 @@ export function CiNodeConfigPanel({ machine }: CiNodeConfigPanelProps) {
         <Switch
           id={`ci-node-enabled-${machine.id}`}
           data-testid="ci-node-enabled"
-          checked={draft.enabled}
+          checked={roleClosed ? false : effectiveDraft.enabled}
+          disabled={roleClosed}
           onCheckedChange={(checked) =>
             setDraft((d) => ({ ...d, enabled: checked }))
           }
         />
         <span className="text-sm">
           Accept CI build jobs on this machine
-          {!draft.enabled && (
-            <span className="text-muted-foreground"> — currently off</span>
+          {roleClosed ? (
+            <span className="text-muted-foreground">
+              {" "}
+              — off, controlled by this machine&apos;s role
+            </span>
+          ) : (
+            !draft.enabled && (
+              <span className="text-muted-foreground"> — currently off</span>
+            )
           )}
         </span>
       </label>
@@ -1199,11 +1295,23 @@ export function CiNodeConfigPanel({ machine }: CiNodeConfigPanelProps) {
             data-testid="ci-node-dispatch-refusal"
             data-deferred={refusal.deferred ? "true" : "false"}
             data-superseded={refusal.superseded ? "true" : "false"}
+            data-recorded-verdict={isRecordedVerdict(state) ? "true" : "false"}
             data-dispatch-status={state.dispatch_status ?? ""}
             data-dispatch-error={state.dispatch_error ?? ""}
             data-fixable-here={refusal.fixableHere ? "true" : "false"}
           >
             <p className="font-medium">{refusal.headline}</p>
+            {/* A read: this is the verdict recorded when the save at
+                `requested_at` was dispatched, which can be days old (a
+                deferred save may have reached the machine on connect since).
+                Say when it is from rather than presenting it as now. */}
+            {isRecordedVerdict(state) && state.requested_at && (
+              <p data-testid="ci-node-dispatch-recorded-at">
+                As of the save at{" "}
+                {new Date(state.requested_at).toLocaleString()}: what the
+                coordinator answered then, not a reading of the machine now.
+              </p>
+            )}
             {refusal.detail && (
               <p data-testid="ci-node-dispatch-detail">{refusal.detail}</p>
             )}

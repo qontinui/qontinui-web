@@ -21,7 +21,7 @@ Without a database (always runs):
    ``agent_registry_01`` convention), no ``op.get_bind()`` read.
 
 Against a real Postgres (skipped when none is reachable — a skip proves
-nothing; set ``QONTINUI_TEST_PG_DSN`` (or ``DATABASE_URL``) to an admin URL of a
+nothing; set ``QONTINUI_TEST_PG_DSN`` to an admin URL of a
 test Postgres):
 
 3. **A row that existed before the upgrade reads ``admin_disabled = false``**
@@ -60,6 +60,7 @@ from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
     admin_database_url,
+    admin_url_or_skip,
     backend_root,
     can_connect,
     column_comment,
@@ -119,7 +120,7 @@ _needs_pg = pytest.mark.skipif(
     not can_connect(admin_database_url()),
     reason=(
         "Postgres not reachable at the conftest URL. CI provisions a postgres "
-        "service; locally, set QONTINUI_TEST_PG_DSN (or DATABASE_URL)."
+        "service; locally, set QONTINUI_TEST_PG_DSN."
     ),
 )
 
@@ -274,9 +275,8 @@ def _check_constraints(engine: Engine, table: str) -> list[str]:
 def ceiling_db() -> Iterator[tuple[Engine, str]]:
     """One ephemeral DB with a registry row inserted at the PARENT revision,
     then upgraded to this one. Yields the engine and that row's tenant id."""
-    if not can_connect(admin_database_url()):
-        pytest.skip("Postgres not reachable at the conftest URL")
-    with ephemeral_database(admin_database_url(), "coord_ar02") as (engine, url):
+    admin_url = admin_url_or_skip()
+    with ephemeral_database(admin_url, "coord_ar02") as (engine, url):
         root = backend_root()
         run_alembic(root, url, "upgrade", _PARENT_REVISION_ID)
         tenant = str(uuid.uuid4())

@@ -58,11 +58,6 @@ const LOADED: EstimateRecord = {
         planned_end: "2026-01-30",
         stated_working_weeks: "3.60",
         gate_criteria: "Environments reachable",
-        actual_start: "2026-01-06",
-        actual_end: "2026-02-02",
-        gate_status: "passed",
-        gate_decided_at: "2026-02-03",
-        gate_notes: "Demonstrated to the sponsor",
         tasks: [
           {
             id: "t1",
@@ -137,21 +132,6 @@ describe("the editor's draft round-trip", () => {
     expect(phase.stated_working_weeks).toBe("3.60");
     // And the task's own unshown field.
     expect(phase.tasks?.[0]?.requirement_refs).toBe("R1, R2");
-  });
-
-  it("never writes a phase's progress, which the Timeline owns", () => {
-    // A content write naming any of these is refused by the server; the
-    // server keeps a kept phase's progress itself.
-    const phase = draftToContent(draftFromEstimate(LOADED)).phases[0]!;
-    for (const field of [
-      "actual_start",
-      "actual_end",
-      "gate_status",
-      "gate_decided_at",
-      "gate_notes",
-    ]) {
-      expect(phase).not.toHaveProperty(field);
-    }
   });
 
   it("carries cost lines and calendar breaks it does not edit", () => {

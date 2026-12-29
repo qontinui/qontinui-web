@@ -6,7 +6,6 @@
   "provenance": { "source": "ai-generated", "appId": "qontinui-web" },
   "metadata": {
     "tags": ["admin", "coord", "pull-decisions", "activity-feed", "route-stub"],
-    "extraSettleMs": 3500,
     "routeStubs": [
       {
         "urlPattern": "**/api/v1/operations/coord/pull-decisions**",

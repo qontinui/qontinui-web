@@ -55,6 +55,7 @@ from qontinui_schemas.common import utc_now
 from sqlalchemy.exc import IntegrityError
 from starlette.websockets import WebSocketState
 
+from app.api.deps import accept_ws, resolve_ws_bearer
 from app.config.redis_config import get_redis
 from app.crud import device_connection as device_connection_crud
 from app.crud import device_crud
@@ -63,6 +64,7 @@ from app.crud.device_crud import (
     DeviceIsCiRunnerError,
     drop_ci_runner_capability,
 )
+from app.db.driver_errors import violated_constraint
 from app.db.session import AsyncSessionLocal
 from app.services import devenv_auto_enroll
 from app.services.coord_jwks import (
@@ -668,7 +670,7 @@ async def _register_socket_unguarded(
         # is live by construction (it just registered), so refuse. Any OTHER
         # integrity failure is not a duplicate and must not be reported as one.
         await db.rollback()
-        if _LIVE_KEY_INDEX not in str(exc.orig if exc.orig is not None else exc):
+        if violated_constraint(exc) != _LIVE_KEY_INDEX:
             raise
         logger.warning(
             "devices_ws_instance_key_conflict",
@@ -763,22 +765,18 @@ async def websocket_device_unified_endpoint(websocket: WebSocket) -> None:
     """Unified device-side WebSocket endpoint.
 
     URL: ``wss://{backend}/api/v1/devices/ws``
-    Auth: ``Authorization: Bearer <coord-device-jwt>`` HEADER.
+    Auth: ``Authorization: Bearer <coord-device-jwt>`` HEADER (the runner),
+    else the ``qontinui.bearer`` subprotocol or the legacy ``?token=``
+    (:func:`app.api.deps.resolve_ws_bearer`). Never the Cognito
+    ``access_token`` cookie — that is a user token, not a device JWT.
     """
-    await websocket.accept()
-
     # ------------------------------------------------------------------
     # 1. Authenticate via coord-issued device-token JWT verified locally
-    #    against coord's JWKS (1h cache).
+    #    against coord's JWKS (1h cache). The bearer is resolved before the
+    #    accept so the accept can select the ``qontinui.bearer`` subprotocol.
     # ------------------------------------------------------------------
-    auth_header = websocket.headers.get("authorization") or websocket.headers.get(
-        "Authorization"
-    )
-    if not auth_header or not auth_header.lower().startswith("bearer "):
-        # Fallback to ``?token=`` query string for browser-side WS clients.
-        token = websocket.query_params.get("token")
-    else:
-        token = auth_header.split(" ", 1)[1].strip()
+    token, _carrier = resolve_ws_bearer(websocket)
+    await accept_ws(websocket)
 
     if not token:
         await reject(websocket, "Missing device-token bearer.")

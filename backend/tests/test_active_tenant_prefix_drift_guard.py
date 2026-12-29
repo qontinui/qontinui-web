@@ -411,7 +411,8 @@ _UNTRACED: dict[str, tuple[str, frozenset[str]]] = {
     "app.api.v1.endpoints.devenv": (
         "names the header only for the canonical-set audit row (excluded, "
         "class c); the rest are owner-scoped web-DB rows and service-token "
-        "coord calls that do not forward it",
+        "coord calls that do not forward it (the ci-node route, which reads "
+        "the machine's dispatch role through operations, is covered instead)",
         frozenset(
             {
                 "/api/v1/devenv/applications",
@@ -429,7 +430,6 @@ _UNTRACED: dict[str, tuple[str, frozenset[str]]] = {
                 "/api/v1/devenv/machines",
                 "/api/v1/devenv/machines/dispatch-enroll",
                 "/api/v1/devenv/machines/{machine_id}",
-                "/api/v1/devenv/machines/{machine_id}/ci-node",
                 "/api/v1/devenv/machines/{machine_id}/environment",
                 "/api/v1/devenv/machines/{machine_id}/regenerate-enrollment",
                 "/api/v1/devenv/machines/{machine_id}/repos-apply-dispatch",
@@ -444,7 +444,7 @@ _UNTRACED: dict[str, tuple[str, frozenset[str]]] = {
     ),
     "app.api.v1.endpoints.fleet_targets": (
         "device-owner scoped reads and the platform-admin-only project.apps "
-        "config read/edit (project.apps is not partitioned by tenant yet); only "
+        "config read/edit (project.apps has no tenant column by decision); only "
         "the designation PUT/DELETE resolve a tenant (they forward it to coord's "
         "binding-checked test-targets writer)",
         frozenset(

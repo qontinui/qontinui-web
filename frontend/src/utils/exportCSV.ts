@@ -1,11 +1,13 @@
-import type { RunnerSession } from "@/types/runner";
+import type { DeviceConnection } from "@/types/runner";
 import { formatDuration } from "./formatDuration";
 
 /**
- * Export runner-session history as a CSV file.
+ * Export device-connection history as a CSV file. `nameOf` resolves a device
+ * id to its name; an unresolved name is exported as the id, as the table shows it.
  */
 export function exportRunnerSessionsCSV(
-  sessions: RunnerSession[],
+  sessions: DeviceConnection[],
+  nameOf: (deviceId: string) => string | undefined,
   filename: string = "runner-sessions.csv"
 ): void {
   if (sessions.length === 0) {
@@ -21,26 +23,25 @@ export function exportRunnerSessionsCSV(
     "Disconnected At",
     "Duration",
     "IP Address",
-    "User Agent",
-    "Session ID",
+    "Connection ID",
   ];
 
   // Convert sessions to CSV rows
   const rows = sessions.map((s) => {
-    const duration = s.duration_seconds
-      ? formatDuration(s.duration_seconds)
-      : s.disconnected_at
-        ? "Calculating..."
-        : "Active";
+    const duration =
+      s.disconnected_at === null
+        ? "Active"
+        : s.duration_seconds === null
+          ? "Unknown"
+          : formatDuration(s.duration_seconds);
 
     return [
-      escapeCSVField(s.runner_name || "Unknown"),
-      escapeCSVField(s.runner_id),
+      escapeCSVField(nameOf(s.device_id) || s.device_id),
+      escapeCSVField(s.device_id),
       escapeCSVField(s.connected_at || ""),
       escapeCSVField(s.disconnected_at || "Active"),
       escapeCSVField(duration),
       escapeCSVField(s.ip_address || "Unknown"),
-      escapeCSVField(s.user_agent || ""),
       escapeCSVField(String(s.id)),
     ];
   });
@@ -64,11 +65,10 @@ export function exportRunnerSessionsCSV(
 }
 
 /**
- * Escape CSV field - handle commas, quotes, and newlines
+ * Escape a CSV field: quote it when it holds a delimiter, and prefix one a
+ * spreadsheet would run as a formula, since device names are user input.
  */
 function escapeCSVField(field: string): string {
-  if (field.includes(",") || field.includes('"') || field.includes("\n")) {
-    return `"${field.replace(/"/g, '""')}"`;
-  }
-  return field;
+  const text = /^[=+\-@\t\r]/.test(field) ? `'${field}` : field;
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }

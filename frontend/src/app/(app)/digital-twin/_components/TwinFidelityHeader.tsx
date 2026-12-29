@@ -7,14 +7,17 @@ import { formatRatio } from "../_lib/status-presentation";
 import {
   FIDELITY_SOURCE,
   SELF_CHECK_INTERNAL_REASON,
+  partName,
 } from "../_lib/twin-aspects";
 import {
   FIDELITY_SUBSPACE,
   fidelityReadAt,
   formatCount,
+  honestyViolators,
   readFidelity,
   reportAgeText,
   reportComputedAt,
+  selfCheckBlind,
 } from "../_lib/twin-fidelity";
 
 function Stat({ label, value }: { label: string; value: string }) {
@@ -41,10 +44,13 @@ function Stat({ label, value }: { label: string; value: string }) {
  * header says UNKNOWN rather than showing zeros; for a tenant that is not
  * Qontinui's own, it says the report is Qontinui-internal.
  *
- * A 24 h trend needs coord's fidelity tool called with a window argument
- * (`window_hours`, which that plan's Phase 4b adds). coord's twin door
- * dispatches every read with NO arguments, so the trend stays UNKNOWN until a
- * door forwards that argument; the header says so instead of inventing one.
+ * It names the parts behind the honesty-violations count and, for an operator,
+ * behind the blind count, and says what the blind count covers: the
+ * self-check's sub-spaces, which are not the rows the strip below calls Blind
+ * from the live probe's answer. The two stale figures count violations, not
+ * old readings, and say so: a confident answer from old evidence, and a
+ * decision made on a reading past its age limit. A cell may show an old
+ * reading while both are 0.
  *
  * In presentation mode (plan `2026-10-23-console-presentation-spaces`) the
  * numbers carry their source and as-of time, and a report this workspace may
@@ -65,12 +71,26 @@ export function TwinFidelityHeader() {
       : query.errorUpdatedAt > 0
         ? query.errorUpdatedAt
         : null;
+  const violators =
+    read.kind === "report"
+      ? honestyViolators(query.data, read.report.honestyViolations)
+      : null;
+  // Named for the operator only: on a shared screen the first row of cells
+  // needs the height the names take.
+  const blind =
+    read.kind === "report" && !presenting
+      ? selfCheckBlind(query.data, read.report.blindCount)
+      : null;
+  const blindLabel =
+    read.kind === "report" && read.report.total !== null
+      ? `blind, of ${read.report.total} self-checked`
+      : "blind in the self-check";
 
   return (
     <section
       data-testid="digital-twin-fidelity-header"
       aria-labelledby="digital-twin-fidelity-heading"
-      className="space-y-3 rounded-lg border border-border bg-card p-4"
+      className="space-y-2 rounded-lg border border-border bg-card px-4 py-3"
     >
       <div className="flex items-center gap-2">
         <Gauge className="size-4 text-muted-foreground" aria-hidden />
@@ -122,38 +142,40 @@ export function TwinFidelityHeader() {
       )}
 
       {read.kind === "report" && (
-        <>
-          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-            <Stat
-              label="observability rate"
-              value={
-                read.report.observabilityRate === null
-                  ? "UNKNOWN"
-                  : formatRatio(read.report.observabilityRate)
-              }
-            />
-            <Stat
-              label="blind sub-spaces"
-              value={formatCount(read.report.blindCount)}
-            />
-            <Stat
-              label="honesty violations"
-              value={formatCount(read.report.honestyViolations)}
-            />
-            <Stat
-              label="stale evidence"
-              value={formatCount(read.report.staleEvidenceViolations)}
-            />
-            <Stat
-              label="stale at decision"
-              value={formatCount(read.report.staleAtDecisionViolations)}
-            />
-          </dl>
-          <p className="text-[11px] text-muted-foreground">
-            24 h trend: UNKNOWN — coord&apos;s twin door passes no window
-            argument, so no trend reaches this page.
-          </p>
-        </>
+        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+          <Stat
+            label="observability rate"
+            value={
+              read.report.observabilityRate === null
+                ? "UNKNOWN"
+                : formatRatio(read.report.observabilityRate)
+            }
+          />
+          <Stat
+            label={
+              blind === null
+                ? blindLabel
+                : `${blindLabel}: ${blind.map(partName).join(", ")}`
+            }
+            value={formatCount(read.report.blindCount)}
+          />
+          <Stat
+            label={
+              violators === null
+                ? "honesty violations"
+                : `honesty violations: ${violators.map(partName).join(", ")}`
+            }
+            value={formatCount(read.report.honestyViolations)}
+          />
+          <Stat
+            label="stale-evidence violations"
+            value={formatCount(read.report.staleEvidenceViolations)}
+          />
+          <Stat
+            label="stale-at-decision violations"
+            value={formatCount(read.report.staleAtDecisionViolations)}
+          />
+        </dl>
       )}
     </section>
   );

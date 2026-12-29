@@ -17,7 +17,7 @@ Two rules shape every schema here:
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -28,6 +28,10 @@ Quality = Literal["exemplar", "ok", "anti_pattern"]
 PriceTier = Literal["budget", "mid", "premium", "luxury", "unknown"]
 ContextState = Literal["proposed", "confirmed"]
 Split = Literal["reference", "holdout"]
+#: The site's ``context_state`` as an agent-facing record states it: a
+#: ``proposed`` record is a machine-measured fact of a site the operator has
+#: not yet confirmed.
+Confirmation = Literal["confirmed", "proposed"]
 Level = Literal["site", "page", "flow", "component"]
 JudgementTargetKind = Literal["site", "page", "component"]
 RaterKind = Literal["operator", "ai"]
@@ -40,6 +44,7 @@ EvidenceRole = Literal["supports", "counterexample"]
 EvidenceKind = Literal["perception_rating", "comparison"]
 AssetClass = Literal["image", "svg", "icon", "font", "text"]
 JobScope = Literal["page", "crawl", "flow"]
+JobBrowser = Literal["launched", "attached"]
 JobSource = Literal["operator", "cli", "mcp", "discovery"]
 JobState = Literal[
     "proposed", "rejected", "queued", "running", "done", "failed", "cancelled"
@@ -481,14 +486,31 @@ class CorrectionOut(_Out):
 # ═════════════════════════════ capture jobs ═════════════════════════════
 
 
+#: The most URLs one batch takes. The frontend's ``CAPTURE_JOB_BATCH_MAX_URLS``
+#: (``frontend/src/lib/api/design-refs.ts``) is pinned to this through the
+#: OpenAPI snapshot's ``maxItems``.
+CAPTURE_JOB_BATCH_MAX_URLS = 200
+
+#: One capture-job URL, bounded the same at the single and the batch door.
+JobUrl = Annotated[str, Field(min_length=1, max_length=4000)]
+
+
 class CaptureJobCreate(_Strict):
-    url: str = Field(min_length=1, max_length=4000)
+    url: JobUrl
     scope_kind: JobScope = "page"
     crawl_depth: int | None = Field(default=None, ge=1, le=10)
     flow_goal: str | None = None
     notes: str | None = None
     source: JobSource = "operator"
     is_reproduction: bool = False
+    browser: JobBrowser = "launched"
+
+    @field_validator("url", mode="before")
+    @classmethod
+    def _strip_url(cls, value: Any) -> Any:
+        """Strip before the length bound, as the batch door strips each entry:
+        a whitespace-only ``url`` is then empty and refused (422)."""
+        return value.strip() if isinstance(value, str) else value
 
     @model_validator(mode="after")
     def _scope_whole(self) -> CaptureJobCreate:
@@ -500,13 +522,70 @@ class CaptureJobCreate(_Strict):
 
 
 class CaptureJobUpdate(_Strict):
-    """A worker's or operator's move of one job."""
+    """A worker's or operator's move of one job. Finishing a running job is
+    ``/complete``'s and re-queueing a failed one is ``/retry``'s, not this;
+    the one deliberate exception is an operator's ``running -> cancelled``.
+    While a job runs, only its claimant (or an operator) writes its fields;
+    the claimant sends the ``claim_token`` its claim returned."""
 
     state: JobState | None = None
     derived_tier: Tier | None = None
     tier_reason: dict[str, Any] | None = None
     error: str | None = None
     lease_seconds: int | None = Field(default=None, ge=10, le=3600)
+    claim_token: UUID | None = None
+
+
+class CaptureJobBatchCreate(_Strict):
+    """One job per URL: a pasted list. Scope, notes and flags are shared."""
+
+    urls: list[JobUrl] = Field(min_length=1, max_length=CAPTURE_JOB_BATCH_MAX_URLS)
+    scope_kind: JobScope = "page"
+    crawl_depth: int | None = Field(default=None, ge=1, le=10)
+    flow_goal: str | None = None
+    notes: str | None = None
+    source: JobSource = "operator"
+    is_reproduction: bool = False
+    browser: JobBrowser = "launched"
+
+    @model_validator(mode="after")
+    def _scope_whole(self) -> CaptureJobBatchCreate:
+        if (self.scope_kind == "crawl") != (self.crawl_depth is not None):
+            raise ValueError("crawl_depth is sent exactly when scope_kind is crawl")
+        if (self.scope_kind == "flow") != (self.flow_goal is not None):
+            raise ValueError("flow_goal is sent exactly when scope_kind is flow")
+        return self
+
+
+class CaptureJobBatchRefused(_Out):
+    url: str
+    error: str
+    message: str
+
+
+class CaptureJobRetry(_Strict):
+    #: Re-queue as ``attached`` for a site a launched capture could not read.
+    browser: JobBrowser | None = None
+
+
+class CaptureJobComplete(_Strict):
+    """The end of a running job. ``failed`` carries the reason.
+
+    Who may send it: an operator, or the credential that claimed the job
+    together with the ``claim_token`` that claim returned.
+    """
+
+    outcome: Literal["done", "failed"]
+    error: str | None = None
+    claim_token: UUID | None = None
+
+    @model_validator(mode="after")
+    def _reason(self) -> CaptureJobComplete:
+        if self.outcome == "failed" and not self.error:
+            raise ValueError("a failed job carries its error")
+        if self.outcome == "done" and self.error is not None:
+            raise ValueError("a done job carries no error")
+        return self
 
 
 class CaptureJobClaim(_Strict):
@@ -527,6 +606,7 @@ class CaptureJobOut(_Out):
     submitter_id: str | None
     is_reproduction: bool
     state: JobState
+    browser: JobBrowser
     claimed_by: str | None
     claimed_until: datetime | None
     derived_tier: Tier | None
@@ -536,7 +616,38 @@ class CaptureJobOut(_Out):
     updated_at: datetime
 
 
+class CaptureJobClaimOut(CaptureJobOut):
+    """A claimed job. ``claim_token`` is served here and nowhere else."""
+
+    claim_token: UUID
+
+
+class CaptureJobBatchOut(_Out):
+    created: list[CaptureJobOut]
+    refused: list[CaptureJobBatchRefused]
+
+
 # ═════════════════════════════ search ═════════════════════════════
+
+
+MeasuredFacet = Literal[
+    "background_luminance", "palette_saturation", "type_scale_ratio"
+]
+
+
+class MeasuredRange(_Strict):
+    """An inclusive range over a per-page median; at least one bound."""
+
+    min: float | None = Field(default=None, allow_inf_nan=False)
+    max: float | None = Field(default=None, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def _bounds(self) -> MeasuredRange:
+        if self.min is None and self.max is None:
+            raise ValueError("a measured range needs a min or a max")
+        if self.min is not None and self.max is not None and self.min > self.max:
+            raise ValueError("a measured range needs min <= max")
+        return self
 
 
 class DesignRefSearchRequest(_Strict):
@@ -558,9 +669,18 @@ class DesignRefSearchRequest(_Strict):
     #: Accepted only from an operator principal (the review UI's reads).
     include_holdout: bool = False
     limit: int = Field(default=20, ge=1, le=200)
+    #: Range filter over the per-page median of each named facet over the
+    #: page's newest run. Page level only; a key outside ``MEASURED_FACETS``
+    #: is a 422.
+    measured: dict[MeasuredFacet, MeasuredRange] | None = None
 
     @model_validator(mode="after")
     def _shape(self) -> DesignRefSearchRequest:
+        if self.measured is not None:
+            if not self.measured:
+                raise ValueError("measured names at least one facet")
+            if self.level != "page":
+                raise ValueError("measured applies to page-level search only")
         if (self.query_embedding is None) != (self.query_embedding_model is None):
             raise ValueError(
                 "query_embedding and query_embedding_model are sent together"
@@ -577,7 +697,7 @@ class SearchHit(BaseModel):
     level: Level
     target_id: UUID
     site_id: UUID
-    domain: str
+    domain: str | None
     tier: Tier
     review_state: ReviewState
     quality: Quality | None
@@ -592,11 +712,29 @@ class SearchHit(BaseModel):
     #: ``unreviewed``, ``personality_unconfirmed``.
     labels: list[str]
     snippet: str | None
+    #: The site's ``context_state``; required, so a caller cannot mistake a
+    #: proposed fact for a confirmed one.
+    confirmation: Confirmation
+    #: Per-facet median over the page's newest run: the facets a ``measured``
+    #: filter used and any others the page has. Empty off page level.
+    measured: dict[str, float]
 
 
 class SearchResponse(BaseModel):
     vector_arm: Literal["hybrid", "skipped_no_embedding"]
     results: list[SearchHit]
+    #: The candidate cap bound: the results may be an incomplete set.
+    candidates_capped: bool
+    #: With ``measured``: the candidates that passed every other filter and
+    #: the visibility rules but have no value for at least one named facet
+    #: (so they could be neither matched nor excluded). It is counted over
+    #: the whole candidate set, not just the page of results, and a page
+    #: missing one facet counts here even when another facet would exclude
+    #: it. Zero without ``measured``.
+    measured_unknown: int
+    #: ``results`` was cut at ``limit``: more candidates matched than are
+    #: returned.
+    truncated: bool
 
 
 #: Shared by both style routes' responses.
@@ -619,10 +757,11 @@ class StyleHit(BaseModel):
     level: Literal["page", "component"]
     target_id: UUID
     site_id: UUID
-    domain: str
+    domain: str | None
     role: str | None
     token_distance: float
     labels: list[str]
+    confirmation: Confirmation
 
 
 class SimilarByStyleResponse(BaseModel):
@@ -646,6 +785,9 @@ class CompareRequest(_Strict):
 class TokenDifference(BaseModel):
     token: str
     ours: Any
+    #: The reference's value; ``"withheld"`` when the reference holds a
+    #: value there that this read does not serve (an unconfirmed site's
+    #: non-numeric value), as opposed to null for an absent token.
     reference: Any
 
 
@@ -653,11 +795,12 @@ class CompareHit(BaseModel):
     target_id: UUID
     level: Literal["page", "component"]
     site_id: UUID
-    domain: str
+    domain: str | None
     role: str | None
     token_distance: float
     differences: list[TokenDifference]
     labels: list[str]
+    confirmation: Confirmation
 
 
 class CompareResponse(BaseModel):
@@ -911,6 +1054,11 @@ class JudgeBenchRunOut(_Out):
 
 
 class ExampleOut(BaseModel):
+    """A full example record: served for a confirmed reference site (or to an
+    operator's ``include_holdout`` read)."""
+
+    content: Literal["full"]
+    confirmation: Confirmation
     level: Level
     record: dict[str, Any]
     site: SiteOut
@@ -921,6 +1069,65 @@ class ExampleOut(BaseModel):
     ratings: list[RatingOut]
     comparisons: list[ComparisonOut]
     personality: list[PersonalityOut]
+
+
+class SiteIdentityOut(BaseModel):
+    """What it takes to cite a site: no context, no tags."""
+
+    id: UUID
+    domain: str | None
+    tier: Tier
+
+
+class PageIdentityOut(BaseModel):
+    """What it takes to cite a page: no title, type, job or tags."""
+
+    id: UUID
+    site_id: UUID
+    #: ``scheme://host/path``, length-capped; null when not an http(s) URL.
+    url: str | None
+    captured_at: datetime | None
+    #: Short viewport tokens only (``desktop``, ``375x812``).
+    viewports: list[str]
+
+
+class MeasuredCaptureOut(BaseModel):
+    """One capture reduced to machine-measured numbers. Every field is an
+    identity or a number; no blob key, no text. Built only by
+    ``services.design_refs.measured_capture``."""
+
+    id: UUID
+    page_id: UUID
+    run_id: UUID
+    #: A short viewport token, else null.
+    viewport: str | None
+    captured_at: datetime
+    #: Numeric ``MEASURED_FACETS`` values only.
+    facets: dict[str, float]
+    #: ``facets@<n>`` when the worker stated one, else null.
+    facets_method: str | None
+    #: Numeric leaves only; null when the stored set is the stated-unknown
+    #: sentinel or held no number.
+    tokens: dict[str, Any] | None
+    tokens_state: Literal["measured", "unknown"]
+    layout_bands: list[Any]
+    motion_summary: dict[str, Any]
+    #: Leaves and keys the numeric filter removed from this capture.
+    dropped_non_numeric: int
+
+
+class MeasuredExampleOut(BaseModel):
+    """A page of an unconfirmed reference site: measured facts only. It has
+    no ``descriptions``, ``ratings``, ``comparisons``, ``personality`` or
+    ``components`` field, so absence cannot be read as "none exist"."""
+
+    content: Literal["measured_facts"]
+    confirmation: Literal["proposed"]
+    level: Literal["page"]
+    site: SiteIdentityOut
+    page: PageIdentityOut
+    captures: list[MeasuredCaptureOut]
+    labels: list[str]
 
 
 # ═════════════════════════════ takedown ═════════════════════════════

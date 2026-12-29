@@ -129,7 +129,7 @@ async_engine = create_async_engine(
 
 ## Environment Variables
 
-Add to `.env` or Elastic Beanstalk environment configuration:
+Add to `.env` or the ECS task definition's environment:
 
 ```bash
 # Database pool configuration

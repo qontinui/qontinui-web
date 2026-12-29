@@ -71,6 +71,8 @@ export const UNKNOWN_REASON_WORDS: Readonly<Record<UnknownReason, string>> = {
   not_declared: "the project record does not say",
   not_recorded: "it was not recorded",
   ship_retracted: "a delivery was withdrawn after it was recorded",
+  attestation_retracted:
+    "the confirmation that this phase was done was withdrawn",
   tenant_mismatch: "the record belongs to a different project",
   unparseable: "the record could not be read",
   truncated: "the record was too large to read completely",
@@ -78,6 +80,15 @@ export const UNKNOWN_REASON_WORDS: Readonly<Record<UnknownReason, string>> = {
   no_phases: "the project has no phases yet",
   no_calendar: "the project record declares no working calendar",
 };
+
+/**
+ * The word in front of a phase's end date. An attested end is the day someone
+ * confirmed the phase done, which says nothing about when the work finished, so
+ * it is never worded "Finished".
+ */
+export function phaseEndWord(basis: "shipped" | "attested" | null | undefined) {
+  return basis === "attested" ? "Confirmed done on" : "Finished";
+}
 
 export const SOURCE_KIND_WORDS: Readonly<Record<SourceKind, string>> = {
   coord_work_unit: "Project record",
@@ -369,4 +380,37 @@ export function scheduleDays(
 /** "5 Jan 2026" for a calendar day, or "Not available" — never a blank. */
 export function dayOrNotAvailable(day: string | null): string {
   return formatDay(day) ?? "Not available";
+}
+
+/** Where the project is now, in words: the phases under way, else how many are
+ *  done, else "Not confirmed". One wording for the Timeline's header and the
+ *  report blocks. */
+export function whereNow(phases: readonly PhaseView[]): {
+  headline: string;
+  /** How many phases have no confirmed state; "" when all are confirmed. */
+  detail: string;
+} {
+  const counts = countPhases(phases);
+  const under = currentPhases(phases);
+  const unconfirmed = counts.notConfirmed + counts.unavailable;
+  const headline =
+    under.length > 0
+      ? under.map((p) => `${p.code} ${p.name}`).join(", ")
+      : counts.total > 0 && unconfirmed === counts.total
+        ? "Not confirmed"
+        : `${counts.done} of ${counts.total} phases done`;
+  return {
+    headline,
+    detail:
+      unconfirmed > 0
+        ? `${unconfirmed} of ${counts.total} phases have no confirmed state yet.`
+        : "",
+  };
+}
+
+/** Why a figure has no value, in words for "not measured — <reason>". */
+export function unknownWhy(r: {
+  unknown_reason?: UnknownReason | null;
+}): string {
+  return unknownReasonWord(r.unknown_reason) || "no reason was given";
 }

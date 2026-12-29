@@ -607,6 +607,24 @@ function scanBackendPathParams(): {
         for (const name of names) pairs.push([template, name]);
       }
     }
+    // A decorator whose path is an EXPRESSION (`PREFIX + "/{key:path}"`)
+    // cannot be resolved to a template here. It is allowed only when the
+    // route is out of the schema (`include_in_schema=False`): the snapshot
+    // then serves no template for it and the walker has nothing to rewrite,
+    // so its literals are consumed. Any other non-literal path fails loudly.
+    for (const d of src.matchAll(
+      /@(\w+)\.(?:get|post|put|patch|delete|api_route)\(\s*(?:path\s*=\s*)?(?![\s"'])(?!path\s*=\s*["'])[^)]*\)/g
+    )) {
+      if (!/\{\w+:path\}/.test(d[0])) continue;
+      decorators++;
+      if (!/include_in_schema\s*=\s*False/.test(d[0])) {
+        throw new Error(
+          `${rel}: ${d[0]} — a non-literal \`{x:path}\` route in the schema; extend scanBackendPathParams`
+        );
+      }
+      const start = d.index ?? 0;
+      consumed.push([start, start + d[0].length]);
+    }
     for (const lit of src.matchAll(/(["'])[^"'\n]*\{\w+:path\}[^"'\n]*\1/g)) {
       const at = lit.index ?? 0;
       if (!consumed.some(([a, b]) => at >= a && at < b))

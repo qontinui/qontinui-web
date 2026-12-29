@@ -13,7 +13,13 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import {
+  act,
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ContextMenu } from "./ContextMenu";
 import { Tooltip, NodeTooltip } from "./Tooltip";
@@ -134,38 +140,79 @@ describe("ContextMenu", () => {
 // ============================================================================
 
 describe("Tooltip", () => {
-  it("shows tooltip after delay", async () => {
-    render(
-      <Tooltip content="Test tooltip" delay={100}>
-        <button>Hover me</button>
-      </Tooltip>
-    );
+  it("shows tooltip after delay", () => {
+    // Fake timers pin the delay exactly: absent 1 ms before `delay`, present
+    // at it. A wall-clock bound cannot do that without flaking under CPU
+    // contention, and Tooltip's own default (500 ms) would pass a loose one.
+    vi.useFakeTimers();
+    try {
+      render(
+        <Tooltip content="Test tooltip" delay={100}>
+          <button>Hover me</button>
+        </Tooltip>
+      );
 
-    const trigger = screen.getByText("Hover me");
-    await userEvent.hover(trigger);
-
-    await waitFor(
-      () => {
-        expect(screen.getByText("Test tooltip")).toBeInTheDocument();
-      },
-      { timeout: 200 }
-    );
+      fireEvent.mouseEnter(screen.getByText("Hover me"));
+      act(() => {
+        vi.advanceTimersByTime(99);
+      });
+      expect(screen.queryByText("Test tooltip")).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(screen.getByText("Test tooltip")).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it("hides tooltip on mouse leave", async () => {
-    render(
-      <Tooltip content="Test tooltip" delay={100}>
-        <button>Hover me</button>
-      </Tooltip>
-    );
+  it("hides tooltip on mouse leave", () => {
+    // Show it first, so the absence below is the leave hiding it rather than
+    // the delay never having elapsed.
+    vi.useFakeTimers();
+    try {
+      render(
+        <Tooltip content="Test tooltip" delay={100}>
+          <button>Hover me</button>
+        </Tooltip>
+      );
 
-    const trigger = screen.getByText("Hover me");
-    await userEvent.hover(trigger);
-    await userEvent.unhover(trigger);
+      const trigger = screen.getByText("Hover me");
+      fireEvent.mouseEnter(trigger);
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      expect(screen.getByText("Test tooltip")).toBeVisible();
 
-    await waitFor(() => {
+      fireEvent.mouseLeave(trigger);
       expect(screen.queryByText("Test tooltip")).not.toBeInTheDocument();
-    });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not show tooltip when the pointer leaves before the delay", () => {
+    vi.useFakeTimers();
+    try {
+      render(
+        <Tooltip content="Test tooltip" delay={100}>
+          <button>Hover me</button>
+        </Tooltip>
+      );
+
+      const trigger = screen.getByText("Hover me");
+      fireEvent.mouseEnter(trigger);
+      act(() => {
+        vi.advanceTimersByTime(50);
+      });
+      fireEvent.mouseLeave(trigger);
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      expect(screen.queryByText("Test tooltip")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("renders NodeTooltip with correct data", () => {

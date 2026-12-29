@@ -124,6 +124,23 @@ export const COORD_CREDENTIAL_STALE_AFTER_MAX_SECS = 3600;
 export const COORD_RECEIVED_AT_KEY = "_coord_received_at";
 
 /**
+ * The coord-owned reserved key of `device_status.details` carrying a RECEIPT
+ * stamp per typed column: `{<column>: <rfc3339>}`, the instant a post last
+ * wrote that column (plan
+ * `2026-11-27-coord-status-upsert-blanks-omitted-typed-columns` D2). A post
+ * that omits a typed column keeps its stored value, so the row's `updated_at`
+ * says nothing about how old the value is; see {@link typedFieldReceivedAt}.
+ */
+export const COORD_TYPED_RECEIVED_AT_KEY = "_coord_typed_received_at";
+
+/** The typed columns of a device-status row that coord stamps on receipt. */
+export type DeviceStatusTypedColumn =
+  | "current_task"
+  | "current_repo"
+  | "current_branch"
+  | "free_text";
+
+/**
  * Coord's per-device credential join, verbatim from `DeviceCredentialDark`
  * (`crates/coord/src/fleet_health.rs`).
  *
@@ -647,6 +664,20 @@ export function reportedCoordCredential(
     reported: details?.coord_credential,
     reportedAt,
   };
+}
+
+/**
+ * When coord last received `column` of this row, or `null` when it holds no
+ * readable stamp for it. `null` is an UNKNOWN age: never substitute the row's
+ * `updated_at`, which every runner heartbeat advances.
+ */
+export function typedFieldReceivedAt(
+  row: { details?: unknown },
+  column: DeviceStatusTypedColumn
+): string | null {
+  const stamps = asRecord(asRecord(row.details)?.[COORD_TYPED_RECEIVED_AT_KEY]);
+  const stamp = asString(stamps?.[column]);
+  return stamp !== undefined && !Number.isNaN(Date.parse(stamp)) ? stamp : null;
 }
 
 const NO_REPORT: ReportedCoordCredential = {

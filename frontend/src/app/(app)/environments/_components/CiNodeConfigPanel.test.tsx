@@ -27,6 +27,7 @@ vi.mock("sonner", () => ({ toast: toastMock }));
 
 import {
   CiNodeConfigPanel,
+  canResendUnchanged,
   configsEqual,
   consentRelayHeadline,
   dispatchRefusalCopy,
@@ -1000,6 +1001,304 @@ describe("CiNodeConfigPanel — model access", () => {
     delete legacy.model_access;
     expect(configsEqual({ ...base, model_access: null }, legacy)).toBe(true);
     expect(configsEqual({ ...base, model_access: false }, legacy)).toBe(false);
+  });
+});
+
+describe("CiNodeConfigPanel — role-controlled switch", () => {
+  it("shows the switch off and disabled, with a link to the Roles panel, when the role closes ci", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          role_closes_ci_lane: true,
+          configured: true,
+          // The stored row may still say on; the role decides.
+          requested: {
+            enabled: true,
+            max_concurrent_builds: null,
+            repo_allowlist: ["qontinui/a"],
+            min_free_disk_gb: 20,
+          },
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+
+    const toggle = await screen.findByTestId("ci-node-enabled");
+    expect(toggle).toBeDisabled();
+    expect(toggle).not.toBeChecked();
+    expect(screen.getByTestId("ci-node-role-controlled").textContent).toMatch(
+      /controlled by the role/i
+    );
+    expect(screen.getByTestId("ci-node-role-link")).toHaveAttribute(
+      "href",
+      "/admin/coord/devops"
+    );
+    // Reading the panel is not an unsaved change.
+    expect(screen.getByTestId("ci-node-apply")).toBeDisabled();
+  });
+
+  it("keeps the stored enabled flag when saving while the role is closed", async () => {
+    const stored = {
+      enabled: true,
+      max_concurrent_builds: null,
+      repo_allowlist: ["qontinui/a"],
+      min_free_disk_gb: 20,
+    };
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          role_closes_ci_lane: true,
+          configured: true,
+          requested: stored,
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    await screen.findByTestId("ci-node-enabled");
+    fireEvent.change(screen.getByTestId("ci-node-repo-input"), {
+      target: { value: "qontinui/b" },
+    });
+    fireEvent.click(screen.getByTestId("ci-node-repo-add"));
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          configured: true,
+          requested: {
+            ...stored,
+            repo_allowlist: ["qontinui/a", "qontinui/b"],
+          },
+          dispatched: true,
+        })
+      )
+    );
+    fireEvent.click(screen.getByTestId("ci-node-apply"));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    const sent = JSON.parse(fetchMock.mock.calls[1][1].body as string);
+    expect(sent.enabled).toBe(true);
+    expect(sent.repo_allowlist).toEqual(["qontinui/a", "qontinui/b"]);
+  });
+
+  it("leaves the switch usable when the role opens ci", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(state({ role_closes_ci_lane: false }))
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const toggle = await screen.findByTestId("ci-node-enabled");
+    expect(toggle).not.toBeDisabled();
+    expect(screen.queryByTestId("ci-node-role-controlled")).toBeNull();
+  });
+
+  it("says the role is unknown, and does not claim it is open, when it could not be read", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(state({ role_closes_ci_lane: null }))
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    expect(await screen.findByTestId("ci-node-role-unknown")).toBeTruthy();
+    expect(screen.queryByTestId("ci-node-role-controlled")).toBeNull();
+  });
+});
+
+/**
+ * A read carries the verdict recorded for the last save (plan
+ * `2026-11-25-ci-node-dispatch-verdict-survives-reload`, Phase 3): GET keeps
+ * `dispatched: null` — it attempted nothing — and returns the save's outcome in
+ * `dispatch_status` / `dispatch_error` / `dispatch_detail`. Every response
+ * below is GET-shaped, i.e. what the panel mounts from after a page reload.
+ */
+describe("CiNodeConfigPanel — recorded verdict after a reload", () => {
+  const SUPERSEDED_READ = {
+    configured: true,
+    reachability: "online" as const,
+    dispatched: null,
+    dispatch_status: 200,
+    dispatch_error: "superseded_by_newer",
+    dispatch_detail:
+      "The coordinator already holds a newer settings change for this machine and will use it instead of this one, so the settings saved here may not be what the machine is using.",
+    // A superseded save never moves dispatched_at, so the save reads as
+    // "saved after the last send" — the fallback alone would offer a re-send.
+    requested_at: "2026-11-22T12:00:00Z",
+    dispatched_at: "2026-11-22T11:00:00Z",
+  };
+
+  it("a superseded save keeps its card and a disabled Apply after a reload", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(state(SUPERSEDED_READ)));
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const box = await screen.findByTestId("ci-node-dispatch-refusal");
+    expect(box).toHaveAttribute("data-dispatch-error", "superseded_by_newer");
+    expect(box).toHaveAttribute("data-superseded", "true");
+    expect(box).toHaveAttribute("data-recorded-verdict", "true");
+    expect(box.textContent).toMatch(
+      /holds a newer settings change for this machine and will use that instead/
+    );
+    // Re-sending this save unchanged would undo the newer change.
+    expect(screen.getByTestId("ci-node-apply")).toBeDisabled();
+  });
+
+  it("editing the draft after a superseded reload enables Apply", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(state(SUPERSEDED_READ)));
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    await screen.findByTestId("ci-node-dispatch-refusal");
+    expect(screen.getByTestId("ci-node-apply")).toBeDisabled();
+    fireEvent.change(screen.getByTestId("ci-node-repo-input"), {
+      target: { value: "qontinui/qontinui-web" },
+    });
+    fireEvent.click(screen.getByTestId("ci-node-repo-add"));
+    // A changed draft is a new save, not a re-send of the superseded one.
+    expect(screen.getByTestId("ci-node-apply")).not.toBeDisabled();
+  });
+
+  it("a fixable value refusal keeps its card, its hint and a disabled Apply after a reload, until the draft changes", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          ...WILDCARD_REFUSAL,
+          dispatched: null,
+          configured: true,
+          requested_at: "2026-11-22T12:00:00Z",
+          dispatched_at: null,
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const box = await screen.findByTestId("ci-node-dispatch-refusal");
+    expect(box).toHaveAttribute("data-dispatch-status", "400");
+    expect(box).toHaveAttribute("data-fixable-here", "true");
+    expect(box.className).toMatch(/text-destructive/);
+    expect(screen.getByTestId("ci-node-dispatch-fixable")).toBeInTheDocument();
+    expect(screen.getByTestId("ci-node-dispatch-detail").textContent).toMatch(
+      /contains a wildcard/
+    );
+    // An unchanged re-send would be refused again.
+    expect(screen.getByTestId("ci-node-apply")).toBeDisabled();
+    fireEvent.change(screen.getByTestId("ci-node-repo-input"), {
+      target: { value: "qontinui/qontinui-web" },
+    });
+    fireEvent.click(screen.getByTestId("ci-node-repo-add"));
+    expect(screen.getByTestId("ci-node-apply")).not.toBeDisabled();
+  });
+
+  it("a refusal recorded with no machine code keeps its card and a disabled Apply after a reload", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          configured: true,
+          reachability: "online",
+          dispatched: null,
+          dispatch_status: 400,
+          dispatch_error: null,
+          dispatch_detail: "The coordinator refused these settings.",
+          requested_at: "2026-11-22T12:00:00Z",
+          dispatched_at: "2026-11-22T11:00:00Z",
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const box = await screen.findByTestId("ci-node-dispatch-refusal");
+    expect(box).toHaveAttribute("data-dispatch-status", "400");
+    expect(box).toHaveAttribute("data-recorded-verdict", "true");
+    // saved after the last send, so the fallback alone would offer a re-send
+    // that coord would refuse again.
+    expect(screen.getByTestId("ci-node-apply")).toBeDisabled();
+  });
+
+  it("settings stored for the next connect stay deferred and re-sendable after a reload", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          configured: true,
+          reachability: "offline",
+          dispatched: null,
+          dispatch_status: 502,
+          dispatch_error: "stored_for_next_connect",
+          dispatch_detail:
+            "A runner that fetches saved settings on connect receives them the next time it connects; otherwise apply them again once it is connected.",
+          requested_at: "2026-11-22T12:00:00Z",
+          dispatched_at: null,
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const box = await screen.findByTestId("ci-node-dispatch-refusal");
+    expect(box).toHaveAttribute("data-deferred", "true");
+    expect(box.textContent).toMatch(/Not sent yet: the coordinator saved/);
+    expect(screen.getByTestId("ci-node-apply")).not.toBeDisabled();
+  });
+
+  it("stamps a recorded verdict with the save it is about, not as a reading of now", async () => {
+    const requestedAt = "2026-11-22T12:00:00Z";
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          configured: true,
+          reachability: "online",
+          dispatched: null,
+          dispatch_status: 502,
+          dispatch_error: "stored_for_next_connect",
+          dispatch_detail: null,
+          requested_at: requestedAt,
+          dispatched_at: null,
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const stamp = await screen.findByTestId("ci-node-dispatch-recorded-at");
+    expect(stamp.textContent).toContain(
+      `As of the save at ${new Date(requestedAt).toLocaleString()}`
+    );
+    expect(stamp.textContent).toMatch(/not a reading of the machine now/);
+  });
+
+  it("a verdict this request produced (a PUT answer) carries no recorded-at stamp", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          ...SUPERSEDED_READ,
+          dispatched: false,
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    const box = await screen.findByTestId("ci-node-dispatch-refusal");
+    expect(box).toHaveAttribute("data-recorded-verdict", "false");
+    expect(
+      screen.queryByTestId("ci-node-dispatch-recorded-at")
+    ).not.toBeInTheDocument();
+  });
+
+  it("a read with no recorded verdict, saved after the last send, still enables Apply", async () => {
+    // Transport failure, unpaired, or a row older than the record: all three
+    // null, so the savedButUnsent fallback decides.
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        state({
+          configured: true,
+          dispatched: null,
+          dispatch_status: null,
+          dispatch_error: null,
+          dispatch_detail: null,
+          requested_at: "2026-11-22T12:00:00Z",
+          dispatched_at: "2026-11-21T12:00:00Z",
+        })
+      )
+    );
+    render(<CiNodeConfigPanel machine={MACHINE} />);
+    await screen.findByTestId("ci-node-panel");
+    expect(
+      screen.queryByTestId("ci-node-dispatch-refusal")
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("ci-node-apply")).not.toBeDisabled();
+  });
+
+  it("dispatchRefusalCopy and canResendUnchanged classify a recorded verdict as the PUT answer that produced it", () => {
+    const read = state(SUPERSEDED_READ);
+    const put = state({ ...SUPERSEDED_READ, dispatched: false });
+    expect(dispatchRefusalCopy(read)).toEqual(dispatchRefusalCopy(put));
+    expect(canResendUnchanged(read)).toBe(false);
+    expect(canResendUnchanged(put)).toBe(false);
+    // An unconfigured machine has no save for a verdict to be about.
+    expect(
+      dispatchRefusalCopy(state({ ...SUPERSEDED_READ, configured: false }))
+    ).toBeNull();
   });
 });
 

@@ -13,6 +13,7 @@ import {
 import Link from "next/link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { runnerUnavailableSentence } from "@/lib/runner-release";
 
 type Platform = "windows" | "macos" | "linux" | "unknown";
 type AssetKind = "msi" | "exe" | "dmg" | "appimage" | "deb";
@@ -33,21 +34,21 @@ interface LatestRelease {
   tag: string | null;
   name: string | null;
   published_at: string | null;
-  html_url: string;
+  // Null when no release is available.
+  html_url: string | null;
   prerelease: boolean;
   assets: ReleaseAsset[];
-  // False when GitHub couldn't be reached; the page degrades to the GitHub
-  // releases link rather than showing a version.
+  // False when the backend has no release whose signature it verified; `reason`
+  // says why.
   available?: boolean;
   reason?: string | null;
 }
 
-// Resolved dynamically against the latest GitHub release. The version is never
-// hardcoded — the backend endpoint reads the GitHub Releases API and the
-// download buttons point at a version-free redirect.
+// The newest release whose installer the backend verified against the updater
+// signing key. The version is never hardcoded, and the download buttons point
+// at a version-free redirect.
 const LATEST_ENDPOINT = "/api/v1/releases/runner/latest";
 const DOWNLOAD_ENDPOINT = "/api/v1/releases/runner/download";
-const RELEASES_PAGE = "https://github.com/qontinui/qontinui-runner/releases";
 
 function detectPlatform(): Platform {
   if (typeof window === "undefined") return "unknown";
@@ -180,54 +181,9 @@ export default function DownloadPage() {
     return grouped;
   }, [release]);
 
-  const handleDownload = async (asset: ReleaseAsset) => {
+  const handleDownload = (asset: ReleaseAsset) => {
     const key = `${asset.platform}-${asset.kind}-${asset.arch}`;
     setDownloading(key);
-
-    // Collect client-side analytics data (privacy-friendly, no PII)
-    const getUtmParams = () => {
-      if (typeof window === "undefined") return {};
-      const params = new URLSearchParams(window.location.search);
-      return {
-        utm_source: params.get("utm_source") || undefined,
-        utm_medium: params.get("utm_medium") || undefined,
-        utm_campaign: params.get("utm_campaign") || undefined,
-      };
-    };
-
-    const getScreenResolution = () => {
-      if (typeof window === "undefined") return undefined;
-      return `${window.screen.width}x${window.screen.height}`;
-    };
-
-    const getTimezone = () => {
-      try {
-        return Intl.DateTimeFormat().resolvedOptions().timeZone;
-      } catch {
-        return undefined;
-      }
-    };
-
-    // Track download (privacy-friendly, anonymized on server)
-    try {
-      await fetch("/api/v1/analytics/download", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          platform: asset.platform,
-          version: release?.version,
-          timestamp: new Date().toISOString(),
-          // Client-side data
-          timezone: getTimezone(),
-          screen_resolution: getScreenResolution(),
-          referrer: document.referrer || undefined,
-          ...getUtmParams(),
-        }),
-      });
-    } catch (e) {
-      // Silent fail - don&apos;t block download
-      console.error("Analytics error:", e);
-    }
 
     // Hand off to the version-free redirect endpoint, which 302s to the
     // matching asset in the latest release.
@@ -240,7 +196,8 @@ export default function DownloadPage() {
     setTimeout(() => setDownloading(null), 2000);
   };
 
-  const releaseUrl = release?.html_url ?? RELEASES_PAGE;
+  const releaseUrl = release?.available ? release.html_url : null;
+  const unavailable = loadError || (release !== null && !release.available);
   const detectedAssets =
     platform !== "unknown" ? assetsByPlatform[platform] : [];
   const recommended = detectedAssets[0];
@@ -260,8 +217,8 @@ export default function DownloadPage() {
                 <span className="font-semibold">{release.version}</span>
                 {release.prerelease ? " (Beta)" : ""}
               </>
-            ) : loadError || release ? (
-              "Browse all releases on GitHub below."
+            ) : unavailable ? (
+              runnerUnavailableSentence(release?.reason)
             ) : (
               "Loading latest version…"
             )}
@@ -280,7 +237,7 @@ export default function DownloadPage() {
       </section>
 
       {/* Detected Platform Callout */}
-      {platform !== "unknown" && (
+      {platform !== "unknown" && !unavailable && (
         <section className="container mx-auto px-4 pb-8">
           <div className="max-w-4xl mx-auto">
             <div className="bg-primary/10 border border-primary/30 rounded-lg p-6">
@@ -366,64 +323,68 @@ export default function DownloadPage() {
       </section>
 
       {/* Downloads */}
-      <section className="container mx-auto px-4 pb-16">
-        <div className="max-w-4xl mx-auto space-y-8">
-          <PlatformDownloads
-            platform="windows"
-            icon="🪟"
-            currentPlatform={platform}
-            assets={assetsByPlatform.windows}
-            loading={!release && !loadError}
-            downloading={downloading}
-            onDownload={handleDownload}
-          />
-          <PlatformDownloads
-            platform="macos"
-            icon="🍎"
-            currentPlatform={platform}
-            assets={assetsByPlatform.macos}
-            loading={!release && !loadError}
-            downloading={downloading}
-            onDownload={handleDownload}
-          />
-          <PlatformDownloads
-            platform="linux"
-            icon="🐧"
-            currentPlatform={platform}
-            assets={assetsByPlatform.linux}
-            loading={!release && !loadError}
-            downloading={downloading}
-            onDownload={handleDownload}
-          />
-        </div>
-      </section>
+      {!unavailable && (
+        <section className="container mx-auto px-4 pb-16">
+          <div className="max-w-4xl mx-auto space-y-8">
+            <PlatformDownloads
+              platform="windows"
+              icon="🪟"
+              currentPlatform={platform}
+              assets={assetsByPlatform.windows}
+              loading={!release}
+              downloading={downloading}
+              onDownload={handleDownload}
+            />
+            <PlatformDownloads
+              platform="macos"
+              icon="🍎"
+              currentPlatform={platform}
+              assets={assetsByPlatform.macos}
+              loading={!release}
+              downloading={downloading}
+              onDownload={handleDownload}
+            />
+            <PlatformDownloads
+              platform="linux"
+              icon="🐧"
+              currentPlatform={platform}
+              assets={assetsByPlatform.linux}
+              loading={!release}
+              downloading={downloading}
+              onDownload={handleDownload}
+            />
+          </div>
+        </section>
+      )}
 
       {/* GitHub Releases */}
-      <section className="container mx-auto px-4 pb-16">
-        <div className="max-w-4xl mx-auto">
-          <div className="bg-card rounded-lg border border-border p-6">
-            <div className="flex items-center gap-3 mb-4">
-              <Github className="w-6 h-6 text-muted-foreground" />
-              <h2 className="text-xl font-semibold text-foreground">
-                GitHub Releases
-              </h2>
+      {releaseUrl && (
+        <section className="container mx-auto px-4 pb-16">
+          <div className="max-w-4xl mx-auto">
+            <div className="bg-card rounded-lg border border-border p-6">
+              <div className="flex items-center gap-3 mb-4">
+                <Github className="w-6 h-6 text-muted-foreground" />
+                <h2 className="text-xl font-semibold text-foreground">
+                  GitHub Releases
+                </h2>
+              </div>
+              <p className="text-muted-foreground mb-4">
+                All releases are available on GitHub with checksums and release
+                notes.
+              </p>
+              <a
+                href={releaseUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 bg-foreground hover:bg-foreground/90 text-background px-4 py-2 rounded-lg font-semibold transition-colors"
+              >
+                <Github className="w-4 h-4" />
+                View on GitHub
+              </a>
             </div>
-            <p className="text-muted-foreground mb-4">
-              All releases are available on GitHub with checksums and release
-              notes.
-            </p>
-            <a
-              href={releaseUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 bg-foreground hover:bg-foreground/90 text-background px-4 py-2 rounded-lg font-semibold transition-colors"
-            >
-              <Github className="w-4 h-4" />
-              View on GitHub
-            </a>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* Installation Instructions */}
       <section className="container mx-auto px-4 py-16">
@@ -436,7 +397,7 @@ export default function DownloadPage() {
             <InstallInstructions
               platform="Windows"
               steps={[
-                "Download the .msi installer",
+                "Download the Windows installer (…_x64-setup.exe)",
                 "Run the installer",
                 "Windows SmartScreen warning will appear (app not yet signed)",
                 "Click 'More info' → 'Run anyway'",

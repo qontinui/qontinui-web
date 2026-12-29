@@ -26,6 +26,7 @@ import type {
   UserPresence,
 } from "@/types/collaboration";
 import { createLogger } from "@/lib/logger";
+import { openBearerWebSocket } from "@/lib/ws-bearer";
 
 const log = createLogger("WSCollaboration");
 
@@ -131,7 +132,7 @@ export class WebSocketCollaborationService {
       const wsUrl = this.buildWebSocketUrl();
 
       try {
-        this.ws = new WebSocket(wsUrl);
+        this.ws = openBearerWebSocket(wsUrl, this.config.token);
         this.setupWebSocketHandlers(resolve, reject);
       } catch (error) {
         console.error(
@@ -303,11 +304,7 @@ export class WebSocketCollaborationService {
       : `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${
           window.location.host
         }`;
-    const url = new URL(
-      `${baseUrl}/api/v1/projects/${this.projectId}/collaboration/ws`
-    );
-    url.searchParams.set("token", this.config.token);
-    return url.toString();
+    return `${baseUrl}/api/v1/projects/${this.projectId}/collaboration/ws`;
   }
 
   /**

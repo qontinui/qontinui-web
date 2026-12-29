@@ -37,11 +37,10 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     alter_statement,
     backend_root,
     backfill_statements,
-    can_connect,
     column_comment,
     column_info,
     comment_body_from_source,
@@ -332,13 +331,6 @@ def _assert_columns_absent(engine: Engine) -> None:
         assert column_info(engine, table, name) is None, f"{table}.{name} survived"
 
 
-def _admin_url_or_skip() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no reachable Postgres at {url}; set QONTINUI_TEST_PG")
-    return url
-
-
 def _insert_pass_and_row(engine: Engine) -> uuid.UUID:
     pass_id = uuid.uuid4()
     now = datetime.now(UTC)
@@ -387,7 +379,7 @@ def _row_count(engine: Engine, pass_id: uuid.UUID) -> tuple[int, int]:
 
 
 def test_up_down_up_leaves_no_residue_and_keeps_existing_rows() -> None:
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "overlord04r") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
         _assert_columns_absent(engine)

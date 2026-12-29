@@ -496,10 +496,30 @@ async def _job_clipboard_cleanup() -> Any:
     return await cleanup_expired_clipboard()
 
 
+async def _job_client_telemetry_prune() -> Any:
+    from app.services.client_telemetry_store import run_client_telemetry_prune
+
+    return await _run_committed(run_client_telemetry_prune)
+
+
 async def _job_file_cleanup() -> Any:
     from app.jobs.file_cleanup import cleanup_expired_files
 
     return await cleanup_expired_files()
+
+
+async def _job_saved_session_lists_cleanup() -> Any:
+    from app.jobs.saved_session_lists_cleanup import (
+        cleanup_expired_saved_session_lists,
+    )
+
+    return await cleanup_expired_saved_session_lists()
+
+
+async def _job_pair_code_sweep() -> Any:
+    from app.jobs.pair_code_sweep import run_pair_code_sweep
+
+    return await run_pair_code_sweep()
 
 
 async def _job_render_log_retention() -> Any:
@@ -532,6 +552,24 @@ async def _job_followup_reconcile() -> Any:
     from app.jobs.followup_reconcile import run_followup_reconcile
 
     return await run_followup_reconcile()
+
+
+async def _job_runner_release_verify() -> Any:
+    from app.services.runner_releases import refresh_verified_releases
+
+    return await refresh_verified_releases()
+
+
+async def _job_spend_collect() -> Any:
+    from app.spend.collect import collect_all_tenants
+
+    return await collect_all_tenants()
+
+
+async def _job_spend_evaluate() -> Any:
+    from app.spend.evaluate import evaluate_all_tenants
+
+    return await evaluate_all_tenants()
 
 
 def install_default_tasks(service: SchedulerService) -> None:
@@ -706,6 +744,28 @@ def install_default_tasks(service: SchedulerService) -> None:
                 run_at_boot=True,
             )
         )
+    # Verify the runner's releases for the download page and the updater
+    # manifest (app.services.runner_releases). The advisory lock this scheduler
+    # takes per task is what keeps it to one verifying worker. Its results live
+    # in Redis, so without Redis there is nothing to run. Usually one GitHub
+    # call; a release not seen before is downloaded and hashed (~140 MB each,
+    # up to six on an empty Redis), hence the timeout. Kill switch:
+    # QONTINUI_SCHEDULER_RUNNER_RELEASE_VERIFY_ENABLED=0, which freezes the
+    # served release at the last verified one. Not in development (the literal
+    # value; production reports "staging"): a dev or CI boot must not download
+    # installers, so there the download page says no release was checked yet.
+    if settings.REDIS_ENABLED and settings.ENVIRONMENT != "development":
+        from app.services.runner_releases import REFRESH_INTERVAL_SECONDS
+
+        service.register(
+            ScheduledTask(
+                name="runner_release_verify",
+                coro=_job_runner_release_verify,
+                interval_seconds=REFRESH_INTERVAL_SECONDS,
+                timeout_seconds=1800.0,
+                run_at_boot=True,
+            )
+        )
     service.register(
         ScheduledTask(
             name="clipboard_cleanup",
@@ -718,6 +778,30 @@ def install_default_tasks(service: SchedulerService) -> None:
         ScheduledTask(
             name="file_cleanup",
             coro=_job_file_cleanup,
+            interval_seconds=3600.0,
+            run_at_boot=True,
+        )
+    )
+    # Saved per-tab session lists expire 14 days after capture (plan
+    # 2026-11-08-save-per-tab-runner-session-lists-on-sessions-page-kept-14-days).
+    # Reads already hide an expired list; this hourly pass deletes it. At boot
+    # too, like the other hourly cleanups, and a database the migration has not
+    # reached logs the absence and returns rather than failing the task.
+    service.register(
+        ScheduledTask(
+            name="saved_session_lists_cleanup",
+            coro=_job_saved_session_lists_cleanup,
+            interval_seconds=3600.0,
+            run_at_boot=True,
+        )
+    )
+
+    # Pair codes that expired unredeemed. Hourly + at boot like the other
+    # cleanups; the sweep itself keeps each one a day past its expiry.
+    service.register(
+        ScheduledTask(
+            name="pair_code_sweep",
+            coro=_job_pair_code_sweep,
             interval_seconds=3600.0,
             run_at_boot=True,
         )
@@ -751,6 +835,22 @@ def install_default_tasks(service: SchedulerService) -> None:
         )
     )
 
+    # Client-telemetry minute buckets: rows older than 7 days go (plan
+    # 2026-12-07-the-client-telemetry-beacon-reports-to-qontinui-web-not-sentry,
+    # D2). Daily, as an interval rather than a cron slot, with run_at_boot: this
+    # backend redeploys more often than daily, and a daily cron minute a
+    # redeploy lands on is skipped. One line per pass, `client_telemetry_prune`
+    # with deleted/kept counts; a database the migration has not reached logs
+    # that instead.
+    service.register(
+        ScheduledTask(
+            name="client_telemetry_prune",
+            coro=_job_client_telemetry_prune,
+            interval_seconds=86400.0,
+            run_at_boot=True,
+        )
+    )
+
     # Plan-library follow-up reconcile (plan
     # 2026-10-10-small-followups-are-recorded-but-nothing-burns-them-down
     # Phase 5): every ``fixing`` follow-up whose PR coord has settled moves —
@@ -769,6 +869,48 @@ def install_default_tasks(service: SchedulerService) -> None:
             name="followup_reconcile",
             coro=_job_followup_reconcile,
             interval_seconds=900.0,
+            run_at_boot=True,
+        )
+    )
+
+    # Provider-reported spend: evaluate every tenant's spend rules, push the
+    # alerts to the operator's phone, poll Expo receipts, and post to coord
+    # (plan 2026-10-03-provider-reported-spend-collection-alerts-and-mobile
+    # Phase 3). HOURLY with run_at_boot, never a daily cron slot: this backend
+    # redeploys more often than daily, so a daily slot can be skipped forever.
+    # Idempotent by construction — an alert row is unique per crossing — and
+    # also called at the end of every successful ingest. At :22 so it shares
+    # no tick with the */10 and 5-59/10 sweeps or :35 session_archive. Kill
+    # switch: QONTINUI_SCHEDULER_SPEND_EVALUATE_ENABLED=0.
+    service.register(
+        ScheduledTask(
+            name="spend_evaluate",
+            coro=_job_spend_evaluate,
+            cron="22 * * * *",
+            timeout_seconds=300.0,
+            run_at_boot=True,
+        )
+    )
+
+    # Provider-reported spend: the SERVER PULL (plan Phase 7). For every
+    # vendor with a linked connector credential (or the pinned tenant's AWS
+    # task-role arm) pull through the same normaliser the ingest door uses,
+    # recorded as transport=pull. HOURLY with run_at_boot for the same
+    # redeploy reason as spend_evaluate; each connector bounds its own cadence
+    # (``min_pull_interval_hours``, at most 24 — AWS Cost Explorer: 12, so its
+    # $0.01 requests stay at two a day). Hourly ticks with a <= 24 h interval
+    # keep every pulled vendor inside the stale tolerance, which is set
+    # against the fleet's DAILY collector (app.spend.freshness STALE_SLACK).
+    # At :12 so it shares no tick with the */10, */15 and 5-59/10 sweeps, and
+    # the :22 evaluate reads what this tick collected (it also evaluates each
+    # tenant it pulled for, straight away). Kill switch:
+    # QONTINUI_SCHEDULER_SPEND_COLLECT_ENABLED=0.
+    service.register(
+        ScheduledTask(
+            name="spend_collect",
+            coro=_job_spend_collect,
+            cron="12 * * * *",
+            timeout_seconds=900.0,
             run_at_boot=True,
         )
     )

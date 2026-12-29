@@ -53,9 +53,7 @@ from app.models.collaboration import (
     ProjectLock,
     ResourceType,
 )
-from app.models.coverage_snapshot import CoverageSnapshot
 from app.models.custom_function import CustomFunction
-from app.models.design_policy import DesignPolicy
 from app.models.design_refs import DESIGN_REFS_MODELS  # noqa: F401
 from app.models.detected_issue import DetectedIssue
 from app.models.device import Device
@@ -87,7 +85,6 @@ from app.models.extraction import ExtractionAnnotation, ExtractionSession
 from app.models.feedback_score import FeedbackScore
 from app.models.finding_category_config import FindingCategoryConfig
 from app.models.image_asset import ImageAsset, ImageSlotCandidate
-from app.models.known_issue import KnownIssue
 from app.models.machine_display_name import MachineDisplayName
 from app.models.notification import (
     Notification,
@@ -115,7 +112,6 @@ from app.models.overview import (
     TaskEffort,
 )
 from app.models.pair_code import PairCode
-from app.models.path_discovery import PathDiscovery
 from app.models.phase_result import PhaseResult
 from app.models.plan_model_route import PlanDifficultyModelRoute
 from app.models.plan_scan_root import PlanScanRootObservation, PlanScanRootRefusal
@@ -146,6 +142,7 @@ from app.models.render_log import (
     RenderLogMutationType,
     RenderLogTrigger,
 )
+from app.models.runner_release import RunnerReleaseHighWater
 from app.models.scheduled_workflow_run import ScheduledWorkflowRun
 from app.models.screenshot_input_association import ScreenshotInputAssociation
 from app.models.session_activity import SessionActivity
@@ -159,9 +156,7 @@ from app.models.snapshot import (
     SnapshotPattern,
     SnapshotRun,
 )
-from app.models.software_test_run import SoftwareTestRun, TestRunStatus
 from app.models.state_discovery_result import DiscoverySourceType, StateDiscoveryResult
-from app.models.state_machine_config import StateMachineConfig
 from app.models.state_transition import StateTransition
 from app.models.storage_usage import StorageUsage
 from app.models.sync_lock import SyncLock
@@ -188,14 +183,6 @@ from app.models.task_run import (  # New unified names; Backward compatibility a
 from app.models.task_run_verification_result import TaskRunVerificationResult
 from app.models.taste import TasteLabelClock, TastePair, TasteSettings
 from app.models.template_candidate import TemplateCandidate
-from app.models.test_deficiency import (
-    DeficiencySeverity,
-    DeficiencyStatus,
-    DeficiencyType,
-    TestDeficiency,
-)
-from app.models.test_result import TestResult, TestResultStatus
-from app.models.test_screenshot import TestScreenshot, TestScreenshotType
 from app.models.test_target import TestTarget
 from app.models.training_dataset import (
     AnnotationSource,
@@ -210,11 +197,6 @@ from app.models.training_dataset import (
     TrainingDatasetImage,
 )
 from app.models.training_job import TrainingJob, TrainingJobModelType, TrainingJobStatus
-from app.models.transition_execution import (
-    TransitionExecution,
-    TransitionExecutionStatus,
-)
-from app.models.transition_reliability import TransitionReliability
 from app.models.ui_bridge_state import (
     DomainKnowledge,
     UIBridgeExplorationSession,
@@ -226,26 +208,6 @@ from app.models.ui_bridge_transition import UIBridgeTransition
 from app.models.unified_workflow import UnifiedWorkflow
 from app.models.usage_metric import UsageMetric
 from app.models.user import User
-from app.models.verification_test import (
-    VerificationTest,
-    VerificationTestCategory,
-    VerificationTestType,
-)
-from app.models.video_capture import (
-    ActionFrame,
-    FrameIndex,
-    HistoricalResult,
-    InputEvent,
-    InputEventType,
-    StorageBackend,
-    VideoCaptureSession,
-)
-from app.models.visual_baseline import VisualBaseline
-from app.models.visual_comparison_result import (
-    ReviewDecision,
-    VisualComparisonResult,
-    VisualComparisonStatus,
-)
 from app.models.work_artifact import (
     WorkArtifact,
     WorkArtifactEdge,
@@ -259,7 +221,6 @@ from app.models.workflow_step_type import (
     StepTypeConfig,
     WorkflowPhaseConfig,
 )
-from app.models.workflow_test_association import TriggerPoint, WorkflowTestAssociation
 from app.models.workflow_variable import (
     VariableHistory,
     VariableScope,
@@ -323,6 +284,8 @@ __all__ = [
     "BuildRecordSnapshot",
     "BuildRecordPendingNotPublic",
     "GithubRateBudget",
+    # Newest verified runner release (web.runner_release_high_water)
+    "RunnerReleaseHighWater",
     # Analytics
     "AnalyticsEvent",
     # Detected Issues
@@ -339,8 +302,6 @@ __all__ = [
     # Presentation scope (web.presentation_scopes) — plan
     # 2026-10-23-console-presentation-spaces D3.3
     "PresentationScope",
-    # Design/UX Policies
-    "DesignPolicy",
     # Discoveries
     "Discovery",
     # State Discovery
@@ -401,33 +362,6 @@ __all__ = [
     "CaptureDetectedElement",
     "ScreenshotStateMatch",
     "LearnedWorkflow",
-    # Video Capture & Historical Data
-    "VideoCaptureSession",
-    "InputEvent",
-    "InputEventType",
-    "FrameIndex",
-    "ActionFrame",
-    "HistoricalResult",
-    "StorageBackend",
-    # Software Testing
-    "SoftwareTestRun",
-    "TestRunStatus",
-    "TransitionExecution",
-    "TransitionExecutionStatus",
-    "TestDeficiency",
-    "DeficiencySeverity",
-    "DeficiencyType",
-    "DeficiencyStatus",
-    "TestScreenshot",
-    "TestScreenshotType",
-    "CoverageSnapshot",
-    "PathDiscovery",
-    "TransitionReliability",
-    # Visual Regression
-    "VisualBaseline",
-    "VisualComparisonResult",
-    "VisualComparisonStatus",
-    "ReviewDecision",
     # Unified Execution (NEW - replaces fragmented systems)
     "ExecutionRun",
     "ExecutionRunType",
@@ -488,14 +422,6 @@ __all__ = [
     "ReviewStatus",
     "ExportFormat",
     "ExportJobStatus",
-    # Verification Tests
-    "VerificationTest",
-    "VerificationTestType",
-    "VerificationTestCategory",
-    "TestResult",
-    "TestResultStatus",
-    "WorkflowTestAssociation",
-    "TriggerPoint",
     # Render Logging (Development Debugging)
     "RenderLog",
     "RenderImage",
@@ -523,8 +449,6 @@ __all__ = [
     "App",
     "AppDeployState",
     "TestTarget",
-    # State Machine Builder Configs
-    "StateMachineConfig",
     # Workflow Step Type Configs
     "StepTypeConfig",
     "GuiActionTypeConfig",
@@ -536,8 +460,6 @@ __all__ = [
     # Agent commands (account overrides of the runner's embedded defaults)
     "AgentTextUnit",
     "AgentTextUnitVersion",
-    # Known Issues (verified/discovered issues tracked across executions)
-    "KnownIssue",
     # Feedback Scores (Opik integration — quality metrics)
     "FeedbackScore",
     # Evaluation Datasets & Experiments (prompt variant evaluation)

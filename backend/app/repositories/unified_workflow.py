@@ -35,7 +35,9 @@ class UnifiedWorkflowRepository:
         if project_id:
             query = query.where(UnifiedWorkflow.project_id == project_id)
         if category:
-            query = query.where(UnifiedWorkflow.category == category)
+            query = query.where(
+                func.coalesce(UnifiedWorkflow.category, "general") == category
+            )
 
         count_query = select(func.count()).select_from(query.subquery())
         total_result = await db.execute(count_query)
@@ -93,7 +95,9 @@ class UnifiedWorkflowRepository:
                 )
             )
         if category:
-            query = query.where(UnifiedWorkflow.category == category)
+            query = query.where(
+                func.coalesce(UnifiedWorkflow.category, "general") == category
+            )
         if tag:
             # JSONB array containment: tags @> '["tag_value"]'
             tag_json = func.cast(

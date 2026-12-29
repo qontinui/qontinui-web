@@ -40,18 +40,18 @@ import sys
 import traceback
 import uuid
 import warnings
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING
+from typing import NamedTuple
 
+import pytest
 from alembic.config import CommandLine, Config
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
-if TYPE_CHECKING:
-    import pytest
+from tests._dsn_redaction import redacted_url
 
 
 def admin_database_url() -> str:
@@ -78,6 +78,50 @@ def can_connect(admin_url: str) -> bool:
         return True
     except Exception:
         return False
+
+
+def ci_promises_a_database() -> bool:
+    """True where a Postgres is GUARANTEED, so an unreachable one is a defect.
+
+    ``GITHUB_ACTIONS`` rather than the broader ``CI``: the promise is made by
+    one specific thing, ``backend-ci.yml``'s ``services: postgres`` block. The
+    runner-as-CI-node lane (``.qontinui/ci.toml``) runs no pytest today, and
+    naming the narrower variable keeps it out of scope if it ever does.
+    """
+    return os.environ.get("GITHUB_ACTIONS") == "true"
+
+
+def admin_url_or_skip(*, fail_in_ci: bool = False) -> str:
+    """The test Postgres admin URL; skips the calling test when none answers.
+
+    The one skip helper for tests that need a live database: a test or fixture
+    calls it instead of pairing [`can_connect`] with its own ``pytest.skip``.
+    ``test_live_walk_helpers_are_not_copied.py`` refuses a private copy.
+
+    The reason shows the URL with its password masked, because pytest prints
+    reasons to the console and the junit XML. A caller that needs its own
+    message must mask the URL with [`redacted_url`] too;
+    ``test_reasons_never_interpolate_a_database_url.py`` refuses one that does
+    not.
+
+    ``fail_in_ci=True`` fails instead of skipping where CI promises a database.
+    Use it when a skip would leave a contract unchecked behind a green run.
+    """
+    url = admin_database_url()
+    if can_connect(url):
+        return url
+    shown = redacted_url(url)
+    if fail_in_ci and ci_promises_a_database():
+        pytest.fail(
+            f"no reachable Postgres at {shown}, but GITHUB_ACTIONS is set. "
+            "backend-ci.yml provisions one as a `services: postgres` container "
+            "and conftest.py points DATABASE_URL at it, so this is a broken CI "
+            "database, not a reason to skip."
+        )
+    pytest.skip(
+        f"no reachable Postgres at {shown}; set QONTINUI_TEST_PG (host:port) "
+        "or QONTINUI_TEST_PG_DSN"
+    )
 
 
 def backend_root() -> Path:
@@ -296,8 +340,10 @@ def run_alembic(
             # refusing — which `expect_success=False` would pass.
             traceback.print_exc(file=err)
             returncode = 1
+    # `args` is shown by the repr a failing test prints, so the URL is masked
+    # here; alembic already had the plaintext one.
     proc = subprocess.CompletedProcess(
-        args=["alembic", *argv],
+        args=["alembic", "-x", f"db_url={redacted_url(db_url)}", *args],
         returncode=returncode,
         stdout=out.getvalue(),
         stderr=err.getvalue(),
@@ -392,11 +438,15 @@ def index_exists(engine: Engine, index_name: str, schema: str = "coord") -> bool
 # --------------------------------------------------------------------------
 # Catalog readers
 #
-# These four were copied into every migration test that needed them, which is
-# the drift this module's docstring was written about. They live here now.
-# `_column`/`_scalar`/`_column_comment` still exist as private copies in the
-# older suites; new tests use these, and moving the remaining copies is a
-# mechanical follow-up rather than a reason to keep adding new ones.
+# These were copied into every migration test that needed them, which is the
+# drift this module's docstring was written about. They live here now.
+#
+# Three families are still private in the older suites, on purpose: readers that
+# return every constraint or column of a table, catalog queries written inline in
+# a test body, and the `_column`/`_scalar`/`_column_comment` copies. New tests
+# use the readers below.
+# A private reader of ONE named constraint is refused by
+# `test_live_walk_helpers_are_not_copied.py`: use [`constraint_state`].
 # --------------------------------------------------------------------------
 
 
@@ -452,6 +502,57 @@ def column_comment(
             ),
             {"schema": schema, "table": table, "column": column},
         ).scalar_one_or_none()
+
+
+class ConstraintState(NamedTuple):
+    """One constraint as the catalog holds it. See [`constraint_state`]."""
+
+    kind: str
+    """``contype``: ``c`` CHECK, ``f`` foreign key, ``p`` primary key, ``u`` unique."""
+    validated: bool
+    """``convalidated``: False for a constraint added ``NOT VALID``."""
+    definition: str
+    """``pg_get_constraintdef``, with every relation schema-qualified."""
+    columns: tuple[str, ...]
+    """The constrained columns, in key order."""
+    on_delete: str | None
+    """``confdeltype`` of a foreign key (``c`` cascade, ``n`` set null), else None."""
+
+
+def constraint_state(
+    engine: Engine, table: str, name: str, schema: str = "coord"
+) -> ConstraintState | None:
+    """The named constraint on ``schema.table``, or None.
+
+    None both when the table is absent and when it carries no such constraint.
+    The lookup is scoped to the table, because Postgres lets two tables carry
+    constraints of the same name. The search path is pinned so ``definition``
+    does not depend on the connecting role's own path.
+    """
+    with engine.begin() as conn:
+        conn.execute(text("SET LOCAL search_path = pg_catalog"))
+        row = conn.execute(
+            text(
+                """
+                SELECT c.contype::text, c.convalidated, pg_get_constraintdef(c.oid),
+                       ARRAY(
+                           SELECT a.attname::text
+                             FROM unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)
+                             JOIN pg_attribute a
+                               ON a.attrelid = c.conrelid AND a.attnum = k.attnum
+                            ORDER BY k.ord
+                       ),
+                       CASE WHEN c.contype = 'f' THEN c.confdeltype::text END
+                  FROM pg_constraint c
+                 WHERE c.conrelid = to_regclass(:schema || '.' || :table)
+                   AND c.conname = :name
+                """
+            ),
+            {"schema": schema, "table": table, "name": name},
+        ).one_or_none()
+    if row is None:
+        return None
+    return ConstraintState(row[0], row[1], row[2], tuple(row[3]), row[4])
 
 
 # --------------------------------------------------------------------------
@@ -895,3 +996,87 @@ def assert_nullable_add_only(statements: list[str], schema: str, table: str) -> 
     # (``ALTER TABLE ONLY``, another table, a ``SET DEFAULT``) cannot slip past.
     others = [sql for sql in statements if sql is not add]
     assert all(sql.lstrip().startswith("COMMENT ON COLUMN") for sql in others), others
+
+
+# ---------------------------------------------------------------------------
+# Reading a revision's statement shape and its offline render. What coord's
+# alembic re-point would call destructive is read in tests/_e6_mirror.py.
+#
+# Revision-agnostic, so migration tests share one copy instead of each carrying
+# its own. tests/test_alembic_harness_revision_scans.py pins them.
+# ---------------------------------------------------------------------------
+
+
+def collapsed(sql: str) -> str:
+    """``sql`` with every whitespace run collapsed to one space, case kept."""
+    return " ".join(sql.split())
+
+
+#: How [`statement_shape`] renders an ``autocommit_block``: entering one COMMITs
+#: the open transaction, leaving it BEGINs the next.
+ENTER_AUTOCOMMIT = "<enter autocommit_block: COMMIT>"
+LEAVE_AUTOCOMMIT = "<leave autocommit_block: BEGIN>"
+
+
+def statement_shape(fn: ast.FunctionDef) -> tuple[str, ...]:
+    """``fn``'s body as it runs: each ``op.execute`` literal, whitespace-
+    collapsed, and each ``with op.get_context().autocommit_block():`` as
+    ``ENTER_AUTOCOMMIT``, the statements inside it, then ``LEAVE_AUTOCOMMIT``.
+
+    A docstring and ``pass`` are skipped. ANY other statement fails: an
+    ``op.alter_column``, an ``op.execute`` of a non-literal, a helper call. So a
+    golden comparison against this shape cannot be passed by a statement that
+    [`upgrade_execute_calls`], which reads ``op.execute`` calls only, never sees.
+    """
+    shape: list[str] = []
+
+    def visit(body: list[ast.stmt]) -> None:
+        for stmt in body:
+            if isinstance(stmt, ast.Pass):
+                continue
+            if isinstance(stmt, ast.With):
+                assert all(_is_autocommit_block(item) for item in stmt.items), (
+                    ast.unparse(stmt)
+                )
+                shape.append(ENTER_AUTOCOMMIT)
+                visit(stmt.body)
+                shape.append(LEAVE_AUTOCOMMIT)
+                continue
+            assert isinstance(stmt, ast.Expr), ast.unparse(stmt)
+            call = stmt.value
+            if isinstance(call, ast.Constant) and isinstance(call.value, str):
+                continue  # a docstring
+            assert (
+                isinstance(call, ast.Call)
+                and ast.unparse(call.func) == "op.execute"
+                and len(call.args) == 1
+                and not call.keywords
+            ), ast.unparse(stmt)
+            sql = call.args[0]
+            assert isinstance(sql, ast.Constant) and isinstance(sql.value, str), (
+                ast.unparse(stmt)
+            )
+            shape.append(collapsed(sql.value))
+
+    visit(fn.body)
+    return tuple(shape)
+
+
+def offline_framing(sql: str) -> list[str]:
+    """The bare ``BEGIN;`` / ``COMMIT;`` lines of an offline ``--sql`` render, in
+    order: the batch's own pair, plus a ``COMMIT;`` then ``BEGIN;`` for every
+    ``autocommit_block`` the render passes through."""
+    return [
+        line.strip()
+        for line in sql.splitlines()
+        if line.strip() in ("BEGIN;", "COMMIT;")
+    ]
+
+
+def assert_in_order(text: str, markers: Iterable[str]) -> None:
+    """Every marker occurs in ``text``, each after the end of the one before."""
+    at = 0
+    for marker in markers:
+        found = text.find(marker, at)
+        assert found >= 0, f"{marker!r} missing or out of order in:\n{text}"
+        at = found + len(marker)

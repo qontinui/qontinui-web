@@ -66,11 +66,8 @@ export function RunnerMonitor({ projectId: _projectId }: RunnerMonitorProps) {
   const initializeWebSocket = async () => {
     try {
       // Connect to the runner status WebSocket to receive real-time session events
-      const wsUrl = await apiClient.getRunnerStatusWebSocketUrl();
       log.debug("Connecting to status WebSocket");
-
-      // Create a simple WebSocket connection for status updates
-      const ws = new WebSocket(wsUrl);
+      const ws = await apiClient.openRunnerStatusWebSocket();
 
       ws.onopen = () => {
         log.debug("Status WebSocket connected");

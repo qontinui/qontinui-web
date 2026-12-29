@@ -50,7 +50,13 @@ export default function InstallationGuidePage() {
                     1.
                   </span>
                   <div>
-                    <p className="font-medium">Download the .msi installer</p>
+                    <p className="font-medium">
+                      Download the Windows installer (
+                      <code className="bg-muted px-1 py-0.5 rounded">
+                        Qontinui.Runner_&lt;version&gt;_x64-setup.exe
+                      </code>
+                      )
+                    </p>
                     <p className="text-sm text-muted-foreground">
                       Get the latest version from the{" "}
                       <Link
@@ -69,9 +75,11 @@ export default function InstallationGuidePage() {
                   <div>
                     <p className="font-medium">Run the installer</p>
                     <p className="text-sm text-muted-foreground">
-                      Double-click the{" "}
-                      <code className="bg-muted px-1 py-0.5 rounded">.msi</code>{" "}
-                      file
+                      Double-click the Windows installer (
+                      <code className="bg-muted px-1 py-0.5 rounded">
+                        Qontinui.Runner_&lt;version&gt;_x64-setup.exe
+                      </code>
+                      )
                     </p>
                   </div>
                 </li>
@@ -305,7 +313,7 @@ export default function InstallationGuidePage() {
                   <div>
                     <p className="font-medium">Make it executable</p>
                     <div className="mt-2 bg-slate-900 text-slate-100 p-3 rounded font-mono text-xs">
-                      chmod +x qontinui-runner-*.AppImage
+                      chmod +x Qontinui.Runner_*_amd64.AppImage
                     </div>
                   </div>
                 </li>
@@ -316,7 +324,7 @@ export default function InstallationGuidePage() {
                   <div>
                     <p className="font-medium">Run the AppImage</p>
                     <div className="mt-2 bg-slate-900 text-slate-100 p-3 rounded font-mono text-xs">
-                      ./qontinui-runner-*.AppImage
+                      ./Qontinui.Runner_*_amd64.AppImage
                     </div>
                   </div>
                 </li>
@@ -395,16 +403,25 @@ export default function InstallationGuidePage() {
             <div className="space-y-4">
               <div>
                 <h3 className="font-semibold mb-2">Windows (PowerShell):</h3>
-                <div className="bg-slate-900 text-slate-100 p-3 rounded font-mono text-xs">
-                  Get-FileHash qontinui-runner-*.msi -Algorithm SHA256
+                <div className="bg-slate-900 text-slate-100 p-3 rounded font-mono text-xs break-all">
+                  Get-FileHash .\Qontinui.Runner_*_x64-setup.exe -Algorithm
+                  SHA256
                 </div>
+                <p className="text-sm text-muted-foreground mt-2">
+                  Compare it with the release&apos;s checksums-windows-x64.txt.
+                </p>
               </div>
 
               <div>
                 <h3 className="font-semibold mb-2">macOS/Linux:</h3>
-                <div className="bg-slate-900 text-slate-100 p-3 rounded font-mono text-xs">
-                  shasum -a 256 qontinui-runner-*
+                <div className="bg-slate-900 text-slate-100 p-3 rounded font-mono text-xs break-all">
+                  shasum -a 256 Qontinui.Runner_*
                 </div>
+                <p className="text-sm text-muted-foreground mt-2">
+                  Compare it with the release&apos;s checksums-macos-arm64.txt,
+                  checksums-macos-x64.txt or checksums-linux-x64.txt, whichever
+                  matches the file you downloaded.
+                </p>
               </div>
 
               <p className="text-sm text-muted-foreground">
@@ -465,7 +482,7 @@ export default function InstallationGuidePage() {
                 Make sure the AppImage is executable:
               </p>
               <div className="bg-slate-900 text-slate-100 p-3 rounded font-mono text-xs">
-                chmod +x qontinui-runner-*.AppImage
+                chmod +x Qontinui.Runner_*_amd64.AppImage
               </div>
             </div>
           </div>

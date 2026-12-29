@@ -22,9 +22,15 @@
  * Security:
  *   - Token creation requires an explicit button click; no GET-triggered
  *     side effects.
- *   - `callback` must match `^http://127\.0\.0\.1:\d+/auth/runner-token-callback$`.
- *     This blocks an attacker from crafting a link that would redirect the
- *     user's browser (and token!) to an arbitrary URL.
+ *   - `callback` must be the runner's own loopback callback,
+ *     `http://127.0.0.1:<port>/auth/runner-token-callback`
+ *     (`canonicalRunnerCallback`). The `localhost` spelling is accepted too,
+ *     because Next's `NextURL` rewrites the first loopback literal anywhere
+ *     in a URL, the query included: a link opened while signed out comes
+ *     back from the sign-in redirect with its callback spelled `localhost`.
+ *     The page always shows and redirects to `127.0.0.1`. This blocks an
+ *     attacker from crafting a link that would redirect the user's browser
+ *     (and token!) to an arbitrary URL.
  *   - The `device_name` is displayed prominently and cannot be forged by a
  *     malicious link without the user noticing.
  *   - The callback URL is shown to the user before redirect.
@@ -33,16 +39,13 @@
 import { useMemo, useState } from "react";
 import {
   buildCallbackRedirect,
+  canonicalRunnerCallback,
   pairConfirmErrorMessage,
   type PairConfirmResult,
 } from "./callback-redirect";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { AlertTriangle, CheckCircle2, Loader2, Server } from "lucide-react";
-
-/** Strict regex: 127.0.0.1 on any port, exactly our callback path. */
-const CALLBACK_REGEX =
-  /^http:\/\/127\.0\.0\.1:\d+\/auth\/runner-token-callback$/;
 
 export default function ConnectRunnerPage() {
   const router = useRouter();
@@ -72,10 +75,17 @@ export default function ConnectRunnerPage() {
   const deviceName =
     searchParams?.get("device_name") ?? searchParams?.get("runner_name") ?? "";
 
+  // The runner's own callback, always spelled `127.0.0.1` (null when
+  // `callback` is anything else): what the page shows and redirects to.
+  const runnerCallback = useMemo(
+    () => canonicalRunnerCallback(callback),
+    [callback]
+  );
+
   // Validate inputs. The runner's callback-handler re-checks state on its
   // side, but we validate `callback` here to block open-redirect attacks
-  // before we ever POST — if the regex doesn't match, we don't let the
-  // user click Connect.
+  // before we ever POST — if it is not the runner's loopback callback, we
+  // don't let the user click Connect.
   const validation = useMemo(() => {
     if (!state || state.length < 8 || !/^[0-9a-f]+$/i.test(state)) {
       return {
@@ -86,11 +96,11 @@ export default function ConnectRunnerPage() {
     if (!callback) {
       return { ok: false as const, error: "Missing callback parameter." };
     }
-    if (!CALLBACK_REGEX.test(callback)) {
+    if (!runnerCallback) {
       return {
         ok: false as const,
         error:
-          "Invalid callback URL. Only http://127.0.0.1:<port>/auth/runner-token-callback is allowed.",
+          "This link's callback address is not your runner's. Go back to the runner's Settings and click Connect with web login again.",
       };
     }
     if (!deviceId || deviceId.trim().length === 0) {
@@ -106,14 +116,14 @@ export default function ConnectRunnerPage() {
       };
     }
     return { ok: true as const };
-  }, [state, callback, deviceId, deviceName]);
+  }, [state, callback, runnerCallback, deviceId, deviceName]);
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [redirecting, setRedirecting] = useState(false);
 
   const handleConnect = async () => {
-    if (!validation.ok || submitting) return;
+    if (!validation.ok || !runnerCallback || submitting) return;
     setErrorMessage(null);
     setSubmitting(true);
     try {
@@ -135,7 +145,7 @@ export default function ConnectRunnerPage() {
         throw new Error(pairConfirmErrorMessage(body, response.status));
       }
       const result: PairConfirmResult = await response.json();
-      const redirectUrl = buildCallbackRedirect(callback, state, result);
+      const redirectUrl = buildCallbackRedirect(runnerCallback, state, result);
       setRedirecting(true);
       // Full navigation (not router.push) — the target is a localhost HTTP
       // server, not part of the Next.js app.
@@ -190,11 +200,11 @@ export default function ConnectRunnerPage() {
                   Redirect target
                 </div>
                 <code className="break-all font-mono text-[11px]">
-                  {callback}
+                  {runnerCallback}
                 </code>
                 <p className="mt-2 text-[11px]">
-                  This must be a localhost URL your device is listening on. If
-                  it isn&apos;t, don&apos;t click Connect.
+                  This must be your runner&apos;s own address on this computer
+                  (127.0.0.1). If it isn&apos;t, don&apos;t click Connect.
                 </p>
               </div>
 
@@ -250,9 +260,8 @@ export default function ConnectRunnerPage() {
                 <span className="text-amber-200">{validation.error}</span>
               </div>
               <p className="text-text-muted text-sm mb-4">
-                This page is opened by your device&apos;s Settings panel when
-                you click &ldquo;Connect with web login&rdquo;. If you landed
-                here directly, there&apos;s nothing to do.
+                To pair a runner, open its Settings and click Connect with web
+                login. That opens this page with the right details.
               </p>
               <div className="flex justify-end">
                 <Button

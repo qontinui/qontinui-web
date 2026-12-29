@@ -18,15 +18,14 @@ router = APIRouter()
 async def collaboration_websocket(
     websocket: WebSocket,
     project_id: str,
-    token: str,
 ) -> None:
     """WebSocket endpoint for real-time collaboration.
 
     Connection URL:
-        ws://localhost:8000/api/v1/ws/projects/{project_id}/collaboration?token=<jwt_token>
+        ws://localhost:8000/api/v1/ws/projects/{project_id}/collaboration
 
-    Query Parameters:
-        token: JWT access token for authentication
+    Auth: :func:`app.api.deps.resolve_ws_bearer` (header, ``qontinui.bearer``
+    subprotocol, the legacy ``?token=``, then the ``access_token`` cookie).
 
     Message Types (Client -> Server):
         - heartbeat: Keep connection alive
@@ -86,6 +85,4 @@ async def collaboration_websocket(
         - Rate limiting per user (60 messages per minute)
         - Message validation
     """
-    await collaboration_handler.handle_connection(
-        websocket, token=token, project_id=project_id
-    )
+    await collaboration_handler.handle_connection(websocket, project_id=project_id)

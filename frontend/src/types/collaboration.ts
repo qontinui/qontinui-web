@@ -56,10 +56,13 @@ export interface Invitation {
   email: string;
   role: MemberRole;
   invited_by: string;
-  invited_at: string;
+  created_at: string;
   expires_at: string;
   token: string;
-  status: "pending" | "accepted" | "expired" | "revoked";
+  /** Only the preview of an invitation sends its status. */
+  status?: "pending" | "accepted" | "expired" | "revoked";
+  /** Whether the email went out; null or absent when the response sent none. */
+  email_sent?: boolean | null;
 }
 
 export interface InvitationCreate {
@@ -82,18 +85,23 @@ export type PermissionLevel =
 export interface Collaborator {
   id: string;
   project_id: string;
-  user_id: string;
+  /** Null when the project is shared with an organization. */
+  user_id: string | null;
+  /** Empty when the project is shared with an organization. */
   email: string;
-  name: string | null;
+  name: string;
   permission: PermissionLevel;
   added_at: string;
-  added_by: string;
+  added_by: string | null;
+  expires_at: string | null;
+  is_expired: boolean;
 }
 
 export interface ProjectShare {
   user_id?: string;
   organization_id?: string;
-  permission: PermissionLevel;
+  permission_level: PermissionLevel;
+  expires_at?: string;
 }
 
 export type ProjectAction =

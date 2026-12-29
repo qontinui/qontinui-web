@@ -53,8 +53,7 @@ def _make_manager() -> tuple[RunnerWebSocketManager, MagicMock]:
 
     pubsub = MagicMock()
     pubsub.subscribe = AsyncMock()
-    pubsub.unsubscribe = AsyncMock()
-    pubsub.close = AsyncMock()
+    pubsub.aclose = AsyncMock()
 
     async def _listen():  # pragma: no cover - the mobile listener idles here
         if False:

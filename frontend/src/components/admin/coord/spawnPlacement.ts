@@ -18,6 +18,12 @@
  * result out.
  */
 
+import {
+  noCapableCountNotes,
+  probesMayHelp,
+  wireCount,
+} from "@/lib/runner/no-capable";
+
 export type PlacedBy = "coord" | "pin";
 
 /** Split the free-text capability field into coord's `required_capabilities`.
@@ -198,14 +204,34 @@ function describeNoEligibleDevice(body: JsonObject): SpawnRefusal {
   switch (outcome) {
     case "no_capable_device": {
       const missing = strList(body.missing_capabilities);
+      const counts = {
+        missing,
+        staleCapable: wireCount(body.stale_capable),
+        unprobedOnlineDevices: wireCount(body.unprobed_online_devices),
+      };
+      const notes = noCapableCountNotes(counts, "device");
+      // Online machines that only owe their credential probes are up already,
+      // so when a probe can change the answer the remedy is to wait for it.
+      // A capable machine gone quiet still has to be started either way.
+      const waitForProbes = probesMayHelp(counts);
+      const remedy = waitForProbes
+        ? counts.staleCapable > 0
+          ? missing.length > 0
+            ? "Spawn again once those devices have run their credential probes, or start a machine that has those capabilities."
+            : "Spawn again once those devices have run their credential probes, or start one of this tenant's machines."
+          : missing.length > 0
+            ? "Spawn again once those devices have run their credential probes, or drop the requirement."
+            : "Spawn again once those devices have run their credential probes."
+        : missing.length > 0
+          ? "Start a machine that has those capabilities, or drop the requirement."
+          : "Start one of this tenant's machines, then spawn again.";
       return noEligible(
         missing.length > 0
           ? `No online device advertises ${missing.join(", ")}`
           : "No online device of this tenant can take this session",
-        detail,
-        missing.length > 0
-          ? "Start a machine that has those capabilities, or drop the requirement."
-          : "Start one of this tenant's machines, then spawn again."
+        // The notes are sentences; they stay one segment after coord's detail.
+        [detail, notes.join(" ")].filter(Boolean).join(" · "),
+        remedy
       );
     }
     case "all_capable_offline": {

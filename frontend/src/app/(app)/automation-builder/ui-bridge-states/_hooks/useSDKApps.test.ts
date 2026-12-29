@@ -21,6 +21,7 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: toastError, info: vi.fn() },
 }));
 
+import { toast } from "sonner";
 import type { RunnerTarget } from "@/lib/runner";
 import { useSDKApps } from "./useSDKApps";
 
@@ -84,4 +85,37 @@ describe("useSDKApps over the relay", () => {
     );
     expect(relayFetch).toHaveBeenCalledTimes(1);
   });
+});
+
+describe("useSDKApps when the runner refuses over HTTP 200", () => {
+  const local: RunnerTarget = { kind: "default_local" };
+
+  beforeEach(() => {
+    loopbackFetch.mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({ success: false, error: "No connection found" }),
+          { status: 200 }
+        )
+    );
+  });
+
+  it.each(["connectToApp", "switchActive"] as const)(
+    "%s reports the reason and not success",
+    async (method) => {
+      const { result } = renderHook(() => useSDKApps(local));
+      await act(async () => {
+        await result.current[method]("http://localhost:3000");
+      });
+
+      expect(toastError).toHaveBeenCalledWith(
+        expect.stringContaining("No connection found")
+      );
+      expect(toast.success).not.toHaveBeenCalled();
+      // The list is re-read: the runner may have dropped a connection.
+      expect(loopbackFetch.mock.calls.at(-1)![0]).toContain(
+        "/ui-bridge/sdk/connections"
+      );
+    }
+  );
 });

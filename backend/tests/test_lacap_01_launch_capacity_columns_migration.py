@@ -47,9 +47,8 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     collapsed_upper,
     column_comment,
     column_info,
@@ -423,13 +422,6 @@ def test_every_op_execute_is_static_and_concurrent_ddl_is_autocommitted() -> Non
 # ---------------------------------------------------------------------------
 
 
-def _admin_url_or_skip() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no reachable Postgres at {url}; set QONTINUI_TEST_PG")
-    return url
-
-
 def _assert_columns_present(engine: Engine) -> None:
     source = _source()
     for name, _, pg_type in _EXPECTED:
@@ -469,7 +461,7 @@ def _insert_sample(engine: Engine, device: uuid.UUID, verdict: str | None) -> No
 
 
 def test_live_columns_check_and_null_semantics() -> None:
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "lacap01") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         _assert_columns_present(engine)
@@ -531,7 +523,7 @@ def test_live_rerun_skips_the_existing_check_for_any_role() -> None:
     Mutation: delete the guard's ``IF NOT EXISTS`` lookup -- the re-run's
     ``ADD CONSTRAINT`` then raises duplicate_object and alembic fails.
     """
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "lacap01s") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         run_alembic(backend_root(), db_url, "stamp", _PARENT_REVISION_ID)
@@ -561,7 +553,7 @@ def test_live_rerun_repairs_an_invalid_index_and_skips_the_existing_check() -> N
     delete the invalid-index branch (index stays INVALID), or the
     pg_constraint guard (duplicate_object on re-run).
     """
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "lacap01v") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         _assert_index_present(engine)
@@ -597,7 +589,7 @@ def _insert_tenant(conn: Connection) -> str:
 
 
 def test_live_retire_index_serves_the_hold_read() -> None:
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "lacap01i") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         _assert_index_present(engine)
@@ -654,7 +646,7 @@ def test_live_retire_index_serves_the_hold_read() -> None:
 
 
 def test_live_up_down_up_keeps_rows_and_leaves_no_residue() -> None:
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "lacap01r") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
         device = uuid.uuid4()

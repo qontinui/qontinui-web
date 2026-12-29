@@ -104,6 +104,16 @@ class DeviceConnectionResponse(BaseModel):
     session_id: str | None
 
 
+class DeviceConnectionHistoryResponse(BaseModel):
+    """One page of the device connections audit log.
+
+    ``total`` counts every row matching the filters, not the rows in the page.
+    """
+
+    connections: list[DeviceConnectionResponse]
+    total: int
+
+
 class DeviceIdentityResponse(BaseModel):
     """Response shape for ``GET /api/v1/devices/me``.
 
@@ -363,7 +373,10 @@ class DeviceCredentialOverviewRow(BaseModel):
     )
     pending_redeem: PendingRedeemPosture | None = Field(
         default=None,
-        description="The operator authorization awaiting the runner, or null.",
+        description=(
+            "The newest operator authorization the runner has not redeemed, or "
+            "null. It has lapsed once expires_at is past."
+        ),
     )
 
 

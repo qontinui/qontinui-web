@@ -54,10 +54,62 @@ export interface GateListEntry {
 
 /**
  * `GET /gates/list` — `get_gates_list`, a raw passthrough of coord's
- * `/coord/gates`: a bare array, or `{gates: [...]}`. Both are accepted
- * because no build pins which one this coord answers.
+ * `/coord/gates`: a bare array, or `{gates: [...]}` with the bound fields.
+ * Both are accepted because no build pins which one this coord answers.
+ *
+ * The bound fields say how much of the matching set `gates` is: `shown` rows
+ * (`count` is the older name), out of `total` when coord counted it exactly
+ * (`null` otherwise), and whether more matched than were returned
+ * (`truncated`). Every one may be absent on an older coord.
  */
-export type GatesListResponse = GateListEntry[] | { gates?: GateListEntry[] };
+export type GatesListResponse =
+  | GateListEntry[]
+  | {
+      gates?: GateListEntry[];
+      count?: number | null;
+      shown?: number | null;
+      total?: number | null;
+      truncated?: boolean | null;
+    };
+
+/** The filters `GET /gates/list` forwards to coord. */
+export interface GatesListQuery {
+  verdict?: string;
+  claimKind?: string;
+  resourceKey?: string;
+  limit?: number;
+}
+
+/**
+ * A `/gates/list` answer read once: its rows, how many it holds (`shown`),
+ * the exact matching total when coord sent one (else `null`), and whether
+ * more matched than were returned (`null` when the answer does not say — a
+ * bare array, or an envelope without `truncated`).
+ */
+export interface GatesListEnvelope {
+  rows: GateListEntry[];
+  shown: number;
+  total: number | null;
+  truncated: boolean | null;
+}
+
+export function gatesListEnvelope(body: GatesListResponse): GatesListEnvelope {
+  if (Array.isArray(body))
+    return { rows: body, shown: body.length, total: null, truncated: null };
+  const rows = Array.isArray(body.gates) ? body.gates : [];
+  const shown =
+    typeof body.shown === "number"
+      ? body.shown
+      : typeof body.count === "number"
+        ? body.count
+        : rows.length;
+  return {
+    rows,
+    shown,
+    total: typeof body.total === "number" ? body.total : null,
+    truncated: typeof body.truncated === "boolean" ? body.truncated : null,
+  };
+}
 
 /** Who an `operator_approval` gate's clearance is addressed to. */
 export type GateAudience = "operator" | "agent";
@@ -68,11 +120,22 @@ export interface GateContinuationCancelBody {
   reason: string;
 }
 
-/** `GET /gates/list` — the active tenant's gates, unfiltered. */
+/**
+ * `GET /gates/list` — the active tenant's gates; with no `query`, coord's
+ * default page (the newest 100 of any verdict).
+ */
 export async function fetchGatesList(
-  options: HttpOptions = {}
+  options: HttpOptions = {},
+  query: GatesListQuery = {}
 ): Promise<GatesListResponse> {
-  const url = `${OPERATIONS_BASE}/gates/list`;
+  const params = new URLSearchParams();
+  if (query.verdict !== undefined) params.set("verdict", query.verdict);
+  if (query.claimKind !== undefined) params.set("claim_kind", query.claimKind);
+  if (query.resourceKey !== undefined)
+    params.set("resource_key", query.resourceKey);
+  if (query.limit !== undefined) params.set("limit", String(query.limit));
+  const qs = params.toString();
+  const url = `${OPERATIONS_BASE}/gates/list${qs ? `?${qs}` : ""}`;
   const res = await httpClient.fetch(url, {
     ...options,
     method: "GET",

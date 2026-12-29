@@ -46,7 +46,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.deps import get_async_db
 from app.api.v1.endpoints import taste as endpoints
-from app.api.v1.endpoints.memory import MemoryPrincipal, get_memory_tenant
+from app.api.v1.endpoints.memory import get_memory_tenant
 from app.crud import taste as crud
 from app.middleware.error_handler import (
     http_exception_handler,
@@ -64,6 +64,7 @@ from app.models.taste import (
 from app.models.user import User
 from app.schemas.taste import TASTE_REASONS, TasteLabel, TasteReason, TasteSource
 from app.services.coord_identity import CoordIdentity, CoordTenant
+from app.services.memory_principal import MemoryPrincipal
 from app.services.taste_calibration import PoolImage
 
 API = "/api/v1/taste"
@@ -950,22 +951,17 @@ def test_only_the_asset_fks_count_as_a_deleted_image() -> None:
     from sqlalchemy.exc import IntegrityError
 
     class Orig(Exception):
-        def __init__(self, text: str, constraint: str | None) -> None:
-            super().__init__(text)
+        def __init__(self, constraint: str) -> None:
+            super().__init__("driver text withheld")
             self.constraint_name = constraint
 
-    def violation(name: str, *, attribute: bool) -> IntegrityError:
-        text = f'insert or update on table "taste_pairs" violates foreign key constraint "{name}"'
-        orig = Orig(text, name if attribute else None)
-        return IntegrityError("INSERT", {}, orig)
+    def violation(name: str) -> IntegrityError:
+        return IntegrityError("INSERT", {}, Orig(name))
 
-    for attribute in (True, False):
-        for name in crud.ASSET_FKS:
-            assert crud._is_asset_fk_violation(violation(name, attribute=attribute))
-        for name in ("fk_taste_pairs_labeller", "fk_taste_pairs_removed_by"):
-            assert not crud._is_asset_fk_violation(
-                violation(name, attribute=attribute)
-            ), name
+    for name in crud.ASSET_FKS:
+        assert crud._is_asset_fk_violation(violation(name))
+    for name in ("fk_taste_pairs_labeller", "fk_taste_pairs_removed_by"):
+        assert not crud._is_asset_fk_violation(violation(name)), name
 
 
 async def test_force_without_relabel_is_refused(a: Harness) -> None:

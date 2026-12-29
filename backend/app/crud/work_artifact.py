@@ -25,6 +25,13 @@ an accepted POST used to drop a corrected ``status`` on the floor whenever the
 body was already stored). When the digest differs, the head row is updated and
 a snapshot is appended in the SAME transaction.
 
+Of the metadata listed above, ``intent_refs`` alone is written only when the
+caller ASSERTED it: ``None`` means "this write says nothing about citations"
+and keeps the stored list, on both arms; ``[]`` clears it. No scanner derives
+that field, so an absent key there says nothing. The rest of that list stays
+full-replace, omitted or not. Tenancy is not in it: that comes from the
+credential, and :func:`_settle_tenant` decides what a write may move.
+
 Terminal-status contract
 ------------------------
 ``status`` is opaque free-form text. The single "done" reading is
@@ -63,7 +70,7 @@ import hashlib
 import re
 import typing
 from collections.abc import Awaitable, Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID, uuid5
@@ -74,11 +81,13 @@ from sqlalchemy import (
     Select,
     Text,
     Uuid,
+    case,
     cast,
     exists,
     false,
     func,
     literal,
+    literal_column,
     or_,
     select,
     text,
@@ -91,13 +100,19 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, load_only
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.bounded_read import KeysetPosition, SortKey
+from app.crud.work_artifact_followup_identity import (
+    _lock_followup_identity,
+    _refuse_other_owner,
+)
+from app.db.driver_errors import violated_constraint
 from app.models.work_artifact import (
     NIL_ORGANIZATION_ID,
     NOTE_TRIM_CHARS,
     OPEN_FOLLOWUP_SQL,
-    SEARCH_TSVECTOR_SQL,
+    SPAWNED_FOLLOWUP_RELATION,
     SPEC_ARTIFACT_KINDS,
     TERMINAL_STATUSES,
     UNCLAIMED_FOLLOWUP_SQL,
@@ -549,12 +564,20 @@ def _search_predicate(q: str) -> ColumnElement[bool]:
     metacharacters escaped so ``%`` and ``_`` match themselves rather than
     everything.
 
-    The slug arm is unindexed, and it is gated on :func:`_slug_needle`
-    judging the input identifier-shaped — which is not only about matching
-    too much. A leading-wildcard ``ILIKE`` that no index can serve, OR-ed
-    with the full-text arm, leaves the planner nothing to combine and costs
-    the GIN arm its index too; the gate is what keeps an ordinary prose query
-    on the indexed path.
+    Each arm has its own GIN index
+    (``plan_library_13_search_tsv_and_slug_trgm``), so the OR is a BitmapOr
+    of two index scans rather than a filter evaluated per row. The full-text
+    arm matches the STORED ``search_tsv`` (``ix_work_artifacts_search_tsv``)
+    — never ``to_tsvector(...)`` of the body, which re-parsed every ~26 KB
+    body on any plan that left the old expression index (20-32 s per request
+    on prod, for rare, zero-hit and common terms alike, with or without the
+    slug arm). Because the value is stored, even a plan that does NOT use the
+    index — a seq-scan count for a term most rows carry, a keyset walk that
+    filters — reads a vector instead of parsing. The slug arm's
+    leading-wildcard ``ILIKE`` is served by the trigram index
+    ``ix_work_artifacts_slug_trgm``; :func:`_slug_needle`'s 3-character floor
+    is also the shortest needle a trigram index can serve. The gate is about
+    matching too much, not about cost.
 
     A ``q`` that leaves neither arm anything to ask for — whitespace, bare
     glue, or a needle too short to be an identifier — matches NOTHING, the
@@ -565,16 +588,17 @@ def _search_predicate(q: str) -> ColumnElement[bool]:
     arms: list[ColumnElement[bool]] = []
     words = _full_text_query(q)
     if words:
-        # Spelled to match ix_work_artifacts_search's indexed expression.
-        # A ``TextClause`` is a boolean SQL expression here, which the stubs
-        # cannot know; ``or_`` accepts it at runtime exactly as ``where`` does.
-        # (`typing.cast`, not the bare name — `cast` is SQLAlchemy's in this
-        # module.) The OR list is parenthesised by ``BooleanClauseList`` when
-        # it is AND-ed with the other filters, not by anything asked for here.
-        full_text = text(
-            f"{SEARCH_TSVECTOR_SQL} @@ plainto_tsquery('english', :plan_lib_q)"
-        ).bindparams(plan_lib_q=words)
-        arms.append(typing.cast("ColumnElement[bool]", full_text))
+        # The stored column, so ix_work_artifacts_search_tsv can serve it and
+        # no plan parses a body. Read off the Table: it is deliberately not a
+        # mapped attribute (see the model). The regconfig is explicit for the
+        # same reason the generation expression's is: the one-argument form
+        # reads ``default_text_search_config``. The OR list is parenthesised
+        # by ``BooleanClauseList`` when it is AND-ed with the other filters.
+        arms.append(
+            WorkArtifact.__table__.c.search_tsv.bool_op("@@")(
+                func.plainto_tsquery(literal_column("'english'::regconfig"), words)
+            )
+        )
     needle = _slug_needle(q)
     if needle:
         arms.append(
@@ -598,6 +622,8 @@ def _apply_filters(
     intent_ref: str | None = None,
     slug: str | None = None,
     spec_ref: str | None = None,
+    tenant_id: UUID | None = None,
+    tenant_source: str | None = None,
 ) -> Select:
     """Apply the shared list/count filters to a statement.
 
@@ -658,6 +684,26 @@ def _apply_filters(
         # Exact; ``uq_work_artifacts_spec_ref`` makes it at most one row per
         # organization scope.
         stmt = stmt.where(WorkArtifact.spec_ref == spec_ref)
+    if tenant_id is not None:
+        # Which COORD TENANT the row belongs to — a different axis from
+        # ``org_id`` above, which is access scope and is ALWAYS applied. This
+        # narrows WITHIN the caller's organization; it never widens it.
+        stmt = stmt.where(WorkArtifact.tenant_id == tenant_id)
+    if tenant_source is not None:
+        # The separate door for the rows a ``tenant_id`` filter cannot name.
+        # A ``tenant_id=None`` ARGUMENT means "no tenant filter", never "the
+        # NULL tenant" — collapsing the two would make an absent filter
+        # indistinguishable from a filter for absence — so
+        # ``tenant_source="unknown"`` is how a caller asks for the
+        # unattributed population.
+        #
+        # By CONVENTION the two write sites pair ``unknown`` with a NULL
+        # ``tenant_id``, so today that filter selects exactly the null-tenant
+        # rows. It is a convention and not an invariant: no CHECK links the
+        # columns, and a direct SQL fix-up or a future ``derived_*`` writer
+        # could break the pairing. Do not read this filter as a guarantee
+        # about ``tenant_id``; it is a filter on ``tenant_source``.
+        stmt = stmt.where(WorkArtifact.tenant_source == tenant_source)
     return stmt
 
 
@@ -675,6 +721,8 @@ async def list_artifacts(
     slug: str | None = None,
     spec_ref: str | None = None,
     after: KeysetPosition | None = None,
+    tenant_id: UUID | None = None,
+    tenant_source: str | None = None,
     limit: int = 50,
 ) -> tuple[list[WorkArtifact], int]:
     """A filtered page of artifacts, newest-CAPTURED first, plus the exact
@@ -705,6 +753,8 @@ async def list_artifacts(
         intent_ref=intent_ref,
         slug=slug,
         spec_ref=spec_ref,
+        tenant_id=tenant_id,
+        tenant_source=tenant_source,
     )
 
     count_stmt = _apply_filters(
@@ -719,6 +769,8 @@ async def list_artifacts(
         intent_ref=intent_ref,
         slug=slug,
         spec_ref=spec_ref,
+        tenant_id=tenant_id,
+        tenant_source=tenant_source,
     )
     if after is not None:
         # The row comparison IS the sort: ``(created_at, id) < (k, i)`` under
@@ -889,9 +941,28 @@ def resolve_scan_target(
 async def list_versions(
     db: AsyncSession, artifact_id: UUID
 ) -> list[WorkArtifactVersion]:
-    """Every snapshot of an artifact, oldest first."""
+    """Every snapshot of an artifact, oldest first, WITHOUT its body.
+
+    Metadata only: a long-lived plan has well over a hundred snapshots, and
+    loading every body could let a few parallel detail reads exhaust the
+    web process's memory. ``raiseload=True`` makes a later ``.body`` read on these
+    rows raise instead of lazy-loading it back one row at a time.
+    :func:`get_version` returns one snapshot with its body.
+    """
     stmt = (
         select(WorkArtifactVersion)
+        .options(
+            load_only(
+                WorkArtifactVersion.id,
+                WorkArtifactVersion.document_id,
+                WorkArtifactVersion.version_number,
+                WorkArtifactVersion.content_sha256,
+                WorkArtifactVersion.change_description,
+                WorkArtifactVersion.created_by,
+                WorkArtifactVersion.created_at,
+                raiseload=True,
+            )
+        )
         .where(WorkArtifactVersion.document_id == artifact_id)
         .order_by(WorkArtifactVersion.version_number)
     )
@@ -980,6 +1051,10 @@ async def list_edges(
     ``"incoming"`` when it is the ``to_id``, and ``peer`` is the artifact at
     the far end (``None`` should not happen — the FKs cascade — but the read
     tolerates it rather than 500ing).
+
+    A peer carries its identity only (``id``, ``kind``, ``slug``, ``title``).
+    Nothing bounds the number of edges, so the peers' head bodies are never
+    loaded, and reading any other column off a peer raises.
     """
     stmt = (
         select(WorkArtifactEdge)
@@ -1009,7 +1084,19 @@ async def list_edges(
     peers = {
         row.id: row
         for row in (
-            await db.execute(select(WorkArtifact).where(WorkArtifact.id.in_(peer_ids)))
+            await db.execute(
+                select(WorkArtifact)
+                .options(
+                    load_only(
+                        WorkArtifact.id,
+                        WorkArtifact.kind,
+                        WorkArtifact.slug,
+                        WorkArtifact.title,
+                        raiseload=True,
+                    )
+                )
+                .where(WorkArtifact.id.in_(peer_ids))
+            )
         )
         .scalars()
         .all()
@@ -1085,6 +1172,9 @@ class _HeadMetadata:
     ``kind`` / ``kind_locked`` are identity (the kind-lock contract) and
     ``body`` / ``content_sha256`` / ``current_version`` are content, so none
     of them belongs here.
+
+    ``intent_refs`` is ``None`` when this write did not assert it: the stored
+    list is kept. ``[]`` is an assertion, and clears it.
     """
 
     title: str
@@ -1092,21 +1182,147 @@ class _HeadMetadata:
     source_path: str | None
     work_unit_slug: str | None
     repos: list[str]
-    intent_refs: list[str]
+    intent_refs: list[str] | None
     authored_at: datetime | None
     captured_by: str
+    #: Which coord TENANT the writing credential asserted, and HOW that was
+    #: established. Head metadata rather than identity: this phase records
+    #: the axis, it does not key on it (plan
+    #: ``2026-09-22-the-plan-corpus-has-no-tenant-axis-...``, P1/P2). Both
+    #: default so every existing caller keeps compiling. On an INSERT that
+    #: writes the honest ``unknown``; on an UPDATE it asserts nothing and
+    #: :func:`_settle_tenant` preserves whatever the row already holds.
+    tenant_id: UUID | None = None
+    tenant_source: str = "unknown"
 
 
-def _assign_head_metadata(existing: WorkArtifact, metadata: _HeadMetadata) -> bool:
-    """Write ``metadata`` onto the head row; ``True`` when any field moved.
+def _settle_tenant(existing: WorkArtifact, metadata: _HeadMetadata) -> _HeadMetadata:
+    """Decide the head row's tenancy from what the incoming write ASSERTS.
+
+    Plan
+    ``2026-09-22-the-plan-corpus-has-no-tenant-axis-so-a-multi-bound-device-cannot-scope-its-plans``
+    Phase 3. Four cases, and each one is a claim about evidence rather than a
+    preference:
+
+    ===================  ===============  ====================================
+    incoming asserts     row holds        result
+    ===================  ===============  ====================================
+    nothing              anything         **unchanged** — see below
+    a tenant             nothing          that tenant, ``declared`` (healing)
+    a tenant             the same one     that tenant, ``declared``
+    a tenant             a DIFFERENT one  that tenant, ``ambiguous``
+    ===================  ===============  ====================================
+
+    **"Nothing asserted" must not overwrite what the row already knows, and
+    that is the case most easily got wrong.** ``tenant_source = 'unknown'`` on
+    an incoming write means *this writer could not attribute a tenant* — coord
+    mints ``Claims.tenant_id`` as an ``Option``, so a tenant-less device token
+    is an ordinary credential. It does not mean *this row has no tenant*.
+    Letting it through would make any unattributed re-scan blank a
+    ``declared`` row back to ``unknown``, and — worse — silently CLEAR a
+    contested flag, erasing the one record of the collision this phase exists
+    to surface. Absence is not evidence of absence; that is the same
+    ``silent-empty-is-unknown`` reading applied to a column.
+
+    **Why the cross-tenant case is detected HERE and nowhere else.**
+    ``uq_work_artifacts_identity`` is UNIQUE over ``(organization, kind, slug,
+    source_repo)``, so two tenants' copies of one stem cannot coexist as two
+    rows to be found by a query — they arrive as two writes to ONE row, each
+    overwriting the last. That is why the fusion was silent: the act destroys
+    its own evidence. This function runs at the moment both values are in hand.
+
+    **The predicate is the shared IDENTITY, not differing bytes.** Two tenants
+    that push byte-identical copies are contested too: nothing was lost yet,
+    but one row cannot belong to both, and Phase 4's re-key has to split it
+    either way. ``ambiguous`` therefore says "more than one tenant wrote this
+    row", never "a body was overwritten".
+
+    **It records; it does not arbitrate.** The incoming tenant still wins the
+    row, exactly as the incoming body does. Nothing is refused and no existing
+    behaviour moves — arbitration is a content judgement and belongs to the
+    operator, and re-keying identity so the two stop colliding at all is
+    Phase 4, gated on this measurement.
+
+    ``ambiguous`` LATCHES: once contested, a row stays contested. A later push
+    from ONE tenant cannot clear it — that push is byte-indistinguishable from
+    the one that raised it, and a flag that clears on the next re-scan is not
+    a measurement.
+
+    ⚠️ **Nothing ships that can clear it.** No write clears the flag by
+    design, and there is no ``PATCH .../tenant`` door. Settling a contest is a
+    content judgement that belongs with Phase 4's disposition work; until then
+    the flag is a durable finding, which is what a gate needs it to be. Do not
+    read "latches" as "until someone settles it" — there is no someone yet.
+
+    **The predicate is "asserts nothing", which is BOTH columns, not just the
+    id.** A caller that passes ``tenant_id=X`` beside
+    ``tenant_source='unknown'`` is not asserting a tenant — it is saying it
+    could not attribute one — and letting that reach the healing branch would
+    write a non-null tenant stamped ``unknown``, a pairing
+    :func:`count_unattributed_tenants` would then count as unattributed
+    forever. The ``unknown`` <-> NULL pairing is a CONVENTION (see
+    :func:`_apply_filters`), so this function must not silently depend on it.
+    """
+    incoming = metadata.tenant_id
+    if incoming is None or metadata.tenant_source == "unknown":
+        # Preserve. The row's existing attribution is better evidence than
+        # this writer's silence.
+        return replace(
+            metadata,
+            tenant_id=existing.tenant_id,
+            tenant_source=existing.tenant_source,
+        )
+
+    held = existing.tenant_id
+    contested = (held is not None and held != incoming) or (
+        existing.tenant_source == "ambiguous"
+    )
+    if contested:
+        return replace(metadata, tenant_source="ambiguous")
+    return metadata
+
+
+def _may_move_tenancy(existing: WorkArtifact, metadata: _HeadMetadata) -> bool:
+    """Whether :func:`_settle_tenant` could write a tenancy the row lacks.
+
+    Read BEFORE any row lock, so it only decides whether to TAKE one: a write
+    that asserts nothing, or exactly the attribution the row already holds,
+    leaves the tenant columns clean and needs no lock. The SOURCE counts too:
+    upgrading a ``derived_*`` row to ``declared`` from a stale read would
+    clear a contest raised in between. ``ambiguous`` latches, so the holder
+    re-asserting itself onto it moves nothing.
+    """
+    if metadata.tenant_id is None or metadata.tenant_source == "unknown":
+        return False
+    if existing.tenant_id != metadata.tenant_id:
+        return True
+    return existing.tenant_source not in ("ambiguous", metadata.tenant_source)
+
+
+def _assign_head_metadata(
+    existing: WorkArtifact, metadata: _HeadMetadata
+) -> tuple[bool, bool]:
+    """Write ``metadata`` onto the head row; ``(metadata_moved, tenant_moved)``.
+
+    The two are reported apart because they mean different things to a reader:
+    ``metadata_moved`` is a change to what the artifact SAYS, while
+    ``tenant_moved`` alone is the corpus learning who wrote it.
 
     Fields that already hold the incoming value are not re-assigned, so an
     identical re-post leaves the row clean — the caller reads the return
     value, not the session's dirty state, and does not commit for nothing.
     ``captured_by`` is among them on purpose: it records the door that last
     ASSERTED this metadata, which is exactly what a metadata-only write is.
+    The one exception among them is ``intent_refs``: ``None`` means not
+    asserted, so the stored list is kept, is not a move, and may have been
+    asserted by an earlier door than the one ``captured_by`` names.
+
+    The ONE choke point both upsert arms pass through, which is why the
+    cross-tenant detection hangs off it (:func:`_settle_tenant`) rather than
+    being repeated in each arm — the same reason ``_HeadMetadata`` exists.
     """
-    moved = False
+    metadata = _settle_tenant(existing, metadata)
+    metadata_moved = False
     for field, value in (
         ("title", metadata.title),
         ("status", metadata.status),
@@ -1117,10 +1333,17 @@ def _assign_head_metadata(existing: WorkArtifact, metadata: _HeadMetadata) -> bo
         ("authored_at", metadata.authored_at),
         ("captured_by", metadata.captured_by),
     ):
+        if field == "intent_refs" and value is None:
+            continue
         if getattr(existing, field) != value:
             setattr(existing, field, value)
-            moved = True
-    return moved
+            metadata_moved = True
+    held = (existing.tenant_id, existing.tenant_source)
+    tenant_moved = held != (metadata.tenant_id, metadata.tenant_source)
+    if tenant_moved:
+        existing.tenant_id = metadata.tenant_id
+        existing.tenant_source = metadata.tenant_source
+    return metadata_moved, tenant_moved
 
 
 async def _settle_unchanged_digest(
@@ -1133,7 +1356,7 @@ async def _settle_unchanged_digest(
     """Finish an upsert whose body already matches the stored digest.
 
     No version bump and no snapshot — the version log is the body's history.
-    Two things ARE written:
+    Three things ARE written:
 
     * the head metadata, when any of it differs (this is the ``changed`` the
       caller reports, and the ``X-Artifact-Unchanged`` header follows it);
@@ -1141,23 +1364,32 @@ async def _settle_unchanged_digest(
       The lock records that a caller ASSERTED this kind; that assertion is
       independent of whether the body changed, and dropping it on a re-post
       would let the very next scan un-stick a correction. It is identity,
-      not content, so it does NOT flip ``changed``.
+      not content, so it does NOT flip ``changed``;
+    * the tenant attribution, when this write asserts one the row lacks. It
+      does NOT flip ``changed`` either, and on its own it leaves
+      ``updated_at`` alone: the first re-push after the tenant axis lands
+      attributes the whole corpus, and stamping each row would report every
+      unchanged plan as edited that day (``since=``, the "Updated" column,
+      the capture-health recency).
 
     ``updated_at`` is stamped explicitly when metadata moved, the same way
     the full-replace arm stamps it; the column's ``onupdate`` stamps it on
     a lock-only write as well, because that is still an UPDATE of the row.
     An identical re-post issues no UPDATE at all and leaves it alone.
     """
-    metadata_moved = _assign_head_metadata(existing, metadata)
+    metadata_moved, tenant_moved = _assign_head_metadata(existing, metadata)
+    lock_asserted = not kind_is_heuristic and not existing.kind_locked
     if metadata_moved:
         existing.updated_at = datetime.now(UTC)
-    lock_asserted = not kind_is_heuristic and not existing.kind_locked
+    elif tenant_moved and not lock_asserted:
+        # Send the stored value explicitly, or the column's ``onupdate`` fires.
+        flag_modified(existing, "updated_at")
     if lock_asserted:
         existing.kind_locked = True
     # The rating is NOT refreshed here: an unchanged body cannot move it, and a
     # stale one (an older rubric) is healed by ``rerate_stale_plan_difficulty``,
     # which — unlike an ORM write here — leaves ``updated_at`` alone.
-    if metadata_moved or lock_asserted:
+    if metadata_moved or tenant_moved or lock_asserted:
         await db.commit()
         await db.refresh(existing)
     return existing, False, metadata_moved
@@ -1183,6 +1415,8 @@ async def upsert_artifact(
     created_by: str | None = None,
     kind_is_heuristic: bool = False,
     intent_refs: list[str] | None = None,
+    tenant_id: UUID | None = None,
+    tenant_source: str = "unknown",
 ) -> tuple[WorkArtifact, bool, bool]:
     """Insert-or-update by the functional unique key.
 
@@ -1198,10 +1432,15 @@ async def upsert_artifact(
       ``(row, False, changed_metadata)``. A byte-identical re-post is a
       full no-op → ``(row, False, False)``. ``kind_locked`` (see below) is
       written on this arm too, but it is an assertion about identity rather
-      than content and does NOT count as ``changed``.
+      than content and does NOT count as ``changed``; neither does a
+      tenant attribution the row lacked.
     * An existing key with different content bumps ``current_version``,
       rewrites the head row's metadata and appends a snapshot in the same
       transaction → ``(row, False, True)``.
+
+    ``intent_refs=None`` (the default) means the caller did not assert it: an
+    existing row keeps its stored list and a new row starts at ``[]``. A list,
+    ``[]`` included, is stored as sent.
 
     Both arms write the metadata through ONE helper so they cannot drift:
     the incident this repairs was a corrected ``status`` POSTed against an
@@ -1265,6 +1504,8 @@ async def upsert_artifact(
             intent_refs=list(intent_refs or []),
             authored_at=authored_at,
             captured_by=captured_by,
+            tenant_id=tenant_id,
+            tenant_source=tenant_source,
             current_version=1,
         )
         assign_difficulty(artifact)
@@ -1323,23 +1564,29 @@ async def upsert_artifact(
         source_path=source_path,
         work_unit_slug=work_unit_slug,
         repos=list(repos),
-        intent_refs=list(intent_refs or []),
+        intent_refs=None if intent_refs is None else list(intent_refs),
         authored_at=authored_at,
         captured_by=captured_by,
+        tenant_id=tenant_id,
+        tenant_source=tenant_source,
     )
 
-    if existing.content_sha256 == digest:
+    if existing.content_sha256 == digest and not _may_move_tenancy(existing, metadata):
         # The body's 304-equivalent: no version bump, no snapshot. The
         # metadata and the kind lock are still settled — see the helper.
         return await _settle_unchanged_digest(
             db, existing, metadata=metadata, kind_is_heuristic=kind_is_heuristic
         )
 
-    # Content differs, so a version row is about to be appended. Take a row
-    # lock and re-read first: two writers that both saw current_version=1
-    # would both try to insert version 2 and one would die on
+    # Content differs, so a version row is about to be appended — or this write
+    # may move the row's tenancy. Take a row lock and re-read first. For
+    # content: two writers that both saw current_version=1 would both try to
+    # insert version 2 and one would die on
     # uq_work_artifact_versions_doc_version. Under the lock the loser sees
     # the winner's digest and either settles metadata-only or bumps to 3.
+    # For tenancy: two tenants that both read an unattributed row would both
+    # "heal" it, the last commit reading ``declared`` with the contest never
+    # recorded — or naming one tenant on the other's body.
     await db.refresh(existing, with_for_update=True)
     if existing.content_sha256 == digest:
         return await _settle_unchanged_digest(
@@ -1614,6 +1861,116 @@ async def set_artifact_kind(
     return artifact
 
 
+#: The unique indexes that ARE an edge's identity
+#: (``plan_library_12_followup_identity_is_the_note``). A violation of one of
+#: them means a racing writer recorded the same edge between this writer's
+#: lookup and its write; a violation of anything else - a foreign key to a
+#: deleted artifact, a CHECK - is not that, and is never reported as a
+#: duplicate. ``tests/test_plan_library_followups.py`` pins every name to the
+#: model's, so a rename there cannot silently turn the classification off.
+_EDGE_IDENTITY_INDEXES: frozenset[str] = frozenset(
+    {
+        "uq_work_artifact_edges_from_to_relation_non_followup",
+        "uq_work_artifact_edges_owned_followup",
+        "uq_work_artifact_edges_open_followup",
+    }
+)
+
+
+async def _find_existing_edge(
+    db: AsyncSession,
+    *,
+    from_id: UUID,
+    to_id: UUID | None,
+    relation: str,
+    note: str | None,
+) -> WorkArtifactEdge | None:
+    """The stored edge a write of ``(from_id, to_id, relation, note)`` repeats.
+
+    **A follow-up is looked up by its NOTE, whatever its state or owner.** For
+    :data:`SPAWNED_FOLLOWUP_RELATION` the key is ``(from_id, relation,
+    btrim(note))`` with NO ``to_id`` predicate, so an open row, a claimed row
+    and a resolved one are all found by what they say, for the one-ended post
+    and the two-ended post alike. That is wider than anything the database
+    enforces: it keys OPEN rows by ``(source, note)``
+    (``uq_work_artifact_edges_open_followup``) and OWNED rows by ``(source,
+    owner, note)`` (``uq_work_artifact_edges_owned_followup``), and relates
+    neither an open row to an owned one nor two owned rows with different
+    owners. Across those populations the note is the identity only because every
+    writer comes through here, under :func:`_lock_followup_identity`.
+
+    BOTH sides are trimmed in SQL, with :data:`NOTE_TRIM_CHARS` bound as a
+    parameter, rather than trimming the incoming note in Python: Python's
+    ``str.strip()`` also eats unicode whitespace and one-argument ``btrim`` eats
+    only spaces, and a lookup that disagrees with the guard indexes about what
+    counts as the same note misses a row the index then refuses to insert,
+    turning an idempotent re-post into a 500.
+
+    **The set bound here is the intended one; the guard indexes may trim with a
+    different one.** Their SQL literal (``NOTE_TRIM_SQL``) writes the vertical tab
+    as an escape that PostgreSQL 16 does not define (it reads the letter ``v``)
+    and PostgreSQL 18.6 does, per coord finding
+    c82b4ab4-ff65-4f24-b05b-3aebcecf10cb; the guards of a database trim with the
+    set of the server that created them, and production's server version was not
+    checked. See :data:`app.models.work_artifact.NOTE_TRIM_CHARS` for the
+    evidence and for a third consequence, for the blank-note CHECK. On 16 the
+    guard indexes trim a letter ``v`` and not a vertical tab, and this lookup the
+    reverse: a note that differs from a stored one only by a leading or trailing
+    ``v`` misses this lookup and then trips the guard index; :func:`create_edge`
+    re-raises that ``IntegrityError`` (a 500), because the retried lookup finds
+    nothing either. A note that differs only by a vertical tab is folded onto the
+    stored row here, which the indexes alone would not do. Where the sets agree
+    (18.6) neither happens. Pre-existing, and recorded as coord finding
+    c82b4ab4-ff65-4f24-b05b-3aebcecf10cb and as a spawned_followup edge
+    00953325-ae1e-40a2-be4e-e441e08f452b on the plan
+    2026-11-08-a-plan-can-own-many-followups-from-one-source-plan; no plan or work
+    unit owns the fix yet; not changed here.
+
+    Ordered: the REQUESTED owner's row first (a two-ended post only), then an
+    OWNED row, then ``created_at, id``. A corpus can hold an open copy beside
+    the owned row it duplicates (re-posting a claimed note used to insert one),
+    and the answer for that pair must be the owned row, not whichever the
+    planner happens to return first. It can also hold one note owned by TWO
+    artifacts - an open copy beside an owned row, claimed by a second owner,
+    which the claim route allows because identity is ``(source, owner, note)``
+    - and a two-ended re-post by either owner must find its OWN row and be
+    idempotent, not be refused as claimed by the other one, whichever row is
+    older. A one-ended post names no owner, so it reads the oldest owned row.
+
+    Every other relation is identified by its ``(from_id, to_id, relation)``
+    triple, which ``uq_work_artifact_edges_from_to_relation_non_followup``
+    keeps unique.
+    """
+    if relation == SPAWNED_FOLLOWUP_RELATION:
+        requested_owner_first = (
+            [case((WorkArtifactEdge.to_id == to_id, 0), else_=1)]
+            if to_id is not None
+            else []
+        )
+        stmt = (
+            select(WorkArtifactEdge)
+            .where(
+                WorkArtifactEdge.from_id == from_id,
+                WorkArtifactEdge.relation == relation,
+                func.btrim(WorkArtifactEdge.note, NOTE_TRIM_CHARS)
+                == func.btrim(note or "", NOTE_TRIM_CHARS),
+            )
+            .order_by(
+                *requested_owner_first,
+                WorkArtifactEdge.to_id.is_(None),
+                WorkArtifactEdge.created_at,
+                WorkArtifactEdge.id,
+            )
+        )
+    else:
+        stmt = select(WorkArtifactEdge).where(
+            WorkArtifactEdge.from_id == from_id,
+            WorkArtifactEdge.to_id == to_id,
+            WorkArtifactEdge.relation == relation,
+        )
+    return (await db.execute(stmt)).scalars().first()
+
+
 async def create_edge(
     db: AsyncSession,
     *,
@@ -1626,13 +1983,31 @@ async def create_edge(
 ) -> tuple[WorkArtifactEdge, bool]:
     """Create one edge, or return the existing identical one.
 
-    Returns ``(edge, created)``. Re-posting the same
-    ``(from, to, relation)`` triple is idempotent rather than a 409 — the
-    library is fed by repeatable scans.
+    Returns ``(edge, created)``. Re-posting an edge is idempotent rather than a
+    409 - the library is fed by repeatable scans. What "the same edge" means
+    depends on the relation (:func:`_find_existing_edge`):
+
+    * every relation but the follow-up: the ``(from, to, relation)`` triple;
+    * ``spawned_followup``: ``(from, relation, note)`` - looked up whoever owns
+      it and whatever its state. A source may therefore have several follow-ups
+      with ONE owner (different notes), and re-posting the note of a CLAIMED
+      follow-up returns the claimed row instead of inserting an open copy
+      beside it.
+
+    **The lookup and the insert of a follow-up are serialized per ``(source,
+    note)``.** The first thing a follow-up post does is take
+    :func:`_lock_followup_identity`, and it holds it until its transaction ends.
+    The database keys open follow-ups by ``(source, note)`` and owned ones by
+    ``(source, owner, note)`` and relates nothing across them, so without the
+    lock two posts of one finding - for different owners, or one one-ended and
+    one owned - would both miss in the lookup and both insert. With it the
+    second waits for the first to commit and its lookup finds the row. Writers
+    that bypass this function (raw SQL) and open copies an earlier build left
+    beside owned rows are outside it.
 
     ``on_write(edge, created)``, when given, runs INSIDE the same transaction,
     after the new row is flushed (``created``) or the existing one found, and
-    before the commit — so what it adds commits or rolls back WITH the edge. It
+    before the commit - so what it adds commits or rolls back WITH the edge. It
     returns whether it wrote anything; on an existing row nothing is committed
     unless it did.
     The follow-up door uses it to write a new follow-up's anchors and size
@@ -1647,58 +2022,63 @@ async def create_edge(
     relation; the endpoint checks it first so the caller gets a 422 naming the
     relation rather than an IntegrityError 500.
 
-    **Idempotency for the one-ended form is keyed on the NOTE.** The shipped
-    ``UNIQUE (from_id, to_id, relation)`` cannot see these rows — SQL NULLs are
-    distinct, so every open follow-up is unique to it whatever it says. Keying
-    the dedup on ``(from_id, relation, btrim(note))`` — matching the partial
-    index ``uq_work_artifact_edges_open_followup`` exactly — keeps two DIFFERENT
-    follow-ups off one plan legal (a plan can surface several) while collapsing
-    a re-post of the same finding onto the existing row.
+    **A one-ended post is answered with the stored row, whatever its state** -
+    open, claimed by some artifact, or resolved.
+
+    **A two-ended follow-up post must agree with the stored row's owner.** The
+    same finding already owned by ``to_artifact`` is idempotent. Otherwise the
+    refusal names the real condition, never a guess:
+    :class:`~app.crud.work_artifact_followup_identity.FollowupAlreadyClaimed` (owned by ANOTHER artifact - names it),
+    :class:`~app.crud.work_artifact_followup_identity.FollowupExistsUnowned` (still open: claim it with ``PATCH
+    /plan-library/edges/{id}`` instead of posting it again) or
+    :class:`~app.crud.work_artifact_followup_identity.FollowupResolved` (closed by a resolution). Claiming from a POST
+    is deliberately not offered: it would add a second door that moves
+    ownership beside the one-way claim route.
+
+    The write runs under a SAVEPOINT. A racing writer that recorded the same
+    edge between the lookup and the INSERT - another relation's duplicate triple,
+    or a follow-up written outside this function - trips one of the identity
+    indexes (:data:`_EDGE_IDENTITY_INDEXES`); only the savepoint rolls back - a plain
+    ``rollback()`` would also discard everything the caller's transaction
+    already held - and the lookup runs again. Any other ``IntegrityError``, or
+    one whose edge cannot then be found, is re-raised as it is.
     """
-    if to_artifact is None:
-        # The note is the identity here, so it is also the dedup key. BOTH
-        # sides are trimmed in SQL with :data:`NOTE_TRIM_CHARS` — the exact
-        # expression ``uq_work_artifact_edges_open_followup`` indexes — rather
-        # than trimming the incoming note in Python. Two trims that disagree
-        # (Python's ``str.strip()`` also eats unicode whitespace; one-argument
-        # ``btrim`` eats only spaces) would let the lookup miss a row the index
-        # then refuses to insert, turning an idempotent re-post into a 500.
-        stmt = select(WorkArtifactEdge).where(
-            WorkArtifactEdge.from_id == from_artifact.id,
-            WorkArtifactEdge.to_id.is_(None),
-            WorkArtifactEdge.relation == relation,
-            func.btrim(WorkArtifactEdge.note, NOTE_TRIM_CHARS)
-            == func.btrim(note or "", NOTE_TRIM_CHARS),
-        )
-    else:
-        stmt = select(WorkArtifactEdge).where(
-            WorkArtifactEdge.from_id == from_artifact.id,
-            WorkArtifactEdge.to_id == to_artifact.id,
-            WorkArtifactEdge.relation == relation,
-        )
-    found = (await db.execute(stmt)).scalars().first()
+    from_id = from_artifact.id
+    to_id = to_artifact.id if to_artifact is not None else None
+
+    if relation == SPAWNED_FOLLOWUP_RELATION:
+        await _lock_followup_identity(db, from_id=from_id, note=note)
+
+    found = await _find_existing_edge(
+        db, from_id=from_id, to_id=to_id, relation=relation, note=note
+    )
     if found is not None:
-        return await _settle_found_edge(db, found, on_write)
+        return await _settle_found_edge(db, found, to_id, on_write)
 
     edge = WorkArtifactEdge(
-        from_id=from_artifact.id,
-        to_id=to_artifact.id if to_artifact is not None else None,
+        from_id=from_id,
+        to_id=to_id,
         relation=relation,
         note=note,
         created_by=created_by,
     )
-    db.add(edge)
     try:
-        if on_write is not None:
+        async with db.begin_nested():
+            db.add(edge)
             await db.flush()
-            await on_write(edge, True)
-        await db.commit()
-    except IntegrityError:
-        await db.rollback()
-        found = (await db.execute(stmt)).scalars().first()
-        if found is None:  # pragma: no cover — the row must exist now
+            if on_write is not None:
+                await on_write(edge, True)
+    except IntegrityError as exc:
+        constraint = violated_constraint(exc)
+        if constraint is not None and constraint not in _EDGE_IDENTITY_INDEXES:
             raise
-        return await _settle_found_edge(db, found, on_write)
+        found = await _find_existing_edge(
+            db, from_id=from_id, to_id=to_id, relation=relation, note=note
+        )
+        if found is None:
+            raise
+        return await _settle_found_edge(db, found, to_id, on_write)
+    await db.commit()
     await db.refresh(edge)
     return edge, True
 
@@ -1706,10 +2086,18 @@ async def create_edge(
 async def _settle_found_edge(
     db: AsyncSession,
     found: WorkArtifactEdge,
+    to_id: UUID | None,
     on_write: Callable[[WorkArtifactEdge, bool], Awaitable[bool]] | None,
 ) -> tuple[WorkArtifactEdge, bool]:
     """An idempotent re-post landed on ``found``: let ``on_write`` see it,
-    and commit only when it reports a write."""
+    and commit only when it reports a write.
+
+    A two-ended follow-up post is first checked against the stored owner
+    (:func:`_refuse_other_owner`), so a refused post never fills anchors on a
+    row it does not own.
+    """
+    if found.relation == SPAWNED_FOLLOWUP_RELATION and to_id is not None:
+        _refuse_other_owner(found, to_id)
     if on_write is None:
         return found, False
     if await on_write(found, False):
@@ -1721,43 +2109,6 @@ async def _settle_found_edge(
 # ===========================================================================
 # Open follow-ups (Phase 7) — the ONE-ENDED edge, read back
 # ===========================================================================
-
-
-class FollowupAlreadyClaimed(Exception):
-    """Someone already named the artifact that owns this follow-up.
-
-    Claiming is a one-way transition (open → owned) and it is NOT idempotent
-    across different targets: silently re-pointing a claimed follow-up at a
-    second artifact would erase the first claim with no trace, and the two
-    callers would each believe they own the work. Surfaced as a 409 naming the
-    current owner so the loser can look at it and decide.
-    """
-
-    def __init__(self, *, edge_id: UUID, to_id: UUID) -> None:
-        self.edge_id = edge_id
-        self.to_id = to_id
-        super().__init__(
-            f"follow-up edge {edge_id} is already claimed by artifact {to_id}"
-        )
-
-
-class FollowupResolved(Exception):
-    """The follow-up was already closed by a resolution, so it cannot be claimed.
-
-    A resolved follow-up (``fixing`` — a PR holds it — or one of the resting
-    states) left the open queue through its resolution; pointing an artifact
-    at it as well would give it two ways out. Surfaced as a 409 naming the
-    resolution: reopen it first (``POST /plan-library/edges/{id}/resolution``
-    ``{"resolution": "open", ...}``) if an artifact should own it instead.
-    """
-
-    def __init__(self, *, edge_id: UUID, resolution: str) -> None:
-        self.edge_id = edge_id
-        self.resolution = resolution
-        super().__init__(
-            f"follow-up edge {edge_id} is resolved ({resolution}); "
-            "it cannot also be claimed"
-        )
 
 
 async def get_edge(
@@ -1922,65 +2273,6 @@ async def list_open_followups(
         )
     ).all()
     return [(row[0], row[1]) for row in rows], total
-
-
-async def claim_followup(
-    db: AsyncSession, edge_id: UUID, to_id: UUID
-) -> WorkArtifactEdge:
-    """Name the artifact that owns an open follow-up.
-
-    The edge stops being open and becomes an ordinary two-ended provenance
-    link. Nothing is created and nothing is deleted — the ORIGINAL row is
-    updated, which is what keeps the claim traceable back to the plan that
-    surfaced the work.
-
-    Raises :class:`FollowupAlreadyClaimed` when ``to_id`` is already set, and
-    :class:`FollowupResolved` when a resolution already closed it. The
-    check is made under a row lock rather than from the caller's earlier read:
-    two agents claiming the same follow-up concurrently would otherwise both
-    see ``to_id IS NULL``, both write, and the second would overwrite the first
-    with no record. Callers MUST have resolved ``edge_id`` through
-    :func:`get_edge` first — this function is not an authorization boundary,
-    and it does not validate that ``to_id`` exists (the FK does, and the
-    endpoint 422s on it beforehand so the message is actionable).
-    """
-    edge = (
-        (
-            await db.execute(
-                select(WorkArtifactEdge)
-                .where(WorkArtifactEdge.id == edge_id)
-                .with_for_update()
-            )
-        )
-        .scalars()
-        .first()
-    )
-    if edge is None:  # pragma: no cover — the caller resolved it a moment ago
-        raise FollowupAlreadyClaimed(edge_id=edge_id, to_id=to_id)
-
-    if edge.to_id is not None:
-        raise FollowupAlreadyClaimed(edge_id=edge_id, to_id=edge.to_id)
-
-    if edge.resolution is not None:
-        # Claimed and resolved are two different ways out of the queue, and a
-        # row holds at most one (``ck_work_artifact_edges_resolution_unclaimed``).
-        # Checked here, under the lock, so the 409 names the resolution rather
-        # than surfacing the CHECK as an IntegrityError.
-        raise FollowupResolved(edge_id=edge_id, resolution=edge.resolution)
-
-    edge.to_id = to_id
-    try:
-        await db.commit()
-    except IntegrityError as exc:
-        # ``uq_work_artifact_edges_from_to_relation`` already holds this
-        # (from, to, relation) triple — the same link was recorded directly as
-        # a two-ended edge. Reported as a claim conflict rather than a 500:
-        # the follow-up genuinely IS owned by that artifact, the row just is
-        # not this one.
-        await db.rollback()
-        raise FollowupAlreadyClaimed(edge_id=edge_id, to_id=to_id) from exc
-    await db.refresh(edge)
-    return edge
 
 
 @dataclass(frozen=True)
@@ -2230,6 +2522,116 @@ async def find_divergent(
             bucket.append(row)
 
     return [(g.kind, g.slug, buckets[(g.kind, g.slug)]) for g in groups]
+
+
+async def find_contested_tenants(
+    db: AsyncSession,
+    *,
+    org_id: UUID | None,
+    kind: str | None = None,
+    limit: int = 200,
+) -> list[WorkArtifact]:
+    """Rows whose tenancy is CONTESTED — ``tenant_source == 'ambiguous'``.
+
+    The measurement Phase 3 of plan
+    ``2026-09-22-the-plan-corpus-has-no-tenant-axis-so-a-multi-bound-device-cannot-scope-its-plans``
+    exists to produce, and the gate on Phase 4's re-key.
+
+    **Why this is a row flag and not a GROUP query — the correction that made
+    this phase implementable.** The obvious spelling is "``(kind, slug,
+    source_repo)`` groups whose rows name different tenants". That query can
+    never return anything: ``uq_work_artifacts_identity`` is UNIQUE over
+    exactly that tuple (plus the org), so two such rows CANNOT coexist. The
+    fusion this plan is about does not produce a pair of rows — it produces
+    ONE row that two tenants overwrite in turn, which is precisely why it was
+    invisible. A coexistence query would have reported a clean corpus forever
+    and the Phase 4 gate would have opened on nothing.
+
+    So the collision is detected where it actually happens — at the upsert,
+    when a write resolves onto a row another tenant already claimed — and
+    recorded on the row as ``ambiguous``. See :func:`_settle_tenant`.
+
+    ``ambiguous`` is the sibling store's own vocabulary word for "writers that
+    do not agree", already in ``ck_session_artifacts_tenant_source`` and
+    mirrored into ``ck_work_artifacts_tenant_source``; nothing new is
+    invented.
+
+    **The count can be low after a deploy or an image rollback.** Code that
+    predates the tenant columns overwrites a body without touching them, so a
+    collision it handled stays unrecorded until that tenant pushes again.
+
+    Bodies are not loaded: only the columns ``ContestedTenantRow`` reports.
+    """
+    stmt = (
+        select(WorkArtifact)
+        .options(
+            load_only(
+                WorkArtifact.id,
+                WorkArtifact.kind,
+                WorkArtifact.slug,
+                WorkArtifact.source_repo,
+                WorkArtifact.tenant_id,
+                WorkArtifact.tenant_source,
+                WorkArtifact.updated_at,
+            )
+        )
+        .where(_org_scope(org_id), WorkArtifact.tenant_source == "ambiguous")
+    )
+    if kind is not None:
+        stmt = stmt.where(WorkArtifact.kind == kind)
+    stmt = stmt.order_by(WorkArtifact.updated_at.desc(), WorkArtifact.id).limit(limit)
+    return list((await db.execute(stmt)).scalars().all())
+
+
+async def count_contested_tenants(
+    db: AsyncSession, *, org_id: UUID | None, kind: str | None = None
+) -> int:
+    """How many rows are contested, which is NOT ``len(find_contested_tenants())``.
+
+    :func:`find_contested_tenants` is capped, and a capped list with no count
+    beside it is a silent truncation — in the one report whose stated job is
+    "do not read an absence as clean", and which gates Phase 4's identity
+    re-key. Its two siblings on that route already carry ``total`` and
+    ``kind_fork_total``; this is the third.
+    """
+    stmt = (
+        select(func.count())
+        .select_from(WorkArtifact)
+        .where(_org_scope(org_id), WorkArtifact.tenant_source == "ambiguous")
+    )
+    if kind is not None:
+        stmt = stmt.where(WorkArtifact.kind == kind)
+    return int((await db.execute(stmt)).scalar_one())
+
+
+async def count_unattributed_tenants(
+    db: AsyncSession, *, org_id: UUID | None, kind: str | None = None
+) -> int:
+    """How many rows have had NO tenant attributed at all (``unknown``).
+
+    Reported beside :func:`find_contested_tenants` so an empty contested list
+    can be read honestly. Until every writing device has pushed once under
+    Phase 2 the corpus is entirely ``unknown``: no write has asserted a
+    tenant, so none can have contested one, and the empty list means "for
+    want of data", not "for want of collisions".
+
+    **``ambiguous`` is deliberately excluded**, although it is also "no usable
+    tenant". A contested row HAS an attribution (the last writer's) and is
+    already enumerated by :func:`find_contested_tenants` / counted by
+    :func:`count_contested_tenants`. Counting it here too would overlap the
+    two populations, so this number could not be differenced against that
+    count to recover the genuinely un-measured one — and a corpus with many
+    contested rows would inflate the number that is supposed to mean "not yet
+    measured", which is the opposite of what this field is for.
+    """
+    stmt = (
+        select(func.count())
+        .select_from(WorkArtifact)
+        .where(_org_scope(org_id), WorkArtifact.tenant_source == "unknown")
+    )
+    if kind is not None:
+        stmt = stmt.where(WorkArtifact.kind == kind)
+    return int((await db.execute(stmt)).scalar_one())
 
 
 async def find_kind_forks(
@@ -2759,12 +3161,14 @@ async def load_prompt_chains(
 
 #: Hard ceiling on plan artifacts pulled into one reconciliation read.
 #:
-#: Generous rather than binding (the document layer held 18 plan rows on
-#: 2026-09-03 against ~1500 addressable stems), and NEVER applied silently: the
+#: A memory bound, set well above the corpus: rows are projected to eight short
+#: columns, and the corpus passed the earlier 5,000 cap in December 2026 growing
+#: by roughly 1,000 a month. ``plan_library.reconciliation_timing`` logs the count
+#: beside this cap, so the approach is visible. NEVER applied silently: the
 #: reader reports truncation and the route turns it into ``corpus_complete:
 #: false`` with a named reason. A denominator that quietly stopped counting is
 #: the defect class this whole surface exists to close.
-RECONCILE_MAX_ARTIFACTS = 5000
+RECONCILE_MAX_ARTIFACTS = 20_000
 
 
 @dataclass(frozen=True, slots=True)

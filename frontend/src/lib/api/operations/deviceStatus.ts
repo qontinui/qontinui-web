@@ -6,9 +6,9 @@
  * `2026-10-04-web-coord-operator-pages-are-monolith-components-with-hand-typed-urls`,
  * D2 + D5 + D6, Phase 7 batch 3). The REST read calls `httpClient.fetch` on
  * the RELATIVE `OPERATIONS_BASE` (same-origin, D6) with its URL inline and
- * states its retry policy. The push channel is ABSOLUTE: a WebSocket upgrade
- * cannot go through the Next.js rewrite, so {@link deviceStatusWsUrl} is built
- * on `wsUrl()` exactly as `components/operations/utils.ts` built it.
+ * states its retry policy. The push channel is ABSOLUTE: a Next.js rewrite
+ * does not reliably carry a WebSocket upgrade, so {@link deviceStatusWsUrl} is
+ * built on `wsUrl()`.
  *
  * Handlers mirrored: `get_device_status` and `websocket_device_status` in
  * `backend/app/api/v1/endpoints/operations/__init__.py`; the body is
@@ -16,7 +16,7 @@
  */
 
 import { httpClient } from "@/services/service-factory";
-import { OPERATIONS_BASE, activeTenantWsParam, wsUrl } from "./base";
+import { OPERATIONS_BASE, withActiveTenant, wsUrl } from "./base";
 
 /**
  * `GET /device-status` — `get_device_status`, tenant-scoped server-side.
@@ -42,13 +42,11 @@ export async function fetchDeviceStatusResponse(
 }
 
 /**
- * `WS /device-status/ws?token=<jwt>` — `websocket_device_status`. The backend
- * authenticates the operator from `token` (a browser WebSocket cannot set
- * headers on the upgrade), mints a tenant-scoped service JWT and bridges
+ * `WS /device-status/ws` — `websocket_device_status`. The backend
+ * authenticates the operator from the subprotocol bearer
+ * (`openBearerWebSocket`), mints a tenant-scoped service JWT and bridges
  * coord's `/ws/device-status`.
  */
-export function deviceStatusWsUrl(token: string): string {
-  return wsUrl(
-    `/device-status/ws?token=${encodeURIComponent(token)}${activeTenantWsParam()}`
-  );
+export function deviceStatusWsUrl(): string {
+  return wsUrl(withActiveTenant("/device-status/ws"));
 }

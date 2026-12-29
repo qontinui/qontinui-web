@@ -13,7 +13,15 @@
  * controls ``client_ts``.
  */
 
-/** The incident kind (plan §3.1 ``kind`` enum). */
+/**
+ * What an event reports. The first ten are incidents (plan §3.1 ``kind`` enum):
+ * something went wrong. The last two are page signals, which only the in-house
+ * target carries: ``page_view``, one per sampled page load and the denominator
+ * of every rate, and ``web_vital``, how the page felt to use. They are the kinds
+ * the ingest stores, in its order (``STORED_KINDS`` in
+ * ``backend/app/services/client_telemetry_store.py``); a backend test pins the
+ * two equal.
+ */
 export type ClientTelemetryKind =
   | "console_error"
   | "unhandled_rejection"
@@ -24,7 +32,15 @@ export type ClientTelemetryKind =
   | "auth_callback_failure"
   | "resource_error"
   | "hydration_error"
-  | "react_error";
+  | "react_error"
+  | "page_view"
+  | "web_vital";
+
+/** The web vitals the in-house target carries. */
+export type WebVitalName = "LCP" | "INP" | "CLS";
+
+/** A web vital as a rating. The measured value is never sent. */
+export type WebVitalRating = "good" | "needs-improvement" | "poor";
 
 /** The network failure classification (plan §3.1 ``failure_class`` enum). */
 export type ClientTelemetryFailureClass =
@@ -114,7 +130,19 @@ export interface ClientTelemetryEvent {
   /** Client-side dedup / sampling weight. */
   count: number;
   /**
-   * GPC/DNT honored: when ``true`` the event is dropped at source and never
+   * The rate this page load was sampled at, on in-house events only: a count
+   * over sampled page loads divided by it stands for all of them.
+   */
+  sample_rate?: number;
+
+  // --- web_vital only ---
+  /** Which vital. */
+  vital_name?: WebVitalName;
+  /** Its rating. */
+  vital_rating?: WebVitalRating;
+
+  /**
+   * Opt-out honored: when ``true`` the event is dropped at source and never
    * transmitted (plan §3.6 legitimate-interest + opt-out). Present on the type
    * for completeness; in practice an opted-out event is never sent.
    */
@@ -122,43 +150,29 @@ export interface ClientTelemetryEvent {
 }
 
 /**
- * The §3.3 READ CONTRACT — ``WindowedAggregate``.
- *
- * This is the shape the coord Ξ_ClientTelemetry observer reads downstream: the
- * windowed rollup of client events keyed by
- * ``(release, origin, route_template, kind, request_host)`` over 1m/5m/1h
- * buckets (plan §3.3). It documents the contract the observer evaluates Φ_*
- * against.
- *
- * IMPORTANT (plan §3.5 buy-vs-build): coord queries the BOUGHT telemetry
- * backend's aggregate API — it does NOT query this TS type directly, and this
- * frontend does NOT author the ingest/aggregation. This type is the documented
- * contract the bought backend's aggregate must satisfy (the adapter maps the
- * vendor's response into this shape), so the read side stays vendor-agnostic.
+ * One place the beacon sends events. The beacon keeps each target's limits
+ * (breaker, backoff, rate window, throttle) apart, so one refusing never
+ * silences the other.
  */
-export interface WindowedAggregate {
-  /** Bucket key: bundle build-id / deploy SHA. */
-  release: string | null;
-  /** Bucket key: page origin observed. */
-  origin: string;
-  /** Bucket key: route template. */
-  route_template: string;
-  /** Bucket key: incident kind. */
-  kind: ClientTelemetryKind;
-  /** Bucket key: the host the bundle called (the Φ_host spine). */
-  request_host: string | null;
-
-  /** Window start (ISO 8601). */
-  window_start: string;
-  /** Window end (ISO 8601). */
-  window_end: string;
-  /** The rolled-up incident count in this bucket. */
-  count: number;
+export interface TelemetryTarget {
+  /** The URL it posts to; a relative one is on the page's own origin. */
+  readonly url: string;
+  /** The fraction of events to keep, for a target that samples per event. */
+  readonly eventSampleRate?: number;
   /**
-   * Distinct affected sessions in this bucket (from ``session_hash`` — the
-   * blast-radius numerator). Always a count, never the hashes themselves.
+   * Send one event. ``null`` means it was handed to the browser unobserved, so
+   * no answer will come.
    */
-  distinct_sessions: number;
-  /** Failure-class breakdown for the bucket (cors / network / …). */
-  failure_class?: ClientTelemetryFailureClass;
+  send(
+    event: ClientTelemetryEvent,
+    page: TelemetrySendContext
+  ): Promise<Response> | null;
+}
+
+/** What a target needs from the page to send. */
+export interface TelemetrySendContext {
+  /** The page's own ``fetch``, so a send never re-enters the beacon's wrapper. */
+  fetch: typeof fetch;
+  /** True once the page is going away. */
+  pageHiding: boolean;
 }

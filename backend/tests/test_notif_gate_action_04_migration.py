@@ -39,6 +39,7 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     column_info,
+    constraint_state,
     ephemeral_database,
     index_exists,
     run_alembic,
@@ -98,18 +99,8 @@ def _constraint_names(engine: Engine, table: str) -> set[str]:
 
 
 def _fk_delete_rule(engine: Engine, constraint: str) -> str | None:
-    with engine.connect() as conn:
-        return conn.execute(  # type: ignore[return-value]
-            text(
-                """
-                SELECT confdeltype
-                  FROM pg_constraint
-                 WHERE conname = :name
-                   AND connamespace = 'project'::regnamespace
-                """
-            ),
-            {"name": constraint},
-        ).scalar_one_or_none()
+    state = constraint_state(engine, _TABLE, constraint, schema="project")
+    return None if state is None else state.on_delete
 
 
 def _row_count(engine: Engine, qualified_table: str, column: str, value: object) -> int:

@@ -10,16 +10,22 @@ truth: edit a file here, then apply it.
 
 | Workflow / job | Role | Session |
 |---|---|---|
-| `deploy-web.yml` / `deploy` | `qontinui-web-deploy` | 7200 s |
-| `migrate.yml` / `migrate` | `qontinui-web-migrate` | 3600 s |
 | `verify-frontend-run.yml` / `validate` and `verify` (on push to `main`) | `qontinui-web-verify-frontend` | 3600 s |
-| `db-credential-drift.yml` / `drift-check` | `qontinui-web-db-drift` | 3600 s |
-| `oneoff-seed-claude-accounts.yml` / `seed` | `qontinui-web-oneoff-task` | 3600 s |
 
 Session is the session length the workflow requests
 (`role-duration-seconds`), which the role's `--max-session-duration` must
-allow: `deploy` requests 7200 s, every other job takes the action's 3600 s
-default.
+allow; this job takes the action's 3600 s default.
+
+Production moved off AWS onto Nilan on 2026-12-17. The roles of the
+workflows that deployed to or read the AWS production stack —
+`qontinui-web-deploy` (deploy-web.yml's ECS job), `qontinui-web-migrate`
+(migrate.yml, the ECS migrator), `qontinui-web-db-drift`
+(db-credential-drift.yml, Secrets Manager vs RDS) and
+`qontinui-web-oneoff-task` (oneoff-seed-claude-accounts.yml, an ECS one-off
+task) — lost their last caller when those workflows and jobs were removed
+(plan 2026-12-17-tear-down-the-aws-production-stack), and their documents
+were deleted from this directory with them. Deleting the IAM roles
+themselves is that plan's AWS-side work, not this repo's.
 
 ## The subject each role trusts
 
@@ -28,12 +34,10 @@ This repo customizes its OIDC `sub` claim to
 (`gh api repos/qontinui/qontinui-web/actions/oidc/customization/sub`), so a
 token's subject names the exact workflow file and the ref it ran from, e.g.
 
-    repo:qontinui/qontinui-web:ref:refs/heads/main:job_workflow_ref:qontinui/qontinui-web/.github/workflows/db-credential-drift.yml@refs/heads/main
+    repo:qontinui/qontinui-web:ref:refs/heads/main:job_workflow_ref:qontinui/qontinui-web/.github/workflows/verify-frontend-run.yml@refs/heads/main
 
-Each role trusts only its own workflow file. The `production`-environment jobs
-(deploy, migrate, seed) additionally require `environment:?roduction` (either
-casing) and `@refs/heads/main`. **Reverting the customization to the default
-template breaks every role here.**
+Each role trusts only its own workflow file. **Reverting the customization to
+the default template breaks every role here.**
 
 The frontend verify (`verify-frontend-run.yml`) runs on `push` to `main`,
 plus `workflow_dispatch` for a manual re-smoke, which its `validate` job

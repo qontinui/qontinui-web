@@ -17,6 +17,7 @@ const {
   fetchPendingAgentQuestions,
   fetchPendingPolicyGapQuestions,
   respondToAgentQuestion,
+  respondToPolicyVoid,
 } = await import("./agentQuestions");
 
 const POLL = { maxRetries: 0 };
@@ -147,6 +148,36 @@ describe("agentQuestions", () => {
       })
     ).rejects.toThrow(
       "POST /api/v1/operations/agent-questions/q-1/respond failed: 409 - already answered"
+    );
+  });
+  it("respondToPolicyVoid POSTs the choice once, with no client-side operator", async () => {
+    answer({ question_id: "q/1", policy_void_response: "none" });
+    await respondToPolicyVoid("q/1", { choice: "none" });
+    expect(fetchMock.mock.calls[0]).toEqual([
+      "/api/v1/operations/agent-questions/q%2F1/policy-void/respond",
+      { method: "POST", body: '{"choice":"none"}', idempotent: false },
+    ]);
+  });
+
+  it("respondToPolicyVoid sends a trimmed note and drops a blank one", async () => {
+    answer({});
+    await respondToPolicyVoid("q-1", { choice: "1", note: "  fill it  " });
+    expect(fetchMock.mock.calls[0][1].body).toBe(
+      '{"choice":"1","note":"fill it"}'
+    );
+    answer({});
+    await respondToPolicyVoid("q-1", { choice: "none", note: "   " });
+    expect(fetchMock.mock.calls[1][1].body).toBe('{"choice":"none"}');
+  });
+
+  it("respondToPolicyVoid rejects a 409 in httpClient.post's shape", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response("already answered", { status: 409 })
+    );
+    await expect(
+      respondToPolicyVoid("q-1", { choice: "none" })
+    ).rejects.toThrow(
+      "POST /api/v1/operations/agent-questions/q-1/policy-void/respond failed: 409 - already answered"
     );
   });
 });

@@ -3,6 +3,7 @@ from uuid import UUID
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_async_db, get_current_active_user_async
@@ -21,6 +22,7 @@ from app.schemas.project import Project, ProjectCreate, ProjectUpdate
 from app.services.object_storage import object_storage
 from app.services.permission_service import permission_service
 from app.services.storage_service import StorageService
+from app.utils.delete_conflicts import blocking_constraint, delete_blocked_error
 from app.utils.lock_utils import check_resource_lock, get_lock_info
 
 logger = structlog.get_logger(__name__)
@@ -302,6 +304,60 @@ async def read_project(
     return project
 
 
+async def _refuse_if_locked_by_another_user(
+    db: AsyncSession, project_id: UUID, user_id: UUID, log_event: str
+) -> None:
+    """Answer 423 while another user holds an unexpired lock on the project.
+
+    Call it after the access check: the 423 names the lock holder.
+    """
+    can_modify, lock = await check_resource_lock(
+        db=db,
+        user_id=user_id,
+        project_id=project_id,
+        resource_type="project",
+        resource_id=str(project_id),
+    )
+    if can_modify or lock is None:
+        return
+
+    lock_info = await get_lock_info(lock, db)
+    logger.warning(
+        log_event,
+        project_id=project_id,
+        user_id=user_id,
+        lock_holder=lock_info.get("locked_by_id"),
+    )
+    raise HTTPException(
+        status_code=status.HTTP_423_LOCKED,
+        detail={
+            "message": "Project is currently locked by another user",
+            "lock_info": lock_info,
+        },
+    )
+
+
+_LOCKED_RESPONSE: dict[str, Any] = {
+    "description": "Project is locked by another user; nothing was changed",
+    "content": {
+        "application/json": {
+            "example": {
+                "error": "RESOURCE_LOCKED",
+                "message": "Project is currently locked by another user",
+                "lock_info": {
+                    "lock_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    "locked_by": "user@example.com",
+                    "locked_by_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+                    "expires_at": "2026-01-01T12:00:00+00:00",
+                    "resource_type": "project",
+                    "resource_id": "550e8400-e29b-41d4-a716-446655440000",
+                },
+            }
+        }
+    },
+}
+
+
 @router.put(
     "/{project_id}",
     response_model=Project,
@@ -311,15 +367,15 @@ async def read_project(
             "content": {
                 "application/json": {
                     "example": {
-                        "detail": {
-                            "message": "Version conflict: project was modified",
-                            "expected_version": 5,
-                            "current_version": 6,
-                        }
+                        "error": "CONFLICT",
+                        "message": "Version conflict: project was modified",
+                        "expected_version": 5,
+                        "current_version": 6,
                     }
                 }
             },
         },
+        423: _LOCKED_RESPONSE,
     },
 )
 async def update_existing_project(
@@ -368,30 +424,9 @@ async def update_existing_project(
 
         # Check if project is locked by another user
         logger.debug("update_project_checking_lock")
-        can_modify, lock = await check_resource_lock(
-            db=db,
-            user_id=current_user.id,
-            project_id=project_id,
-            resource_type="project",
-            resource_id=str(project_id),
+        await _refuse_if_locked_by_another_user(
+            db, project_id, current_user.id, "project_update_blocked_by_lock"
         )
-
-        if not can_modify and lock:
-            # Project is locked by another user
-            lock_info = await get_lock_info(lock, db)
-            logger.warning(
-                "project_update_blocked_by_lock",
-                project_id=project_id,
-                user_id=current_user.id,
-                lock_holder=lock_info.get("locked_by_id"),
-            )
-            raise HTTPException(
-                status_code=status.HTTP_423_LOCKED,
-                detail={
-                    "message": "Project is currently locked by another user",
-                    "lock_info": lock_info,
-                },
-            )
 
         logger.debug("update_project_calling_update")
         try:
@@ -436,8 +471,18 @@ async def update_existing_project(
         )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to update project: {str(e)}",
+            detail="Failed to update project",
         )
+
+
+def _is_project_key(key: object, project_id: UUID) -> bool:
+    """Whether ``key`` names a file uploaded to this project.
+
+    Uploads are stored at ``<kind>/<user id>/<project id>/...``. The key comes from
+    ``configuration``, which clients write, so without this check a project could
+    name, and its delete remove, another project's files.
+    """
+    return isinstance(key, str) and key.split("/")[2:3] == [str(project_id)]
 
 
 @router.delete(
@@ -474,6 +519,36 @@ async def update_existing_project(
                 "application/json": {"example": {"detail": "Project not found"}}
             },
         },
+        409: {
+            "description": (
+                "Rows in another table still depend on the project; nothing was removed"
+            ),
+            "content": {
+                "application/json": {
+                    "example": {
+                        "error": "CONFLICT",
+                        "message": (
+                            "Project was not deleted: rows in ai_prompt_templates "
+                            "still depend on it. Nothing was removed."
+                        ),
+                        "refusal": {
+                            "code": "conflict",
+                            "detail": (
+                                "Project was not deleted: rows in "
+                                "ai_prompt_templates still depend on it. "
+                                "Nothing was removed."
+                            ),
+                            "discriminator": "delete_blocked_by_dependents",
+                            "glossary_terms": [],
+                            "next_action": {"kind": "fix_request"},
+                            "observed_at": "2026-01-01T12:00:00+00:00",
+                            "source": "web_backend",
+                        },
+                    }
+                }
+            },
+        },
+        423: _LOCKED_RESPONSE,
     },
 )
 async def delete_existing_project(
@@ -486,6 +561,7 @@ async def delete_existing_project(
     Delete a project.
 
     Requires admin permission on the project (typically only owner has this).
+    A project locked by another user is not deleted.
     """
     project = await get_project(db, project_id=project_id)
     if not project:
@@ -499,35 +575,60 @@ async def delete_existing_project(
     if not has_access:
         raise not_found_error("Project", "project")
 
-    # Get all image s3_keys from configuration
+    # Read the keys before the row goes. ``configuration`` is unvalidated JSON, so
+    # a malformed ``images`` must not raise once the delete has committed.
     config: dict[str, Any] = (
         dict(project.configuration) if project.configuration else {}
     )
-    images = config.get("images", [])
+    images = config.get("images")
+    s3_keys = [
+        image["s3_key"]
+        for image in (images if isinstance(images, list) else [])
+        if isinstance(image, dict) and _is_project_key(image.get("s3_key"), project_id)
+    ]
 
-    # Delete all images from S3
-    deleted_count = 0
-    for image in images:
-        s3_key = image.get("s3_key")
-        if s3_key:
-            try:
-                # Delete from S3
-                object_storage.delete_file(s3_key)
-                # Update storage tracking
-                await StorageService.delete_file_record(db, s3_key, current_user.id)
-                deleted_count += 1
-            except Exception as e:
-                logger.error("image_deletion_failed", s3_key=s3_key, error=str(e))
-                # Continue with other deletions
-
-    logger.info(
-        "project_images_deleted", project_id=project_id, deleted_count=deleted_count
+    user_id = current_user.id
+    await _refuse_if_locked_by_another_user(
+        db, project_id, user_id, "project_delete_blocked_by_lock"
     )
 
-    success = await delete_project(db, project_id=project_id)
+    # The row goes first: a refused delete must not leave a project whose images
+    # are already gone.
+    try:
+        success = await delete_project(db, project_id=project_id)
+    except IntegrityError as e:
+        await db.rollback()
+        logger.warning(
+            "project_delete_blocked", project_id=project_id, **blocking_constraint(e)
+        )
+        raise delete_blocked_error("Project", e) from e
     if not success:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to delete project",
         )
+
+    # Delete all images from S3
+    deleted_count = 0
+    for s3_key in s3_keys:
+        try:
+            # The backends report a failed delete by returning False.
+            if not object_storage.delete_file(s3_key):
+                logger.error(
+                    "image_deletion_failed", s3_key=s3_key, error="not deleted"
+                )
+                continue
+            # Update storage tracking
+            await StorageService.delete_file_record(db, s3_key, user_id)
+            deleted_count += 1
+        except Exception as e:
+            logger.error("image_deletion_failed", s3_key=s3_key, error=str(e))
+            # A failed statement aborts the transaction; clear it so the
+            # next image can still be deleted.
+            await db.rollback()
+
+    logger.info(
+        "project_images_deleted", project_id=project_id, deleted_count=deleted_count
+    )
+
     return {"message": "Project deleted successfully"}

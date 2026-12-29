@@ -11,9 +11,9 @@ caller: the port lookup names the caller's most recent runner wherever it runs,
 and falls back to 9876.
 
 So before the gate any signed-in user could drive a co-located runner,
-including ``PATCH /apps/{app_id}`` and ``POST /apps``, which write the shared
-``project.apps`` build and start commands the auto-fresh engine executes on
-fleet machines. That went around the platform-admin gate ``fleet_targets.py``
+including ``PATCH /apps/{app_id}`` and ``POST /apps``, which write that
+runner's own ``project.apps`` build and start commands, which its auto-fresh
+engine executes. That went around the platform-admin gate ``fleet_targets.py``
 puts on the same write (coord finding
 ``b27adf71-4de5-49bc-ad89-7a8acd372035``). The exposure depends on topology:
 only a backend that shares a host with a runner (the demo box, a dev box) has

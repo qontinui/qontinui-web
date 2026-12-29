@@ -700,6 +700,19 @@ export interface StopGoverningDialogProps {
    * named, which the request pins. Never called while no project is selected.
    */
   onConfirm: (repo: string, reason: string, tenantId: string) => void;
+  /**
+   * What stops, and how it comes back. Defaults to the connected-org wording
+   * (coord stops governing the repo; re-enroll on this card). A row whose
+   * repo another tenant governs passes its own: only this project's hold on
+   * it ends.
+   */
+  description?: ReactNode;
+  /** What does not come back. Defaults to the per-repo settings sentence. */
+  consequence?: ReactNode;
+  /** The dialog's title. Defaults to "Stop governing <repo>?". */
+  title?: string;
+  /** The confirm button's label. Defaults to "Stop governing". */
+  confirmLabel?: string;
 }
 
 /**
@@ -736,6 +749,10 @@ export function StopGoverningDialog({
   repo,
   onCancel,
   onConfirm,
+  description,
+  consequence,
+  title,
+  confirmLabel,
 }: StopGoverningDialogProps) {
   const { tenants, activeTenantId } = useTenant();
   // The project the dialog names and the write pins; null while none is
@@ -754,20 +771,22 @@ export function StopGoverningDialog({
       onOpenChange={(open) => {
         if (!open) onCancel();
       }}
-      title={`Stop governing ${repo}?`}
+      title={title ?? `Stop governing ${repo}?`}
       description={
-        <>
-          <p className="break-words">
-            Coord stops landing this repository&apos;s pull requests and stops
-            watching it.
-          </p>
-          <p className="mt-2 break-words">
-            It stays off until you re-enroll it on this card. Re-adding it to
-            the GitHub App does not bring it back.
-          </p>
-        </>
+        description ?? (
+          <>
+            <p className="break-words">
+              Coord stops landing this repository&apos;s pull requests and stops
+              watching it.
+            </p>
+            <p className="mt-2 break-words">
+              It stays off until you re-enroll it on this card. Re-adding it to
+              the GitHub App does not bring it back.
+            </p>
+          </>
+        )
       }
-      confirmLabel="Stop governing"
+      confirmLabel={confirmLabel ?? "Stop governing"}
       confirmDisabled={missing || named === null}
       onConfirm={() => {
         if (missing || named === null) return;
@@ -860,10 +879,12 @@ export function StopGoverningDialog({
         </span>
         {named !== null && " — the un-enrollment is recorded there."}
       </p>
-      <p className="break-words">
-        Its per-repository merge settings are deleted: re-enrolled, it starts
-        again from freshly detected defaults.
-      </p>
+      {consequence ?? (
+        <p className="break-words">
+          Its per-repository merge settings are deleted: re-enrolled, it starts
+          again from freshly detected defaults.
+        </p>
+      )}
     </ConfirmDestructiveDialog>
   );
 }

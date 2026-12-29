@@ -8,8 +8,9 @@
  * - Inviting users
  */
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import type {
+  Invitation,
   Organization,
   TeamMember,
   MemberRole,
@@ -41,7 +42,7 @@ interface UseOrganizationReturn {
     orgId: string,
     email: string,
     role: MemberRole
-  ) => Promise<void>;
+  ) => Promise<Invitation>;
   getMembers: (orgId: string) => Promise<void>;
   updateMemberRole: (
     orgId: string,
@@ -63,6 +64,32 @@ export function useOrganization(): UseOrganizationReturn {
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  // What `currentOrg` holds, readable by a reply that arrives later.
+  const selectedOrg = useRef<Organization | null>(null);
+  // The newest request of each kind. The reply to an older one is dropped.
+  const newestSwitch = useRef<object | null>(null);
+  const newestMembers = useRef<object | null>(null);
+
+  const selectOrg = useCallback((org: Organization | null) => {
+    selectedOrg.current = org;
+    setCurrentOrg(org);
+  }, []);
+
+  /**
+   * Load members for an organization
+   */
+  const loadMembers = useCallback(async (orgId: string) => {
+    const request = {};
+    newestMembers.current = request;
+    try {
+      const orgMembers = await organizationService.getMembers(orgId);
+      if (newestMembers.current === request) setMembers(orgMembers);
+    } catch (err) {
+      console.error("[useOrganization] Failed to load members:", err);
+      if (newestMembers.current === request) newestMembers.current = null;
+      throw err;
+    }
+  }, []);
 
   /**
    * Load all organizations
@@ -76,10 +103,11 @@ export function useOrganization(): UseOrganizationReturn {
       setOrganizations(orgs);
 
       // Set first org as current if none selected
-      if (orgs.length > 0 && !currentOrg) {
-        setCurrentOrg(orgs[0] || null);
-        // Load members for the first org
-        await loadMembers(orgs[0]!.id);
+      const first = orgs[0];
+      if (first && !selectedOrg.current) {
+        selectOrg(first);
+        // A page may have asked for members before the list arrived.
+        if (!newestMembers.current) await loadMembers(first.id);
       }
     } catch (err) {
       console.error("[useOrganization] Failed to load organizations:", err);
@@ -87,20 +115,7 @@ export function useOrganization(): UseOrganizationReturn {
     } finally {
       setLoading(false);
     }
-  }, [currentOrg]);
-
-  /**
-   * Load members for an organization
-   */
-  const loadMembers = async (orgId: string) => {
-    try {
-      const orgMembers = await organizationService.getMembers(orgId);
-      setMembers(orgMembers);
-    } catch (err) {
-      console.error("[useOrganization] Failed to load members:", err);
-      throw err;
-    }
-  };
+  }, [loadMembers, selectOrg]);
 
   /**
    * Initial load
@@ -111,24 +126,31 @@ export function useOrganization(): UseOrganizationReturn {
   }, []);
 
   /**
-   * Switch to a different organization
+   * Switch to a different organization. Stable across renders, as is
+   * `getMembers`: pages load from an effect that depends on both.
    */
-  const switchOrg = async (orgId: string) => {
-    setLoading(true);
-    setError(null);
+  const switchOrg = useCallback(
+    async (orgId: string) => {
+      setLoading(true);
+      setError(null);
 
-    try {
-      const org = await organizationService.getOrganization(orgId);
-      setCurrentOrg(org);
-      await loadMembers(orgId);
-    } catch (err) {
-      console.error("[useOrganization] Failed to switch organization:", err);
-      setError(err as Error);
-      throw err;
-    } finally {
-      setLoading(false);
-    }
-  };
+      const request = {};
+      newestSwitch.current = request;
+      try {
+        const org = await organizationService.getOrganization(orgId);
+        if (newestSwitch.current !== request) return;
+        selectOrg(org);
+        await loadMembers(orgId);
+      } catch (err) {
+        console.error("[useOrganization] Failed to switch organization:", err);
+        if (newestSwitch.current === request) setError(err as Error);
+        throw err;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [loadMembers, selectOrg]
+  );
 
   /**
    * Create a new organization
@@ -150,7 +172,9 @@ export function useOrganization(): UseOrganizationReturn {
       setOrganizations((prev) => [...prev, newOrg]);
 
       // Switch to new org
-      setCurrentOrg(newOrg);
+      newestSwitch.current = null;
+      newestMembers.current = null;
+      selectOrg(newOrg);
       setMembers([]);
 
       return newOrg;
@@ -188,8 +212,8 @@ export function useOrganization(): UseOrganizationReturn {
       );
 
       // Update current org if it's the one being updated
-      if (currentOrg && currentOrg.id === orgId) {
-        setCurrentOrg(updatedOrg);
+      if (selectedOrg.current?.id === orgId) {
+        selectOrg(updatedOrg);
       }
     } catch (err) {
       console.error("[useOrganization] Failed to update organization:", err);
@@ -214,9 +238,10 @@ export function useOrganization(): UseOrganizationReturn {
       setOrganizations((prev) => prev.filter((org) => org.id !== orgId));
 
       // Clear current org if it's the one being deleted
-      if (currentOrg && currentOrg.id === orgId) {
+      if (selectedOrg.current?.id === orgId) {
         const remaining = organizations.filter((org) => org.id !== orgId);
-        setCurrentOrg(remaining.length > 0 ? remaining[0] || null : null);
+        newestMembers.current = null;
+        selectOrg(remaining[0] ?? null);
         setMembers([]);
       }
     } catch (err) {
@@ -235,17 +260,13 @@ export function useOrganization(): UseOrganizationReturn {
     orgId: string,
     email: string,
     role: MemberRole
-  ): Promise<void> => {
+  ): Promise<Invitation> => {
     setLoading(true);
     setError(null);
 
     try {
-      await organizationService.inviteMember(orgId, email, role);
-
-      // Reload members
-      if (currentOrg && currentOrg.id === orgId) {
-        await loadMembers(orgId);
-      }
+      // An invitation adds no member until it is accepted: nothing to reload.
+      return await organizationService.inviteMember(orgId, email, role);
     } catch (err) {
       console.error("[useOrganization] Failed to invite member:", err);
       setError(err as Error);
@@ -258,20 +279,23 @@ export function useOrganization(): UseOrganizationReturn {
   /**
    * Get members for an organization
    */
-  const getMembers = async (orgId: string): Promise<void> => {
-    setLoading(true);
-    setError(null);
+  const getMembers = useCallback(
+    async (orgId: string): Promise<void> => {
+      setLoading(true);
+      setError(null);
 
-    try {
-      await loadMembers(orgId);
-    } catch (err) {
-      console.error("[useOrganization] Failed to get members:", err);
-      setError(err as Error);
-      throw err;
-    } finally {
-      setLoading(false);
-    }
-  };
+      try {
+        await loadMembers(orgId);
+      } catch (err) {
+        console.error("[useOrganization] Failed to get members:", err);
+        setError(err as Error);
+        throw err;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [loadMembers]
+  );
 
   /**
    * Update a member's role
@@ -316,10 +340,11 @@ export function useOrganization(): UseOrganizationReturn {
       setMembers((prev) => prev.filter((member) => member.user_id !== userId));
 
       // Update member count in current org
-      if (currentOrg && currentOrg.id === orgId) {
-        setCurrentOrg({
-          ...currentOrg,
-          member_count: Math.max(0, currentOrg.member_count - 1),
+      const selected = selectedOrg.current;
+      if (selected?.id === orgId) {
+        selectOrg({
+          ...selected,
+          member_count: Math.max(0, selected.member_count - 1),
         });
       }
     } catch (err) {
@@ -346,9 +371,10 @@ export function useOrganization(): UseOrganizationReturn {
       setOrganizations((prev) => prev.filter((org) => org.id !== orgId));
 
       // Clear current org if it's the one being left
-      if (currentOrg && currentOrg.id === orgId) {
+      if (selectedOrg.current?.id === orgId) {
         const remaining = organizations.filter((org) => org.id !== orgId);
-        setCurrentOrg(remaining.length > 0 ? remaining[0] || null : null);
+        newestMembers.current = null;
+        selectOrg(remaining[0] ?? null);
         setMembers([]);
       }
     } catch (err) {

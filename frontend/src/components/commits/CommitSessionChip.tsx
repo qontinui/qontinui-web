@@ -93,20 +93,30 @@ export function CommitSessionChip({
     <>
       <button
         type="button"
-        title={`View commits for session ${sessionId}`}
-        className="cursor-pointer"
+        // The whole name first: the chip shows at most six lines of it.
+        title={
+          sessionName?.trim()
+            ? `${sessionName.trim()} — view commits for session ${sessionId}`
+            : `View commits for session ${sessionId}`
+        }
+        className="max-w-full cursor-pointer text-left"
         onClick={() => setOpen(true)}
       >
         <Badge
           variant="secondary"
-          className="font-mono font-normal hover:bg-secondary/70"
+          // The name wraps inside its chip, as a `Provenance` chip does: on
+          // one line, a long name widens its table past the page.
+          className="max-w-full shrink justify-start whitespace-normal wrap-anywhere text-left font-mono font-normal hover:bg-secondary/70"
         >
-          {sessionLabel(sessionName, sessionId)}
+          {/* The clamp's own element: `Badge` is a flex box, which ignores it. */}
+          <span className="line-clamp-6">
+            {sessionLabel(sessionName, sessionId)}
+          </span>
         </Badge>
       </button>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{sessionLabel(sessionName, sessionId)}</DialogTitle>
             <DialogDescription className="font-mono text-xs">
@@ -135,17 +145,17 @@ export function CommitSessionChip({
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Commit</TableHead>
-                    <TableHead>Repo</TableHead>
-                    <TableHead>Branch</TableHead>
-                    <TableHead>PR</TableHead>
-                    <TableHead>When</TableHead>
+                    <TableHead className="px-2">Commit</TableHead>
+                    <TableHead className="px-2">Repo</TableHead>
+                    <TableHead className="px-2">Branch</TableHead>
+                    <TableHead className="px-2">PR</TableHead>
+                    <TableHead className="px-2">When</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {rows.map((r) => (
                     <TableRow key={r.commit_sha}>
-                      <TableCell className="font-mono">
+                      <TableCell className="px-2 font-mono">
                         <a
                           href={commitUrl(r.repo, r.commit_sha)}
                           target="_blank"
@@ -156,16 +166,16 @@ export function CommitSessionChip({
                           <ExternalLink className="h-3 w-3" />
                         </a>
                       </TableCell>
-                      <TableCell className="font-mono text-xs">
+                      <TableCell className="px-2 font-mono text-xs">
                         {r.repo}
                       </TableCell>
-                      <TableCell className="font-mono text-xs">
+                      <TableCell className="px-2 font-mono text-xs">
                         {r.branch ?? "—"}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="px-2">
                         {r.pr_number != null ? `#${r.pr_number}` : "—"}
                       </TableCell>
-                      <TableCell className="whitespace-nowrap text-xs">
+                      <TableCell className="px-2 text-xs">
                         {formatTs(r.recorded_at)}
                       </TableCell>
                     </TableRow>

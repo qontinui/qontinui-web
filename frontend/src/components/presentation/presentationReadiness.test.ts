@@ -40,6 +40,7 @@ import {
   READINESS_PROVIDE_KEY,
 } from "@/test/readinessEvidence";
 import { readyRouteTargets } from "@/test/readinessReporter";
+import { stripComments } from "@/test/stripComments";
 import {
   LENS_TREES,
   PRESENTATION_READY_ROUTES,
@@ -54,8 +55,9 @@ import {
 const SRC = join(__dirname, "..", "..");
 const APP = join(SRC, "app");
 
-function withoutComments(source: string): string {
-  return source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "");
+/** A module's source without its comments. */
+function codeOf(file: string): string {
+  return stripComments(file, readFileSync(file, "utf8"));
 }
 
 function layoutsUnder(dir: string): string[] {
@@ -167,7 +169,7 @@ describe("isPresentationReady", () => {
 describe("LENS_TREES are exactly the layouts that mount the lens", () => {
   it("names every layout rendering <PresentationLens>, and nothing else", () => {
     const lensLayouts = layoutsUnder(APP).filter((layout) =>
-      /<PresentationLens\b/.test(withoutComments(readFileSync(layout, "utf8")))
+      /<PresentationLens\b/.test(codeOf(layout))
     );
     // Not vacuous: the console and the twin both mount it today.
     expect(lensLayouts.length).toBeGreaterThanOrEqual(2);
@@ -178,16 +180,14 @@ describe("LENS_TREES are exactly the layouts that mount the lens", () => {
 
   it("gates every lens layout's page body with <PresentationPage>", () => {
     for (const layout of layoutsUnder(APP)) {
-      const source = withoutComments(readFileSync(layout, "utf8"));
+      const source = codeOf(layout);
       if (!/<PresentationLens\b/.test(source)) continue;
       expect(/<PresentationPage\b/.test(source), layout).toBe(true);
     }
   });
 
   it("mounts the shell's provider around the authenticated app", () => {
-    const shell = withoutComments(
-      readFileSync(join(APP, "(app)", "layout.tsx"), "utf8")
-    );
+    const shell = codeOf(join(APP, "(app)", "layout.tsx"));
     expect(shell).toMatch(/<PresentationShell>/);
   });
 });

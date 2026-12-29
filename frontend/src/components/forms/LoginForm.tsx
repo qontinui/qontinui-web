@@ -15,7 +15,11 @@
 
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { loginFormSchema, type LoginFormData } from "@/lib/schemas";
+import {
+  loginFormSchema,
+  type LoginFormData,
+  type LoginFormInput,
+} from "@/lib/schemas";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -34,7 +38,7 @@ export function LoginForm({ onSuccess, onError }: LoginFormProps) {
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm<LoginFormData>({
+  } = useForm<LoginFormInput, unknown, LoginFormData>({
     resolver: zodResolver(loginFormSchema),
     mode: "onBlur", // Validate on blur for better UX
   });

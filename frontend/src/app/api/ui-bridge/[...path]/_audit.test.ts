@@ -195,6 +195,14 @@ describe("targetElementIdFor", () => {
       targetElementIdFor("/control/element/btn-1/action", null),
     ).toBe("btn-1");
   });
+  it("records the id itself, not its encoded path segment", () => {
+    expect(
+      targetElementIdFor(
+        `/control/element/${encodeURIComponent("nav-/admin/coord/ci")}/action`,
+        null,
+      ),
+    ).toBe("nav-/admin/coord/ci");
+  });
   it("falls back to body.elementId for other paths", () => {
     expect(
       targetElementIdFor("/ai/find", { elementId: "input-3" }),

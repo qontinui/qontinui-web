@@ -170,11 +170,26 @@ describe("LifecycleView", () => {
 
   it("renders planned and not-built rows as Planned / Not built", () => {
     render(<LifecycleView />);
+    // Both rows are read off the manifest, never pinned: a pinned row breaks
+    // this test whenever its status moves on (`test` did, in 2.3.0). Only
+    // query_kind "none" rows qualify — a snapshot row renders from the probe.
+    const planned = manifest.subspaces.find(
+      (s) => s.research_status === "planned" && s.query_kind === "none"
+    );
+    const notBuilt = manifest.subspaces.find(
+      (s) => s.research_status === "not-yet" && s.query_kind === "none"
+    );
+    expect(planned, "the manifest has no planned, unprobed row").toBeDefined();
+    expect(notBuilt, "the manifest has no not-yet, unprobed row").toBeDefined();
     expect(
-      screen.getByTestId("digital-twin-stage-verify-cell-test")
+      screen.getByTestId(
+        `digital-twin-stage-${planned!.stages[0]}-cell-${planned!.id}`
+      )
     ).toHaveTextContent("Planned");
     expect(
-      screen.getByTestId("digital-twin-stage-verify-cell-cloud_audit")
+      screen.getByTestId(
+        `digital-twin-stage-${notBuilt!.stages[0]}-cell-${notBuilt!.id}`
+      )
     ).toHaveTextContent("Not built");
   });
 

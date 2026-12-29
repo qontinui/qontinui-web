@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, ValidationError
 from qontinui_schemas.common import utc_now
 from sqlalchemy import select
 
-from app.api.deps import get_current_user_from_ws
+from app.api.deps import accept_ws, get_current_user_from_ws, resolve_ws_bearer
 from app.config.redis_config import get_redis
 from app.db.session import AsyncSessionLocal
 from app.models.device import Device
@@ -60,19 +60,20 @@ class TerminalMessage(BaseModel):
 async def websocket_runner_terminal_endpoint(
     websocket: WebSocket,
     runner_id: UUID,
-    token: str | None = None,
 ) -> None:
     """WebSocket endpoint for mobile → runner terminal relay.
 
-    URL: ``ws://localhost:8000/api/v1/runners/{runner_id}/terminal?token=<jwt>``
+    URL: ``ws://localhost:8000/api/v1/runners/{runner_id}/terminal``
+    Auth: :func:`app.api.deps.resolve_ws_bearer` (header, ``qontinui.bearer``
+    subprotocol, the legacy ``?token=``, then the ``access_token`` cookie).
     """
-    await websocket.accept()
+    auth_token, _carrier = resolve_ws_bearer(websocket, allow_cookie=True)
+    await accept_ws(websocket)
 
     user: User | None = None
     manager = None
 
     try:
-        auth_token: str | None = token or websocket.cookies.get("access_token")
         if not auth_token:
             await reject(
                 websocket,

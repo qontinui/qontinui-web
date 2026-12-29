@@ -39,6 +39,7 @@ from app.api.v1.endpoints import (
     capture,
     chat_sessions,
     claude_accounts,
+    client_telemetry,
     clipboard,
     co_pilot_activity,
     code_execution,
@@ -49,7 +50,6 @@ from app.api.v1.endpoints import (
     conflicts,
     constraints,
     custom_functions,
-    design_policies,
     design_refs,
     devenv,
     devenv_agent,
@@ -82,7 +82,6 @@ from app.api.v1.endpoints import (
     integration_testing,
     internal,
     issues,
-    known_issues,
     library,
     memory,
     notifications,
@@ -120,6 +119,7 @@ from app.api.v1.endpoints import (
     runner_terminal_ws,
     runner_wake,
     runs_drift,
+    saved_session_lists,
     scheduled_runs,
     screenshots,
     security_endpoints,
@@ -134,7 +134,6 @@ from app.api.v1.endpoints import (
     spawn_ledger,
     state_discovery,
     state_discovery_results,
-    state_machine_configs,
     task_runs,
     taste,
     template_capture,
@@ -146,13 +145,10 @@ from app.api.v1.endpoints import (
     variables,
     versions,
     videos,
-    visual_baselines,
-    visual_comparison,
     workflow_dispatch,
     workflow_step_types,
 )
 from app.api.v1.endpoints import auth as auth_pkg
-from app.api.v1.endpoints import testing as testing_pkg
 from app.extensions import register_cloud_extensions
 from app.overview.router import router as overview_authoring_router
 
@@ -381,13 +377,6 @@ api_router.include_router(
 api_router.include_router(custom_functions.router, tags=["custom-functions"])
 api_router.include_router(ai_prompts.router, tags=["ai-prompts"])
 api_router.include_router(capture.router, prefix="/capture", tags=["capture-sessions"])
-api_router.include_router(testing_pkg.router, prefix="/testing", tags=["testing"])
-api_router.include_router(
-    visual_baselines.router, prefix="/testing", tags=["visual-regression"]
-)
-api_router.include_router(
-    visual_comparison.router, prefix="/testing", tags=["visual-regression"]
-)
 api_router.include_router(
     training_datasets.router, prefix="/datasets", tags=["training-datasets"]
 )
@@ -419,7 +408,7 @@ api_router.include_router(
 )
 api_router.include_router(issues.router, prefix="/issues", tags=["issues"])
 api_router.include_router(execution.router, prefix="/execution", tags=["execution"])
-# Drift report endpoints — placeholder routes until the runner proxy lands.
+# Drift report endpoints: a platform-admin proxy to the co-located runner.
 # See: app/api/v1/endpoints/runs_drift.py
 api_router.include_router(runs_drift.router, prefix="/runs", tags=["runs-drift"])
 api_router.include_router(
@@ -460,19 +449,11 @@ api_router.include_router(
 api_router.include_router(
     template_capture.router, prefix="/template-capture", tags=["template-capture"]
 )
-# State machine builder configs (persisted to PostgreSQL)
-api_router.include_router(state_machine_configs.router, tags=["state-machine-configs"])
 # Finding category configurations (per-user, auto-seeded)
 api_router.include_router(
     finding_categories.router,
     prefix="/finding-categories",
     tags=["finding-categories"],
-)
-# Design/UX policies (tenant-scoped, auto-seeded, tool-agnostic source of truth)
-api_router.include_router(
-    design_policies.router,
-    prefix="/design-policies",
-    tags=["design-policies"],
 )
 # Workflow step types, GUI action types, and phases (per-user, auto-seeded)
 api_router.include_router(
@@ -561,10 +542,6 @@ api_router.include_router(library.router, prefix="/library", tags=["library"])
 api_router.include_router(
     error_monitor.router, prefix="/error-monitor", tags=["error-monitor"]
 )
-# Known issues (verified/discovered issues tracked across executions)
-api_router.include_router(
-    known_issues.router, prefix="/known-issues", tags=["known-issues"]
-)
 # Screenshot proxy (serves verification screenshots from runner's .dev-logs)
 api_router.include_router(
     screenshots.router, prefix="/screenshots", tags=["screenshots"]
@@ -589,11 +566,26 @@ api_router.include_router(
 api_router.include_router(push_devices.router, prefix="/devices", tags=["push-devices"])
 # Clipboard sync relay (cross-device clipboard sharing)
 api_router.include_router(clipboard.router, prefix="/clipboard", tags=["clipboard"])
+# Client telemetry: the browser beacon's same-origin ingest and coord's window
+# read (plan 2026-12-07-the-client-telemetry-beacon-reports-to-qontinui-web-not-sentry).
+# The ingest path is app.core.log_sanitizer.CLIENT_TELEMETRY_INGEST_PATH, which
+# the request logs skip; a test pins the two equal.
+api_router.include_router(
+    client_telemetry.router, prefix="/client-telemetry", tags=["client-telemetry"]
+)
 # File sharing (cross-device file upload/download)
 api_router.include_router(files_sharing.router, prefix="/files", tags=["files-sharing"])
 # Device bridge (cloud relay for physical mobile device UI Bridge connections)
 api_router.include_router(
     device_bridge_ws.router, prefix="/device-bridge", tags=["device-bridge"]
+)
+# Saved per-tab lists of a runner's open sessions, kept 14 days (the /sessions
+# console). The capture relays GET /terminal-layout through the same runner
+# relay as the device bridge (app/services/runner_relay.py).
+api_router.include_router(
+    saved_session_lists.router,
+    prefix="/saved-session-lists",
+    tags=["saved-session-lists"],
 )
 # Agent sessions observability — Side D / Phase 4 of plan
 # coord-agent-session-id-tracking.md. Lists sessions from

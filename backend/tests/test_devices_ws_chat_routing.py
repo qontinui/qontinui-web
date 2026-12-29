@@ -425,11 +425,8 @@ class _PubSub:
     async def subscribe(self, channel: str) -> None:
         self._channel = channel
 
-    async def unsubscribe(self, channel: str) -> None:
+    async def aclose(self) -> None:
         self._channel = None
-
-    async def close(self) -> None:
-        return None
 
     async def listen(self) -> AsyncIterator[dict[str, Any]]:
         for channel, data in list(self._redis.published):
@@ -545,6 +542,7 @@ class _ChatClient:
 
     def __init__(self) -> None:
         self.cookies: dict[str, str] = {}
+        self.query_params: dict[str, str] = {"token": "a-valid-user-token"}
         self.client_state = WebSocketState.CONNECTED
         self.application_state = WebSocketState.CONNECTED
         self.sent: list[dict[str, Any]] = []
@@ -594,7 +592,6 @@ async def _open_chat_socket(
     await runner_chat_ws.websocket_runner_chat_endpoint(
         client,  # type: ignore[arg-type]
         runner_id=_CHAT_DEVICE,
-        token="a-valid-user-token",
     )
     return client, manager
 

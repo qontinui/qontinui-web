@@ -21,7 +21,7 @@ Source-level (never skip):
 1. ``down_revision`` is the pinned parent.
 
 Live (skip without a reachable Postgres; a skip proves nothing — set
-``DATABASE_URL`` to an admin URL of a test Postgres):
+``QONTINUI_TEST_PG_DSN`` to an admin URL of a test Postgres):
 
 2. At the parent revision neither index exists.
 3. After upgrade both exist, are VALID, are ``hash``, and carry the intended

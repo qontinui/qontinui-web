@@ -38,6 +38,7 @@ vi.mock("@/lib/ui-bridge/relay", () => ({
   },
   handlers: {},
   getRelayBusStatus: () => "in-memory",
+  getRelayBusDetail: () => null,
 }));
 
 vi.mock("@qontinui/ui-bridge/server", () => {

@@ -207,7 +207,8 @@ RELATION_MEANINGS: Final[dict[str, str]] = {
     "spawned_followup": (
         "THIS artifact surfaced work it deliberately did not do. The only "
         "relation that may omit to_id (the follow-up has no artifact yet); "
-        "note is then required."
+        "that one-ended form then requires note, size_class, and a non-empty "
+        "anchors or an unanchored_reason — anything less is a 422."
     ),
     "refutes": (
         "THIS measurement FALSIFIES THAT artifact's claim. Two-ended (to_id "
@@ -362,10 +363,12 @@ def closed_fields() -> list[ClosedFieldVocabulary]:
             accepted_by=[_EDGE_CREATE, _ANCHORS_PUT],
             values=_terms(FollowupSizeClass, SIZE_CLASS_MEANINGS),
             note=(
-                "Omitted is UNCLASSIFIED — never read as small. On PUT …/anchors, "
-                "omitting it keeps the stored class; `clear_size_class: true` "
-                "(boolean, not a value of this field) nulls a sweep-set class "
-                "and its source together."
+                "Required on a one-ended spawned_followup POST (422 when "
+                "omitted). UNCLASSIFIED — never read as small — is what a "
+                "legacy row, or one written with to_id, carries without it. "
+                "On PUT …/anchors, omitting it keeps the stored class; "
+                "`clear_size_class: true` (boolean, not a value of this field) "
+                "nulls a sweep-set class and its source together."
             ),
         ),
         ClosedFieldVocabulary(

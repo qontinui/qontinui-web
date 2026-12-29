@@ -43,6 +43,7 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     column_info,
+    constraint_state,
     ephemeral_database,
     load_revision_module,
     run_alembic,
@@ -199,20 +200,6 @@ def _columns(engine: Engine) -> dict[str, tuple[str, bool, str | None]]:
     return {r[0]: (r[1], r[2] == "YES", r[3]) for r in rows}
 
 
-def _constraint_count(engine: Engine, name: str) -> int:
-    count = scalar(
-        engine,
-        """
-        SELECT count(*) FROM pg_constraint c
-          JOIN pg_namespace n ON n.oid = c.connamespace
-         WHERE n.nspname = 'coord' AND c.conname = :name
-        """,
-        name=name,
-    )
-    assert isinstance(count, int)
-    return count
-
-
 def _index_count(engine: Engine) -> int:
     count = scalar(
         engine,
@@ -308,8 +295,8 @@ def test_shape_primary_key_index_and_devices_column() -> None:
         )
         assert pk == "tenant_id,device_id"
         assert _index_count(engine) == 1
-        assert _constraint_count(engine, _REASON_CHECK) == 1
-        assert _constraint_count(engine, _AUTOBIND_CHECK) == 1
+        assert constraint_state(engine, _TABLE, _REASON_CHECK) is not None
+        assert constraint_state(engine, "devices", _AUTOBIND_CHECK) is not None
         info = column_info(engine, "devices", "membership_autobind")
         assert info is not None
         data_type, is_nullable, default = info
@@ -487,8 +474,7 @@ def test_up_down_up_leaves_no_residue() -> None:
         run_alembic(backend_root(), db_url, "downgrade", _PARENT_REVISION_ID)
         assert not table_exists(engine, _SCHEMA, _TABLE)
         assert _index_count(engine) == 0
-        assert _constraint_count(engine, _REASON_CHECK) == 0
-        assert _constraint_count(engine, _AUTOBIND_CHECK) == 0
+        assert constraint_state(engine, "devices", _AUTOBIND_CHECK) is None
         assert column_info(engine, "devices", "membership_autobind") is None
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         assert table_exists(engine, _SCHEMA, _TABLE)

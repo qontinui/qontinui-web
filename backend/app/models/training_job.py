@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from sqlalchemy import JSON, Column, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import backref, relationship
 
 from app.db.base import Base
 
@@ -121,6 +121,8 @@ class TrainingJob(Base):
     completed_at = Column(DateTime(timezone=True), nullable=True)
 
     # Relationships
-    project = relationship("Project", backref="training_jobs")
+    project = relationship(
+        "Project", backref=backref("training_jobs", passive_deletes=True)
+    )
     user = relationship("User", backref="training_jobs")
     annotation_set = relationship("AnnotationSet", backref="training_jobs")

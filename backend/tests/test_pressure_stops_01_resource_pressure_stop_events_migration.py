@@ -10,7 +10,7 @@ statement one static ``coord.``-qualified literal with the only DROPs in
 ``downgrade()``; table, comment and index in ONE transaction.
 
 Against a real Postgres (skipped when none is reachable; a skip proves
-nothing, set ``DATABASE_URL``): the declared columns, keys, CHECKs and index;
+nothing, set ``QONTINUI_TEST_PG_DSN``): the declared columns, keys, CHECKs and index;
 the idempotency key refuses a duplicate ``(tenant_id, device_id,
 client_event_id)`` while the same id on another device, or on the same device
 under another tenant, is accepted; each CHECK refuses an unknown value;
@@ -35,6 +35,7 @@ from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
     admin_database_url,
+    admin_url_or_skip,
     backend_root,
     can_connect,
     declared_parent_revision_id,
@@ -129,7 +130,7 @@ _needs_pg = pytest.mark.skipif(
     not can_connect(admin_database_url()),
     reason=(
         "Postgres not reachable at the conftest URL. CI provisions a postgres "
-        "service; locally, bring one up or set DATABASE_URL."
+        "service; locally, bring one up or set QONTINUI_TEST_PG_DSN."
     ),
 )
 
@@ -237,9 +238,8 @@ def test_table_comment_and_index_are_built_in_one_transaction() -> None:
 @pytest.fixture(scope="module")
 def stop_events_db() -> Iterator[Engine]:
     """One ephemeral database upgraded to the revision, shared by tests 4-6."""
-    if not can_connect(admin_database_url()):
-        pytest.skip("Postgres not reachable at the conftest URL")
-    with ephemeral_database(admin_database_url(), "pstops01") as (engine, url):
+    admin_url = admin_url_or_skip()
+    with ephemeral_database(admin_url, "pstops01") as (engine, url):
         run_alembic(backend_root(), url, "upgrade", _REVISION_ID)
         yield engine
 

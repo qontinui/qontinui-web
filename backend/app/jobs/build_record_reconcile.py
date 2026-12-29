@@ -128,8 +128,9 @@ def recheck_throughput_per_hour(*, token: bool) -> int:
     ``min(8 × 6, 60 − 30)`` = **30/hour (~720/day, ~2,160 per 72 h)** — the
     re-check stops at 30 remaining of the 60/hour window. With
     ``GITHUB_VISIBILITY_TOKEN``: ``min(80 × 6, 5000 − 30)`` = **480/hour**.
-    An upper bound: other anonymous GitHub reads from the same egress IP
-    (publish, ``releases.py``, ``auth/identities.py``) lower it further.
+    An upper bound: other anonymous GitHub reads from the same egress IP lower
+    it further (publish, ``auth/identities.py``, and ``runner_releases.py``,
+    which takes up to 20 calls of a window before it yields).
     """
     from app.services.github_rate_budget import RECHECK_RESERVE
 

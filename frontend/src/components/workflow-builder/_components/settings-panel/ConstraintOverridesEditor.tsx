@@ -109,10 +109,9 @@ export function ConstraintOverridesEditor({
       updated[constraintId] = next === "enable";
     }
 
-    // Clean up: only store if there are actual overrides
+    // An empty map, not undefined, which JSON drops: the old overrides would stay
     updateWorkflow({
-      constraintOverrides:
-        Object.keys(updated).length > 0 ? updated : undefined,
+      constraintOverrides: updated,
     });
   };
 
@@ -225,7 +224,7 @@ export function ConstraintOverridesEditor({
       {overrideCount > 0 && (
         <button
           type="button"
-          onClick={() => updateWorkflow({ constraintOverrides: undefined })}
+          onClick={() => updateWorkflow({ constraintOverrides: {} })}
           className="text-[10px] text-zinc-500 hover:text-red-400 transition-colors"
         >
           Clear all overrides
