@@ -290,7 +290,7 @@ describe.each([
   });
 
   it("does not offer a file that changed after it was checked", async () => {
-    visit({
+    const answer = visit({
       Page,
       address: "/?refused=asset_changed",
       release: { previous: [previous] },
@@ -303,7 +303,15 @@ describe.each([
     ).not.toHaveAttribute("open");
     expect(screen.queryByRole("link", { name: /^download for/i })).toBeNull();
     expect(screen.queryByText(SIGNED)).toBeNull();
+    let release = () => {};
+    answer.mockImplementation(async () => {
+      await new Promise<void>((resolve) => (release = resolve));
+      return Response.json(RUNNER_RELEASE_STUB);
+    });
     await userEvent.click(retry);
+    expect(screen.getByText(/Looking up/)).toBeInTheDocument();
+    expect(screen.queryByText("Installation Instructions")).toBeNull();
+    release();
     expect(await downloadLink()).toBeInTheDocument();
   });
 

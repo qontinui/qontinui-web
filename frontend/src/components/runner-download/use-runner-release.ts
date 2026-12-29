@@ -57,7 +57,7 @@ export function useRunnerRelease(): RunnerReleaseLookup {
   // After "asset_changed" the answer is older than the refusal: the file it
   // names is gone.
   const offered =
-    release?.available && refused !== "asset_changed"
+    !loading && release?.available && refused !== "asset_changed"
       ? (release.assets?.find((a) => a.platform === platform) ??
         release.assets?.[0] ??
         null)

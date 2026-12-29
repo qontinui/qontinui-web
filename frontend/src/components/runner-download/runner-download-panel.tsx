@@ -286,7 +286,6 @@ function Verification({
   asset: RunnerReleaseAsset;
   visitor: RunnerPlatform | null;
 }) {
-  const inPowerShell = visitor === null || visitor === "windows";
   return (
     <div className="space-y-3 text-sm text-muted-foreground">
       <p className="flex items-start gap-2 text-foreground">
@@ -309,7 +308,7 @@ function Verification({
         <Copyable label="SHA-256" value={asset.sha256} />
         <p className="pt-2">
           To compute it from your download, run this in its folder
-          {inPowerShell &&
+          {isWindows(visitor) &&
             ", in PowerShell. Capital letters make no difference"}
           :
         </p>
@@ -331,10 +330,9 @@ function SignatureRecipe({
   visitor: RunnerPlatform | null;
 }) {
   const { name } = asset;
-  const decode =
-    visitor === null || visitor === "windows"
-      ? `certutil -decode "${name}.sig" "${name}.minisig"`
-      : `base64 -d < "${name}.sig" > "${name}.minisig"`;
+  const decode = isWindows(visitor)
+    ? `certutil -decode "${name}.sig" "${name}.minisig"`
+    : `base64 -d < "${name}.sig" > "${name}.minisig"`;
   return (
     <details>
       <summary className="cursor-pointer text-foreground">
@@ -398,7 +396,9 @@ function PreviousReleases({
       <p className="mt-3 text-muted-foreground">
         They may lack recent fixes. To go back to one, download only the file
         named here from its release page, and compare its SHA-256 before you run
-        it. If it differs, delete the file and do not run it.
+        it. If it differs, delete the file and do not run it. The command
+        computes it; run it in the file&apos;s folder
+        {isWindows(visitor) && ", in PowerShell"}.
       </p>
       <ul className="mt-3 space-y-4">
         {releases.map((previous) => (
@@ -435,6 +435,11 @@ function PreviousReleases({
       </ul>
     </details>
   );
+}
+
+/** The installer is for Windows, so that is also the guess for the unknown. */
+function isWindows(visitor: RunnerPlatform | null): boolean {
+  return visitor === null || visitor === "windows";
 }
 
 function hashCommand(file: string, visitor: RunnerPlatform | null): string {
