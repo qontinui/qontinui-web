@@ -242,7 +242,12 @@ export function CoordProjectCreateDialog({
 
   const trimmed = name.trim();
   const canSubmit =
-    !submitting && trimmed.length > 0 && trimmed.length <= MAX_NAME_LENGTH;
+    !submitting &&
+    // A project created before the choice is known would start with the
+    // published edition without anyone having said so.
+    !policyChoice.loading &&
+    trimmed.length > 0 &&
+    trimmed.length <= MAX_NAME_LENGTH;
 
   // The live slug preview (plan Phase 1 #7). Derived from the TRIMMED value
   // because that is what `handleSubmit` posts — previewing the raw text would
@@ -289,7 +294,7 @@ export function CoordProjectCreateDialog({
       const said: string[] = [];
       if (policies === "current" && result.policies?.mode !== "current") {
         said.push(
-          "The policies were not copied: this project starts with the published edition. You can copy them in Prompt documents."
+          "The policies were not copied: this project starts with the published edition."
         );
       }
       // After the create, and never in its way: a default that was not saved
@@ -350,6 +355,7 @@ export function CoordProjectCreateDialog({
             {notices.map((notice) => (
               <p
                 key={notice}
+                role="status"
                 className="text-sm text-amber-700 dark:text-amber-400"
                 data-testid="coord-project-create-notice"
               >

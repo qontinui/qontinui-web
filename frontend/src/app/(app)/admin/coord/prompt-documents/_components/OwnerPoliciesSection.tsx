@@ -61,7 +61,7 @@ export function OwnerPoliciesSection({ onCopied }: { onCopied: () => void }) {
       if (mine === request.current) setStatus(next);
       return next;
     } catch {
-      if (mine === request.current) setStatus(null);
+      // Keep what is shown: a dialog must not vanish with its refusal.
       return null;
     }
   }, [sendPin]);
@@ -86,6 +86,7 @@ export function OwnerPoliciesSection({ onCopied }: { onCopied: () => void }) {
     const pin = pinForWrite(writeAllowed, sendPin);
     if (pin === undefined || !status.preview_token) return;
     setBusy(true);
+    setRefusal(null);
     try {
       const { written } = await copyPoliciesFromOwner(
         status.preview_token,
@@ -99,8 +100,8 @@ export function OwnerPoliciesSection({ onCopied }: { onCopied: () => void }) {
     } catch (err) {
       setRefusal(copyRefusal(messageOf(err)));
     } finally {
-      setBusy(false);
       await load();
+      setBusy(false);
     }
   };
 
@@ -139,7 +140,11 @@ export function OwnerPoliciesSection({ onCopied }: { onCopied: () => void }) {
         </Button>
       ) : null}
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        // Not while a copy runs: its refusal would have nowhere to show.
+        onOpenChange={(next) => !busy && setOpen(next)}
+      >
         <DialogContent
           className="flex max-h-[90vh] max-w-xl flex-col overflow-hidden"
           data-testid="owner-policies-dialog"
@@ -150,9 +155,10 @@ export function OwnerPoliciesSection({ onCopied }: { onCopied: () => void }) {
               {pending.length === 1
                 ? "This policy takes the text it has in the owner's project"
                 : `These ${pending.length} policies take the text they have in the owner's project`}
-              , and later changes follow. The text replaced here stays in each
-              document&apos;s history. Everyone who can read this project&apos;s
-              policies will see it.
+              , and are kept up to date from then on. A change an agent made
+              there can wait for your approval here. The text replaced here
+              stays in each document&apos;s history. Everyone who can read this
+              project&apos;s policies will see it.
             </DialogDescription>
           </DialogHeader>
           <ul
@@ -179,7 +185,11 @@ export function OwnerPoliciesSection({ onCopied }: { onCopied: () => void }) {
             </p>
           ) : null}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>
+            <Button
+              variant="outline"
+              onClick={() => setOpen(false)}
+              disabled={busy}
+            >
               Cancel
             </Button>
             <Button

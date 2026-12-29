@@ -9,17 +9,19 @@ import { httpClient } from "@/services/service-factory";
 
 const PREFERENCES_URL = `${ApiConfig.API_BASE_URL}/api/v1/users/me/preferences`;
 
-/** `null`: nothing saved, or it could not be read. Both mean the default. */
-export async function readNewProjectPolicies(): Promise<NewProjectPolicies | null> {
+/** `null`: nothing saved. `"unread"`: it could not be read. */
+export async function readNewProjectPolicies(): Promise<
+  NewProjectPolicies | null | "unread"
+> {
   try {
-    const res = await httpClient.fetch(PREFERENCES_URL);
-    if (!res.ok) return null;
+    const res = await httpClient.fetch(PREFERENCES_URL, { timeoutMs: 8_000 });
+    if (!res.ok) return "unread";
     const body = (await res.json()) as {
       new_project_policies?: NewProjectPolicies | null;
     };
     return body.new_project_policies ?? null;
   } catch {
-    return null;
+    return "unread";
   }
 }
 

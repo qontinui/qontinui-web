@@ -41,7 +41,7 @@ export function NewProjectPoliciesField({
         className="text-xs text-muted-foreground"
       >
         {choice.current
-          ? `Its ${choice.count} current policies are copied and later changes follow. Everyone you add to this project can read them.`
+          ? `Its ${choice.count} current policies are copied and kept up to date. Everyone you add to this project can read them.`
           : "The project starts with the published edition, which can be older."}
       </p>
       {choice.differsFromDefault ? (
