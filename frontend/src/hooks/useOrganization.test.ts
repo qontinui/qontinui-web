@@ -1,4 +1,5 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useOrganization } from "./useOrganization";
 
@@ -595,6 +596,75 @@ describe("useOrganization", () => {
       expect(result.current.members).toEqual([]);
     });
 
+    it("keeps a switch that was made while an organization was created", async () => {
+      const { result } = await renderLoaded();
+      const creating = deferred();
+      service.createOrganization.mockReturnValue(creating.promise);
+
+      await act(async () => {
+        const running = result.current.createOrg("New");
+        await result.current.switchOrg("org-2");
+        creating.resolve({ id: "org-new", name: "New", member_count: 1 });
+        await running;
+      });
+
+      expect(result.current.organizations).toHaveLength(4);
+      expect(result.current.currentOrg).toEqual(org2);
+    });
+
+    it("keeps a new name when the organization was requested before it", async () => {
+      const { result } = await renderLoaded();
+      const renamed = { ...org, name: "Renamed" };
+      const older = deferred();
+      service.getOrganization
+        .mockReturnValueOnce(older.promise)
+        .mockResolvedValueOnce(renamed);
+      service.updateOrganization.mockResolvedValue(renamed);
+
+      await act(async () => {
+        const switching = result.current.switchOrg("org-1");
+        await result.current.updateOrg("org-1", "Renamed");
+        older.resolve(org);
+        expect(await switching).toBe(true);
+      });
+
+      expect(result.current.currentOrg).toEqual(renamed);
+    });
+
+    it.each([
+      ["updateMemberRole", ["org-1", "sam", "admin"], ["admin"], 1],
+      ["removeMember", ["org-1", "sam"], [], 0],
+    ] as const)(
+      "keeps what %s changed when older members arrive",
+      async (method, args, roles, count) => {
+        const sam = { user_id: "sam", role: "member" };
+        service.getMembers.mockResolvedValue([sam]);
+        const { result } = await renderLoaded();
+        const shown = () => result.current.members.map(({ role }) => role);
+        const older = deferred();
+        service.getMembers
+          .mockReturnValueOnce(older.promise)
+          .mockResolvedValueOnce(roles.map((role) => ({ ...sam, role })));
+        const call = result.current[method] as (
+          ...args: readonly string[]
+        ) => Promise<void>;
+
+        let asked!: Promise<void>;
+        await act(async () => {
+          asked = result.current.getMembers("org-1");
+          await call(...args);
+        });
+        expect(shown()).toEqual(roles);
+        expect(result.current.currentOrg?.member_count).toBe(count);
+
+        await act(async () => {
+          older.resolve([sam]);
+          await asked;
+        });
+        expect(shown()).toEqual(roles);
+      }
+    );
+
     it.each([
       ["updateMemberRole", ["org-1", "shared", "admin"]],
       ["removeMember", ["org-1", "shared"]],
@@ -617,6 +687,56 @@ describe("useOrganization", () => {
         ]);
       }
     );
+  });
+
+  describe("a switch that is running when the list arrives", () => {
+    async function listDuringSwitch() {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const reply = deferred();
+      service.getOrganizations.mockResolvedValue([org, org2]);
+      service.getOrganization.mockReturnValue(reply.promise);
+      const view = renderHook(() => useOrganization());
+      let switching!: Promise<unknown>;
+      await act(async () => {
+        switching = outcome(view.result.current.switchOrg("org-2"));
+      });
+      expect(view.result.current.currentOrg).toEqual(org);
+      return { ...view, reply, switching };
+    }
+
+    it("is still loading", async () => {
+      const { result, reply, switching } = await listDuringSwitch();
+      expect(result.current.loading).toBe(true);
+
+      await act(async () => {
+        reply.resolve(org2);
+        await switching;
+      });
+      expect(result.current.loading).toBe(false);
+    });
+
+    it("takes the error of the first organization's members with it", async () => {
+      const failure = new Error("Failed to fetch members");
+      service.getMembers.mockRejectedValueOnce(failure);
+      const { result, reply, switching } = await listDuringSwitch();
+      expect(result.current.error).toEqual(failure);
+
+      await act(async () => {
+        reply.resolve(org2);
+        expect(await switching).toBe(true);
+      });
+      expect(result.current.error).toBeNull();
+    });
+  });
+
+  it("loads once and stops loading under StrictMode", async () => {
+    const { result } = renderHook(() => useOrganization(), {
+      wrapper: StrictMode,
+    });
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.currentOrg).toEqual(org);
+    expect(service.getMembers).toHaveBeenCalledTimes(1);
   });
 
   describe("members requested before the list arrives", () => {

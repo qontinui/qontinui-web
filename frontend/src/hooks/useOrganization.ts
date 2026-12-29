@@ -49,6 +49,10 @@ interface UseOrganizationReturn {
     email: string,
     role: MemberRole
   ) => Promise<Invitation>;
+  /**
+   * Loads the members of the selected organization. Resolves without loading
+   * them when another organization is selected or being switched to.
+   */
   getMembers: (orgId: string) => Promise<void>;
   updateMemberRole: (
     orgId: string,
@@ -91,38 +95,89 @@ export function useOrganization(): UseOrganizationReturn {
   const newestMembers = useRef<OrgRequest | null>(null);
   // Only while the switch is running, members included.
   const newestSwitch = useRef<SwitchRequest | null>(null);
-  // Raised by every change to the list, so that a list requested before the
-  // change does not undo it.
-  const listChanges = useRef(0);
+  // How many switches were ever started.
+  const switches = useRef(0);
+  // Raised by every change made here. A reply that was requested before a
+  // change may not show it yet, so it is requested again.
+  const changes = useRef(0);
+  // What `loading` stands for: everything running that was not replaced.
+  const running = useRef(new Set<object>());
+  // The error of the last failed member load. It leaves with its organization.
+  const membersError = useRef<unknown>(null);
+
+  const start = useCallback((work: object) => {
+    running.current.add(work);
+    setLoading(true);
+  }, []);
+
+  const finish = useCallback((work: object) => {
+    running.current.delete(work);
+    setLoading(running.current.size > 0);
+  }, []);
+
+  /** Make `next` the newest request of its kind; the older one is over. */
+  const replace = useCallback(
+    <T extends object>(newest: { current: T | null }, next: T | null) => {
+      const older = newest.current;
+      newest.current = next;
+      if (next) start(next);
+      if (older) finish(older);
+    },
+    [start, finish]
+  );
+
+  /** The reply, or undefined once `request` was replaced. */
+  const ask = useCallback(
+    async <T>(
+      newest: { current: object | null },
+      request: object,
+      send: () => Promise<T>
+    ): Promise<T | undefined> => {
+      for (;;) {
+        const seen = changes.current;
+        const reply = await send();
+        if (newest.current !== request) return undefined;
+        if (seen === changes.current) return reply;
+      }
+    },
+    []
+  );
 
   const storeOrganizations = useCallback((orgs: Organization[]) => {
     organizationList.current = orgs;
     setOrganizations(orgs);
   }, []);
 
-  const selectOrg = useCallback((org: Organization | null) => {
-    const orgId = org?.id ?? null;
-    if (orgId !== (selectedOrg.current?.id ?? null)) {
-      // Never show one organization's members under another.
-      if (membersOf.current !== orgId) {
-        membersOf.current = null;
-        setMembers([]);
+  const selectOrg = useCallback(
+    (org: Organization | null) => {
+      const orgId = org?.id ?? null;
+      if (orgId !== (selectedOrg.current?.id ?? null)) {
+        // Never show one organization's members under another.
+        if (membersOf.current !== orgId) {
+          membersOf.current = null;
+          setMembers([]);
+        }
+        if (newestMembers.current?.orgId !== orgId) {
+          replace(newestMembers, null);
+        }
+        const gone = membersError.current;
+        setError((shown) => (shown === gone ? null : shown));
       }
-      if (newestMembers.current?.orgId !== orgId) newestMembers.current = null;
-    }
-    selectedOrg.current = org;
-    setCurrentOrg(org);
-  }, []);
+      selectedOrg.current = org;
+      setCurrentOrg(org);
+    },
+    [replace]
+  );
 
   /**
    * Take an organization that is gone out of the list and the selection
    */
   const dropOrg = (orgId: string) => {
-    listChanges.current += 1;
+    changes.current += 1;
     storeOrganizations(
       organizationList.current.filter((org) => org.id !== orgId)
     );
-    if (newestSwitch.current?.orgId === orgId) newestSwitch.current = null;
+    if (newestSwitch.current?.orgId === orgId) replace(newestSwitch, null);
     if (selectedOrg.current?.id === orgId) {
       selectOrg(organizationList.current[0] ?? null);
     }
@@ -132,40 +187,44 @@ export function useOrganization(): UseOrganizationReturn {
    * Load members for an organization. A request that was replaced changes
    * nothing, and does not fail.
    */
-  const loadMembers = useCallback(async (orgId: string) => {
-    const request = { orgId };
-    newestMembers.current = request;
-    try {
-      const orgMembers = await organizationService.getMembers(orgId);
-      if (newestMembers.current !== request) return;
-      membersOf.current = orgId;
-      setMembers(orgMembers);
-    } catch (err) {
-      console.error("[useOrganization] Failed to load members:", err);
-      if (newestMembers.current !== request) return;
-      newestMembers.current = null;
-      throw err;
-    }
-  }, []);
+  const loadMembers = useCallback(
+    async (orgId: string) => {
+      const request = { orgId };
+      replace(newestMembers, request);
+      try {
+        const orgMembers = await ask(newestMembers, request, () =>
+          organizationService.getMembers(orgId)
+        );
+        if (!orgMembers) return;
+        membersOf.current = orgId;
+        setMembers(orgMembers);
+      } catch (err) {
+        console.error("[useOrganization] Failed to load members:", err);
+        if (newestMembers.current !== request) return;
+        newestMembers.current = null;
+        membersError.current = err;
+        throw err;
+      } finally {
+        finish(request);
+      }
+    },
+    [ask, finish, replace]
+  );
 
   /**
    * Load all organizations
    */
   const loadOrganizations = useCallback(async () => {
     const request = {};
-    newestList.current = request;
-    setLoading(true);
+    replace(newestList, request);
     setError(null);
 
     let listed = false;
     try {
-      let orgs: Organization[];
-      let changes: number;
-      do {
-        changes = listChanges.current;
-        orgs = await organizationService.getOrganizations();
-        if (newestList.current !== request) return;
-      } while (changes !== listChanges.current);
+      const orgs = await ask(newestList, request, () =>
+        organizationService.getOrganizations()
+      );
+      if (!orgs) return;
       storeOrganizations(orgs);
       listed = true;
 
@@ -180,9 +239,9 @@ export function useOrganization(): UseOrganizationReturn {
       console.error("[useOrganization] Failed to load organizations:", err);
       if (listed || newestList.current === request) setError(err as Error);
     } finally {
-      if (newestList.current === request) setLoading(false);
+      finish(request);
     }
-  }, [loadMembers, selectOrg, storeOrganizations]);
+  }, [ask, finish, loadMembers, replace, selectOrg, storeOrganizations]);
 
   /**
    * Initial load
@@ -202,11 +261,12 @@ export function useOrganization(): UseOrganizationReturn {
       const isNewest = () => newestSwitch.current === request;
 
       const run = async (): Promise<boolean> => {
-        setLoading(true);
         setError(null);
         try {
-          const org = await organizationService.getOrganization(orgId);
-          if (!isNewest()) return false;
+          const org = await ask(newestSwitch, request, () =>
+            organizationService.getOrganization(orgId)
+          );
+          if (!org) return false;
           selectOrg(org);
           await loadMembers(orgId);
           return isNewest();
@@ -220,26 +280,28 @@ export function useOrganization(): UseOrganizationReturn {
           throw err;
         } finally {
           if (isNewest()) newestSwitch.current = null;
-          // A newer switch that is still running clears it.
-          if (!newestSwitch.current) setLoading(false);
+          finish(request);
         }
       };
 
-      newestSwitch.current = request;
+      switches.current += 1;
+      replace(newestSwitch, request);
       request.done = run();
       return request.done;
     },
-    [loadMembers, selectOrg]
+    [ask, finish, loadMembers, replace, selectOrg]
   );
 
   /**
-   * Create a new organization
+   * Create a new organization, and select it unless a switch was started since
    */
   const createOrg = async (
     name: string,
     description?: string
   ): Promise<Organization> => {
-    setLoading(true);
+    const work = {};
+    const switchesBefore = switches.current;
+    start(work);
     setError(null);
 
     try {
@@ -250,7 +312,7 @@ export function useOrganization(): UseOrganizationReturn {
 
       // Add to organizations list, which may have been loaded with it already
       const orgs = organizationList.current;
-      listChanges.current += 1;
+      changes.current += 1;
       storeOrganizations(
         orgs.some((org) => org.id === newOrg.id)
           ? orgs.map((org) => (org.id === newOrg.id ? newOrg : org))
@@ -258,8 +320,10 @@ export function useOrganization(): UseOrganizationReturn {
       );
 
       // Switch to new org
-      newestSwitch.current = null;
-      selectOrg(newOrg);
+      if (switches.current === switchesBefore) {
+        replace(newestSwitch, null);
+        selectOrg(newOrg);
+      }
 
       return newOrg;
     } catch (err) {
@@ -267,7 +331,7 @@ export function useOrganization(): UseOrganizationReturn {
       setError(err as Error);
       throw err;
     } finally {
-      setLoading(false);
+      finish(work);
     }
   };
 
@@ -279,7 +343,8 @@ export function useOrganization(): UseOrganizationReturn {
     name: string,
     description?: string
   ): Promise<void> => {
-    setLoading(true);
+    const work = {};
+    start(work);
     setError(null);
 
     try {
@@ -291,7 +356,7 @@ export function useOrganization(): UseOrganizationReturn {
       );
 
       // Update in organizations list
-      listChanges.current += 1;
+      changes.current += 1;
       storeOrganizations(
         organizationList.current.map((org) =>
           org.id === orgId ? updatedOrg : org
@@ -307,7 +372,7 @@ export function useOrganization(): UseOrganizationReturn {
       setError(err as Error);
       throw err;
     } finally {
-      setLoading(false);
+      finish(work);
     }
   };
 
@@ -315,7 +380,8 @@ export function useOrganization(): UseOrganizationReturn {
    * Delete an organization
    */
   const deleteOrg = async (orgId: string): Promise<void> => {
-    setLoading(true);
+    const work = {};
+    start(work);
     setError(null);
 
     try {
@@ -326,7 +392,7 @@ export function useOrganization(): UseOrganizationReturn {
       setError(err as Error);
       throw err;
     } finally {
-      setLoading(false);
+      finish(work);
     }
   };
 
@@ -338,7 +404,8 @@ export function useOrganization(): UseOrganizationReturn {
     email: string,
     role: MemberRole
   ): Promise<Invitation> => {
-    setLoading(true);
+    const work = {};
+    start(work);
     setError(null);
 
     try {
@@ -349,7 +416,7 @@ export function useOrganization(): UseOrganizationReturn {
       setError(err as Error);
       throw err;
     } finally {
-      setLoading(false);
+      finish(work);
     }
   };
 
@@ -360,25 +427,20 @@ export function useOrganization(): UseOrganizationReturn {
    */
   const getMembers = useCallback(
     async (orgId: string): Promise<void> => {
-      const running = newestSwitch.current;
-      if (running?.orgId === orgId) {
-        await running.done;
+      const switching = newestSwitch.current;
+      if (switching?.orgId === orgId) {
+        await switching.done;
         return;
       }
-      const wanted = running?.orgId ?? selectedOrg.current?.id;
+      const wanted = switching?.orgId ?? selectedOrg.current?.id;
       if (wanted !== undefined && wanted !== orgId) return;
 
-      setLoading(true);
       setError(null);
-
       try {
         await loadMembers(orgId);
       } catch (err) {
-        console.error("[useOrganization] Failed to get members:", err);
         setError(err as Error);
         throw err;
-      } finally {
-        if (!newestSwitch.current) setLoading(false);
       }
     },
     [loadMembers]
@@ -392,11 +454,13 @@ export function useOrganization(): UseOrganizationReturn {
     userId: string,
     role: MemberRole
   ): Promise<void> => {
-    setLoading(true);
+    const work = {};
+    start(work);
     setError(null);
 
     try {
       await organizationService.updateMemberRole(orgId, userId, role);
+      changes.current += 1;
 
       // Update member in list, if it is this organization's
       if (membersOf.current === orgId) {
@@ -411,7 +475,7 @@ export function useOrganization(): UseOrganizationReturn {
       setError(err as Error);
       throw err;
     } finally {
-      setLoading(false);
+      finish(work);
     }
   };
 
@@ -419,11 +483,13 @@ export function useOrganization(): UseOrganizationReturn {
    * Remove a member from an organization
    */
   const removeMember = async (orgId: string, userId: string): Promise<void> => {
-    setLoading(true);
+    const work = {};
+    start(work);
     setError(null);
 
     try {
       await organizationService.removeMember(orgId, userId);
+      changes.current += 1;
 
       // Remove member from list, if it is this organization's
       if (membersOf.current === orgId) {
@@ -445,7 +511,7 @@ export function useOrganization(): UseOrganizationReturn {
       setError(err as Error);
       throw err;
     } finally {
-      setLoading(false);
+      finish(work);
     }
   };
 
@@ -453,7 +519,8 @@ export function useOrganization(): UseOrganizationReturn {
    * Leave an organization
    */
   const leaveOrg = async (orgId: string): Promise<void> => {
-    setLoading(true);
+    const work = {};
+    start(work);
     setError(null);
 
     try {
@@ -467,7 +534,7 @@ export function useOrganization(): UseOrganizationReturn {
       setError(err as Error);
       throw err;
     } finally {
-      setLoading(false);
+      finish(work);
     }
   };
 
