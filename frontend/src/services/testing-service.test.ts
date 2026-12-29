@@ -294,12 +294,14 @@ describe("reading a run", () => {
   });
 
   it.each([
-    [0, 0],
-    [1, 1],
-    [500, 100],
+    [0, 0, 1],
+    [1, 1, 1],
+    [499, 99, 1],
+    // A full page may have more behind it.
+    [500, 100, 2],
   ])(
-    "reads %i steps and %i issues with one request for each list",
-    async (steps, issues) => {
+    "reads %i steps and %i issues with %i request(s) for each list",
+    async (steps, issues, requests) => {
       const recorded = recordedRun({ steps, issues });
       const { api, service } = serviceOver(recorded);
 
@@ -307,7 +309,7 @@ describe("reading a run", () => {
 
       expect(ids(run.transitions)).toEqual(ids(recorded.steps));
       expect(ids(run.deficiencies)).toEqual(ids(recorded.issues));
-      expect(api.requests).toHaveLength(3);
+      expect(api.requests).toHaveLength(1 + 2 * requests);
     }
   );
 
@@ -341,12 +343,12 @@ describe("reading a run", () => {
   it.each([
     [
       "steps",
-      failPage("/actions", 500),
+      failPage("/actions", 499),
       (service: TestingService) => service.getTestRunSteps("run-1"),
     ],
     [
       "deficiencies",
-      failPage("/issues", 100),
+      failPage("/issues", 99),
       (service: TestingService) => service.getTestRunDeficiencies("run-1"),
     ],
   ] as const)(
@@ -387,7 +389,7 @@ describe("reading a run", () => {
     expect(ids(deficiencies)).toEqual(before);
   });
 
-  it("ends at an empty page, whatever has_more says", async () => {
+  it("ends when nothing follows, whatever has_more says", async () => {
     const recorded = recordedRun({ steps: 3 });
     const { api, service } = serviceOver(recorded);
     api.alwaysHasMore = true;
@@ -500,6 +502,26 @@ describe("reading a run", () => {
         failed_visits: 1,
         average_duration_ms: 40,
       },
+    ]);
+  });
+
+  it("averages only the durations that were recorded", async () => {
+    const recorded = recordedRun();
+    recorded.steps = [
+      step(1, { duration_ms: 300 }),
+      step(2, { duration_ms: 0 }),
+      step(3, { to_state: "Checkout", duration_ms: 0 }),
+    ];
+    const { service } = serviceOver(recorded);
+
+    const { state_coverage } = await service.getTestRunSteps("run-1");
+
+    expect(state_coverage).toEqual([
+      expect.objectContaining({ state_name: "Cart", average_duration_ms: 300 }),
+      expect.objectContaining({
+        state_name: "Checkout",
+        average_duration_ms: null,
+      }),
     ]);
   });
 
@@ -626,6 +648,10 @@ describe("reading a run", () => {
       id: "issue-1",
       project_id: PROJECT_ID,
     });
+    // One number of visited states, not a second one that can differ from it.
+    expect(Object.keys(run).filter((key) => key.startsWith("states_"))).toEqual(
+      ["states_covered"]
+    );
   });
 
   it("compares two runs on every step", async () => {
@@ -705,6 +731,23 @@ describe("reading a run", () => {
       });
     }
   );
+
+  it.each([
+    [-62, 65],
+    [65, -62],
+  ])("works nothing out from a negative duration (%i, %i)", async (...both) => {
+    const { service } = serviceOver(
+      recordedRun({ id: "run-1" }, { duration_seconds: both[0] }),
+      recordedRun({ id: "run-2" }, { duration_seconds: both[1] })
+    );
+
+    const { comparison } = await service.compareTestRuns("run-1", "run-2");
+
+    expect(comparison.execution_time_diff).toEqual({
+      seconds_change: null,
+      percentage_change: null,
+    });
+  });
 
   it("gives no share of a run that took no time", async () => {
     const { service } = serviceOver(
@@ -964,6 +1007,41 @@ describe("deficiencies across runs", () => {
       expect(exported).toHaveLength(150);
       expect(exported).toEqual(
         ids(recorded.issues.filter((row) => row.severity === "critical"))
+      );
+    }
+  );
+
+  it.each([
+    ["others leave the filter", { resolved: [4, 50, 120], reopened: [] }],
+    // The total stays the same then.
+    ["one leaves it and another enters", { resolved: [4], reopened: [120] }],
+  ])(
+    "exports every deficiency when %s meanwhile",
+    async (_what, { resolved, reopened }) => {
+      const recorded = recordedRun({ issues: 150 });
+      const inOrder = ids(recorded.issues);
+      const set = (indexes: number[], status: "open" | "resolved") => {
+        for (const index of indexes) {
+          const row = recorded.issues[index];
+          if (row) recorded.issues[index] = { ...row, status };
+        }
+      };
+      const { api, service } = serviceOver(recorded);
+      set(reopened, "resolved");
+      // After the first page, which holds the first hundred.
+      api.afterAnswer = () => {
+        set(resolved, "resolved");
+        set(reopened, "open");
+      };
+
+      const file = await service.exportDeficiencies(
+        { project_id: PROJECT_ID, status: "open" },
+        "json"
+      );
+
+      const leftUnread = resolved.filter((index) => index >= 100);
+      expect(ids(JSON.parse(await file.text()))).toEqual(
+        inOrder.filter((_id, index) => !leftUnread.includes(index))
       );
     }
   );

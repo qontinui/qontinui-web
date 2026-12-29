@@ -35,10 +35,10 @@ export const STATE_EXPLANATION =
 
 /** What the list of states counts, and why it can be shorter than the head says. */
 export const STATE_LIST_EXPLANATION =
-  "How many steps led to each state. The state the run began in is listed only if a step led back to it.";
+  "How many steps ended in each state. A state can be missing here: the one the run began in, or one that was on the screen at the same time as another.";
 
 /** Stands in place of a list of states without a row. */
-export const NO_STATE = "No step led to a state.";
+export const NO_STATE = "No step recorded the state it ended in.";
 
 /**
  * The coverage of a run in words. Without a recorded total there is no

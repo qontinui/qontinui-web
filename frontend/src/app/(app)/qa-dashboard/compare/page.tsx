@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, Suspense } from "react";
+import { Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { ComparisonSelector } from "@/components/testing/ComparisonSelector";
 import { TestRunComparison } from "@/components/testing/TestRunComparison";
@@ -11,18 +11,10 @@ function ComparePageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const projectIdParam = searchParams.get("project_id");
-
-  const [run1Id, setRun1Id] = useState<string | null>(
-    searchParams.get("run1") || null
-  );
-  const [run2Id, setRun2Id] = useState<string | null>(
-    searchParams.get("run2") || null
-  );
+  const run1Id = searchParams.get("run1");
+  const run2Id = searchParams.get("run2");
 
   const handleCompare = (newRun1Id: string, newRun2Id: string) => {
-    setRun1Id(newRun1Id);
-    setRun2Id(newRun2Id);
-
     const params = new URLSearchParams(searchParams.toString());
     params.set("run1", newRun1Id);
     params.set("run2", newRun2Id);
@@ -73,6 +65,8 @@ function ComparePageContent() {
 
         <ComparisonSelector
           projectId={projectIdParam}
+          comparedRun1Id={run1Id}
+          comparedRun2Id={run2Id}
           onCompare={handleCompare}
         />
 
@@ -95,7 +89,9 @@ export default function ComparePage() {
     <Suspense
       fallback={
         <div className="h-[calc(100vh-44px)] flex items-center justify-center bg-background">
-          <div className="text-muted-foreground">Loading...</div>
+          <div role="status" className="text-muted-foreground">
+            Loading…
+          </div>
         </div>
       }
     >
