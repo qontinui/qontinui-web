@@ -106,8 +106,8 @@ from pathlib import Path
 #: not a conversion.
 #: Lowered again for the marketplace request fix: the f-string refusal of
 #: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``
-#: gained one. This count does not read them. That is NOT a conversion: those
-#: refusals are still free text.
+#: gained one. This count did not read them; they were later moved to
+#: ``refusal_error``, which does not change it.
 #: Lowered for the unreadable Cognito key set on the identity-link route, which now
 #: answers a typed, retryable refusal.
 BASELINE = 723

@@ -19,6 +19,10 @@ Plan ``2026-11-07-the-marketplace-install-and-publish-requests-match-the-api-con
 adds the write routes the marketplace calls: install and uninstall name the
 project by its UUID under ``project_id``, create and update serve the package
 with its category, and a taken name answers 409.
+
+Plan ``2026-12-29-marketplace-package-refusals-carry-a-typed-next-action``: a
+refused create, update or publish answers the typed envelope, so the app here
+registers the production handler that composes it.
 """
 
 from __future__ import annotations
@@ -31,10 +35,13 @@ import httpx
 import pytest
 import pytest_asyncio
 from fastapi import FastAPI
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.deps import current_active_user, get_async_db
 from app.api.v1.endpoints import code_packages as code_packages_module
+from app.middleware.error_handler import http_exception_handler
 from app.models.code_package import (
     CodePackage,
     PackageCategory,
@@ -45,10 +52,13 @@ from app.models.project import Project
 from app.models.user import User
 
 PREFIX = "/api/v1/code-packages"
+# Two tests below spell this prefix out in their URL: the arming check
+# (`arming-record.sh prove`) matches a request to its route by a literal path.
 
 
 def _build_app(db: AsyncSession, user: User | None = None) -> FastAPI:
     app = FastAPI()
+    app.add_exception_handler(StarletteHTTPException, http_exception_handler)  # type: ignore[arg-type]
 
     async def _db_override() -> AsyncGenerator[AsyncSession, None]:
         yield db
@@ -137,7 +147,7 @@ async def test_by_slug_answers_404_for_an_absent_slug(
     resp = await client.get(f"{PREFIX}/packages/by-slug/no-such-{uuid4().hex}")
 
     assert resp.status_code == 404, resp.text
-    assert resp.json() == {"detail": "Package not found"}
+    assert resp.json()["message"] == "Package not found"
 
 
 @pytest.mark.asyncio
@@ -246,6 +256,42 @@ def _create_body(**overrides: object) -> dict[str, object]:
     }
 
 
+def _assert_refused(
+    resp: httpx.Response,
+    status_code: int,
+    message: str,
+    *,
+    code: str,
+    discriminator: str,
+    target: str,
+) -> None:
+    """The response is the typed envelope, asking for a corrected request."""
+    assert resp.status_code == status_code, resp.text
+    body = resp.json()
+    assert body["message"] == message
+    refusal = body["refusal"]
+    assert refusal["code"] == code
+    assert refusal["discriminator"] == discriminator
+    assert refusal["next_action"]["kind"] == "fix_request"
+    assert refusal["next_action"]["target"] == target
+
+
+def _version_body(**overrides: object) -> dict[str, object]:
+    return {
+        "version": "1.0.0",
+        "code_content": "def run():\n    return 1\n",
+        "function_name": "run",
+        **overrides,
+    }
+
+
+async def _create_owned_package(client: httpx.AsyncClient) -> int:
+    resp = await client.post(f"{PREFIX}/packages", json=_create_body())
+    assert resp.status_code == 201, resp.text
+    package_id: int = resp.json()["id"]
+    return package_id
+
+
 @pytest.mark.asyncio
 async def test_install_then_uninstall_an_owned_project(
     user_client: httpx.AsyncClient,
@@ -293,7 +339,7 @@ async def test_install_and_uninstall_refuse_a_project_that_is_not_the_users(
 
     resp = await user_client.post(url, json={"project_id": str(uuid4())})
     assert resp.status_code == 404, resp.text
-    assert resp.json() == {"detail": "Project not found"}
+    assert resp.json()["message"] == "Project not found"
 
 
 @pytest.mark.asyncio
@@ -360,11 +406,18 @@ async def test_a_category_that_does_not_exist_answers_400(
     user_client: httpx.AsyncClient,
 ) -> None:
     resp = await user_client.post(
-        f"{PREFIX}/packages", json=_create_body(category_id=2_000_000_000)
+        "/api/v1/code-packages/packages",
+        json=_create_body(category_id=2_000_000_000),
     )
 
-    assert resp.status_code == 400, resp.text
-    assert resp.json() == {"detail": "Package category 2000000000 does not exist"}
+    _assert_refused(
+        resp,
+        400,
+        "Package category 2000000000 does not exist",
+        code="invalid_request",
+        discriminator="unknown_package_category",
+        target="category_id",
+    )
 
 
 @pytest.mark.asyncio
@@ -375,10 +428,14 @@ async def test_a_taken_name_answers_409(
         f"{PREFIX}/packages", json=_create_body(name=seeded_package.name)
     )
 
-    assert resp.status_code == 409, resp.text
-    assert resp.json() == {
-        "detail": f"A package named '{seeded_package.name}' already exists"
-    }
+    _assert_refused(
+        resp,
+        409,
+        f"A package named '{seeded_package.name}' already exists",
+        code="conflict",
+        discriminator="package_name_taken",
+        target="name",
+    )
 
 
 @pytest.mark.asyncio
@@ -398,8 +455,14 @@ async def test_a_name_taken_after_the_check_answers_409(
 
     resp = await user_client.post(f"{PREFIX}/packages", json=_create_body(name=name))
 
-    assert resp.status_code == 409, resp.text
-    assert resp.json() == {"detail": f"A package named '{name}' already exists"}
+    _assert_refused(
+        resp,
+        409,
+        f"A package named '{name}' already exists",
+        code="conflict",
+        discriminator="package_name_taken",
+        target="name",
+    )
 
 
 @pytest.mark.asyncio
@@ -430,8 +493,121 @@ async def test_a_category_deleted_after_the_check_answers_400(
             json={"category_id": 2_000_000_000},
         )
 
-    assert resp.status_code == 400, resp.text
-    assert resp.json() == {"detail": "Package category 2000000000 does not exist"}
+    _assert_refused(
+        resp,
+        400,
+        "Package category 2000000000 does not exist",
+        code="invalid_request",
+        discriminator="unknown_package_category",
+        target="category_id",
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_repeated_version_answers_409_and_stores_no_second_row(
+    async_db_session: AsyncSession, test_user: User
+) -> None:
+    # A rollback on `async_db_session` undoes the whole test transaction. Here
+    # each commit must survive the refused publish's rollback, as it does in
+    # the app, or the count below would read an empty table.
+    async with AsyncSession(
+        bind=await async_db_session.connection(),
+        join_transaction_mode="create_savepoint",
+        expire_on_commit=False,
+    ) as db:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=_build_app(db, test_user)),
+            base_url="http://test",
+        ) as client:
+            package_id = await _create_owned_package(client)
+            url = f"/api/v1/code-packages/packages/{package_id}/versions"
+            first = await client.post(url, json=_version_body())
+            assert first.status_code == 201, first.text
+
+            resp = await client.post(url, json=_version_body(changelog="Again"))
+
+        stored = await db.scalar(
+            select(func.count())
+            .select_from(PackageVersion)
+            .where(PackageVersion.package_id == package_id)
+        )
+
+    _assert_refused(
+        resp,
+        409,
+        "Version 1.0.0 already exists",
+        code="conflict",
+        discriminator="package_version_exists",
+        target="version",
+    )
+    assert stored == 1
+
+
+@pytest.mark.asyncio
+async def test_a_refused_scan_answers_400_with_the_scanners_issues(
+    user_client: httpx.AsyncClient,
+) -> None:
+    package_id = await _create_owned_package(user_client)
+
+    resp = await user_client.post(
+        f"{PREFIX}/packages/{package_id}/versions",
+        json=_version_body(code_content="def run(x):\n    return eval(x)\n"),
+    )
+
+    _assert_refused(
+        resp,
+        400,
+        "Security scan failed. Version 1.0.0 is now used: "
+        "publish the corrected code under a new version number",
+        code="invalid_request",
+        discriminator="package_security_scan_failed",
+        target="code_content",
+    )
+    # The publish form reads the scan at the top level, beside `message`.
+    issues = resp.json()["scan_result"]["issues"]
+    assert any(issue["severity"] == "critical" for issue in issues), issues
+
+
+@pytest.mark.asyncio
+async def test_a_package_deleted_after_the_check_answers_404(
+    user_client: httpx.AsyncClient,
+    test_user: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The foreign key, not the ownership read, is the guarantee."""
+    from app.crud import code_package as crud
+
+    async def _still_there(*_args: object) -> CodePackage:
+        return CodePackage(author_id=test_user.id)
+
+    monkeypatch.setattr(crud, "get_package_by_id", _still_there)
+
+    resp = await user_client.post(
+        f"{PREFIX}/packages/2000000000/versions", json=_version_body()
+    )
+
+    assert resp.status_code == 404, resp.text
+    assert resp.json()["message"] == "Package not found"
+
+
+@pytest.mark.asyncio
+async def test_an_unrelated_value_error_while_publishing_is_not_a_refusal(
+    user_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a repeated version is one; a bug must not answer as a bad request."""
+    from app.crud import code_package as crud
+
+    package_id = await _create_owned_package(user_client)
+
+    async def _broken(*_args: object) -> None:
+        raise ValueError("unrelated")
+
+    monkeypatch.setattr(crud, "update_version_security_scan", _broken)
+
+    with pytest.raises(ValueError, match="unrelated"):
+        await user_client.post(
+            f"{PREFIX}/packages/{package_id}/versions", json=_version_body()
+        )
 
 
 @pytest.mark.asyncio

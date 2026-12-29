@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import current_active_user, get_async_db
+from app.core.refusal import NextActionKind, RefusalCode, refusal_error
 from app.crud import code_package as crud
 from app.models.code_package import PackageCategory, SecurityScanStatus
 from app.models.project import Project
@@ -40,6 +41,7 @@ from app.services.package_publishing_service import (
     PackageNameTakenError,
     PackageNotFoundError,
     PackageOwnershipError,
+    PackageVersionExistsError,
     SecurityScanFailedError,
     package_publishing_service,
 )
@@ -52,6 +54,18 @@ router = APIRouter()
 
 
 # ===== Helper Functions =====
+
+
+def unknown_category_refusal(exc: PackageCategoryNotFoundError) -> HTTPException:
+    """The refusal for a package that names a category that does not exist."""
+    return refusal_error(
+        status.HTTP_400_BAD_REQUEST,
+        RefusalCode.invalid_request,
+        NextActionKind.fix_request,
+        message=str(exc),
+        discriminator="unknown_package_category",
+        target="category_id",
+    )
 
 
 async def verify_project_access(
@@ -121,15 +135,16 @@ async def create_package(
             db, current_user.id, package_data
         )
     except PackageNameTakenError as e:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=str(e),
-        )
+        raise refusal_error(
+            status.HTTP_409_CONFLICT,
+            RefusalCode.conflict,
+            NextActionKind.fix_request,
+            message=str(e),
+            discriminator="package_name_taken",
+            target="name",
+        ) from e
     except PackageCategoryNotFoundError as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e),
-        )
+        raise unknown_category_refusal(e) from e
 
 
 @router.post(
@@ -159,18 +174,25 @@ async def publish_version(
             detail="Only package owner can publish versions",
         )
     except SecurityScanFailedError as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={
-                "message": str(e),
-                "scan_result": e.scan_result,
-            },
-        )
-    except ValueError as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e),
-        )
+        # The publish form reads `scan_result` at the top level of the body.
+        raise refusal_error(
+            status.HTTP_400_BAD_REQUEST,
+            RefusalCode.invalid_request,
+            NextActionKind.fix_request,
+            message=str(e),
+            discriminator="package_security_scan_failed",
+            target="code_content",
+            metadata={"scan_result": e.scan_result},
+        ) from e
+    except PackageVersionExistsError as e:
+        raise refusal_error(
+            status.HTTP_409_CONFLICT,
+            RefusalCode.conflict,
+            NextActionKind.fix_request,
+            message=str(e),
+            discriminator="package_version_exists",
+            target="version",
+        ) from e
 
 
 @router.put("/packages/{package_id}", response_model=PackageRead)
@@ -196,10 +218,7 @@ async def update_package(
             detail="Only package owner can update package",
         )
     except PackageCategoryNotFoundError as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e),
-        )
+        raise unknown_category_refusal(e) from e
 
 
 @router.delete("/packages/{package_id}", status_code=status.HTTP_204_NO_CONTENT)

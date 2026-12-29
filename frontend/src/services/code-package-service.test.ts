@@ -666,11 +666,33 @@ function sentBody(fetch: ReturnType<typeof stubClient>["fetch"]): unknown {
 function refusal(message: string, extra: Record<string, unknown> = {}) {
   return {
     ...extra,
-    error: "bad_request",
+    error: "BAD_REQUEST",
     message,
     timestamp: 1798400000,
     path: "https://api.example.test/api/v1/code-packages/packages",
   };
+}
+
+/** The same body with the typed envelope nested under `refusal`. */
+function typedRefusal(
+  message: string,
+  code: "conflict" | "invalid_request",
+  discriminator: string,
+  target: string,
+  extra: Record<string, unknown> = {}
+) {
+  return refusal(message, {
+    ...extra,
+    refusal: {
+      code,
+      discriminator,
+      next_action: { kind: "fix_request", target },
+      glossary_terms: [],
+      detail: message,
+      source: "web_backend",
+      observed_at: "2026-12-29T16:00:00+00:00",
+    },
+  });
 }
 
 describe("create and update map the served PackageRead", () => {
@@ -731,9 +753,14 @@ describe("create and update map the served PackageRead", () => {
     expect(sentBody(fetch)).not.toHaveProperty("category_id");
   });
 
-  it("createPackage rejects with the served sentence and status", async () => {
+  it("createPackage rejects with the served refusal and status", async () => {
     const { service } = stubClient(
-      refusal("A package named 'new-pkg' already exists"),
+      typedRefusal(
+        "A package named 'new-pkg' already exists",
+        "conflict",
+        "package_name_taken",
+        "name"
+      ),
       409
     );
 
@@ -745,8 +772,11 @@ describe("create and update map the served PackageRead", () => {
         license: "MIT",
       })
     ).rejects.toMatchObject({
-      message: "A package named 'new-pkg' already exists",
       status: 409,
+      reading: {
+        kind: "refusal",
+        refusal: { detail: "A package named 'new-pkg' already exists" },
+      },
     });
   });
 
@@ -880,28 +910,36 @@ describe("publishVersion", () => {
     });
   });
 
-  it("a refused scan rejects with the sentence and the scanner's issues", async () => {
+  it("a refused scan rejects with the refusal and the scanner's issues", async () => {
     const { service } = stubClient(
-      refusal("Security scan failed - version cannot be published", {
-        scan_result: {
-          status: "failed",
-          issues: [
-            {
-              severity: "critical",
-              message: "eval is blocked",
-              line_number: 2,
-            },
-          ],
-        },
-      }),
+      typedRefusal(
+        "Security scan failed. Version 1.0.0 is now used: publish the corrected code under a new version number",
+        "invalid_request",
+        "package_security_scan_failed",
+        "code_content",
+        {
+          scan_result: {
+            status: "failed",
+            issues: [
+              {
+                severity: "critical",
+                message: "eval is blocked",
+                line_number: 2,
+              },
+            ],
+          },
+        }
+      ),
       400
     );
 
     const error = await service.publishVersion("7", request).catch((e) => e);
 
     expect(error).toBeInstanceOf(PublishVersionError);
-    expect(error.message).toBe(
-      "Security scan failed - version cannot be published"
+    expect(error.status).toBe(400);
+    expect(error.reading.kind).toBe("refusal");
+    expect(error.reading.refusal.detail).toBe(
+      "Security scan failed. Version 1.0.0 is now used: publish the corrected code under a new version number"
     );
     expect(error.issues).toEqual([
       { severity: "critical", description: "eval is blocked", line_number: 2 },
@@ -910,11 +948,20 @@ describe("publishVersion", () => {
 
   it("any other refusal carries no issues, whatever the body is", async () => {
     const { service } = stubClient(
-      refusal("Version 1.0.0 already exists"),
-      400
+      typedRefusal(
+        "Version 1.0.0 already exists",
+        "conflict",
+        "package_version_exists",
+        "version"
+      ),
+      409
     );
     await expect(service.publishVersion("7", request)).rejects.toMatchObject({
-      message: "Version 1.0.0 already exists",
+      status: 409,
+      reading: {
+        kind: "refusal",
+        refusal: { detail: "Version 1.0.0 already exists" },
+      },
       issues: [],
     });
 

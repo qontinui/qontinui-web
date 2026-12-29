@@ -45,6 +45,13 @@ class PackageCategoryNotFoundError(Exception):
         super().__init__(f"Package category {category_id} does not exist")
 
 
+class PackageVersionExistsError(Exception):
+    """Raised when a package already has the version being published."""
+
+    def __init__(self, version: str):
+        super().__init__(f"Version {version} already exists")
+
+
 class SecurityScanFailedError(Exception):
     """Raised when security scan fails for a version."""
 
@@ -173,13 +180,23 @@ class PackagePublishingService:
             PackageNotFoundError: Package not found
             PackageOwnershipError: User doesn't own the package
             SecurityScanFailedError: Security scan failed
-            ValueError: Version already exists
+            PackageVersionExistsError: The package already has this version
         """
         # Verify ownership
         package = await self.get_package_with_ownership(db, package_id, user_id)
 
         # Create version with PENDING security status
-        version = await crud.publish_version(db, package_id, version_data)
+        try:
+            version = await crud.publish_version(db, package_id, version_data)
+        except IntegrityError as exc:
+            await db.rollback()
+            sqlstate = getattr(exc.orig, "sqlstate", None)
+            if sqlstate == _UNIQUE_VIOLATION:
+                raise PackageVersionExistsError(version_data.version) from exc
+            if sqlstate == _FOREIGN_KEY_VIOLATION:
+                # The package was deleted after the ownership check.
+                raise PackageNotFoundError(f"Package {package_id} not found") from exc
+            raise
 
         # Run security scan
         scanner = CodeSecurityScanner()
@@ -211,7 +228,9 @@ class PackagePublishingService:
                 risk_score=scan_result.risk_score,
             )
             raise SecurityScanFailedError(
-                "Security scan failed - version cannot be published",
+                # The refused version is stored, so its number cannot be reused.
+                f"Security scan failed. Version {version_data.version} is now used: "
+                "publish the corrected code under a new version number",
                 scan_result.model_dump(),
             )
 

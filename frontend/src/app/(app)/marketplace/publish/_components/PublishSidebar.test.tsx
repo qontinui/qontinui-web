@@ -33,8 +33,21 @@ function renderSidebar(
 
 describe("PublishSidebar", () => {
   it("shows a refused scan's sentence and its issues", () => {
+    const sentence =
+      "Security scan failed. Version 1.0.0 is now used: publish the corrected code under a new version number";
+    // The body the API serves: the typed envelope beside the scan.
     const body = {
-      detail: "Security scan failed - version cannot be published",
+      error: "BAD_REQUEST",
+      message: sentence,
+      refusal: {
+        code: "invalid_request",
+        discriminator: "package_security_scan_failed",
+        next_action: { kind: "fix_request", target: "code_content" },
+        glossary_terms: [],
+        detail: sentence,
+        source: "web_backend",
+        observed_at: "2026-12-29T16:00:00+00:00",
+      },
       scan_result: {
         issues: [
           {
@@ -49,7 +62,7 @@ describe("PublishSidebar", () => {
       publishError: new PublishVersionError(JSON.stringify(body), 400),
     });
 
-    expect(screen.getByText(/Security scan failed/)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(sentence))).toBeInTheDocument();
     expect(screen.getByText(/Blocked import: 'os'/)).toBeInTheDocument();
     expect(publish).toBeEnabled();
   });

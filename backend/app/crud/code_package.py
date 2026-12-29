@@ -13,7 +13,7 @@ from typing import Any
 from uuid import UUID
 
 import structlog
-from sqlalchemy import and_, desc, select
+from sqlalchemy import desc, select
 from sqlalchemy.exc import NoResultFound
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -209,20 +209,9 @@ async def create_version(
         Created version instance
 
     Raises:
-        ValueError: If version already exists
+        IntegrityError: The package already has this version
+            (``uq_package_version``)
     """
-    # Check if version already exists
-    existing = await db.execute(
-        select(PackageVersion).where(
-            and_(
-                PackageVersion.package_id == package_id,
-                PackageVersion.version == version_data.version,
-            )
-        )
-    )
-    if existing.scalar_one_or_none():
-        raise ValueError(f"Version {version_data.version} already exists")
-
     version = PackageVersion(
         package_id=package_id,
         version=version_data.version,

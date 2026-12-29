@@ -13,7 +13,10 @@ import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { BackendError } from "@/lib/errors/backend-error-message";
+import {
+  BackendError,
+  readErrorBody,
+} from "@/lib/errors/backend-error-message";
 
 const { service, push } = vi.hoisted(() => ({
   service: {
@@ -40,6 +43,24 @@ const PKG = { id: "9", slug: "my-package", name: "my-package" };
 
 function refused(status: number, sentence: string) {
   return new BackendError({ kind: "unstructured", sentence }, status);
+}
+
+/** A 409 as the API serves it: the typed envelope nested under `refusal`. */
+function conflict(discriminator: string, target: string, message: string) {
+  const body = JSON.stringify({
+    error: "CONFLICT",
+    message,
+    refusal: {
+      code: "conflict",
+      discriminator,
+      next_action: { kind: "fix_request", target },
+      glossary_terms: [],
+      detail: message,
+      source: "web_backend",
+      observed_at: "2026-12-29T16:00:00+00:00",
+    },
+  });
+  return new BackendError(readErrorBody(body, 409), 409);
 }
 
 function stored(version: string, status = "failed", code = CODE) {
@@ -181,7 +202,13 @@ describe("a failed version", () => {
     // A resend would meet the version number the refused one spent.
     service.publishVersion
       .mockRejectedValueOnce(error)
-      .mockRejectedValue(refused(400, "Version 1.0.0 already exists"));
+      .mockRejectedValue(
+        conflict(
+          "package_version_exists",
+          "version",
+          "Version 1.0.0 already exists"
+        )
+      );
     const form = setup();
 
     await publish(form);
@@ -282,7 +309,11 @@ describe("a publish whose answer was lost", () => {
 });
 
 describe("a taken name", () => {
-  const taken = refused(409, "A package named 'my-package' already exists");
+  const taken = conflict(
+    "package_name_taken",
+    "name",
+    "A package named 'my-package' already exists"
+  );
 
   beforeEach(() => {
     service.createPackage.mockRejectedValue(taken);
