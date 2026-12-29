@@ -10,6 +10,8 @@ export interface Visitor {
   platform: RunnerPlatform | null;
   /** On a phone, or in a window as narrow as one. */
   phone: boolean;
+  /** Only the window is that narrow. */
+  narrowWindow: boolean;
 }
 
 export function platformOf(userAgent: string): RunnerPlatform | null {
@@ -33,8 +35,12 @@ export function useVisitor(): Visitor {
     () => ""
   );
   const narrow = useMediaQuery("(max-width: 639px)");
-  const phone = narrow || isPhone(userAgent);
-  return { platform: platformOf(userAgent), phone };
+  const onPhone = isPhone(userAgent);
+  return {
+    platform: platformOf(userAgent),
+    phone: narrow || onPhone,
+    narrowWindow: narrow && !onPhone,
+  };
 }
 
 /**

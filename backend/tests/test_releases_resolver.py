@@ -1518,6 +1518,30 @@ async def test_deleting_the_mark_takes_effect_though_few_calls_are_left(
 
 
 @pytest.mark.asyncio
+async def test_deleting_one_keys_mark_takes_effect_though_few_calls_are_left(
+    github: FakeGitHub,
+    web: TestClient,
+    marks: FakeMarks,
+    budget: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """In a key rotation the other key's mark is still there."""
+    old, new = Signer(b"old-key!"), Signer(b"new-key!")
+    monkeypatch.setattr(resolver, "TRUSTED_PUBKEYS", (old.pubkey, new.pubkey))
+    github.publish("v1.0.1", old.installer("1.0.1"))
+    withdrawn = github.publish("v1.1.0", new.installer("1.1.0"))
+    await refresh()
+    github.withdraw(withdrawn)
+    github.rate_limit = calls_left(3)
+    await refresh()
+    assert_unavailable(web, "verified_release_withdrawn")
+    assert (await refresh()) == {"skipped": "github_budget_reserved"}
+    newest = max(marks.rows.values())
+    del marks.rows[newest.key_id]
+    assert (await refresh())["current"] == "1.0.1"
+
+
+@pytest.mark.asyncio
 async def test_a_low_budget_does_not_outlast_its_window(
     github: FakeGitHub, redis: FakeRedis, budget: async_sessionmaker[AsyncSession]
 ) -> None:
@@ -1642,6 +1666,27 @@ async def test_a_replaced_file_that_cannot_be_downloaded_is_not_kept(
     github.broken_downloads = False
     await refresh()
     assert_unavailable(web, "verified_release_withdrawn")
+
+
+@pytest.mark.asyncio
+async def test_a_replaced_update_is_not_announced_while_the_installer_stays(
+    github: FakeGitHub, web: TestClient, signer: Signer
+) -> None:
+    update = github.publish("v1.0.14", signer.installer("1.0.14"))
+    data = b"installer without a version field"
+    github.publish("v1.0.15", (data, signer.sign(data, comment_for("1.0.15"))))
+    await refresh()
+    state = await resolver.load_state()
+    assert state.current and state.updater
+    assert (state.current.version, state.updater.version) == ("1.0.15", "1.0.14")
+
+    github.replace_installer(update, b"something else")
+    github.unlisted.append(github.releases.pop(0))
+    github.broken_by_id = True
+    await refresh()
+    state = await resolver.load_state()
+    assert state.current and state.current.version == "1.0.15"
+    assert (state.updater, state.updater_reason) == (None, "verification_pending")
 
 
 @pytest.mark.asyncio

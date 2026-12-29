@@ -135,6 +135,13 @@ describe.each([
         "Download for a Windows computer"
       );
       expect(screen.getByText(command)).toBeInTheDocument();
+      // Not the README's "Installation" section, which offers old installers.
+      expect(
+        screen.getByRole("link", { name: /build the runner from source/ })
+      ).toHaveAttribute(
+        "href",
+        `https://github.com/qontinui/qontinui-runner#${name.toLowerCase()}`
+      );
     }
   );
 
@@ -218,6 +225,26 @@ describe.each([
     visit({ Page, address: "/?refused=asset_recheck_failed&x=1#y" });
     await screen.findByRole("alert");
     expect(window.location.search + window.location.hash).toBe("?x=1#y");
+  });
+
+  it("drops the refusal once a release is found again", async () => {
+    const answer = visit({
+      Page,
+      address: "/?refused=verification_pending",
+      release: { available: false, assets: [], reason: "verification_pending" },
+    });
+    const retry = await screen.findByRole("button", { name: "Check again" });
+    answer.mockImplementation(async () => Response.json(RUNNER_RELEASE_STUB));
+    await userEvent.click(retry);
+    await downloadLink();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says what else to do in a narrow window on a computer", async () => {
+    visit({ Page, width: 500 });
+    expect(
+      await screen.findByText(/make this window wider/)
+    ).toBeInTheDocument();
   });
 
   it("does not offer a file that changed after it was checked", async () => {

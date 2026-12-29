@@ -30,8 +30,12 @@ const PLATFORM_NAMES: Record<RunnerPlatform, string> = {
   linux: "Linux",
 };
 
-const BUILD_FROM_SOURCE =
-  "https://github.com/qontinui/qontinui-runner#installation";
+/** The README's build steps. Its "Installation" section offers old installers. */
+const BUILD_STEPS: Record<RunnerPlatform, string> = {
+  windows: "https://github.com/qontinui/qontinui-runner#prerequisites",
+  macos: "https://github.com/qontinui/qontinui-runner#macos",
+  linux: "https://github.com/qontinui/qontinui-runner#linux",
+};
 
 /** Everything about getting the installer, for both download pages. */
 export function RunnerDownloadPanel({
@@ -43,8 +47,12 @@ export function RunnerDownloadPanel({
   page: "public" | "app";
 }) {
   const { release, loading, retry } = lookup;
-  const { platform, phone } = useVisitor();
+  const { platform, phone, narrowWindow } = useVisitor();
   const [refused, clearRefused] = useRefusedReason();
+  const lookAgain = () => {
+    clearRefused();
+    retry();
+  };
   const asset = release?.available
     ? (release.assets?.find((a) => a.platform === platform) ??
       release.assets?.[0])
@@ -65,7 +73,7 @@ export function RunnerDownloadPanel({
       <Unavailable
         reason={release?.reason}
         checkedAt={release?.checked_at}
-        retry={retry}
+        retry={lookAgain}
       />
     );
   }
@@ -75,10 +83,7 @@ export function RunnerDownloadPanel({
       <Unavailable
         reason={refused}
         checkedAt={release.checked_at}
-        retry={() => {
-          clearRefused();
-          retry();
-        }}
+        retry={lookAgain}
       />
     );
   }
@@ -98,7 +103,10 @@ export function RunnerDownloadPanel({
       )}
       <VersionLine release={release} asset={asset} />
       {phone ? (
-        <OnAPhone platforms={release.platforms ?? []} />
+        <OnAPhone
+          platforms={release.platforms ?? []}
+          narrowWindow={narrowWindow}
+        />
       ) : (
         <>
           <DownloadButton
@@ -218,7 +226,7 @@ function DownloadButton({
           <strong>{target} only today.</strong> There is no{" "}
           {PLATFORM_NAMES[visitor]} installer yet. You can{" "}
           <a
-            href={BUILD_FROM_SOURCE}
+            href={BUILD_STEPS[visitor]}
             target="_blank"
             rel="noopener noreferrer"
             className="text-primary underline"
@@ -242,13 +250,21 @@ function DownloadButton({
   );
 }
 
-function OnAPhone({ platforms }: { platforms: RunnerPlatform[] }) {
+function OnAPhone({
+  platforms,
+  narrowWindow,
+}: {
+  platforms: RunnerPlatform[];
+  narrowWindow: boolean;
+}) {
   const names = platforms.map((p) => PLATFORM_NAMES[p]).join(", ");
   return (
     <div className="space-y-3">
       <p className="text-foreground">
-        The runner is a desktop app. <strong>{names} only today.</strong> Open
-        this page on that computer to download it:
+        The runner is a desktop app. <strong>{names} only today.</strong>{" "}
+        {narrowWindow
+          ? "To download it, make this window wider, or open this page on that computer:"
+          : "Open this page on that computer to download it:"}
       </p>
       <Copyable
         label="link"

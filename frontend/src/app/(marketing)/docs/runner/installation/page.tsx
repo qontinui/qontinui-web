@@ -94,12 +94,19 @@ export default function InstallationGuidePage() {
                       <AlertDescription className="text-sm">
                         <strong>Expected warning:</strong> &quot;Windows
                         protected your PC&quot; - this appears because the app
-                        is not yet code-signed ($200/year). The software is safe
-                        and open source.
+                        is not yet code-signed. Before you go on, check that the
+                        SHA-256 of your file is the one on the{" "}
+                        <Link
+                          href="/runner/download"
+                          className="text-primary underline"
+                        >
+                          download page
+                        </Link>
+                        . If it differs, delete the file and do not run it.
                       </AlertDescription>
                     </Alert>
                     <div className="mt-4 bg-muted border border-border rounded-lg p-4">
-                      <p className="text-sm font-medium mb-2">To proceed:</p>
+                      <p className="text-sm font-medium mb-2">If it matches:</p>
                       <ol className="text-sm space-y-1 list-decimal list-inside text-foreground">
                         <li>
                           Click <strong>&quot;More info&quot;</strong> on the
@@ -174,7 +181,7 @@ export default function InstallationGuidePage() {
           <p className="mb-6 text-foreground">
             There is no macOS installer yet.{" "}
             <a
-              href="https://github.com/qontinui/qontinui-runner#installation"
+              href="https://github.com/qontinui/qontinui-runner#macos"
               target="_blank"
               rel="noopener noreferrer"
               className="text-primary underline"
@@ -195,7 +202,7 @@ export default function InstallationGuidePage() {
                     1.
                   </span>
                   <div>
-                    <p className="font-medium">Download the .dmg file</p>
+                    <p className="font-medium">Take the .dmg file you built</p>
                     <p className="text-sm text-muted-foreground">
                       Universal binary works on Intel and Apple Silicon Macs
                     </p>
@@ -305,7 +312,7 @@ export default function InstallationGuidePage() {
           <p className="mb-6 text-foreground">
             There is no Linux installer yet.{" "}
             <a
-              href="https://github.com/qontinui/qontinui-runner#installation"
+              href="https://github.com/qontinui/qontinui-runner#linux"
               target="_blank"
               rel="noopener noreferrer"
               className="text-primary underline"
@@ -326,7 +333,7 @@ export default function InstallationGuidePage() {
                     1.
                   </span>
                   <div>
-                    <p className="font-medium">Download the AppImage</p>
+                    <p className="font-medium">Take the AppImage you built</p>
                     <p className="text-sm text-muted-foreground">
                       Universal format that works on most distros
                     </p>

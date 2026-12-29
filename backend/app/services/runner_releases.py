@@ -231,6 +231,8 @@ class ReleaseState(BaseModel):
     updater: VerifiedRelease | None = None
     updater_reason: Reason | None = None
     previous: list[VerifiedRelease] = []
+    #: The marked release that ``verified_release_withdrawn`` is about.
+    withdrawn_id: int | None = None
 
 
 class InstallerLink(BaseModel):
@@ -451,7 +453,7 @@ async def _ask_for_link(release: VerifiedRelease) -> InstallerLink:
     try:
         try:
             url = await _current_address(release)
-        except (_Unsettled, httpx.HTTPError, TimeoutError) as e:
+        except (_Unsettled, httpx.HTTPError, TimeoutError, ValueError) as e:
             if _is_rate_limited(e):
                 raise
             # A failure refuses every visitor for minutes, so one dropped
@@ -575,11 +577,11 @@ async def refresh_verified_releases() -> dict[str, Any]:
     ):
         before = None  # The mark was raised, but the state after it was lost.
     if (
-        # No mark beside a stored verdict: it was deleted, to accept an older
-        # release, so look again at once.
-        mark is not None
-        and before is not None
-        and (before.current or before.reason == "verified_release_withdrawn")
+        before is not None
+        and mark is not None
+        # A withdrawn release whose mark is gone was deleted to accept an older
+        # one, so look again at once.
+        and (before.current or before.withdrawn_id == mark.release_id)
         and await _budget_is_low()
     ):
         # What is stored stays, with the time it was last checked, and a download
@@ -605,7 +607,7 @@ async def refresh_verified_releases() -> dict[str, Any]:
             mark_unread = True
         else:
             if marked is not None:
-                releases.append(marked)
+                releases.append(_essentials(marked))
     return await _Refresh(
         redis,
         keys,
@@ -620,6 +622,7 @@ async def refresh_verified_releases() -> dict[str, Any]:
 async def _list_releases() -> tuple[list[dict[str, Any]], bool]:
     """The newest published releases, and whether that is all of them."""
     releases: list[dict[str, Any]] = []
+    seen: set[Any] = set()
     async with _api_client() as client:
         for page in range(1, _MAX_PAGES + 1):
             try:
@@ -635,7 +638,9 @@ async def _list_releases() -> tuple[list[dict[str, Any]], bool]:
                 return releases, False
             if not isinstance(found, list):
                 raise ValueError("GitHub did not answer with a list of releases")
-            releases.extend(_essentials(release) for release in found)
+            # One published meanwhile pushes another onto the next page as well.
+            releases.extend(_essentials(r) for r in found if r.get("id") not in seen)
+            seen.update(r.get("id") for r in found)
             if len(found) < _PAGE_SIZE:
                 return releases, True
     # While this lasts, a newer release may be out of sight, and a manifest with
@@ -745,8 +750,8 @@ class _Refresh:
         self._settled = settled
         #: The marked release was looked at, whatever came of it.
         self._mark_settled = True
-        #: GitHub's listing shows other files in a release that is being served.
-        self._before_changed = False
+        #: Releases served now whose files are others in GitHub's listing.
+        self._replaced: set[int] = set()
         self._verified: list[VerifiedRelease] = []
         self._installers_hashed = 0
 
@@ -756,11 +761,12 @@ class _Refresh:
             if self._before
             else []
         )
-        self._before_changed = any(
-            r.get("id") == offered.release_id and not _still_holds(r, offered)
+        self._replaced = {
+            offered.release_id
             for offered in served
             for r in releases
-        )
+            if r.get("id") == offered.release_id and not _still_holds(r, offered)
+        }
         # The marked release first: nothing published since can use up the
         # downloads it might need.
         for candidate in sorted(
@@ -899,14 +905,18 @@ class _Refresh:
                 state = self._offer(newest, settled=settled)
             elif (
                 self._before is not None
-                and not self._before_changed
                 and (self._mark_unread or not self._mark_settled)
+                and not self._was_replaced(self._before.current)
             ):
                 # Nothing newer, and the marked release could not be looked at, so
                 # what was stored stays, with the time it was last checked. Not
                 # when the listing shows another file in its place: that one has
                 # not been checked.
-                return self._before
+                if not self._was_replaced(self._before.updater):
+                    return self._before
+                state = self._before.model_copy(
+                    update={"updater": None, "updater_reason": "verification_pending"}
+                )
             else:
                 state = self._withhold(finished=finished, settled=settled)
         await _write_state(self._redis, self._keys, state)
@@ -917,6 +927,9 @@ class _Refresh:
                 high_water=format_version(self._mark.version) if self._mark else None,
             )
         return state
+
+    def _was_replaced(self, release: VerifiedRelease | None) -> bool:
+        return release is not None and release.release_id in self._replaced
 
     def _offer(self, newest: VerifiedRelease, *, settled: bool) -> ReleaseState:
         updater = next((r for r in self._verified if r.version_bound), None)
@@ -946,6 +959,8 @@ class _Refresh:
             reason = "verification_pending"
         state = _nothing(reason, self._started_at)
         state.previous = self._verified[:PREVIOUS_LIMIT]
+        if reason == "verified_release_withdrawn" and self._mark is not None:
+            state.withdrawn_id = self._mark.release_id
         return state
 
 
