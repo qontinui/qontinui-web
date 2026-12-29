@@ -1,9 +1,10 @@
-"""The production frontend's own body limit against the backend's upload caps.
+"""The production frontend's own proxy limits against what lies on either side.
 
 Browser uploads go through the Next.js server, which cuts a request body at
 ``experimental.middlewareClientMaxBodySize`` with only a warning in its own log.
 So a cap here that is larger than that limit promises an upload that arrives
-broken. This suite reads source text: neither side is imported.
+broken. It also gives up on an upstream that stays silent for
+``experimental.proxyTimeout``. This suite reads source text: neither side is imported.
 """
 
 from __future__ import annotations
@@ -78,6 +79,14 @@ def test_the_limit_is_just_above_what_cloudflare_lets_through():
     # Routes with no cap of their own count on this, and more would only let one
     # request take more of the container's memory.
     assert CLOUDFLARE_LIMIT < _frontend_limit() <= CLOUDFLARE_LIMIT + 8 * MIB
+
+
+def test_the_proxy_waits_longer_than_cloudflare():
+    config = (ROOT / "frontend/next.config.mjs").read_text(encoding="utf-8")
+    found = re.findall(r"^\s*proxyTimeout: ([\d_]+),", config, re.MULTILINE)
+    assert len(found) == 1, "next.config.mjs must set proxyTimeout once"
+    # Cloudflare's Proxy Read Timeout: 120 s, or 125 on some of its pages.
+    assert int(found[0]) > 125_000
 
 
 def test_a_change_to_either_side_runs_this_suite():
