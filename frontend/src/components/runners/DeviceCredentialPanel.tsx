@@ -18,7 +18,8 @@
  *   device-scoped deny or an expired key) lifts that deny immediately and records an
  *   authorization the runner picks up on its next refresher tick. The 202 proves only that the
  *   authorization was recorded, so the panel says *pending* (or *recorded*, for
- *   a runner whose credential still works), never success;
+ *   a runner whose credential still works, or while the overview cannot be read
+ *   to say whether it was used), never success;
  *   success is the posture badge turning `live` once the runner reports it.
  * - **Revoke** (any device whose deny is not set, key or no key) sets the
  *   device-scoped deny and withdraws any machine key, behind a confirmation.
@@ -280,7 +281,13 @@ export function DeviceCredentialPanel({
           title={`Authorization lapses ${absoluteTime(pending.expires_at)}`}
         >
           <Clock className="w-3.5 h-3.5 shrink-0" />
-          {stillWorks ? (
+          {overviewState === "error" ? (
+            <>
+              Authorization recorded — the credential overview cannot be read,
+              so whether the runner has used it is unknown. It lapses{" "}
+              {untilLabel(pending.expires_at, now)}.
+            </>
+          ) : stillWorks ? (
             <>
               Authorization recorded — any revocation on this runner is lifted
               now. The runner uses it only if its current credential stops
