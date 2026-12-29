@@ -3,6 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import bundleAnalyzer from '@next/bundle-analyzer';
 import { resolveUpstream, rewriteDestination } from './config/backend-rewrite.mjs';
+import { imageStorageOrigins, pageImagePolicy } from './config/image-sources.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -46,6 +47,11 @@ const COORD = resolveUpstream('coord');
 // (src/lib/telemetry/inhouse-target.ts).
 const TELEMETRY = resolveUpstream('telemetry');
 const TELEMETRY_INGEST_PATH = '/api/v1/client-telemetry/events';
+
+// Where stored images are served from: the API's origin and IMAGE_STORAGE_ORIGINS
+// (config/image-sources.mjs). It feeds the pages' image policy in `headers()`,
+// and the Markdown image rule through `env`, so the two cannot disagree.
+const IMAGE_STORAGE_ORIGINS = imageStorageOrigins();
 
 // Composed cloud build. `@qontinui/cloud-control` is an OPTIONAL sibling
 // package that side-effect-registers the cloud services/components into
@@ -103,6 +109,8 @@ const nextConfig = {
   env: {
     NEXT_PUBLIC_TELEMETRY_INHOUSE_PATH:
       TELEMETRY.kind === 'url' ? TELEMETRY_INGEST_PATH : '',
+    // Read by src/components/markdown/image-source.ts.
+    NEXT_PUBLIC_IMAGE_STORAGE_ORIGINS: IMAGE_STORAGE_ORIGINS.join(','),
   },
   // `ioredis` powers the UI Bridge cross-instance relay bus (relay.ts passes
   // its static `import IORedis from "ioredis"` to the SDK's
@@ -370,8 +378,17 @@ const nextConfig = {
         // 2026-12-07-google-analytics-runs-on-token-bearing-qontinui-io-pages,
         // D6), so a page opened from /login?next=…token… never hands the token
         // on in document.referrer, same-origin or cross-origin.
+        //
+        // The image policy only reports for now: it blocks nothing. Coord
+        // finding 011694f7; what it allows is in config/image-sources.mjs.
         source: '/:path*',
-        headers: [{ key: 'Referrer-Policy', value: 'strict-origin' }],
+        headers: [
+          { key: 'Referrer-Policy', value: 'strict-origin' },
+          {
+            key: 'Content-Security-Policy-Report-Only',
+            value: pageImagePolicy(IMAGE_STORAGE_ORIGINS),
+          },
+        ],
       },
       {
         // Monaco, served from this origin (scripts/copy-monaco.mjs). The path

@@ -41,8 +41,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { Markdown } from "@/components/markdown/Markdown";
 import { toast } from "sonner";
 import { BookOpen, Scale } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -383,9 +382,7 @@ export function QuestionPolicyVoid({
                     data-testid="coord-question-policy-void-clause-text"
                   >
                     <div className="prose prose-sm max-w-none dark:prose-invert">
-                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                        {s.clauseText}
-                      </ReactMarkdown>
+                      <Markdown>{s.clauseText}</Markdown>
                     </div>
                   </CollapsiblePanel>
                 </OptionCard>
