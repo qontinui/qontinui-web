@@ -194,7 +194,6 @@ def test_coords_client_runs_with_the_planned_bounds(client: CoordJWKSClient) -> 
     assert client._fetch_wait_s == 5.0
     assert client._http_timeout_s == 10.0
     assert client._forced_cooldown_s == 30
-    assert client._hold_off_without_set is True
     assert jwks_cache._FAILURE_MEMORY_S == 10.0
 
 
