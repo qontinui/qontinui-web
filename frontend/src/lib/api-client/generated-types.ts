@@ -39321,10 +39321,10 @@ export interface components {
             workflow_metadata?: components["schemas"]["ExecutionWorkflowMetadata"] | null;
         };
         /**
-         * ExecutionRunDetail
-         * @description Detailed execution run information.
+         * ExecutionRunDetailWithReason
+         * @description Detailed execution run information, with the reason the run stopped.
          */
-        ExecutionRunDetail: {
+        ExecutionRunDetailWithReason: {
             /**
              * Configuration
              * @description Configuration snapshot
@@ -39355,6 +39355,11 @@ export interface components {
              * @description End time (UTC)
              */
             ended_at?: string | null;
+            /**
+             * Error Message
+             * @description Why the run stopped, as reported when it ended
+             */
+            error_message?: string | null;
             /**
              * Id
              * Format: uuid
@@ -76280,7 +76285,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ExecutionRunDetail"];
+                    "application/json": components["schemas"]["ExecutionRunDetailWithReason"];
                 };
             };
             /** @description Validation Error */

@@ -57,6 +57,24 @@ def _map_issue_type_to_model(issue_type: IssueType) -> ExecutionIssueType:
     return mapping.get(issue_type, ExecutionIssueType.OTHER)
 
 
+def _map_issue_type_from_model(issue_type: str) -> IssueType:
+    """Map model ExecutionIssueType to schema IssueType."""
+    mapping: dict[str, IssueType] = {
+        ExecutionIssueType.VISUAL_REGRESSION: IssueType.VISUAL,
+        ExecutionIssueType.ELEMENT_NOT_FOUND: IssueType.ELEMENT_NOT_FOUND,
+        ExecutionIssueType.STATE_MISMATCH: IssueType.STATE_MISMATCH,
+        ExecutionIssueType.TIMEOUT: IssueType.TIMEOUT,
+        ExecutionIssueType.ASSERTION_FAILED: IssueType.ASSERTION,
+        ExecutionIssueType.SCRIPT_ERROR: IssueType.CRASH,
+        ExecutionIssueType.PERFORMANCE: IssueType.PERFORMANCE,
+        # The API has no type of its own for these two.
+        ExecutionIssueType.NAVIGATION_ERROR: IssueType.OTHER,
+        ExecutionIssueType.ACCESSIBILITY: IssueType.OTHER,
+        ExecutionIssueType.OTHER: IssueType.OTHER,
+    }
+    return mapping.get(issue_type, IssueType.OTHER)
+
+
 def _map_issue_severity_to_model(severity: IssueSeverity) -> ExecutionIssueSeverity:
     """Map schema IssueSeverity to model ExecutionIssueSeverity."""
     mapping = {
@@ -101,11 +119,7 @@ def model_to_issue_response(issue: ExecutionIssue) -> ExecutionIssueResponse:
     return ExecutionIssueResponse(
         id=issue.id,
         run_id=issue.run_id,
-        issue_type=IssueType(
-            issue.issue_type.value
-            if hasattr(issue.issue_type, "value")
-            else issue.issue_type
-        ),
+        issue_type=_map_issue_type_from_model(issue.issue_type),
         severity=IssueSeverity(
             issue.severity.value if hasattr(issue.severity, "value") else issue.severity
         ),
@@ -371,11 +385,7 @@ class ExecutionIssueService:
         return ExecutionIssueDetail(
             id=issue.id,
             run_id=issue.run_id,
-            issue_type=IssueType(
-                issue.issue_type.value
-                if hasattr(issue.issue_type, "value")
-                else issue.issue_type
-            ),
+            issue_type=_map_issue_type_from_model(issue.issue_type),
             severity=IssueSeverity(
                 issue.severity.value
                 if hasattr(issue.severity, "value")
