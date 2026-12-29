@@ -27,7 +27,6 @@ from qontinui_schemas.api.execution import (
     ExecutionRunComplete,
     ExecutionRunCompleteResponse,
     ExecutionRunCreate,
-    ExecutionRunDetail,
     ExecutionRunListResponse,
     ExecutionRunResponse,
     ExecutionStats,
@@ -53,6 +52,7 @@ from app.models.action_execution import (
 from app.models.execution_run import ExecutionRun, ExecutionRunStatus, ExecutionRunType
 from app.repositories.action_execution import ActionExecutionRepository
 from app.repositories.execution_run import ExecutionRunRepository
+from app.schemas.execution import ExecutionRunDetailWithReason
 
 logger = structlog.get_logger(__name__)
 
@@ -363,7 +363,7 @@ class ExecutionRunService:
         self,
         db: AsyncSession,
         run_id: UUID,
-    ) -> ExecutionRunDetail | None:
+    ) -> ExecutionRunDetailWithReason | None:
         """
         Get detailed execution run information.
 
@@ -372,7 +372,7 @@ class ExecutionRunService:
             run_id: ID of the execution run
 
         Returns:
-            ExecutionRunDetail or None if not found
+            ExecutionRunDetailWithReason or None if not found
         """
         run = await self.run_repo.get_run_with_details(db, run_id)
         if not run:
@@ -382,7 +382,7 @@ class ExecutionRunService:
         stats_dict = self.run_repo.calculate_run_stats(run)
         stats = ExecutionStats(**stats_dict)
 
-        return ExecutionRunDetail(
+        return ExecutionRunDetailWithReason(
             id=run.id,
             project_id=run.project_id,
             run_type=RunType(
@@ -417,6 +417,7 @@ class ExecutionRunService:
             stats=stats,
             coverage=(CoverageData(**run.coverage_data) if run.coverage_data else None),
             updated_at=run.updated_at,
+            error_message=run.error_message,
         )
 
     async def complete_run(

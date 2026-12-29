@@ -25011,8 +25011,8 @@
         "title": "ExecutionRunCreate",
         "type": "object"
       },
-      "ExecutionRunDetail": {
-        "description": "Detailed execution run information.",
+      "ExecutionRunDetailWithReason": {
+        "description": "Detailed execution run information, with the reason the run stopped.",
         "properties": {
           "configuration": {
             "additionalProperties": true,
@@ -25073,6 +25073,18 @@
             ],
             "description": "End time (UTC)",
             "title": "Ended At"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the run stopped, as reported when it ended",
+            "title": "Error Message"
           },
           "id": {
             "description": "Execution run ID",
@@ -25150,7 +25162,7 @@
           "configuration",
           "stats"
         ],
-        "title": "ExecutionRunDetail",
+        "title": "ExecutionRunDetailWithReason",
         "type": "object"
       },
       "ExecutionRunListResponse": {
@@ -103151,7 +103163,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ExecutionRunDetail"
+                  "$ref": "#/components/schemas/ExecutionRunDetailWithReason"
                 }
               }
             },
