@@ -70,4 +70,9 @@ regexes = [
   # of each as a token. Anchored so it matches those two extracted values only.
   # Same range-scan rationale as above.
   '''^glpat-rotation-runbook-(for|202)$''',
+  # Planted fake value in backend/tests/middleware/test_unhandled_exception_500.py
+  # (`SECRET`): the test raises an error that carries it and checks that the
+  # production answer does not. Anchored so it matches that extracted value only.
+  # Same range-scan rationale as above.
+  '''^boom-secret-7f3a$''',
 ]
