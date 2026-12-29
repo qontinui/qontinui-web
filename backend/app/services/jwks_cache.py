@@ -4,10 +4,9 @@ One fetch at a time, shared by every request that needs it, and no lock held
 across it: a request the cached set can answer never waits for the network.
 
 * A set is *usable* while it is younger than ``max_age_s``, counted from the
-  start of the fetch that got it (``None``: always).
-* A usable set younger than ``refresh_after_s`` (``None``: any usable set) is
-  served and nothing is fetched. An older one is served at once while a fetch
-  runs in the background.
+  start of the fetch that got it.
+* A usable set younger than ``refresh_after_s`` is served and nothing is
+  fetched. An older one is served at once while a fetch runs in the background.
 * With no usable set, a request waits for the shared fetch.
 * A failed fetch is remembered. For 10 s after it no fetch starts: a request
   with a usable set gets it, and any other is refused at once with that
@@ -37,8 +36,10 @@ from typing import Any
 
 from app.core.single_flight_cache import SingleFlight
 
-# How long after a failed fetch no other starts.
-_FAILURE_MEMORY_S = 10.0
+# How long after a failed fetch no other starts, and so the ``Retry-After`` of a
+# refusal made because keys could not be read: a sooner retry would be refused
+# from this memory.
+FAILURE_MEMORY_S = 10
 
 # The share of a fetch's total deadline that httpx gets for each phase.
 _PHASE_SHARE = 0.8
@@ -77,8 +78,8 @@ class JWKSCache[E: RuntimeError](ABC):
     def __init__(
         self,
         *,
-        max_age_s: float | None,
-        refresh_after_s: float | None,
+        max_age_s: float,
+        refresh_after_s: float,
         fetch_wait_s: float,
         forced_cooldown_s: float,
     ) -> None:
@@ -108,7 +109,7 @@ class JWKSCache[E: RuntimeError](ABC):
 
     @abstractmethod
     def _on_refresh_failed(
-        self, refusal: E, *, keys_age_s: float, usable_for_s: float | None
+        self, refusal: E, *, keys_age_s: float, usable_for_s: float
     ) -> None:
         """A fetch failed while the cached set can still be served."""
 
@@ -217,7 +218,7 @@ class JWKSCache[E: RuntimeError](ABC):
         self._on_refresh_failed(
             self._refusal(error),
             keys_age_s=age,
-            usable_for_s=None if self._max_age_s is None else self._max_age_s - age,
+            usable_for_s=self._max_age_s - age,
         )
 
     def _refusal(self, error: BaseException) -> E:
@@ -231,23 +232,20 @@ class JWKSCache[E: RuntimeError](ABC):
         return refusal
 
     def _usable_jwks(self, now: float) -> dict[str, Any] | None:
-        if self._max_age_s is not None and (
-            self._fetched_at is None or now - self._fetched_at >= self._max_age_s
-        ):
+        if self._fetched_at is None or now - self._fetched_at >= self._max_age_s:
             return None
         return self._jwks
 
     def _refresh_due(self, now: float) -> bool:
         return (
-            self._refresh_after_s is not None
-            and self._fetched_at is not None
+            self._fetched_at is not None
             and now - self._fetched_at >= self._refresh_after_s
         )
 
     def _recent_failure(self, now: float) -> _Failure | None:
         """The last failure, while it still keeps another fetch from starting."""
         failure = self._failure
-        if failure is None or now - failure.at >= _FAILURE_MEMORY_S:
+        if failure is None or now - failure.at >= FAILURE_MEMORY_S:
             return None
         return failure
 

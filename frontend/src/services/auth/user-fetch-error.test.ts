@@ -29,14 +29,12 @@ describe("AuthService.getCurrentUser", () => {
   it("throws the status and the Retry-After of a refused answer", async () => {
     vi.stubGlobal(
       "fetch",
-      vi
-        .fn()
-        .mockResolvedValue(
-          new Response("down", {
-            status: 503,
-            headers: { "Retry-After": "10" },
-          })
-        )
+      vi.fn().mockResolvedValue(
+        new Response("down", {
+          status: 503,
+          headers: { "Retry-After": "10" },
+        })
+      )
     );
     const error = await authService.getCurrentUser().catch((e) => e);
     expect(error).toBeInstanceOf(UserFetchError);

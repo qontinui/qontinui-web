@@ -46,6 +46,7 @@ from app.services.cognito_jwks import (
     cognito_jwks_client,
     cognito_jwks_failure_log_fields,
 )
+from app.services.jwks_cache import FAILURE_MEMORY_S
 
 logger = structlog.get_logger(__name__)
 router = APIRouter()
@@ -309,7 +310,7 @@ async def link_identity(
             NextActionKind.retry_later,
             "Identity verification temporarily unavailable.",
             discriminator="cognito_identity_check_unavailable",
-            retry_after_s=10,
+            retry_after_s=FAILURE_MEMORY_S,
         ) from exc
     except CognitoTokenInvalidError as exc:
         raise HTTPException(

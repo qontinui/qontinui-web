@@ -1,3 +1,11 @@
+/** What a person is told when their sign-in was not checked, only not refused. */
+export const SIGN_IN_UNCHECKED_MESSAGE =
+  "We could not check your sign-in. Try again in a few seconds.";
+
+/** What a person is told when the backend refused the sign-in they completed. */
+export const SIGN_IN_REFUSED_MESSAGE =
+  "Your sign-in was not accepted. Please try again.";
+
 /** Longest wait a `Retry-After` can ask the boot gate for. */
 const MAX_RETRY_AFTER_MS = 30_000;
 
