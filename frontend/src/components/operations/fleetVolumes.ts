@@ -32,9 +32,11 @@ import {
 import type {
   DeviceStatus,
   DeviceVolumes,
+  InodeGrade,
   MachineVolumes,
   VolumeReading,
 } from "./types";
+import { isTempVolume } from "./volumeGrade";
 
 /**
  * What the last `GET /operations/fleet/volumes` produced.
@@ -72,11 +74,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+const numberOrNull = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+
+const stringOrNull = (value: unknown): string | null =>
+  typeof value === "string" && value.length > 0 ? value : null;
+
+/** Coord's inode grade; anything else, absence included, is `"unknown"`. */
+function toInodeGrade(value: unknown): InodeGrade {
+  return value === "ok" || value === "warn" || value === "breach"
+    ? value
+    : "unknown";
+}
+
 /**
  * Coerce one wire row into a {@link VolumeReading}, or `null` when it carries
  * no usable volume identity.
  *
- * Non-numeric byte counts survive as `NaN` on purpose — see the module note.
+ * Non-numeric byte counts survive as `NaN` on purpose — see the module note. So
+ * does a row whose total is `0`: that is how coord serves a mount whose bytes
+ * nobody could read, and `0 B free` would be a fabricated full disk.
  */
 export function toVolumeReading(raw: unknown): VolumeReading | null {
   if (!isRecord(raw)) return null;
@@ -85,11 +102,20 @@ export function toVolumeReading(raw: unknown): VolumeReading | null {
   const total = raw.total_bytes;
   const free = raw.free_bytes;
   const observed = raw.observed_at;
+  const unread = typeof total === "number" && total <= 0;
   return {
     volume,
-    total_bytes: typeof total === "number" ? total : Number.NaN,
-    free_bytes: typeof free === "number" ? free : Number.NaN,
+    total_bytes: typeof total === "number" && !unread ? total : Number.NaN,
+    free_bytes: typeof free === "number" && !unread ? free : Number.NaN,
     observed_at: typeof observed === "string" ? observed : null,
+    purpose: stringOrNull(raw.purpose),
+    projected_danger:
+      typeof raw.projected_danger === "boolean" ? raw.projected_danger : null,
+    inode_grade: toInodeGrade(raw.inode_grade),
+    inodes_total: numberOrNull(raw.inodes_total),
+    inodes_free: numberOrNull(raw.inodes_free),
+    inodes_pct_used: numberOrNull(raw.inodes_pct_used),
+    inodes_unknown_reason: stringOrNull(raw.inodes_unknown_reason),
   };
 }
 
@@ -494,13 +520,16 @@ export function resolveMachineVolumes(
  * predicts the next "0 bytes free" incident. `null` when the read did not
  * answer or no device has reported, which the caller renders as `unknown`
  * (never `0 B`, never green).
+ *
+ * Temp mounts are left out: a small one would win on size alone, and coord's
+ * own `s12` alert reports one that fills up.
  */
 export function tightestVolume(fetched: VolumesFetch): VolumeReading | null {
   if (fetched.state !== "ok") return null;
   let worst: VolumeReading | null = null;
   for (const entry of fetched.byDevice.values()) {
     for (const v of entry.volumes) {
-      if (!Number.isFinite(v.free_bytes)) continue;
+      if (isTempVolume(v) || !Number.isFinite(v.free_bytes)) continue;
       if (worst === null || v.free_bytes < worst.free_bytes) worst = v;
     }
   }

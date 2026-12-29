@@ -70,7 +70,7 @@ describe("parseFleetVolumes", () => {
       ],
       count: 1,
     });
-    expect(parsed).toEqual([
+    expect(parsed).toMatchObject([
       {
         device_id: DEVICE,
         hostname: "box-1",
@@ -300,6 +300,62 @@ describe("parseFleetVolumes", () => {
     expect(Number.isNaN(reading!.free_bytes)).toBe(true);
     expect(Number.isNaN(reading!.total_bytes)).toBe(true);
     expect(reading!.free_bytes).not.toBe(0);
+  });
+
+  it("reads a 0 / 0 row as unread, not as a full disk", () => {
+    const reading = toVolumeReading({
+      volume: "/tmp",
+      total_bytes: 0,
+      free_bytes: 0,
+      purpose: "temp",
+    });
+    expect(reading!.total_bytes).toBeNaN();
+    expect(reading!.free_bytes).toBeNaN();
+    // A disk that IS full keeps its zero.
+    expect(
+      toVolumeReading({ volume: "D:", total_bytes: 5, free_bytes: 0 })!
+        .free_bytes
+    ).toBe(0);
+  });
+
+  it("keeps coord's inode fields", () => {
+    expect(
+      toVolumeReading({
+        volume: "/tmp",
+        total_bytes: 100,
+        free_bytes: 90,
+        purpose: "temp",
+        projected_danger: false,
+        inode_grade: "breach",
+        inodes_total: 1_048_576,
+        inodes_free: 782,
+        inodes_pct_used: 99.9,
+        inodes_unknown_reason: null,
+      })
+    ).toMatchObject({
+      purpose: "temp",
+      projected_danger: false,
+      inode_grade: "breach",
+      inodes_total: 1_048_576,
+      inodes_free: 782,
+      inodes_pct_used: 99.9,
+      inodes_unknown_reason: null,
+    });
+  });
+
+  it("reads absent, null or unrecognised inode fields as unknown, never 0", () => {
+    for (const row of [
+      { volume: "C:" },
+      { volume: "C:", inode_grade: null, inodes_free: null },
+      { volume: "C:", inode_grade: "fine", inodes_free: "0" },
+    ]) {
+      expect(toVolumeReading(row)).toMatchObject({
+        inode_grade: "unknown",
+        inodes_total: null,
+        inodes_free: null,
+        inodes_pct_used: null,
+      });
+    }
   });
 
   it("drops rows with no usable volume identity", () => {
@@ -547,6 +603,25 @@ describe("tightestVolume", () => {
       },
     ]);
     expect(tightestVolume(fetched)?.volume).toBe("D:");
+  });
+
+  it("leaves temp mounts and unread mounts out", () => {
+    const parsed = parseFleetVolumes({
+      devices: [
+        {
+          device_id: DEVICE,
+          volumes: [
+            { volume: "/", total_bytes: 100, free_bytes: 50 },
+            { volume: "/tmp", total_bytes: 9, free_bytes: 1, purpose: "temp" },
+            { volume: "/mnt/unread", total_bytes: 0, free_bytes: 0 },
+          ],
+        },
+      ],
+    });
+    if (parsed.state !== "parsed") throw new Error("expected parsed");
+    expect(tightestVolume(indexDeviceVolumes(parsed.devices))?.volume).toBe(
+      "/"
+    );
   });
 
   it("returns null (→ unknown) when the read did not answer", () => {

@@ -6,7 +6,7 @@ import {
   runnerHealthState,
 } from "./MachineCard";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import type { MachineGroup, SymbolClaim } from "./types";
+import type { MachineGroup, SymbolClaim, VolumeReading } from "./types";
 import type { MachineMaintenanceView } from "./maintenanceWindow";
 import type { Runner } from "@qontinui/shared-types";
 
@@ -304,6 +304,57 @@ describe("MachineCard — free disk space", () => {
     expect(
       container.querySelector('[data-operations-volume="E:"] .bg-green-500')
     ).toBeNull();
+  });
+});
+
+describe("MachineCard — inodes", () => {
+  const TMP: VolumeReading = {
+    volume: "/tmp",
+    total_bytes: 252 * 1024 ** 3,
+    free_bytes: 224 * 1024 ** 3,
+    observed_at: new Date().toISOString(),
+    purpose: "temp",
+    projected_danger: false,
+    inode_grade: "breach",
+    inodes_total: 1_048_576,
+    inodes_free: 0,
+    inodes_pct_used: 100,
+    inodes_unknown_reason: null,
+  };
+  const rowFor = (over: Partial<VolumeReading>) => {
+    const { container } = renderCard(
+      baseGroup({
+        volumes: {
+          state: "reported",
+          deviceId: "00000000-0000-0000-0000-000000000001",
+          volumes: [{ ...TMP, ...over }],
+        },
+      })
+    );
+    return container.querySelector("[data-volume-severity]")!;
+  };
+
+  it("fails a mount with no inodes left and most bytes free, and names inodes", () => {
+    const row = rowFor({});
+    expect(row.getAttribute("data-volume-severity")).toBe("critical");
+    expect(row.querySelector(".bg-red-500")).not.toBeNull();
+    expect(row.querySelector(".bg-green-500")).toBeNull();
+    expect(row.textContent).toContain("Low on inodes");
+    expect(row.textContent).toContain("Inodes 100% used (0 of 1,048,576 free)");
+  });
+
+  it("says unknown, with the reason, for a null reading", () => {
+    const row = rowFor({
+      inode_grade: "unknown",
+      inodes_total: null,
+      inodes_free: null,
+      inodes_pct_used: null,
+      inodes_unknown_reason: "inode_limit_not_reported",
+    });
+    expect(row.textContent).toContain(
+      "Inodes unknown: this filesystem reports no inode limit"
+    );
+    expect(row.textContent).not.toMatch(/0% used|Low on/);
   });
 });
 
