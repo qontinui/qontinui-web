@@ -58,6 +58,9 @@ describe("the SubspaceDetail matrix slices", () => {
       {},
       {
         ...ts.sys,
+        // `files` entries are root files whatever the `include` globs match, so
+        // the globs get an empty listing instead of a walk of the source tree.
+        readDirectory: () => [],
         onUnRecoverableConfigFileDiagnostic: (d) => {
           throw new Error(ts.flattenDiagnosticMessageText(d.messageText, "\n"));
         },
