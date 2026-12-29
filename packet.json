@@ -1,0 +1,236 @@
+{
+ "schema": "lane-resolution-packet/1",
+ "signed": [
+  "",
+  ""
+ ],
+ "repo": "qontinui/qontinui-web",
+ "onto": "3f2711d60d89d9d253ae2fa2840e1f46e25b4088",
+ "head": "1193de5466c1fd9870a5f74ec252749be7d29dce",
+ "released_head": "e6ec20174b986016aebbed337ad3c8abb0469cc4",
+ "commits": [
+  {
+   "released": "262929aa517d5330100bddec72676fc6cc61a63d",
+   "stem": "2026-12-26-a-failed-personal-organization-insert-rolls-back-the-new-cognito-user-but-returns-it",
+   "resolved": "3c5eb600edb62f9a7d9fc19372d6118ad7cc7cd2"
+  },
+  {
+   "released": "a51201d889b4ecd6e14bf0ee598191554839b4af",
+   "stem": "2026-12-26-websocket-auth-temporary-failure-close-code-and-hermetic-test-env",
+   "resolved": "e17b4bec5aff29c254e685cdb474d5ab17815820"
+  },
+  {
+   "released": "94f3dbadca542c092ace3956cf1811dd18dd815c",
+   "stem": "2026-12-26-websocket-auth-temporary-failure-close-code-and-hermetic-test-env",
+   "resolved": "a86b4886c98a0093bcbc7dede255fd35930bff43"
+  },
+  {
+   "released": "13e4dd88a2f2a8747d82ed7bf72157dbbf55094e",
+   "stem": "2026-12-26-websocket-auth-temporary-failure-close-code-and-hermetic-test-env",
+   "resolved": "a2d3cc0dc1a3dcb3c6a7b63dec59f77c55685b0f"
+  },
+  {
+   "released": "58c176c998bde1688ef877baffa63667325fa5bb",
+   "stem": "2026-12-26-followup-qontinui-web-late-cancel-animation-frame",
+   "resolved": "a5b7f5961733d861142af7d2f0c4b68a2fa9229a"
+  },
+  {
+   "released": "9d762e1c03b4a6c84f891d9158ee1872a85fa3f9",
+   "stem": "2026-12-27-configured-search-regions-name-the-right-monitor-and-carry-an-id",
+   "resolved": "41324dee7d60f4e77418d5ed23cd13e1d69569a2"
+  },
+  {
+   "released": "d7d30c45d691a8e7956ac54bbe8a855b0a54041d",
+   "stem": "2026-12-27-presentation-mode-withholds-titles-that-name-an-open-advisory",
+   "resolved": "6b0d7d526aafc3f69f12e70199dfd636472602a8"
+  },
+  {
+   "released": "55c5aea844b2fe23cedf24febe46d06c0dab1eb3",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "resolved": "69923b76e4a75b6f75af076adf77003b122ccfc6"
+  },
+  {
+   "released": "b31a251b0b548d318720a11747e23fe7c98f8b53",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "resolved": "6833ca42a1ece2a16fc2a948798bc30c8f44fa35"
+  },
+  {
+   "released": "aa6f96fe0209a3bf12e4fef67882cb9666e01a8b",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "resolved": "396ac1b2b0e91d9d43838675434a03355c0da740"
+  },
+  {
+   "released": "6c7bd0aebdcb982a7f8b0a5f0cd63a15c4391c08",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "resolved": "e65faab2e7faa885c6f60d4f8bdf524b8d03ba52"
+  },
+  {
+   "released": "06703a1180f61dfdc0b82393a6d5ee71c91253f8",
+   "stem": "2026-12-10-closed-session-warm-output-outlives-its-cold-copy-and-pins-the-tenant-at-quota",
+   "resolved": "2608492f8c60d9db1cc235655184368e08accb07"
+  },
+  {
+   "released": "8ec035ae062cc808eb74018f929211e9b1f19f48",
+   "stem": "2026-11-07-the-marketplace-install-and-publish-requests-match-the-api-contract",
+   "resolved": "763cdebe0c4ce7d4a5f93ba5a3fb7d4e2cdafdd4"
+  },
+  {
+   "released": "f28deee235667805af011017255a6d6b08f11ef5",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "20ed81cd95781f94bd39b9c36b3255b619d72cc0"
+  },
+  {
+   "released": "9ae2026e8611ce5629b26ca6bb6a70796ee7d402",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "1a5e47acd4a1a90c162d16b774fa2c703304ddf7"
+  },
+  {
+   "released": "e84592d82f387a215fbb399911e9d3b1f0371662",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "04588bbc1f3deeb4c610e679004d40e91e70a0d8"
+  },
+  {
+   "released": "dccc4f9b5684fd011a39cf357997fc1a194a26a2",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "9c800aead5371dcb08cca1b8358c8f2047fb0072"
+  },
+  {
+   "released": "9dfd4ebb1116ef54339bbaadfa54ab79bd787f6c",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "83a6958d6032d293b08ce6c14e0afb25c1c532d5"
+  },
+  {
+   "released": "ce599769cb658af4b0afb40cbce02c235fae1c21",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "ccfb1cfac36f83a58fa6b43e58beae22b595399d"
+  },
+  {
+   "released": "66dd3274bd2ce3f051d21f2979411d4bb9d575fc",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "0feb01c6fa5328bec3a0238f0fbef466e35db88d"
+  },
+  {
+   "released": "d14b65dc532e2d2e628d6f3554cb17669f814aac",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "ac3f413d3c528e284c4e8ee1873cdca84d3aaac9"
+  },
+  {
+   "released": "9d3963758a07443dfd274864be126f03696a0163",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "681b7c8a91a9fb435e58a9c5add718481929e049"
+  },
+  {
+   "released": "763e7b160733240639ae34972d159e5c1c55ae29",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "42f423083e98f3995f2ca3eb878212a4c4a96fe7"
+  },
+  {
+   "released": "bcede0e59e469fc7221e5ac007b84448ee27aa0d",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "77fd28302e35596144dcfc815acbe18ca25e4eb1"
+  },
+  {
+   "released": "8371ef30d1ecf1b7634eeaee840f6a0fc20390b9",
+   "stem": "2026-12-29-cognito-signing-keys-have-a-maximum-age",
+   "resolved": "6701e5fac343381076a7e4bf5f482b842256a770"
+  },
+  {
+   "released": "82c3ac3554118c831286e561349d20c8ae6bc955",
+   "stem": "2026-12-29-cognito-signing-keys-have-a-maximum-age",
+   "resolved": "73e311c2a2533ee3a2bcce5688def8cca2a88338"
+  },
+  {
+   "released": "e6ec20174b986016aebbed337ad3c8abb0469cc4",
+   "stem": "2026-12-29-cognito-signing-keys-have-a-maximum-age",
+   "resolved": "1193de5466c1fd9870a5f74ec252749be7d29dce"
+  }
+ ],
+ "tools_commit": "d0e4645fe9c1d31c2c303a896ff169ff092eb6e7",
+ "markers": [],
+ "generated": {},
+ "read_beside": {},
+ "not_regenerated": [],
+ "items": [
+  {
+   "id": "88a36329e85ec1a2",
+   "kind": "conflict",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "path": "backend/tests/test_refusal_ratchet.py",
+   "released_commit": "bcede0e59e469fc7221e5ac007b84448ee27aa0d",
+   "resolved_commit": "77fd28302e35596144dcfc815acbe18ca25e4eb1",
+   "line": 97,
+   "above": "#: ``endpoints/state_machine_configs.py`` (5), ``endpoints/known_issues.py``\n#: (1) and ``services/known_issue_service.py`` (4) left with their files. A\n#: deletion, not a conversion.\n",
+   "below": "\nAPP_DIR = Path(__file__).resolve().parent.parent / \"app\"\n\n",
+   "before": "BASELINE = 729\n",
+   "landed": "#: 726 (from 729), plan 2026-12-23-web-models-realigned-with-the-migrated-\n#: schema Phase 2: nine copies of the task-run 404 and 403 in\n#: ``endpoints/task_runs.py`` became the two in ``_owned_task_run_id``, and four\n#: new bare refusals came in (``endpoints/error_monitor.py`` 1 and the\n#: ``services/task_run`` modules 3). A de-duplication, not a conversion.\nBASELINE = 726\n",
+   "lane": "#: Lowered again for the marketplace request fix: the f-string refusal of\n#: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``\n#: gained one. This count does not read them. That is NOT a conversion: those\n#: refusals are still free text.\nBASELINE = 728\n",
+   "resolved": "#: 726 (from 729), plan 2026-12-23-web-models-realigned-with-the-migrated-\n#: schema Phase 2: nine copies of the task-run 404 and 403 in\n#: ``endpoints/task_runs.py`` became the two in ``_owned_task_run_id``, and four\n#: new bare refusals came in (``endpoints/error_monitor.py`` 1 and the\n#: ``services/task_run`` modules 3). A de-duplication, not a conversion.\n#: Lowered again for the marketplace request fix: the f-string refusal of\n#: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``\n#: gained one. This count does not read them. That is NOT a conversion: those\n#: refusals are still free text.\nBASELINE = 725\n",
+   "other_side": [
+    {
+     "commit": "dc7c32eefa2dfd73c09da3a28b601e50afaa3205",
+     "subject": "test: lower the bare-refusal baseline to 726",
+     "pull_request": null,
+     "plans": [
+      "2026-12-23-web-models-realigned-with-the-migrated-schema"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "6f7b391251105b32",
+   "kind": "conflict",
+   "stem": "2026-12-29-cognito-signing-keys-have-a-maximum-age",
+   "path": "backend/tests/test_refusal_ratchet.py",
+   "released_commit": "8371ef30d1ecf1b7634eeaee840f6a0fc20390b9",
+   "resolved_commit": "6701e5fac343381076a7e4bf5f482b842256a770",
+   "line": 106,
+   "above": "#: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``\n#: gained one. This count does not read them. That is NOT a conversion: those\n#: refusals are still free text.\n",
+   "below": "\nAPP_DIR = Path(__file__).resolve().parent.parent / \"app\"\n\n",
+   "before": "BASELINE = 728\n",
+   "landed": "BASELINE = 725\n",
+   "lane": "#: Lowered for the unreadable Cognito key set on the identity-link route, which now\n#: answers a typed, retryable refusal.\nBASELINE = 727\n",
+   "resolved": "#: Lowered for the unreadable Cognito key set on the identity-link route, which now\n#: answers a typed, retryable refusal.\nBASELINE = 724\n",
+   "other_side": [
+    {
+     "commit": "77fd28302e35596144dcfc815acbe18ca25e4eb1",
+     "subject": "chore: lane regen refusal ratchet",
+     "pull_request": null,
+     "plans": [
+      "2026-12-28-web-key-cache-survives-coord-outage"
+     ],
+     "side": "earlier commit of this batch"
+    }
+   ]
+  }
+ ],
+ "hints": {
+  "missing_lines": [
+   {
+    "file": "backend/tests/test_refusal_ratchet.py",
+    "side": "main",
+    "line": "BASELINE = 726",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_refusal_ratchet.py",
+    "side": "original",
+    "line": "BASELINE = 727",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_refusal_ratchet.py",
+    "side": "successor",
+    "line": "BASELINE = 724",
+    "why": "glue: a line neither side wrote"
+   }
+  ],
+  "test_guard": {
+   "state": "unknown",
+   "why": "guard_test_weakening.py is not there",
+   "hits": []
+  }
+ }
+}
