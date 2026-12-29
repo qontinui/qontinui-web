@@ -3,7 +3,7 @@
 /**
  * One-click device pairing landing page.
  *
- * The runner's Settings UI opens this URL with:
+ * The runner's browser pairing (`device pair --browser`) opens this URL with:
  *   ?state=<64-hex>              — random per-flow state, echoed back in redirect
  *   &callback=<runner-url>       — http://127.0.0.1:<port>/auth/runner-token-callback
  *   &device_name=<hostname>      — shown to the user for confirmation
@@ -12,6 +12,10 @@
  * browser to `<callback>?state=<state>&token=<plain>&token_id=<device_id>`. The
  * runner's local callback handler captures the token, persists it, and
  * opens a persistent WebSocket to /api/v1/devices/ws to register with web.
+ *
+ * Opened with none of those parameters (from the web app's own links), the page
+ * is not a broken pairing link: it says how to connect a runner instead. A link
+ * that carries some of them, with one missing or wrong, keeps its warning.
  *
  * Collect mode (multi-tenant pairing): when pair-confirm answers
  * `collect: true`, the redirect is
@@ -43,13 +47,26 @@ import {
   pairConfirmErrorMessage,
   type PairConfirmResult,
 } from "./callback-redirect";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { AlertTriangle, CheckCircle2, Loader2, Server } from "lucide-react";
 
+/** Every parameter a runner's pairing link can carry. */
+const PAIRING_PARAMS = [
+  "state",
+  "callback",
+  "device_id",
+  "device_name",
+  "runner_name",
+];
+
 export default function ConnectRunnerPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
+
+  // Any other parameter (`?project=...`) does not make this a pairing link.
+  const isPairingLink = PAIRING_PARAMS.some((name) => searchParams?.has(name));
 
   const state = searchParams?.get("state") ?? "";
   // Defensive: on Windows, `open::that(url)` → ShellExecuteW can
@@ -100,7 +117,7 @@ export default function ConnectRunnerPage() {
       return {
         ok: false as const,
         error:
-          "This link's callback address is not your runner's. Go back to the runner's Settings and click Connect with web login again.",
+          "This link's callback address is not your runner's. In the runner, open Settings → Account and click “Sign in with Qontinui”.",
       };
     }
     if (!deviceId || deviceId.trim().length === 0) {
@@ -168,10 +185,62 @@ export default function ConnectRunnerPage() {
         <div className="rounded-lg border border-border-subtle bg-surface-raised/80 backdrop-blur-md p-6 shadow-xl">
           <div className="flex items-center gap-3 mb-4">
             <Server className="w-6 h-6 text-brand-primary" aria-hidden />
-            <h1 className="text-2xl font-bold">Connect Device</h1>
+            <h1 className="text-2xl font-bold">
+              {isPairingLink ? "Connect Device" : "Connect a runner"}
+            </h1>
           </div>
 
-          {validation.ok ? (
+          {!isPairingLink ? (
+            <>
+              <p className="text-text-muted mb-3">
+                On the computer you want to connect:
+              </p>
+              <ul className="space-y-3 mb-4">
+                <li className="rounded-md border border-border-subtle bg-surface-canvas/60 p-4 text-sm text-text-muted">
+                  <strong className="block text-white mb-1">New install</strong>
+                  Open Qontinui Runner and choose &ldquo;Sign in to
+                  Qontinui&rdquo; when it asks how you will use it.
+                </li>
+                <li className="rounded-md border border-border-subtle bg-surface-canvas/60 p-4 text-sm text-text-muted">
+                  <strong className="block text-white mb-1">
+                    Already set up
+                  </strong>
+                  Open Settings &rarr; Account and click &ldquo;Sign in with
+                  Qontinui&rdquo;.
+                </li>
+              </ul>
+              <p className="text-text-muted text-sm mb-4">
+                Your browser opens to sign in; in a new install, during setup or
+                right after it. The computer then appears under{" "}
+                <Link
+                  href="/runners"
+                  className="text-brand-primary underline underline-offset-4"
+                >
+                  Runners
+                </Link>
+                .
+              </p>
+              <p className="text-text-muted text-sm mb-4">
+                Not installed yet?{" "}
+                <Link
+                  href="/download"
+                  className="text-brand-primary underline underline-offset-4"
+                >
+                  Download the runner
+                </Link>
+              </p>
+              <div className="flex justify-end">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleCancel}
+                  className="border-border-default"
+                >
+                  Back to Runners
+                </Button>
+              </div>
+            </>
+          ) : validation.ok ? (
             <>
               <p className="text-text-muted mb-4">
                 You&apos;re about to authorize{" "}
@@ -260,8 +329,9 @@ export default function ConnectRunnerPage() {
                 <span className="text-amber-200">{validation.error}</span>
               </div>
               <p className="text-text-muted text-sm mb-4">
-                To pair a runner, open its Settings and click Connect with web
-                login. That opens this page with the right details.
+                To pair a runner, open its Settings &rarr; Account and click
+                &ldquo;Sign in with Qontinui&rdquo;. That signs you in and
+                connects the runner.
               </p>
               <div className="flex justify-end">
                 <Button
