@@ -308,6 +308,21 @@ export interface TenantListResponse {
  */
 export interface TenantCreateRequest {
   display_name: string;
+  /** Absent means `published`. Coord decides whether `current` is granted. */
+  policies?: NewProjectPolicies;
+}
+
+/**
+ * What a new project starts with: a followed copy of the owner's policies as
+ * they are now, or the published edition.
+ */
+export type NewProjectPolicies = "current" | "published";
+
+/** `GET /api/v1/operations/tenants/policy-source`. */
+export interface PolicySource {
+  eligible: boolean;
+  source_name?: string;
+  policy_count?: number;
 }
 
 /**
@@ -318,6 +333,8 @@ export interface TenantCreateResponse {
   tenant_id: string;
   slug: string;
   display_name: string;
+  /** What coord did about the policies; absent from a coord without it. */
+  policies?: { mode: NewProjectPolicies; copied: number; reason?: string };
 }
 
 /**

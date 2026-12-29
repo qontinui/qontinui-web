@@ -92,6 +92,8 @@ import { Label } from "@/components/ui/label";
 import { createTenant, TenantCreateError } from "@/lib/api/operations/tenants";
 import type { TenantCreateResponse } from "@/components/sessions/types";
 import { useTenant } from "@/contexts/tenant-context";
+import { NewProjectPoliciesField } from "./NewProjectPoliciesField";
+import { useNewProjectPolicies } from "./useNewProjectPolicies";
 import {
   isProjectSlugReason,
   projectSlugProblemMessage,
@@ -224,6 +226,8 @@ export function CoordProjectCreateDialog({
     null
   );
   const [created, setCreated] = useState<TenantCreateResponse | null>(null);
+  const policyChoice = useNewProjectPolicies(open);
+  const [notices, setNotices] = useState<string[]>([]);
 
   // Reset every time the dialog opens, so a prior failure or a prior
   // success never bleeds into the next create.
@@ -233,6 +237,7 @@ export function CoordProjectCreateDialog({
     setSubmitting(false);
     setError(null);
     setCreated(null);
+    setNotices([]);
   }, [open]);
 
   const trimmed = name.trim();
@@ -276,7 +281,23 @@ export function CoordProjectCreateDialog({
     setError(null);
     try {
       // Sent exactly as typed — coord decides whether the name is usable.
-      const result = await createTenant({ display_name: trimmed });
+      const { policies } = policyChoice;
+      const result = await createTenant({
+        display_name: trimmed,
+        ...(policies ? { policies } : {}),
+      });
+      const said: string[] = [];
+      if (policies === "current" && result.policies?.mode !== "current") {
+        said.push(
+          "The policies were not copied: this project starts with the published edition. You can copy them in Prompt documents."
+        );
+      }
+      // After the create, and never in its way: a default that was not saved
+      // is no reason to report the project as failed.
+      if (!(await policyChoice.saveDefault())) {
+        said.push("Your choice for later projects was not saved.");
+      }
+      setNotices(said);
       setCreated(result);
     } catch (err) {
       setError({ name: trimmed, message: projectCreateErrorMessage(err) });
@@ -326,6 +347,15 @@ export function CoordProjectCreateDialog({
             >
               {created.slug} · {created.tenant_id}
             </p>
+            {notices.map((notice) => (
+              <p
+                key={notice}
+                className="text-sm text-amber-700 dark:text-amber-400"
+                data-testid="coord-project-create-notice"
+              >
+                {notice}
+              </p>
+            ))}
           </div>
         ) : (
           <div className="space-y-2 py-2">
@@ -408,6 +438,10 @@ export function CoordProjectCreateDialog({
                 {shownError}
               </p>
             ) : null}
+            <NewProjectPoliciesField
+              choice={policyChoice}
+              disabled={submitting}
+            />
           </div>
         )}
 
