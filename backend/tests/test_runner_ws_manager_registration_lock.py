@@ -24,7 +24,7 @@ pytestmark = pytest.mark.asyncio
 
 
 def _manager() -> RunnerWebSocketManager:
-    mgr = RunnerWebSocketManager(MagicMock())
+    mgr = RunnerWebSocketManager(MagicMock(), MagicMock())
     mgr._state_repo = MagicMock()
     mgr._state_repo.save_connection_state = AsyncMock()
     mgr._state_repo.delete_connection_state = AsyncMock()
@@ -141,7 +141,7 @@ class _Sock:
 
 def _manager_on(bus: _FakeBus) -> RunnerWebSocketManager:
     mgr = _manager()
-    mgr._redis = bus  # type: ignore[assignment]
+    mgr._subscriber = bus  # type: ignore[assignment]
     del mgr._start_inbound_listener  # use the real listener
     del mgr._stop_inbound_listener
     return mgr
