@@ -25,7 +25,7 @@ export function NewProjectPoliciesField({
       >
         {choice.loading
           ? "Checking which policies this project can start with…"
-          : "It could not be checked whether this project can start with your current policies. Created now, it starts with the published edition; you can copy yours later in Prompt documents."}
+          : "It could not be checked whether this project can start with your current policies. Created now, it starts with the published edition."}
       </p>
     );
   }
