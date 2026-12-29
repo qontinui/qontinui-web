@@ -1,7 +1,7 @@
 """coord.harness_* — the configuration each agent session actually ran with
 
 Revision ID: coord_harness_01
-Revises: push_devices_client_build_01
+Revises: runner_release_hw_01
 Create Date: 2026-12-24
 
 Phase 4 of plan
@@ -89,7 +89,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coord_harness_01"
-down_revision: str | Sequence[str] | None = "push_devices_client_build_01"
+down_revision: str | Sequence[str] | None = "runner_release_hw_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
