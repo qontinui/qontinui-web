@@ -157,24 +157,27 @@ return JSONResponse(status_code=400, content={"error": "..."})
 }
 ```
 
-### 3. Database Query Performance (High Priority)
+### 3. Database Query Performance (Monitoring Implemented, Off by Default)
 
 **Current Issue:**
-No query analysis or slow query logging
+Query timing and slow query logging are implemented but off by default (`ENABLE_QUERY_LOGGING=false`)
 
 **Evidence:**
 - No `echo_pool=True` in SQLAlchemy engine
-- No query timing middleware
+- Query timing middleware exists (`backend/app/middleware/database_timing.py`) but is registered only when `ENABLE_QUERY_LOGGING=true`
 - No database query profiling
 
 **Potential Problems:**
-- N+1 query problems not detected
+- N+1 query problems not detected while query logging is off
 - Missing indexes not identified
-- Slow queries not logged
+- Slow queries not logged while query logging is off
 
 **Recommendation:**
 
 **1. Add Query Timing Middleware**
+
+This middleware is implemented and is documented in `backend/app/middleware/DATABASE_TIMING_README.md`.
+
 ```python
 # backend/app/middleware/database_timing.py
 import time
@@ -196,27 +199,21 @@ for engine in (async_engine.sync_engine, sync_engine):
     event.listen(engine, "after_cursor_execute", after_cursor_execute)
 ```
 
-**2. Enable Query Logging (Development)**
+**2. Enable Connection Pool Logging (Development)**
+
+`echo` already follows `settings.DEBUG`; `echo_pool` is not set.
+
 ```python
 # backend/app/db/session.py
 async_engine = create_async_engine(
     async_database_url,
-    echo=True if settings.ENVIRONMENT == "development" else False,
-    echo_pool=True if settings.ENVIRONMENT == "development" else False
+    echo_pool=settings.DEBUG
 )
 ```
 
-**3. Add Query Count Tracking**
-```python
-# Track queries per request
-class QueryCountMiddleware:
-    async def __call__(self, request: Request, call_next):
-        request.state.query_count = 0
-        response = await call_next(request)
-        if request.state.query_count > 20:
-            logger.warning("high_query_count", count=request.state.query_count)
-        return response
-```
+**3. Query Count Tracking**
+
+The query timing middleware already counts queries per request and warns above `MAX_QUERIES_PER_REQUEST`.
 
 ### 4. Frontend Bundle Size (Medium Priority)
 
@@ -391,72 +388,15 @@ function Canvas() {
 }
 ```
 
-### 8. Missing Health Checks (High Priority)
+### 8. Health Checks (Implemented)
 
-**Current Issue:**
-No comprehensive health check endpoint
+`backend/app/api/v1/endpoints/health.py` serves three endpoints:
 
-**Current State:**
-```python
-# backend/app/api/v1/api.py
-@router.get("/health")
-async def health():
-    return {"status": "ok"}
-```
+- `GET /api/v1/health` checks database and Redis connectivity and returns 503 when the database is unreachable
+- `GET /api/v1/health/live` is the liveness probe
+- `GET /api/v1/health/ready` is the readiness probe
 
-**Problem:**
-- Doesn't check database connectivity
-- Doesn't check Redis connectivity
-- Load balancer can't detect unhealthy instances
-
-**Recommendation:**
-
-**Comprehensive Health Check**
-```python
-# backend/app/api/v1/endpoints/health.py
-@router.get("/health")
-async def health_check(db: AsyncSession = Depends(get_async_db)):
-    health_status = {
-        "status": "healthy",
-        "timestamp": datetime.utcnow().isoformat(),
-        "checks": {}
-    }
-
-    # Database check
-    try:
-        await db.execute(text("SELECT 1"))
-        health_status["checks"]["database"] = "healthy"
-    except Exception as e:
-        health_status["checks"]["database"] = "unhealthy"
-        health_status["status"] = "unhealthy"
-
-    # Redis check
-    try:
-        redis = await get_redis()
-        await redis.ping()
-        health_status["checks"]["redis"] = "healthy"
-    except Exception as e:
-        health_status["checks"]["redis"] = "degraded"
-        health_status["status"] = "degraded"
-
-    # Return appropriate status code
-    status_code = 200 if health_status["status"] == "healthy" else 503
-    return JSONResponse(content=health_status, status_code=status_code)
-```
-
-**Liveness vs Readiness**
-```python
-@router.get("/health/live")
-async def liveness():
-    """Is the service running? (Kubernetes liveness probe)"""
-    return {"status": "alive"}
-
-@router.get("/health/ready")
-async def readiness(db: AsyncSession = Depends(get_async_db)):
-    """Is the service ready to handle traffic? (Kubernetes readiness probe)"""
-    # Check database, Redis, etc.
-    ...
-```
+The separate root `GET /health` in `backend/app/main.py` returns 200 even when the database is unreachable, and reports `degraded` in the body.
 
 ### 9. API Documentation Gaps (Medium Priority)
 
@@ -603,56 +543,46 @@ export default function RootLayout({ children }) {
 
 ### High Priority (Implement in next sprint)
 
-1. **Add Database Query Timing Middleware**
-   - Effort: 2-4 hours
-   - Impact: High (identify performance bottlenecks)
-   - Files: `backend/app/middleware/database_timing.py`
-
-2. **Implement Comprehensive Health Checks**
-   - Effort: 2-3 hours
-   - Impact: High (production reliability)
-   - Files: `backend/app/api/v1/endpoints/health.py`
-
-3. **WebSocket Scalability (Redis Pub/Sub)**
+1. **WebSocket Scalability (Redis Pub/Sub)**
    - Effort: 1-2 days
    - Impact: High (enables horizontal scaling)
    - Files: `backend/app/services/websocket_manager.py`
 
 ### Medium Priority (Implement in next 2-3 sprints)
 
-4. **Standardize Error Handling**
+2. **Standardize Error Handling**
    - Effort: 1-2 days
    - Impact: Medium (better DX, consistent API)
    - Files: All route handlers
 
-5. **Frontend Bundle Analysis**
+3. **Frontend Bundle Analysis**
    - Effort: 4-6 hours
    - Impact: Medium (faster page loads)
    - Files: `package.json`, `next.config.js`
 
-6. **Clarify State Management Ownership**
+4. **Clarify State Management Ownership**
    - Effort: 1 day (documentation + refactoring)
    - Impact: Medium (prevent bugs)
    - Files: Documentation + state management files
 
-7. **Token Refresh Strategy Alignment**
+5. **Token Refresh Strategy Alignment**
    - Effort: 3-4 hours
    - Impact: Medium (prevent edge cases)
    - Files: `frontend/src/lib/api-client.ts`, `backend/app/middleware/sliding_window_session.py`
 
-8. **Enhance API Documentation**
+6. **Enhance API Documentation**
    - Effort: 2-3 days (across all endpoints)
    - Impact: Medium (better DX for API consumers)
    - Files: All route handlers
 
 ### Low Priority (Nice to have)
 
-9. **API Versioning Strategy**
+7. **API Versioning Strategy**
    - Effort: 1-2 days
    - Impact: Low (future-proofing)
    - Files: `backend/app/api/`, new versioning middleware
 
-10. **Frontend Error Boundaries**
+8. **Frontend Error Boundaries**
     - Effort: 4-6 hours
     - Impact: Low (better UX for rare errors)
     - Files: `frontend/src/components/error-boundary.tsx`, layouts
@@ -867,7 +797,7 @@ async def test_login_success(async_client: AsyncClient):
 
 **Phase 2: Horizontal Scaling (5000-50000 users)**
 - **Required changes:**
-  - Redis Pub/Sub for WebSocket (see recommendation #3)
+  - Redis Pub/Sub for WebSocket (see recommendation #1)
   - Sticky sessions or Redis session store
   - CDN for static assets
   - Database connection pooling service (PgBouncer)
@@ -987,8 +917,6 @@ ignore = E203,W503  # Black compatibility
 ✅ Comprehensive middleware stack
 
 ### Critical Improvements Needed
-🔴 Database query performance monitoring
-🔴 Comprehensive health checks
 🔴 WebSocket scalability (Redis Pub/Sub)
 
 ### Important Improvements
@@ -1015,11 +943,10 @@ ignore = E203,W503  # Black compatibility
 
 ## Next Steps
 
-1. **Week 1-2:** Implement high-priority items (database timing, health checks)
-2. **Week 3-4:** Address WebSocket scalability
-3. **Month 2:** Standardize error handling and improve frontend bundle
-4. **Month 3:** Add comprehensive testing suite
-5. **Ongoing:** Monitor metrics, iterate on performance
+1. **Week 1-4:** Address WebSocket scalability
+2. **Month 2:** Standardize error handling and improve frontend bundle
+3. **Month 3:** Add comprehensive testing suite
+4. **Ongoing:** Monitor metrics, iterate on performance
 
 ---
 
