@@ -30,7 +30,7 @@ from tests._alembic_harness import (
 )
 
 _REVISION_ID = "coord_hooks_04_drop_attempt_audits"
-_PARENT_REVISION_ID = "coord_conditions_04_kinds_and_builds"
+_PARENT_REVISION_ID = "coord_harness_01"
 _PATH: Path = backend_root() / "alembic" / "versions" / f"{_REVISION_ID}.py"
 _INDEXES = {"idx_attempt_audits_unit", "idx_attempt_audits_tenant"}
 
