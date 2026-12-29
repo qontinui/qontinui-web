@@ -18,8 +18,8 @@
 import { test, expect } from "../fixtures";
 import { TEST_PROJECT_ID } from "../test-project";
 
-// `/testing/*` pages all wrap in <RequireProject>; the URL `?project=`
-// param is the cheapest way to mark the project as selected
+// `/testing/*` pages wrap in <RequireProject>, except the run detail page; the
+// URL `?project=` param is the cheapest way to mark the project as selected
 // (`src/components/require-project.tsx:37`). Backed by the seeded test
 // project (`backend/tests/utils/seed_test_project.py`).
 const TESTING_URL = `/testing?project=${TEST_PROJECT_ID}`;
@@ -154,9 +154,12 @@ test.describe("Testing - Runs Page", () => {
 });
 
 test.describe("Testing - Run Detail Page", () => {
-  const RUN_DETAIL_URL = `/testing/runs/non-existent-run-id-99999?project=${TEST_PROJECT_ID}`;
+  // No `?project=`: the run itself says which project it belongs to, so the page
+  // must open without a selected one. The id is a valid one that no run has, so
+  // the backend answers 404 rather than refusing the id.
+  const RUN_DETAIL_URL = "/testing/runs/00000000-0000-0000-0000-000000000000";
 
-  test("should show error/loading for non-existent run ID", async ({
+  test("should show not-found message for non-existent run ID", async ({
     page,
   }) => {
     await page.goto(RUN_DETAIL_URL);
@@ -172,6 +175,12 @@ test.describe("Testing - Run Detail Page", () => {
 
     // The page heading should still be present
     await expect(page.locator("h1")).toContainText("Test Run Details");
+
+    // A failed read is repeated three times, over about 7 s, before the page
+    // says so.
+    await expect(
+      page.getByRole("alert").filter({ hasText: "This run was not found." })
+    ).toBeVisible({ timeout: 20000 });
   });
 
   test("should display heading and back button", async ({ page }) => {

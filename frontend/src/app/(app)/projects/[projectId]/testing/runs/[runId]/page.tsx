@@ -2,114 +2,115 @@
 
 export const dynamic = "force-dynamic";
 
-import { useState } from "react";
 import { useParams } from "next/navigation";
-import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Download } from "lucide-react";
-import { toast } from "sonner";
-import { useExportTestRun, useTestRun } from "@/hooks/useTesting";
-import { RequireProject } from "@/components/require-project";
+import { ExportRunButton } from "@/components/testing/ExportRunButton";
+import { RunLoadFailure } from "@/components/testing/RunLoadFailure";
+import {
+  useTestRunDeficiencies,
+  useTestRunOverview,
+  useTestRunSteps,
+  type RunRead,
+} from "@/hooks/useTesting";
+import type {
+  Deficiency,
+  TestRunOverview,
+  TestRunSteps,
+} from "@/services/testing-service";
 import { RunSummaryCard } from "./_components/RunSummaryCard";
 import { TimelineTab } from "./_components/TimelineTab";
 import { CoverageTab } from "./_components/CoverageTab";
 import { DeficienciesTab } from "./_components/DeficienciesTab";
-import { ScreenshotDialog } from "./_components/ScreenshotDialog";
 
+/**
+ * Not inside `RequireProject`: the run says which project it belongs to, and
+ * the gate would hide why a run cannot be read.
+ */
 export default function TestRunDetailPage() {
-  const params = useParams();
-  const runId = params.runId as string;
+  const { projectId, runId } = useParams<{
+    projectId: string;
+    runId: string;
+  }>();
 
-  const { data: run, isLoading } = useTestRun(runId);
-  const [selectedImage, setSelectedImage] = useState<string | null>(null);
-  const exportTestRun = useExportTestRun();
+  const run = useTestRunOverview(runId);
+  const steps = useTestRunSteps(runId);
+  const deficiencies = useTestRunDeficiencies(runId);
 
-  const handleExport = async () => {
-    if (!run) return;
-    try {
-      await exportTestRun.mutateAsync({ id: runId, format: "json" });
-    } catch (error) {
-      toast.error(
-        `Export failed: ${error instanceof Error ? error.message : "Unknown error"}`
-      );
+  // What keeps the run from being read mostly keeps its lists as well, so one
+  // press reads again whatever is missing.
+  const retry = () => {
+    for (const read of [run, steps, deficiencies]) {
+      if (read.failure) read.retry();
     }
   };
 
-  if (isLoading) {
-    return (
-      <div className="h-[calc(100vh-44px)] flex items-center justify-center bg-background">
-        <div className="text-lg text-muted-foreground">Loading...</div>
-      </div>
-    );
-  }
-
-  if (!run) {
-    return (
-      <RequireProject pageName="Test Run Details">
-        <div className="h-[calc(100vh-44px)] flex items-center justify-center bg-background">
-          <div className="text-red-400">Test run not found</div>
-        </div>
-      </RequireProject>
-    );
-  }
-
   return (
-    <RequireProject pageName="Test Run Details">
-      <div className="h-[calc(100vh-44px)] flex flex-col bg-background overflow-hidden">
-        <header className="flex items-center justify-between px-6 py-3 border-b border-border shrink-0">
-          <h1 className="text-lg font-semibold text-foreground">
-            Test Run Details
-          </h1>
-          <Button
-            onClick={handleExport}
-            variant="outline"
-            size="sm"
-            disabled={exportTestRun.isPending}
-          >
-            <Download className="w-4 h-4 mr-2" />
-            Export
-          </Button>
-        </header>
+    <div className="h-[calc(100vh-44px)] flex flex-col bg-background overflow-hidden">
+      <header className="flex items-center justify-between px-6 py-3 border-b border-border shrink-0">
+        <h1 className="text-lg font-semibold text-foreground">
+          Test Run Details
+        </h1>
+        {run.data && <ExportRunButton runId={runId} />}
+      </header>
 
-        <main className="flex-1 overflow-y-auto p-6">
-          <div className="space-y-6">
-            <RunSummaryCard run={run} displayStatus={run.status} />
+      <main className="flex-1 overflow-y-auto p-6">
+        <div className="space-y-6">
+          {run.isLoading && (
+            <p className="py-12 text-center text-lg text-muted-foreground">
+              Loading…
+            </p>
+          )}
+          <RunLoadFailure
+            what="this run"
+            runIds={[runId]}
+            runsHref={`/projects/${projectId}/testing`}
+            read={{ ...run, retry }}
+          />
+          {run.data && (
+            <RunDetails
+              run={run.data}
+              steps={steps}
+              deficiencies={deficiencies}
+            />
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
 
-            <Tabs defaultValue="timeline" className="w-full">
-              <TabsList>
-                <TabsTrigger value="timeline">Step Timeline</TabsTrigger>
-                <TabsTrigger value="coverage">Coverage</TabsTrigger>
-                <TabsTrigger value="deficiencies">
-                  Deficiencies ({run.deficiencies_found})
-                </TabsTrigger>
-              </TabsList>
+interface RunDetailsProps {
+  run: TestRunOverview;
+  steps: RunRead<TestRunSteps>;
+  deficiencies: RunRead<Deficiency[]>;
+}
 
-              <TabsContent value="timeline">
-                <TimelineTab
-                  transitions={run.transitions}
-                  onImageSelect={setSelectedImage}
-                />
-              </TabsContent>
+function RunDetails({ run, steps, deficiencies }: RunDetailsProps) {
+  return (
+    <>
+      <RunSummaryCard run={run} steps={steps.data?.transitions} />
 
-              <TabsContent value="coverage">
-                <CoverageTab stateCoverage={run.state_coverage} />
-              </TabsContent>
+      <Tabs defaultValue="timeline" className="w-full">
+        <TabsList>
+          <TabsTrigger value="timeline">Step Timeline</TabsTrigger>
+          <TabsTrigger value="coverage">Coverage</TabsTrigger>
+          <TabsTrigger value="deficiencies">
+            Deficiencies ({run.deficiencies_found})
+          </TabsTrigger>
+        </TabsList>
 
-              <TabsContent value="deficiencies">
-                <DeficienciesTab
-                  deficiencies={run.deficiencies}
-                  onImageSelect={setSelectedImage}
-                />
-              </TabsContent>
-            </Tabs>
-          </div>
-        </main>
+        <TabsContent value="timeline">
+          <TimelineTab steps={steps} />
+        </TabsContent>
 
-        <ScreenshotDialog
-          selectedImage={selectedImage}
-          onClose={() => setSelectedImage(null)}
-        />
-      </div>
-    </RequireProject>
+        <TabsContent value="coverage">
+          <CoverageTab run={run} steps={steps} />
+        </TabsContent>
+
+        <TabsContent value="deficiencies">
+          <DeficienciesTab deficiencies={deficiencies} />
+        </TabsContent>
+      </Tabs>
+    </>
   );
 }
