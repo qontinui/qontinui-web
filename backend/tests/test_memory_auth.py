@@ -30,6 +30,7 @@ from pydantic import AliasChoices, AliasPath, BaseModel, Field, ValidationError
 from app.api.v1.endpoints import memory as memory_ep
 from app.auth.cognito_user import (
     CognitoAuthError,
+    CognitoAuthUnavailableError,
     verify_cognito_token_and_resolve_user,
 )
 from app.schemas.memory import MemoryQueryRequest, MemoryRecordIn, SupersedeRequest
@@ -547,6 +548,28 @@ async def test_a_device_bearer_starts_no_cognito_key_fetch(
     with pytest.raises(CognitoAuthError):
         await verify_cognito_token_and_resolve_user(token, MagicMock())
     assert client.fetches == 0
+
+
+@pytest.mark.asyncio
+async def test_cognito_bearers_share_one_fetch_while_cognito_does_not_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Five sign-ins at once, with no pool key yet, ask Cognito once."""
+    header = _b64url(
+        json.dumps({"alg": "RS256", "kid": "aB3/cognito+pool+key="}).encode()
+    )
+    payload = _b64url(json.dumps({"token_use": "access"}).encode())
+    token = f"{header}.{payload}.{_b64url(b'signature')}"
+    client = _CountingCognitoClient()
+    monkeypatch.setattr(cognito_jwks, "cognito_jwks_client", client)
+
+    async def resolve() -> str:
+        with pytest.raises(CognitoAuthUnavailableError):
+            await verify_cognito_token_and_resolve_user(token, MagicMock())
+        return "unavailable"
+
+    assert await asyncio.gather(*(resolve() for _ in range(5))) == ["unavailable"] * 5
+    assert client.fetches == 1
 
 
 # ---------------------------------------------------------------------------
