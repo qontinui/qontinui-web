@@ -4,8 +4,8 @@ A tenant links a provider account through the "Link account" form. The value
 is validated with ONE live provider call (the connector's ``validate``), then
 stored in AWS Secrets Manager as
 ``qontinui/<ENVIRONMENT>/web/spend/<tenant_id>/<connector>`` — the path the
-web task role's ``task_spend_secrets`` grant is scoped to (qontinui-stack
-``aws/modules/web``). From then on the product only ever reports
+web IAM user's ``web_spend`` grant is scoped to (qontinui-stack
+``aws/modules/nilan-service-users``). From then on the product only ever reports
 ``linked``, ``not_linked`` or ``error:<typed reason>``.
 
 **A credential value is never returned, logged, or put in a database row.**
@@ -18,8 +18,8 @@ a vault failure for 60 seconds. A link or unlink on THIS replica takes effect
 at once (link writes the value, unlink writes the absence). Another replica
 sees a link within 60 seconds and an unlink within five minutes.
 
-**The AWS task-role arm** (Phase 8) needs no stored value: the web task role
-itself reads the hosting account's Cost Explorer. It serves exactly one
+**The AWS task-role arm** (Phase 8) needs no stored value: the web service's
+own AWS identity reads the hosting account's Cost Explorer. It serves exactly one
 tenant — ``SPEND_AWS_TASK_ROLE_TENANT_ID`` — and every other tenant's
 ``aws_cost_explorer`` resolves to "not linked" unless it linked its own
 cross-account role (policy ``aws-account-is-per-tenant``).
@@ -107,7 +107,7 @@ class MemoryStore:
 
 
 class AwsSecretsManagerStore:
-    """Secrets Manager, through the web task role. Calls run in a worker
+    """Secrets Manager, through the web IAM user. Calls run in a worker
     thread (boto3 is synchronous)."""
 
     def __init__(self, region: str) -> None:
