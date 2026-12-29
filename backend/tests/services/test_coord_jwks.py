@@ -1589,31 +1589,52 @@ def _assert_identity_alarm(recorder: _RecordingLogger, alarmed: bool) -> None:
 
 # A bearer whose ``kid`` no coord could have minted (a Cognito one, say) is the
 # wrong kind of token, not a token from the wrong coord.
+_ANOTHER_COORDS_KID = "coord-ed25519-another-coord"
+_NON_COORD_KID = "a-cognito-shaped-kid="
 _FOREIGN_KIDS = [
-    pytest.param("coord-ed25519-another-coord", True, id="coord-kid"),
-    pytest.param("a-cognito-shaped-kid=", False, id="not-a-coord-kid"),
+    pytest.param(_ANOTHER_COORDS_KID, True, id="coord-kid"),
+    pytest.param(_NON_COORD_KID, False, id="not-a-coord-kid"),
 ]
 
 
-@pytest.mark.parametrize(("kid", "alarmed"), _FOREIGN_KIDS)
-@pytest.mark.asyncio
-async def test_only_a_coord_kid_raises_the_identity_alarm_at_the_websocket_door(
-    monkeypatch: pytest.MonkeyPatch, kid: str, alarmed: bool
-) -> None:
-    from app.api.v1.endpoints import devices_ws
-
-    recorder = _refuse_as_foreign(monkeypatch, kid, devices_ws)
+def _device_websocket() -> MagicMock:
     websocket = MagicMock()
     websocket.headers = {"authorization": "Bearer t"}
     websocket.query_params = {}
     websocket.accept = AsyncMock()
     websocket.send_json = AsyncMock()
     websocket.close = AsyncMock()
+    return websocket
+
+
+@pytest.mark.asyncio
+async def test_a_non_coord_kid_raises_no_identity_alarm_at_the_websocket_door(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.api.v1.endpoints import devices_ws
+
+    recorder = _refuse_as_foreign(monkeypatch, _NON_COORD_KID, devices_ws)
+    websocket = _device_websocket()
 
     await devices_ws.websocket_device_unified_endpoint(websocket)
 
     websocket.close.assert_awaited()
-    _assert_identity_alarm(recorder, alarmed)
+    _assert_identity_alarm(recorder, False)
+
+
+@pytest.mark.asyncio
+async def test_another_coords_kid_raises_the_identity_alarm_at_the_websocket_door(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.api.v1.endpoints import devices_ws
+
+    recorder = _refuse_as_foreign(monkeypatch, _ANOTHER_COORDS_KID, devices_ws)
+    websocket = _device_websocket()
+
+    await devices_ws.websocket_device_unified_endpoint(websocket)
+
+    websocket.close.assert_awaited()
+    _assert_identity_alarm(recorder, True)
 
 
 @pytest.mark.parametrize(("kid", "alarmed"), _FOREIGN_KIDS)
