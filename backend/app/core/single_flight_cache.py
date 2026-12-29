@@ -5,7 +5,8 @@ everyone who asks while it runs. :class:`SingleFlightCache` is built for reads
 that are expensive, shared by many requests, and honest only when their age is
 stated: :meth:`SingleFlightCache.get_or_load` returns the value WITH its age, so
 a caller can put the age on the wire instead of presenting a cached answer as a
-fresh one.
+fresh one. ``app.services.jwks_cache`` holds a flight of its own, under rules a
+TTL cache does not have.
 """
 
 from __future__ import annotations
