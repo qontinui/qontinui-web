@@ -98,6 +98,8 @@ export interface TestRunOverview extends TestRun {
 export interface TestRunSteps {
   transitions: TransitionResult[];
   state_coverage: StateCoverage[];
+  /** With the state the run began in, which no step has to lead to. */
+  states_visited: number;
 }
 
 export interface TestRunDetail extends TestRunOverview, TestRunSteps {
@@ -388,18 +390,17 @@ export class TestingService {
    */
   async getTestRun(id: string): Promise<TestRunDetail> {
     const run = await this.getTestRunOverview(id);
-    const [{ transitions, state_coverage }, deficiencies] = await Promise.all([
+    const [steps, deficiencies] = await Promise.all([
       this.getTestRunSteps(id),
       this.getTestRunDeficiencies(id, run.project_id),
     ]);
 
     return {
       ...run,
-      failed_transitions: transitions.filter(isFailedStep).length,
-      states_covered: run.states_covered ?? state_coverage.length,
-      transitions,
+      ...steps,
+      failed_transitions: steps.transitions.filter(isFailedStep).length,
+      states_covered: run.states_covered ?? steps.states_visited,
       deficiencies,
-      state_coverage,
     };
   }
 
@@ -455,11 +456,13 @@ export class TestingService {
       string,
       { total: number; success: number; duration: number }
     >();
+    const visited = new Set<string>();
     for (const step of transitions) {
       const outcome = stepOutcome(step);
-      if (!step.to_state || !["succeeded", "failed"].includes(outcome)) {
-        continue;
-      }
+      if (!["succeeded", "failed"].includes(outcome)) continue;
+      if (step.from_state) visited.add(step.from_state);
+      if (!step.to_state) continue;
+      visited.add(step.to_state);
       const state = visits.get(step.to_state) ?? {
         total: 0,
         success: 0,
@@ -482,7 +485,7 @@ export class TestingService {
       })
     );
 
-    return { transitions, state_coverage };
+    return { transitions, state_coverage, states_visited: visited.size };
   }
 
   /**

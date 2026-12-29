@@ -60,8 +60,8 @@ export function RunStatusBadge({ status, steps = [] }: RunStatusBadgeProps) {
           {badge}
         </TooltipTrigger>
         <TooltipContent className="max-w-xs">
-          The run ended. A run that was stopped or ran out of time reads the
-          same today.
+          The run ended. A run that was stopped or ran out of time also reads
+          “Completed” today.
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>

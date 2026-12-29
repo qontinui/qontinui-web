@@ -1,13 +1,14 @@
 /**
  * Read a whole list from a route that serves it in pages.
  *
- * - It ends when the API says there is no more. An empty page ends it too, so a
- *   wrong `hasMore` cannot make it endless.
+ * - It ends when the API says there is no more, and at an empty page, whatever
+ *   `hasMore` says then.
  * - A page that fails makes the call fail: part of a list returned as the list
  *   would be a false statement. The HTTP client already repeats what is worth
  *   repeating, so nothing is repeated here.
  * - A row added while the pages are read can push one that was already read
- *   onto the next page. It is returned once.
+ *   onto the next page. It is returned once. A row deleted meanwhile could hide
+ *   another one, but no route deletes a single step or deficiency.
  */
 export async function fetchAllPages<T extends { id: string }>(
   pageSize: number,

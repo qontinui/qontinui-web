@@ -23,9 +23,7 @@ export function DeficienciesTab({ deficiencies }: DeficienciesTabProps) {
     <Card className="bg-muted border-border">
       <CardHeader>
         <CardTitle>Deficiencies Found</CardTitle>
-        <CardDescription>
-          Issues discovered during this test run
-        </CardDescription>
+        <CardDescription>Deficiencies found in this run</CardDescription>
       </CardHeader>
       <CardContent>
         <LoadedList what="the deficiencies" read={deficiencies}>
@@ -72,7 +70,9 @@ export function DeficienciesTab({ deficiencies }: DeficienciesTabProps) {
                         {deficiency.description}
                       </p>
                       <div className="text-xs text-muted-foreground space-y-1">
-                        <div>State: {deficiency.state_name}</div>
+                        {deficiency.state_name && (
+                          <div>State: {deficiency.state_name}</div>
+                        )}
                         {deficiency.transition_from &&
                           deficiency.transition_to && (
                             <div>

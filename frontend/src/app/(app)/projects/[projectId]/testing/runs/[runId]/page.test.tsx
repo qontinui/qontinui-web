@@ -115,7 +115,7 @@ const tryAgain = () => screen.getByRole("button", { name: "Try again" });
 const rowsOf = (list: "Steps" | "States" | "Deficiencies") =>
   within(screen.getByRole("list", { name: list })).getAllByRole("listitem");
 
-const firstFailedStep = () =>
+const failedStepLine = () =>
   screen.getByText(/^First failed step:/, { selector: "p" });
 
 beforeEach(() => {
@@ -123,6 +123,35 @@ beforeEach(() => {
   toast.error.mockReset();
   browser.projects = { data: [{ id: "project-1" }], error: null };
   browser.selectedProject = "project-1";
+});
+
+it("shows every step and deficiency of a run longer than one page of the API", async () => {
+  // The API gives at most 500 steps and 100 deficiencies at a time.
+  const steps = Array.from({ length: 501 }, (_, index) =>
+    index === 500 ? FAILED : OPENED
+  );
+  record({}, steps, Array(101).fill({}));
+  openPage();
+
+  expect(
+    await screen.findByText("500 succeeded, 1 failed, of 501 steps")
+  ).toBeVisible();
+  expect(failedStepLine()).toHaveTextContent(/^First failed step: 501 of 501,/);
+  expect(rowsOf("Steps")).toHaveLength(501);
+  await openTab(/^Deficiencies/);
+  expect(rowsOf("Deficiencies")).toHaveLength(101);
+});
+
+it("leaves out what was not recorded instead of naming it", async () => {
+  api.record({}, [{ duration_ms: 0, to_state: null }], [{ state_name: null }]);
+  openPage();
+  await screen.findByRole("list", { name: "Steps" });
+
+  expect(rowsOf("Steps")[0]).not.toHaveTextContent("0ms");
+  await openTab(/^Deficiencies/);
+  expect(rowsOf("Deficiencies")[0]).not.toHaveTextContent("State:");
+  await openTab(/^Coverage$/);
+  expect(await screen.findByText("No step led to a state.")).toBeVisible();
 });
 
 describe("while something is still read", () => {
@@ -299,10 +328,10 @@ describe("the summary of a run", () => {
 
     expect(
       await screen.findByText(
-        "1 succeeded, 1 failed, 1 skipped, 1 image not found, of 4 steps"
+        "1 succeeded, 1 failed, 1 skipped, 1 look for an image found nothing, of 4 steps"
       )
     ).toBeVisible();
-    expect(firstFailedStep()).toHaveTextContent(
+    expect(failedStepLine()).toHaveTextContent(
       "First failed step: 4 of 4, Submit order (click): Element not found"
     );
     expect(screen.getByText("Completed")).toHaveClass("text-red-300");
@@ -314,7 +343,7 @@ describe("the summary of a run", () => {
 
     expect(
       await screen.findByText(
-        "2 succeeded, 0 failed, 1 image not found, of 3 steps"
+        "2 succeeded, 0 failed, 1 look for an image found nothing, of 3 steps"
       )
     ).toBeVisible();
     expect(screen.queryByText(/First failed step/)).not.toBeInTheDocument();
@@ -394,7 +423,7 @@ describe("the list of steps", () => {
     ]);
     openPage();
     const row = await screen.findByRole("button", { name: /Submit order/ });
-    expect(firstFailedStep()).toHaveTextContent(/: line 1 line 2 line 3…$/);
+    expect(failedStepLine()).toHaveTextContent(/: line 1 line 2 line 3…$/);
     expect(screen.queryByText(/line 40/)).not.toBeInTheDocument();
 
     await userEvent.click(row);
@@ -438,7 +467,7 @@ describe("the coverage of a run", () => {
 
   it.each([
     ["the runner sent no total", recorded(4, 0), 4],
-    ["the run recorded no coverage", null, 1],
+    ["the run recorded no coverage", null, 2],
   ])("has no percentage when %s", async (_cause, coverage, visited) => {
     record({ coverage });
     openPage();
@@ -448,6 +477,10 @@ describe("the coverage of a run", () => {
       await screen.findByText(`States visited: ${visited} (total not recorded)`)
     ).toBeVisible();
     expect(screen.getByText(EXPLANATION)).toBeVisible();
+    // The state the run began in is counted above, and no step led to it.
+    expect(
+      screen.getByText(/^How many steps led to each state\. The state the run/)
+    ).toBeVisible();
     expect(screen.queryByText("0.0%")).not.toBeInTheDocument();
   });
 

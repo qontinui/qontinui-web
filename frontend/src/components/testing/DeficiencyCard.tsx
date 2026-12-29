@@ -36,7 +36,7 @@ export function DeficiencyCard({ deficiency }: DeficiencyCardProps) {
       });
       toast.success("Deficiency status updated");
     } catch (error) {
-      toast.error("Failed to update status");
+      toast.error("Couldn't update the status.");
       console.error("Update failed:", error);
     }
   };
@@ -110,7 +110,9 @@ export function DeficiencyCard({ deficiency }: DeficiencyCardProps) {
                 {deficiency.description}
               </p>
               <div className="flex items-center gap-4 text-xs text-text-muted">
-                <span>State: {deficiency.state_name}</span>
+                {deficiency.state_name && (
+                  <span>State: {deficiency.state_name}</span>
+                )}
                 {deficiency.transition_from && deficiency.transition_to && (
                   <span>
                     Transition: {deficiency.transition_from} →{" "}

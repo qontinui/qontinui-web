@@ -104,7 +104,8 @@ function StepRow({ step, number }: StepRowProps) {
             <Badge variant="outline" className="text-xs">
               {step.action_type}
             </Badge>
-            <span>{step.duration_ms}ms</span>
+            {/* The API sends 0 for a duration that nobody recorded. */}
+            {step.duration_ms > 0 && <span>{step.duration_ms}ms</span>}
             <span>{format(new Date(step.executed_at), "HH:mm:ss.SSS")}</span>
             {step.from_state && step.to_state && (
               <span className="min-w-0">

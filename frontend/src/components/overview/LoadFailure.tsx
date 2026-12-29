@@ -10,9 +10,8 @@ import {
   REQUEST_TIMEOUT_MESSAGE,
 } from "@/services/http-client";
 
-/** What Chromium, Firefox and Safari say when a request got no answer at all.
- *  A service that is down mostly looks like this and not like a 5xx: the error
- *  page of its gateway carries no CORS headers. */
+/** What browsers say when a request got no answer that the page may read, as
+ *  from a service that is down. */
 const NO_ANSWER_MESSAGES = [
   "Failed to fetch",
   "NetworkError when attempting to fetch resource.",

@@ -56,7 +56,10 @@ export default function TestRunDetailPage() {
       <main className="flex-1 overflow-y-auto p-6">
         <div className="space-y-6">
           {run.isLoading && (
-            <p className="py-12 text-center text-lg text-muted-foreground">
+            <p
+              role="status"
+              className="py-12 text-center text-lg text-muted-foreground"
+            >
               Loading…
             </p>
           )}

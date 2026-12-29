@@ -66,7 +66,7 @@ export function exportRunnerSessionsCSV(
 
 /**
  * Escape a CSV field: quote it when it holds a delimiter, and prefix one a
- * spreadsheet would run as a formula, since device names are user input.
+ * spreadsheet would run as a formula, since names and titles are user input.
  */
 export function escapeCSVField(field: string): string {
   const text = /^[=+\-@\t\r]/.test(field) ? `'${field}` : field;
