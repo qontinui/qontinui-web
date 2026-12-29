@@ -20,13 +20,14 @@ from sqlalchemy.exc import IntegrityError
 from tests._alembic_harness import (
     admin_url_or_skip,
     backend_root,
+    constraint_state,
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
 )
 
 _REVISION_ID = "overview_11_no_anthropic_connector"
-_PARENT_REVISION_ID = "overview_10_spend_zero_limits"
+_PARENT_REVISION_ID = "project_proposals_01"
 _REVISION_FILENAME = "overview_11_no_anthropic_connector.py"
 
 
@@ -55,16 +56,11 @@ def _vendor(conn, tenant, name: str, connector: str, config: str = "{}") -> str:
     )
 
 
-def _validated(engine) -> list[bool]:
-    with engine.connect() as conn:
-        return list(
-            conn.execute(
-                text(
-                    "SELECT convalidated FROM pg_constraint "
-                    "WHERE conname = 'ck_overview_vendors_connector'"
-                )
-            ).scalars()
-        )
+def _validated(engine) -> bool:
+    state = constraint_state(
+        engine, "vendors", "ck_overview_vendors_connector", "overview"
+    )
+    return state is not None and state.validated
 
 
 def test_upgrade_downgrade_upgrade(_admin_url: str) -> None:
@@ -94,7 +90,7 @@ def test_upgrade_downgrade_upgrade(_admin_url: str) -> None:
             )
 
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
-        assert _validated(engine) == [True]
+        assert _validated(engine)
         with engine.begin() as conn:
             rows = conn.execute(
                 text(
@@ -118,9 +114,9 @@ def test_upgrade_downgrade_upgrade(_admin_url: str) -> None:
                 _vendor(conn, tenant, "Claude", "anthropic_cost_report")
 
         run_alembic(backend_root(), db_url, "downgrade", _PARENT_REVISION_ID)
-        assert _validated(engine) == [True]
+        assert _validated(engine)
         with engine.begin() as conn:
             _vendor(conn, tenant, "Claude", "anthropic_cost_report")
 
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
-        assert _validated(engine) == [True]
+        assert _validated(engine)
