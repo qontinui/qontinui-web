@@ -13,6 +13,8 @@ import type {
 /** A run that ended like this owes the reader a reason. */
 const STOPPED: TestRunStatus[] = ["failed", "timeout", "cancelled"];
 
+const NO_REASON = "No reason was recorded.";
+
 /** What is shown of a long error until the reader opens it. */
 const FIRST_LINES = 3;
 const FIRST_CHARACTERS = 300;
@@ -30,7 +32,8 @@ function describeOutcomes(steps: TransitionResult[]): string {
     `${count.succeeded} succeeded`,
     `${count.failed} failed`,
     count.skipped && `${count.skipped} skipped`,
-    count.not_found && `${plural(count.not_found, "image")} not found`,
+    count.not_found &&
+      `${plural(count.not_found, "look")} for an image found nothing`,
     count.pending && `${count.pending} pending`,
     `of ${plural(steps.length, "step")}`,
   ]
@@ -38,32 +41,44 @@ function describeOutcomes(steps: TransitionResult[]): string {
     .join(", ");
 }
 
-/** Where the run broke, and the reason that was recorded for it. */
-function explain(
-  run: TestRunOverview,
-  steps: TransitionResult[]
-): { text: string; reason: string } | null {
+interface Reason {
+  text: string;
+  reason: string;
+}
+
+/** What the run itself recorded about its end, whatever its steps say. */
+function ownReason(run: TestRunOverview, before = ""): Reason | null {
+  const reason = run.error_message?.trim();
+  return reason ? { text: `${before}The run stopped with:`, reason } : null;
+}
+
+/** Where the run broke, and the reasons that were recorded for it. */
+function explain(run: TestRunOverview, steps: TransitionResult[]): Reason[] {
   const failed = firstFailedStep(steps);
   if (failed) {
-    return {
-      text: `First failed step: ${failed.number} of ${steps.length}, ${nameOf(failed.step)}:`,
-      reason: failed.step.error_message?.trim() || "(no reason recorded)",
-    };
+    const text = `First failed step: ${failed.number} of ${steps.length}, ${nameOf(failed.step)}`;
+    const reason = failed.step.error_message?.trim();
+    const own = ownReason(run);
+    return [
+      reason
+        ? { text: `${text}:`, reason }
+        : { text: `${text}.`, reason: NO_REASON },
+      ...(own && own.reason !== reason ? [own] : []),
+    ];
   }
-  if (!STOPPED.includes(run.status)) return null;
+
+  const own = ownReason(run);
+  if (!STOPPED.includes(run.status)) return own ? [own] : [];
 
   const last = steps.at(-1);
   const text = last
     ? `No step is marked as failed. The last recorded step is ${steps.length}, ${nameOf(last)}.`
     : "No step was recorded.";
-  const error = run.error_message?.trim();
-  return error
-    ? { text: `${text} The run stopped with:`, reason: error }
-    : { text, reason: "No reason was recorded." };
+  return [ownReason(run, `${text} `) ?? { text, reason: NO_REASON }];
 }
 
 /** A sentence and its reason. A long reason shows its beginning until opened. */
-function Explanation({ text, reason }: { text: string; reason: string }) {
+function Explanation({ text, reason }: Reason) {
   const [isOpen, setIsOpen] = useState(false);
   const beginning = reason
     .split("\n")
@@ -108,22 +123,28 @@ interface RunOutcomeProps {
 export function RunOutcome({ run, steps }: RunOutcomeProps) {
   if (!steps) {
     const total = run.total_transitions;
+    const own = ownReason(run);
     return (
-      <p className="text-sm text-foreground">
-        {total === 0
-          ? "no steps"
-          : `${run.successful_transitions} of ${plural(total, "step")} succeeded`}
-      </p>
+      <div className="space-y-1 text-sm text-foreground">
+        <p>
+          {total === 0
+            ? "no steps"
+            : `${run.successful_transitions} of ${plural(total, "step")} succeeded`}
+        </p>
+        {own && <Explanation key={own.reason} {...own} />}
+      </div>
     );
   }
 
-  const explanation = explain(run, steps);
+  const reasons = explain(run, steps);
   return (
     <div className="space-y-1 text-sm text-foreground">
       {steps.length > 0 && <p>{describeOutcomes(steps)}</p>}
-      {steps.length === 0 && !explanation && <p>no steps</p>}
+      {steps.length === 0 && reasons.length === 0 && <p>no steps</p>}
       {/* The key closes a long reason when another one takes its place. */}
-      {explanation && <Explanation key={explanation.reason} {...explanation} />}
+      {reasons.map((reason) => (
+        <Explanation key={reason.reason} {...reason} />
+      ))}
     </div>
   );
 }

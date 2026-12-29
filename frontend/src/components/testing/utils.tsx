@@ -18,15 +18,27 @@ export function formatDuration(ms: number): string {
   return `${Math.floor(ms / 60000)}m ${((ms % 60000) / 1000).toFixed(0)}s`;
 }
 
-/** How long a run took. A run gets its duration when it ends. */
+/**
+ * How long a run took. A run gets its duration when it ends. Its start comes
+ * from the server's clock and its end from the runner's, so a runner that is
+ * behind can give a negative number, which says nothing.
+ */
 export function formatRunDuration(seconds: number | null): string {
   if (seconds === null) return "not finished";
+  if (seconds < 0) return "unknown";
   return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
 /** Stands at the head of a coverage list: what its numbers count. */
 export const STATE_EXPLANATION =
   "A state is a part of your application's screen that the automation recognises.";
+
+/** What the list of states counts, and why it can be shorter than the head says. */
+export const STATE_LIST_EXPLANATION =
+  "How many steps led to each state. The state the run began in is listed only if a step led back to it.";
+
+/** Stands in place of a list of states without a row. */
+export const NO_STATE = "No step led to a state.";
 
 /**
  * The coverage of a run in words. Without a recorded total there is no

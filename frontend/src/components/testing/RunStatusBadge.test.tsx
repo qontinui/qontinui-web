@@ -86,7 +86,7 @@ describe("the badge of a run", () => {
 
     expect(screen.getByText("Completed")).toHaveFocus();
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "The run ended. A run that was stopped or ran out of time reads the same today."
+      "The run ended. A run that was stopped or ran out of time also reads “Completed” today."
     );
   });
 

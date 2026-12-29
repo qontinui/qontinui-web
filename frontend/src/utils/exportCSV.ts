@@ -64,11 +64,10 @@ export function exportRunnerSessionsCSV(
 }
 
 /**
- * Escape CSV field - handle commas, quotes, and newlines
+ * Escape a CSV field: quote it when it holds a delimiter, and prefix one a
+ * spreadsheet would run as a formula, since names and titles are user input.
  */
 export function escapeCSVField(field: string): string {
-  if (field.includes(",") || field.includes('"') || field.includes("\n")) {
-    return `"${field.replace(/"/g, '""')}"`;
-  }
-  return field;
+  const text = /^[=+\-@\t\r]/.test(field) ? `'${field}` : field;
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
