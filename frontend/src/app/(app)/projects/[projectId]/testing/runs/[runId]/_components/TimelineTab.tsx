@@ -146,7 +146,12 @@ function StepRow({ step, number }: StepRowProps) {
             </div>
             <div className="min-w-0">
               <div className="text-xs text-muted-foreground mb-1">Duration</div>
-              <div className="text-sm">{step.duration_ms}ms</div>
+              <div className="text-sm">
+                {/* A 0 stands for both: whole milliseconds are recorded. */}
+                {step.duration_ms > 0
+                  ? `${step.duration_ms}ms`
+                  : "not recorded, or under 1ms"}
+              </div>
             </div>
           </div>
 

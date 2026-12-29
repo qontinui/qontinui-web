@@ -20,6 +20,7 @@ vi.mock(
 );
 
 import { TestRunDetails } from "./TestRunDetails";
+import { NO_STATE } from "./utils";
 
 /** One look for an image that found nothing, as the runner records it. */
 const LOOK = {
@@ -71,7 +72,7 @@ describe("a run that was read", () => {
 
     expect(
       await screen.findByText(
-        "2 succeeded, 1 failed, 1 skipped, 1 look for an image found nothing, of 5 steps"
+        "2 succeeded, 1 failed, 1 skipped, 1 image search found nothing, of 5 steps"
       )
     ).toBeInTheDocument();
     expect(screen.getByText(/^First failed step/)).toHaveTextContent(
@@ -110,7 +111,7 @@ describe("a run that was read", () => {
     await stepsAreRead();
 
     expect(within(rows()[1]!).getByText("skipped")).toBeInTheDocument();
-    expect(within(rows()[2]!).getByText("not found")).toBeInTheDocument();
+    expect(within(rows()[2]!).getByText("found nothing")).toBeInTheDocument();
     for (const row of [rows()[1]!, rows()[2]!]) {
       expect(within(row).queryByText("Failed")).not.toBeInTheDocument();
     }
@@ -122,7 +123,7 @@ describe("a run that was read", () => {
 
     expect(
       await screen.findByText(
-        "1 succeeded, 0 failed, 1 look for an image found nothing, of 2 steps"
+        "1 succeeded, 0 failed, 1 image search found nothing, of 2 steps"
       )
     ).toBeInTheDocument();
     expect(screen.queryByText(/^First failed step/)).not.toBeInTheDocument();
@@ -195,9 +196,7 @@ describe("a run that was read", () => {
     await waitFor(() => expect(rows()[0]).toHaveTextContent("Issue 1"));
     expect(rows()[0]).not.toHaveTextContent("State:");
     await openTab("State Coverage");
-    expect(
-      await screen.findByText("No step led to a state.")
-    ).toBeInTheDocument();
+    expect(await screen.findByText(NO_STATE)).toBeInTheDocument();
   });
 
   it("says that it found no deficiency", async () => {
@@ -247,8 +246,25 @@ describe("the coverage of a run", () => {
     // Only a step's goal is listed; the run began in "Home".
     expect(tab.queryByText("Home")).not.toBeInTheDocument();
     expect(
-      tab.getByText(/^How many steps led to each state\. The state the run/)
+      tab.getByText(/^How many steps ended in each state\. A state can be/)
     ).toBeInTheDocument();
+  });
+
+  it.each([
+    [[300, 0], "Avg: 300ms"],
+    [[0], null],
+  ])("averages the recorded durations of %j ms", async (durations, average) => {
+    api.record(
+      {},
+      durations.map((duration_ms) => ({ duration_ms }))
+    );
+    showRun();
+    await screen.findByText("Order a book");
+    await openTab("State Coverage");
+
+    await waitFor(() => expect(rows()[0]).toHaveTextContent("Cart"));
+    const [state] = rows();
+    expect(/Avg.*ms/.exec(state?.textContent ?? "")?.[0] ?? null).toBe(average);
   });
 
   it("stands also when the steps cannot be read, if the run recorded it", async () => {

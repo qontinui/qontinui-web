@@ -19,8 +19,8 @@ const NO_REASON = "No reason was recorded.";
 const FIRST_LINES = 3;
 const FIRST_CHARACTERS = 300;
 
-const plural = (count: number, one: string) =>
-  `${count} ${count === 1 ? one : `${one}s`}`;
+const plural = (count: number, one: string, many = `${one}s`) =>
+  `${count} ${count === 1 ? one : many}`;
 
 const nameOf = (step: TransitionResult) =>
   `${step.action_name} (${step.action_type})`;
@@ -33,7 +33,7 @@ function describeOutcomes(steps: TransitionResult[]): string {
     `${count.failed} failed`,
     count.skipped && `${count.skipped} skipped`,
     count.not_found &&
-      `${plural(count.not_found, "look")} for an image found nothing`,
+      `${plural(count.not_found, "image search", "image searches")} found nothing`,
     count.pending && `${count.pending} pending`,
     `of ${plural(steps.length, "step")}`,
   ]
@@ -58,11 +58,14 @@ function explain(run: TestRunOverview, steps: TransitionResult[]): Reason[] {
   if (failed) {
     const text = `First failed step: ${failed.number} of ${steps.length}, ${nameOf(failed.step)}`;
     const reason = failed.step.error_message?.trim();
+    if (!reason) {
+      // The run can have stopped at a later step, so this one says it has none.
+      const own = ownReason(run, `${text}. No reason was recorded for it. `);
+      return [own ?? { text: `${text}.`, reason: NO_REASON }];
+    }
     const own = ownReason(run);
     return [
-      reason
-        ? { text: `${text}:`, reason }
-        : { text: `${text}.`, reason: NO_REASON },
+      { text: `${text}:`, reason },
       ...(own && own.reason !== reason ? [own] : []),
     ];
   }
