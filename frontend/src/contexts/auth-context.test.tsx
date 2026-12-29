@@ -170,12 +170,9 @@ describe("AuthProvider boot-time hydration resilience", () => {
       </AuthProvider>
     );
 
-    await waitFor(
-      () => {
-        expect(screen.getByTestId("loading").textContent).toBe("false");
-      },
-      { timeout: 5_000 }
-    );
+    await waitFor(() => {
+      expect(screen.getByTestId("loading").textContent).toBe("false");
+    });
     expect(screen.getByTestId("user").textContent).toBe("none");
     // Exhausted the retry budget rather than awaiting one stalled call forever.
     expect(getCurrentUser).toHaveBeenCalledTimes(3);

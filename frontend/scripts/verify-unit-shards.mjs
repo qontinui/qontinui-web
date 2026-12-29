@@ -92,18 +92,25 @@
  *
  *   node scripts/verify-unit-shards.mjs --shard-line --lane <oss|composed> \
  *     --manifest unit-manifest.json --report unit-report.json \
- *     [--timing unit-timing.json] --bound-seconds <s>
+ *     [--timing unit-timing.json] [--timeouts unit-timeouts.json] \
+ *     --bound-seconds <s>
  *
  * prints exactly one line and always exits 0:
  *
- *   unit-shard: lane=<l> shard=<k>/<n> order=<o> files=<n> tests=<t> seconds=<s> test_seconds=<s> bound_seconds=<b>
+ *   unit-shard: lane=<l> shard=<k>/<n> order=<o> files=<n> tests=<t> seconds=<s> test_seconds=<s> bound_seconds=<b> timeouts=<n> hook_timeouts=<n>
  *
  * with the fields above for one shard: `seconds` is its job time so far, from
  * JOB_START_EPOCH (which the job's first step, "Record job start time",
  * writes to $GITHUB_ENV) to now, and `test_seconds` its test time by its
  * report. With `--timing <file>` and a usable JOB_START_EPOCH it also writes
  * the shard's timing record to <file> for the aggregate, whatever else it
- * could read. When an input is absent or unreadable, the fields that depend
+ * could read. `timeouts` and `hook_timeouts` are how many tests, and how many
+ * tests, suites and files through a hook, ran past their time limit, by the
+ * record `src/test/timeoutReporter.ts` writes to VITEST_TIMEOUT_RECORD. Without
+ * a readable record (no `--timeouts`, or a run cancelled before its end) both
+ * read `unknown`, never 0, and nothing else on the line changes. An expired
+ * `findBy*` or `waitFor` is not counted, so 0 does not rule out host load.
+ * When any other input is absent or unreadable, the fields that depend
  * on it read `unknown` and the line ends `verdict=unreadable input=<path>
  * reason=<absent|unreadable|unparseable|malformed|usage>`.
  *
@@ -136,6 +143,9 @@ export const REPORT_FILE = "unit-report.json";
 
 /** The shard's timing record, beside the manifest: see {@link parseTiming}. */
 export const TIMING_FILE = "unit-timing.json";
+
+/** The shard's timeout record, beside the manifest: see {@link parseTimeouts}. */
+export const TIMEOUTS_FILE = "unit-timeouts.json";
 
 /** No job started before 2020: an earlier epoch is not a measurement. */
 const EARLIEST_EPOCH = 1_600_000_000;
@@ -318,6 +328,23 @@ export function parseReport(value) {
   if (!isCount(numFailedTests))
     throw new Error("numFailedTests is not a count");
   return { startTime, numPassedTests, numFailedTests, testResults };
+}
+
+/**
+ * A shard's timeout record, as `src/test/timeoutReporter.ts` writes it, down
+ * to its two counts. Throws, naming the first thing that is not its shape.
+ * @param {unknown} value
+ * @returns {{ test_timeouts: number, hook_timeouts: number }}
+ */
+export function parseTimeouts(value) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("not a JSON object");
+  }
+  const { test_timeouts, hook_timeouts } =
+    /** @type {Record<string, unknown>} */ (value);
+  if (!isCount(test_timeouts)) throw new Error("test_timeouts is not a count");
+  if (!isCount(hook_timeouts)) throw new Error("hook_timeouts is not a count");
+  return { test_timeouts, hook_timeouts };
 }
 
 /**
@@ -878,7 +905,7 @@ function token(value) {
  * The one line a shard job prints, from its manifest, its report and its job's
  * start; with `timingPath`, it also writes the shard's timing record there.
  * Never throws.
- * @param {{ lane: string, manifestPath: string, reportPath: string, boundSeconds: number | null, jobStartEpoch: number | null, nowEpoch: number, timingPath?: string }} options
+ * @param {{ lane: string, manifestPath: string, reportPath: string, boundSeconds: number | null, jobStartEpoch: number | null, nowEpoch: number, timingPath?: string, timeoutsPath?: string }} options
  * @returns {string}
  */
 export function shardLine({
@@ -889,6 +916,7 @@ export function shardLine({
   jobStartEpoch,
   nowEpoch,
   timingPath,
+  timeoutsPath,
 }) {
   const fields = {
     lane,
@@ -899,6 +927,8 @@ export function shardLine({
     seconds: "unknown",
     test_seconds: "unknown",
     bound_seconds: shown(boundSeconds),
+    timeouts: "unknown",
+    hook_timeouts: "unknown",
   };
   // The job time first: it does not depend on anything vitest left behind.
   if (jobStartEpoch !== null && nowEpoch >= jobStartEpoch) {
@@ -915,6 +945,18 @@ export function shardLine({
         // The aggregate names a shard with no timing record, and this line
         // stays one line.
       }
+    }
+  }
+  const timeoutsRead =
+    timeoutsPath === undefined ? null : readJson(timeoutsPath);
+  if (timeoutsRead?.ok) {
+    try {
+      const timeouts = parseTimeouts(timeoutsRead.value);
+      fields.timeouts = String(timeouts.test_timeouts);
+      fields.hook_timeouts = String(timeouts.hook_timeouts);
+    } catch {
+      // Not a record: both counts stay unknown, and the line is otherwise
+      // what it would be without one.
     }
   }
   const line = (tail = "") =>
@@ -978,6 +1020,7 @@ export function shardLine({
  * @property {string | undefined} manifest
  * @property {string | undefined} report
  * @property {string | undefined} timing
+ * @property {string | undefined} timeouts
  * @property {string[]} positional
  */
 
@@ -990,6 +1033,7 @@ const VALUED_FLAGS = {
   "--manifest": "manifest",
   "--report": "report",
   "--timing": "timing",
+  "--timeouts": "timeouts",
 };
 
 /**
@@ -1008,6 +1052,7 @@ export function parseArgs(argv) {
     manifest: undefined,
     report: undefined,
     timing: undefined,
+    timeouts: undefined,
     positional: [],
   };
   /** @type {string | null} */
@@ -1066,7 +1111,7 @@ const PROCESS_IO = {
 
 const USAGE = [
   "usage: node scripts/verify-unit-shards.mjs --lane <oss|composed> --expected <n> --bound-seconds <s> [--write-durations <file>] <dir>",
-  "       node scripts/verify-unit-shards.mjs --shard-line --lane <oss|composed> --manifest <file> --report <file> [--timing <file>] --bound-seconds <s>",
+  "       node scripts/verify-unit-shards.mjs --shard-line --lane <oss|composed> --manifest <file> --report <file> [--timing <file>] [--timeouts <file>] --bound-seconds <s>",
 ].join("\n");
 
 /**
@@ -1101,7 +1146,7 @@ export function main(argv, io = PROCESS_IO) {
       args.report === undefined
     ) {
       io.out(
-        `unit-shard: lane=${shownLane} shard=unknown order=unknown files=unknown tests=unknown seconds=unknown test_seconds=unknown bound_seconds=${shown(boundSeconds)} verdict=unreadable input=arguments reason=usage detail=${token(problem ?? "")}`
+        `unit-shard: lane=${shownLane} shard=unknown order=unknown files=unknown tests=unknown seconds=unknown test_seconds=unknown bound_seconds=${shown(boundSeconds)} timeouts=unknown hook_timeouts=unknown verdict=unreadable input=arguments reason=usage detail=${token(problem ?? "")}`
       );
       return 0;
     }
@@ -1115,6 +1160,10 @@ export function main(argv, io = PROCESS_IO) {
         nowEpoch: Math.floor(io.now() / 1000),
         timingPath:
           args.timing === undefined ? undefined : resolve(io.cwd, args.timing),
+        timeoutsPath:
+          args.timeouts === undefined
+            ? undefined
+            : resolve(io.cwd, args.timeouts),
       })
     );
     return 0;
@@ -1135,8 +1184,9 @@ export function main(argv, io = PROCESS_IO) {
       : null) ??
     (args.manifest !== undefined ||
     args.report !== undefined ||
-    args.timing !== undefined
-      ? "--manifest, --report and --timing belong to --shard-line"
+    args.timing !== undefined ||
+    args.timeouts !== undefined
+      ? "--manifest, --report, --timing and --timeouts belong to --shard-line"
       : null);
   const dir = args.positional[0];
   if (

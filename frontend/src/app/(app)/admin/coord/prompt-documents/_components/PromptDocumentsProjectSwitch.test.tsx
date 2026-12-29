@@ -279,7 +279,7 @@ async function setBravoTier() {
 describe("this tab switches project through the provider", () => {
   it("is followed: the rows and the status are re-read in the new project", async () => {
     const { switchTo } = mountIn(B, [SYS]);
-    await screen.findByTestId("adopt-all", {}, { timeout: 5000 });
+    await screen.findByTestId("adopt-all");
     const before = sent.length;
 
     await switchTo(SYS);
@@ -289,25 +289,25 @@ describe("this tab switches project through the provider", () => {
     ).toBeInTheDocument();
     expect(listReads(after(before))).toEqual([SYS]);
     expect(statusReads(after(before))).toEqual([SYS]);
-  }, 20_000);
+  });
 
   it("brings the system tenant's publish controls back after switching into it", async () => {
     // B's mount read latched not_system_tenant, stamped B. That says nothing
     // about the system tenant, whose own 200 must not be hidden behind it.
     const { switchTo } = mountIn(B, [SYS]);
-    await screen.findByTestId("adopt-all", {}, { timeout: 5000 });
+    await screen.findByTestId("adopt-all");
 
     await switchTo(SYS);
-    await screen.findByTestId("doc-row-policy-sys1", {}, { timeout: 5000 });
+    await screen.findByTestId("doc-row-policy-sys1");
 
-    expect(
-      await screen.findByTestId("publish-all", {}, { timeout: 5000 })
-    ).toHaveTextContent("Publish all changed (2)");
+    expect(await screen.findByTestId("publish-all")).toHaveTextContent(
+      "Publish all changed (2)"
+    );
     expect(
       screen.getByTestId("doc-publish-mode-policy-sys1")
     ).toBeInTheDocument();
     expect(screen.queryByTestId("adopt-all")).not.toBeInTheDocument();
-  }, 20_000);
+  });
 
   it("re-takes the status read on every switch, back to the mount project too, and drops the previous project's publish state", async () => {
     // The system tenant's status names a held candidate under a name B also
@@ -322,20 +322,14 @@ describe("this tab switches project through the provider", () => {
       },
     ];
     const { switchTo } = mountIn(B, [SYS]);
-    await screen.findByTestId("adopt-all", {}, { timeout: 5000 });
+    await screen.findByTestId("adopt-all");
 
     await switchTo(SYS);
-    await screen.findByTestId("doc-row-policy-sys1", {}, { timeout: 5000 });
-    await screen.findByTestId("publish-all", {}, { timeout: 5000 });
+    await screen.findByTestId("doc-row-policy-sys1");
+    await screen.findByTestId("publish-all");
 
     await switchTo(B);
-    await screen.findByTestId(
-      "doc-row-policy-bravo-only",
-      {},
-      {
-        timeout: 5000,
-      }
-    );
+    await screen.findByTestId("doc-row-policy-bravo-only");
     await waitFor(() => expect(statusReads(sent)).toEqual([B, SYS, B]));
     await settle();
 
@@ -349,17 +343,17 @@ describe("this tab switches project through the provider", () => {
     expect(screen.getByTestId("adopt-all")).toHaveTextContent(
       "Adopt all updates (1)"
     );
-  }, 20_000);
+  });
 
   it("counts a failed status read in the new project as its answer, not the previous project's refusal", async () => {
     // The system tenant's status read fails without a refusal (a 400 that
     // retires nothing): the page holds no answer saying it is NOT the system
     // tenant, so B's refusal no longer hides the system tenant's controls.
     const { switchTo } = mountIn(B, [SYS]);
-    await screen.findByTestId("adopt-all", {}, { timeout: 5000 });
+    await screen.findByTestId("adopt-all");
     const failed = hold({ kind: "status", tenant: SYS, nth: 1, failWith: 400 });
     await switchTo(SYS);
-    await screen.findByTestId("doc-row-policy-sys1", {}, { timeout: 5000 });
+    await screen.findByTestId("doc-row-policy-sys1");
     await waitFor(() => expect(failed.arrived()).toBe(true));
     await settle();
     // Still out: B's refusal stands.
@@ -369,36 +363,30 @@ describe("this tab switches project through the provider", () => {
 
     failed.release();
     expect(
-      await screen.findByTestId(
-        "doc-publish-mode-policy-sys1",
-        {},
-        {
-          timeout: 5000,
-        }
-      )
+      await screen.findByTestId("doc-publish-mode-policy-sys1")
     ).toBeInTheDocument();
-  }, 20_000);
+  });
 
   it("drops an older list read that answers after a newer one", async () => {
     const { switchTo } = mountIn(B, [SYS]);
-    await screen.findByTestId("adopt-all", {}, { timeout: 5000 });
+    await screen.findByTestId("adopt-all");
     // B's NEXT list read — the re-read after a row write — is held.
     const late = hold({ kind: "list", tenant: B, nth: 2 });
     await setBravoTier();
     await waitFor(() => expect(late.arrived()).toBe(true));
 
     await switchTo(SYS);
-    await screen.findByTestId("doc-row-policy-sys1", {}, { timeout: 5000 });
+    await screen.findByTestId("doc-row-policy-sys1");
 
     // B's read now answers — after the system tenant's.
     late.release();
     await settle(100);
     expect(rowsShown()).toEqual(["sys1"]);
-  }, 20_000);
+  });
 
   it("re-reads the page's project when it switches back before the previous switch's read answered", async () => {
     const { switchTo } = mountIn(B, [C]);
-    await screen.findByTestId("adopt-all", {}, { timeout: 5000 });
+    await screen.findByTestId("adopt-all");
     const cRows = hold({ kind: "list", tenant: C, nth: 1 });
     await switchTo(C);
     await waitFor(() => expect(cRows.arrived()).toBe(true));
@@ -412,19 +400,19 @@ describe("this tab switches project through the provider", () => {
 
     expect(listReads(after(before))).toEqual([B]);
     expect(rowsShown()).toEqual(["bravo-only"]);
-    expect(
-      await screen.findByTestId("adopt-all", {}, { timeout: 5000 })
-    ).toHaveTextContent("Adopt all updates (1)");
-  }, 20_000);
+    expect(await screen.findByTestId("adopt-all")).toHaveTextContent(
+      "Adopt all updates (1)"
+    );
+  });
 
   it("does not raise the error banner for an older read that fails after a newer one answered", async () => {
     const { switchTo } = mountIn(B, [SYS]);
-    await screen.findByTestId("adopt-all", {}, { timeout: 5000 });
+    await screen.findByTestId("adopt-all");
     const late = hold({ kind: "list", tenant: B, nth: 2, failWith: 403 });
     await setBravoTier();
     await waitFor(() => expect(late.arrived()).toBe(true));
     await switchTo(SYS);
-    await screen.findByTestId("doc-row-policy-sys1", {}, { timeout: 5000 });
+    await screen.findByTestId("doc-row-policy-sys1");
 
     late.release();
     await settle(100);
@@ -432,11 +420,11 @@ describe("this tab switches project through the provider", () => {
       screen.queryByTestId("prompt-documents-error")
     ).not.toBeInTheDocument();
     expect(rowsShown()).toEqual(["sys1"]);
-  }, 20_000);
+  });
 
   it("offers Adopt all only over rows read in the page's project", async () => {
     const { switchTo } = mountIn(B, [C]);
-    await screen.findByTestId("adopt-all", {}, { timeout: 5000 });
+    await screen.findByTestId("adopt-all");
     // C's first list read is held; its status read is not.
     const rows = hold({ kind: "list", tenant: C, nth: 1 });
 
@@ -450,17 +438,11 @@ describe("this tab switches project through the provider", () => {
     expect(screen.queryByTestId("adopt-all")).not.toBeInTheDocument();
 
     rows.release();
-    await screen.findByTestId(
-      "doc-row-policy-charlie-only",
-      {},
-      {
-        timeout: 5000,
-      }
+    await screen.findByTestId("doc-row-policy-charlie-only");
+    expect(await screen.findByTestId("adopt-all")).toHaveTextContent(
+      "Adopt all updates (1)"
     );
-    expect(
-      await screen.findByTestId("adopt-all", {}, { timeout: 5000 })
-    ).toHaveTextContent("Adopt all updates (1)");
-  }, 20_000);
+  });
 
   it("follows a switch back to the project the provider had loaded in", async () => {
     // The provider loaded in A; another tab stores B; this tab navigates
@@ -487,43 +469,25 @@ describe("this tab switches project through the provider", () => {
     await settle(20);
     localStorage.setItem(KEY, B);
     await act(async () => show(true));
-    await screen.findByTestId(
-      "doc-row-policy-bravo-only",
-      {},
-      {
-        timeout: 5000,
-      }
-    );
+    await screen.findByTestId("doc-row-policy-bravo-only");
     await act(async () => setter(C));
-    await screen.findByTestId(
-      "doc-row-policy-charlie-only",
-      {},
-      {
-        timeout: 5000,
-      }
-    );
+    await screen.findByTestId("doc-row-policy-charlie-only");
     const before = sent.length;
 
     await act(async () => setter(A));
-    await screen.findByTestId(
-      "doc-row-policy-alpha-only",
-      {},
-      {
-        timeout: 5000,
-      }
-    );
+    await screen.findByTestId("doc-row-policy-alpha-only");
     await settle();
 
     expect(rowsShown()).toEqual(["alpha-only"]);
     expect(listReads(after(before))).toEqual([A]);
     expect(statusReads(after(before))).toEqual([A]);
-  }, 20_000);
+  });
 });
 
 describe("another tab's switch", () => {
   it("an in-flight row write's re-read stays in the page's project; Adopt all stays withdrawn while another project is stored", async () => {
     mountIn(B, [SYS]);
-    await screen.findByTestId("adopt-all", {}, { timeout: 5000 });
+    await screen.findByTestId("adopt-all");
     // A row write here goes out in B; another tab stores the system tenant
     // while it is in flight — past the page's call-time guard, with no event
     // reaching this tab yet. The write's re-read is pinned to B, so it is B's
@@ -546,7 +510,7 @@ describe("another tab's switch", () => {
     expect(rowsShown()).toEqual(["bravo-only"]);
     // B's own rows, but another project is stored: still withdrawn.
     expect(screen.queryByTestId("adopt-all")).not.toBeInTheDocument();
-  }, 20_000);
+  });
 });
 
 describe("a fresh browser", () => {
@@ -564,13 +528,7 @@ describe("a fresh browser", () => {
         <PromptDocumentList />
       </TenantProvider>
     );
-    await screen.findByTestId(
-      "doc-row-policy-bravo-only",
-      {},
-      {
-        timeout: 5000,
-      }
-    );
+    await screen.findByTestId("doc-row-policy-bravo-only");
     await waitFor(() => expect(retake.arrived()).toBe(true));
     await settle();
     // The mount read's refusal carries no project; until the re-take pinned
@@ -580,12 +538,12 @@ describe("a fresh browser", () => {
     ).not.toBeInTheDocument();
 
     retake.release();
-    expect(
-      await screen.findByTestId("adopt-all", {}, { timeout: 5000 })
-    ).toHaveTextContent("Adopt all updates (1)");
+    expect(await screen.findByTestId("adopt-all")).toHaveTextContent(
+      "Adopt all updates (1)"
+    );
     expect(listReads(sent)).toEqual([null, B]);
     expect(statusReads(sent)).toEqual([null, B]);
-  }, 20_000);
+  });
 });
 
 describe("a page whose first reads went out before its project was known", () => {
@@ -613,15 +571,9 @@ describe("a page whose first reads went out before its project was known", () =>
 
     reread.release();
     expect(
-      await screen.findByTestId(
-        "doc-row-policy-bravo-only",
-        {},
-        {
-          timeout: 5000,
-        }
-      )
+      await screen.findByTestId("doc-row-policy-bravo-only")
     ).toBeInTheDocument();
-  }, 20_000);
+  });
 
   it("withholds the publish controls while a stale id's re-take is out", async () => {
     // The stored id is not a member; coord serves it home, B. The provider
@@ -640,13 +592,7 @@ describe("a page whose first reads went out before its project was known", () =>
           <PromptDocumentList />
         </TenantProvider>
       );
-      await screen.findByTestId(
-        "doc-row-policy-bravo-only",
-        {},
-        {
-          timeout: 5000,
-        }
-      );
+      await screen.findByTestId("doc-row-policy-bravo-only");
       await waitFor(() => expect(retake.arrived()).toBe(true));
       await settle();
       // The held refusal is the stale id's; B's own answer is not in yet.
@@ -655,9 +601,7 @@ describe("a page whose first reads went out before its project was known", () =>
       ).not.toBeInTheDocument();
 
       retake.release();
-      expect(
-        await screen.findByTestId("adopt-all", {}, { timeout: 5000 })
-      ).toBeInTheDocument();
+      expect(await screen.findByTestId("adopt-all")).toBeInTheDocument();
       expect(
         screen.queryByTestId("doc-publish-mode-policy-bravo-only")
       ).not.toBeInTheDocument();
@@ -665,7 +609,7 @@ describe("a page whose first reads went out before its project was known", () =>
     } finally {
       delete rowsFor["t-stale"];
     }
-  }, 20_000);
+  });
 });
 
 describe("the adopt-all dialog's project", () => {
@@ -696,15 +640,13 @@ describe("the adopt-all dialog's project", () => {
     localStorage.setItem(KEY, B);
     await act(async () => show(true));
     const user = userEvent.setup();
-    await user.click(
-      await screen.findByTestId("adopt-all", {}, { timeout: 5000 })
-    );
-    await screen.findByTestId("adopt-all-candidates", {}, { timeout: 5000 });
+    await user.click(await screen.findByTestId("adopt-all"));
+    await screen.findByTestId("adopt-all-candidates");
     expect(screen.getByTestId("adopt-all-tenant")).toHaveTextContent(
       "Project: Bravo"
     );
     expect(screen.getByTestId("adopt-all-tenant")).not.toHaveTextContent(
       "Alpha"
     );
-  }, 20_000);
+  });
 });
