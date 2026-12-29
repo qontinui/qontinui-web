@@ -53,22 +53,20 @@ export class WorkflowClient {
       }
 
       const data = await response.json();
-      // Handle nested response format from runner API
-      if (data.data) {
-        return {
-          success: data.data.success ?? data.success ?? true,
-          workflow_name: workflowName,
-          execution_time_ms: data.data.execution_time_ms,
-          states_visited: data.data.states_visited,
-          error: data.data.error ?? data.error,
-        };
-      }
+      // The runner wraps the run's result in an envelope whose own `success`
+      // says that the request was carried out, not that the run succeeded.
+      const result = data.data ?? data;
       return {
-        success: data.success ?? true,
+        success: result.success === true,
         workflow_name: workflowName,
-        execution_time_ms: data.execution_time_ms,
-        states_visited: data.states_visited,
-        error: data.error,
+        execution_time_ms: result.execution_time_ms,
+        states_visited: result.states_visited,
+        error:
+          result.error ??
+          data.error ??
+          (typeof result.success === "boolean"
+            ? undefined
+            : "The runner did not say whether the workflow succeeded."),
       };
     } catch (error) {
       return {
