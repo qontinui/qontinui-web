@@ -8,6 +8,8 @@ import json
 from typing import Any
 from uuid import UUID
 
+import structlog
+
 from app.models.task_run import (
     DeferredQuestion,
     TaskRun,
@@ -22,6 +24,8 @@ from app.services.task_run.schemas import (
     TaskRunResponse,
     TaskRunSessionResponse,
 )
+
+logger = structlog.get_logger(__name__)
 
 
 def _get_enum_value(val: Any) -> str:
@@ -80,6 +84,23 @@ def model_to_session_response(session: TaskRunSession) -> TaskRunSessionResponse
     )
 
 
+def _input_options(finding: TaskRunFinding) -> list[str] | None:
+    """The finding's answer options, or None if the stored text is no list of strings.
+
+    The runner writes this column too, and one bad value must not fail a whole list.
+    """
+    if not finding.input_options:
+        return None
+    try:
+        options = json.loads(finding.input_options)
+    except ValueError:
+        options = None
+    if isinstance(options, list) and all(isinstance(o, str) for o in options):
+        return options
+    logger.warning("Ignored malformed finding input_options", finding_id=finding.id)
+    return None
+
+
 def model_to_finding_response(finding: TaskRunFinding) -> TaskRunFindingResponse:
     """Convert TaskRunFinding model to TaskRunFindingResponse schema."""
     return TaskRunFindingResponse(
@@ -99,11 +120,9 @@ def model_to_finding_response(finding: TaskRunFinding) -> TaskRunFindingResponse
         code_snippet=finding.code_snippet,
         detected_in_session=finding.detected_in_session,
         resolved_in_session=finding.resolved_in_session,
-        needs_input=finding.needs_input,
+        needs_input=bool(finding.needs_input),
         question=finding.question,
-        input_options=json.loads(finding.input_options)
-        if finding.input_options
-        else None,
+        input_options=_input_options(finding),
         user_response=finding.user_response,
         detected_at=finding.detected_at,
         resolved_at=finding.resolved_at,
@@ -120,14 +139,14 @@ def model_to_deferred_question_response(
         task_run_id=UUID(question.task_run_id),
         iteration=question.iteration,
         question=question.question,
-        context_json=question.context_json,
+        context_json=question.context_json or "{}",
         auto_decision_type=question.auto_decision_type,
         auto_decision_detail=question.auto_decision_detail,
         confidence=question.confidence,
         risk_level=question.risk_level,
         status=question.status,
         git_checkpoint=question.git_checkpoint,
-        contingent_iterations=question.contingent_iterations,
+        contingent_iterations=question.contingent_iterations or "[]",
         reviewer_comment=question.reviewer_comment,
         created_at=question.created_at,
         reviewed_at=question.reviewed_at,

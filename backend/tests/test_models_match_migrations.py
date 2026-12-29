@@ -57,16 +57,18 @@ from tests._model_schema_diff import (
 
 _BASELINE = Path(__file__).with_name("models_match_migrations_baseline.json")
 _CLOUD_CONTROL = "qontinui_cloud_control"
-# These models live in qontinui-cloud-control, which CI clones at its current main.
-# A change there reaches this suite without a change here, so land a cloud.* change as:
-# the migration here, with the baseline lines it adds; the model there; then delete the
-# lines, which only warn in the meantime.
+# These models live in qontinui-cloud-control, which CI checks out at the commit in
+# frontend/cloud-control.pin. Land a cloud.* change as: the migration here, with the
+# baseline lines it adds; the model there; the pin bump here; then delete the lines,
+# which only warn once the pin has the model. Deleted earlier, they fail this test.
 _OTHER_REPO_SCHEMA = "cloud"
 # Tables another repository writes. Web maps the columns it uses, so a column only the
 # migrations have is not drift there. Review an added table: its owner must be the one
 # that uses what web does not map.
 _OWNED_ELSEWHERE = {
     "coord.devices": "qontinui-coord",
+    "project.task_run_findings": "qontinui-runner",
+    "project.task_runs": "qontinui-runner",
     "project.unified_workflows": "qontinui-runner",
 }
 # Differences a model has on purpose.
