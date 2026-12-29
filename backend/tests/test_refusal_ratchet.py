@@ -98,7 +98,9 @@ from pathlib import Path
 #: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``
 #: gained one. This count does not read them. That is NOT a conversion: those
 #: refusals are still free text.
-BASELINE = 728
+#: Lowered for the unreadable Cognito key set on the identity-link route, which now
+#: answers a typed, retryable refusal.
+BASELINE = 727
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 

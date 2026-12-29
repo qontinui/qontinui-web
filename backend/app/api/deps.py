@@ -985,6 +985,9 @@ async def get_audit_actor_user_optional(
     bearer that fails device verification is not a principal, and neither is
     an unreachable coord JWKS. Both are honestly "we do not know who this is",
     and neither is a reason to fail a route this dependency does not gate.
+
+    A Cognito bearer whose signing keys could not be read never gets that far:
+    ``current_active_user_optional`` fails the request with a retryable 503.
     """
     try:
         principal = await _resolve_actor_principal(user, credentials)
