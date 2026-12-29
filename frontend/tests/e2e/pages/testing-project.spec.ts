@@ -288,13 +288,11 @@ test.describe("Project Testing - Run Detail Page", () => {
     );
     await page.waitForLoadState("domcontentloaded");
 
-    // The Run Detail page wraps its content in <RequireProject pageName="Test
-    // Run Details">. With a placeholder project id no h1 ever renders — the
-    // RequireProject empty state shows "Test Run Details" only via its
-    // description paragraph. Match that surface instead.
+    // The page is not wrapped in <RequireProject>, so its heading waits for
+    // neither a selected project nor the run.
     await expect(
-      page.getByText("access Test Run Details", { exact: false }).first()
-    ).toBeVisible({ timeout: 15000 });
+      page.getByRole("heading", { level: 1, name: "Test Run Details" })
+    ).toBeVisible();
   });
 
   test("should show not-found message for invalid run", async ({ page }) => {
@@ -303,11 +301,13 @@ test.describe("Project Testing - Run Detail Page", () => {
     );
     await page.waitForLoadState("domcontentloaded");
 
-    // <RequireProject> short-circuits before the "Test run not found" branch
-    // runs because TEST_PROJECT_ID is a placeholder. The user-facing failure
-    // message in this case is the "No project selected" empty state.
+    // A failed read is repeated three times, over about 7 s, before the page
+    // says so.
     await expect(
-      page.getByRole("heading", { name: "No project selected" })
-    ).toBeVisible({ timeout: 15000 });
+      page.getByRole("alert").filter({ hasText: "This run was not found." })
+    ).toBeVisible({ timeout: 20000 });
+    await expect(
+      page.getByRole("link", { name: "Back to the runs" })
+    ).toHaveAttribute("href", `/projects/${TEST_PROJECT_ID}/testing`);
   });
 });

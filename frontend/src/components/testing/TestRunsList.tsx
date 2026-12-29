@@ -1,10 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { useTestRuns, useExportTestRun } from "@/hooks/useTesting";
+import { useTestRuns } from "@/hooks/useTesting";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import {
   Select,
   SelectContent,
@@ -20,18 +19,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  PlayCircle,
-  CheckCircle2,
-  XCircle,
-  Clock,
-  ChevronLeft,
-  ChevronRight,
-  Download,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { format } from "date-fns";
 import { useRouter } from "next/navigation";
 import type { TestRunFilters } from "@/services/testing-service";
+import { ExportRunButton } from "./ExportRunButton";
+import { RunStatusBadge } from "./RunStatusBadge";
+import { formatRunDuration } from "./utils";
 
 interface TestRunsListProps {
   projectId?: string;
@@ -52,7 +46,6 @@ export function TestRunsList({ projectId, workflowId }: TestRunsListProps) {
   const [statusFilter, setStatusFilter] = useState<string>("all");
 
   const { data, isLoading, error } = useTestRuns(filters);
-  const exportTestRun = useExportTestRun();
 
   const handlePageChange = (newPage: number) => {
     setFilters((prev) => ({ ...prev, page: newPage }));
@@ -68,65 +61,6 @@ export function TestRunsList({ projectId, workflowId }: TestRunsListProps) {
           : (value as "running" | "completed" | "failed"),
       page: 1,
     }));
-  };
-
-  const handleExport = async (
-    runId: string,
-    format: "json" | "csv" | "pdf"
-  ) => {
-    try {
-      await exportTestRun.mutateAsync({ id: runId, format });
-    } catch (error) {
-      console.error("Export failed:", error);
-    }
-  };
-
-  const getStatusIcon = (status: string) => {
-    switch (status) {
-      case "completed":
-        return <CheckCircle2 className="w-4 h-4 text-green-500" />;
-      case "failed":
-        return <XCircle className="w-4 h-4 text-red-500" />;
-      case "running":
-        return <PlayCircle className="w-4 h-4 text-blue-500 animate-pulse" />;
-      default:
-        return <Clock className="w-4 h-4 text-text-muted" />;
-    }
-  };
-
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case "completed":
-        return (
-          <Badge className="bg-green-500/20 text-green-500 border-green-500/30">
-            Completed
-          </Badge>
-        );
-      case "failed":
-        return (
-          <Badge className="bg-red-500/20 text-red-500 border-red-500/30">
-            Failed
-          </Badge>
-        );
-      case "running":
-        return (
-          <Badge className="bg-blue-500/20 text-blue-500 border-blue-500/30">
-            Running
-          </Badge>
-        );
-      default:
-        return (
-          <Badge className="bg-text-muted/20 text-text-muted border-text-muted/30">
-            Unknown
-          </Badge>
-        );
-    }
-  };
-
-  const getCoverageColor = (percentage: number) => {
-    if (percentage >= 80) return "text-green-500";
-    if (percentage >= 60) return "text-yellow-500";
-    return "text-red-500";
   };
 
   if (isLoading) {
@@ -193,9 +127,6 @@ export function TestRunsList({ projectId, workflowId }: TestRunsListProps) {
                     <TableHead>Workflow</TableHead>
                     <TableHead>Started</TableHead>
                     <TableHead>Duration</TableHead>
-                    <TableHead>Coverage</TableHead>
-                    <TableHead>Success Rate</TableHead>
-                    <TableHead>Deficiencies</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -207,10 +138,7 @@ export function TestRunsList({ projectId, workflowId }: TestRunsListProps) {
                       onClick={() => router.push(`/testing/runs/${run.id}`)}
                     >
                       <TableCell>
-                        <div className="flex items-center gap-2">
-                          {getStatusIcon(run.status)}
-                          {getStatusBadge(run.status)}
-                        </div>
+                        <RunStatusBadge status={run.status} />
                       </TableCell>
                       <TableCell>
                         <div className="font-medium">{run.workflow_name}</div>
@@ -225,65 +153,11 @@ export function TestRunsList({ projectId, workflowId }: TestRunsListProps) {
                       </TableCell>
                       <TableCell>
                         <div className="text-sm">
-                          {run.duration_seconds
-                            ? `${Math.floor(run.duration_seconds / 60)}m ${run.duration_seconds % 60}s`
-                            : "-"}
+                          {formatRunDuration(run.duration_seconds)}
                         </div>
-                      </TableCell>
-                      <TableCell>
-                        <div
-                          className={`font-medium ${getCoverageColor(run.coverage_percentage)}`}
-                        >
-                          {run.coverage_percentage.toFixed(1)}%
-                        </div>
-                        <div className="text-xs text-text-muted">
-                          {run.states_covered}/{run.total_states} states
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="font-medium">
-                          {run.total_transitions > 0
-                            ? (
-                                (run.successful_transitions /
-                                  run.total_transitions) *
-                                100
-                              ).toFixed(1)
-                            : 0}
-                          %
-                        </div>
-                        <div className="text-xs text-text-muted">
-                          {run.successful_transitions}/{run.total_transitions}{" "}
-                          transitions
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge
-                          variant={
-                            run.deficiencies_found > 0
-                              ? "destructive"
-                              : "secondary"
-                          }
-                          className={
-                            run.deficiencies_found > 0
-                              ? "bg-red-500/20 text-red-400 border-red-500/30"
-                              : "bg-text-muted/20 text-text-muted border-text-muted/30"
-                          }
-                        >
-                          {run.deficiencies_found}
-                        </Badge>
                       </TableCell>
                       <TableCell className="text-right">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleExport(run.id, "json");
-                          }}
-                          className="hover:text-brand-primary"
-                        >
-                          <Download className="w-4 h-4" />
-                        </Button>
+                        <ExportRunButton runId={run.id} iconOnly />
                       </TableCell>
                     </TableRow>
                   ))}
