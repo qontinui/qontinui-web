@@ -523,8 +523,9 @@ export function resolveMachineVolumes(
  * (never `0 B`, never green).
  *
  * Temp mounts are left out: a small one would win on size alone, and coord's
- * own `s12` alert reports one that fills up. So are read-only volumes: a
- * mounted image always has 0 bytes free.
+ * own `s12` alert reports one that fills up. So are read-only volumes: nothing
+ * can write to one, so its free bytes (often 0 on a mounted image) predict no
+ * incident.
  */
 export function tightestVolume(fetched: VolumesFetch): VolumeReading | null {
   if (fetched.state !== "ok") return null;

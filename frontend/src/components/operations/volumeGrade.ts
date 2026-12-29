@@ -25,7 +25,8 @@ export function isTempVolume(v: VolumeReading): boolean {
  * The fixed 100 / 25 GiB bands are for disks. A temp mount can be smaller than
  * 25 GiB in total, so those bands would show an empty one as critical; it takes
  * coord's verdict (`projected_danger`) instead. A read-only volume is never low
- * on space, because nothing can write to it: a mounted image has 0 bytes free.
+ * on space, because nothing can write to it, however little is free (often 0 on
+ * a mounted image).
  */
 export function volumeByteSeverity(v: VolumeReading): VolumeSeverity | null {
   if (!Number.isFinite(v.free_bytes)) return null;
