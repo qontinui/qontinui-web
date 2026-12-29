@@ -29,10 +29,14 @@ class SingleFlight[K: Hashable, V]:
     """At most one running task per key, shared by everyone who asks for it.
 
     The flight only: what its result is worth, how long a failure is remembered
-    and how long a caller waits are the holder's to decide. Await the task
-    through ``asyncio.shield``, so that a caller that goes away does not cancel
-    it for the others. A task of another event loop cannot be awaited from this
-    one, so it is discarded rather than joined.
+    and how long a caller waits are the holder's to decide. A caller that goes
+    away must not cancel the task for the others, so wait for it through
+    ``asyncio.shield``, or with ``asyncio.wait`` and then its ``exception()`` or
+    ``result()``. Either is fine. Prefer ``wait`` when the holder keeps the
+    task's exception: ``shield`` raises that one object into every waiter, and
+    its traceback then keeps a waiter's frames, and their locals, alive with it.
+    A task of another event loop cannot be awaited from this one, so it is
+    discarded rather than joined.
     """
 
     def __init__(self) -> None:
