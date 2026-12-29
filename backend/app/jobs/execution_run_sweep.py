@@ -21,7 +21,7 @@ from app.services.execution_run_service import ENDED_BY_WEB, MAX_DURATION_SECOND
 
 logger = structlog.get_logger(__name__)
 
-# The runner ends a run at its limit itself, and may need a moment to report it.
+# Leaves a runner that ends a run at its limit time to report it.
 GRACE_AFTER_LIMIT = timedelta(minutes=10)
 LIMIT_WITHOUT_ONE = timedelta(hours=24)
 REASON = "No end was reported."

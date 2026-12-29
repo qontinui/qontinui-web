@@ -1,6 +1,6 @@
 """A run has one start, each step once, and one end: the runner's, if it reports one.
 
-The runner repeats a request whose answer it never saw, and a run can lose its
+A runner may repeat a request whose answer it never saw, and a run can lose its
 runner altogether. These tests send the bodies the runner sends through the real
 app, on a database built by the alembic chain, which is the shape production has.
 
@@ -24,7 +24,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.deps import current_active_user, get_async_db
-from app.core.scheduler import scheduler
+from app.core.scheduler import _job_execution_run_sweep, scheduler
 from app.jobs.execution_run_sweep import end_unreported_runs
 from app.main import app
 from app.models.action_execution import ActionExecution
@@ -623,18 +623,36 @@ async def test_an_end_that_waited_for_the_sweep_replaces_its_end(
 
 
 @pytest.mark.asyncio
-async def test_a_run_with_an_impossible_start_does_not_stop_the_sweep(
+async def test_a_run_with_extreme_values_does_not_stop_the_sweep(
     api: Api, project: Project
 ) -> None:
     ancient = await api.started(project, started_at="0001-01-02T00:00:00Z")
+    # The largest limit the column holds: adding to it must not overflow.
+    endless = await api.started(project, max_duration_seconds=2**31 - 1)
     stale = await api.started(project, started_at=_at(_ago(hours=2)))
 
     await api.sweep()
 
     assert (await api.stored(ancient)).status == "timeout"
+    assert (await api.stored(endless)).status == "running"
     assert (await api.stored(stale)).status == "timeout"
+
+
+@pytest.mark.asyncio
+async def test_the_scheduled_job_commits_what_it_ended(
+    api: Api, project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_id = await api.started(project, started_at=_at(_ago(hours=2)))
+    monkeypatch.setattr("app.db.session.AsyncSessionLocal", api.factory)
+
+    result = await _job_execution_run_sweep()
+
+    assert result["ended"] >= 1
+    # Read by a session of its own, which sees only what was committed.
+    assert (await api.stored(run_id)).status == "timeout"
 
 
 def test_the_sweep_runs_hourly_and_at_boot() -> None:
     task = scheduler._tasks["execution_run_sweep"]
+    assert task.coro is _job_execution_run_sweep
     assert (task.interval_seconds, task.run_at_boot) == (3600.0, True)
