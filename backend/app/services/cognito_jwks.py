@@ -65,7 +65,12 @@ logger = structlog.get_logger(__name__)
 _FORCED_REFRESH_COOLDOWN_S = 30
 
 # The longest one verification waits for the pool's keys, over all its reads.
-_JWKS_FETCH_WAIT_S = 5.0
+# Not less than one fetch's deadline (``http_timeout_s``): a waiter that gave up
+# sooner would answer 401 while the fetch went on to succeed, and the web app
+# reads a 401 at boot as the end of its session. coord's memory client, which
+# gives up after 10 s, never waits here: a coord ``kid`` is refused before any
+# key read.
+_JWKS_FETCH_WAIT_S = 10.0
 
 # Cap on the attacker-controlled ``kid`` where it reaches an exception
 # message, which ``cognito_user`` logs at WARNING on a PRE-AUTH path.

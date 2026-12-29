@@ -699,9 +699,10 @@ class TestDevicePrincipal:
         self, async_db_session, coord: FakeCoord, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A Cognito token that did not resolve as a user arrives here with a
-        kid outside coord's family. Verifying it would log
-        ``coord_identity_mismatch`` — the alarm for a token from ANOTHER coord —
-        so it is answered as unauthenticated before the verifier runs."""
+        kid outside coord's family. It is no coord token, so it is answered as
+        unauthenticated before coord's verifier runs, and no
+        ``coord_identity_mismatch`` alarm (a token from ANOTHER coord) is
+        logged."""
         from structlog.testing import capture_logs
 
         from app.api import deps

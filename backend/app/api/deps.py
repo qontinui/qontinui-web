@@ -698,9 +698,9 @@ def _as_sign_in_refusal(exc: RefusalHTTPException) -> RefusalHTTPException:
         exc.status_code,
         RefusalCode.authentication_required,
         NextActionKind.sign_in,
-        # The device-facing sentence ("issued by a different coord") points at
-        # a deployment fault; for a browser caller it would contradict the
-        # sign-in. The discriminator keeps the diagnosis.
+        # The device-facing sentence ("not issued by the coord ...") is about a
+        # device token; for a browser caller it would contradict the sign-in.
+        # The discriminator keeps the diagnosis.
         "Your sign-in is no longer valid, or the bearer presented is not a "
         "credential this backend accepts; sign in again.",
         discriminator=refusal.discriminator,
