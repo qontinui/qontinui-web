@@ -16,9 +16,9 @@ Hints are questions, not findings. `original`: a line that the released commits 
 default branch; `successor`: a line that neither side wrote.
 
 Released commits: 42. Items to answer: 1. Generated files: none.
-Markers left: 0. Test guard: unknown guard_test_weakening.py is not there, 0 hits (questions, not a verdict).
-Checks from qontinui-claude-config `unknown`.
+Markers left: 0. Test guard: read , 0 hits (questions, not a verdict).
+Checks from qontinui-claude-config `d0e4645fe9c1d31c2c303a896ff169ff092eb6e7`.
 
 | # | Id | Kind | Plan | Place | Answer |
 |---|---|---|---|---|---|
-| [1](items/001-ccf80a9b4b0281f1.md) | `ccf80a9b4b0281f1` | conflict | `2026-12-24-web-pages-name-the-real-cause` | `frontend/src/hooks/useRunners.ts`:40 | open: no answer |
+| [1](items/001-ccf80a9b4b0281f1.md) | `ccf80a9b4b0281f1` | conflict | `2026-12-24-web-pages-name-the-real-cause` | `frontend/src/hooks/useRunners.ts`:40 | open: unfinished answer (landed_needs, lane_needs, test, landed_kept, lane_kept) |
