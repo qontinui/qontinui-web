@@ -98,6 +98,28 @@ describe("the policy choice of a new project", () => {
     expect((await theSwitch()).getAttribute("aria-checked")).toBe("false");
   });
 
+  it("stays off when the saved choice could not be read", async () => {
+    read.mockResolvedValue("unread");
+    open();
+    expect((await theSwitch()).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("does not create a project before the choice is known", async () => {
+    let answer: (v: unknown) => void = () => undefined;
+    source.mockReturnValue(new Promise((r) => (answer = r)));
+    const user = userEvent.setup();
+    open();
+    await user.type(screen.getByTestId("coord-project-create-name"), "Shop");
+    const submitButton = screen.getByTestId("coord-project-create-submit");
+    expect(submitButton.hasAttribute("disabled")).toBe(true);
+    answer({ eligible: true, source_name: "Qontinui", policy_count: 18 });
+    await theSwitch();
+    await user.click(submitButton);
+    await waitFor(() =>
+      expect(create.mock.calls[0]?.[0].policies).toBe("current")
+    );
+  });
+
   it("offers nothing to anyone else, and sends nothing", async () => {
     source.mockResolvedValue({ eligible: false });
     const user = userEvent.setup();

@@ -11,6 +11,8 @@ import type { NewProjectPolicies } from "@/components/sessions/types";
 export interface NewProjectPoliciesChoice {
   /** Coord says this person may start a project with the owner's policies. */
   offered: boolean;
+  /** Not known yet whether there is a choice; creating waits for it. */
+  loading: boolean;
   sourceName: string;
   count: number;
   /** The switch: the current policies (on), or the published edition. */
@@ -32,13 +34,17 @@ export interface NewProjectPoliciesChoice {
 interface Offer {
   sourceName: string;
   count: number;
-  /** This person's default: on, unless they turned it off for good. */
+  /**
+   * This person's default: on, unless they turned it off for good. Off too
+   * when that could not be read, because off is what gives nothing away.
+   */
   defaultOn: boolean;
 }
 
 /** The New project dialog's policy choice, read each time it opens. */
 export function useNewProjectPolicies(open: boolean): NewProjectPoliciesChoice {
   const [offer, setOffer] = useState<Offer | null>(null);
+  const [loading, setLoading] = useState(open);
   const [current, setCurrent] = useState(true);
   const [remember, setRemember] = useState(false);
 
@@ -46,11 +52,14 @@ export function useNewProjectPolicies(open: boolean): NewProjectPoliciesChoice {
     if (!open) return undefined;
     let live = true;
     setOffer(null);
+    setLoading(true);
     setRemember(false);
     void Promise.all([fetchPolicySource(), readNewProjectPolicies()]).then(
       ([source, saved]) => {
-        if (!live || !source?.eligible) return;
-        const defaultOn = saved !== "published";
+        if (!live) return;
+        setLoading(false);
+        if (!source?.eligible) return;
+        const defaultOn = saved === "current" || saved === null;
         setOffer({
           sourceName: source.source_name ?? "your main project",
           count: source.policy_count ?? 0,
@@ -78,6 +87,7 @@ export function useNewProjectPolicies(open: boolean): NewProjectPoliciesChoice {
 
   return {
     offered: offer !== null,
+    loading,
     sourceName: offer?.sourceName ?? "",
     count: offer?.count ?? 0,
     current,

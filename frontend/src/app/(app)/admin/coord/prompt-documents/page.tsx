@@ -112,13 +112,16 @@ import { parseDeepLink } from "./_lib/deepLink";
  */
 function DeepLinkedList({
   publishAllState,
+  documentsRefreshKey,
 }: {
   publishAllState: PublishAllState;
+  documentsRefreshKey: number;
 }) {
   const params = useSearchParams();
   return (
     <PromptDocumentList
       publishAllState={publishAllState}
+      documentsRefreshKey={documentsRefreshKey}
       deepLink={parseDeepLink(params)}
     />
   );
@@ -156,8 +159,7 @@ function PromptDocumentsPageBody() {
   // response, so they must not come from two fetches that can disagree. A
   // write to the D5 switch re-takes it, because the badges key on the switch.
   const publishAllState = usePublishAll(guard);
-  // Copying the owner's policies replaces rows the list is showing, so the
-  // list is mounted again and reads them.
+  // Copying the owner's policies replaces rows the list is showing.
   const [copies, setCopies] = useState(0);
   return (
     <div className="space-y-8">
@@ -195,7 +197,10 @@ function PromptDocumentsPageBody() {
           </div>
         }
       >
-        <DeepLinkedList key={copies} publishAllState={publishAllState} />
+        <DeepLinkedList
+          publishAllState={publishAllState}
+          documentsRefreshKey={copies}
+        />
       </Suspense>
 
       {/*
