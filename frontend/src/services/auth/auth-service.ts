@@ -1,6 +1,9 @@
 import { User } from "@/types/auth-types";
 import { TokenManager } from "./token-manager";
-import { TokenRefreshService } from "./token-refresh-service";
+import {
+  type RefreshOutcome,
+  TokenRefreshService,
+} from "./token-refresh-service";
 import { ApiConfig } from "../api-config";
 import { startCognitoLogout } from "./cognito-oauth";
 import { retryAfterMs, UserFetchError } from "./user-fetch-error";
@@ -104,6 +107,11 @@ export class AuthService {
    */
   async refreshAccessToken(): Promise<boolean> {
     return this.refreshService.refreshAccessToken();
+  }
+
+  /** Refresh, reporting whether a failure was a refusal or could not be asked. */
+  async refreshWithOutcome(): Promise<RefreshOutcome> {
+    return this.refreshService.refreshWithOutcome();
   }
 
   /**

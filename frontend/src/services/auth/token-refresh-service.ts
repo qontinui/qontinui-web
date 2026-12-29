@@ -13,6 +13,10 @@ const log = createLogger("TokenRefresh");
  * still alive and must be left intact. Callers that only need "did I get a
  * usable token" use `refreshAccessToken()`; callers that must not tear a live
  * session down (HttpClient's 401 path) use `refreshWithOutcome()`.
+ *
+ * When the stored tokens change during the attempt, the outcome describes what
+ * is stored now: `refreshed` after a new sign-in, `expired` after a sign-out
+ * (which dispatches no `session-expired`).
  */
 export type RefreshOutcome = "refreshed" | "expired" | "transient";
 
@@ -59,7 +63,9 @@ const TRANSIENT_RETRY_MAX_MS = 5 * 60 * 1000;
  * above, five consecutive failures span roughly seven minutes of a token
  * endpoint that is continuously unreachable — by which point the bearer this
  * lead window was protecting has lapsed regardless, so tearing down is no
- * longer an EARLY logout. Reset by any successful refresh.
+ * longer an EARLY logout. Failures closer together than the first backoff step
+ * count once, so a person pressing "Try again" cannot use the run up. Reset by
+ * any successful refresh.
  */
 const MAX_CONSECUTIVE_TRANSIENT_FAILURES = 5;
 
@@ -109,6 +115,8 @@ export class TokenRefreshService {
    * the retry backoff and the `MAX_CONSECUTIVE_TRANSIENT_FAILURES` backstop.
    */
   private consecutiveTransientFailures = 0;
+  /** When the last counted transient failure happened. */
+  private lastTransientFailureAt: number | null = null;
 
   /**
    * Fire-once guard for `expireSession()`, held for the life of the service
@@ -193,6 +201,7 @@ export class TokenRefreshService {
     // the fire-once guard so a genuine future expiry is still announced.
     this.sessionExpiryDispatched = false;
     this.consecutiveTransientFailures = 0;
+    this.lastTransientFailureAt = null;
     document.addEventListener("visibilitychange", this.handleVisibilityChange);
     this.scheduleProactiveRefresh();
   }
@@ -230,6 +239,8 @@ export class TokenRefreshService {
 
     try {
       const tokens = await refreshCognitoTokens(refreshToken);
+      const replaced = this.outcomeIfReplaced(refreshToken);
+      if (replaced) return replaced;
 
       // Store the new ID token in the bearer slot, matching what
       // `/auth/callback` does at login: the backend's verifier wants the ID
@@ -250,11 +261,15 @@ export class TokenRefreshService {
 
       log.debug("Cognito bearer refreshed silently");
       this.consecutiveTransientFailures = 0;
+      this.lastTransientFailureAt = null;
       // A live bearer again: re-arm the teardown announcement for a future,
       // genuine expiry.
       this.sessionExpiryDispatched = false;
       return "refreshed";
     } catch (error) {
+      const replaced = this.outcomeIfReplaced(refreshToken);
+      if (replaced) return replaced;
+
       if (
         error instanceof CognitoRefreshError &&
         error.kind === "authoritative"
@@ -264,7 +279,14 @@ export class TokenRefreshService {
         return "expired";
       }
 
-      this.consecutiveTransientFailures++;
+      const now = Date.now();
+      if (
+        this.lastTransientFailureAt === null ||
+        now - this.lastTransientFailureAt >= TRANSIENT_RETRY_BASE_MS
+      ) {
+        this.consecutiveTransientFailures++;
+        this.lastTransientFailureAt = now;
+      }
       if (
         this.consecutiveTransientFailures >= MAX_CONSECUTIVE_TRANSIENT_FAILURES
       ) {
@@ -287,6 +309,18 @@ export class TokenRefreshService {
   }
 
   /**
+   * The outcome when the stored tokens changed while `spent` was exchanged, else
+   * null. The answer is then about a session that is gone: storing it would
+   * overwrite a new sign-in, or undo a sign-out, and a refusal would clear one.
+   */
+  private outcomeIfReplaced(spent: string): RefreshOutcome | null {
+    const stored = this.tokenManager.getRefreshToken();
+    if (stored === spent) return null;
+    log.debug("Tokens changed during a refresh — dropping its answer");
+    return this.tokenManager.getAccessToken() ? "refreshed" : "expired";
+  }
+
+  /**
    * Clear local token state and signal session expiry, so the auth context
    * routes the user back through the Cognito hosted UI.
    *
@@ -297,6 +331,7 @@ export class TokenRefreshService {
    */
   private expireSession(): void {
     this.consecutiveTransientFailures = 0;
+    this.lastTransientFailureAt = null;
     this.lastRefreshedExpiry = null;
     this.tokenManager.clearTokens();
     this.clearProactiveTimer();
