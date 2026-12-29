@@ -175,7 +175,12 @@ class TaskRunService:
         task_data: TaskRunCreate,
         user_id: UUID,
     ) -> TaskRunResponse:
-        """Answer a post of a run that is already stored."""
+        """Answer a post of a run that is already stored.
+
+        A run without an owner is refused like another user's: the runner stored it
+        itself, and nothing in the post shows that the run is this user's. Giving it
+        to whoever posts its id would hand them its prompt and output.
+        """
         if existing.created_by_user_id != user_id:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,

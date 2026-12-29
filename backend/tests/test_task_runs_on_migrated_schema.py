@@ -581,3 +581,170 @@ async def test_two_posts_at_the_same_time_keep_the_first_project(
 
     stored = (await _call(client, "GET", run, 200))["project_id"]
     assert [a["project_id"] for a in answers] == [stored] * 2
+
+
+@pytest.mark.asyncio
+async def test_a_run_the_runner_stored_itself_is_not_given_to_a_user_who_posts_its_id(
+    client: httpx.AsyncClient, session_factory: SessionFactory
+) -> None:
+    run_id = str(uuid.uuid4())
+    async with session_factory() as db:
+        await db.execute(
+            text("INSERT INTO project.task_runs (id, task_name) VALUES (:id, 'own')"),
+            {"id": run_id},
+        )
+        await db.commit()
+
+    await _call(client, "POST", RUNS, 409, {"id": run_id, "task_name": "task"})
+
+    await _call(client, "GET", f"{RUNS}/{run_id}", 403)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("stored", "read"),
+    [
+        ('["yes", "no"]', ["yes", "no"]),
+        ("[]", []),
+        ("", None),
+        ("yes, no", None),
+        ('{"a": 1}', None),
+        ("[1, 2]", None),
+    ],
+)
+async def test_a_finding_the_runner_stored_is_listed_whatever_its_options_are(
+    client: httpx.AsyncClient,
+    run: str,
+    session_factory: SessionFactory,
+    stored: str,
+    read: list[str] | None,
+) -> None:
+    async with session_factory() as db:
+        await db.execute(
+            text(
+                "INSERT INTO project.task_run_findings (id, task_run_id, category, "
+                "severity, title, description, detected_in_session, needs_input, "
+                "input_options) VALUES (:id, :run, 'code_bug', 'high', 't', 'd', 1, "
+                "NULL, :options)"
+            ),
+            {
+                "id": str(uuid.uuid4()),
+                "run": run.rpartition("/")[2],
+                "options": stored,
+            },
+        )
+        await db.commit()
+
+    listed = await _call(client, "GET", f"{run}/findings", 200)
+
+    [finding] = listed["findings"]
+    assert finding["input_options"] == read
+    assert finding["needs_input"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_question_the_runner_stored_without_context_is_listed(
+    client: httpx.AsyncClient, run: str, session_factory: SessionFactory
+) -> None:
+    async with session_factory() as db:
+        await db.execute(
+            text(
+                "INSERT INTO project.deferred_questions (id, task_run_id, iteration, "
+                "question, context_json, auto_decision_type, confidence, risk_level, "
+                "contingent_iterations) VALUES (:id, :run, 1, 'q', NULL, 'proceeded', "
+                "0.5, 'low', NULL)"
+            ),
+            {"id": f"dq-{uuid.uuid4()}", "run": run.rpartition("/")[2]},
+        )
+        await db.commit()
+
+    [question] = await _call(client, "GET", f"{run}/deferred-questions", 200)
+
+    assert question["context_json"] == "{}"
+    assert question["contingent_iterations"] == "[]"
+
+
+@pytest.mark.asyncio
+async def test_a_session_is_started_ended_and_listed(
+    client: httpx.AsyncClient, run: str
+) -> None:
+    path = f"{run}/sessions"
+    start = {"session_number": 2, "started_at": "2026-01-01T10:00:00Z"}
+    started = await _call(client, "POST", path, 201, start)
+    assert started["task_run_id"] == run.rpartition("/")[2]
+    assert started["ended_at"] is None
+
+    end = {"ended_at": "2026-01-01T10:01:30Z", "output_summary": "done"}
+    ended = await _call(client, "PUT", f"{path}/2", 200, end)
+
+    assert ended["id"] == started["id"]
+    assert (ended["duration_seconds"], ended["output_summary"]) == (90, "done")
+    assert await _call(client, "GET", path, 200) == [ended]
+    assert (await _call(client, "GET", run, 200))["sessions_count"] == 2
+    await _call(client, "PUT", f"{path}/3", 404, end)
+
+
+@pytest.mark.asyncio
+async def test_an_automation_is_recorded_and_gives_the_step_progress(
+    client: httpx.AsyncClient, run: str
+) -> None:
+    progress = f"{run}/steps/any/progress"
+    before = await _call(client, "GET", progress, 200)
+    assert (before["phase"], before["substep"]) == ("running", "task")
+    assert before["is_running"] is True
+
+    path = f"{run}/automations"
+    created = await _call(client, "POST", path, 201, {"workflow_name": "login"})
+    assert created["automation_status"] == "running"
+    during = await _call(client, "GET", progress, 200)
+    assert (during["substep"], during["is_running"]) == ("login", True)
+
+    end = {
+        "ended_at": "2026-01-01T10:00:00Z",
+        "duration_ms": 1234,
+        "automation_status": "failed",
+        "success": False,
+        "error_message": "no match",
+        "actions_summary": "3 clicks",
+    }
+    ended = await _call(client, "PUT", f"{path}/{created['id']}", 200, end)
+
+    assert (ended["success"], ended["duration_ms"]) == (False, 1234)
+    assert await _call(client, "GET", path, 200) == [ended]
+    after = await _call(client, "GET", progress, 200)
+    assert after["phase"] == "failed"
+    assert after["error"] == "no match"
+    assert after["message"] == "3 clicks"
+    assert after["elapsed_ms"] == 1234
+    assert after["is_running"] is False
+    await _call(client, "PUT", f"{path}/{uuid.uuid4()}", 404, end)
+
+
+@pytest.mark.asyncio
+async def test_a_verification_result_sent_again_replaces_the_first(
+    client: httpx.AsyncClient, run: str
+) -> None:
+    def result(iteration: int, passed: int) -> dict[str, Any]:
+        return {
+            "iteration": iteration,
+            "result": {
+                "iteration": iteration,
+                "all_passed": passed == 2,
+                "total_steps": 2,
+                "passed_steps": passed,
+                "failed_steps": 2 - passed,
+                "total_duration_ms": 5,
+            },
+        }
+
+    path = f"{run}/verification-results"
+    first = {"results": [result(1, 1), result(2, 1)]}
+    sent = await _call(client, "POST", path, 201, first)
+    [again] = await _call(client, "POST", path, 201, {"results": [result(2, 2)]})
+
+    listed = await _call(client, "GET", path, 200)
+
+    assert again["id"] == sent[1]["id"]
+    assert [r["all_passed"] for r in listed["results"]] == [False, True]
+    assert listed["results"][1]["result_json"]["passed_steps"] == 2
+    assert (listed["passed_iterations"], listed["failed_iterations"]) == (1, 1)
