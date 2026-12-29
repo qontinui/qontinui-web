@@ -34,7 +34,7 @@ def _resolve(tmp_path: Path, pin: str) -> subprocess.CompletedProcess[str]:
     translate the cwd.
     """
     shutil.copy(SCRIPT, tmp_path)
-    (tmp_path / "pin").write_text(pin)
+    (tmp_path / "pin").write_text(pin, encoding="utf-8")
     return subprocess.run(
         ["bash", SCRIPT.name, "--pin-file", "pin"],
         cwd=tmp_path,
@@ -66,11 +66,15 @@ def _unpinned(text: str) -> list[str]:
 
 
 def test_the_runner_lane_pin_equals_the_deploy_pin(tmp_path: Path) -> None:
-    resolved = _resolve(tmp_path, (ROOT / "frontend/cloud-control.pin").read_text())
+    resolved = _resolve(
+        tmp_path, (ROOT / "frontend/cloud-control.pin").read_text(encoding="utf-8")
+    )
     assert resolved.returncode == 0, resolved.stderr
     rows = [
         line.split("#")[0].split()
-        for line in (ROOT / ".github/sibling-pins.conf").read_text().splitlines()
+        for line in (ROOT / ".github/sibling-pins.conf")
+        .read_text(encoding="utf-8")
+        .splitlines()
     ]
     assert [row[1:] for row in rows if row[:1] == [REPO]] == [
         [resolved.stdout.strip()]
@@ -78,7 +82,7 @@ def test_the_runner_lane_pin_equals_the_deploy_pin(tmp_path: Path) -> None:
 
 
 def test_the_runner_lane_reads_its_pin_file() -> None:
-    manifest = tomllib.loads((ROOT / ".qontinui/ci.toml").read_text())
+    manifest = tomllib.loads((ROOT / ".qontinui/ci.toml").read_text(encoding="utf-8"))
     assert [s["pin"] for s in manifest["siblings"] if s["repo"] == REPO] == ["pin-file"]
 
 
@@ -86,7 +90,7 @@ def test_no_workflow_checks_out_cloud_control_or_the_core_repo_unpinned() -> Non
     bad = {
         path.relative_to(ROOT).as_posix(): found
         for path in _workflow_files()
-        if (found := _unpinned(path.read_text()))
+        if (found := _unpinned(path.read_text(encoding="utf-8")))
     }
     assert not bad, (
         "check cloud-control out with .github/scripts/cloud-control-pin.sh --clone; "
@@ -95,12 +99,14 @@ def test_no_workflow_checks_out_cloud_control_or_the_core_repo_unpinned() -> Non
 
 
 def test_a_pull_request_that_edits_a_pin_user_runs_this_module() -> None:
-    on = yaml.safe_load((ROOT / ".github/workflows/backend-ci.yml").read_text())[True]
+    on = yaml.safe_load(
+        (ROOT / ".github/workflows/backend-ci.yml").read_text(encoding="utf-8")
+    )[True]
     paths = on["pull_request"]["paths"]
     users = [
         path.relative_to(ROOT).as_posix()
         for path in _workflow_files()
-        if "cloud-control-pin.sh" in path.read_text()
+        if "cloud-control-pin.sh" in path.read_text(encoding="utf-8")
     ]
     assert len(users) > 5
     needed = {*users, ".qontinui/ci.toml", ".github/sibling-pins.conf"}
