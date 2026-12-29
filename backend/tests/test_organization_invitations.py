@@ -179,6 +179,33 @@ async def test_a_failed_send_keeps_the_invitation_and_says_so(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("renewed", [False, True])
+async def test_no_transaction_is_open_while_the_email_is_sent(
+    world: SimpleNamespace, renewed: bool
+):
+    """A slow mail server must not keep a pooled database connection busy."""
+    if renewed:
+        await world.make_invitation()
+    open_while_sending: list[bool] = []
+
+    async def send(**_: object) -> bool:
+        open_while_sending.append(world.db.in_transaction())
+        return True
+
+    world.send_email.side_effect = send
+
+    response = await world.invite()
+
+    assert response.status_code == 201, response.text
+    assert open_while_sending == [False]
+    invitation = response.json()
+    assert invitation["id"]
+    assert invitation["created_at"]
+    assert invitation["accepted_at"] is None
+    assert invitation["is_accepted"] is False
+
+
+@pytest.mark.asyncio
 async def test_inviting_again_renews_the_invitation_and_sends_again(
     world: SimpleNamespace,
 ):

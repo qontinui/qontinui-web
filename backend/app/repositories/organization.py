@@ -357,7 +357,6 @@ class InvitationRepository:
         )
         db.add(invitation)
         await db.commit()
-        await db.refresh(invitation)
         return invitation
 
     async def renew(

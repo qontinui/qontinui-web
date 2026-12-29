@@ -6,6 +6,7 @@ can only read ``.github/sibling-pins.conf``, so that file carries a copy.
 """
 
 import re
+import shutil
 import subprocess
 import tomllib
 from pathlib import Path
@@ -17,6 +18,11 @@ ROOT = Path(__file__).resolve().parents[2]
 REPO = "qontinui/qontinui-cloud-control"
 SCRIPT = ROOT / ".github/scripts/cloud-control-pin.sh"
 SHA = "0123456789abcdef0123456789abcdef01234567"
+# Resolved through PATH: Windows looks for a bare "bash" in System32 first, and
+# finds the one of WSL there.
+BASH = shutil.which("bash")
+
+needs_bash = pytest.mark.skipif(BASH is None, reason="runs the script under bash")
 
 # Either repo named as `<owner>/<repo>`, however the line spells the checkout: a
 # clone URL, `gh repo clone`, a loop item or an actions/checkout `repository:`.
@@ -27,8 +33,9 @@ _CLONE = re.compile(
 
 
 def _resolve(pin_file: Path) -> subprocess.CompletedProcess[str]:
+    assert BASH is not None
     return subprocess.run(
-        ["bash", str(SCRIPT), "--pin-file", str(pin_file)],
+        [BASH, str(SCRIPT), "--pin-file", str(pin_file)],
         capture_output=True,
         text=True,
         timeout=30,
@@ -56,6 +63,7 @@ def _unpinned(text: str) -> list[str]:
     return bad
 
 
+@needs_bash
 def test_the_runner_lane_pin_equals_the_deploy_pin() -> None:
     resolved = _resolve(ROOT / "frontend/cloud-control.pin")
     assert resolved.returncode == 0, resolved.stderr
@@ -89,7 +97,7 @@ def test_a_pull_request_that_edits_a_pin_user_runs_this_module() -> None:
     on = yaml.safe_load((ROOT / ".github/workflows/backend-ci.yml").read_text())[True]
     paths = on["pull_request"]["paths"]
     users = [
-        str(path.relative_to(ROOT))
+        path.relative_to(ROOT).as_posix()
         for path in _workflow_files()
         if "cloud-control-pin.sh" in path.read_text()
     ]
@@ -127,12 +135,14 @@ def test_the_scan_ignores_other_repos_and_comments(line: str) -> None:
     assert _unpinned(line) == []
 
 
+@needs_bash
 def test_the_pin_is_read_past_comments(tmp_path: Path) -> None:
     pin = tmp_path / "pin"
     pin.write_text(f"# why\n\n{SHA}  # note\n")
     assert _resolve(pin).stdout.strip() == SHA
 
 
+@needs_bash
 @pytest.mark.parametrize("body", ["# nothing\n", "main\n", f"{SHA}\n{SHA}\n", SHA[:12]])
 def test_anything_but_one_full_sha_is_refused(tmp_path: Path, body: str) -> None:
     pin = tmp_path / "pin"
@@ -140,3 +150,4 @@ def test_anything_but_one_full_sha_is_refused(tmp_path: Path, body: str) -> None
     result = _resolve(pin)
     assert result.returncode == 1
     assert result.stdout == ""
+    assert "must hold exactly one full" in result.stderr
