@@ -10,7 +10,8 @@
  *    local dev stack.
  *  - `IMAGE_STORAGE_ORIGINS`: a comma-separated list of exact origins, for a
  *    deployment that keeps files in a bucket or behind a CDN
- *    (`https://<bucket>.s3.<region>.amazonaws.com`). Read at BUILD time.
+ *    (`https://<bucket>.s3.amazonaws.com`: signed URLs carry no region). Read at
+ *    BUILD time.
  *
  * There is deliberately no built-in bucket name and no wildcard. Anyone can
  * register a bucket under a shared storage domain, so `*.amazonaws.com`, or the
@@ -19,9 +20,11 @@
 
 import { DEV_DEFAULTS } from "./backend-rewrite.mjs";
 
-/** Origins only the policy allows: Google Analytics sends some hits as images
- *  on marketing pages (`src/components/marketing-analytics.tsx`). Markdown
- *  never loads from them. */
+/**
+ * Origins only the policy allows, for the Google Analytics tag on marketing
+ * pages (`src/components/marketing-analytics.tsx`). Markdown never loads from
+ * them.
+ */
 const ANALYTICS_SOURCES = [
   "https://*.google-analytics.com",
   "https://*.googletagmanager.com",
@@ -74,9 +77,12 @@ export function imageStorageOrigins(env = process.env) {
  * screenshots and uploads through both.
  *
  * Sent as `Content-Security-Policy-Report-Only`: the browser loads everything
- * and only reports what this would have blocked. The reports reach the in-house
- * telemetry through the client beacon (`src/lib/telemetry/beacon.ts`). There is
- * no `report-uri`, because a browser puts the page's full address in such a
+ * and only reports what this would have blocked. The client beacon
+ * (`src/lib/telemetry/beacon.ts`) sends the reports to the in-house telemetry,
+ * whose window lists the hosts. It sees a part of them: page loads it is on for
+ * and samples, from when it starts, which is after hydration. So "no reports"
+ * does not by itself show that the policy can be enforced. There is no
+ * `report-uri`, because a browser puts the page's full address in such a
  * report, and some of our addresses carry a token.
  */
 export function pageImagePolicy(origins) {

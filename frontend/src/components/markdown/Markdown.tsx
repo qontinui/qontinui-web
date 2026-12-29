@@ -51,10 +51,11 @@ function markImagesInLinks() {
 const REHYPE_PLUGINS: Options["rehypePlugins"] = [markImagesInLinks];
 const DEFAULT_REMARK_PLUGINS: Options["remarkPlugins"] = [remarkGfm];
 
-const Image: Components["img"] = ({ src, alt, node }) => (
+const Image: Components["img"] = ({ src, alt, title, node }) => (
   <MarkdownImage
     src={typeof src === "string" ? src : undefined}
     alt={alt}
+    title={title}
     inLink={Boolean(node?.properties?.[IN_LINK])}
   />
 );

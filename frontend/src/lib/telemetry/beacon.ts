@@ -645,7 +645,8 @@ function handleRejection(ev: PromiseRejectionEvent): void {
 
 function handleCspViolation(ev: SecurityPolicyViolationEvent): void {
   // A report-only policy blocked nothing (`next.config.mjs` sends one for
-  // images). It is a measurement, so Sentry, which is for incidents, is not told.
+  // images). It is a measurement: Sentry, which is for incidents, is not told,
+  // and the ingest does not count a ``report_only`` event as one.
   const reportOnly = ev.disposition === "report";
   capture(
     {
@@ -653,7 +654,7 @@ function handleCspViolation(ev: SecurityPolicyViolationEvent): void {
       error_name: "SecurityPolicyViolation",
       error_message_norm: `SecurityPolicyViolation:${ev.violatedDirective || "unknown"}`,
       request_host: scrubHost(ev.blockedURI || ""),
-      failure_class: "opaque",
+      failure_class: reportOnly ? "report_only" : "opaque",
     },
     reportOnly ? transmitInhouse : transmit
   );
