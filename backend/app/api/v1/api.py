@@ -84,6 +84,7 @@ from app.api.v1.endpoints import (
     issues,
     library,
     memory,
+    memory_redaction_sweep,
     notifications,
     operations,
     organizations,
@@ -510,6 +511,9 @@ api_router.include_router(
 # Tenant agentic memory — write/query/supersede/stats over
 # coord.memory_records (plan 2026-07-10-tenant-agentic-memory, Phase 1).
 api_router.include_router(memory.router, prefix="/memory", tags=["memory"])
+api_router.include_router(
+    memory_redaction_sweep.router, prefix="/memory", tags=["memory"]
+)
 # Content-addressed image store — web.image_assets + web.image_slot_candidates
 # under the memory endpoints' device-JWT tenant (plan
 # 2026-10-13-image-generation-and-visual-judgment, Phase 13).
