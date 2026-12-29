@@ -56,7 +56,10 @@ export interface VolumeGrade {
    * healthy inodes never turn an unread disk green.
    */
   worst: VolumeSeverity | null;
-  /** Which resource is low, or `null` when none is known to be. */
+  /**
+   * Which resource is low, or `null` when none is known to be. A read-only
+   * volume is never low on space: nothing can write to it.
+   */
   lowOn: string | null;
 }
 
@@ -65,13 +68,13 @@ export function gradeVolume(v: VolumeReading): VolumeGrade {
   const inodes = volumeInodeSeverity(v);
   const isLow = (s: VolumeSeverity | null) => s === "warn" || s === "critical";
   const low = [
-    ...(isLow(bytes) ? ["space"] : []),
+    ...(isLow(bytes) && v.read_only !== true ? ["space"] : []),
     ...(isLow(inodes) ? ["inodes"] : []),
   ];
   const worst =
     bytes === "critical" || inodes === "critical"
       ? "critical"
-      : low.length > 0
+      : inodes === "warn"
         ? "warn"
         : bytes;
   return {

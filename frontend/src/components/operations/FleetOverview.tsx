@@ -38,6 +38,7 @@ import {
 } from "./devOpsHeadline";
 import { FAILURE_SENTENCE_WITHHELD } from "./presentedFailure";
 import {
+  anyVolumeReported,
   resolveMachineVolumes,
   tightestVolume,
   volumesReliabilityWarning,
@@ -692,10 +693,11 @@ export function FleetOverview({
    * number that actually predicts the next "0 bytes free" incident. Never
    * renders `0 B` and never renders green without a reading behind it.
    *
-   * The two no-number cases are LABELLED DIFFERENTLY, because this badge is the
+   * The no-number cases are LABELLED DIFFERENTLY, because this badge is the
    * first thing an operator looks at and they are different facts: "not read"
    * (the fleet-volumes read did not answer — says nothing about any disk) vs
-   * "none reported" (the read answered, and no device has telemetry yet).
+   * "none reported" (the read answered, and no device has telemetry yet) vs
+   * "unknown" (rows were reported, and none is a disk whose bytes were read).
    * Collapsing both into "unknown" is the same conflation the parse layer was
    * fixed for.
    */
@@ -1043,7 +1045,9 @@ export function FleetOverview({
                     ? "not read"
                     : volumesWarning
                       ? "partial read"
-                      : "none reported"
+                      : anyVolumeReported(volumes)
+                        ? "unknown"
+                        : "none reported"
               }
               variant={
                 worstSeverity === "critical"

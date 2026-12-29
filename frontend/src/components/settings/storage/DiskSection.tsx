@@ -209,7 +209,7 @@ function VolumeRow({ reading }: { reading: VolumeReading }) {
               stale ? " (stale)" : ""
             }`}
       </p>
-      <VolumeInodeLine volume={reading} grade={grade} />
+      <VolumeInodeLine volume={reading} grade={grade} withReason />
     </div>
   );
 }

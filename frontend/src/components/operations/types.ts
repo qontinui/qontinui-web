@@ -625,6 +625,8 @@ export interface VolumeReading {
    * Read here for temp mounts only (`volumeGrade.ts`).
    */
   projected_danger?: boolean | null;
+  /** `true` for a volume nothing can write to; `null` or absent is unknown. */
+  read_only?: boolean | null;
   /** Coord's inode grade. Absent means unknown, never healthy. */
   inode_grade?: InodeGrade;
   inodes_total?: number | null;
