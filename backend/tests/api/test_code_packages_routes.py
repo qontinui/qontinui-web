@@ -643,6 +643,30 @@ async def test_a_package_deleted_just_before_a_later_write_answers_404(
 
 
 @pytest.mark.asyncio
+async def test_a_package_deleted_while_its_new_version_is_reloaded_answers_404(
+    async_db_session: AsyncSession,
+    test_user: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The reload after the insert fails with another error than an update."""
+    async with _committing_client(async_db_session, test_user) as (client, db):
+        package_id = await _create_owned_package(client)
+        real_refresh = db.refresh
+
+        async def _deleted_first(instance: object) -> None:
+            await _delete_unseen(db, CodePackage, package_id)
+            await real_refresh(instance)
+
+        monkeypatch.setattr(db, "refresh", _deleted_first)
+        resp = await client.post(
+            f"{PREFIX}/packages/{package_id}/versions", json=_version_body()
+        )
+
+    assert resp.status_code == 404, resp.text
+    assert resp.json()["message"] == "Package not found"
+
+
+@pytest.mark.asyncio
 async def test_a_lost_version_of_a_package_that_exists_is_not_a_404(
     async_db_session: AsyncSession,
     test_user: User,
