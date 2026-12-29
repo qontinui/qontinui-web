@@ -802,7 +802,13 @@ describe("enrichElement — stacking, visibility and text overflow", () => {
     expect(el.occluded_by).toBe("terminal-zone-minimap");
   });
 
-  it("emits scroll_width_px only when content actually exceeds the box", () => {
+  it("emits scroll_width_px whenever both widths were measured", () => {
+    const widthOf = (state: Record<string, unknown>): unknown => {
+      const el: Record<string, unknown> = { id: "el", tagName: "span", state };
+      enrichElement(el);
+      return el.scroll_width_px;
+    };
+
     const truncated: Record<string, unknown> = {
       id: "truncated",
       tagName: "span",
@@ -816,16 +822,23 @@ describe("enrichElement — stacking, visibility and text overflow", () => {
     expect(truncated.scroll_width_px).toBe(160);
     expect(truncated.text_overflow).toBe("ellipsis");
 
-    // Content that fits carries no information — and the Rust side reads
-    // absence as "not measured", so writing equal values everywhere would
-    // bloat every snapshot to say nothing.
-    const fits: Record<string, unknown> = {
-      id: "fits",
-      tagName: "span",
-      state: { scrollWidth: 40, clientWidth: 80 },
-    };
-    enrichElement(fits);
-    expect(fits.scroll_width_px).toBeUndefined();
+    // A fitting element must carry its width: absence reads as "not measured".
+    expect(widthOf({ scrollWidth: 40, clientWidth: 80 })).toBe(40);
+    // 0/0 (an inline box) is no measurement; sent as 0 it would pass.
+    expect(widthOf({ scrollWidth: 0, clientWidth: 0 })).toBeUndefined();
+    // A zero-width box with content is a real overflow.
+    expect(widthOf({ scrollWidth: 100, clientWidth: 0 })).toBe(100);
+
+    for (const state of [
+      { scrollWidth: 40 },
+      { clientWidth: 80 },
+      { scrollWidth: Number.NaN, clientWidth: 80 },
+      { scrollWidth: Number.POSITIVE_INFINITY, clientWidth: 80 },
+      { scrollWidth: 40, clientWidth: Number.NaN },
+      { scrollWidth: 40, clientWidth: Number.POSITIVE_INFINITY },
+    ]) {
+      expect(widthOf(state)).toBeUndefined();
+    }
   });
 
   it("does not clobber fields a snapshot source already set", () => {
