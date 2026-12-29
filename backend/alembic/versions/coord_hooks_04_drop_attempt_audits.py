@@ -1,7 +1,7 @@
 """coord — DROP coord.attempt_audits (the dead preview-verify verdict store)
 
 Revision ID: coord_hooks_04_drop_attempt_audits
-Revises: coord_conditions_04_kinds_and_builds
+Revises: coord_harness_01
 Create Date: 2026-11-09
 
 Phase 6 of plan
@@ -51,7 +51,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coord_hooks_04_drop_attempt_audits"
-down_revision: str | Sequence[str] | None = "coord_conditions_04_kinds_and_builds"
+down_revision: str | Sequence[str] | None = "coord_harness_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
