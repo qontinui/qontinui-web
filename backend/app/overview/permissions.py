@@ -241,11 +241,12 @@ async def get_overview_principal(
       expired, foreign issuer, no ``user_id``, the owning user missing or
       inactive) propagates the verifier's 401, or its 503 when coord's JWKS
       cannot be fetched (inside the 30-second forced-refresh window a key-id
-      miss is served from the cache and answers 401 instead). A token without
-      a usable ``device_id`` is a 401 too. One refusal is re-stated:
-      ``failed_verification`` (an unparseable bearer, or one with no ``kid``)
-      answers ``authentication_required`` / ``sign_in``, as deps' dual-auth
-      path answers it, while ``foreign_issuer`` keeps ``report_defect``.
+      miss is answered from the cached set, as a 401, unless the last fetch
+      failed). A token without a usable ``device_id`` is a 401 too. One
+      refusal is re-stated: ``failed_verification`` (an unparseable bearer,
+      or one with no ``kid``) answers ``authentication_required`` /
+      ``sign_in``, as deps' dual-auth path answers it, while
+      ``foreign_issuer`` keeps ``report_defect``.
     * A verified token that is not a DEVICE principal (``sub_type`` other than
       ``device``: an agent credential, a service token, a capability grant) is
       a 403 ``not_a_device_principal``, decided here, before anything is

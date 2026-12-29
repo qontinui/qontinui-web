@@ -54,7 +54,7 @@ from jwt.exceptions import (
 
 from app.core.config import cognito_issuer_setting_name, settings
 from app.services.coord_jwks import COORD_KID_PREFIX
-from app.services.jwks_cache import JWKSCache
+from app.services.jwks_cache import JWKSCache, http_phase_timeout_s
 
 logger = structlog.get_logger(__name__)
 
@@ -160,6 +160,11 @@ class CognitoJWKSClient(JWKSCache[CognitoJWKSUnavailableError]):
     present in it forces a single re-fetch (absorbs Cognito key rotation),
     then the token is rejected if the key is still absent. A request the
     cached set can answer never waits for a fetch.
+
+    With no set yet, a failed fetch does not hold off the next one: a request
+    waits for a new fetch, shared with whoever else asks meanwhile. A refusal
+    here is a 401, which the web app may read as the end of the session, so
+    one failed fetch after a restart must not refuse every user for 10 s.
     """
 
     _unavailable_error = CognitoJWKSUnavailableError
@@ -179,6 +184,7 @@ class CognitoJWKSClient(JWKSCache[CognitoJWKSUnavailableError]):
             refresh_after_s=None,
             fetch_wait_s=fetch_wait_s,
             forced_cooldown_s=_FORCED_REFRESH_COOLDOWN_S,
+            hold_off_without_set=False,
         )
         self._issuer = issuer.rstrip("/")
         self._allowed_audiences = set(allowed_audiences)
@@ -226,7 +232,9 @@ class CognitoJWKSClient(JWKSCache[CognitoJWKSUnavailableError]):
         try:
             async with (
                 asyncio.timeout(self._http_timeout_s),
-                httpx.AsyncClient(timeout=self._http_timeout_s) as c,
+                httpx.AsyncClient(
+                    timeout=http_phase_timeout_s(self._http_timeout_s)
+                ) as c,
             ):
                 resp = await c.get(url)
         except (httpx.HTTPError, TimeoutError) as exc:
@@ -262,7 +270,7 @@ class CognitoJWKSClient(JWKSCache[CognitoJWKSUnavailableError]):
         logger.info(
             "cognito_jwks_fetched",
             jwks_url=self._jwks_url,
-            key_count=len(jwks.get("keys", [])),
+            jwk_count=len(jwks.get("keys", [])),
             forced=forced,
         )
 
@@ -276,8 +284,13 @@ class CognitoJWKSClient(JWKSCache[CognitoJWKSUnavailableError]):
         # ``usable_for_s`` is always None here: the set has no maximum age.
         logger.warning(
             "cognito_jwks_refresh_failed",
-            keys_age_s=round(keys_age_s),
+            jwks_age_s=round(keys_age_s),
             **cognito_jwks_failure_log_fields(refusal),
+        )
+
+    def _on_fetch_failed(self, refusal: CognitoJWKSUnavailableError) -> None:
+        logger.warning(
+            "cognito_jwks_fetch_failed", **cognito_jwks_failure_log_fields(refusal)
         )
 
     async def _get_jwks(self, *, force_refresh: bool) -> dict[str, Any]:
