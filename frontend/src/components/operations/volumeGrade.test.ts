@@ -82,6 +82,22 @@ describe("gradeVolume", () => {
     );
     expect(gradeVolume(temp({ projected_danger: null })).bytes).toBeNull();
   });
+
+  it("grades a small disk's bytes by coord's verdict, not the disk bands", () => {
+    const esp = (over: Partial<VolumeReading>) =>
+      gradeVolume(disk({ total_bytes: GIB, free_bytes: 0.9 * GIB, ...over }))
+        .bytes;
+    const danger_bar = "scaled_floor";
+    expect(esp({ danger_bar, projected_danger: false })).toBe("ok");
+    expect(esp({ danger_bar, projected_danger: true })).toBe("critical");
+    expect(
+      esp({ danger_bar: "read_only_unknown", projected_danger: null })
+    ).toBeNull();
+    // A full-size disk keeps the bands whatever coord's verdict is.
+    expect(esp({ danger_bar: "reserve", projected_danger: false })).toBe(
+      "critical"
+    );
+  });
 });
 
 describe("inodeText", () => {

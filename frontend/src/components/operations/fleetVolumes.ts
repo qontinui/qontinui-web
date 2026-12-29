@@ -36,7 +36,7 @@ import type {
   MachineVolumes,
   VolumeReading,
 } from "./types";
-import { isTempVolume } from "./volumeGrade";
+import { isSmallDisk, isTempVolume, volumeByteSeverity } from "./volumeGrade";
 
 /**
  * What the last `GET /operations/fleet/volumes` produced.
@@ -111,6 +111,7 @@ export function toVolumeReading(raw: unknown): VolumeReading | null {
     purpose: stringOrNull(raw.purpose),
     projected_danger:
       typeof raw.projected_danger === "boolean" ? raw.projected_danger : null,
+    danger_bar: stringOrNull(raw.danger_bar),
     read_only: typeof raw.read_only === "boolean" ? raw.read_only : null,
     inode_grade: toInodeGrade(raw.inode_grade),
     inodes_total: numberOrNull(raw.inodes_total),
@@ -519,25 +520,34 @@ export function resolveMachineVolumes(
 /**
  * The TIGHTEST volume anywhere in the fetched fleet — the number that actually
  * predicts the next "0 bytes free" incident. `null` when the read did not
- * answer or no device has reported, which the caller renders as `unknown`
- * (never `0 B`, never green).
+ * answer, or when it reported no writable disk whose space could be graded. The
+ * caller words those cases differently (never `0 B`, never green).
  *
  * Temp mounts are left out: a small one would win on size alone, and coord's
  * own `s12` alert reports one that fills up. So are read-only volumes: nothing
  * can write to one, so its free bytes (often 0 on a mounted image) predict no
- * incident.
+ * incident. A small disk that coord does not call in danger is named only when
+ * there is no larger disk to name, because it too would win on size alone.
  */
 export function tightestVolume(fetched: VolumesFetch): VolumeReading | null {
   if (fetched.state !== "ok") return null;
   let worst: VolumeReading | null = null;
+  let healthySmall: VolumeReading | null = null;
+  const tighter = (v: VolumeReading, than: VolumeReading | null) =>
+    than === null || v.free_bytes < than.free_bytes ? v : than;
   for (const entry of fetched.byDevice.values()) {
     for (const v of entry.volumes) {
       if (isTempVolume(v) || v.read_only === true) continue;
-      if (!Number.isFinite(v.free_bytes)) continue;
-      if (worst === null || v.free_bytes < worst.free_bytes) worst = v;
+      const severity = volumeByteSeverity(v);
+      if (severity === null) continue;
+      if (isSmallDisk(v) && severity === "ok") {
+        healthySmall = tighter(v, healthySmall);
+      } else {
+        worst = tighter(v, worst);
+      }
     }
   }
-  return worst;
+  return worst ?? healthySmall;
 }
 
 // ---------------------------------------------------------------------------
