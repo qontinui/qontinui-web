@@ -39,7 +39,7 @@ const SENTENCES: Record<Reason, string> = {
   asset_changed:
     "The installer changed after we checked it, so it is not offered.",
   asset_recheck_failed:
-    "GitHub could not confirm that the installer is unchanged. Please try again in a few minutes.",
+    "GitHub did not answer when we checked the installer once more, so nothing was downloaded. Please try again in a few minutes.",
 };
 
 /**

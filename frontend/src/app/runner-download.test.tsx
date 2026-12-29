@@ -26,6 +26,14 @@ const FILE = "Qontinui.Runner_1.0.14_x64-setup.exe";
 const SHA256 = RUNNER_RELEASE_STUB.sha256!;
 const SIGNED = /installer Qontinui's release process signed, version 1\.0\.14/;
 
+const previous = {
+  version: "1.0.12",
+  published_at: "2026-05-01T00:00:00Z",
+  sha256: "ab".repeat(32),
+  asset_name: "Qontinui.Runner_1.0.12_x64-setup.exe",
+  notes_url: "https://github.com/qontinui/qontinui-runner/releases/tag/v1.0.12",
+};
+
 let viewport: MatchMediaStub;
 
 function visit({
@@ -88,6 +96,19 @@ describe.each([
       RUNNER_RELEASE_STUB.html_url
     );
     expect(document.querySelector('a[href$="/releases"]')).toBeNull();
+  });
+
+  it("has the file checked before it is run", async () => {
+    visit({ Page });
+    await downloadLink();
+    const steps = screen
+      .getAllByRole("listitem")
+      .map((item) => item.textContent ?? "");
+    const check = steps.findIndex((step) => /Compare its SHA-256/.test(step));
+    expect(check).toBeGreaterThan(-1);
+    expect(steps.findIndex((step) => /Run the installer/.test(step))).toBe(
+      check + 1
+    );
   });
 
   it("copies the SHA-256", async () => {
@@ -166,14 +187,6 @@ describe.each([
   );
 
   it("lists earlier verified releases", async () => {
-    const previous = {
-      version: "1.0.12",
-      published_at: "2026-05-01T00:00:00Z",
-      sha256: "ab".repeat(32),
-      asset_name: "Qontinui.Runner_1.0.12_x64-setup.exe",
-      notes_url:
-        "https://github.com/qontinui/qontinui-runner/releases/tag/v1.0.12",
-    };
     visit({ Page, release: { previous: [previous] } });
     const list = (
       await screen.findByText("Previous verified releases")
@@ -184,6 +197,27 @@ describe.each([
       "href",
       previous.notes_url
     );
+  });
+
+  it("offers the way back when the newest release was withdrawn", async () => {
+    visit({
+      Page,
+      release: {
+        available: false,
+        assets: [],
+        reason: "verified_release_withdrawn",
+        previous: [previous],
+      },
+    });
+    const list = (
+      await screen.findByText("Previous verified releases")
+    ).closest("details");
+    expect(list).toHaveAttribute("open");
+    expect(within(list!).getByText(previous.sha256)).toBeInTheDocument();
+    expect(screen.getByText(/may be the withdrawn version/)).toHaveTextContent(
+      /go back to an earlier verified release/
+    );
+    expect(screen.queryByText(/are unaffected/)).toBeNull();
   });
 
   it("explains a missing installer and looks again on request", async () => {
@@ -203,6 +237,7 @@ describe.each([
     ).toBeInTheDocument();
     expect(screen.getByText(/^Last checked/)).toBeInTheDocument();
     expect(screen.queryByText(/Latest version/)).toBeNull();
+    expect(screen.queryByText("Installation Instructions")).toBeNull();
     expect(screen.queryByRole("link", { name: /^download for/i })).toBeNull();
 
     answer.mockImplementation(async () => Response.json(RUNNER_RELEASE_STUB));

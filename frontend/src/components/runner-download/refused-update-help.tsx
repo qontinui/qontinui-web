@@ -47,7 +47,8 @@ export function RefusedUpdateHelp({
         <p>
           The safe next step is to install the verified version offered on this
           page. If none is offered right now, keep the runner you have and check
-          back later. Do not install an update from anywhere else.
+          back later. Do not install an update from anywhere this page does not
+          link to.
         </p>
       </div>
     </section>

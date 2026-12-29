@@ -32,20 +32,22 @@ export default function DownloadPage() {
       </section>
 
       {/* Installation Instructions */}
-      <section className="container mx-auto px-4 py-12">
-        <div className="max-w-4xl mx-auto">
-          <h2 className="text-2xl font-bold mb-6 text-foreground">
-            Installation Instructions
-          </h2>
-          <InstallSteps />
-          <Link
-            href="/docs/runner/installation"
-            className="mt-6 inline-block text-primary hover:text-primary/80 font-semibold underline"
-          >
-            Detailed installation guide
-          </Link>
-        </div>
-      </section>
+      {lookup.release?.available && (
+        <section className="container mx-auto px-4 py-12">
+          <div className="max-w-4xl mx-auto">
+            <h2 className="text-2xl font-bold mb-6 text-foreground">
+              Installation Instructions
+            </h2>
+            <InstallSteps />
+            <Link
+              href="/docs/runner/installation"
+              className="mt-6 inline-block text-primary hover:text-primary/80 font-semibold underline"
+            >
+              Detailed installation guide
+            </Link>
+          </div>
+        </section>
+      )}
 
       {/* System Requirements */}
       <section className="bg-muted py-16">

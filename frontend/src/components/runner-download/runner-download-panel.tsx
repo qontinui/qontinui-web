@@ -73,6 +73,7 @@ export function RunnerDownloadPanel({
       <Unavailable
         reason={release?.reason}
         checkedAt={release?.checked_at}
+        previous={release?.previous ?? []}
         retry={lookAgain}
       />
     );
@@ -83,6 +84,7 @@ export function RunnerDownloadPanel({
       <Unavailable
         reason={refused}
         checkedAt={release.checked_at}
+        previous={release.previous ?? []}
         retry={lookAgain}
       />
     );
@@ -138,12 +140,15 @@ function Panel({ children }: { children: ReactNode }) {
 function Unavailable({
   reason,
   checkedAt,
+  previous,
   retry,
 }: {
   reason: string | null | undefined;
   checkedAt: string | null | undefined;
+  previous: PreviousRunnerRelease[];
   retry: () => void;
 }) {
+  const withdrawn = reason === "verified_release_withdrawn";
   return (
     <Panel>
       <h2 className="text-lg font-semibold text-foreground">
@@ -152,7 +157,12 @@ function Unavailable({
       <div className="space-y-2 text-muted-foreground">
         <p>{runnerUnavailableSentence(reason)}</p>
         <p>
-          Runners you&apos;ve already installed are unaffected and keep working.
+          {withdrawn
+            ? "Runners you've already installed keep working, but one of them may be the withdrawn version."
+            : "Runners you've already installed are unaffected and keep working."}
+          {withdrawn &&
+            previous.length > 0 &&
+            " You can go back to an earlier verified release below."}
         </p>
         {checkedAt && (
           <p className="text-sm">
@@ -161,10 +171,15 @@ function Unavailable({
           </p>
         )}
       </div>
-      <Button type="button" onClick={retry}>
+      <Button
+        type="button"
+        variant={withdrawn ? "outline" : "default"}
+        onClick={retry}
+      >
         <RefreshCw className="h-4 w-4" />
         Check again
       </Button>
+      <PreviousReleases releases={previous} open />
     </Panel>
   );
 }
@@ -290,14 +305,15 @@ function Verification({
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-brand-success" />
         <span>
           This is the installer Qontinui&apos;s release process signed, version{" "}
-          {release.version}.
+          {release.version}. We checked it against Qontinui&apos;s own signing
+          key.
         </span>
       </p>
       {asset.platform === "windows" && (
         <p>
           {release.authenticode
-            ? "Windows shows SignPath Foundation as the publisher. It may still warn you while that certificate is new."
-            : "Windows will say “Unknown publisher”. This is expected. Compare the file with the SHA-256 below before you run it."}
+            ? "Windows shows SignPath Foundation as the publisher. This is expected: it signs Qontinui's installers. Windows may still warn you while that certificate is new."
+            : "Windows will say “Unknown publisher”. This is expected, because the file has no Windows publisher certificate yet. Compare the file with the SHA-256 below before you run it."}
         </p>
       )}
       <div className="space-y-1">
@@ -375,10 +391,17 @@ function SignatureRecipe({
   );
 }
 
-function PreviousReleases({ releases }: { releases: PreviousRunnerRelease[] }) {
+function PreviousReleases({
+  releases,
+  open,
+}: {
+  releases: PreviousRunnerRelease[];
+  /** Shown without a click: they are all there is to download. */
+  open?: boolean;
+}) {
   if (releases.length === 0) return null;
   return (
-    <details className="border-t border-border pt-4 text-sm">
+    <details open={open} className="border-t border-border pt-4 text-sm">
       <summary className="cursor-pointer text-foreground">
         Previous verified releases
       </summary>

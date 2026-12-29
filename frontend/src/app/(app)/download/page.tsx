@@ -35,17 +35,19 @@ export default function DownloadPage() {
           <RunnerDownloadPanel lookup={lookup} page="app" />
 
           <div className="space-y-6">
-            <Card className="bg-background border-border">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-3">
-                  <CheckCircle2 className="w-5 h-5 text-green-500" />
-                  Installation Instructions
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <InstallSteps />
-              </CardContent>
-            </Card>
+            {lookup.release?.available && (
+              <Card className="bg-background border-border">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-3">
+                    <CheckCircle2 className="w-5 h-5 text-green-500" />
+                    Installation Instructions
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <InstallSteps />
+                </CardContent>
+              </Card>
+            )}
             <RefusedUpdateHelp
               id="could-not-be-verified"
               ready={!lookup.loading}
