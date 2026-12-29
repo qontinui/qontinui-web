@@ -31,7 +31,7 @@ Public surface (consumed by cloud-control):
   permission-check function. Last-write-wins (production: do not call
   multiple times; hot-reload: explicitly supported).
 * ``register_service(name, instance)`` — installs a named service slot
-  (e.g. ``"auth_analytics_aggregator"``). Last-write-wins, same caveat as
+  (no slot is registered today). Last-write-wins, same caveat as
   ``register_org_permission_check``.
 
 See ``tmp_cloud_control_carve_out.md`` §3 for the full design rationale.
