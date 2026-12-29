@@ -18,15 +18,17 @@ that model is already spent. Phase 3 books a **reservation** in
 ``coord.launch_ledger`` when it places a dispatch, before the session exists:
 
 * ``launcher`` is ``coord:<spawn_kind>``. ``reserved_until`` is set at booking
-  and cleared when the spawned session binds to the row, and a reservation past
-  that time holds no slot. A CHECK keeps ``reserved_until`` off every other
+  and cleared when the spawned session binds to the row. Where no session can
+  bind, it is moved to the run's expected end instead. A row past that time holds
+  no slot. A CHECK keeps ``reserved_until`` off every other
   launcher's row, because coord's reaper closes expired reservations and must
   never close a run it did not book.
 * ``model_family`` / ``model_basis``: the model the run was placed for, and how
   it was decided. ``unresolved`` says coord looked and found none; NULL says the
   row was written by something that records no model.
 * ``basis``: ``pinned`` when the frame carried the account, ``steered`` when only
-  the device was chosen and the account is the one the session reported.
+  the device was chosen. A steered row holds the account coord expected until the
+  session binds, and the account the session reported after that.
 * ``placement_verdict`` / ``launch_alternatives``: the budget answer at booking,
   and how many other placements would also have launched.
 * ``spawn_intent_id`` / ``crew_id``: links to tables that plan
@@ -40,7 +42,9 @@ existing row means the launcher recorded nothing.
 The two indexes serve the count coord takes under a lock before it books: open
 coord rows on one account, by ``account_hash``, or by device and label where no
 hash is known. Neither leads with ``tenant_id``, on purpose. A Claude account is
-one physical budget and the count is taken across tenants.
+one physical budget and the count is taken across tenants. Postgres uses them
+only for a query that spells out ``launcher LIKE 'coord:%'``; with a bound
+pattern or ``starts_with`` it cannot match the index predicate.
 
 What an observation row is
 ==========================
@@ -56,7 +60,9 @@ either for every model (``scope = 'account'``) or for one family
 * A CHECK ties ``model_family`` to the scope, so a row can neither name a model
   and hold the whole account nor claim a model scope and name none.
 * ``hold_until`` is at most 7 days after ``observed_at``, the longest usage
-  window there is. A misread reset time cannot hold an account for longer.
+  window there is. A misread reset time cannot hold an account for longer. The
+  writer must cap against the ``observed_at`` it stores: the default is the
+  transaction's start, so a cap computed from a later clock is refused.
 * ``source = 'drill'`` rows belong to a crew's drill. The crews plan's Phase 5
   adds ``crew_id`` here and the CHECK that a drill row carries one; no writer
   emits a drill row before that.
@@ -64,13 +70,20 @@ either for every model (``scope = 'account'``) or for one family
 Posture
 =======
 
-Additive. The new table has its constraints inline. The ALTER takes ACCESS
-EXCLUSIVE and scans the existing rows once to validate the CHECKs, which NULL
-passes; there is no rewrite. The two index builds block writes to the ledger
-while they scan it. The ledger holds one row per agent run, so both scans are
-short, and the wait for the lock is bounded by ``SET LOCAL lock_timeout = '3s'``
+Additive. The two ledger indexes come first, built ``CONCURRENTLY`` in an
+``autocommit_block()``, because they cover only columns that already exist: the
+ledger stays readable and writable during both builds. The block commits what ran
+before it, so if a later step fails, the indexes stay and a re-run skips them. A
+concurrent build that is interrupted leaves an INVALID index that ``IF NOT
+EXISTS`` then keeps; it costs speed, not correctness, and ``REINDEX INDEX
+CONCURRENTLY`` repairs it.
+
+The new table has its constraints inline. The ALTER takes ACCESS EXCLUSIVE, which
+blocks the ledger's readers and writers until the migration commits, and scans
+the existing rows once to validate the CHECKs, which NULL passes. There is no
+rewrite. The wait for the lock is bounded by ``SET LOCAL lock_timeout = '3s'``
 (``alembic/env.py`` resets it after each revision). A wait that runs out aborts
-the migration and changes nothing.
+the migration, and the ledger's columns are left as they were.
 
 Each CHECK is declared inside its ``ADD COLUMN IF NOT EXISTS``, so the guard
 skips a column and its constraint together (the ``launch_budget_02_session_window``
@@ -101,6 +114,26 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     """Create the observation table and add the ledger's booking columns."""
+    # Outside the migration's transaction (docstring, "Posture").
+    with op.get_context().autocommit_block():
+        # Open coord rows on one account, across tenants (the under-lock count).
+        op.execute(
+            """
+            CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_launch_ledger_open_coord_hash
+                ON coord.launch_ledger (account_hash)
+                WHERE finished_at IS NULL AND launcher LIKE 'coord:%'
+            """
+        )
+        # The same count where the account has no readable hash.
+        op.execute(
+            """
+            CREATE INDEX CONCURRENTLY IF NOT EXISTS
+                ix_launch_ledger_open_coord_device_label
+                ON coord.launch_ledger (device_id, account_label)
+                WHERE finished_at IS NULL AND launcher LIKE 'coord:%'
+            """
+        )
+
     op.execute(
         """
         CREATE TABLE IF NOT EXISTS coord.account_model_observations (
@@ -138,7 +171,7 @@ def upgrade() -> None:
         """
     )
 
-    # Bounds the wait for the ledger's locks (docstring, "Posture").
+    # Bounds the wait for the ledger's lock (docstring, "Posture").
     op.execute("SET LOCAL lock_timeout = '3s'")
     op.execute(
         """
@@ -161,22 +194,6 @@ def upgrade() -> None:
                 CONSTRAINT ck_launch_ledger_placement_verdict
                 CHECK (placement_verdict IN ('LAUNCH', 'UNKNOWN', 'FULL', 'HOLD')),
             ADD COLUMN IF NOT EXISTS launch_alternatives SMALLINT
-        """
-    )
-    # Open coord rows on one account, across tenants (the under-lock count).
-    op.execute(
-        """
-        CREATE INDEX IF NOT EXISTS ix_launch_ledger_open_coord_hash
-            ON coord.launch_ledger (account_hash)
-            WHERE finished_at IS NULL AND launcher LIKE 'coord:%'
-        """
-    )
-    # The same count where the account has no readable hash.
-    op.execute(
-        """
-        CREATE INDEX IF NOT EXISTS ix_launch_ledger_open_coord_device_label
-            ON coord.launch_ledger (device_id, account_label)
-            WHERE finished_at IS NULL AND launcher LIKE 'coord:%'
         """
     )
 
@@ -214,13 +231,13 @@ def upgrade() -> None:
     op.execute(
         """
         COMMENT ON COLUMN coord.launch_ledger.basis IS
-            'pinned = the dispatch frame named this account; steered = only the device was chosen and this is the account the session reported. NULL = not a coord dispatch.'
+            'pinned = the dispatch frame named this account; steered = only the device was chosen, so the account is the one coord expected until the session binds and the one it reported after that. NULL = not a coord dispatch.'
         """
     )
     op.execute(
         """
         COMMENT ON COLUMN coord.launch_ledger.reserved_until IS
-            'Set while a coord reservation waits for its session to bind, and cleared at bind. A row past this time holds no slot and coord closes it. Only a coord launcher may set it.'
+            'Set while a coord reservation waits for its session to bind, and cleared at bind; where no session can bind, the expected end of the run. A row past this time holds no slot and coord closes it. Only a coord launcher may set it.'
         """
     )
     op.execute(

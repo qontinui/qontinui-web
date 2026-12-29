@@ -266,6 +266,7 @@ def _constraints(engine: Engine, table: str) -> dict[str, str]:
 
 
 def _indexes(engine: Engine, table: str) -> dict[str, str]:
+    """Valid indexes only, so an interrupted concurrent build reads as missing."""
     with engine.connect() as conn:
         rows = conn.execute(
             text(
@@ -273,6 +274,8 @@ def _indexes(engine: Engine, table: str) -> dict[str, str]:
                 SELECT indexname, indexdef
                   FROM pg_indexes
                  WHERE schemaname = 'coord' AND tablename = :table
+                   AND (SELECT indisvalid FROM pg_index
+                         WHERE indexrelid = to_regclass('coord.' || indexname))
                 """
             ),
             {"table": table},
