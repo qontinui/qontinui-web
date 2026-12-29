@@ -451,18 +451,8 @@ class ProjectStatisticsRepository:
         return result.scalar() or 0
 
 
-class UserRepository:
-    """Repository for user lookup operations."""
-
-    async def get_by_email(self, db: AsyncSession, email: str) -> User | None:
-        """Get user by email."""
-        result = await db.execute(select(User).where(User.email == email))  # type: ignore[arg-type]
-        return result.scalar_one_or_none()
-
-
 # Singleton instances
 organization_repo = OrganizationRepository()
 team_member_repo = TeamMemberRepository()
 invitation_repo = InvitationRepository()
 project_stats_repo = ProjectStatisticsRepository()
-user_repo = UserRepository()
