@@ -566,6 +566,32 @@ async def test_versions_are_ordered_as_numbers_and_earlier_ones_are_listed(
 
 
 @pytest.mark.asyncio
+async def test_a_release_pushed_onto_the_next_page_is_listed_once(
+    github: FakeGitHub,
+    web: TestClient,
+    signer: Signer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One published between two page reads moves every other one down."""
+    monkeypatch.setattr(resolver, "_PAGE_SIZE", 2)
+    for version in ("1.0.1", "1.0.2", "1.0.3"):
+        github.publish(f"v{version}", signer.installer(version))
+    answer = github.handle
+
+    def publish_after_first_page(request: httpx.Request) -> httpx.Response:
+        response = answer(request)
+        if len(github.releases) == 3 and request.url.params.get("page") == "1":
+            github.publish("v1.0.4", signer.installer("1.0.4"))
+        return response
+
+    monkeypatch.setattr(github, "handle", publish_after_first_page)
+    await refresh()
+    body = web.get(LATEST).json()
+    assert body["version"] == "1.0.3"
+    assert [entry["version"] for entry in body["previous"]] == ["1.0.2", "1.0.1"]
+
+
+@pytest.mark.asyncio
 async def test_the_list_of_earlier_releases_is_bounded(
     github: FakeGitHub, web: TestClient, signer: Signer
 ) -> None:
@@ -766,8 +792,14 @@ async def test_a_link_github_cannot_confirm_is_not_followed(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure", [httpx.Response(502), httpx.Response(200, text="<html>")]
+)
 async def test_one_failed_recheck_does_not_refuse_a_download(
-    github: FakeGitHub, web: TestClient, monkeypatch: pytest.MonkeyPatch
+    github: FakeGitHub,
+    web: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: httpx.Response,
 ) -> None:
     github.publish("v1.0.14", BOUND)
     await refresh()
@@ -776,7 +808,7 @@ async def test_one_failed_recheck_does_not_refuse_a_download(
     def fail_once(request: httpx.Request) -> httpx.Response:
         nonlocal asked
         asked += 1
-        return httpx.Response(502) if asked == 1 else answer(request)
+        return failure if asked == 1 else answer(request)
 
     monkeypatch.setattr(github, "handle", fail_once)
     assert web.get(DOWNLOAD).status_code == 302
