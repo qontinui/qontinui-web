@@ -31,6 +31,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_async_db, get_current_active_user_async
+from app.core.refusal import NextActionKind, RefusalCode, refusal_error
 from app.models.user import User
 from app.schemas.identity import (
     IdentityListResponse,
@@ -302,9 +303,13 @@ async def link_identity(
         logger.error(
             "identities_link_jwks_unavailable", **cognito_jwks_failure_log_fields(exc)
         )
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Identity verification temporarily unavailable.",
+        raise refusal_error(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            RefusalCode.upstream_unavailable,
+            NextActionKind.retry_later,
+            "Identity verification temporarily unavailable.",
+            discriminator="cognito_identity_check_unavailable",
+            retry_after_s=10,
         ) from exc
     except CognitoTokenInvalidError as exc:
         raise HTTPException(

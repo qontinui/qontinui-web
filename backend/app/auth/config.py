@@ -290,8 +290,8 @@ class CognitoJWTStrategy(JWTStrategy):
         signal for "invalid token" → 401). Provisioning uses the
         request-scoped session that ``user_manager`` already holds: a linked
         user commits with the request, and a new user is committed here,
-        together with its personal organization. When that fails, the helper's
-        503 passes through.
+        together with its personal organization. When that fails, or when
+        Cognito's signing keys cannot be read, the helper's 503 passes through.
         """
         if token is None:
             logger.warning("jwt_read_token_none")

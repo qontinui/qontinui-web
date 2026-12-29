@@ -25,14 +25,16 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
+from fastapi_users_db_sqlalchemy import SQLAlchemyUserDatabase
 from pydantic import AliasChoices, AliasPath, BaseModel, Field, ValidationError
 
 from app.api.v1.endpoints import memory as memory_ep
 from app.auth.cognito_user import (
     CognitoAuthError,
-    CognitoAuthUnavailableError,
     verify_cognito_token_and_resolve_user,
 )
+from app.auth.config import get_jwt_strategy
+from app.models.user import User
 from app.schemas.memory import MemoryQueryRequest, MemoryRecordIn, SupersedeRequest
 from app.services import cognito_jwks
 from app.services.cognito_jwks import (
@@ -551,6 +553,30 @@ async def test_a_device_bearer_starts_no_cognito_key_fetch(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("configured", [True, False])
+async def test_a_device_bearer_resolves_whatever_state_cognito_is_in(
+    monkeypatch: pytest.MonkeyPatch, configured: bool
+) -> None:
+    """A route that takes either family asks Cognito first. Neither unreadable
+    Cognito keys nor a missing Cognito setup may refuse a device token there."""
+    tenant_id = uuid4()
+    token, jwks = _coord_service_token(tenant_id)
+    client = _CountingCognitoClient()
+    if not configured:
+        monkeypatch.setattr(client, "_issuer", "")
+    monkeypatch.setattr(cognito_jwks, "cognito_jwks_client", client)
+    monkeypatch.setattr(memory_ep, "coord_jwks_client", _SwitchableJWKSClient(jwks))
+
+    manager: Any = SimpleNamespace(user_db=SQLAlchemyUserDatabase(MagicMock(), User))
+    user = await get_jwt_strategy().read_token(token, manager)
+    assert user is None
+    principal = await memory_ep.get_memory_tenant(
+        request=MagicMock(), user=user, credentials=_creds(token)
+    )
+    assert principal.tenant_id == tenant_id
+
+
+@pytest.mark.asyncio
 async def test_cognito_bearers_share_one_fetch_while_cognito_does_not_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -563,12 +589,12 @@ async def test_cognito_bearers_share_one_fetch_while_cognito_does_not_answer(
     client = _CountingCognitoClient()
     monkeypatch.setattr(cognito_jwks, "cognito_jwks_client", client)
 
-    async def resolve() -> str:
-        with pytest.raises(CognitoAuthUnavailableError):
+    async def resolve() -> int:
+        with pytest.raises(HTTPException) as failure:
             await verify_cognito_token_and_resolve_user(token, MagicMock())
-        return "unavailable"
+        return failure.value.status_code
 
-    assert await asyncio.gather(*(resolve() for _ in range(5))) == ["unavailable"] * 5
+    assert await asyncio.gather(*(resolve() for _ in range(5))) == [503] * 5
     assert client.fetches == 1
 
 
