@@ -59,9 +59,12 @@ class ActionExecutionRepository:
         total_result = await db.execute(count_query)
         total = total_result.scalar() or 0
 
-        # Apply ordering and pagination
+        # Apply ordering and pagination. The id comes last so that the order is fixed
+        # even without the index that keeps a number unique in a run.
         query = (
-            query.order_by(ActionExecution.sequence_number).offset(offset).limit(limit)
+            query.order_by(ActionExecution.sequence_number, ActionExecution.id)
+            .offset(offset)
+            .limit(limit)
         )
 
         result = await db.execute(query)
@@ -97,7 +100,7 @@ class ActionExecutionRepository:
         query = (
             select(ActionExecution)
             .where(ActionExecution.run_id == run_id)
-            .order_by(ActionExecution.sequence_number)
+            .order_by(ActionExecution.sequence_number, ActionExecution.id)
         )
         result = await db.execute(query)
         actions = list(result.scalars().all())
