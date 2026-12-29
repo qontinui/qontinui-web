@@ -1,0 +1,556 @@
+// @vitest-environment node
+/**
+ * The testing service reads a run whole, in pages no larger than the API serves.
+ *
+ * It runs over a stand-in for the HTTP client that keeps to the rules of the
+ * execution API. The largest pages are written out here, not imported, so a
+ * page size the service gets wrong is refused here as the API refuses it.
+ *
+ * Under Node because the exports return a `Blob`, and jsdom's has no `text()`.
+ */
+
+import { describe, expect, it } from "vitest";
+
+import { loadSnapshotPaths } from "@/lib/api/route-walker";
+import type { components } from "@/lib/api-client/generated-types";
+
+import type { HttpClient } from "./http-client";
+import { TestingService } from "./testing-service";
+
+type Step = components["schemas"]["ActionExecutionResponse"];
+type Issue = components["schemas"]["ExecutionIssueResponse"];
+
+const RUNS = "/api/v1/execution/runs";
+const ISSUES = "/api/v1/execution/issues";
+
+/**
+ * Rows the API serves in one request, per list: the largest `limit` it takes,
+ * and what it serves without one.
+ */
+const PAGE_SIZE = {
+  runs: { largest: 100, usual: 50 },
+  actions: { largest: 500, usual: 100 },
+  issues: { largest: 100, usual: 50 },
+};
+
+const PROJECT_ID = "project-1";
+const RECORDED_AT = "2026-12-29T08:00:00Z";
+
+interface RecordedRun {
+  run: { id: string; project_id: string; error_message?: string | null };
+  /** Oldest first, the order the API serves them in. */
+  steps: Step[];
+  /** Newest first, the order the API serves them in. */
+  issues: Issue[];
+}
+
+function step(n: number, fields: Partial<Step> = {}): Step {
+  return {
+    id: `step-${n}`,
+    run_id: "run-1",
+    sequence_number: n,
+    action_type: "click",
+    action_name: `Step ${n}`,
+    status: "success",
+    started_at: RECORDED_AT,
+    completed_at: RECORDED_AT,
+    duration_ms: 10,
+    from_state: "Home",
+    to_state: "Cart",
+    error_message: null,
+    llm_metrics: null,
+    ...fields,
+  };
+}
+
+function issue(n: number, fields: Partial<Issue> = {}): Issue {
+  return {
+    id: `issue-${n}`,
+    run_id: "run-1",
+    issue_type: "visual",
+    severity: "high",
+    status: "open",
+    source: "automation",
+    title: `Issue ${n}`,
+    description: "",
+    state_name: "Cart",
+    screenshot_count: 0,
+    created_at: RECORDED_AT,
+    updated_at: RECORDED_AT,
+    ...fields,
+  };
+}
+
+function recordedRun({
+  id = "run-1",
+  steps = 0,
+  issues = 0,
+} = {}): RecordedRun {
+  const upTo = (count: number) =>
+    Array.from({ length: count }, (_, index) => index + 1);
+  const run = {
+    id,
+    project_id: PROJECT_ID,
+    run_type: "qa_test",
+    run_name: "Order a book",
+    status: "completed",
+    started_at: RECORDED_AT,
+    ended_at: RECORDED_AT,
+    duration_seconds: 60,
+    runner_metadata: { runner_version: "1.0.0", os: "linux", hostname: "desk" },
+    workflow_metadata: null,
+    configuration: {},
+    coverage: null,
+    created_at: RECORDED_AT,
+  };
+  return {
+    run,
+    steps: upTo(steps).map((n) => step(n, { run_id: id })),
+    issues: upTo(issues)
+      .reverse()
+      .map((n) => issue(n, { run_id: id })),
+  };
+}
+
+/** Answers `get` as the execution API does behind the real HTTP client. */
+class FakeExecutionApi {
+  readonly requests: URL[] = [];
+  /** The most requests that were open at the same time. */
+  mostOpen = 0;
+  /** The status a request fails with; `undefined` answers it. */
+  failsWith: (url: URL) => number | undefined = () => undefined;
+  /** Runs when an answer is on its way, before the next request. */
+  afterAnswer: () => void = () => {};
+  /** Say `has_more: true` on every page, the last one included. */
+  alwaysHasMore = false;
+
+  private open = 0;
+
+  constructor(private readonly recorded: RecordedRun[]) {}
+
+  async get(address: string): Promise<unknown> {
+    const url = new URL(address, "https://api.test");
+    this.requests.push(url);
+    // A reading that never ends would hang the test run instead of failing.
+    if (this.requests.length > 50) throw new Error("The reading does not end");
+
+    this.open++;
+    this.mostOpen = Math.max(this.mostOpen, this.open);
+    await Promise.resolve();
+    this.open--;
+
+    const status = this.failsWith(url);
+    if (status) throw this.failure(url, status, { message: "Out of order" });
+    const body = JSON.stringify(this.answer(url));
+    this.afterAnswer();
+    return JSON.parse(body);
+  }
+
+  private answer(url: URL): unknown {
+    const asked = (field: string, value: string) =>
+      (url.searchParams.get(field) ?? value) === value;
+
+    if (url.pathname === RUNS) {
+      const runs = this.recorded
+        .map(({ run }) => run)
+        .filter((run) => asked("project_id", run.project_id));
+      return this.page(url, "runs", runs);
+    }
+    if (url.pathname === ISSUES) {
+      const issues = this.recorded
+        .filter(({ run }) => asked("project_id", run.project_id))
+        .flatMap((recorded) => recorded.issues)
+        .filter(
+          ({ run_id, severity, status }) =>
+            asked("run_id", run_id) &&
+            asked("severity", severity) &&
+            asked("status", status)
+        );
+      return this.page(url, "issues", issues);
+    }
+
+    const [id, list] = url.pathname.slice(`${RUNS}/`.length).split("/");
+    const found = this.recorded.find(({ run }) => run.id === id);
+    if (!found) {
+      throw this.failure(url, 404, {
+        error: "NOT_FOUND",
+        message: `Execution run ${id} not found`,
+      });
+    }
+    if (list === "actions") return this.page(url, "actions", found.steps);
+    if (list === "issues") return this.page(url, "issues", found.issues);
+    const ended = (status: Step["status"]) =>
+      found.steps.filter((row) => row.status === status).length;
+    return {
+      ...found.run,
+      stats: {
+        total_actions: found.steps.length,
+        successful_actions: ended("success"),
+        failed_actions: ended("failed"),
+        total_issues: found.issues.length,
+      },
+    };
+  }
+
+  private page(url: URL, list: keyof typeof PAGE_SIZE, rows: unknown[]) {
+    const { largest, usual } = PAGE_SIZE[list];
+    const limit = Number(url.searchParams.get("limit") ?? usual);
+    const offset = Number(url.searchParams.get("offset") ?? 0);
+    if (limit > largest) {
+      throw this.failure(url, 422, {
+        error: "VALIDATION_ERROR",
+        message: "Invalid request data",
+        details: [
+          {
+            field: "query.limit",
+            message: `Input should be less than or equal to ${largest}`,
+            type: "less_than_equal",
+          },
+        ],
+      });
+    }
+    return {
+      [list]: rows.slice(offset, offset + limit),
+      pagination: {
+        total: rows.length,
+        limit,
+        offset,
+        has_more: this.alwaysHasMore || offset + limit < rows.length,
+      },
+    };
+  }
+
+  /** What the HTTP client throws for an answer that is no success. */
+  private failure(url: URL, status: number, body: object): Error {
+    const sent = { ...body, timestamp: 1798531200.5, path: url.href };
+    return new Error(
+      `GET ${url.pathname}${url.search} failed: ${status} - ${JSON.stringify(sent)}`
+    );
+  }
+}
+
+function serviceOver(...recorded: RecordedRun[]) {
+  const api = new FakeExecutionApi(recorded);
+  return { api, service: new TestingService(api as unknown as HttpClient) };
+}
+
+const ids = (rows: { id: string }[]) => rows.map(({ id }) => id);
+
+/** Fails the page of one list that starts at `offset`. */
+const failPage = (list: string, offset: number) => (url: URL) =>
+  url.pathname.endsWith(list) &&
+  url.searchParams.get("offset") === String(offset)
+    ? 500
+    : undefined;
+
+describe("reading a run", () => {
+  it("reads every step and every issue of a run within the API limits", async () => {
+    const recorded = recordedRun({ steps: 501, issues: 101 });
+    const { service } = serviceOver(recorded);
+
+    const run = await service.getTestRun("run-1");
+
+    expect(run.transitions).toHaveLength(501);
+    expect(ids(run.transitions)).toEqual(ids(recorded.steps));
+    expect(run.deficiencies).toHaveLength(101);
+    expect(ids(run.deficiencies)).toEqual(ids(recorded.issues));
+  });
+
+  it.each([
+    [0, 0],
+    [1, 1],
+    [500, 100],
+  ])(
+    "reads %i steps and %i issues with one request for each list",
+    async (steps, issues) => {
+      const recorded = recordedRun({ steps, issues });
+      const { api, service } = serviceOver(recorded);
+
+      const run = await service.getTestRun("run-1");
+
+      expect(ids(run.transitions)).toEqual(ids(recorded.steps));
+      expect(ids(run.deficiencies)).toEqual(ids(recorded.issues));
+      expect(api.requests).toHaveLength(3);
+    }
+  );
+
+  it("asks for the run first, then for both lists at the same time", async () => {
+    const { api, service } = serviceOver(recordedRun({ steps: 1, issues: 1 }));
+
+    await service.getTestRun("run-1");
+
+    expect(api.requests[0]?.pathname).toBe(`${RUNS}/run-1`);
+    expect(api.mostOpen).toBe(2);
+  });
+
+  it("works the state coverage out from every step", async () => {
+    const recorded = recordedRun({ steps: 501 });
+    recorded.steps[500] = step(501, { status: "failed", duration_ms: 511 });
+    const { service } = serviceOver(recorded);
+
+    const { state_coverage } = await service.getTestRunSteps("run-1");
+
+    expect(state_coverage).toEqual([
+      {
+        state_name: "Cart",
+        times_visited: 501,
+        successful_visits: 500,
+        failed_visits: 1,
+        average_duration_ms: 11,
+      },
+    ]);
+  });
+
+  it.each([
+    [
+      "steps",
+      failPage("/actions", 500),
+      (service: TestingService) => service.getTestRunSteps("run-1"),
+    ],
+    [
+      "deficiencies",
+      failPage("/issues", 100),
+      (service: TestingService) => service.getTestRunDeficiencies("run-1"),
+    ],
+  ] as const)(
+    "fails the whole list when the second page of the %s fails",
+    async (_list, fails, read) => {
+      const { api, service } = serviceOver(
+        recordedRun({ steps: 501, issues: 101 })
+      );
+      api.failsWith = fails;
+
+      await expect(read(service)).rejects.toThrow("failed: 500 - ");
+      // The HTTP client repeats what is worth repeating; nothing here does.
+      expect(api.requests).toHaveLength(2);
+
+      await expect(service.getTestRun("run-1")).rejects.toThrow(
+        "failed: 500 - "
+      );
+      await expect(service.getTestRunOverview("run-1")).resolves.toMatchObject({
+        id: "run-1",
+        workflow_name: "Order a book",
+        total_transitions: 501,
+        successful_transitions: 501,
+        deficiencies_found: 101,
+      });
+    }
+  );
+
+  it("returns a row once when a new one pushes it onto the next page", async () => {
+    const recorded = recordedRun({ issues: 101 });
+    const { api, service } = serviceOver(recorded);
+    const before = ids(recorded.issues);
+    api.afterAnswer = () => {
+      if (api.requests.length === 1) recorded.issues.unshift(issue(102));
+    };
+
+    const deficiencies = await service.getTestRunDeficiencies("run-1");
+
+    expect(ids(deficiencies)).toEqual(before);
+  });
+
+  it("ends at an empty page, whatever has_more says", async () => {
+    const recorded = recordedRun({ steps: 3 });
+    const { api, service } = serviceOver(recorded);
+    api.alwaysHasMore = true;
+
+    const { transitions } = await service.getTestRunSteps("run-1");
+
+    expect(ids(transitions)).toEqual(ids(recorded.steps));
+    expect(api.requests).toHaveLength(2);
+  });
+
+  it("asks for the largest page the API states for each list", async () => {
+    const paths = loadSnapshotPaths();
+    const largestPage = (route: string) => {
+      const { parameters } = paths[route]?.get as {
+        parameters: { name: string; schema: { maximum?: number } }[];
+      };
+      const limit = parameters.find(({ name }) => name === "limit");
+      return String(limit?.schema.maximum);
+    };
+    const { api, service } = serviceOver(recordedRun({ steps: 1, issues: 1 }));
+
+    await service.getTestRun("run-1");
+    await service.exportDeficiencies({}, "json");
+
+    const limits = Object.fromEntries(
+      api.requests.map((url) => [url.pathname, url.searchParams.get("limit")])
+    );
+    expect(limits).toEqual({
+      [`${RUNS}/run-1`]: null,
+      [`${RUNS}/run-1/actions`]: largestPage(`${RUNS}/{run_id}/actions`),
+      [`${RUNS}/run-1/issues`]: largestPage(`${RUNS}/{run_id}/issues`),
+      [ISSUES]: largestPage(ISSUES),
+    });
+  });
+
+  it.each([
+    ["The application closed", "The application closed"],
+    [null, null],
+    [undefined, null],
+  ])(
+    "carries the reason the run recorded: %s",
+    async (error_message, reason) => {
+      const recorded = recordedRun();
+      recorded.run.error_message = error_message;
+      const { service } = serviceOver(recorded);
+
+      const run = await service.getTestRunOverview("run-1");
+
+      expect(run.error_message).toBe(reason);
+    }
+  );
+
+  it("exports the whole run", async () => {
+    const { service } = serviceOver(recordedRun({ steps: 501, issues: 101 }));
+
+    const file = await service.exportTestRun("run-1", "json");
+
+    const run = JSON.parse(await file.text());
+    expect(run.transitions).toHaveLength(501);
+    expect(run.deficiencies).toHaveLength(101);
+    expect(run.deficiencies[100]).toMatchObject({
+      id: "issue-1",
+      project_id: PROJECT_ID,
+    });
+  });
+
+  it("compares two runs on every step", async () => {
+    const before = recordedRun({ id: "run-1", steps: 501 });
+    const after = recordedRun({ id: "run-2", steps: 501 });
+    before.steps[500] = step(501, { to_state: "Checkout" });
+    after.steps[500] = step(501, {
+      to_state: "Checkout",
+      status: "failed",
+      error_message: "Element not found",
+    });
+    const { service } = serviceOver(before, after);
+
+    const { comparison } = await service.compareTestRuns("run-1", "run-2");
+
+    expect(comparison.regressions).toEqual([
+      expect.objectContaining({
+        from_state: "Home",
+        to_state: "Checkout",
+        run2_error: "Element not found",
+      }),
+    ]);
+  });
+});
+
+describe("the state graph", () => {
+  it("counts every step of a run", async () => {
+    const { service } = serviceOver(recordedRun({ steps: 501 }));
+
+    const { nodes, edges } = await service.getStateGraph(PROJECT_ID, "flow-1");
+
+    expect(nodes).toEqual([
+      expect.objectContaining({ id: "Cart", visit_count: 501 }),
+    ]);
+    expect(edges).toEqual([
+      expect.objectContaining({ id: "Home->Cart", attempt_count: 501 }),
+    ]);
+  });
+
+  it("gives success rates as percentages", async () => {
+    const recorded = recordedRun();
+    recorded.steps = [
+      step(1),
+      step(2),
+      step(3, { from_state: "Cart", to_state: "Checkout" }),
+      step(4, { from_state: "Cart", to_state: "Checkout", status: "failed" }),
+      step(5, { from_state: "Cart", to_state: "Search", status: "error" }),
+    ];
+    const { service } = serviceOver(recorded);
+
+    const { nodes, edges } = await service.getStateGraph(PROJECT_ID, "flow-1");
+
+    expect(nodes.map((node) => [node.id, node.success_rate])).toEqual([
+      ["Cart", 100],
+      ["Checkout", 50],
+      ["Search", 0],
+    ]);
+    expect(edges.map((edge) => [edge.id, edge.success_rate])).toEqual([
+      ["Home->Cart", 100],
+      ["Cart->Checkout", 50],
+      ["Cart->Search", 0],
+    ]);
+  });
+
+  it.each([
+    ["the runs", (url: URL) => url.pathname === RUNS],
+    ["the steps of a run", (url: URL) => url.pathname.endsWith("/actions")],
+  ] as const)("fails when %s cannot be read", async (_read, fails) => {
+    const { api, service } = serviceOver(recordedRun({ steps: 1 }));
+    api.failsWith = (url) => (fails(url) ? 500 : undefined);
+
+    await expect(service.getStateGraph(PROJECT_ID, "flow-1")).rejects.toThrow(
+      "failed: 500 - "
+    );
+  });
+});
+
+describe("deficiencies across runs", () => {
+  /** 300 issues of which every second one is critical. */
+  const halfCritical = () => {
+    const recorded = recordedRun({ issues: 300 });
+    recorded.issues = recorded.issues.map((row, index) =>
+      index % 2 === 0 ? { ...row, severity: "critical" } : row
+    );
+    return recorded;
+  };
+
+  it.each(["json", "csv"] as const)(
+    "exports every deficiency of the filter as %s, not the page on screen",
+    async (format) => {
+      const recorded = halfCritical();
+      const { service } = serviceOver(recorded, recordedRun({ id: "run-2" }));
+
+      const file = await service.exportDeficiencies(
+        {
+          project_id: PROJECT_ID,
+          test_run_id: "run-1",
+          severity: "critical",
+          status: "open",
+          page: 2,
+          page_size: 20,
+        },
+        format
+      );
+
+      const text = await file.text();
+      const exported: string[] =
+        format === "json"
+          ? ids(JSON.parse(text))
+          : text
+              .split("\n")
+              .slice(1)
+              .map((line) => line.split('"')[1] ?? "");
+      expect(exported).toHaveLength(150);
+      expect(exported).toEqual(
+        ids(recorded.issues.filter((row) => row.severity === "critical"))
+      );
+    }
+  );
+
+  it("lists one page for the screen", async () => {
+    const recorded = recordedRun({ issues: 101 });
+    const { service } = serviceOver(recorded);
+
+    const list = await service.getDeficiencies({
+      project_id: PROJECT_ID,
+      page: 2,
+      page_size: 20,
+    });
+
+    expect(ids(list.items)).toEqual(ids(recorded.issues.slice(20, 40)));
+    expect(list).toMatchObject({
+      total: 101,
+      page: 2,
+      page_size: 20,
+      total_pages: 6,
+    });
+  });
+});
