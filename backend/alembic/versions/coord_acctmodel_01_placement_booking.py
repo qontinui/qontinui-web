@@ -42,9 +42,9 @@ existing row means the launcher recorded nothing.
 The two indexes serve the count coord takes under a lock before it books: open
 coord rows on one account, by ``account_hash``, or by device and label where no
 hash is known. Neither leads with ``tenant_id``, on purpose. A Claude account is
-one physical budget and the count is taken across tenants. Postgres uses them
-only for a query that spells out ``launcher LIKE 'coord:%'``; with a bound
-pattern or ``starts_with`` it cannot match the index predicate.
+one physical budget and the count is taken across tenants. The query must spell
+out ``launcher LIKE 'coord:%'``: a generic plan cannot match a bound pattern to
+the index predicate, and ``starts_with`` never matches it.
 
 What an observation row is
 ==========================
@@ -76,12 +76,13 @@ ledger stays readable and writable during both builds. The block commits what ra
 before it, so if a later step fails, the indexes stay and a re-run skips them. A
 concurrent build that is interrupted leaves an INVALID index that ``IF NOT
 EXISTS`` then keeps; it costs speed, not correctness, and ``REINDEX INDEX
-CONCURRENTLY`` repairs it.
+CONCURRENTLY`` repairs it. Each build also waits, with no limit set here, for
+open transactions that have written to the ledger.
 
 The new table has its constraints inline. The ALTER takes ACCESS EXCLUSIVE, which
-blocks the ledger's readers and writers until the migration commits, and scans
-the existing rows once to validate the CHECKs, which NULL passes. There is no
-rewrite. The wait for the lock is bounded by ``SET LOCAL lock_timeout = '3s'``
+blocks the ledger's readers and writers until the alembic batch commits, and
+scans the existing rows once to validate the CHECKs, which NULL passes. There is
+no rewrite. The wait for the lock is bounded by ``SET LOCAL lock_timeout = '3s'``
 (``alembic/env.py`` resets it after each revision). A wait that runs out aborts
 the migration, and the ledger's columns are left as they were.
 
