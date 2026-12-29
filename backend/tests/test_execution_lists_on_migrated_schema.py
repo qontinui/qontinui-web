@@ -73,6 +73,7 @@ STORED_TYPES = {
 
 STEP_ORDER = "project.action_executions.sequence_number, project.action_executions.id"
 ISSUE_ORDER = "project.execution_issues.created_at DESC, project.execution_issues.id"
+RUN_ORDER = "project.execution_runs.started_at DESC, project.execution_runs.id"
 
 
 @pytest.fixture(scope="module")
@@ -266,8 +267,9 @@ async def test_a_run_of_501_steps_is_read_in_two_pages(
         ("/api/v1/execution/runs/{run_id}/cost-summary", STEP_ORDER),
         ("/api/v1/execution/runs/{run_id}/issues", ISSUE_ORDER),
         ("/api/v1/execution/issues?run_id={run_id}", ISSUE_ORDER),
+        ("/api/v1/execution/runs", RUN_ORDER),
     ],
-    ids=["steps", "cost summary", "issues of a run", "issues of all runs"],
+    ids=["steps", "cost summary", "issues of a run", "issues of all runs", "runs"],
 )
 @pytest.mark.asyncio
 async def test_rows_with_equal_keys_are_sorted_by_their_id(
