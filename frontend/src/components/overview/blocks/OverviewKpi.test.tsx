@@ -8,7 +8,12 @@
  * <reason>" for a figure that cannot be produced.
  */
 
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  render,
+  screen,
+  waitFor,
+} from "@/components/overview/__fixtures__/renderInTeamView";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({

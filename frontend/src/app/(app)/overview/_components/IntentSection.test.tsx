@@ -1,5 +1,10 @@
 import React, { useState } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@/components/overview/__fixtures__/renderInTeamView";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/components/ui/destructive-button", () => ({

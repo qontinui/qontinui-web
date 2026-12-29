@@ -1,4 +1,8 @@
-import { act, renderHook, waitFor } from "@testing-library/react";
+import {
+  act,
+  renderHook,
+  waitFor,
+} from "@/components/overview/__fixtures__/renderInTeamView";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -92,7 +96,7 @@ describe("useResourceList", () => {
       vision.id,
       { body: "new" },
       3,
-      "ui"
+      { source: "ui", pin: undefined }
     );
 
     await act(async () => {
@@ -121,7 +125,7 @@ describe("useResourceList", () => {
       vision.id,
       { body: "pasted" },
       3,
-      "import"
+      { source: "import", pin: undefined }
     );
     act(() => hook.result.current.drop(vision.id));
     expect(items(hook)).toEqual([]);
@@ -222,7 +226,7 @@ describe("useResourceRecord", () => {
       vision.id,
       { body: "new" },
       2,
-      "import"
+      { source: "import", pin: undefined }
     );
     expect(result).toEqual({ ok: true, item: saved });
     const state = hook.result.current.record;

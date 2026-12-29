@@ -17,6 +17,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { listResource } from "@/components/overview/editing/api";
 import {
+  useOverviewPin,
+  usePinnedState,
+} from "@/components/overview/view-context";
+import {
   ESTIMATES,
   fetchRollup,
   fetchSettings,
@@ -46,7 +50,8 @@ export function errorMessage(err: unknown): string {
 }
 
 export function useEstimate(tenantId: string | null, hold: boolean) {
-  const [data, setData] = useState<Loadable<EstimateData>>({
+  const pin = useOverviewPin();
+  const [data, setData] = usePinnedState<Loadable<EstimateData>>(pin, {
     state: "loading",
   });
   const [reloadToken, setReloadToken] = useState(0);
@@ -60,11 +65,11 @@ export function useEstimate(tenantId: string | null, hold: boolean) {
       // Settings and the estimate list are independent reads, so they go out
       // together; the rollup needs an id and follows.
       const [settings, listed] = await Promise.all([
-        fetchSettings(),
-        listResource<EstimateRecord>(ESTIMATES),
+        fetchSettings({ pin }),
+        listResource<EstimateRecord>(ESTIMATES, undefined, { pin }),
       ]);
       const estimate = pickBaseline(listed.items);
-      const rollup = estimate ? await fetchRollup(estimate.id) : null;
+      const rollup = estimate ? await fetchRollup(estimate.id, { pin }) : null;
       return { settings, estimates: listed.items, estimate, rollup };
     })().then(
       (loaded) => live && setData({ state: "ready", ...loaded }),
@@ -73,7 +78,7 @@ export function useEstimate(tenantId: string | null, hold: boolean) {
     return () => {
       live = false;
     };
-  }, [tenantId, hold, reloadToken]);
+  }, [tenantId, hold, reloadToken, pin, setData]);
 
   return { data, reload };
 }

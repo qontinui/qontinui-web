@@ -14,8 +14,12 @@
  * references. Keep them in step with the generated schemas by hand.
  */
 
+import { pinned } from "@/services/http-client";
 import { httpClient } from "@/services/service-factory";
-import { OVERVIEW_API } from "@/components/overview/editing/api";
+import {
+  OVERVIEW_API,
+  type RequestOptions,
+} from "@/components/overview/editing/api";
 import type { components } from "@/lib/api-client/generated-types";
 
 type Schemas = components["schemas"];
@@ -298,8 +302,10 @@ export interface ObjectivesRead {
   sources: ObjectivesSources;
 }
 
-export function fetchObjectives(): Promise<ObjectivesRead> {
-  return httpClient.get<ObjectivesRead>(OBJECTIVES_URL);
+export function fetchObjectives({
+  pin,
+}: RequestOptions = {}): Promise<ObjectivesRead> {
+  return httpClient.get<ObjectivesRead>(OBJECTIVES_URL, pinned(pin));
 }
 
 /**

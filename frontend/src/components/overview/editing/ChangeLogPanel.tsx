@@ -13,6 +13,7 @@
 
 import { useRef, useState } from "react";
 import { formatRelativeTime } from "@/lib/time-utils";
+import { useOverviewPin, usePinnedState } from "../view-context";
 import { fetchChangeLog, type ChangeLogEntry } from "./api";
 
 /** An id as people read it: its first group. */
@@ -76,7 +77,10 @@ export function ChangeLogPanel({
   updatedAt: string | null;
   uiBridgeId: string;
 }) {
-  const [history, setHistory] = useState<HistoryState>({ state: "closed" });
+  const pin = useOverviewPin();
+  const [history, setHistory] = usePinnedState<HistoryState>(pin, {
+    state: "closed",
+  });
   /** Only the writes made through the API — agents and scripts. */
   const [apiOnly, setApiOnly] = useState(false);
   // Which read is current: a slower reply to an earlier filter (or one
@@ -86,11 +90,10 @@ export function ChangeLogPanel({
   const load = (onlyApi: boolean) => {
     const ticket = ++reading.current;
     setHistory({ state: "loading" });
-    fetchChangeLog(
-      resource,
-      recordId,
-      onlyApi ? { source: "api" } : undefined
-    ).then(
+    fetchChangeLog(resource, recordId, {
+      ...(onlyApi ? { source: "api" as const } : {}),
+      pin,
+    }).then(
       (page) => {
         if (ticket !== reading.current) return;
         // A server that answers the API-only read with other writes did not

@@ -57,9 +57,14 @@ export function findWikiLinks(text: string): WikiLinkMatch[] {
   return found;
 }
 
-/** Where a wiki page is read, and where a missing one is offered for writing. */
-export function wikiHref(slug: string, create?: { title: string }): string {
-  const base = `/overview/wiki/${encodeURIComponent(slug)}`;
+/** Where a wiki page is read, and where a missing one is offered for writing,
+ *  in the overview mounted at `basePath` (`useOverviewBasePath`). */
+export function wikiHref(
+  slug: string,
+  basePath: string,
+  create?: { title: string }
+): string {
+  const base = `${basePath}/wiki/${encodeURIComponent(slug)}`;
   return create ? `${base}?create=${encodeURIComponent(create.title)}` : base;
 }
 
@@ -91,7 +96,11 @@ const LITERAL = new Set([
   "html",
 ]);
 
-function splitText(value: string, options: WikiLinkOptions): MdNode[] | null {
+function splitText(
+  value: string,
+  options: WikiLinkOptions,
+  basePath: string
+): MdNode[] | null {
   const links = findWikiLinks(value);
   if (links.length === 0) return null;
   const out: MdNode[] = [];
@@ -104,8 +113,8 @@ function splitText(value: string, options: WikiLinkOptions): MdNode[] | null {
       out.push({
         type: "link",
         url: exists
-          ? wikiHref(link.slug)
-          : wikiHref(link.slug, { title: link.title }),
+          ? wikiHref(link.slug, basePath)
+          : wikiHref(link.slug, basePath, { title: link.title }),
         children: [{ type: "text", value: link.label }],
         data: {
           hProperties: {
@@ -132,18 +141,22 @@ function splitText(value: string, options: WikiLinkOptions): MdNode[] | null {
   return out;
 }
 
-function transform(node: MdNode, options: WikiLinkOptions): void {
+function transform(
+  node: MdNode,
+  options: WikiLinkOptions,
+  basePath: string
+): void {
   if (!node.children || LITERAL.has(node.type)) return;
   const next: MdNode[] = [];
   for (const child of node.children) {
     if (child.type === "text" && child.value) {
-      const replaced = splitText(child.value, options);
+      const replaced = splitText(child.value, options, basePath);
       if (replaced) {
         next.push(...replaced);
         continue;
       }
     }
-    transform(child, options);
+    transform(child, options, basePath);
     next.push(child);
   }
   node.children = next;
@@ -154,8 +167,8 @@ function transform(node: MdNode, options: WikiLinkOptions): void {
  * emphasis when the page does not exist). Code spans and blocks, and the text
  * of existing links, are left as written.
  */
-export function remarkWikiLinks(options: WikiLinkOptions) {
+export function remarkWikiLinks(options: WikiLinkOptions, basePath: string) {
   return () => (tree: unknown) => {
-    transform(tree as MdNode, options);
+    transform(tree as MdNode, options, basePath);
   };
 }
