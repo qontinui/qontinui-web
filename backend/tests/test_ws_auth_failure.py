@@ -149,22 +149,14 @@ async def test_socket_auth_status(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("cognito", "verifications"),
-    [
-        ({"error": CognitoJWKSUnavailableError("timeout")}, 1),
-        ({"configured": False}, 0),
-    ],
-    ids=["jwks-unreachable", "not-configured"],
-)
-async def test_an_unchecked_token_is_still_denied_over_http(
-    monkeypatch: pytest.MonkeyPatch, cognito: dict[str, Any], verifications: int
+async def test_a_token_is_still_denied_over_http_when_cognito_is_not_configured(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The unavailable error must not slip past the HTTP strategy's catch."""
+    """The not-configured error must not slip past the HTTP strategy's catch."""
     from app.auth import cognito_user
     from app.auth.config import CognitoJWTStrategy
 
-    verify_token = _cognito(monkeypatch, **cognito)
+    verify_token = _cognito(monkeypatch, configured=False)
     resolve = AsyncMock(wraps=cognito_user.verify_cognito_token_and_resolve_user)
     monkeypatch.setattr(cognito_user, "verify_cognito_token_and_resolve_user", resolve)
     # A real one: the strategy denies anything else before it checks the token.
@@ -173,7 +165,7 @@ async def test_an_unchecked_token_is_still_denied_over_http(
     strategy: Any = CognitoJWTStrategy(secret="unused", lifetime_seconds=60)
     assert await strategy.read_token("a-token", user_manager) is None
     resolve.assert_awaited_once()
-    assert verify_token.await_count == verifications
+    verify_token.assert_not_awaited()
 
 
 # ---------------------------------------------------------------------------

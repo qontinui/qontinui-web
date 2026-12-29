@@ -21,9 +21,10 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 
 import { installBeacon, uninstallBeacon } from "@/lib/telemetry/beacon";
+import { UserFetchError } from "@/services/auth/user-fetch-error";
 
 import { AuthProvider, useAuth } from "./auth-context";
 
@@ -143,9 +144,7 @@ describe("AuthProvider boot-time hydration resilience", () => {
   });
 
   it("does NOT retry on an authoritative 401 (unauthenticated is final)", async () => {
-    getCurrentUser.mockRejectedValue(
-      new Error("Failed to get user info: 401 - ")
-    );
+    getCurrentUser.mockRejectedValue(new UserFetchError(401, ""));
 
     render(
       <AuthProvider>
@@ -159,6 +158,33 @@ describe("AuthProvider boot-time hydration resilience", () => {
     expect(screen.getByTestId("user").textContent).toBe("none");
     // 401 is authoritative — exactly one attempt, no retry storm.
     expect(getCurrentUser).toHaveBeenCalledTimes(1);
+    expect(logout).toHaveBeenCalledWith(false);
+  });
+
+  it("keeps the tokens when every attempt answers 503, and waits out each Retry-After", async () => {
+    vi.useFakeTimers();
+    // The body quotes a 401: only the status may decide.
+    getCurrentUser.mockRejectedValue(
+      new UserFetchError(503, "upstream said 401", 10_000)
+    );
+
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+
+    await act(() => vi.advanceTimersByTimeAsync(9_999));
+    expect(getCurrentUser).toHaveBeenCalledTimes(1);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(getCurrentUser).toHaveBeenCalledTimes(2);
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(getCurrentUser).toHaveBeenCalledTimes(3);
+
+    // No wait follows the last attempt.
+    expect(screen.getByTestId("loading").textContent).toBe("false");
+    expect(screen.getByTestId("user").textContent).toBe("none");
+    expect(logout).not.toHaveBeenCalled();
   });
 
   it("resolves loading=false (never hangs) even if every attempt stalls", async () => {
@@ -176,6 +202,8 @@ describe("AuthProvider boot-time hydration resilience", () => {
     expect(screen.getByTestId("user").textContent).toBe("none");
     // Exhausted the retry budget rather than awaiting one stalled call forever.
     expect(getCurrentUser).toHaveBeenCalledTimes(3);
+    // The tokens were never checked, so they are not thrown away.
+    expect(logout).not.toHaveBeenCalled();
   });
 });
 
@@ -305,9 +333,7 @@ describe("AuthProvider proactive-refresh arming", () => {
   it("never arms the proactive refresh while signed out", async () => {
     // Anonymous visitor: no marker, and the cookie-restore probe 401s.
     isAuthenticated.mockReturnValue(false);
-    getCurrentUser.mockRejectedValue(
-      new Error("Failed to get user info: 401 - ")
-    );
+    getCurrentUser.mockRejectedValue(new UserFetchError(401, ""));
 
     render(
       <AuthProvider>
@@ -366,9 +392,7 @@ describe("session-expired redirect guard", () => {
     isAuthenticated.mockReturnValue(false);
     isAccessTokenExpired.mockReturnValue(true);
     logout.mockResolvedValue(undefined);
-    getCurrentUser.mockRejectedValue(
-      new Error("Failed to get user info: 401 - ")
-    );
+    getCurrentUser.mockRejectedValue(new UserFetchError(401, ""));
   });
 
   afterEach(() => {

@@ -8,8 +8,8 @@ Cognito is the sole user-authentication mechanism. Two surfaces:
 * ``app.auth.config.CognitoJWTStrategy.read_token`` — the only user-token
   verifier; it delegates to the shared
   ``app.auth.cognito_user.verify_cognito_token_and_resolve_user`` helper.
-  An invalid / unverifiable token yields ``None`` (→ 401). There is no
-  local HS256 / password fallback.
+  An invalid token yields ``None`` (→ 401), and a token whose signing keys
+  could not be read is a 503. There is no local HS256 / password fallback.
 """
 
 from __future__ import annotations
@@ -29,9 +29,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from starlette.requests import Request
 
+from app.core.refusal import RefusalHTTPException
 from app.models.organization import Organization, TeamMember
 from app.models.user import User
 from app.services import cognito_provision, organization_service
+from app.services.cognito_jwks import (
+    CognitoJWKSUnavailableError,
+    CognitoTokenInvalidError,
+)
 from app.services.cognito_provision import (
     CognitoClaimError,
     resolve_user_for_cognito_claims,
@@ -724,11 +729,16 @@ async def _enter_by_websocket(maker: SessionMaker) -> Any:
     return await get_current_user_from_ws("any-token")
 
 
+_ENTRY_POINTS = [
+    _enter_by_strategy,
+    _enter_by_registry,
+    _enter_by_spend,
+    _enter_by_websocket,
+]
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "enter",
-    [_enter_by_strategy, _enter_by_registry, _enter_by_spend, _enter_by_websocket],
-)
+@pytest.mark.parametrize("enter", _ENTRY_POINTS)
 async def test_no_entry_point_reports_a_failed_bootstrap_as_a_bad_token(
     test_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, enter: Callable[..., Any]
 ) -> None:
@@ -751,6 +761,83 @@ async def test_no_entry_point_reports_a_failed_bootstrap_as_a_bad_token(
             await enter(maker)
 
         _assert_retryable_503(failure.value)
+
+
+def _fail_every_check(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
+    from app.services import cognito_jwks
+
+    client = cognito_jwks.cognito_jwks_client
+    monkeypatch.setattr(client, "_issuer", _ISSUER)
+    monkeypatch.setattr(client, "verify_token", AsyncMock(side_effect=error))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enter", _ENTRY_POINTS)
+async def test_no_entry_point_reports_unreadable_keys_as_a_bad_token(
+    test_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, enter: Callable[..., Any]
+) -> None:
+    """The token was never checked: a 401 would end the user's session."""
+    _fail_every_check(monkeypatch, CognitoJWKSUnavailableError("timeout"))
+    async with committing_sessions(test_engine, "nobody@example.com") as maker:
+        with pytest.raises(RefusalHTTPException) as failure:
+            await enter(maker)
+
+    assert failure.value.status_code == 503
+    assert failure.value.headers == {"Retry-After": "10"}
+    assert failure.value.refusal.discriminator == "cognito_sign_in_unavailable"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enter", _ENTRY_POINTS)
+async def test_every_entry_point_still_refuses_an_invalid_token(
+    test_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, enter: Callable[..., Any]
+) -> None:
+    _fail_every_check(monkeypatch, CognitoTokenInvalidError("bad signature"))
+    async with committing_sessions(test_engine, "nobody@example.com") as maker:
+        if enter in (_enter_by_strategy, _enter_by_spend):
+            assert await enter(maker) is None
+            return
+        with pytest.raises(HTTPException) as failure:
+            await enter(maker)
+    assert failure.value.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_unreadable_keys_over_http(
+    async_db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.db.session import get_async_db
+    from app.main import app
+
+    _fail_every_check(monkeypatch, CognitoJWKSUnavailableError("timeout"))
+    monkeypatch.setitem(
+        app.dependency_overrides, get_async_db, lambda: async_db_session
+    )
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get(
+            "/api/v1/users/me", headers={"Authorization": "Bearer any-token"}
+        )
+    assert response.status_code == 503, response.text
+    assert response.headers["Retry-After"] == "10"
+    assert response.json()["refusal"]["discriminator"] == "cognito_sign_in_unavailable"
+
+
+@pytest.mark.asyncio
+async def test_linking_an_identity_whose_keys_cannot_be_read_is_retryable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.api.v1.endpoints.auth import identities
+
+    _fail_every_check(monkeypatch, CognitoJWKSUnavailableError("timeout"))
+    with pytest.raises(HTTPException) as failure:
+        await identities.link_identity(
+            body=identities.LinkRequest(id_token="any-token"),
+            db=MagicMock(),
+            current_user=MagicMock(),
+        )
+    assert failure.value.status_code == 503
+    assert failure.value.headers == {"Retry-After": "10"}
 
 
 @pytest.mark.asyncio
@@ -857,6 +944,16 @@ async def test_strategy_returns_none_on_invalid_token(monkeypatch) -> None:
     strategy = _strategy()
     result = await strategy.read_token("bad-token", MagicMock())
     assert result is None
+
+
+@pytest.mark.asyncio
+async def test_strategy_lets_the_503_for_unreadable_keys_through(monkeypatch) -> None:
+    """Not ``None``: that is a 401, and the token was never checked."""
+    _fail_every_check(monkeypatch, CognitoJWKSUnavailableError("timeout"))
+
+    with pytest.raises(HTTPException) as failure:
+        await _strategy().read_token("some-token", _user_manager_with_session(None))
+    assert failure.value.status_code == 503
 
 
 @pytest.mark.asyncio
