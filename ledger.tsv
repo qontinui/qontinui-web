@@ -5,3 +5,4 @@
 2026-12-28T01:56:36Z	release	1	2026-12-28-followup-web-unused-get-task-run	b6b1984f06fb7e466d3a9adbed879d8c469300bc	b82a43a40598e2da87bb8740aaf739e694749471	aacc7e0ca20d0f083	================= 49 passed, 50 warnings in 830.65s (0:13:50) =================	b82a43a40598e2da87bb8740aaf739e694749471	commits=1
 2026-12-28T01:58:48Z	gates	1							close_gate=392e79ea-7cde-4e71-b46d-44e32b43e40f backstop_gate=8e7ee5ce-ac49-4dd8-8a4e-e7f22e9c9ffa pr_gate=none
 2026-12-28T02:04:07Z	gates	1							close_gate=310d02e1-0774-4d73-9fd2-f76ea3fbacda backstop_gate=b4652eae-153c-4268-a418-5695cfc6c1a0 pr_gate=none
+2026-12-29T02:48:13Z	acquire	1	2026-12-29-tutorial-nextstep-advances-from-a-stale-step					b82a43a40598e2da87bb8740aaf739e694749471	session=91463063-4379-48fe-a9db-43d2f7fe614b device=c79a07d5 worktree=D:/qontinui-root/qontinui-worktrees/01a2ba24-f1b4-7740-bfc4-75ec0a625092/qontinui-web
