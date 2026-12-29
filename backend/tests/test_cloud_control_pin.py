@@ -31,7 +31,7 @@ def _resolve(tmp_path: Path, pin: str) -> subprocess.CompletedProcess[str]:
     """Run a copy of the script on ``pin``, both named relative to the cwd.
 
     On Windows ``bash`` can be WSL's, which opens no ``C:/`` path but does
-    translate the cwd.
+    translate the cwd. Starting WSL has taken over 30 seconds on a loaded box.
     """
     shutil.copy(SCRIPT, tmp_path)
     (tmp_path / "pin").write_text(pin, encoding="utf-8")
@@ -40,7 +40,7 @@ def _resolve(tmp_path: Path, pin: str) -> subprocess.CompletedProcess[str]:
         cwd=tmp_path,
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=120,
     )
 
 
