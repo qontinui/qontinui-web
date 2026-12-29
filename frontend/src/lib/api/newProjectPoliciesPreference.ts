@@ -14,7 +14,10 @@ export async function readNewProjectPolicies(): Promise<
   NewProjectPolicies | null | "unread"
 > {
   try {
-    const res = await httpClient.fetch(PREFERENCES_URL, { timeoutMs: 8_000 });
+    const res = await httpClient.fetch(PREFERENCES_URL, {
+      timeoutMs: 8_000,
+      maxRetries: 0,
+    });
     if (!res.ok) return "unread";
     const body = (await res.json()) as {
       new_project_policies?: NewProjectPolicies | null;

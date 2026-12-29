@@ -24,10 +24,11 @@ import { pinForWrite } from "../_hooks/usePageWriteGuard";
 import { useRequiredPageWriteGuard } from "../_hooks/usePageWriteGuardContext";
 import {
   copyEffect,
-  copyRefusal,
+  copyFailure,
   documentsToCopy,
   ownerCopySummary,
   type OwnerCopyStatus,
+  wasRefused,
 } from "../_lib/ownerCopy";
 
 const messageOf = (err: unknown) =>
@@ -87,21 +88,36 @@ export function OwnerPoliciesSection({ onCopied }: { onCopied: () => void }) {
     if (pin === undefined || !status.preview_token) return;
     setBusy(true);
     setRefusal(null);
+    let failure: string | null = null;
     try {
       const { written } = await copyPoliciesFromOwner(
         status.preview_token,
         pin
       );
-      setOpen(false);
       toast.success(
         `${written} ${written === 1 ? "policy" : "policies"} copied.`
       );
-      onCopied();
     } catch (err) {
-      setRefusal(copyRefusal(messageOf(err)));
-    } finally {
-      await load();
-      setBusy(false);
+      failure = messageOf(err);
+    }
+    // The dialog may close from here on: what follows only reads.
+    setBusy(false);
+    if (failure === null) {
+      setOpen(false);
+      // What was shown is over, whatever the next read says.
+      setStatus(null);
+    } else {
+      setRefusal(copyFailure(failure, false));
+    }
+    if (failure === null || !wasRefused(failure)) onCopied();
+    const fresh = await load();
+    if (failure !== null && fresh) {
+      if (documentsToCopy(fresh).length === 0) {
+        setOpen(false);
+        toast.success("The policies are copied.");
+      } else {
+        setRefusal(copyFailure(failure, true));
+      }
     }
   };
 
