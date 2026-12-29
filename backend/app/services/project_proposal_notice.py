@@ -109,7 +109,8 @@ async def notify_team_of_waiting_proposals() -> dict[str, int]:
             return {"waiting": 0, "mailed": 0}
         if not await _composer().send_waiting(proposals, waiting):
             logger.error("project_proposal_waiting_email_not_sent", waiting=waiting)
-            return {"waiting": waiting, "mailed": 0}
+            # Raised so that the scheduler records this run as failed.
+            raise RuntimeError(f"{waiting} project proposals are still not mailed")
         mailed_at = datetime.now(UTC)
         for proposal in proposals:
             proposal.notified_at = mailed_at

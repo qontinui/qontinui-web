@@ -30,7 +30,7 @@ Hand-authored (never ``--autogenerate``). Every statement is ``IF NOT EXISTS``
 table and with it every stored proposal.
 
 Revision ID: project_proposals_01
-Revises: push_devices_client_build_01
+Revises: web_tzkeys_01
 Create Date: 2026-12-25
 
 """
@@ -43,7 +43,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "project_proposals_01"
-down_revision: str | None = "push_devices_client_build_01"
+down_revision: str | None = "web_tzkeys_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
