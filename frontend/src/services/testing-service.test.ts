@@ -503,6 +503,25 @@ describe("reading a run", () => {
     ]);
   });
 
+  it("counts the state a run began in among the visited ones", async () => {
+    const recorded = recordedRun({});
+    recorded.steps = [
+      step(1, { from_state: "Login", to_state: "Home" }),
+      step(2, { from_state: "Home", to_state: "Cart", status: "failed" }),
+      step(3, { from_state: "Cart", to_state: "Paid", status: "skipped" }),
+    ];
+    const { service } = serviceOver(recorded);
+
+    const { state_coverage, states_visited } =
+      await service.getTestRunSteps("run-1");
+
+    expect(state_coverage.map(({ state_name }) => state_name)).toEqual([
+      "Home",
+      "Cart",
+    ]);
+    expect(states_visited).toBe(3);
+  });
+
   it("counts the failed steps from the rows", async () => {
     const recorded = recordedRun();
     recorded.steps = [
@@ -574,7 +593,7 @@ describe("reading a run", () => {
 
     expect(run).toMatchObject({
       coverage_percentage: null,
-      states_covered: 2,
+      states_covered: 3,
       total_states: null,
     });
   });
@@ -961,6 +980,24 @@ describe("deficiencies across runs", () => {
       `issue-1,"Button ""Buy"", twice",high,open,Cart,${RECORDED_AT}`,
     ]);
   });
+
+  it.each([
+    ['=HYPERLINK("https://x.test")', `"'=HYPERLINK(""https://x.test"")"`],
+    ["@SUM(A1:A2)", "'@SUM(A1:A2)"],
+    ["-1", "'-1"],
+    ["one\rtwo", '"one\rtwo"'],
+  ])(
+    "writes the title %j as text and not as a formula",
+    async (title, cell) => {
+      const recorded = recordedRun({ issues: 1 });
+      recorded.issues = [issue(1, { title })];
+      const { service } = serviceOver(recorded);
+
+      const file = await service.exportDeficiencies({}, "csv");
+
+      expect(await file.text()).toContain(`\nissue-1,${cell},high,`);
+    }
+  );
 
   it("lists one page for the screen", async () => {
     const recorded = recordedRun({ issues: 101 });

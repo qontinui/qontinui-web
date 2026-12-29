@@ -62,8 +62,12 @@ const refusal = (url: URL, status: number) =>
     `GET ${url.pathname}${url.search} failed: ${status} - {"error":"REFUSED"}`
   );
 
-function page(url: URL, list: string, rows: unknown[]) {
+/** The API refuses a larger page. */
+const LARGEST_PAGE = { runs: 100, actions: 500, issues: 100 };
+
+function page(url: URL, list: keyof typeof LARGEST_PAGE, rows: unknown[]) {
   const limit = Number(url.searchParams.get("limit") ?? 50);
+  if (limit > LARGEST_PAGE[list]) throw refusal(url, 422);
   const offset = Number(url.searchParams.get("offset") ?? 0);
   return {
     [list]: rows.slice(offset, offset + limit),
@@ -196,7 +200,10 @@ class FakeExecutionApi {
   }
 
   private answer(url: URL): unknown {
-    const recorded = [...this.recorded.values()];
+    const project = url.searchParams.get("project_id");
+    const recorded = [...this.recorded.values()].filter(
+      ({ run }) => project === null || run.project_id === project
+    );
     if (url.pathname === RUNS) {
       const runs = recorded.map(({ run }) => {
         const listed: Partial<Run> = { ...run };
