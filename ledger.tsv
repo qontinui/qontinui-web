@@ -1,3 +1,4 @@
 # lane ledger v1 lane=qontinui/qontinui-web/style-gate
 # time	event	batch	stem	from	to	review_id	banner	tip	extra
 2026-12-29T21:02:34Z	open	1						daaf4caedf6cc4f86542133620064bc1fce9408a	base=main
+2026-12-29T21:02:40Z	acquire	1	2026-12-29-style-gate-fit-check-and-build-workflows-spec-read-unknown					daaf4caedf6cc4f86542133620064bc1fce9408a	session=dd0f6f56-8f5e-44fb-9864-bb7207ad301e device=bcf4751a worktree=/data/qontinui/agent-worktrees/01a2c39b-e95a-7c31-8d0f-495ab590acaa/qontinui-web
