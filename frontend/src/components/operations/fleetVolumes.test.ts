@@ -344,6 +344,12 @@ describe("parseFleetVolumes", () => {
     });
   });
 
+  it("keeps read_only, and reads an absent one as null", () => {
+    const row = { volume: "/mnt/iso", total_bytes: 9, free_bytes: 0 };
+    expect(toVolumeReading({ ...row, read_only: true })!.read_only).toBe(true);
+    expect(toVolumeReading(row)!.read_only).toBeNull();
+  });
+
   it("reads absent, null or unrecognised inode fields as unknown, never 0", () => {
     for (const row of [
       { volume: "C:" },
@@ -606,7 +612,7 @@ describe("tightestVolume", () => {
     expect(tightestVolume(fetched)?.volume).toBe("D:");
   });
 
-  it("leaves temp mounts and unread mounts out", () => {
+  it("leaves temp, read-only and unread mounts out", () => {
     const parsed = parseFleetVolumes({
       devices: [
         {
@@ -614,6 +620,12 @@ describe("tightestVolume", () => {
           volumes: [
             { volume: "/", total_bytes: 100, free_bytes: 50 },
             { volume: "/tmp", total_bytes: 9, free_bytes: 1, purpose: "temp" },
+            {
+              volume: "/mnt/iso",
+              total_bytes: 9,
+              free_bytes: 0,
+              read_only: true,
+            },
             { volume: "/mnt/unread", total_bytes: 0, free_bytes: 0 },
           ],
         },

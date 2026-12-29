@@ -24,11 +24,13 @@ export function isTempVolume(v: VolumeReading): boolean {
  *
  * The fixed 100 / 25 GiB bands are for disks. A temp mount can be smaller than
  * 25 GiB in total, so those bands would show an empty one as critical; it takes
- * coord's verdict (`projected_danger`) instead.
+ * coord's verdict (`projected_danger`) instead. A read-only volume is never low
+ * on space, because nothing can write to it: a mounted image has 0 bytes free.
  */
 export function volumeByteSeverity(v: VolumeReading): VolumeSeverity | null {
-  if (!isTempVolume(v)) return volumeSeverity(v.free_bytes);
   if (!Number.isFinite(v.free_bytes)) return null;
+  if (v.read_only === true) return "ok";
+  if (!isTempVolume(v)) return volumeSeverity(v.free_bytes);
   if (v.projected_danger === true) return "critical";
   if (v.projected_danger === false) return "ok";
   return null;
@@ -56,10 +58,7 @@ export interface VolumeGrade {
    * healthy inodes never turn an unread disk green.
    */
   worst: VolumeSeverity | null;
-  /**
-   * Which resource is low, or `null` when none is known to be. A read-only
-   * volume is never low on space: nothing can write to it.
-   */
+  /** Which resource is low, or `null` when none is known to be. */
   lowOn: string | null;
 }
 
@@ -68,13 +67,13 @@ export function gradeVolume(v: VolumeReading): VolumeGrade {
   const inodes = volumeInodeSeverity(v);
   const isLow = (s: VolumeSeverity | null) => s === "warn" || s === "critical";
   const low = [
-    ...(isLow(bytes) && v.read_only !== true ? ["space"] : []),
+    ...(isLow(bytes) ? ["space"] : []),
     ...(isLow(inodes) ? ["inodes"] : []),
   ];
   const worst =
     bytes === "critical" || inodes === "critical"
       ? "critical"
-      : inodes === "warn"
+      : low.length > 0
         ? "warn"
         : bytes;
   return {

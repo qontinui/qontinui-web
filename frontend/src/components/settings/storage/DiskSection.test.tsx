@@ -239,6 +239,29 @@ describe("DiskSection — inodes", () => {
     expect(row.getAttribute("data-volume-severity")).toBe("critical");
     expect(row.querySelector(".bg-red-500")).not.toBeNull();
   });
+
+  it("says why a mount's inodes are unknown", async () => {
+    httpFetch.mockResolvedValue(
+      volumesResponse({
+        device_id: DEVICE,
+        volumes: [
+          {
+            volume: "/mnt/btrfs",
+            total_bytes: 252 * 1024 ** 3,
+            free_bytes: 224 * 1024 ** 3,
+            observed_at: new Date().toISOString(),
+            inode_grade: null,
+            inodes_free: null,
+            inodes_unknown_reason: "made-up reason",
+          },
+        ],
+      })
+    );
+    render(<DiskSection />);
+    await waitFor(() =>
+      expect(screen.getByText(/Inodes unknown: .+/)).toBeInTheDocument()
+    );
+  });
 });
 
 describe("DiskSection — reclaim survey", () => {
