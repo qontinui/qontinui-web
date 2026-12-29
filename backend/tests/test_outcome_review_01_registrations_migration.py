@@ -40,7 +40,7 @@ from tests._alembic_harness import (
 )
 
 _REVISION_ID = "outcome_review_01_registrations"
-_PARENT_REVISION_ID = "push_devices_client_build_01"
+_PARENT_REVISION_ID = "release_dl_01"
 _PATH = backend_root() / "alembic" / "versions" / f"{_REVISION_ID}.py"
 
 _TABLE = "registrations"

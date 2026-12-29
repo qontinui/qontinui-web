@@ -1,7 +1,7 @@
 """coord.registrations — frozen registrations of what a piece of work promises
 
 Revision ID: outcome_review_01_registrations
-Revises: push_devices_client_build_01
+Revises: release_dl_01
 Create Date: 2026-12-27
 
 Phase 1 of plan
@@ -100,7 +100,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "outcome_review_01_registrations"
-down_revision: str | None = "push_devices_client_build_01"
+down_revision: str | None = "release_dl_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
