@@ -9,8 +9,10 @@ signing-key rotation without a restart), and verifies a presented token.
 
 Design mirrors ``app/services/coord_jwks.py`` (coord device-token
 verifier) and ``qontinui-coord/src/auth_sso.rs`` ``JwksCache`` /
-``verify_token``: process-wide singleton, RwLock-equivalent async lock,
-fetch-on-cold-start, force-refresh on key-not-found.
+``verify_token``: process-wide singleton, fetch-on-cold-start,
+force-refresh on key-not-found. The caching rules are those of
+:mod:`app.services.jwks_cache`, shared with the coord verifier: one fetch at
+a time, and no lock held across it.
 
 Verification gates (all must pass):
 
@@ -39,7 +41,6 @@ from __future__ import annotations
 
 import asyncio
 import reprlib
-import time
 from typing import Any
 
 import httpx
@@ -52,6 +53,8 @@ from jwt.exceptions import (
 )
 
 from app.core.config import cognito_issuer_setting_name, settings
+from app.services.coord_jwks import COORD_KID_PREFIX
+from app.services.jwks_cache import JWKSCache
 
 logger = structlog.get_logger(__name__)
 
@@ -60,6 +63,9 @@ logger = structlog.get_logger(__name__)
 # `coord_jwks._FORCED_REFRESH_COOLDOWN_S`, so all three doors throttle a
 # stream of unknown kids identically.
 _FORCED_REFRESH_COOLDOWN_S = 30
+
+# The longest one verification waits for the pool's keys, over all its reads.
+_JWKS_FETCH_WAIT_S = 5.0
 
 # Cap on the attacker-controlled ``kid`` where it reaches an exception
 # message, which ``cognito_user`` logs at WARNING on a PRE-AUTH path.
@@ -102,7 +108,8 @@ _ALLOWED_ALGORITHMS = ["RS256"]
 
 
 class CognitoJWKSUnavailableError(RuntimeError):
-    """Raised when the Cognito pool JWKS cannot be fetched (cold-start)."""
+    """Raised when the pool JWKS could not be had to answer with: no set yet,
+    or a ``kid`` miss while Cognito could not be asked."""
 
 
 class CognitoTokenInvalidError(RuntimeError):
@@ -143,16 +150,19 @@ def _usable_cognito_jwks(body: Any, *, url: str) -> dict[str, Any]:
     return {**body, "keys": usable}
 
 
-class CognitoJWKSClient:
-    """Thread-safe JWKS fetcher + cached verifier for Cognito user-pool JWTs.
+class CognitoJWKSClient(JWKSCache[CognitoJWKSUnavailableError]):
+    """Cached verifier for Cognito user-pool JWTs.
 
     Lifetime: process-wide singleton (see module-level
     ``cognito_jwks_client`` below). The first verification after process
-    start triggers the fetch; subsequent verifications reuse the cache
-    for the process lifetime. A ``kid`` not present in the cached set
-    forces a single re-fetch (absorbs Cognito key rotation), then the
-    token is rejected if the key is still absent.
+    start fetches the set, which is then used for the process lifetime under
+    the rules of :class:`~app.services.jwks_cache.JWKSCache`. A ``kid`` not
+    present in it forces a single re-fetch (absorbs Cognito key rotation),
+    then the token is rejected if the key is still absent. A request the
+    cached set can answer never waits for a fetch.
     """
+
+    _unavailable_error = CognitoJWKSUnavailableError
 
     def __init__(
         self,
@@ -161,30 +171,19 @@ class CognitoJWKSClient:
         allowed_audiences: list[str],
         jwks_url: str | None = None,
         http_timeout_s: float = 10.0,
+        fetch_wait_s: float = _JWKS_FETCH_WAIT_S,
     ) -> None:
+        # No maximum age and no refresh age: a set lives as long as the process.
+        super().__init__(
+            max_age_s=None,
+            refresh_after_s=None,
+            fetch_wait_s=fetch_wait_s,
+            forced_cooldown_s=_FORCED_REFRESH_COOLDOWN_S,
+        )
         self._issuer = issuer.rstrip("/")
         self._allowed_audiences = set(allowed_audiences)
         self._jwks_url = jwks_url or f"{self._issuer}/.well-known/jwks.json"
         self._http_timeout_s = http_timeout_s
-        self._jwks: dict[str, Any] | None = None
-        # A ``time.monotonic`` reading (see ``_get_jwks``), where ``None``
-        # means "never forced" — NOT "forced at zero".
-        #
-        # A ``0.0`` sentinel is only safe against a WALL-CLOCK stamp, where
-        # ``now - 0.0`` is ~1.8e9 and so outside every window. ``monotonic``'s
-        # origin is arbitrary and on both Linux and Windows sits near host
-        # boot, so ``now - 0.0`` is legitimately a small number: the first kid
-        # miss arriving within ``_FORCED_REFRESH_COOLDOWN_S`` of boot read as
-        # "already refetched recently" and skipped the one forced re-fetch that
-        # recovers from a Cognito key rotation. The ``self._jwks is not None``
-        # guard does not cover it: the cold fetch populates the cache without
-        # ever touching this stamp.
-        #
-        # The sibling ``coord_jwks`` client corrected the same sentinel when it
-        # moved to ``monotonic``; this door was already on ``monotonic`` and so
-        # had carried the defect the whole time.
-        self._forced_at: float | None = None
-        self._lock = asyncio.Lock()
 
     @property
     def configured(self) -> bool:
@@ -209,8 +208,10 @@ class CognitoJWKSClient:
     async def _fetch_jwks(self) -> Any:
         """Fetch the pool JWKS over HTTP and parse it. Raises on any failure.
 
-        Its shape is ``_usable_cognito_jwks``'s to check, which ``_get_jwks`` runs on
-        whatever this returns.
+        Its shape is ``_usable_cognito_jwks``'s to check, which ``_load_jwks``
+        runs on whatever this returns. The request as a whole is bounded by
+        ``http_timeout_s``: httpx's ``timeout=`` bounds each phase (connect, each
+        read), not the total.
 
         Every raise names the URL dialled AND, for a transport fault, the
         underlying exception's concrete class — the same rule
@@ -223,9 +224,12 @@ class CognitoJWKSClient:
         """
         url = self._jwks_url
         try:
-            async with httpx.AsyncClient(timeout=self._http_timeout_s) as c:
+            async with (
+                asyncio.timeout(self._http_timeout_s),
+                httpx.AsyncClient(timeout=self._http_timeout_s) as c,
+            ):
                 resp = await c.get(url)
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, TimeoutError) as exc:
             raise CognitoJWKSUnavailableError(
                 f"Cognito JWKS fetch failed (transport): url={url} "
                 f"timeout_s={self._http_timeout_s} "
@@ -248,8 +252,36 @@ class CognitoJWKSClient:
                 f"{resp.text[:_MAX_SERVED_TEXT_CHARS]}"
             ) from exc
 
+    async def _load_jwks(self) -> dict[str, Any]:
+        return _usable_cognito_jwks(await self._fetch_jwks(), url=self._jwks_url)
+
+    def _on_fetched(
+        self, jwks: dict[str, Any], *, forced: bool, background: bool
+    ) -> None:
+        # ``background`` is always False here: there is no refresh age.
+        logger.info(
+            "cognito_jwks_fetched",
+            jwks_url=self._jwks_url,
+            key_count=len(jwks.get("keys", [])),
+            forced=forced,
+        )
+
+    def _on_refresh_failed(
+        self,
+        refusal: CognitoJWKSUnavailableError,
+        *,
+        keys_age_s: float,
+        usable_for_s: float | None,
+    ) -> None:
+        # ``usable_for_s`` is always None here: the set has no maximum age.
+        logger.warning(
+            "cognito_jwks_refresh_failed",
+            keys_age_s=round(keys_age_s),
+            **cognito_jwks_failure_log_fields(refusal),
+        )
+
     async def _get_jwks(self, *, force_refresh: bool) -> dict[str, Any]:
-        """Return the cached JWKS, (re)fetching when absent or forced.
+        """The key set, under the rules of :mod:`app.services.jwks_cache`.
 
         Unlike a TTL cache, the Cognito set is cached for the process
         lifetime; the only refetch trigger is a ``kid``-miss (handled by
@@ -259,40 +291,16 @@ class CognitoJWKSClient:
         unverified header, so it is attacker-controlled: without a
         cooldown, any unauthenticated caller could drive one outbound
         Cognito round-trip per request simply by presenting a token with
-        an unknown ``kid`` — an amplification vector, and one that also
-        stalls every concurrent verification behind ``self._lock`` for
-        the duration of that fetch. The cooldown collapses a stream of
-        unknown kids to at most one fetch per window, at the cost of at
-        most one window of kid-miss rejections in the pathological
-        single-key-rotation case.
+        an unknown ``kid`` — an amplification vector. The cooldown collapses
+        a stream of unknown kids to at most one fetch per window, at the
+        cost of at most one window of kid-miss rejections in the pathological
+        single-key-rotation case. While the last fetch failed, such a miss
+        raises instead of being answered from the old set.
 
         Mirrors coord's own ``auth_sso::FORCED_REFRESH_COOLDOWN`` and the
         sibling ``coord_jwks`` client, which already do exactly this.
         """
-        async with self._lock:
-            if self._jwks is not None and not force_refresh:
-                return self._jwks
-
-            if force_refresh and self._jwks is not None:
-                now = time.monotonic()
-                if (
-                    self._forced_at is not None
-                    and (now - self._forced_at) < _FORCED_REFRESH_COOLDOWN_S
-                ):
-                    # Already refetched recently — serve the cache and let
-                    # the caller's kid lookup fail as it would have.
-                    return self._jwks
-                self._forced_at = now
-
-            jwks = _usable_cognito_jwks(await self._fetch_jwks(), url=self._jwks_url)
-            self._jwks = jwks
-            logger.info(
-                "cognito_jwks_fetched",
-                jwks_url=self._jwks_url,
-                key_count=len(jwks.get("keys", [])),
-                forced=force_refresh,
-            )
-            return jwks
+        return await self._read_jwks(force_refresh=force_refresh)
 
     def _find_jwk(self, jwks: dict[str, Any], kid: str) -> dict[str, Any] | None:
         return next(
@@ -304,11 +312,13 @@ class CognitoJWKSClient:
         """Verify a Cognito user-pool JWT and return its decoded claims.
 
         Raises:
-            CognitoJWKSUnavailableError: JWKS could not be fetched on
-                cold start.
+            CognitoJWKSUnavailableError: no JWKS could be had, or the wait
+                for one passed ``fetch_wait_s``, or the token names a ``kid``
+                not in it while Cognito could not be asked.
             CognitoTokenInvalidError: Token failed signature / claim
                 validation (bad signature, expired, wrong issuer/audience,
-                unknown ``kid``, malformed, etc.).
+                unknown ``kid``, malformed, etc.), or its ``kid`` is one of
+                coord's.
         """
         if not self.configured:
             raise CognitoTokenInvalidError("Cognito issuer not configured")
@@ -330,15 +340,23 @@ class CognitoJWKSClient:
         # message below, which `cognito_user` logs. Same treatment as the
         # sibling `coord_jwks`; see `_MAX_KID_CHARS`.
         kid = str(kid)[:_MAX_KID_CHARS]
+        # A coord device token reaches this door on routes that take either
+        # family. Cognito never signs a coord kid, so no fetch could find it.
+        if kid.startswith(COORD_KID_PREFIX):
+            raise CognitoTokenInvalidError(
+                f"kid={kid!r} is a coord key id, which Cognito never signs"
+            )
 
         # First pass against the cached set; on a kid-miss, force one
-        # refresh to absorb Cognito signing-key rotation.
+        # refresh to absorb Cognito signing-key rotation. One wait bound covers
+        # both reads.
         try:
-            jwks = await self._get_jwks(force_refresh=False)
-            jwk_dict = self._find_jwk(jwks, kid)
-            if jwk_dict is None:
-                jwks = await self._get_jwks(force_refresh=True)
+            async with self._bounded_key_reads(url=self._jwks_url):
+                jwks = await self._get_jwks(force_refresh=False)
                 jwk_dict = self._find_jwk(jwks, kid)
+                if jwk_dict is None:
+                    jwks = await self._get_jwks(force_refresh=True)
+                    jwk_dict = self._find_jwk(jwks, kid)
         except CognitoJWKSUnavailableError:
             raise
         except Exception as exc:  # defensive
