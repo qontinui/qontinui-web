@@ -724,6 +724,14 @@ def test_downgrade_restores_prior_state_and_up_down_up_leaves_no_residue() -> No
             tenant = _seed_tenant(conn)
             other = _seed_tenant(conn)
             device = _seed_device(conn, tenant)
+            off_device = _seed_device(conn, tenant)
+            conn.execute(
+                text(
+                    "UPDATE coord.devices SET membership_autobind = 'off' "
+                    "WHERE device_id = :d"
+                ),
+                {"d": off_device},
+            )
             for t, reason in ((tenant, "owner_withdrew"), (other, "owner_declined")):
                 conn.execute(
                     text(
@@ -764,6 +772,14 @@ def test_downgrade_restores_prior_state_and_up_down_up_leaves_no_residue() -> No
                 d=device,
             )
             == "created"
+        )
+        assert (
+            scalar(
+                engine,
+                "SELECT membership_autobind FROM coord.devices WHERE device_id = :d",
+                d=off_device,
+            )
+            == "off"
         )
         info = column_info(engine, "devices", "membership_autobind")
         assert info is not None and info[2] is not None and "'created'" in info[2]

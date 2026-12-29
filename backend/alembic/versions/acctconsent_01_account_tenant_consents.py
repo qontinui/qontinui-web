@@ -65,7 +65,9 @@ every recorded consent, backfilled or accepted. ``owner_withdrew`` tombstones
 are KEPT, rewritten to ``owner_declined`` (both are owner-initiated with
 ``unbound_by_operator_id`` NULL, and the primary key does not involve the
 reason, so nothing collides): deleting them would let an unattended pass
-re-bind a tenant the owner withdrew from.
+re-bind a tenant the owner withdrew from. A later upgrade runs the backfill
+again, so a creator or ``self_service`` pair gets a consent even if the account
+had withdrawn it.
 """
 
 from collections.abc import Sequence
@@ -80,8 +82,7 @@ depends_on: str | Sequence[str] | None = None
 
 # Every SQL string below is a STATIC literal. The coord merge-train migration
 # classifier extracts string literals from each execute call and rejects a call
-# with none as dynamic. Keep these comments free of apostrophes and of the
-# op-dot-call spelling: the classifier lexer does not skip Python comments.
+# with none as dynamic.
 
 
 def upgrade() -> None:
