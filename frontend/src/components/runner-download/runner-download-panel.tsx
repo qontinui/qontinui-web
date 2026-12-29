@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import {
   AlertCircle,
   Download,
@@ -44,8 +44,7 @@ export function RunnerDownloadPanel({
 }) {
   const { release, loading, retry } = lookup;
   const { platform, phone } = useVisitor();
-  const refused = useRefusedReason();
-  const [triedAgain, setTriedAgain] = useState(false);
+  const [refused, clearRefused] = useRefusedReason();
   const asset = release?.available
     ? (release.assets?.find((a) => a.platform === platform) ??
       release.assets?.[0])
@@ -62,12 +61,31 @@ export function RunnerDownloadPanel({
     );
   }
   if (!release || !asset) {
-    return <Unavailable release={release} retry={retry} />;
+    return (
+      <Unavailable
+        reason={release?.reason}
+        checkedAt={release?.checked_at}
+        retry={retry}
+      />
+    );
+  }
+  if (refused === "asset_changed") {
+    // The answer above is older than this refusal: the file it names is gone.
+    return (
+      <Unavailable
+        reason={refused}
+        checkedAt={release.checked_at}
+        retry={() => {
+          clearRefused();
+          retry();
+        }}
+      />
+    );
   }
 
   return (
     <Panel>
-      {refused && !triedAgain && (
+      {refused && (
         <Alert>
           <AlertCircle className="h-4 w-4" />
           <AlertDescription>
@@ -87,7 +105,7 @@ export function RunnerDownloadPanel({
             asset={asset}
             visitor={platform}
             page={page}
-            onStart={() => setTriedAgain(true)}
+            onStart={clearRefused}
           />
           <Verification release={release} asset={asset} visitor={platform} />
           <PreviousReleases releases={release.previous ?? []} />
@@ -110,10 +128,12 @@ function Panel({ children }: { children: ReactNode }) {
 }
 
 function Unavailable({
-  release,
+  reason,
+  checkedAt,
   retry,
 }: {
-  release: RunnerRelease | null;
+  reason: string | null | undefined;
+  checkedAt: string | null | undefined;
   retry: () => void;
 }) {
   return (
@@ -122,14 +142,14 @@ function Unavailable({
         No installer to download right now
       </h2>
       <div className="space-y-2 text-muted-foreground">
-        <p>{runnerUnavailableSentence(release?.reason)}</p>
+        <p>{runnerUnavailableSentence(reason)}</p>
         <p>
           Runners you&apos;ve already installed are unaffected and keep working.
         </p>
-        {release?.checked_at && (
+        {checkedAt && (
           <p className="text-sm">
-            Last checked {formatTime(release.checked_at)}. We look for a new
-            release every few minutes.
+            Last checked {formatTime(checkedAt)}. We look for a new release
+            every few minutes.
           </p>
         )}
       </div>
@@ -208,7 +228,7 @@ function DownloadButton({
           .
         </p>
       )}
-      <Button asChild size="lg" variant={elsewhere ? "outline" : "default"}>
+      <Button asChild size="lg" variant={elsewhere ? "secondary" : "default"}>
         {/* A plain link: a refused download loads this page again, with the
             reason. */}
         <a href={`${asset.url}&page=${page}`} onClick={onStart}>
@@ -247,6 +267,7 @@ function Verification({
   asset: RunnerReleaseAsset;
   visitor: RunnerPlatform | null;
 }) {
+  const inPowerShell = visitor === null || visitor === "windows";
   return (
     <div className="space-y-3 text-sm text-muted-foreground">
       <p className="flex items-start gap-2 text-foreground">
@@ -266,7 +287,12 @@ function Verification({
       <div className="space-y-1">
         <p>SHA-256 of the file:</p>
         <Copyable label="SHA-256" value={asset.sha256} />
-        <p>To compute it from your download, run this in its folder:</p>
+        <p className="pt-2">
+          To compute it from your download, run this in its folder
+          {inPowerShell &&
+            ", in PowerShell. Capital letters make no difference"}
+          :
+        </p>
         <Copyable
           label="check command"
           value={hashCommand(asset.name, visitor)}

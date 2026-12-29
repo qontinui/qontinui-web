@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import json
 from collections.abc import AsyncGenerator, Collection
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -793,6 +794,41 @@ async def test_a_recheck_that_keeps_failing_is_tried_twice_then_remembered(
     for _ in range(3):
         assert web.get(DOWNLOAD).json()["reason"] == "asset_recheck_failed"
     assert len(github.requests) == before + 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [403, 429])
+@pytest.mark.parametrize("asked_first", [0, 1], ids=["release", "asset"])
+async def test_a_rate_limited_recheck_is_not_repeated(
+    github: FakeGitHub,
+    web: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+    asked_first: int,
+) -> None:
+    github.publish("v1.0.14", BOUND)
+    await refresh()
+    answer, asked = github.handle, 0
+
+    def limited(request: httpx.Request) -> httpx.Response:
+        nonlocal asked
+        asked += 1
+        return answer(request) if asked <= asked_first else httpx.Response(status)
+
+    monkeypatch.setattr(github, "handle", limited)
+    assert web.get(DOWNLOAD).json()["reason"] == "asset_recheck_failed"
+    assert asked == asked_first + 1
+
+
+@pytest.mark.asyncio
+async def test_long_notes_and_other_files_are_not_kept(github: FakeGitHub) -> None:
+    """Whoever can publish a release would otherwise choose how much memory a
+    refresh holds while it downloads installers."""
+    github.publish("v1.0.14", BOUND, extra=("a.bin", "b.bin"), body="n" * 100_000)
+    releases, complete = await resolver._list_releases()
+    assert complete
+    assert len(json.dumps(releases)) < 2_000
+    assert len(releases[0]["assets"]) == 2
 
 
 def test_the_claim_outlasts_both_tries() -> None:

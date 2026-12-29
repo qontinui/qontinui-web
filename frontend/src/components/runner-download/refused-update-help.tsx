@@ -16,10 +16,15 @@ export function RefusedUpdateHelp({
 }) {
   const ref = useRef<HTMLElement>(null);
 
+  const settled = useRef(false);
+
   // The browser scrolled here before the release above had loaded, and that
-  // pushed this section down.
+  // pushed this section down. Once only: a later "Check again" is about the
+  // panel above.
   useEffect(() => {
-    if (ready && window.location.hash === `#${id}`) {
+    if (!ready || settled.current) return;
+    settled.current = true;
+    if (window.location.hash === `#${id}`) {
       ref.current?.scrollIntoView?.();
     }
   }, [id, ready]);

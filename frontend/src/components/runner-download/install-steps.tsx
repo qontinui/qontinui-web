@@ -1,6 +1,6 @@
 /** Windows only, like the installer. The steps hold with or without a warning. */
 const STEPS = [
-  "Download the installer above and run it.",
+  "Download the installer and run it.",
   "If Windows shows a warning, compare the SHA-256 first. Then choose “More info” and “Run anyway”.",
   "Follow the installation wizard.",
   "Start Qontinui Runner from the Start menu and sign in with your Qontinui account.",

@@ -154,8 +154,8 @@ PREVIOUS_LIMIT: Final = 5
 _PAGE_SIZE: Final = 100
 _MAX_PAGES: Final = 4
 #: The 15 releases there were on 2026-12-27 came to 0.26 MB. Whoever can publish
-#: a release chooses how long its notes and file list are; a page of releases
-#: with the longest notes GitHub takes (125,000 characters) still fits.
+#: a release chooses how long its notes and file list are. A longer page counts as
+#: unread, and what is kept of one is small (see ``_essentials``).
 _MAX_JSON_BYTES: Final = 14 * 1024**2
 _MAX_SIGNATURE_BYTES: Final = 8 * 1024
 _MAX_INSTALLER_BYTES: Final = 512 * 1024**2
@@ -422,11 +422,6 @@ async def installer_link(release: VerifiedRelease) -> InstallerLink:
                 stored = False
                 try:
                     link = await _ask_for_link(release)
-                    if link.problem == "asset_recheck_failed":
-                        # Storing this refuses every visitor for minutes, so one
-                        # dropped connection must not be enough.
-                        await asyncio.sleep(_LINK_RETRY_PAUSE_SECONDS)
-                        link = await _ask_for_link(release)
                     ttl = _LINK_TTL_SECONDS if link.url else _NO_LINK_TTL_SECONDS
                     await redis.set(key, link.model_dump_json(), ex=ttl)
                     stored = True
@@ -454,18 +449,15 @@ def _parse_link(raw: str | None) -> InstallerLink | None:
 
 async def _ask_for_link(release: VerifiedRelease) -> InstallerLink:
     try:
-        # Redirects off: the answer wanted is the redirect itself, and our token
-        # goes to api.github.com only.
-        async with (
-            asyncio.timeout(_LINK_ASK_SECONDS),
-            _api_client(follow_redirects=False) as client,
-        ):
-            found = await _get_json(client, f"{_API}/{release.release_id}")
-            url = (
-                await _asset_address(client, release.asset_id)
-                if found is not None and _still_holds(found, release)
-                else None
-            )
+        try:
+            url = await _current_address(release)
+        except (_Unsettled, httpx.HTTPError, TimeoutError) as e:
+            if _is_rate_limited(e):
+                raise
+            # A failure refuses every visitor for minutes, so one dropped
+            # connection must not be enough.
+            await asyncio.sleep(_LINK_RETRY_PAUSE_SECONDS)
+            url = await _current_address(release)
     except (
         _Unsettled,
         httpx.HTTPError,
@@ -484,6 +476,28 @@ async def _ask_for_link(release: VerifiedRelease) -> InstallerLink:
     return InstallerLink(url=url)
 
 
+def _is_rate_limited(error: Exception) -> bool:
+    """Asking again at once would only prolong it."""
+    return isinstance(error, httpx.HTTPStatusError) and error.response.status_code in (
+        403,
+        429,
+    )
+
+
+async def _current_address(release: VerifiedRelease) -> str | None:
+    """Where the verified file is now; ``None`` when it is gone or replaced."""
+    # Redirects off: the answer wanted is the redirect itself, and our token goes
+    # to api.github.com only.
+    async with (
+        asyncio.timeout(_LINK_ASK_SECONDS),
+        _api_client(follow_redirects=False) as client,
+    ):
+        found = await _get_json(client, f"{_API}/{release.release_id}")
+        if found is None or not _still_holds(found, release):
+            return None
+        return await _asset_address(client, release.asset_id)
+
+
 async def _asset_address(client: httpx.AsyncClient, asset_id: int) -> str | None:
     """Where GitHub keeps this asset; ``None`` when it no longer exists."""
     async with client.stream(
@@ -493,6 +507,8 @@ async def _asset_address(client: httpx.AsyncClient, asset_id: int) -> str | None
     ) as resp:
         if resp.status_code == 404:
             return None
+        if resp.is_error:
+            resp.raise_for_status()
         address: str = resp.headers.get("location", "")
         if resp.status_code != 302:
             raise _Unsettled(f"GitHub answered {resp.status_code} for the asset")
@@ -558,14 +574,14 @@ async def refresh_verified_releases() -> dict[str, Any]:
         and _version(before.current) < mark.version
     ):
         before = None  # The mark was raised, but the state after it was lost.
-    # "Withdrawn" is a verdict about the marked release. Without a mark (deleted, to
-    # accept an older release) it no longer holds, so look again at once.
-    withdrawn = (
+    if (
+        # No mark beside a stored verdict: it was deleted, to accept an older
+        # release, so look again at once.
         mark is not None
         and before is not None
-        and before.reason == "verified_release_withdrawn"
-    )
-    if before is not None and (before.current or withdrawn) and await _budget_is_low():
+        and (before.current or before.reason == "verified_release_withdrawn")
+        and await _budget_is_low()
+    ):
         # What is stored stays, with the time it was last checked, and a download
         # still asks GitHub about its own file. GitHub's window is an hour.
         return {"skipped": "github_budget_reserved"}
@@ -619,7 +635,7 @@ async def _list_releases() -> tuple[list[dict[str, Any]], bool]:
                 return releases, False
             if not isinstance(found, list):
                 raise ValueError("GitHub did not answer with a list of releases")
-            releases.extend(found)
+            releases.extend(_essentials(release) for release in found)
             if len(found) < _PAGE_SIZE:
                 return releases, True
     # While this lasts, a newer release may be out of sight, and a manifest with
@@ -632,6 +648,33 @@ async def _list_releases() -> tuple[list[dict[str, Any]], bool]:
     return releases, False
 
 
+def _essentials(release: dict[str, Any]) -> dict[str, Any]:
+    """What a refresh uses of a release. The rest, long notes above all, would
+    stay in memory until every installer is checked."""
+    fields = ("id", "tag_name", "name", "draft", "prerelease", "published_at")
+    kept = {field: release.get(field) for field in fields}
+    installer = _installer_name(release)
+    kept["assets"] = [
+        asset
+        for asset in release.get("assets", [])
+        if installer and asset.get("name") in (installer, f"{installer}.sig")
+    ]
+    return kept
+
+
+def _tag_version(release: dict[str, Any]) -> Version | None:
+    tag = str(release.get("tag_name"))
+    return parse_version(tag.removeprefix("v")) if tag.startswith("v") else None
+
+
+def _installer_name(release: dict[str, Any]) -> str | None:
+    """The name ``release.yml`` gives this release's x64 Windows installer."""
+    version = _tag_version(release)
+    if version is None:
+        return None
+    return f"Qontinui.Runner_{format_version(version)}_x64-setup.exe"
+
+
 def _candidates(releases: list[dict[str, Any]]) -> list[_Candidate]:
     """Signed x64 Windows installers of real releases, newest version first.
 
@@ -640,8 +683,7 @@ def _candidates(releases: list[dict[str, Any]]) -> list[_Candidate]:
     """
     found: list[_Candidate] = []
     for release in releases:
-        tag = str(release.get("tag_name"))
-        version = parse_version(tag.removeprefix("v")) if tag.startswith("v") else None
+        version, name = _tag_version(release), _installer_name(release)
         if (
             version is None
             or release.get("draft") is not False
@@ -653,9 +695,8 @@ def _candidates(releases: list[dict[str, Any]]) -> list[_Candidate]:
             for asset in release.get("assets", [])
             if asset.get("state") == "uploaded"
             and asset.get("browser_download_url")
-            == f"{_DOWNLOADS}/{tag}/{asset['name']}"
+            == f"{_DOWNLOADS}/{release['tag_name']}/{asset['name']}"
         }
-        name = f"Qontinui.Runner_{format_version(version)}_x64-setup.exe"
         if name in assets and f"{name}.sig" in assets:
             found.append(
                 _Candidate(version, release, assets[name], assets[f"{name}.sig"])
@@ -704,15 +745,20 @@ class _Refresh:
         self._settled = settled
         #: The marked release was looked at, whatever came of it.
         self._mark_settled = True
-        #: GitHub's listing no longer shows the release that is being served.
+        #: GitHub's listing shows other files in a release that is being served.
         self._before_changed = False
         self._verified: list[VerifiedRelease] = []
         self._installers_hashed = 0
 
     async def run(self, releases: list[dict[str, Any]]) -> dict[str, Any]:
-        served = self._before.current if self._before else None
-        self._before_changed = served is not None and any(
-            r.get("id") == served.release_id and not _still_holds(r, served)
+        served = (
+            [r for r in (self._before.current, self._before.updater) if r]
+            if self._before
+            else []
+        )
+        self._before_changed = any(
+            r.get("id") == offered.release_id and not _still_holds(r, offered)
+            for offered in served
             for r in releases
         )
         # The marked release first: nothing published since can use up the

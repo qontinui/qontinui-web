@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { useMediaQuery } from "@/hooks/use-media-query";
 import type { RunnerPlatform } from "@/lib/runner-release";
@@ -37,11 +37,21 @@ export function useVisitor(): Visitor {
   return { platform: platformOf(userAgent), phone };
 }
 
-/** The `refused` reason a declined download came back with, if any. */
-export function useRefusedReason(): string | null {
-  return useSyncExternalStore(
-    never,
-    () => new URLSearchParams(window.location.search).get("refused"),
-    () => null
-  );
+/**
+ * The `refused` reason a declined download came back with, until it is cleared.
+ * It leaves the address at once, so a reload or a shared link does not repeat it.
+ */
+export function useRefusedReason(): [string | null, () => void] {
+  const [reason, setReason] = useState<string | null>(null);
+
+  useEffect(() => {
+    const address = new URL(window.location.href);
+    const refused = address.searchParams.get("refused");
+    if (refused === null) return;
+    setReason(refused);
+    address.searchParams.delete("refused");
+    window.history.replaceState(window.history.state, "", address);
+  }, []);
+
+  return [reason, () => setReason(null)];
 }

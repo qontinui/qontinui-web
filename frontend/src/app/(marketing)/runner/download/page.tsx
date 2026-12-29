@@ -65,7 +65,7 @@ export default function DownloadPage() {
                 ]}
               />
               <RequirementCard
-                platform="macOS"
+                platform="macOS (build from source)"
                 requirements={[
                   "macOS 11 (Big Sur) or later",
                   "Apple Silicon or Intel",
@@ -74,7 +74,7 @@ export default function DownloadPage() {
                 ]}
               />
               <RequirementCard
-                platform="Linux"
+                platform="Linux (build from source)"
                 requirements={[
                   "Modern Linux distribution",
                   "64-bit processor",

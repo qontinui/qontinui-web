@@ -75,7 +75,7 @@ export default function DownloadPage() {
               <div>
                 <h4 className="font-medium mb-2 flex items-center gap-2">
                   <Apple className="w-4 h-4 text-primary" />
-                  macOS
+                  macOS (build from source)
                 </h4>
                 <ul className="text-sm text-muted-foreground space-y-1">
                   <li>macOS 11 (Big Sur) or later</li>
@@ -87,7 +87,7 @@ export default function DownloadPage() {
               <div>
                 <h4 className="font-medium mb-2 flex items-center gap-2">
                   <HardDrive className="w-4 h-4 text-primary" />
-                  Linux
+                  Linux (build from source)
                 </h4>
                 <ul className="text-sm text-muted-foreground space-y-1">
                   <li>Ubuntu 20.04+, Debian 10+, Fedora 34+</li>

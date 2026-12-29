@@ -171,6 +171,19 @@ export default function InstallationGuidePage() {
             <span>🍎</span> macOS Installation
           </h2>
 
+          <p className="mb-6 text-foreground">
+            There is no macOS installer yet.{" "}
+            <a
+              href="https://github.com/qontinui/qontinui-runner#installation"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-primary underline"
+            >
+              Build the runner from source
+            </a>
+            , then use the steps below with the package you built.
+          </p>
+
           <div className="space-y-6">
             <div className="bg-card border border-border rounded-lg p-6">
               <h3 className="text-xl font-semibold mb-4">
@@ -288,6 +301,19 @@ export default function InstallationGuidePage() {
           <h2 className="text-3xl font-bold mb-6 flex items-center gap-2">
             <span>🐧</span> Linux Installation
           </h2>
+
+          <p className="mb-6 text-foreground">
+            There is no Linux installer yet.{" "}
+            <a
+              href="https://github.com/qontinui/qontinui-runner#installation"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-primary underline"
+            >
+              Build the runner from source
+            </a>
+            , then use the steps below with the package you built.
+          </p>
 
           <div className="space-y-6">
             <div className="bg-card border border-border rounded-lg p-6">

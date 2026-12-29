@@ -214,15 +214,39 @@ describe.each([
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("keeps the refusal out of the address", async () => {
+    visit({ Page, address: "/?refused=asset_recheck_failed&x=1#y" });
+    await screen.findByRole("alert");
+    expect(window.location.search + window.location.hash).toBe("?x=1#y");
+  });
+
+  it("does not offer a file that changed after it was checked", async () => {
+    visit({ Page, address: "/?refused=asset_changed" });
+    const retry = await screen.findByRole("button", { name: "Check again" });
+    expect(screen.queryByRole("link", { name: /^download for/i })).toBeNull();
+    expect(screen.queryByText(SIGNED)).toBeNull();
+    await userEvent.click(retry);
+    expect(await downloadLink()).toBeInTheDocument();
+  });
+
   it("returns to the refused-update help once the release has loaded", async () => {
     const scrolled = vi.fn();
     Element.prototype.scrollIntoView = scrolled;
-    visit({ Page, address: "/#could-not-be-verified" });
-    await downloadLink();
+    const answer = visit({
+      Page,
+      address: "/#could-not-be-verified",
+      release: { available: false, assets: [], reason: "github_unreachable" },
+    });
+    const retry = await screen.findByRole("button", { name: "Check again" });
     await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(1));
     expect(scrolled.mock.contexts[0]).toHaveAttribute(
       "id",
       "could-not-be-verified"
     );
+
+    answer.mockImplementation(async () => Response.json(RUNNER_RELEASE_STUB));
+    await userEvent.click(retry);
+    await downloadLink();
+    expect(scrolled).toHaveBeenCalledTimes(1);
   });
 });
