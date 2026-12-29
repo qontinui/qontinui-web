@@ -7,6 +7,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { devOnly } from "@/lib/server/dev-only";
 import { appendFile, mkdir, writeFile } from "fs/promises";
 import { join } from "path";
 
@@ -24,11 +25,7 @@ async function ensureDir() {
   }
 }
 
-export async function POST(request: NextRequest) {
-  if (process.env.NODE_ENV !== "development") {
-    return NextResponse.json({ error: "Not available" }, { status: 404 });
-  }
-
+export const POST = devOnly(async (request: NextRequest) => {
   try {
     const text = await request.text();
     if (!text || text.trim() === "") {
@@ -72,4 +69,4 @@ export async function POST(request: NextRequest) {
     console.error("[perf-events] Failed to write:", error);
     return NextResponse.json({ error: "Failed to write" }, { status: 500 });
   }
-}
+});
