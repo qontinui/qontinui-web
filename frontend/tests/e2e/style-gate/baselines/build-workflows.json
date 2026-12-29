@@ -42,7 +42,7 @@
       "w": 263,
       "h": 32
     },
-    "button-generate-run-1": {
+    "workflow-builder.generate-and-run": {
       "x": 701,
       "y": 752,
       "w": 170,
@@ -126,7 +126,7 @@
       "w": 128,
       "h": 24
     },
-    "button-generate-0": {
+    "workflow-builder.generate": {
       "x": 568,
       "y": 752,
       "w": 121,
