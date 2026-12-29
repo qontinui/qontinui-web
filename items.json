@@ -1,8 +1,8 @@
 {
  "schema": "lane-resolution-packet/1",
  "signed": [
-  "",
-  ""
+  "code-reviewer-subagent-of-2ffb2ea1",
+  "code-reviewer"
  ],
  "repo": "qontinui/qontinui-web",
  "onto": "8e09f64079f741a058a130e11ea5d866b37949a3",
@@ -231,32 +231,9 @@
    "kind": "conflict",
    "stem": "2026-12-24-web-pages-name-the-real-cause",
    "path": "frontend/src/hooks/useRunners.ts",
-   "released_commit": "f5e8f0953770e658fbbfab24c4d7646b635a2945",
-   "resolved_commit": "9f12781ac2032bf2a8cff44562af76ac527e70d0",
-   "line": 40,
-   "above": "}\n\n/**\n",
-   "below": " * Fetch runner-session audit log with pagination.\n */\nexport function useRunnerSessions(filters: DeviceConnectionFilters = {}) {\n",
-   "before": " * Fetch online runners with auto-refresh. \"Online\" is `isReachable()`.\n */\nexport function useOnlineRunners(refetchInterval: number = 30000) {\n  return useQuery<Runner[], Error>({\n    queryKey: runnerKeys.online(),\n    queryFn: () => runnerService.getRunners(ONLINE_STATUS_FILTER),\n    refetchInterval: (query) => {\n      // Stop auto-refresh if there's an error (server offline)\n      if (query.state.error) return false;\n      return refetchInterval;\n    },\n    refetchIntervalInBackground: false,\n    retry: 1,\n    retryDelay: 1000,\n  });\n}\n\n/**\n",
-   "landed": "",
-   "lane": " * Fetch online runners with auto-refresh. \"Online\" is `isReachable()`.\n */\nexport function useOnlineRunners(refetchInterval: number = 30000) {\n  return useQuery<Runner[], Error>({\n    queryKey: runnerKeys.online(),\n    queryFn: () => runnerService.getRunners(ONLINE_STATUS_FILTER),\n    refetchInterval: (query) => {\n      // Stop auto-refresh if there's an error (server offline)\n      if (query.state.error) return false;\n      return refetchInterval;\n    },\n    refetchIntervalInBackground: false,\n  });\n}\n\n/**\n",
-   "resolved": "",
-   "other_side": [
-    {
-     "commit": "fe8b4c5279f78b30cd6552422d4a5ee1e52fe68b",
-     "subject": "fix: report a connected runner's device id and drop uncalled runner reads",
-     "pull_request": null,
-     "plans": [],
-     "side": "landed"
-    }
-   ]
+   "commit": "9f12781ac2032bf2a8cff44562af76ac527e70d0",
+   "state": "accepted",
+   "test": "frontend/src/lib/providers/query-retry.census.test.ts::no file under src/ sets a positive numeric retry (lines 94-100, `expect(...).toEqual([])`: it lists `hooks/useRunners.ts` when the hook is kept with its `retry: 1`, or when one of the lane's two other removals in this file is lost; I found no test that notices the hook coming back without a `retry`)"
   }
- ],
- "hints": {
-  "missing_lines": [],
-  "test_guard": {
-   "state": "read",
-   "why": "",
-   "hits": []
-  }
- }
+ ]
 }
