@@ -594,12 +594,12 @@ class CoordJWKSClient(JWKSCache[CoordJWKSUnavailableError]):
         refusal: CoordJWKSUnavailableError,
         *,
         keys_age_s: float,
-        usable_for_s: float | None,
+        usable_for_s: float,
     ) -> None:
         logger.warning(
             "coord_jwks_refresh_failed",
             jwks_age_s=round(keys_age_s),
-            usable_for_s=None if usable_for_s is None else round(usable_for_s),
+            usable_for_s=round(usable_for_s),
             **jwks_failure_log_fields(refusal),
         )
 

@@ -27,7 +27,10 @@ from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 from fastapi import HTTPException
 from jwt.algorithms import ECAlgorithm, OKPAlgorithm, RSAAlgorithm
 
-from app.auth.cognito_user import verify_cognito_token_and_resolve_user
+from app.auth.cognito_user import (
+    CognitoAuthError,
+    verify_cognito_token_and_resolve_user,
+)
 from app.services import cognito_jwks as cognito_jwks_module
 from app.services import jwks_cache
 from app.services.cognito_jwks import (
@@ -921,7 +924,44 @@ async def test_a_key_cognito_withdraws_stops_verifying_without_a_restart(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("keys", [[], ["not a key"]])
+async def test_a_withdrawn_key_is_refused_at_sign_in(
+    clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    withdrawn, withdrawn_jwk = _rsa_keypair(kid="withdrawn")
+    _, kept_jwk = _rsa_keypair(kid="kept")
+    client = _ScriptedClient({"keys": [withdrawn_jwk, kept_jwk]})
+    monkeypatch.setattr(cognito_jwks_module, "cognito_jwks_client", client)
+    token = _mint(withdrawn, _id_token_claims(), kid="withdrawn")
+    await _within(client.verify_token(token))
+
+    client._baked = {"keys": [kept_jwk]}
+    clock.advance(86_400)
+    session: Any = SimpleNamespace()
+    with pytest.raises(CognitoAuthError):
+        await _within(verify_cognito_token_and_resolve_user(token, session))
+
+
+@pytest.mark.asyncio
+async def test_a_second_sign_in_right_after_a_failed_fetch_asks_nothing(
+    clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    private, jwk = _rsa_keypair()
+    client = _ScriptedClient({"keys": [jwk]})
+    client.failure = _unreachable()
+    monkeypatch.setattr(cognito_jwks_module, "cognito_jwks_client", client)
+    token = _mint(private, _id_token_claims())
+
+    session: Any = SimpleNamespace()
+    for _ in range(2):
+        with pytest.raises(HTTPException) as failure:
+            await _within(verify_cognito_token_and_resolve_user(token, session))
+        assert failure.value.status_code == 503
+        clock.advance(9.9)
+    assert client.fetch_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("keys", [[], ["not a key"], [{}]])
 async def test_a_refresh_that_brings_no_key_keeps_the_old_set(
     clock: _Clock, keys: list[Any]
 ) -> None:

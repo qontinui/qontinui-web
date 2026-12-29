@@ -78,9 +78,9 @@ _JWKS_MAX_AGE_S = 86400
 
 # The longest one verification waits for the pool's keys, over all its reads.
 # Not less than one fetch's deadline (``http_timeout_s``): a waiter that gave up
-# sooner would answer 503 for a fetch that went on to succeed. coord's memory client, which
-# gives up after 10 s, never waits here: a coord ``kid`` is refused before any
-# key read.
+# sooner would answer 503 for a fetch that went on to succeed. coord's memory
+# client, which gives up after 10 s, never waits here: a coord ``kid`` is
+# refused before any key read.
 _JWKS_FETCH_WAIT_S = 10.0
 
 # Cap on the attacker-controlled ``kid`` where it reaches an exception
@@ -136,8 +136,9 @@ def _usable_cognito_jwks(body: Any, *, url: str) -> dict[str, Any]:
     """``body`` as a JWK Set whose ``keys`` holds only entries a lookup can read.
 
     A body that is not an object, or whose ``keys`` is absent or not an array,
-    is no JWK Set (the fetch failed), and an entry that is not an object is
-    dropped, as RFC 7517 section 5 has a reader ignore a JWK it cannot use.
+    is no JWK Set (the fetch failed), and an entry that is not an object, or
+    has no ``kid`` to look it up by, is dropped, as RFC 7517 section 5 has a
+    reader ignore a JWK it cannot use.
     Without it a ``null`` ``keys`` was cached before anything read it, and a
     string entry stayed in the cached set. The lookup in ``_find_jwk`` then
     raised ``TypeError`` or ``AttributeError`` before the kid-miss refetch, and
@@ -158,7 +159,11 @@ def _usable_cognito_jwks(body: Any, *, url: str) -> dict[str, Any]:
         raise CognitoJWKSUnavailableError(
             f"Cognito JWKS 'keys' is not an array: url={url} type={type(keys).__name__}"
         )
-    usable = [key for key in keys if isinstance(key, dict)]
+    usable = [
+        key
+        for key in keys
+        if isinstance(key, dict) and isinstance(key.get("kid"), str) and key["kid"]
+    ]
     if len(usable) != len(keys):
         logger.warning(
             "cognito_jwks_entries_dropped",
@@ -296,12 +301,12 @@ class CognitoJWKSClient(JWKSCache[CognitoJWKSUnavailableError]):
         refusal: CognitoJWKSUnavailableError,
         *,
         keys_age_s: float,
-        usable_for_s: float | None,
+        usable_for_s: float,
     ) -> None:
         logger.warning(
             "cognito_jwks_refresh_failed",
             jwks_age_s=round(keys_age_s),
-            usable_for_s=None if usable_for_s is None else round(usable_for_s),
+            usable_for_s=round(usable_for_s),
             **cognito_jwks_failure_log_fields(refusal),
         )
 
@@ -496,9 +501,9 @@ def cognito_jwks_failure_log_fields(exc: CognitoJWKSUnavailableError) -> dict[st
 
     The Cognito twin of ``coord_jwks.jwks_failure_log_fields``, and kept
     beside its client for the same reason that one is: each handler answers
-    its caller with a deliberately vague message — ``"Identity verification
-    temporarily unavailable."`` on the identity-link route, ``"Cognito JWKS
-    temporarily unavailable"`` on the bearer dependency — so the *log line*
+    its caller with a deliberately vague message (discriminators
+    ``cognito_identity_check_unavailable`` on the identity-link route and
+    ``cognito_sign_in_unavailable`` at sign-in) — so the *log line*
     is the whole diagnostic surface, and ``str(exc)`` alone cannot separate a
     wrong issuer (a config fix) from an unreachable Cognito (an outage).
 
