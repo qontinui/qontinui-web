@@ -22,6 +22,7 @@ import hashlib
 import hmac
 import json
 import time
+from types import ModuleType
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -1560,24 +1561,11 @@ def test_terminal_callers_emit_the_remedy(monkeypatch: pytest.MonkeyPatch) -> No
         )
 
 
-@pytest.mark.parametrize(
-    ("kid", "alarmed"),
-    [
-        pytest.param("coord-ed25519-another-coord", True, id="coord-kid"),
-        pytest.param("a-cognito-shaped-kid=", False, id="not-a-coord-kid"),
-    ],
-)
-@pytest.mark.asyncio
-async def test_only_a_coord_kid_raises_the_identity_alarm_at_the_device_doors(
-    monkeypatch: pytest.MonkeyPatch, kid: str, alarmed: bool
-) -> None:
-    """A bearer whose ``kid`` no coord could have minted (a Cognito one, say)
-    is the wrong kind of token, not a token from the wrong coord."""
-    from fastapi import HTTPException
-
-    from app.api import deps
-    from app.api.v1.endpoints import devices_ws
-
+def _refuse_as_foreign(
+    monkeypatch: pytest.MonkeyPatch, kid: str, door: ModuleType
+) -> _RecordingLogger:
+    """Make the shared verifier refuse ``kid`` as another issuer's, and record
+    what ``door`` logs."""
     refusal = CoordTokenForeignIssuerError(
         "foreign", coord_url="u", token_kid=kid, served_kids=[]
     )
@@ -1586,30 +1574,64 @@ async def test_only_a_coord_kid_raises_the_identity_alarm_at_the_device_doors(
         "verify_token",
         AsyncMock(side_effect=refusal),
     )
-    recorders = []
-    for module in (deps, devices_ws):
-        recorders.append(_RecordingLogger())
-        monkeypatch.setattr(module, "logger", recorders[-1])
+    recorder = _RecordingLogger()
+    monkeypatch.setattr(door, "logger", recorder)
+    return recorder
 
-    with pytest.raises(HTTPException):
-        await deps._verify_device_jwt("t")
 
+def _assert_identity_alarm(recorder: _RecordingLogger, alarmed: bool) -> None:
+    events = [w["event"] for w in recorder.warnings]
+    assert ("coord_identity_mismatch" in events) is alarmed, events
+    for alarm in recorder.events:
+        if alarm["event"] == "coord_identity_mismatch":
+            shown = sanitize_event_dict(None, "warning", dict(alarm))
+            assert REDACTED_VALUE not in shown.values(), shown
+
+
+# A bearer whose ``kid`` no coord could have minted (a Cognito one, say) is the
+# wrong kind of token, not a token from the wrong coord.
+_FOREIGN_KIDS = [
+    pytest.param("coord-ed25519-another-coord", True, id="coord-kid"),
+    pytest.param("a-cognito-shaped-kid=", False, id="not-a-coord-kid"),
+]
+
+
+@pytest.mark.parametrize(("kid", "alarmed"), _FOREIGN_KIDS)
+@pytest.mark.asyncio
+async def test_only_a_coord_kid_raises_the_identity_alarm_at_the_websocket_door(
+    monkeypatch: pytest.MonkeyPatch, kid: str, alarmed: bool
+) -> None:
+    from app.api.v1.endpoints import devices_ws
+
+    recorder = _refuse_as_foreign(monkeypatch, kid, devices_ws)
     websocket = MagicMock()
     websocket.headers = {"authorization": "Bearer t"}
     websocket.query_params = {}
     websocket.accept = AsyncMock()
     websocket.send_json = AsyncMock()
     websocket.close = AsyncMock()
-    await devices_ws.websocket_device_unified_endpoint(websocket)
-    websocket.close.assert_awaited()
 
-    for recorder in recorders:
-        events = [w["event"] for w in recorder.warnings]
-        assert ("coord_identity_mismatch" in events) is alarmed, events
-        for alarm in recorder.events:
-            if alarm["event"] == "coord_identity_mismatch":
-                shown = sanitize_event_dict(None, "warning", dict(alarm))
-                assert REDACTED_VALUE not in shown.values(), shown
+    await devices_ws.websocket_device_unified_endpoint(websocket)
+
+    websocket.close.assert_awaited()
+    _assert_identity_alarm(recorder, alarmed)
+
+
+@pytest.mark.parametrize(("kid", "alarmed"), _FOREIGN_KIDS)
+@pytest.mark.asyncio
+async def test_only_a_coord_kid_raises_the_identity_alarm_at_the_http_door(
+    monkeypatch: pytest.MonkeyPatch, kid: str, alarmed: bool
+) -> None:
+    from fastapi import HTTPException
+
+    from app.api import deps
+
+    recorder = _refuse_as_foreign(monkeypatch, kid, deps)
+
+    with pytest.raises(HTTPException):
+        await deps._verify_device_jwt("t")
+
+    _assert_identity_alarm(recorder, alarmed)
 
 
 # ---------------------------------------------------------------------------
