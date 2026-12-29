@@ -129,6 +129,11 @@ vi.mock("../_shared/useClearanceRuleSet", () => ({
 vi.mock("./_components/RolloutPanel", () => ({ RolloutPanel: () => null }));
 
 import CoordGatesPage from "./page";
+import { testTimeouts } from "@/test/ciTimeouts";
+
+const LIMITS = testTimeouts(process.env);
+/** A capped walk reads 2001 rows: ten seconds locally, CI's own bound there. */
+const WALK_WAIT_MS = Math.max(10_000, LIMITS.asyncUtilMs);
 
 // ---- Fixtures --------------------------------------------------------------
 
@@ -2239,25 +2244,33 @@ describe("review round 8: confirmed rows, unknown counts, chip views, outages, s
     );
   });
 
-  it("49b: a capped Needs-operator walk names how much it searched", async () => {
-    // Break: drop the walkCapped wording (or the arm).
-    const many = Array.from({ length: 2001 }, (_, i) => approval(i + 1));
-    useServer(many);
-    searchParams = new URLSearchParams("view=needs-operator");
-    render(<CoordGatesPage />);
-    await screen.findByTestId("gates-walk-capped", {}, { timeout: 10_000 });
-    fireEvent.change(screen.getByTestId("gates-search"), {
-      target: { value: "no approval says this" },
-    });
-    const row = await screen.findByTestId(
-      "gates-empty-incomplete-walk",
-      {},
-      { timeout: 10_000 }
-    );
-    expect(row.textContent).toMatch(
-      /Only the newest 2000 of 2001 approvals are loaded, so an older approval may match/
-    );
-  }, 30_000);
+  it(
+    "49b: a capped Needs-operator walk names how much it searched",
+    async () => {
+      // Break: drop the walkCapped wording (or the arm).
+      const many = Array.from({ length: 2001 }, (_, i) => approval(i + 1));
+      useServer(many);
+      searchParams = new URLSearchParams("view=needs-operator");
+      render(<CoordGatesPage />);
+      await screen.findByTestId(
+        "gates-walk-capped",
+        {},
+        { timeout: WALK_WAIT_MS }
+      );
+      fireEvent.change(screen.getByTestId("gates-search"), {
+        target: { value: "no approval says this" },
+      });
+      const row = await screen.findByTestId(
+        "gates-empty-incomplete-walk",
+        {},
+        { timeout: WALK_WAIT_MS }
+      );
+      expect(row.textContent).toMatch(
+        /Only the newest 2000 of 2001 approvals are loaded, so an older approval may match/
+      );
+    },
+    Math.max(30_000, LIMITS.testMs)
+  );
 
   it("47: under skew an id search the server could not look up says so, never 'no match'", async () => {
     // Break: render nothing for an unsupported by-id reading, or leave the

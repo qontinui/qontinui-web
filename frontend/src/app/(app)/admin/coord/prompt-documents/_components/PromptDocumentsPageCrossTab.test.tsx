@@ -125,11 +125,7 @@ describe("the page's settings after another tab switches project", () => {
   it("are disabled while the notice stands, and enabled again when it clears", async () => {
     localStorage.setItem(KEY, B);
     render(<PromptDocumentsPage />);
-    await screen.findByTestId(
-      "doc-row-policy-bravo-only",
-      {},
-      { timeout: 5000 }
-    );
+    await screen.findByTestId("doc-row-policy-bravo-only");
     for (const id of STUBS) expect(screen.getByTestId(id)).toBeEnabled();
 
     await act(async () => anotherTabStores(SYS));
@@ -146,7 +142,7 @@ describe("the page's settings after another tab switches project", () => {
       ).not.toBeInTheDocument()
     );
     for (const id of STUBS) expect(screen.getByTestId(id)).toBeEnabled();
-  }, 20_000);
+  });
 });
 
 describe("the page after the sidebar's project selector in another tab switches project", () => {
@@ -156,11 +152,7 @@ describe("the page after the sidebar's project selector in another tab switches 
     // selector's write causes (`ProjectSelector.tsx:76-82`).
     localStorage.setItem(KEY, B);
     render(<PromptDocumentsPage />);
-    await screen.findByTestId(
-      "doc-row-policy-bravo-only",
-      {},
-      { timeout: 5000 }
-    );
+    await screen.findByTestId("doc-row-policy-bravo-only");
     act(() => screen.getByTestId(STUBS[0]!).focus());
 
     await act(async () => anotherTabStores(SYS));
@@ -173,5 +165,5 @@ describe("the page after the sidebar's project selector in another tab switches 
     expect(
       screen.getByTestId("prompt-documents-cross-tab-reload")
     ).toHaveFocus();
-  }, 20_000);
+  });
 });
