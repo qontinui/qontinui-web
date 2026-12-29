@@ -28,15 +28,18 @@ registers the production handler that composes it.
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
 import pytest_asyncio
 from fastapi import FastAPI
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.exc import StaleDataError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.deps import current_active_user, get_async_db
@@ -68,6 +71,28 @@ def _build_app(db: AsyncSession, user: User | None = None) -> FastAPI:
         app.dependency_overrides[current_active_user] = lambda: user
     app.include_router(code_packages_module.router, prefix=PREFIX)
     return app
+
+
+@asynccontextmanager
+async def _committing_client(
+    session: AsyncSession, user: User
+) -> AsyncIterator[tuple[httpx.AsyncClient, AsyncSession]]:
+    """
+    A client whose commits survive a later rollback, as they do in the app. A
+    rollback on ``async_db_session`` itself undoes the whole test transaction.
+    """
+    async with (
+        AsyncSession(
+            bind=await session.connection(),
+            join_transaction_mode="create_savepoint",
+            expire_on_commit=False,
+        ) as db,
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=_build_app(db, user)),
+            base_url="http://test",
+        ) as client,
+    ):
+        yield client, db
 
 
 @pytest_asyncio.fixture()
@@ -507,24 +532,13 @@ async def test_a_category_deleted_after_the_check_answers_400(
 async def test_a_repeated_version_answers_409_and_stores_no_second_row(
     async_db_session: AsyncSession, test_user: User
 ) -> None:
-    # A rollback on `async_db_session` undoes the whole test transaction. Here
-    # each commit must survive the refused publish's rollback, as it does in
-    # the app, or the count below would read an empty table.
-    async with AsyncSession(
-        bind=await async_db_session.connection(),
-        join_transaction_mode="create_savepoint",
-        expire_on_commit=False,
-    ) as db:
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=_build_app(db, test_user)),
-            base_url="http://test",
-        ) as client:
-            package_id = await _create_owned_package(client)
-            url = f"/api/v1/code-packages/packages/{package_id}/versions"
-            first = await client.post(url, json=_version_body())
-            assert first.status_code == 201, first.text
+    async with _committing_client(async_db_session, test_user) as (client, db):
+        package_id = await _create_owned_package(client)
+        url = f"/api/v1/code-packages/packages/{package_id}/versions"
+        first = await client.post(url, json=_version_body())
+        assert first.status_code == 201, first.text
 
-            resp = await client.post(url, json=_version_body(changelog="Again"))
+        resp = await client.post(url, json=_version_body(changelog="Again"))
 
         stored = await db.scalar(
             select(func.count())
@@ -588,6 +602,71 @@ async def test_a_package_deleted_after_the_check_answers_404(
 
     assert resp.status_code == 404, resp.text
     assert resp.json()["message"] == "Package not found"
+
+
+async def _delete_unseen(db: AsyncSession, model: Any, row_id: int) -> None:
+    """Delete a row as another request would: ``db``'s own objects stay live."""
+    await db.execute(
+        delete(model).where(model.id == row_id),
+        execution_options={"synchronize_session": False},
+    )
+    await db.commit()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("write", ["update_version_security_scan", "update_package"])
+async def test_a_package_deleted_just_before_a_later_write_answers_404(
+    async_db_session: AsyncSession,
+    test_user: User,
+    monkeypatch: pytest.MonkeyPatch,
+    write: str,
+) -> None:
+    from app.crud import code_package as crud
+
+    real_write = getattr(crud, write)
+
+    async def _deleted_first(db: AsyncSession, *args: Any) -> object:
+        await _delete_unseen(db, CodePackage, package_id)
+        return await real_write(db, *args)
+
+    async with _committing_client(async_db_session, test_user) as (client, _db):
+        package_id = await _create_owned_package(client)
+        monkeypatch.setattr(crud, write, _deleted_first)
+        url = f"{PREFIX}/packages/{package_id}"
+        if write == "update_package":
+            resp = await client.put(url, json={"description": "Changed later on"})
+        else:
+            resp = await client.post(f"{url}/versions", json=_version_body())
+
+    assert resp.status_code == 404, resp.text
+    assert resp.json()["message"] == "Package not found"
+
+
+@pytest.mark.asyncio
+async def test_a_lost_version_of_a_package_that_exists_is_not_a_404(
+    async_db_session: AsyncSession,
+    test_user: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The 404 is about the package; another failed write must stay an error."""
+    from app.crud import code_package as crud
+
+    real_write = crud.update_version_security_scan
+
+    async def _version_lost_first(
+        db: AsyncSession, version: PackageVersion, *args: Any
+    ) -> PackageVersion:
+        await _delete_unseen(db, PackageVersion, version.id)
+        return await real_write(db, version, *args)
+
+    async with _committing_client(async_db_session, test_user) as (client, _db):
+        package_id = await _create_owned_package(client)
+        monkeypatch.setattr(crud, "update_version_security_scan", _version_lost_first)
+
+        with pytest.raises(StaleDataError):
+            await client.post(
+                f"{PREFIX}/packages/{package_id}/versions", json=_version_body()
+            )
 
 
 @pytest.mark.asyncio

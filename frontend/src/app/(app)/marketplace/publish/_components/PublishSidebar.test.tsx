@@ -64,7 +64,23 @@ describe("PublishSidebar", () => {
 
     expect(screen.getByText(new RegExp(sentence))).toBeInTheDocument();
     expect(screen.getByText(/Blocked import: 'os'/)).toBeInTheDocument();
+    // The form has no version field, so it says who picks the number.
+    expect(
+      screen.getByText(/new version number is chosen for you/)
+    ).toBeInTheDocument();
     expect(publish).toBeEnabled();
+  });
+
+  it("gives no version advice for a refusal that is not a scan's", () => {
+    renderSidebar({
+      publishError: new PublishVersionError(
+        JSON.stringify({ error: "NOT_FOUND", message: "Package not found" }),
+        404
+      ),
+    });
+
+    expect(screen.getByText(/Package not found/)).toBeInTheDocument();
+    expect(screen.queryByText(/chosen for you/)).not.toBeInTheDocument();
   });
 
   it("names each unmet rule as the reason publishing is off", () => {

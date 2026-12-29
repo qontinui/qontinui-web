@@ -32,6 +32,7 @@ const { service, push } = vi.hoisted(() => ({
 vi.mock("@/services/service-factory", () => ({ codePackageService: service }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 
+import { PublishVersionError } from "@/services/code-package-service";
 import {
   nextVersion,
   usePublishForm,
@@ -41,17 +42,19 @@ import {
 const CODE = "def run():\n    return 1\n";
 const PKG = { id: "9", slug: "my-package", name: "my-package" };
 
-function refused(status: number, sentence: string) {
-  return new BackendError({ kind: "unstructured", sentence }, status);
-}
-
-/** A 409 as the API serves it: the typed envelope nested under `refusal`. */
-function conflict(discriminator: string, target: string, message: string) {
-  const body = JSON.stringify({
-    error: "CONFLICT",
+/** A refusal as the API serves it: the typed envelope under `refusal`. */
+function refusalBody(
+  error: string,
+  code: string,
+  discriminator: string,
+  target: string,
+  message: string
+) {
+  return {
+    error,
     message,
     refusal: {
-      code: "conflict",
+      code,
       discriminator,
       next_action: { kind: "fix_request", target },
       glossary_terms: [],
@@ -59,8 +62,35 @@ function conflict(discriminator: string, target: string, message: string) {
       source: "web_backend",
       observed_at: "2026-12-29T16:00:00+00:00",
     },
-  });
-  return new BackendError(readErrorBody(body, 409), 409);
+  };
+}
+
+function conflict(discriminator: string, target: string, message: string) {
+  const body = refusalBody(
+    "CONFLICT",
+    "conflict",
+    discriminator,
+    target,
+    message
+  );
+  return new BackendError(readErrorBody(JSON.stringify(body), 409), 409);
+}
+
+/** A failed scan: the envelope beside the scanner's findings. */
+function scanRefused() {
+  const body = {
+    ...refusalBody(
+      "BAD_REQUEST",
+      "invalid_request",
+      "package_security_scan_failed",
+      "code_content",
+      "Security scan failed. Version 1.0.0 is now used: publish the corrected code under a new version number"
+    ),
+    scan_result: {
+      issues: [{ severity: "critical", message: "Blocked import: 'os'" }],
+    },
+  };
+  return new PublishVersionError(JSON.stringify(body), 400);
 }
 
 function stored(version: string, status = "failed", code = CODE) {
@@ -198,7 +228,7 @@ describe("publishing", () => {
 
 describe("a failed version", () => {
   it("stays on the page with the error and locks the name", async () => {
-    const error = refused(400, "Security scan failed");
+    const error = scanRefused();
     // A resend would meet the version number the refused one spent.
     service.publishVersion
       .mockRejectedValueOnce(error)
@@ -223,7 +253,7 @@ describe("a failed version", () => {
   it("shows the stored name, whatever was typed meanwhile", async () => {
     let created: (v: unknown) => void = () => {};
     service.createPackage.mockReturnValue(new Promise((r) => (created = r)));
-    service.publishVersion.mockRejectedValue(refused(400, "Scan failed"));
+    service.publishVersion.mockRejectedValue(scanRefused());
     const form = setup();
 
     await act(async () => {
@@ -239,7 +269,7 @@ describe("a failed version", () => {
   });
 
   it("is retried on the same package, as its next version", async () => {
-    service.publishVersion.mockRejectedValueOnce(refused(400, "Scan failed"));
+    service.publishVersion.mockRejectedValueOnce(scanRefused());
     service.getPackageVersions.mockResolvedValue([
       stored("1.0.9"),
       stored("1.0.10"),

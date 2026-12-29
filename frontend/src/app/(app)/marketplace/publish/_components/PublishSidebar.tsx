@@ -153,9 +153,18 @@ export function PublishSidebar({
         >
           <AlertDescription className="space-y-2">
             <BackendErrorMessage error={publishError} />
-            {publishError instanceof PublishVersionError && (
-              <ScanIssueList issues={publishError.issues} />
-            )}
+            {publishError instanceof PublishVersionError &&
+              publishError.issues.length > 0 && (
+                <>
+                  {/* The refusal asks for a new version number, which this
+                      form has no field for: it picks the number itself. */}
+                  <p>
+                    Correct the code and select Publish Package again. The new
+                    version number is chosen for you.
+                  </p>
+                  <ScanIssueList issues={publishError.issues} />
+                </>
+              )}
           </AlertDescription>
         </Alert>
       )}

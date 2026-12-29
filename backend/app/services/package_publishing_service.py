@@ -5,11 +5,14 @@ Provides business logic for publishing packages and versions with security scann
 Extracted from code_packages.py for SRP compliance.
 """
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from uuid import UUID
 
 import structlog
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, InvalidRequestError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.crud import code_package as crud
 from app.models.code_package import CodePackage, PackageVersion, SecurityScanStatus
@@ -125,6 +128,24 @@ class PackagePublishingService:
         if category_id is not None and sqlstate == _FOREIGN_KEY_VIOLATION:
             raise PackageCategoryNotFoundError(category_id) from exc
 
+    @staticmethod
+    @asynccontextmanager
+    async def _package_can_vanish(
+        db: AsyncSession, package_id: int
+    ) -> AsyncIterator[None]:
+        """
+        Answer "not found" when a write failed because the package was deleted
+        after the ownership check. Any other failure is raised unchanged.
+        """
+        try:
+            yield
+        except (StaleDataError, InvalidRequestError) as exc:
+            # An UPDATE that matched no row, or a reload of a row that is gone.
+            await db.rollback()
+            if await crud.get_package_by_id(db, package_id) is None:
+                raise PackageNotFoundError(f"Package {package_id} not found") from exc
+            raise
+
     async def get_package_with_ownership(
         self,
         db: AsyncSession,
@@ -187,7 +208,8 @@ class PackagePublishingService:
 
         # Create version with PENDING security status
         try:
-            version = await crud.publish_version(db, package_id, version_data)
+            async with self._package_can_vanish(db, package_id):
+                version = await crud.publish_version(db, package_id, version_data)
         except IntegrityError as exc:
             await db.rollback()
             sqlstate = getattr(exc.orig, "sqlstate", None)
@@ -211,12 +233,13 @@ class PackagePublishingService:
             SecurityStatus.FAILED: SecurityScanStatus.FAILED.value,
         }
 
-        version = await crud.update_version_security_scan(
-            db,
-            version,
-            scan_status_map[scan_result.status],
-            scan_result.model_dump(),
-        )
+        async with self._package_can_vanish(db, package_id):
+            version = await crud.update_version_security_scan(
+                db,
+                version,
+                scan_status_map[scan_result.status],
+                scan_result.model_dump(),
+            )
 
         # Reject if security scan failed
         if scan_result.status == SecurityStatus.FAILED:
@@ -282,7 +305,8 @@ class PackagePublishingService:
         package = await self.get_package_with_ownership(db, package_id, user_id)
         await self._require_category(db, update_data.category_id)
         try:
-            package = await crud.update_package(db, package, update_data)
+            async with self._package_can_vanish(db, package_id):
+                package = await crud.update_package(db, package, update_data)
         except IntegrityError as exc:
             await db.rollback()
             self._raise_if_category_gone(exc, update_data.category_id)
