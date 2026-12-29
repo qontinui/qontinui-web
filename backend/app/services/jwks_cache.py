@@ -51,9 +51,10 @@ def http_phase_timeout_s(total_s: float) -> float:
     """httpx's ``timeout=`` for a fetch with ``total_s`` in all.
 
     httpx bounds each phase (connect, each read), not the request. A phase gets
-    less than the total, so a hung connect or read is raised by httpx, whose
-    class name says which it was, before the total deadline cuts it off as a
-    bare ``TimeoutError``.
+    less than the total, so a hung connect, or a hung read after quick earlier
+    phases, is raised by httpx, whose class name says which it was. Once the
+    earlier phases have used more than the difference, the total deadline fires
+    first and the refusal carries a bare ``TimeoutError``.
     """
     return total_s * _PHASE_SHARE
 
