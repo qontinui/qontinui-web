@@ -10,6 +10,7 @@ All coord/JWKS/Cognito interactions are mocked — no network, no DB.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import time
@@ -27,7 +28,16 @@ from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import AliasChoices, AliasPath, BaseModel, Field, ValidationError
 
 from app.api.v1.endpoints import memory as memory_ep
+from app.auth.cognito_user import (
+    CognitoAuthError,
+    verify_cognito_token_and_resolve_user,
+)
 from app.schemas.memory import MemoryQueryRequest, MemoryRecordIn, SupersedeRequest
+from app.services import cognito_jwks
+from app.services.cognito_jwks import (
+    CognitoJWKSClient,
+    CognitoJWKSUnavailableError,
+)
 from app.services.coord_jwks import (
     CoordJWKSClient,
     CoordJWKSUnavailableError,
@@ -405,6 +415,137 @@ async def test_a_cognito_bearer_resolves_the_operator_while_coords_keys_are_unre
     assert principal.actor == "operator"
     assert principal.tenant_id == tenant_id
     assert principal.user_id == user_id
+    assert client.fetches == 0
+
+
+# ---------------------------------------------------------------------------
+# A coord outage, seen from the door itself. The memory routes try the Cognito
+# sign-in and then the coord verifier on every bearer, so both of these run the
+# real clients behind the real dependencies.
+# ---------------------------------------------------------------------------
+
+
+class _SwitchableJWKSClient(_BakedJWKSClient):
+    """The real verifier whose key endpoint can stop answering."""
+
+    def __init__(self, jwks: dict[str, Any]) -> None:
+        super().__init__(jwks)
+        self.answers = True
+        self.fetches = 0
+
+    async def _fetch_jwks(self) -> dict[str, Any]:
+        self.fetches += 1
+        if not self.answers:
+            raise CoordJWKSUnavailableError("coord does not answer")
+        return await super()._fetch_jwks()
+
+
+def _coord_service_token(tenant_id: UUID) -> tuple[str, dict[str, Any]]:
+    """A service token coord would mint, and the key set that verifies it."""
+    private = Ed25519PrivateKey.generate()
+    kid = "coord-ed25519-outage-test"
+    jwk = {
+        "kty": "OKP",
+        "crv": "Ed25519",
+        "use": "sig",
+        "alg": "EdDSA",
+        "kid": kid,
+        "x": _b64url(private.public_key().public_bytes_raw()),
+    }
+    now = int(time.time())
+    token = pyjwt.encode(
+        {
+            "sub": "coord-memory-proxy",
+            "token_kind": "coord_service",
+            "tenant_id": str(tenant_id),
+            "iat": now,
+            "exp": now + 14_400,
+        },
+        private,
+        algorithm="EdDSA",
+        headers={"kid": kid},
+    )
+    return token, {"keys": [jwk]}
+
+
+@pytest.mark.asyncio
+async def test_a_device_bearer_keeps_resolving_after_coords_key_endpoint_stops(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The key set is fetched again while coord still answers, so a token keeps
+    resolving after coord stops. A set left as first fetched would run out an
+    hour later and refuse every device bearer until coord answered again."""
+    skew = 0.0
+    real_monotonic = time.monotonic
+    monkeypatch.setattr(time, "monotonic", lambda: real_monotonic() + skew)
+    tenant_id = uuid4()
+    token, jwks = _coord_service_token(tenant_id)
+    client = _SwitchableJWKSClient(jwks)
+    monkeypatch.setattr(memory_ep, "coord_jwks_client", client)
+
+    async def resolve() -> UUID:
+        principal = await memory_ep.get_memory_tenant(
+            request=MagicMock(), user=None, credentials=_creds(token)
+        )
+        # Let a fetch that runs behind the request finish.
+        for _ in range(20):
+            await asyncio.sleep(0)
+        return principal.tenant_id
+
+    assert await resolve() == tenant_id
+    skew = 1_000.0
+    assert await resolve() == tenant_id
+    client.answers = False
+    skew = 4_000.0  # past an hour since the first fetch, not since the second
+    assert await resolve() == tenant_id
+
+
+@pytest.mark.asyncio
+async def test_device_bearers_share_one_fetch_while_coord_does_not_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Five requests at once, with no key set yet, ask coord once."""
+    token, _ = _coord_service_token(uuid4())
+    client = _UnreachableJWKSClient()
+    monkeypatch.setattr(memory_ep, "coord_jwks_client", client)
+
+    async def resolve() -> int:
+        with pytest.raises(HTTPException) as exc:
+            await memory_ep.get_memory_tenant(
+                request=MagicMock(), user=None, credentials=_creds(token)
+            )
+        return exc.value.status_code
+
+    assert await asyncio.gather(*(resolve() for _ in range(5))) == [503] * 5
+    assert client.fetches == 1
+
+
+class _CountingCognitoClient(CognitoJWKSClient):
+    """The real Cognito verifier whose key fetches are counted and fail."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            issuer="https://cognito.test/pool", allowed_audiences=["client-id"]
+        )
+        self.fetches = 0
+
+    async def _fetch_jwks(self) -> dict[str, Any]:
+        self.fetches += 1
+        raise CognitoJWKSUnavailableError("Cognito does not answer")
+
+
+@pytest.mark.asyncio
+async def test_a_device_bearer_starts_no_cognito_key_fetch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A coord ``kid`` is one Cognito never signs, so the sign-in try that runs
+    before the device check costs no fetch and cannot wait on Cognito."""
+    token, _ = _coord_service_token(uuid4())
+    client = _CountingCognitoClient()
+    monkeypatch.setattr(cognito_jwks, "cognito_jwks_client", client)
+
+    with pytest.raises(CognitoAuthError):
+        await verify_cognito_token_and_resolve_user(token, MagicMock())
     assert client.fetches == 0
 
 
