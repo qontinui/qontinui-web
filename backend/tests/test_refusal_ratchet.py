@@ -94,7 +94,11 @@ from pathlib import Path
 #: ``endpoints/state_machine_configs.py`` (5), ``endpoints/known_issues.py``
 #: (1) and ``services/known_issue_service.py`` (4) left with their files. A
 #: deletion, not a conversion.
-BASELINE = 729
+#: Lowered again for the marketplace request fix: the f-string refusal of
+#: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``
+#: gained one. This count does not read them. That is NOT a conversion: those
+#: refusals are still free text.
+BASELINE = 728
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
