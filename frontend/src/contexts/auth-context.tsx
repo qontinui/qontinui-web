@@ -12,6 +12,7 @@ import { createLogger } from "@/lib/logger";
 import { isPublic } from "@/lib/public-routes";
 import { authService } from "@/services/service-factory";
 import { consumeDevLocalAuthToken } from "@/services/auth/dev-local-auth";
+import { UserFetchError } from "@/services/auth/user-fetch-error";
 import { User } from "@/types/auth-types";
 import { isCoordAdminUser } from "@/lib/coord-admin";
 import { pageStateDB } from "@/stores/page-state";
@@ -64,17 +65,18 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
  * So the bootstrap fetch is bounded: each attempt gets `BOOTSTRAP_USER_FETCH_
  * TIMEOUT_MS`, and a timed-out/transient-failed attempt is RETRIED (the
  * cookie-backed session is still valid — a timeout is "didn't answer in time",
- * not "unauthenticated"). A 401/403 is authoritative (not retried). After the
- * retry budget we give up so `loading` still resolves to false and the caller's
- * existing not-authenticated path runs, rather than spinning forever.
+ * not "unauthenticated"). An answer that names a `Retry-After` (a 503 while the
+ * backend cannot read Cognito's keys) is retried after that wait. A 401/403 is
+ * authoritative (not retried). After the retry budget we give up so `loading`
+ * still resolves to false; the stored tokens are kept, because only a 401/403
+ * says they are no good.
  */
 const BOOTSTRAP_USER_FETCH_TIMEOUT_MS = 10_000;
 const BOOTSTRAP_USER_FETCH_MAX_ATTEMPTS = 3;
 
 /** True for an HTTP 401/403 thrown by `getCurrentUser` (authoritative — don't retry). */
 function isUnauthorizedError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err);
-  return /\b(401|403)\b/.test(msg);
+  return err instanceof UserFetchError && err.isRefusal;
 }
 
 // Cross-tab auth event types
@@ -230,7 +232,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    * bounded retry, so a stalled `/users/me` can't pin the app behind the
    * AuthLoadingShell forever (see BOOTSTRAP_USER_FETCH_* above). A 401/403 is
    * authoritative and re-thrown immediately; a timeout/transient error is
-   * retried. Throws the last error if every attempt fails (caller decides).
+   * retried, after the server's `Retry-After` when it sent one. Throws the last
+   * error if every attempt fails (caller decides).
    */
   const getCurrentUserResilient = async (): Promise<User> => {
     let lastErr: unknown;
@@ -263,6 +266,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         );
       } finally {
         clearTimeout(timer);
+      }
+      const waitMs =
+        lastErr instanceof UserFetchError ? lastErr.retryAfterMs : 0;
+      if (waitMs > 0 && attempt < BOOTSTRAP_USER_FETCH_MAX_ATTEMPTS) {
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
       }
     }
     throw lastErr;
@@ -370,8 +378,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     } catch (error) {
       logger.error("Auth check failed:", error);
-      // Background cleanup — clear local state only, no hosted-UI redirect.
-      void authService.logout(false);
+      // Only a 401/403 says the tokens are no good. Anything else (a 503, a
+      // timeout) means they were not checked, so they stay for the next load.
+      if (isUnauthorizedError(error)) {
+        // Background cleanup — clear local state only, no hosted-UI redirect.
+        void authService.logout(false);
+      }
     } finally {
       logger.debug("Setting loading to false");
       setLoading(false);
