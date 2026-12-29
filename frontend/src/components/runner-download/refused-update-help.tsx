@@ -45,10 +45,10 @@ export function RefusedUpdateHelp({
           on your computer was changed, and the runner you have keeps working.
         </p>
         <p>
-          The safe next step is to install the verified version offered on this
-          page. If none is offered right now, keep the runner you have and check
-          back later. Do not install an update from anywhere this page does not
-          link to.
+          The safe next step is to install the version offered on this page,
+          once its SHA-256 matches. If none is offered right now, keep the
+          runner you have and check back later. Do not install an update from
+          anywhere else.
         </p>
       </div>
     </section>

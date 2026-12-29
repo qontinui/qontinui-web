@@ -179,7 +179,7 @@ export default function InstallationGuidePage() {
           </h2>
 
           <p className="mb-6 text-foreground">
-            There is no macOS installer yet.{" "}
+            There is no verified macOS installer yet.{" "}
             <a
               href="https://github.com/qontinui/qontinui-runner#macos"
               target="_blank"
@@ -311,7 +311,7 @@ export default function InstallationGuidePage() {
           </h2>
 
           <p className="mb-6 text-foreground">
-            There is no Linux installer yet.{" "}
+            There is no verified Linux installer yet.{" "}
             <a
               href="https://github.com/qontinui/qontinui-runner#linux"
               target="_blank"

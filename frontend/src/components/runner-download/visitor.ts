@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 import { useMediaQuery } from "@/hooks/use-media-query";
 import type { RunnerPlatform } from "@/lib/runner-release";
@@ -59,5 +59,6 @@ export function useRefusedReason(): [string | null, () => void] {
     window.history.replaceState(window.history.state, "", address);
   }, []);
 
-  return [reason, () => setReason(null)];
+  const clear = useCallback(() => setReason(null), []);
+  return [reason, clear];
 }

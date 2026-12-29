@@ -22,7 +22,7 @@ import {
 
 import { Copyable } from "./copyable";
 import type { RunnerReleaseLookup } from "./use-runner-release";
-import { useRefusedReason, useVisitor } from "./visitor";
+import { useVisitor } from "./visitor";
 
 const PLATFORM_NAMES: Record<RunnerPlatform, string> = {
   windows: "Windows",
@@ -46,17 +46,8 @@ export function RunnerDownloadPanel({
   /** Which page this is, so that a refused download comes back to it. */
   page: "public" | "app";
 }) {
-  const { release, loading, retry } = lookup;
+  const { release, loading, offered: asset, refused, clearRefused } = lookup;
   const { platform, phone, narrowWindow } = useVisitor();
-  const [refused, clearRefused] = useRefusedReason();
-  const lookAgain = () => {
-    clearRefused();
-    retry();
-  };
-  const asset = release?.available
-    ? (release.assets?.find((a) => a.platform === platform) ??
-      release.assets?.[0])
-    : undefined;
 
   if (loading) {
     return (
@@ -71,21 +62,10 @@ export function RunnerDownloadPanel({
   if (!release || !asset) {
     return (
       <Unavailable
-        reason={release?.reason}
+        reason={release?.available ? refused : release?.reason}
         checkedAt={release?.checked_at}
         previous={release?.previous ?? []}
-        retry={lookAgain}
-      />
-    );
-  }
-  if (refused === "asset_changed") {
-    // The answer above is older than this refusal: the file it names is gone.
-    return (
-      <Unavailable
-        reason={refused}
-        checkedAt={release.checked_at}
-        previous={release.previous ?? []}
-        retry={lookAgain}
+        retry={lookup.retry}
       />
     );
   }
@@ -118,7 +98,10 @@ export function RunnerDownloadPanel({
             onStart={clearRefused}
           />
           <Verification release={release} asset={asset} visitor={platform} />
-          <PreviousReleases releases={release.previous ?? []} />
+          <PreviousReleases
+            releases={release.previous ?? []}
+            visitor={platform}
+          />
         </>
       )}
     </Panel>
@@ -148,6 +131,7 @@ function Unavailable({
   previous: PreviousRunnerRelease[];
   retry: () => void;
 }) {
+  const { platform } = useVisitor();
   const withdrawn = reason === "verified_release_withdrawn";
   return (
     <Panel>
@@ -179,7 +163,11 @@ function Unavailable({
         <RefreshCw className="h-4 w-4" />
         Check again
       </Button>
-      <PreviousReleases releases={previous} open />
+      <PreviousReleases
+        releases={previous}
+        visitor={platform}
+        open={withdrawn}
+      />
     </Panel>
   );
 }
@@ -239,7 +227,7 @@ function DownloadButton({
       {elsewhere && (
         <p className="text-foreground">
           <strong>{target} only today.</strong> There is no{" "}
-          {PLATFORM_NAMES[visitor]} installer yet. You can{" "}
+          {PLATFORM_NAMES[visitor]} installer we have verified yet. You can{" "}
           <a
             href={BUILD_STEPS[visitor]}
             target="_blank"
@@ -313,7 +301,7 @@ function Verification({
         <p>
           {release.authenticode
             ? "Windows shows SignPath Foundation as the publisher. This is expected: it signs Qontinui's installers. Windows may still warn you while that certificate is new."
-            : "Windows will say “Unknown publisher”. This is expected, because the file has no Windows publisher certificate yet. Compare the file with the SHA-256 below before you run it."}
+            : "Windows will say “Unknown publisher”. This is expected: Windows looks for a kind of certificate the file does not carry, not for our signature. Compare the file with the SHA-256 below before you run it."}
         </p>
       )}
       <div className="space-y-1">
@@ -393,10 +381,12 @@ function SignatureRecipe({
 
 function PreviousReleases({
   releases,
+  visitor,
   open,
 }: {
   releases: PreviousRunnerRelease[];
-  /** Shown without a click: they are all there is to download. */
+  visitor: RunnerPlatform | null;
+  /** Shown without a click. */
   open?: boolean;
 }) {
   if (releases.length === 0) return null;
@@ -406,8 +396,9 @@ function PreviousReleases({
         Previous verified releases
       </summary>
       <p className="mt-3 text-muted-foreground">
-        To go back to one, download its file from its release page and compare
-        the SHA-256 before you run it.
+        They may lack recent fixes. To go back to one, download only the file
+        named here from its release page, and compare its SHA-256 before you run
+        it. If it differs, delete the file and do not run it.
       </p>
       <ul className="mt-3 space-y-4">
         {releases.map((previous) => (
@@ -434,6 +425,10 @@ function PreviousReleases({
             <Copyable
               label={`SHA-256 of ${previous.version}`}
               value={previous.sha256}
+            />
+            <Copyable
+              label={`check command for ${previous.version}`}
+              value={hashCommand(previous.asset_name, visitor)}
             />
           </li>
         ))}

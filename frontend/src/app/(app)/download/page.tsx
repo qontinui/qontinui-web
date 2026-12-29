@@ -35,7 +35,7 @@ export default function DownloadPage() {
           <RunnerDownloadPanel lookup={lookup} page="app" />
 
           <div className="space-y-6">
-            {lookup.release?.available && (
+            {lookup.offered && (
               <Card className="bg-background border-border">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-3">

@@ -27,7 +27,7 @@ const SENTENCES: Record<Reason, string> = {
   no_verified_release:
     "No published release has passed our signature check, so there is no installer to offer.",
   verified_release_withdrawn:
-    "The newest verified release was withdrawn, so there is no installer to offer until the next one.",
+    "The newest verified release was withdrawn, so there is no current installer to offer until the next one.",
   no_version_bound_release:
     "No published release can be offered as an update yet.",
   high_water_unavailable:
@@ -39,7 +39,7 @@ const SENTENCES: Record<Reason, string> = {
   asset_changed:
     "The installer changed after we checked it, so it is not offered.",
   asset_recheck_failed:
-    "GitHub did not answer when we checked the installer once more, so nothing was downloaded. Please try again in a few minutes.",
+    "GitHub did not confirm that the installer is unchanged, so nothing was downloaded. Please try again in a few minutes.",
 };
 
 /**

@@ -156,6 +156,7 @@ describe.each([
         "Download for a Windows computer"
       );
       expect(screen.getByText(command)).toBeInTheDocument();
+      expect(screen.getByText("On your Windows computer:")).toBeInTheDocument();
       // Not the README's "Installation" section, which offers old installers.
       expect(
         screen.getByRole("link", { name: /build the runner from source/ })
@@ -214,6 +215,12 @@ describe.each([
     ).closest("details");
     expect(list).toHaveAttribute("open");
     expect(within(list!).getByText(previous.sha256)).toBeInTheDocument();
+    expect(
+      within(list!).getByText(
+        `Get-FileHash -Algorithm SHA256 "${previous.asset_name}"`
+      )
+    ).toBeInTheDocument();
+    expect(list).toHaveTextContent(/If it differs, delete the file/);
     expect(screen.getByText(/may be the withdrawn version/)).toHaveTextContent(
       /go back to an earlier verified release/
     );
@@ -283,8 +290,17 @@ describe.each([
   });
 
   it("does not offer a file that changed after it was checked", async () => {
-    visit({ Page, address: "/?refused=asset_changed" });
+    visit({
+      Page,
+      address: "/?refused=asset_changed",
+      release: { previous: [previous] },
+    });
     const retry = await screen.findByRole("button", { name: "Check again" });
+    expect(screen.getByText(/installer changed after/)).toBeInTheDocument();
+    expect(screen.queryByText("Installation Instructions")).toBeNull();
+    expect(
+      screen.getByText("Previous verified releases").closest("details")
+    ).not.toHaveAttribute("open");
     expect(screen.queryByRole("link", { name: /^download for/i })).toBeNull();
     expect(screen.queryByText(SIGNED)).toBeNull();
     await userEvent.click(retry);

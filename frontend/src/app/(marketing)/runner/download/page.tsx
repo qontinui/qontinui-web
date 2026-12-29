@@ -32,7 +32,7 @@ export default function DownloadPage() {
       </section>
 
       {/* Installation Instructions */}
-      {lookup.release?.available && (
+      {lookup.offered && (
         <section className="container mx-auto px-4 py-12">
           <div className="max-w-4xl mx-auto">
             <h2 className="text-2xl font-bold mb-6 text-foreground">
