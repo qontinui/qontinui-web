@@ -17,8 +17,11 @@ import type { components } from "@/lib/api-client/generated-types";
 import type { HttpClient } from "./http-client";
 import { TestingService } from "./testing-service";
 
+type Run = components["schemas"]["ExecutionRunDetailWithReason"];
+type ListedRun = components["schemas"]["ExecutionRunResponse"];
 type Step = components["schemas"]["ActionExecutionResponse"];
 type Issue = components["schemas"]["ExecutionIssueResponse"];
+type TrendDay = components["schemas"]["ExecutionTrendDataPoint"];
 
 const RUNS = "/api/v1/execution/runs";
 const ISSUES = "/api/v1/execution/issues";
@@ -37,7 +40,8 @@ const PROJECT_ID = "project-1";
 const RECORDED_AT = "2026-12-29T08:00:00Z";
 
 interface RecordedRun {
-  run: { id: string; project_id: string; error_message?: string | null };
+  /** Without the counts: the API works those out from the rows. */
+  run: Omit<Run, "stats">;
   /** Oldest first, the order the API serves them in. */
   steps: Step[];
   /** Newest first, the order the API serves them in. */
@@ -81,14 +85,13 @@ function issue(n: number, fields: Partial<Issue> = {}): Issue {
   };
 }
 
-function recordedRun({
-  id = "run-1",
-  steps = 0,
-  issues = 0,
-} = {}): RecordedRun {
+function recordedRun(
+  { id = "run-1", steps = 0, issues = 0 } = {},
+  fields: Partial<Run> = {}
+): RecordedRun {
   const upTo = (count: number) =>
     Array.from({ length: count }, (_, index) => index + 1);
-  const run = {
+  const run: RecordedRun["run"] = {
     id,
     project_id: PROJECT_ID,
     run_type: "qa_test",
@@ -101,7 +104,10 @@ function recordedRun({
     workflow_metadata: null,
     configuration: {},
     coverage: null,
+    error_message: null,
     created_at: RECORDED_AT,
+    updated_at: RECORDED_AT,
+    ...fields,
   };
   return {
     run,
@@ -111,6 +117,34 @@ function recordedRun({
       .map((n) => issue(n, { run_id: id })),
   };
 }
+
+/** What a run recorded about its coverage, as the API sends it. */
+const coverage = (
+  coverage_percentage: number,
+  states_covered: number,
+  states_total: number
+) => ({
+  coverage_percentage,
+  states_covered,
+  states_total,
+  transitions_covered: 0,
+  transitions_total: 0,
+});
+
+/** The list serves a run without its coverage, its counts and its reason. */
+const listed = ({ run }: RecordedRun): ListedRun => ({
+  id: run.id,
+  project_id: run.project_id,
+  run_type: run.run_type,
+  run_name: run.run_name,
+  status: run.status,
+  started_at: run.started_at,
+  ended_at: run.ended_at,
+  duration_seconds: run.duration_seconds,
+  runner_metadata: run.runner_metadata,
+  workflow_metadata: run.workflow_metadata,
+  created_at: run.created_at,
+});
 
 /** Answers `get` as the execution API does behind the real HTTP client. */
 class FakeExecutionApi {
@@ -152,8 +186,11 @@ class FakeExecutionApi {
 
     if (url.pathname === RUNS) {
       const runs = this.recorded
-        .map(({ run }) => run)
-        .filter((run) => asked("project_id", run.project_id));
+        .map(listed)
+        .filter(
+          (run) =>
+            asked("project_id", run.project_id) && asked("status", run.status)
+        );
       return this.page(url, "runs", runs);
     }
     if (url.pathname === ISSUES) {
@@ -403,6 +440,161 @@ describe("reading a run", () => {
     }
   );
 
+  it("carries each step as the API recorded it", async () => {
+    const recorded = recordedRun();
+    recorded.steps = [
+      step(1, {
+        action_type: "go_to_state",
+        action_name: "Open cart",
+        status: "timeout",
+        error_message: "Cart did not appear",
+      }),
+      step(2, { status: "pending", from_state: null, to_state: null }),
+    ];
+    const { service } = serviceOver(recorded);
+
+    const { transitions } = await service.getTestRunSteps("run-1");
+
+    expect(transitions).toEqual([
+      {
+        id: "step-1",
+        test_run_id: "run-1",
+        from_state: "Home",
+        to_state: "Cart",
+        action_type: "go_to_state",
+        action_name: "Open cart",
+        status: "timeout",
+        duration_ms: 10,
+        error_message: "Cart did not appear",
+        executed_at: RECORDED_AT,
+      },
+      expect.objectContaining({
+        status: "pending",
+        from_state: "",
+        to_state: "",
+        error_message: null,
+      }),
+    ]);
+  });
+
+  it("counts a visit only for a step that went to the state", async () => {
+    const recorded = recordedRun();
+    const look = { action_type: "find", duration_ms: 0 } as const;
+    recorded.steps = [
+      step(1, { duration_ms: 30 }),
+      step(2, { status: "error", duration_ms: 50 }),
+      step(3, { status: "skipped", duration_ms: 0 }),
+      step(4, { status: "pending", duration_ms: 0 }),
+      step(5, { status: "failed", ...look }),
+      step(6, { status: "skipped", to_state: "Checkout" }),
+    ];
+    const { service } = serviceOver(recorded);
+
+    const { state_coverage } = await service.getTestRunSteps("run-1");
+
+    expect(state_coverage).toEqual([
+      {
+        state_name: "Cart",
+        times_visited: 2,
+        successful_visits: 1,
+        failed_visits: 1,
+        average_duration_ms: 40,
+      },
+    ]);
+  });
+
+  it("counts the failed steps from the rows", async () => {
+    const recorded = recordedRun();
+    recorded.steps = [
+      step(1),
+      step(2, { status: "failed" }),
+      step(3, { status: "timeout" }),
+      step(4, { status: "error" }),
+      step(5, { status: "skipped" }),
+      step(6, { status: "failed", action_type: "find", duration_ms: 0 }),
+    ];
+    const { service } = serviceOver(recorded);
+
+    const run = await service.getTestRun("run-1");
+
+    expect(run).toMatchObject({
+      total_transitions: 6,
+      successful_transitions: 1,
+      failed_transitions: 3,
+    });
+  });
+
+  it("keeps the counts of the API, also a 0, when a row came since", async () => {
+    const recorded = recordedRun({}, { status: "running" });
+    const { api, service } = serviceOver(recorded);
+    api.afterAnswer = () => {
+      if (api.requests.length > 1) return;
+      recorded.steps.push(step(1));
+      recorded.issues.push(issue(1));
+    };
+
+    const run = await service.getTestRun("run-1");
+
+    expect(run.transitions).toHaveLength(1);
+    expect(run.deficiencies).toHaveLength(1);
+    expect(run).toMatchObject({
+      total_transitions: 0,
+      successful_transitions: 0,
+      deficiencies_found: 0,
+    });
+  });
+
+  it.each([
+    ["a total", coverage(80, 8, 10), [80, 8, 10]],
+    ["a total and no visit", coverage(0, 0, 10), [0, 0, 10]],
+    // The runner does not know the total and sends 0 for it.
+    ["no total", coverage(0, 4, 0), [null, 4, null]],
+    ["nothing", null, [null, null, null]],
+  ])(
+    "gives the coverage of a run that recorded %s",
+    async (_what, recorded, [percentage, covered, total]) => {
+      const { service } = serviceOver(recordedRun({}, { coverage: recorded }));
+
+      const run = await service.getTestRunOverview("run-1");
+
+      expect(run).toMatchObject({
+        coverage_percentage: percentage,
+        states_covered: covered,
+        total_states: total,
+      });
+    }
+  );
+
+  it("counts the visited states of a run that recorded no coverage", async () => {
+    const recorded = recordedRun({ steps: 2 });
+    recorded.steps.push(step(3, { from_state: "Cart", to_state: "Checkout" }));
+    const { service } = serviceOver(recorded);
+
+    const run = await service.getTestRun("run-1");
+
+    expect(run).toMatchObject({
+      coverage_percentage: null,
+      states_covered: 2,
+      total_states: null,
+    });
+  });
+
+  it.each([
+    "pending",
+    "running",
+    "completed",
+    "failed",
+    "timeout",
+    "cancelled",
+    "paused",
+  ] as const)("reads a run reported as %s back as that", async (status) => {
+    const { service } = serviceOver(recordedRun({}, { status }));
+
+    expect(await service.getTestRunOverview("run-1")).toMatchObject({ status });
+    const list = await service.getTestRuns({ status });
+    expect(list.items).toEqual([expect.objectContaining({ status })]);
+  });
+
   it("exports the whole run", async () => {
     const { service } = serviceOver(recordedRun({ steps: 501, issues: 101 }));
 
@@ -436,6 +628,205 @@ describe("reading a run", () => {
         to_state: "Checkout",
         run2_error: "Element not found",
       }),
+    ]);
+  });
+
+  it("compares the numbers both runs recorded", async () => {
+    const before = recordedRun(
+      { id: "run-1", steps: 2 },
+      { duration_seconds: 60, coverage: coverage(50, 5, 10) }
+    );
+    const after = recordedRun(
+      { id: "run-2", steps: 3, issues: 1 },
+      { duration_seconds: 90, coverage: coverage(80, 8, 10) }
+    );
+    const { service } = serviceOver(before, after);
+
+    const { comparison } = await service.compareTestRuns("run-1", "run-2");
+
+    expect(comparison).toMatchObject({
+      coverage_diff: {
+        percentage_change: 30,
+        states_gained: 3,
+        transitions_gained: 1,
+      },
+      execution_time_diff: { seconds_change: 30, percentage_change: 50 },
+      deficiencies_diff: { new_count: 1, resolved_count: 0 },
+    });
+  });
+
+  it.each([
+    ["the first run", ["run-2", "run-1"]],
+    ["the second run", ["run-1", "run-2"]],
+  ] as const)(
+    "gives no difference where %s has no number",
+    async (_which, [run1, run2]) => {
+      const { service } = serviceOver(
+        recordedRun(
+          { id: "run-1" },
+          { duration_seconds: 60, coverage: coverage(50, 5, 10) }
+        ),
+        recordedRun(
+          { id: "run-2" },
+          {
+            status: "running",
+            ended_at: null,
+            duration_seconds: null,
+            coverage: coverage(0, 4, 0),
+          }
+        )
+      );
+
+      const { comparison } = await service.compareTestRuns(run1, run2);
+
+      expect(comparison.coverage_diff.percentage_change).toBeNull();
+      expect(comparison.execution_time_diff).toEqual({
+        seconds_change: null,
+        percentage_change: null,
+      });
+    }
+  );
+
+  it("gives no share of a run that took no time", async () => {
+    const { service } = serviceOver(
+      recordedRun({ id: "run-1" }, { duration_seconds: 0 }),
+      recordedRun({ id: "run-2" }, { duration_seconds: 5 })
+    );
+
+    const { comparison } = await service.compareTestRuns("run-1", "run-2");
+
+    expect(comparison.execution_time_diff).toEqual({
+      seconds_change: 5,
+      percentage_change: null,
+    });
+  });
+
+  it("compares runs with the status each reported", async () => {
+    const { service } = serviceOver(
+      recordedRun({ id: "run-1" }, { status: "timeout" }),
+      recordedRun({ id: "run-2" }, { status: "paused" })
+    );
+
+    const { run1, run2 } = await service.compareTestRuns("run-1", "run-2");
+
+    expect([run1.status, run2.status]).toEqual(["timeout", "paused"]);
+  });
+
+  it("calls only a failed step a regression, and only its repair fixed", async () => {
+    const before = recordedRun({ id: "run-1" });
+    const after = recordedRun({ id: "run-2" });
+    const look = {
+      status: "failed",
+      action_type: "find",
+      duration_ms: 0,
+    } as const;
+    before.steps = [
+      step(1, { to_state: "Skipped later" }),
+      step(2, { to_state: "Not found later" }),
+      step(3, { to_state: "Not found before", ...look }),
+      step(4, { to_state: "Broken later" }),
+      step(5, { to_state: "Broken before", status: "timeout" }),
+      step(6, { to_state: "Gone later", ...look }),
+      step(7, { to_state: "Never run", status: "skipped" }),
+    ];
+    after.steps = [
+      step(1, { to_state: "Skipped later", status: "skipped" }),
+      step(2, { to_state: "Not found later", ...look }),
+      step(3, { to_state: "Not found before" }),
+      step(4, { to_state: "Broken later", status: "error" }),
+      step(5, { to_state: "Broken before" }),
+      step(7, { to_state: "Never run", status: "skipped" }),
+    ];
+    const { service } = serviceOver(before, after);
+
+    const { comparison } = await service.compareTestRuns("run-1", "run-2");
+
+    const states = (rows: { to_state: string }[]) =>
+      rows.map(({ to_state }) => to_state);
+    expect(states(comparison.regressions)).toEqual(["Broken later"]);
+    expect(states(comparison.fixed)).toEqual(["Broken before"]);
+    expect(states(comparison.new_failures)).toEqual([]);
+    expect(comparison.unchanged_count).toBe(1);
+  });
+});
+
+describe("a run as a CSV file", () => {
+  const exported = async (recorded: RecordedRun) => {
+    const { service } = serviceOver(recorded);
+    const file = await service.exportTestRun("run-1", "csv");
+    return (await file.text()).split("\n");
+  };
+
+  it("leaves a cell empty where the run recorded nothing", async () => {
+    const lines = await exported(
+      recordedRun(
+        {},
+        {
+          status: "cancelled",
+          ended_at: null,
+          duration_seconds: null,
+          coverage: coverage(0, 4, 0),
+        }
+      )
+    );
+
+    expect(lines).toEqual([
+      "id,project_id,workflow_name,status,start_time,end_time,duration_seconds,coverage_percentage",
+      `run-1,${PROJECT_ID},Order a book,cancelled,${RECORDED_AT},,,`,
+    ]);
+  });
+
+  it("keeps a recorded 0, and a name with quotes in one cell", async () => {
+    const [, values] = await exported(
+      recordedRun(
+        {},
+        {
+          run_name: 'Order "Dune", twice',
+          duration_seconds: 0,
+          coverage: coverage(0, 0, 10),
+        }
+      )
+    );
+
+    expect(values).toBe(
+      `run-1,${PROJECT_ID},"Order ""Dune"", twice",completed,${RECORDED_AT},${RECORDED_AT},0,0`
+    );
+  });
+});
+
+describe("the list of runs", () => {
+  it("holds what the API lists, and no count it does not send", async () => {
+    const { service } = serviceOver(
+      recordedRun(
+        { steps: 3, issues: 1 },
+        {
+          status: "running",
+          ended_at: null,
+          duration_seconds: null,
+          workflow_metadata: {
+            workflow_id: "flow-1",
+            workflow_name: "Checkout",
+            total_states: 4,
+            total_transitions: 6,
+          },
+        }
+      )
+    );
+
+    const list = await service.getTestRuns({ project_id: PROJECT_ID });
+
+    expect(list.items).toEqual([
+      {
+        id: "run-1",
+        project_id: PROJECT_ID,
+        workflow_id: "flow-1",
+        workflow_name: "Checkout",
+        status: "running",
+        start_time: RECORDED_AT,
+        end_time: null,
+        duration_seconds: null,
+        created_at: RECORDED_AT,
+      },
     ]);
   });
 });
@@ -492,6 +883,29 @@ describe("the state graph", () => {
   });
 });
 
+describe("the trend of a project", () => {
+  // A chart draws these as heights: 100 times too much covers the whole page.
+  it("keeps the percentages the API sends", async () => {
+    const day = (date: string, success_rate: number): TrendDay => ({
+      date,
+      runs_count: 2,
+      success_rate,
+      avg_duration_seconds: 60,
+      total_actions: 9,
+      issues_count: 0,
+    });
+    const answer = {
+      data_points: [day("2026-12-28", 80), day("2026-12-29", 100)],
+    };
+    const client = { get: () => Promise.resolve(answer) };
+    const service = new TestingService(client as unknown as HttpClient);
+
+    const days = await service.getCoverageTrends(PROJECT_ID);
+
+    expect(days.map((d) => d.coverage_percentage)).toEqual([80, 100]);
+  });
+});
+
 describe("deficiencies across runs", () => {
   /** 300 issues of which every second one is critical. */
   const halfCritical = () => {
@@ -527,13 +941,26 @@ describe("deficiencies across runs", () => {
           : text
               .split("\n")
               .slice(1)
-              .map((line) => line.split('"')[1] ?? "");
+              .map((line) => line.split(",")[0] ?? "");
       expect(exported).toHaveLength(150);
       expect(exported).toEqual(
         ids(recorded.issues.filter((row) => row.severity === "critical"))
       );
     }
   );
+
+  it("keeps a title with quotes in one cell of the CSV file", async () => {
+    const recorded = recordedRun({ issues: 1 });
+    recorded.issues = [issue(1, { title: 'Button "Buy", twice' })];
+    const { service } = serviceOver(recorded);
+
+    const file = await service.exportDeficiencies({}, "csv");
+
+    expect((await file.text()).split("\n")).toEqual([
+      "id,title,severity,status,state_name,created_at",
+      `issue-1,"Button ""Buy"", twice",high,open,Cart,${RECORDED_AT}`,
+    ]);
+  });
 
   it("lists one page for the screen", async () => {
     const recorded = recordedRun({ issues: 101 });

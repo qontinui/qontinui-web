@@ -144,9 +144,10 @@ The original state graph visualization component remains available for compariso
 ```
 Backend API (Port 8000)
     ↓
-GET /api/v1/execution/runs?project_id=X&run_type=qa_test
+GET /api/v1/execution/runs?project_id=X&run_type=qa_test&limit=10
     ↓
-GET /api/v1/execution/runs/{id}/actions (per run)
+GET /api/v1/execution/runs/{id}/actions?limit=500&offset=N
+    (per run, page after page until pagination.has_more is false)
     ↓
 useStateGraph hook (useTesting.ts)
     ↓
@@ -277,11 +278,13 @@ For workflows with many states:
 To test the components in development:
 
 1. Start the backend and ensure test run data exists
-2. Navigate to `/testing/runs/[id]` where `[id]` is a test run UUID
-3. The page will display all three components:
+2. Navigate to `/qa-dashboard/runs/[id]` where `[id]` is a test run UUID
+3. The page will display all three components below the run:
    - CoverageSummaryCard at the top
    - StateCoverageHeatMap in the middle
    - StateGraphVisualization at the bottom
+
+`/testing/runs/[id]` shows only the StateGraphVisualization below the run.
 
 **Sample Data Requirements:**
 
@@ -364,7 +367,9 @@ Potential improvements for future iterations:
   - `GraphEdge`
   - `CoverageTrend`
 
-- **Pages**: `src/app/(app)/testing/runs/[id]/page.tsx`
+- **Pages**:
+  - `src/app/(app)/qa-dashboard/runs/[id]/page.tsx`
+  - `src/app/(app)/testing/runs/[id]/page.tsx`
 
 ## Support
 

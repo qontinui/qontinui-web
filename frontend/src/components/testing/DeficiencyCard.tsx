@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { useUpdateDeficiency } from "@/hooks/useTesting";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -16,15 +15,9 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import {
-  AlertTriangle,
-  ChevronDown,
-  ChevronUp,
-  ExternalLink,
-} from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronUp } from "lucide-react";
 import { format } from "date-fns";
 import { toast } from "sonner";
-import Image from "next/image";
 import type { Deficiency } from "@/services/testing-service";
 
 interface DeficiencyCardProps {
@@ -200,38 +193,6 @@ export function DeficiencyCard({ deficiency }: DeficiencyCardProps) {
                 </h4>
                 <div className="p-3 bg-red-500/10 border border-red-500/30 rounded text-sm font-mono text-red-400">
                   {deficiency.error_message}
-                </div>
-              </div>
-            )}
-
-            {/* Screenshot */}
-            {deficiency.screenshot_url && (
-              <div className="space-y-2">
-                <h4 className="text-sm font-medium text-text-muted">
-                  Screenshot
-                </h4>
-                <div className="relative inline-block">
-                  <Image
-                    src={deficiency.screenshot_url}
-                    alt="Deficiency screenshot"
-                    width={600}
-                    height={400}
-                    className="rounded border border-border-default"
-                  />
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="absolute top-2 right-2 border-border-default hover:border-brand-primary"
-                    onClick={() =>
-                      window.open(
-                        deficiency.screenshot_url!,
-                        "_blank",
-                        "noopener,noreferrer"
-                      )
-                    }
-                  >
-                    <ExternalLink className="w-4 h-4" />
-                  </Button>
                 </div>
               </div>
             )}
