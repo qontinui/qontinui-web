@@ -61,7 +61,7 @@ sys.path.insert(0, str(_REPO_ROOT / "scripts" / "ci"))
 import check_coord_column_drops as guard  # noqa: E402
 
 _REVISION_ID = "propagation_lag_ledger_01_create"
-_PARENT_REVISION_ID = "plan_library_tenant_axis_01"
+_PARENT_REVISION_ID = "claims_audit_nonhb_01_partial_idx"
 _REVISION_FILENAME = "propagation_lag_ledger_01_create.py"
 
 _TABLE = "propagation_lag_ledger"
