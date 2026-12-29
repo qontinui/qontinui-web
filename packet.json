@@ -1,151 +1,151 @@
 {
  "schema": "lane-resolution-packet/1",
  "signed": [
-  "",
-  ""
+  "code-reviewer-subagent-run-20261229-packet-84ed8ac1e097 (spawned by session 68a491f2-a97f-48ea-aa8a-80a162a1329c)",
+  "code-reviewer"
  ],
  "repo": "qontinui/qontinui-web",
- "onto": "60d681afcc7b4e6b9e8c2ab11dd225ac2abb6d0a",
- "head": "84ed8ac1e097dc36f8186899854df69b67a365b1",
+ "onto": "8005302fd43b7cf76ef0defd1eda9cc5c8be8f63",
+ "head": "9b41524d8ccf1764a81cfeebb18f0ea20e5aabdd",
  "released_head": "1193de5466c1fd9870a5f74ec252749be7d29dce",
  "commits": [
   {
    "released": "3c5eb600edb62f9a7d9fc19372d6118ad7cc7cd2",
    "stem": "2026-12-26-a-failed-personal-organization-insert-rolls-back-the-new-cognito-user-but-returns-it",
-   "resolved": "5838d884dc1dfcdb088c6937539938772639b1d8"
+   "resolved": "bcfa3f27b30b38cd8ac96558f8d9d5c885bd1291"
   },
   {
    "released": "e17b4bec5aff29c254e685cdb474d5ab17815820",
    "stem": "2026-12-26-websocket-auth-temporary-failure-close-code-and-hermetic-test-env",
-   "resolved": "6798eaba370fa33d367431859e933b9594c3f0a8"
+   "resolved": "d08324407f3afa6e59706853837ed99acfe30988"
   },
   {
    "released": "a86b4886c98a0093bcbc7dede255fd35930bff43",
    "stem": "2026-12-26-websocket-auth-temporary-failure-close-code-and-hermetic-test-env",
-   "resolved": "1f16cf17b5289e84cd83796a80a44514765b272c"
+   "resolved": "5c905b708b79d03c07de12ef6b8562f61c4df7a3"
   },
   {
    "released": "a2d3cc0dc1a3dcb3c6a7b63dec59f77c55685b0f",
    "stem": "2026-12-26-websocket-auth-temporary-failure-close-code-and-hermetic-test-env",
-   "resolved": "366e5e9785a77c729f8d55590629fe94fa93ed2b"
+   "resolved": "9943466a9e8b4da20e1fa3f666914519dbfd96f1"
   },
   {
    "released": "a5b7f5961733d861142af7d2f0c4b68a2fa9229a",
    "stem": "2026-12-26-followup-qontinui-web-late-cancel-animation-frame",
-   "resolved": "f28c620e881667713168670d5bb07a8ad5740223"
+   "resolved": "589375ef57c0bae6c506806a788b9e61b7822cdd"
   },
   {
    "released": "41324dee7d60f4e77418d5ed23cd13e1d69569a2",
    "stem": "2026-12-27-configured-search-regions-name-the-right-monitor-and-carry-an-id",
-   "resolved": "c818fcd2b2fc752b180627a1b5d43c634d259d3d"
+   "resolved": "40cd02c8b6c3d1893e9dd46cbefeff250dac5b3e"
   },
   {
    "released": "6b0d7d526aafc3f69f12e70199dfd636472602a8",
    "stem": "2026-12-27-presentation-mode-withholds-titles-that-name-an-open-advisory",
-   "resolved": "0c2ee58e95b1eedee22326ad38ca101eb7dd08ae"
+   "resolved": "dcc479ba82b24f71a731823abd0594303508c113"
   },
   {
    "released": "69923b76e4a75b6f75af076adf77003b122ccfc6",
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
-   "resolved": "a546c522744498624bc3a0b03e2b1504020abb6d"
+   "resolved": "c11d303074218282e9c528442113f48d987f6de9"
   },
   {
    "released": "6833ca42a1ece2a16fc2a948798bc30c8f44fa35",
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
-   "resolved": "5c4547664bb5fe8f3013d3681c9ea6ecd6adac11"
+   "resolved": "3e693b434cab9251d2048dd3be27feaffb9af210"
   },
   {
    "released": "396ac1b2b0e91d9d43838675434a03355c0da740",
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
-   "resolved": "a7af445953ddd09c18725921d7d5b209fec3badf"
+   "resolved": "0ba7ddaf7d9a2efca417b878077577473acce3c6"
   },
   {
    "released": "e65faab2e7faa885c6f60d4f8bdf524b8d03ba52",
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
-   "resolved": "c7018e4a61cba51cc36034db9902dea63c56abc4"
+   "resolved": "ce710ccf542a661517ce46c23f19c4bb2771b915"
   },
   {
    "released": "2608492f8c60d9db1cc235655184368e08accb07",
    "stem": "2026-12-10-closed-session-warm-output-outlives-its-cold-copy-and-pins-the-tenant-at-quota",
-   "resolved": "be4b71a4a3ab0f6ed76d8f83cefb792493ddac8e"
+   "resolved": "b20c337b59f792b2cf4f36bbfd10b51f48533153"
   },
   {
    "released": "763cdebe0c4ce7d4a5f93ba5a3fb7d4e2cdafdd4",
    "stem": "2026-11-07-the-marketplace-install-and-publish-requests-match-the-api-contract",
-   "resolved": "af36aea21d09c4f71d3423d5cb0b082b13e09f58"
+   "resolved": "1c475cc639f75cf6bc2c63193d8a7dfeca2afec2"
   },
   {
    "released": "20ed81cd95781f94bd39b9c36b3255b619d72cc0",
    "stem": "2026-12-28-web-key-cache-survives-coord-outage",
-   "resolved": "73880f2df5ffce7155bf79befa0b7bb7b596eb09"
+   "resolved": "a23d712e41eed97476c8a76c7945e8832ac764b6"
   },
   {
    "released": "1a5e47acd4a1a90c162d16b774fa2c703304ddf7",
    "stem": "2026-12-28-web-key-cache-survives-coord-outage",
-   "resolved": "2842c752686149e920c41e41038e927c86d1ccf8"
+   "resolved": "4fb60b66eeda806014368f8c67bfc2fd1bd3e595"
   },
   {
    "released": "04588bbc1f3deeb4c610e679004d40e91e70a0d8",
    "stem": "2026-12-28-web-key-cache-survives-coord-outage",
-   "resolved": "0637e9509ccca9ecfc4dd224d4d5d0abd8b3f1ce"
+   "resolved": "f461fc5985913500897217c796517d94b6657a86"
   },
   {
    "released": "9c800aead5371dcb08cca1b8358c8f2047fb0072",
    "stem": "2026-12-28-web-key-cache-survives-coord-outage",
-   "resolved": "699e3e53a00f9c20c5b7c08e9d3fe923ad379990"
+   "resolved": "8e8cf85d6fcd9f260cfc07ddd685f0b9f0061f1d"
   },
   {
    "released": "83a6958d6032d293b08ce6c14e0afb25c1c532d5",
    "stem": "2026-12-28-web-key-cache-survives-coord-outage",
-   "resolved": "0fefbe92c8921283a43d59a4ff9c6846811c171c"
+   "resolved": "5e3775b4118542cd8e7f118e6a35afb3f1cf1007"
   },
   {
    "released": "ccfb1cfac36f83a58fa6b43e58beae22b595399d",
    "stem": "2026-12-28-web-key-cache-survives-coord-outage",
-   "resolved": "aa83814fe773c592f8310ea1863cc46fb4690844"
+   "resolved": "8b5e4ed88757fdd273d982d5bef5c6c5341dc30b"
   },
   {
    "released": "0feb01c6fa5328bec3a0238f0fbef466e35db88d",
    "stem": "2026-12-28-web-key-cache-survives-coord-outage",
-   "resolved": "9fd80143a504706735b8c9fa3fd75c086a90f75f"
+   "resolved": "14caaff4f6754186dd4927352dabb6e033734dde"
   },
   {
    "released": "ac3f413d3c528e284c4e8ee1873cdca84d3aaac9",
    "stem": "2026-12-28-web-key-cache-survives-coord-outage",
-   "resolved": "324aee24c005fc68f9d705165343a25c739e9d77"
+   "resolved": "cee0213ff45fda6aa9fee086cf79724c56cbbbfd"
   },
   {
    "released": "681b7c8a91a9fb435e58a9c5add718481929e049",
    "stem": "2026-12-28-web-key-cache-survives-coord-outage",
-   "resolved": "06be89f3ab1ed1ed06e8b37a2e3ee941b9568994"
+   "resolved": "cd35513212d15a66a957af6ed4044cc278c6383c"
   },
   {
    "released": "42f423083e98f3995f2ca3eb878212a4c4a96fe7",
    "stem": "2026-12-28-web-key-cache-survives-coord-outage",
-   "resolved": "343fbf9341801fe943e92f76084626091072a058"
+   "resolved": "92acdadfa2f53bbcfc8599ed66f744c8cc0df115"
   },
   {
    "released": "77fd28302e35596144dcfc815acbe18ca25e4eb1",
    "stem": "2026-12-28-web-key-cache-survives-coord-outage",
-   "resolved": "4371bb1a6933eb4e3ad49aae84699f852b291421"
+   "resolved": "01c3fe69cff4d9bcc8f29d49a2896fbb44379808"
   },
   {
    "released": "6701e5fac343381076a7e4bf5f482b842256a770",
    "stem": "2026-12-29-cognito-signing-keys-have-a-maximum-age",
-   "resolved": "f79ed9844b47b32d24d4e10da4f8e4cc122de47f"
+   "resolved": "fa70325d899d7f35951b98f14c3711fe956574cf"
   },
   {
    "released": "73e311c2a2533ee3a2bcce5688def8cca2a88338",
    "stem": "2026-12-29-cognito-signing-keys-have-a-maximum-age",
-   "resolved": "a0980c85bc469e703fd3edf9b98feb3104145d66"
+   "resolved": "28569de234eb096519dd21e596fb6de41b148015"
   },
   {
    "released": "1193de5466c1fd9870a5f74ec252749be7d29dce",
    "stem": "2026-12-29-cognito-signing-keys-have-a-maximum-age",
-   "resolved": "84ed8ac1e097dc36f8186899854df69b67a365b1"
+   "resolved": "9b41524d8ccf1764a81cfeebb18f0ea20e5aabdd"
   }
  ],
- "tools_commit": "unknown",
+ "tools_commit": "7c612442ddbed6c9c4e081082d6e7904114ace6f",
  "markers": [],
  "generated": {},
  "read_beside": {},
@@ -157,7 +157,7 @@
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
    "path": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts",
    "released_commit": "69923b76e4a75b6f75af076adf77003b122ccfc6",
-   "resolved_commit": "a546c522744498624bc3a0b03e2b1504020abb6d",
+   "resolved_commit": "c11d303074218282e9c528442113f48d987f6de9",
    "line": 320,
    "above": "    expect(facts.map((f) => f.label)).not.toContain(\"Freshness\");\n  });\n});\n",
    "below": "",
@@ -192,7 +192,7 @@
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
    "path": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
    "released_commit": "69923b76e4a75b6f75af076adf77003b122ccfc6",
-   "resolved_commit": "a546c522744498624bc3a0b03e2b1504020abb6d",
+   "resolved_commit": "c11d303074218282e9c528442113f48d987f6de9",
    "line": 85,
    "above": "      return null;\n    }\n    case \"schema\": {\n",
    "below": "    }\n    case \"dependency\": {\n      // A block for every root coord looks at, so an ecosystem can have several;\n",
@@ -218,7 +218,7 @@
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
    "path": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
    "released_commit": "69923b76e4a75b6f75af076adf77003b122ccfc6",
-   "resolved_commit": "a546c522744498624bc3a0b03e2b1504020abb6d",
+   "resolved_commit": "c11d303074218282e9c528442113f48d987f6de9",
    "line": 89,
    "above": "      return typeof head === \"string\" ? words.verdict.schemaHead(head) : null;\n    }\n    case \"dependency\": {\n",
    "below": "    }\n    case \"delivery\": {\n      // The anchor noun is generic over plan vs work-unit (coord generalized\n",
@@ -244,7 +244,7 @@
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
    "path": "frontend/src/app/(app)/digital-twin/page.presented-words.test.tsx",
    "released_commit": "69923b76e4a75b6f75af076adf77003b122ccfc6",
-   "resolved_commit": "a546c522744498624bc3a0b03e2b1504020abb6d",
+   "resolved_commit": "c11d303074218282e9c528442113f48d987f6de9",
    "line": 283,
    "above": "  credibility: 0.9,\n  staleness_seconds: 240,\n  provenance: \"live_rds_catalog\",\n",
    "below": "};\nconst RAW_VERDICT = {\n  subspace: \"schema\",\n",
@@ -283,12 +283,54 @@
    ]
   },
   {
+   "id": "99935c9e105ba255",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/parts.ts",
+   "released_commit": "6833ca42a1ece2a16fc2a948798bc30c8f44fa35",
+   "resolved_commit": "3e693b434cab9251d2048dd3be27feaffb9af210",
+   "line": 78,
+   "above": "  deps: {\n    name: \"Dependencies\",\n    sentence:\n",
+   "below": "  },\n  schema: {\n    name: \"Database structure\",\n",
+   "before": "",
+   "landed": "",
+   "lane": "      \"The versions of shared packages each project uses, and whether they are safe to update.\",\n",
+   "resolved": "      \"Which versions of each other our shared UI Bridge packages ask for.\",\n",
+   "other_side": [
+    {
+     "commit": "60d681afcc7b4e6b9e8c2ab11dd225ac2abb6d0a",
+     "subject": "feat(digital-twin): say the performance budgets part in plain words",
+     "pull_request": null,
+     "plans": [],
+     "side": "landed"
+    },
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "a87f4dba361fb7a3ecc990d9d551bc75f62ff18f",
+     "subject": "feat: give the digital twin page a typed vocabulary per view",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
    "id": "523f32e65a86825b",
    "kind": "outside",
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
    "path": "frontend/src/app/(app)/digital-twin/_lib/drawer-status.test.ts",
    "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
-   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "resolved_commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
    "line": 114,
    "above": "    [\n      \"blind\",\n      {},\n",
    "below": "    ],\n    [\"served\", {}, /^Coord's live probe was answered with coord's own report/],\n    [\n",
@@ -323,7 +365,7 @@
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
    "path": "frontend/src/app/(app)/digital-twin/_lib/drawer-status.test.ts",
    "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
-   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "resolved_commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
    "line": 116,
    "above": "      {},\n      /^Coord's live probe found this observer answering but unable to determine the state: disabled, unconfigured, out of date, or unable to read or judge its source\\.$/,\n    ],\n",
    "below": "    [\"served\", {}, /^Coord's live probe was answered with coord's own report/],\n    [\n      \"restricted\",\n",
@@ -358,7 +400,7 @@
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
    "path": "frontend/src/app/(app)/digital-twin/_lib/drawer-status.ts",
    "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
-   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "resolved_commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
    "line": 72,
    "above": " * a failed refresh; `null` for a status listed as an answer later, before it\n * has one here.\n */\n",
    "below": "}\n\n/**\n",
@@ -384,7 +426,7 @@
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
    "path": "frontend/src/app/(app)/digital-twin/_lib/status-presentation.test.ts",
    "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
-   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "resolved_commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
    "line": 80,
    "above": "\n  it(\"says a blind observer may have failed to read its source, not only that it is off\", () => {\n    expect(presentStatus({ cellStatus: \"blind\" }).meaning).toBe(\n",
    "below": "    );\n  });\n});\n",
@@ -410,7 +452,7 @@
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
    "path": "frontend/src/app/(app)/digital-twin/_lib/status-presentation.ts",
    "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
-   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "resolved_commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
    "line": 60,
    "above": "  blind: {\n    dot: \"bg-sky-500\",\n    border: \"border-l-sky-500\",\n",
    "below": "  },\n  served: {\n    dot: \"bg-violet-500\",\n",
@@ -454,7 +496,7 @@
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
    "path": "frontend/src/app/(app)/digital-twin/_lib/status-presentation.ts",
    "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
-   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "resolved_commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
    "line": 134,
    "above": "  row: Partial<Pick<ResolvedSubspace, \"metrics\">>,\n  words: TwinWords = operatorWords\n): string {\n",
    "below": "}\n\n/**\n",
@@ -480,7 +522,7 @@
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
    "path": "frontend/src/app/(app)/digital-twin/_lib/words/operator.ts",
    "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
-   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "resolved_commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
    "line": 81,
    "above": "      },\n      blind: {\n        label: \"Blind\",\n",
    "below": "        meaning:\n          \"Observer answered but could not determine the state: disabled, unconfigured, out of date, or unable to read or judge its source.\",\n      },\n",
@@ -533,7 +575,7 @@
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
    "path": "frontend/src/app/(app)/digital-twin/_lib/words/operator.ts",
    "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
-   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "resolved_commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
    "line": 84,
    "above": "        // Three answers to the backend (`digital_twin.py` `_classify`): an\n        // unconfigured observer, a class of `unknown`, and a coverage of none.\n        meaning:\n",
    "below": "      },\n      served: {\n        label: \"Served\",\n",
@@ -586,7 +628,7 @@
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
    "path": "frontend/src/app/(app)/digital-twin/_lib/words/operator.ts",
    "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
-   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "resolved_commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
    "line": 162,
    "above": "      // `implemented` is coverage at or above the backend's full-coverage line.\n      implemented:\n        \"found this observer answering with full coverage for this tenant\",\n",
    "below": "      blind:\n        \"found this observer answering but unable to determine the state: disabled, unconfigured, out of date, or unable to read or judge its source\",\n      served:\n",
@@ -639,7 +681,7 @@
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
    "path": "frontend/src/app/(app)/digital-twin/_lib/words/operator.ts",
    "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
-   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "resolved_commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
    "line": 164,
    "above": "        \"found this observer answering with full coverage for this tenant\",\n      // The three answers named at `words.blind`.\n      blind:\n",
    "below": "      served:\n        \"was answered with coord's own report rather than a verdict \u2014 served, not graded: neither healthy nor broken\",\n      restricted:\n",
@@ -692,7 +734,7 @@
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
    "path": "frontend/src/app/(app)/digital-twin/_lib/words/operator.ts",
    "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
-   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "resolved_commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
    "line": 172,
    "above": "    },\n    partialFinding: (gradesCoverage) =>\n      gradesCoverage\n",
    "below": "        : \"found this observer answering, with no coverage in its answer to grade\",\n    errorFinding: (token) => {\n      if (token === undefined) {\n",
@@ -740,12 +782,276 @@
    ]
   },
   {
+   "id": "2a13e77758f5e334",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/presented.ts",
+   "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
+   "resolved_commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
+   "line": 50,
+   "above": "const COVERED =\n  \"It gave a reading, and the reading covered all, or nearly all, of this part.\";\nconst SEES_NOTHING =\n",
+   "below": "const UNGRADED =\n  \"It answered with a report this page does not score. It says neither that the part is healthy nor that it is broken.\";\nconst NOT_SHARED =\n",
+   "before": "",
+   "landed": "",
+   "lane": "  \"This part was asked, but the answer does not settle its state. It may be switched off, not set up, out of date, or unable to read its source.\";\n",
+   "resolved": "  \"This part was asked, but the answer does not settle its state. It may be switched off, not set up, out of date, or unable to read or judge its source.\";\n",
+   "other_side": [
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "f387f8d17dcd991c29d925bdcad6c5e11b467c8a",
+     "subject": "fix: presented words that misled the first reviews",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "a87f4dba361fb7a3ecc990d9d551bc75f62ff18f",
+     "subject": "feat: give the digital twin page a typed vocabulary per view",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "31c27a53ddd3aebd",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/presented.ts",
+   "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
+   "resolved_commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
+   "line": 147,
+   "above": "      partial: {\n        label: \"Read in part\",\n        meaning:\n",
+   "below": "      },\n      served: { label: \"Read, not scored\", meaning: UNGRADED },\n      blind: { label: \"No clear reading\", meaning: SEES_NOTHING },\n",
+   "before": "",
+   "landed": "",
+   "lane": "          \"It gave a reading, but the reading did not cover all of this part, or did not say how much it covered.\",\n",
+   "resolved": "          \"It gave a reading, but an incomplete or an older one, or one that did not say how much it covered.\",\n",
+   "other_side": [
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "f387f8d17dcd991c29d925bdcad6c5e11b467c8a",
+     "subject": "fix: presented words that misled the first reviews",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "a87f4dba361fb7a3ecc990d9d551bc75f62ff18f",
+     "subject": "feat: give the digital twin page a typed vocabulary per view",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "fa433144a7329e06",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/presented.ts",
+   "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
+   "resolved_commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
+   "line": 206,
+   "above": "    },\n    partialFinding: (gradesCoverage) =>\n      gradesCoverage\n",
+   "below": "        : \"It gave a reading, but the reading did not say how much it covered.\",\n    errorFinding: (token) => {\n      if (token === undefined) {\n",
+   "before": "",
+   "landed": "",
+   "lane": "        ? \"It gave a reading, but the reading did not cover all of this part.\"\n",
+   "resolved": "        ? \"It gave a reading, but an incomplete or an older one.\"\n",
+   "other_side": [
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "f387f8d17dcd991c29d925bdcad6c5e11b467c8a",
+     "subject": "fix: presented words that misled the first reviews",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "a87f4dba361fb7a3ecc990d9d551bc75f62ff18f",
+     "subject": "feat: give the digital twin page a typed vocabulary per view",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "86b6a3f59d0f3121",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/statuses.test.ts",
+   "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
+   "resolved_commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
+   "line": 25,
+   "above": "  ],\n  partial: [\n    \"Read in part\",\n",
+   "below": "  ],\n  served: [\n    \"Read, not scored\",\n",
+   "before": "",
+   "landed": "",
+   "lane": "    \"It gave a reading, but the reading did not cover all of this part, or did not say how much it covered.\",\n",
+   "resolved": "    \"It gave a reading, but an incomplete or an older one, or one that did not say how much it covered.\",\n",
+   "other_side": [
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "f387f8d17dcd991c29d925bdcad6c5e11b467c8a",
+     "subject": "fix: presented words that misled the first reviews",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "d7bf7b1cb5ab4ea44ceadc50365d423c623af515",
+     "subject": "feat: say the digital twin page in plain words while presenting",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "0438c9f28f609305",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/statuses.test.ts",
+   "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
+   "resolved_commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
+   "line": 33,
+   "above": "  ],\n  blind: [\n    \"No clear reading\",\n",
+   "below": "  ],\n  error: [\n    \"Read failed\",\n",
+   "before": "",
+   "landed": "",
+   "lane": "    \"This part was asked, but the answer does not settle its state. It may be switched off, not set up, out of date, or unable to read its source.\",\n",
+   "resolved": "    \"This part was asked, but the answer does not settle its state. It may be switched off, not set up, out of date, or unable to read or judge its source.\",\n",
+   "other_side": [
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "f387f8d17dcd991c29d925bdcad6c5e11b467c8a",
+     "subject": "fix: presented words that misled the first reviews",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "d7bf7b1cb5ab4ea44ceadc50365d423c623af515",
+     "subject": "feat: say the digital twin page in plain words while presenting",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "631a440113d7f5c9",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/test/subspaceDetailMatrixCases.tsx",
+   "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
+   "resolved_commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
+   "line": 297,
+   "above": "const PLAIN_BLIND = {\n  label: \"No clear reading\",\n  finding:\n",
+   "below": "};\nconst PLAIN_UNSERVED: Freshness = {\n  unknown: \"The reading came without its age.\",\n",
+   "before": "",
+   "landed": "",
+   "lane": "    \"This part was asked, but the answer does not settle its state. It may be switched off, not set up, out of date, or unable to read its source.\",\n",
+   "resolved": "    \"This part was asked, but the answer does not settle its state. It may be switched off, not set up, out of date, or unable to read or judge its source.\",\n",
+   "other_side": [
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "f387f8d17dcd991c29d925bdcad6c5e11b467c8a",
+     "subject": "fix: presented words that misled the first reviews",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "d7bf7b1cb5ab4ea44ceadc50365d423c623af515",
+     "subject": "feat: say the digital twin page in plain words while presenting",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
    "id": "716f4f6af6317911",
    "kind": "conflict",
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
    "path": "frontend/src/test/subspaceDetailMatrixCases.tsx",
    "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
-   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "resolved_commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
    "line": 275,
    "above": "const FOUND_FULL =\n  \"found this observer answering with full coverage for this tenant.\";\nconst FOUND_BLIND =\n",
    "below": "/**\n * What a reading's envelope says of its age: the age its door served, or\n * UNKNOWN on the ignorance floor, with why, where none was served.\n",
@@ -775,19 +1081,19 @@
    ]
   },
   {
-   "id": "3cc8c841a20f8ecc",
+   "id": "533a0d01331a0c45",
    "kind": "conflict",
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
    "path": "frontend/src/test/subspaceDetailMatrixCases.tsx",
    "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
-   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "resolved_commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
    "line": 316,
    "above": "  \"partial\",\n  \"partial\",\n  \"Partial\",\n",
    "below": ");\n/** The backend's partial for an answer that carried no coverage to grade. */\nconst PARTIAL_UNGRADED = graded(\n",
    "before": "  \"found this observer answering, but with some dimensions unconfigured (coverage below 100%).\",\n  verdictMetrics(0.6)\n",
    "landed": "  \"found this observer answering, but with some dimensions unconfigured (coverage below 100%).\",\n  verdictMetrics(0.6),\n  {\n    label: \"Read in part\",\n    finding:\n      \"It gave a reading, but the reading did not cover all of this part.\",\n  }\n",
    "lane": "  \"found this observer answering, but from an incomplete or older reading (coverage below 100%).\",\n  verdictMetrics(0.6)\n",
-   "resolved": "  \"found this observer answering, but from an incomplete or older reading (coverage below 100%).\",\n  verdictMetrics(0.6),\n  {\n    label: \"Read in part\",\n    finding:\n      \"It gave a reading, but the reading did not cover all of this part.\",\n  }\n",
+   "resolved": "  \"found this observer answering, but from an incomplete or older reading (coverage below 100%).\",\n  verdictMetrics(0.6),\n  {\n    label: \"Read in part\",\n    finding: \"It gave a reading, but an incomplete or an older one.\",\n  }\n",
    "other_side": [
     {
      "commit": "d7bf7b1cb5ab4ea44ceadc50365d423c623af515",
@@ -815,7 +1121,7 @@
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
    "path": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts",
    "released_commit": "e65faab2e7faa885c6f60d4f8bdf524b8d03ba52",
-   "resolved_commit": "c7018e4a61cba51cc36034db9902dea63c56abc4",
+   "resolved_commit": "ce710ccf542a661517ce46c23f19c4bb2771b915",
    "line": 400,
    "above": "    summarizeVerdict(\"config\", { drift_class, coverage }).prose;\n\n  it.each([\"ok\", \"none\", \"in_sync\"])(\"never calls %s in sync\", (cls) => {\n",
    "below": "    expect(read(cls, 0)).not.toContain(\"in sync\");\n    expect(read(cls, 0.1)).toContain(\"in sync\");\n  });\n",
@@ -825,7 +1131,7 @@
    "resolved": "    expect(read(cls, 0)).toContain(\n      \"unknown \u2014 the observer reports no drift, but at least one part was not read\"\n    );\n",
    "other_side": [
     {
-     "commit": "a546c522744498624bc3a0b03e2b1504020abb6d",
+     "commit": "c11d303074218282e9c528442113f48d987f6de9",
      "subject": "fix: Twin map drawer names the ecosystems and the migration head",
      "pull_request": null,
      "plans": [
@@ -859,7 +1165,7 @@
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
    "path": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
    "released_commit": "e65faab2e7faa885c6f60d4f8bdf524b8d03ba52",
-   "resolved_commit": "c7018e4a61cba51cc36034db9902dea63c56abc4",
+   "resolved_commit": "ce710ccf542a661517ce46c23f19c4bb2771b915",
    "line": 229,
    "above": "const CLEAN_CLASSES = new Set([\"none\", \"ok\", \"in_sync\"]);\n\n/**\n",
    "below": " */\nfunction verdictState(verdict: DriftVerdict, words: TwinWords): string {\n  return ratioOf(verdict.coverage) === 0 &&\n",
@@ -869,7 +1175,7 @@
    "resolved": " * What a verdict says of its part. A clean class over a coverage of 0 is\n * unknown, and the page calls the part blind. An observer of several parts\n * reports the lowest coverage among them, so at least one was not read, and\n * coord's config answer starts from empty lists, so it finds nothing wrong\n * where it read nothing. An unhappy class stands at any coverage: it was found.\n",
    "other_side": [
     {
-     "commit": "a546c522744498624bc3a0b03e2b1504020abb6d",
+     "commit": "c11d303074218282e9c528442113f48d987f6de9",
      "subject": "fix: Twin map drawer names the ecosystems and the migration head",
      "pull_request": null,
      "plans": [
@@ -912,7 +1218,7 @@
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
    "path": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
    "released_commit": "e65faab2e7faa885c6f60d4f8bdf524b8d03ba52",
-   "resolved_commit": "c7018e4a61cba51cc36034db9902dea63c56abc4",
+   "resolved_commit": "ce710ccf542a661517ce46c23f19c4bb2771b915",
    "line": 19,
    "above": "  type ReadingAge,\n} from \"./status-presentation\";\nimport type { DeliveryComponents, DoorShape, DriftVerdict } from \"./types\";\n",
    "below": "\n/** How a summary words what coord holds. */\nexport interface SummaryOptions {\n",
@@ -938,7 +1244,7 @@
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
    "path": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
    "released_commit": "e65faab2e7faa885c6f60d4f8bdf524b8d03ba52",
-   "resolved_commit": "c7018e4a61cba51cc36034db9902dea63c56abc4",
+   "resolved_commit": "ce710ccf542a661517ce46c23f19c4bb2771b915",
    "line": 248,
    "above": "  options: SummaryOptions = {},\n  words: TwinWords = operatorWords\n): VerdictSummary {\n",
    "below": "  const age = readingAge(verdict.staleness_seconds, options.doorShape);\n  const ageText = formatReadingAge(age, words);\n\n",
@@ -964,7 +1270,7 @@
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
    "path": "frontend/src/app/(app)/digital-twin/_lib/words/operator.ts",
    "released_commit": "e65faab2e7faa885c6f60d4f8bdf524b8d03ba52",
-   "resolved_commit": "c7018e4a61cba51cc36034db9902dea63c56abc4",
+   "resolved_commit": "ce710ccf542a661517ce46c23f19c4bb2771b915",
    "line": 519,
    "above": "        case \"unavailable\":\n          return \"unavailable \u2014 a live serving element is gone\";\n        case \"unknown\":\n",
    "below": "        default:\n          return driftClass ? `classified \u201c${driftClass}\u201d` : \"unclassified\";\n      }\n",
@@ -974,7 +1280,7 @@
    "resolved": "          return \"unknown \u2014 the observer gave no usable verdict for your tenant\";\n",
    "other_side": [
     {
-     "commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+     "commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
      "subject": "fix: blind twin parts are no longer all called disabled or unconfigured",
      "pull_request": null,
      "plans": [
@@ -1026,7 +1332,7 @@
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
    "path": "frontend/src/app/(app)/digital-twin/_lib/words/operator.ts",
    "released_commit": "e65faab2e7faa885c6f60d4f8bdf524b8d03ba52",
-   "resolved_commit": "c7018e4a61cba51cc36034db9902dea63c56abc4",
+   "resolved_commit": "ce710ccf542a661517ce46c23f19c4bb2771b915",
    "line": 524,
    "above": "          return driftClass ? `classified \u201c${driftClass}\u201d` : \"unclassified\";\n      }\n    },\n",
    "below": "    headline: (name, drift) => `${name} is ${drift}.`,\n    trust: ({ coverage, credibility, age, bucket, provenance }) => {\n      const trust = `Coverage ${coverage ?? \"\u2014\"}, credibility ${credibility ?? \"\u2014\"}`;\n",
@@ -1036,7 +1342,7 @@
    "resolved": "    nothingRead:\n      \"unknown \u2014 the observer reports no drift, but at least one part was not read\",\n",
    "other_side": [
     {
-     "commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+     "commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
      "subject": "fix: blind twin parts are no longer all called disabled or unconfigured",
      "pull_request": null,
      "plans": [
@@ -1083,13 +1389,57 @@
    ]
   },
   {
+   "id": "a04beca10637f764",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/types.ts",
+   "released_commit": "e65faab2e7faa885c6f60d4f8bdf524b8d03ba52",
+   "resolved_commit": "ce710ccf542a661517ce46c23f19c4bb2771b915",
+   "line": 329,
+   "above": "    /** `null` is a figure the verdict did not carry. */\n    trust(input: {\n      readonly coverage: string | null;\n",
+   "below": "      readonly nothingRead: boolean;\n      readonly credibility: string | null;\n      readonly age: string | null;\n",
+   "before": "",
+   "landed": "",
+   "lane": "      /** The coverage is exactly 0: there is no data to rate. */\n",
+   "resolved": "      /** The coverage is exactly 0: at least one part was not read. */\n",
+   "other_side": [
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "f387f8d17dcd991c29d925bdcad6c5e11b467c8a",
+     "subject": "fix: presented words that misled the first reviews",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "a87f4dba361fb7a3ecc990d9d551bc75f62ff18f",
+     "subject": "feat: give the digital twin page a typed vocabulary per view",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
    "id": "ec7f79a3db2a80d0",
    "kind": "conflict",
    "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
    "path": "frontend/src/test/subspaceDetailMatrixCases.tsx",
    "released_commit": "e65faab2e7faa885c6f60d4f8bdf524b8d03ba52",
-   "resolved_commit": "c7018e4a61cba51cc36034db9902dea63c56abc4",
-   "line": 395,
+   "resolved_commit": "ce710ccf542a661517ce46c23f19c4bb2771b915",
+   "line": 394,
    "above": "  FOUND_BLIND,\n  outboundEnvelope(null),\n  {\n",
    "below": "    freshness: UNSERVED,\n  }\n);\n",
    "before": "    prose: `Outbound is unknown \u2014 the observer could not read this for your tenant. Coverage 0%, credibility 95%, ${NO_AGE}`,\n",
@@ -1340,6 +1690,27 @@
    {
     "file": "frontend/src/test/subspaceDetailMatrixCases.tsx",
     "side": "main",
+    "line": "      \"It gave a reading, but the reading did not cover all of this part.\",",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/test/subspaceDetailMatrixCases.tsx",
+    "side": "main",
+    "line": "    \"This part was asked, but the answer does not settle its state. It may be switched off, not set up, out of date, or unable to read its source.\",",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/test/subspaceDetailMatrixCases.tsx",
+    "side": "main",
+    "line": "    finding:",
+    "need": 4,
+    "have": 3
+   },
+   {
+    "file": "frontend/src/test/subspaceDetailMatrixCases.tsx",
+    "side": "main",
     "line": "  \"found this observer answering but unable to determine the state: disabled, unconfigured, out of date, or unable to read its source.\";",
     "need": 1,
     "have": 0
@@ -1420,6 +1791,18 @@
    {
     "file": "frontend/src/test/subspaceDetailMatrixCases.tsx",
     "side": "successor",
+    "line": "    \"This part was asked, but the answer does not settle its state. It may be switched off, not set up, out of date, or unable to read or judge its source.\",",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "frontend/src/test/subspaceDetailMatrixCases.tsx",
+    "side": "successor",
+    "line": "    finding: \"It gave a reading, but an incomplete or an older one.\",",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "frontend/src/test/subspaceDetailMatrixCases.tsx",
+    "side": "successor",
     "line": "  \"found this observer answering but unable to determine the state: disabled, unconfigured, out of date, or unable to read or judge its source.\";",
     "why": "glue: a line neither side wrote"
    }
@@ -1475,6 +1858,30 @@
      "path": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts",
      "key": "added:never calls %s in sync:\"unknown \u2014 the observer reports no drift, but at least one part was not read\"",
      "detail": "line no source wrote, and not an assertion, in never calls %s in sync: \"unknown \u2014 the observer reports no drift, but at least one part was not read\""
+    },
+    {
+     "shape": 2,
+     "path": "frontend/src/app/(app)/digital-twin/_lib/words/statuses.test.ts",
+     "key": "line:<top-level>:\"It gave a reading, but the reading did not cover all of this part, or did not say how much it covered.\",",
+     "detail": "base line missing or changed in test <top-level>: \"It gave a reading, but the reading did not cover all of this part, or did not say how much it covered.\","
+    },
+    {
+     "shape": 2,
+     "path": "frontend/src/app/(app)/digital-twin/_lib/words/statuses.test.ts",
+     "key": "line:<top-level>:\"This part was asked, but the answer does not settle its state. It may be switched off, not set up, out of date, or unable to read its source.\",",
+     "detail": "base line missing or changed in test <top-level>: \"This part was asked, but the answer does not settle its state. It may be switched off, not set up, out of date, or unable to read its source.\","
+    },
+    {
+     "shape": 2,
+     "path": "frontend/src/app/(app)/digital-twin/_lib/words/statuses.test.ts",
+     "key": "added:<top-level>:\"It gave a reading, but an incomplete or an older one, or one that did not say how much it covered.\",",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: \"It gave a reading, but an incomplete or an older one, or one that did not say how much it covered.\","
+    },
+    {
+     "shape": 2,
+     "path": "frontend/src/app/(app)/digital-twin/_lib/words/statuses.test.ts",
+     "key": "added:<top-level>:\"This part was asked, but the answer does not settle its state. It may be switched off, not set up, out of date, or unable to read or judge its source.\",",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: \"This part was asked, but the answer does not settle its state. It may be switched off, not set up, out of date, or unable to read or judge its source.\","
     },
     {
      "shape": 2,

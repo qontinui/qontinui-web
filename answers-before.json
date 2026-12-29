@@ -1,0 +1,200 @@
+{
+ "schema": "lane-resolution-answers/1",
+ "reviewer": "code-reviewer-subagent-run-20261229-packet-84ed8ac1e097 (spawned by session 68a491f2-a97f-48ea-aa8a-80a162a1329c)",
+ "arm": "code-reviewer",
+ "answers": {
+  "b40f6ca851e80281": {
+   "verdict": "accept",
+   "landed_needs": "Its three new describe blocks (the operator's Delivery sentence, a credibility served as text, a coverage of 0) stay in the file whole.",
+   "lane_needs": "Its new describe block, which holds that the dependency and schema sentences name what coord serves, stays in the file whole.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "none: the place is itself four blocks of tests; a lost block would only lower the number of tests, and nothing checks that number (all 35 tests of the file ran and passed here)"
+  },
+  "4b0c5864fe0f2143": {
+   "verdict": "accept",
+   "landed_needs": "The sentence about the stamped head comes from the vocabulary of the view (words.verdict.schemaHead), so that a presenting viewer never reads it.",
+   "lane_needs": "The head is read from applied_head, the key coord serves, and nothing is said of it when coord could not read it.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts`: \"names the migration head the database is stamped with\" and \"says nothing of the head when coord could not read it\"; for the presented view `frontend/src/app/(app)/digital-twin/page.presented-words.test.tsx`: \"a part's drawer while presenting holds no internal word\", case \"implemented, with a verdict\""
+  },
+  "5adbfac2b84d77d3": {
+   "verdict": "accept",
+   "landed_needs": "The sentence about the ecosystems comes from the vocabulary of the view (words.verdict.ecosystems), so that a presenting viewer never reads it.",
+   "lane_needs": "Every ecosystem coord could read is named once, out of the blocks it serves, and nothing is said when it could read none.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts`: \"names an ecosystem once, however many roots coord read there\" and \"does not call an ecosystem observed that coord could not read\" (both read the operator's words; no test renders this sentence while presenting)"
+  },
+  "e37fcc1a7cc14c16": {
+   "verdict": "accept",
+   "landed_needs": "The fixture of the page's guard against internal terms is a schema answer that carries a migration head.",
+   "lane_needs": "The fixture carries the head under applied_head, the key coord serves and the only one the formatter still reads.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "none: with the old key every test of this file would still pass, because the formatter would then see no head at all; the guard would only stop covering the sentence about the head"
+  },
+  "523f32e65a86825b": {
+   "verdict": "accept",
+   "landed_needs": "The test holds the drawer to the landed words for a blind answer: the observer answered but was unable to determine the state.",
+   "lane_needs": "The test also holds the drawer to the cause the lane added, a source that could not be read or judged.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/drawer-status.test.ts`: \"words a current blind answer as the probe's finding, on its own label and dot\""
+  },
+  "32adc46924f8afd8": {
+   "verdict": "accept",
+   "landed_needs": "The case for a blind answer, with the landed words, stays in the list of findings.",
+   "lane_needs": "The list has one case for a blind answer, the one just above that names the causes, and no second one here.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/drawer-status.test.ts`: \"words a current blind answer as the probe's finding, on its own label and dot\""
+  },
+  "e96d194a7734c8c5": {
+   "verdict": "accept",
+   "landed_needs": "The drawer takes every finding from the vocabulary of the view and holds no sentence of its own.",
+   "lane_needs": "The finding for a blind answer no longer names disabled or unconfigured only, but also a source that could not be read or judged.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/drawer-status.test.ts`: \"words a current blind answer as the probe's finding, on its own label and dot\"; for the presented view `frontend/src/app/(app)/digital-twin/_components/SubspaceDetail.matrix.1.test.tsx`: \"schema · probe answered blind · own read not made, online · presenting\""
+  },
+  "a8e39d0e79828a63": {
+   "verdict": "accept",
+   "landed_needs": "The meaning of a blind cell says that the observer answered but could not determine the state.",
+   "lane_needs": "The test holds that a blind observer may also have failed to read or judge its source, not only that it is off.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/status-presentation.test.ts`: \"says a blind observer may have failed to read its source, not only that it is off\""
+  },
+  "4e176a2ac9b84872": {
+   "verdict": "accept",
+   "landed_needs": "This table holds colours only; the words of every status are in the vocabulary of the view.",
+   "lane_needs": "The meaning of blind names all that can be behind it, beside a comment with the backend's three cases (both now at words/operator.ts:81-84).",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/status-presentation.test.ts`: \"says a blind observer may have failed to read its source, not only that it is off\""
+  },
+  "343fcc87278953dc": {
+   "verdict": "reject",
+   "landed_needs": "The finding for a partial answer comes from the vocabulary of the view.",
+   "lane_needs": "No viewer is told that a coverage below 100% always means that something was not covered, because coord also lowers the coverage of an answer from its cache.",
+   "landed_kept": "yes",
+   "lane_kept": "no",
+   "test": "none: for a presenting viewer the tests hold the uncorrected sentence (frontend/src/test/subspaceDetailMatrixCases.tsx:321, frontend/src/app/(app)/digital-twin/_lib/words/statuses.test.ts:25); the operator's sentence is held by `frontend/src/app/(app)/digital-twin/_lib/status-presentation.test.ts`: \"says coverage below 100% only of a partial whose answer carried one\"",
+   "why": "The landed line was taken whole, and the lane's corrected reason went into the operator's words only (words/operator.ts:172). In the released lane both viewers read the one sentence that stood in this place. A presenting viewer now reads words/presented.ts:206, \"the reading did not cover all of this part\", and the same in the status key (words/presented.ts:147). That is not true of an answer from coord's cache: when the live schema read fails or takes too long, coord serves its last observation again and lowers its coverage from 1.0 to 0.4 (coord origin/main 0437833c2956: crates/coord/src/schema_observer.rs:130 and :1294-1295, crates/coord/src/twin_verdict.rs:147-148, crates/coord/src/mcp/tools.rs:30249-30260), and the web backend files that answer as partial (backend/app/api/v1/endpoints/digital_twin.py:144-145). This is the fault that lane commit 396ac1b2b0e9 names and corrects. If the presented sentence is corrected, the presented finding in item 3cc8c841a20f8ecc has to change with it."
+  },
+  "1dadc06b4077a9cf": {
+   "verdict": "accept",
+   "landed_needs": "The words for blind live in the operator's vocabulary, so a comment about them belongs here.",
+   "lane_needs": "The comment that lists the backend's three cases of blind stands beside the sentence it explains.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "none: a comment (checked against _classify in backend/app/api/v1/endpoints/digital_twin.py:126-148)"
+  },
+  "c086e583a314c5fb": {
+   "verdict": "accept",
+   "landed_needs": "The sentence keeps the landed words: the observer answered, could not determine the state, and may be out of date.",
+   "lane_needs": "The sentence also names a source that was read but could not be judged.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/status-presentation.test.ts`: \"says a blind observer may have failed to read its source, not only that it is off\""
+  },
+  "5fe3a7a638b26575": {
+   "verdict": "accept",
+   "landed_needs": "The finding for blind lives in the operator's vocabulary, so a comment about it belongs here.",
+   "lane_needs": "The comment that points from the finding to the three cases stands beside it and names the place where they are now listed.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "none: a comment"
+  },
+  "47837d78d16f2e2f": {
+   "verdict": "accept",
+   "landed_needs": "The finding keeps the landed words: the observer answered but was unable to determine the state.",
+   "lane_needs": "The finding also names a source that was read but could not be judged.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/drawer-status.test.ts`: \"words a current blind answer as the probe's finding, on its own label and dot\""
+  },
+  "ca4bdbbb239141df": {
+   "verdict": "accept",
+   "landed_needs": "The operator's finding for a partial answer is a sentence of this vocabulary, in one form with a coverage and one without.",
+   "lane_needs": "The operator's finding for a coverage below 100% says incomplete or older reading, not unconfigured dimensions only.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/status-presentation.test.ts`: \"says coverage below 100% only of a partial whose answer carried one\""
+  },
+  "716f4f6af6317911": {
+   "verdict": "accept",
+   "landed_needs": "The matrix expects the landed words for a blind answer in the operator's drawer.",
+   "lane_needs": "The matrix also expects the cause the lane added, a source that could not be read or judged.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_components/SubspaceDetail.matrix.1.test.tsx`: \"schema · probe answered blind · own read not made, online · operator\""
+  },
+  "3cc8c841a20f8ecc": {
+   "verdict": "accept",
+   "landed_needs": "The partial case also carries what a presenting viewer reads, a label and a finding.",
+   "lane_needs": "The partial case expects the operator's finding to say incomplete or older reading.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_components/SubspaceDetail.matrix.1.test.tsx`: \"schema · probe answered partial · own read not made, online · operator\" and the same name ending in \"presenting\""
+  },
+  "9d3ca56cfb6569d1": {
+   "verdict": "accept",
+   "landed_needs": "A clean class over a coverage of 0 is never called in sync, and over a coverage of 10% it still is.",
+   "lane_needs": "The sentence then says that no drift was reported but at least one part was not read, not that the reading covered none of it.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts`: \"never calls %s in sync\" (this place) and \"does not call a sub-space in sync while a part of it was not read\""
+  },
+  "c16192112f916536": {
+   "verdict": "accept",
+   "landed_needs": "The comment says why a clean class over a coverage of 0 is unknown (coord's config answer starts from empty lists) and that an unhappy class stands.",
+   "lane_needs": "The comment says that an observer of several parts reports the lowest coverage among them, so that at least one part was not read, and that the page calls such a part blind.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "none: a comment (both reasons checked in coord origin/main 0437833c2956, crates/coord/src/mcp/tools.rs:39080, :50094, :50122 and :50132-50138)"
+  },
+  "4ad3ad58da876851": {
+   "verdict": "accept",
+   "landed_needs": "The sentences for the drift classes and for the trust in a reading live in the vocabulary of the view, so this file imports it and holds none of them.",
+   "lane_needs": "A clean class over a coverage of 0 is not called in sync, and the class unknown means no usable verdict, not a failed read.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts`: \"does not call a sub-space in sync while a part of it was not read\" and \"does not put every `unknown` down to a failed read\""
+  },
+  "342ecbf15a0dc8fd": {
+   "verdict": "accept",
+   "landed_needs": "The name of the part comes from the vocabulary of the view.",
+   "lane_needs": "The sentence about the state is made from the whole verdict, so that it can take the coverage into account (now verdictState(verdict, words), verdict-formatter.ts:254).",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts`: \"does not call a sub-space in sync while a part of it was not read\" (it expects both, \"Config is unknown — …\")"
+  },
+  "1a18f5e787f85a45": {
+   "verdict": "accept",
+   "landed_needs": "The operator's sentence for the class unknown is in this vocabulary.",
+   "lane_needs": "The sentence says that the observer gave no usable verdict, not that it could not read.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts`: \"does not put every `unknown` down to a failed read\""
+  },
+  "e84f956d8f895f50": {
+   "verdict": "accept",
+   "landed_needs": "The operator has a sentence of its own for a clean class over a coverage of 0, and it does not say in sync.",
+   "lane_needs": "That sentence says no more than coord does: no drift reported, and at least one part not read.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts`: \"does not call a sub-space in sync while a part of it was not read\" and \"never calls %s in sync\""
+  },
+  "ec7f79a3db2a80d0": {
+   "verdict": "accept",
+   "landed_needs": "The case also carries what a presenting viewer reads of an outbound answer with no bucket in it.",
+   "lane_needs": "The case expects the operator's sentence for the class unknown to say no usable verdict.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_components/SubspaceDetail.matrix.1.test.tsx`: \"outbound · probe answered blind (no bucket observed) · operator\" and the same name ending in \"presenting\""
+  }
+ }
+}
