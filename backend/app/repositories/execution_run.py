@@ -80,8 +80,12 @@ class ExecutionRunRepository:
         total = total_result.scalar() or 0
 
         # Apply ordering and pagination
+        # The id settles runs with the same start, or a page could repeat one of
+        # them and leave another one out.
         query = (
-            query.order_by(ExecutionRun.started_at.desc()).offset(offset).limit(limit)
+            query.order_by(ExecutionRun.started_at.desc(), ExecutionRun.id)
+            .offset(offset)
+            .limit(limit)
         )
 
         # Execute query
