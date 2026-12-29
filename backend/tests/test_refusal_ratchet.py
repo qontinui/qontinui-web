@@ -94,7 +94,7 @@ from pathlib import Path
 #: ``endpoints/state_machine_configs.py`` (5), ``endpoints/known_issues.py``
 #: (1) and ``services/known_issue_service.py`` (4) left with their files. A
 #: deletion, not a conversion.
-BASELINE = 729
+BASELINE = 719
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
