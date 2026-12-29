@@ -534,6 +534,12 @@ async def _job_render_log_retention() -> Any:
     return await _run_committed(run_render_log_retention)
 
 
+async def _job_execution_run_sweep() -> Any:
+    from app.jobs.execution_run_sweep import run_execution_run_sweep
+
+    return await _run_committed(run_execution_run_sweep)
+
+
 async def _job_build_record_reconcile() -> Any:
     from app.db.session import AsyncSessionLocal
     from app.jobs.build_record_reconcile import reconcile_all
@@ -823,6 +829,17 @@ def install_default_tasks(service: SchedulerService) -> None:
         ScheduledTask(
             name="render_log_retention",
             coro=_job_render_log_retention,
+            interval_seconds=3600.0,
+            run_at_boot=True,
+        )
+    )
+
+    # Execution runs past their limit whose runner never reported an end. Hourly +
+    # at boot: a run that lost its runner reads "Running" until this pass.
+    service.register(
+        ScheduledTask(
+            name="execution_run_sweep",
+            coro=_job_execution_run_sweep,
             interval_seconds=3600.0,
             run_at_boot=True,
         )

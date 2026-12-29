@@ -35,9 +35,7 @@ from qontinui_schemas.api.execution import (
     ExecutionIssueListResponse,
     ExecutionIssueResponse,
     ExecutionIssueUpdate,
-    ExecutionRunComplete,
     ExecutionRunCompleteResponse,
-    ExecutionRunCreate,
     ExecutionRunDetail,
     ExecutionRunListResponse,
     ExecutionRunResponse,
@@ -71,6 +69,7 @@ from app.repositories.deps import (
     get_execution_screenshot_repository,
     get_execution_tree_event_repository,
 )
+from app.schemas.execution import ExecutionRunEnd, ExecutionRunStart
 from app.services.execution_issue_service import ExecutionIssueService
 from app.services.execution_run_service import ExecutionRunService
 from app.services.execution_screenshot_service import (
@@ -140,7 +139,7 @@ def get_tree_service(
     description="Create a new execution run. Called by runner at the start of execution.",
 )
 async def create_run(
-    run_data: ExecutionRunCreate,
+    run_data: ExecutionRunStart,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(current_active_user),
     service: ExecutionRunService = Depends(get_run_service),
@@ -246,7 +245,7 @@ async def get_run(
 )
 async def complete_run(
     run_id: UUID,
-    complete_data: ExecutionRunComplete,
+    complete_data: ExecutionRunEnd,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(current_active_user),
     service: ExecutionRunService = Depends(get_run_service),
@@ -332,17 +331,14 @@ async def report_actions(
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(current_active_user),
     service: ExecutionRunService = Depends(get_run_service),
-    run_repo: ExecutionRunRepository = Depends(get_execution_run_repository),
 ) -> ActionExecutionBatchResponse:
     """Report a batch of action executions."""
-    # Verify run exists
-    run = await run_repo.get_by_id(db, run_id)
-    if not run:
+    result = await service.report_actions(db, run_id, batch)
+    if not result:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Execution run {run_id} not found",
         )
-    result = await service.report_actions(db, run_id, batch)
     logger.info(
         "Reported action executions",
         run_id=str(run_id),

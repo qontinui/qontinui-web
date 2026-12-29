@@ -24632,67 +24632,6 @@
         "title": "ExecutionIssueUpdate",
         "type": "object"
       },
-      "ExecutionRunComplete": {
-        "description": "Request to complete an execution run.",
-        "properties": {
-          "coverage": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CoverageData"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Final coverage data"
-          },
-          "ended_at": {
-            "description": "End time (UTC)",
-            "format": "date-time",
-            "title": "Ended At",
-            "type": "string"
-          },
-          "error_message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Error message if failed",
-            "title": "Error Message"
-          },
-          "stats": {
-            "$ref": "#/components/schemas/ExecutionStats",
-            "description": "Final statistics"
-          },
-          "status": {
-            "$ref": "#/components/schemas/RunStatus",
-            "description": "Final status"
-          },
-          "summary": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Optional summary text",
-            "title": "Summary"
-          }
-        },
-        "required": [
-          "status",
-          "ended_at",
-          "stats"
-        ],
-        "title": "ExecutionRunComplete",
-        "type": "object"
-      },
       "ExecutionRunCompleteResponse": {
         "description": "Response for execution run completion.",
         "properties": {
@@ -24737,80 +24676,6 @@
           "stats"
         ],
         "title": "ExecutionRunCompleteResponse",
-        "type": "object"
-      },
-      "ExecutionRunCreate": {
-        "description": "Request to create a new execution run.",
-        "properties": {
-          "configuration": {
-            "additionalProperties": true,
-            "description": "Execution configuration snapshot",
-            "title": "Configuration",
-            "type": "object"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Optional description",
-            "title": "Description"
-          },
-          "max_duration_seconds": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Maximum run duration in seconds",
-            "title": "Max Duration Seconds"
-          },
-          "project_id": {
-            "description": "Project ID",
-            "format": "uuid",
-            "title": "Project Id",
-            "type": "string"
-          },
-          "run_name": {
-            "description": "Name of the run",
-            "maxLength": 255,
-            "title": "Run Name",
-            "type": "string"
-          },
-          "run_type": {
-            "$ref": "#/components/schemas/RunType",
-            "description": "Type of execution run"
-          },
-          "runner_metadata": {
-            "$ref": "#/components/schemas/RunnerMetadata",
-            "description": "Runner environment info"
-          },
-          "workflow_metadata": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ExecutionWorkflowMetadata"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Workflow info if applicable"
-          }
-        },
-        "required": [
-          "project_id",
-          "run_type",
-          "run_name",
-          "runner_metadata"
-        ],
-        "title": "ExecutionRunCreate",
         "type": "object"
       },
       "ExecutionRunDetail": {
@@ -24955,6 +24820,74 @@
         "title": "ExecutionRunDetail",
         "type": "object"
       },
+      "ExecutionRunEnd": {
+        "description": "Request to complete an execution run, with a status that is an end.",
+        "properties": {
+          "coverage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CoverageData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Final coverage data"
+          },
+          "ended_at": {
+            "description": "End time (UTC)",
+            "format": "date-time",
+            "title": "Ended At",
+            "type": "string"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Error message if failed",
+            "title": "Error Message"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/ExecutionStats",
+            "description": "Final statistics"
+          },
+          "status": {
+            "description": "Final status",
+            "enum": [
+              "completed",
+              "failed",
+              "timeout",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional summary text",
+            "title": "Summary"
+          }
+        },
+        "required": [
+          "status",
+          "ended_at",
+          "stats"
+        ],
+        "title": "ExecutionRunEnd",
+        "type": "object"
+      },
       "ExecutionRunListResponse": {
         "description": "Paginated list of execution runs.",
         "properties": {
@@ -25070,6 +25003,106 @@
           "created_at"
         ],
         "title": "ExecutionRunResponse",
+        "type": "object"
+      },
+      "ExecutionRunStart": {
+        "description": "Request to create a new execution run, which may be sent more than once.",
+        "properties": {
+          "configuration": {
+            "additionalProperties": true,
+            "description": "Execution configuration snapshot",
+            "title": "Configuration",
+            "type": "object"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional description",
+            "title": "Description"
+          },
+          "max_duration_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Maximum run duration in seconds",
+            "title": "Max Duration Seconds"
+          },
+          "project_id": {
+            "description": "Project ID",
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The runner's own number for the run, which becomes its id. The same start sent again answers the run that exists.",
+            "title": "Run Id"
+          },
+          "run_name": {
+            "description": "Name of the run",
+            "maxLength": 255,
+            "title": "Run Name",
+            "type": "string"
+          },
+          "run_type": {
+            "$ref": "#/components/schemas/RunType",
+            "description": "Type of execution run"
+          },
+          "runner_metadata": {
+            "$ref": "#/components/schemas/RunnerMetadata",
+            "description": "Runner environment info"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the run started (UTC), if that is not now",
+            "title": "Started At"
+          },
+          "workflow_metadata": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExecutionWorkflowMetadata"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Workflow info if applicable"
+          }
+        },
+        "required": [
+          "project_id",
+          "run_type",
+          "run_name",
+          "runner_metadata"
+        ],
+        "title": "ExecutionRunStart",
         "type": "object"
       },
       "ExecutionScreenshotResponse": {
@@ -102050,7 +102083,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ExecutionRunCreate"
+                "$ref": "#/components/schemas/ExecutionRunStart"
               }
             }
           },
@@ -102423,7 +102456,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ExecutionRunComplete"
+                "$ref": "#/components/schemas/ExecutionRunEnd"
               }
             }
           },

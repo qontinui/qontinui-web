@@ -6,9 +6,9 @@ and response mapping. Separates business logic from HTTP handling.
 """
 
 import json
-from datetime import date
+from datetime import date, datetime
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import structlog
 
@@ -24,9 +24,7 @@ from qontinui_schemas.api.execution import (
     CostTrendDataPoint,
     CostTrendResponse,
     CoverageData,
-    ExecutionRunComplete,
     ExecutionRunCompleteResponse,
-    ExecutionRunCreate,
     ExecutionRunDetail,
     ExecutionRunListResponse,
     ExecutionRunResponse,
@@ -42,9 +40,11 @@ from qontinui_schemas.api.execution import (
     RunType,
 )
 from qontinui_schemas.common import utc_now
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config.redis_config import get_redis
+from app.middleware.error_handler import ConflictError
 from app.models.action_execution import (
     ActionExecution,
     ActionExecutionStatus,
@@ -53,8 +53,47 @@ from app.models.action_execution import (
 from app.models.execution_run import ExecutionRun, ExecutionRunStatus, ExecutionRunType
 from app.repositories.action_execution import ActionExecutionRepository
 from app.repositories.execution_run import ExecutionRunRepository
+from app.schemas.execution import ExecutionRunEnd, ExecutionRunStart
 
 logger = structlog.get_logger(__name__)
+
+# In a run's ``configuration`` while its end is the web's own and not its runner's.
+ENDED_BY_WEB = {"ended_by": "web"}
+
+# What the ``duration_seconds`` column can hold.
+MAX_DURATION_SECONDS = 2**31 - 1
+
+_ENDED = frozenset(
+    {
+        ExecutionRunStatus.COMPLETED,
+        ExecutionRunStatus.FAILED,
+        ExecutionRunStatus.TIMEOUT,
+        ExecutionRunStatus.CANCELLED,
+    }
+)
+
+
+def _is_ended_by_runner(run: ExecutionRun) -> bool:
+    return run.status in _ENDED and not (
+        ENDED_BY_WEB.items() <= (run.configuration or {}).items()
+    )
+
+
+def _seconds_between(started_at: datetime, ended_at: datetime) -> int:
+    """A run's duration. The two times can come from two clocks."""
+    seconds = int((ended_at - started_at).total_seconds())
+    return min(max(seconds, 0), MAX_DURATION_SECONDS)
+
+
+def _is_same_end(run: ExecutionRun, end: ExecutionRunEnd) -> bool:
+    coverage = CoverageData(**run.coverage_data) if run.coverage_data else None
+    return (
+        run.status == _map_run_status_to_model(end.status)
+        and run.ended_at == end.ended_at
+        and run.error_message == end.error_message
+        and ExecutionStats(**run.stats) == end.stats
+        and coverage == end.coverage
+    )
 
 
 # =============================================================================
@@ -204,11 +243,11 @@ class ExecutionRunService:
     async def create_run(
         self,
         db: AsyncSession,
-        run_data: ExecutionRunCreate,
+        run_data: ExecutionRunStart,
         user_id: UUID,
     ) -> ExecutionRunResponse:
         """
-        Create a new execution run.
+        Create a new execution run, or answer the one an earlier try created.
 
         Args:
             db: Database session
@@ -216,7 +255,10 @@ class ExecutionRunService:
             user_id: ID of the user creating the run
 
         Returns:
-            Created ExecutionRunResponse
+            ExecutionRunResponse of the run
+
+        Raises:
+            ConflictError: The run id belongs to another start
         """
         now = utc_now()
 
@@ -241,23 +283,41 @@ class ExecutionRunService:
         else:
             wm_dict = None
 
-        run = ExecutionRun(
-            project_id=run_data.project_id,
-            created_by_user_id=user_id,
-            run_type=_map_run_type_to_model(run_data.run_type),
-            run_name=run_data.run_name,
-            description=run_data.description,
-            status=ExecutionRunStatus.RUNNING,
-            started_at=now,
-            runner_metadata=run_data.runner_metadata.model_dump(),
-            workflow_metadata=wm_dict,
-            configuration=run_data.configuration or {},
-            max_duration_seconds=run_data.max_duration_seconds,
+        started_at = run_data.started_at or now
+        run_id = run_data.run_id or uuid4()
+        inserted = await db.scalar(
+            insert(ExecutionRun)
+            .values(
+                id=run_id,
+                project_id=run_data.project_id,
+                created_by_user_id=user_id,
+                run_type=_map_run_type_to_model(run_data.run_type),
+                run_name=run_data.run_name,
+                description=run_data.description,
+                status=ExecutionRunStatus.RUNNING,
+                started_at=started_at,
+                runner_metadata=run_data.runner_metadata.model_dump(),
+                workflow_metadata=wm_dict,
+                configuration=run_data.configuration or {},
+                max_duration_seconds=run_data.max_duration_seconds,
+            )
+            .on_conflict_do_nothing(index_elements=[ExecutionRun.id])
+            .returning(ExecutionRun.id)
         )
-
-        db.add(run)
         await db.commit()
-        await db.refresh(run)
+
+        run = await self.run_repo.get_by_id(db, run_id)
+        if (
+            run is None
+            or run.created_by_user_id != user_id
+            or run.project_id != run_data.project_id
+        ):
+            # One text for another person's run, another project's and one deleted
+            # meanwhile, so that it does not say which of them this is.
+            raise ConflictError("This run id cannot be used.")
+        if inserted is None:
+            logger.info("execution_run_start_repeated", run_id=str(run_id))
+            return model_to_run_response(run)
 
         logger.info(
             "Created execution run",
@@ -269,7 +329,9 @@ class ExecutionRunService:
         )
 
         # Broadcast session_start event to Redis
-        await self._broadcast_session_start(user_id, run, run_data, wm_dict or {}, now)
+        await self._broadcast_session_start(
+            user_id, run, run_data, wm_dict or {}, started_at
+        )
 
         return model_to_run_response(run)
 
@@ -277,7 +339,7 @@ class ExecutionRunService:
         self,
         user_id: UUID,
         run: ExecutionRun,
-        run_data: ExecutionRunCreate,
+        run_data: ExecutionRunStart,
         wm_dict: dict[str, Any],
         now: Any,
     ) -> None:
@@ -423,11 +485,14 @@ class ExecutionRunService:
         self,
         db: AsyncSession,
         run_id: UUID,
-        complete_data: ExecutionRunComplete,
+        complete_data: ExecutionRunEnd,
         user_id: UUID,
     ) -> ExecutionRunCompleteResponse | None:
         """
         Complete an execution run.
+
+        The first end a runner reports is final. An end that the web wrote itself
+        gives way to it.
 
         Args:
             db: Database session
@@ -437,15 +502,28 @@ class ExecutionRunService:
 
         Returns:
             ExecutionRunCompleteResponse or None if not found
+
+        Raises:
+            ConflictError: The run already has a different end
         """
-        run = await self.run_repo.get_by_id(db, run_id)
+        run = await self.run_repo.get_by_id_for_update(db, run_id)
         if not run:
             return None
 
-        # Calculate duration
-        duration_seconds = int(
-            (complete_data.ended_at - run.started_at).total_seconds()
+        duration_seconds = _seconds_between(run.started_at, complete_data.ended_at)
+        response = ExecutionRunCompleteResponse(
+            id=run_id,
+            status=complete_data.status,
+            started_at=run.started_at,
+            ended_at=complete_data.ended_at,
+            duration_seconds=duration_seconds,
+            stats=complete_data.stats,
         )
+        if _is_ended_by_runner(run):
+            if not _is_same_end(run, complete_data):
+                raise ConflictError("This run has already ended differently.")
+            logger.info("execution_run_end_repeated", run_id=str(run_id))
+            return response
 
         # Update run
         run.status = _map_run_status_to_model(complete_data.status)
@@ -456,10 +534,14 @@ class ExecutionRunService:
             complete_data.coverage.model_dump() if complete_data.coverage else None
         )
         run.error_message = complete_data.error_message
+        run.configuration = {
+            key: value
+            for key, value in run.configuration.items()
+            if key not in ENDED_BY_WEB
+        }
         run.updated_at = utc_now()
 
         await db.commit()
-        await db.refresh(run)
 
         logger.info(
             "Completed execution run",
@@ -474,20 +556,13 @@ class ExecutionRunService:
             user_id, run_id, complete_data, duration_seconds
         )
 
-        return ExecutionRunCompleteResponse(
-            id=run_id,
-            status=complete_data.status,
-            started_at=run.started_at,
-            ended_at=complete_data.ended_at,
-            duration_seconds=duration_seconds,
-            stats=complete_data.stats,
-        )
+        return response
 
     async def _broadcast_session_end(
         self,
         user_id: UUID,
         run_id: UUID,
-        complete_data: ExecutionRunComplete,
+        complete_data: ExecutionRunEnd,
         duration_seconds: int,
     ) -> None:
         """Broadcast session_end event to Redis for Live Monitor."""
@@ -529,18 +604,26 @@ class ExecutionRunService:
         Returns:
             True if run was found and processed, False if not found
         """
-        run = await self.run_repo.get_by_id(db, run_id)
+        seen = await self.run_repo.get_by_id(db, run_id)
+        was_running = seen is not None and seen.status == ExecutionRunStatus.RUNNING
+        run = await self.run_repo.get_by_id_for_update(db, run_id)
         if not run:
             return False
 
         if run.status == ExecutionRunStatus.RUNNING:
             run.status = ExecutionRunStatus.CANCELLED
             run.ended_at = utc_now()
-            run.duration_seconds = int((run.ended_at - run.started_at).total_seconds())
+            run.duration_seconds = _seconds_between(run.started_at, run.ended_at)
+            run.error_message = "Cancelled in the web app."
+            run.configuration = {**run.configuration, **ENDED_BY_WEB}
             await db.commit()
             logger.info(
                 "Cancelled execution run", run_id=str(run_id), user_id=str(user_id)
             )
+        elif was_running:
+            # It ended while this request waited for the row. The caller asked for
+            # a running run to stop, not for a finished one to be deleted.
+            logger.info("execution_run_ended_before_cancel", run_id=str(run_id))
         else:
             await db.delete(run)
             await db.commit()
@@ -572,9 +655,12 @@ class ExecutionRunService:
         db: AsyncSession,
         run_id: UUID,
         batch: ActionExecutionBatch,
-    ) -> ActionExecutionBatchResponse:
+    ) -> ActionExecutionBatchResponse | None:
         """
         Report a batch of action executions for a run.
+
+        A step number the run already has is not stored again, so a batch sent
+        twice is answered as it was the first time.
 
         Args:
             db: Database session
@@ -582,32 +668,44 @@ class ExecutionRunService:
             batch: Batch of actions to report
 
         Returns:
-            ActionExecutionBatchResponse with created action IDs
+            ActionExecutionBatchResponse with the ID of each action's record,
+            or None if the run was not found
         """
-        action_ids: list[UUID] = []
+        run = await self.run_repo.get_by_id_for_update(db, run_id)
+        if not run:
+            return None
+
+        recorded = await self.action_repo.ids_by_sequence_number(
+            db, run_id, {action.sequence_number for action in batch.actions}
+        )
+        already_recorded = len(recorded)
 
         for action_data in batch.actions:
-            action = ActionExecution(
-                run_id=run_id,
-                sequence_number=action_data.sequence_number,
-                action_type=_map_action_type_to_model(action_data.action_type),
-                action_name=action_data.action_name,
-                status=_map_action_status_to_model(action_data.status),
-                started_at=action_data.started_at,
-                completed_at=action_data.completed_at,
-                duration_ms=action_data.duration_ms,
-                from_state=action_data.from_state,
-                to_state=action_data.to_state,
-                actual_state=action_data.actual_state,
-                input_data=action_data.input_data or {},
-                output_data=action_data.output_data or {},
-                error_message=action_data.error_message,
-                error_type=action_data.error_type,
-                extra_metadata=action_data.metadata or {},
+            if action_data.sequence_number in recorded:
+                continue
+            action_id = uuid4()
+            recorded[action_data.sequence_number] = action_id
+            db.add(
+                ActionExecution(
+                    id=action_id,
+                    run_id=run_id,
+                    sequence_number=action_data.sequence_number,
+                    action_type=_map_action_type_to_model(action_data.action_type),
+                    action_name=action_data.action_name,
+                    status=_map_action_status_to_model(action_data.status),
+                    started_at=action_data.started_at,
+                    completed_at=action_data.completed_at,
+                    duration_ms=action_data.duration_ms,
+                    from_state=action_data.from_state,
+                    to_state=action_data.to_state,
+                    actual_state=action_data.actual_state,
+                    input_data=action_data.input_data or {},
+                    output_data=action_data.output_data or {},
+                    error_message=action_data.error_message,
+                    error_type=action_data.error_type,
+                    extra_metadata=action_data.metadata or {},
+                )
             )
-            db.add(action)
-            await db.flush()
-            action_ids.append(action.id)
 
         await db.commit()
 
@@ -615,12 +713,13 @@ class ExecutionRunService:
             "Reported action executions",
             run_id=str(run_id),
             action_count=len(batch.actions),
+            already_recorded=already_recorded,
         )
 
         return ActionExecutionBatchResponse(
             run_id=run_id,
             actions_recorded=len(batch.actions),
-            action_ids=action_ids,
+            action_ids=[recorded[action.sequence_number] for action in batch.actions],
         )
 
     async def list_actions(

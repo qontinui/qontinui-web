@@ -500,6 +500,31 @@ class ExecutionRunRepository:
         return result.scalar_one_or_none()
 
     @staticmethod
+    async def get_by_id_for_update(
+        db: AsyncSession,
+        run_id: UUID,
+    ) -> ExecutionRun | None:
+        """
+        Get execution run by ID and lock its row until the transaction ends.
+
+        Args:
+            db: Database session
+            run_id: ID of the execution run
+
+        Returns:
+            ExecutionRun as it is once the lock is held, or None if not found
+        """
+        query = (
+            select(ExecutionRun)
+            .where(ExecutionRun.id == run_id)
+            .with_for_update()
+            # The session may hold the run as it was before the wait.
+            .execution_options(populate_existing=True)
+        )
+        result = await db.execute(query)
+        return result.scalar_one_or_none()
+
+    @staticmethod
     async def get_cost_trend_data(
         db: AsyncSession,
         project_id: UUID,

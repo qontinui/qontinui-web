@@ -39220,34 +39220,6 @@ export interface components {
             status?: components["schemas"]["IssueStatus"] | null;
         };
         /**
-         * ExecutionRunComplete
-         * @description Request to complete an execution run.
-         */
-        ExecutionRunComplete: {
-            /** @description Final coverage data */
-            coverage?: components["schemas"]["CoverageData"] | null;
-            /**
-             * Ended At
-             * Format: date-time
-             * @description End time (UTC)
-             */
-            ended_at: string;
-            /**
-             * Error Message
-             * @description Error message if failed
-             */
-            error_message?: string | null;
-            /** @description Final statistics */
-            stats: components["schemas"]["ExecutionStats"];
-            /** @description Final status */
-            status: components["schemas"]["RunStatus"];
-            /**
-             * Summary
-             * @description Optional summary text
-             */
-            summary?: string | null;
-        };
-        /**
          * ExecutionRunCompleteResponse
          * @description Response for execution run completion.
          */
@@ -39279,46 +39251,6 @@ export interface components {
             stats: components["schemas"]["ExecutionStats"];
             /** @description Final status */
             status: components["schemas"]["RunStatus"];
-        };
-        /**
-         * ExecutionRunCreate
-         * @description Request to create a new execution run.
-         */
-        ExecutionRunCreate: {
-            /**
-             * Configuration
-             * @description Execution configuration snapshot
-             */
-            configuration?: {
-                [key: string]: unknown;
-            };
-            /**
-             * Description
-             * @description Optional description
-             */
-            description?: string | null;
-            /**
-             * Max Duration Seconds
-             * @description Maximum run duration in seconds
-             */
-            max_duration_seconds?: number | null;
-            /**
-             * Project Id
-             * Format: uuid
-             * @description Project ID
-             */
-            project_id: string;
-            /**
-             * Run Name
-             * @description Name of the run
-             */
-            run_name: string;
-            /** @description Type of execution run */
-            run_type: components["schemas"]["RunType"];
-            /** @description Runner environment info */
-            runner_metadata: components["schemas"]["RunnerMetadata"];
-            /** @description Workflow info if applicable */
-            workflow_metadata?: components["schemas"]["ExecutionWorkflowMetadata"] | null;
         };
         /**
          * ExecutionRunDetail
@@ -39395,6 +39327,38 @@ export interface components {
             workflow_metadata?: components["schemas"]["ExecutionWorkflowMetadata"] | null;
         };
         /**
+         * ExecutionRunEnd
+         * @description Request to complete an execution run, with a status that is an end.
+         */
+        ExecutionRunEnd: {
+            /** @description Final coverage data */
+            coverage?: components["schemas"]["CoverageData"] | null;
+            /**
+             * Ended At
+             * Format: date-time
+             * @description End time (UTC)
+             */
+            ended_at: string;
+            /**
+             * Error Message
+             * @description Error message if failed
+             */
+            error_message?: string | null;
+            /** @description Final statistics */
+            stats: components["schemas"]["ExecutionStats"];
+            /**
+             * Status
+             * @description Final status
+             * @enum {string}
+             */
+            status: "completed" | "failed" | "timeout" | "cancelled";
+            /**
+             * Summary
+             * @description Optional summary text
+             */
+            summary?: string | null;
+        };
+        /**
          * ExecutionRunListResponse
          * @description Paginated list of execution runs.
          */
@@ -39458,6 +39422,56 @@ export interface components {
             /** @description Current status */
             status: components["schemas"]["RunStatus"];
             /** @description Workflow info */
+            workflow_metadata?: components["schemas"]["ExecutionWorkflowMetadata"] | null;
+        };
+        /**
+         * ExecutionRunStart
+         * @description Request to create a new execution run, which may be sent more than once.
+         */
+        ExecutionRunStart: {
+            /**
+             * Configuration
+             * @description Execution configuration snapshot
+             */
+            configuration?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Description
+             * @description Optional description
+             */
+            description?: string | null;
+            /**
+             * Max Duration Seconds
+             * @description Maximum run duration in seconds
+             */
+            max_duration_seconds?: number | null;
+            /**
+             * Project Id
+             * Format: uuid
+             * @description Project ID
+             */
+            project_id: string;
+            /**
+             * Run Id
+             * @description The runner's own number for the run, which becomes its id. The same start sent again answers the run that exists.
+             */
+            run_id?: string | null;
+            /**
+             * Run Name
+             * @description Name of the run
+             */
+            run_name: string;
+            /** @description Type of execution run */
+            run_type: components["schemas"]["RunType"];
+            /** @description Runner environment info */
+            runner_metadata: components["schemas"]["RunnerMetadata"];
+            /**
+             * Started At
+             * @description When the run started (UTC), if that is not now
+             */
+            started_at?: string | null;
+            /** @description Workflow info if applicable */
             workflow_metadata?: components["schemas"]["ExecutionWorkflowMetadata"] | null;
         };
         /**
@@ -76210,7 +76224,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ExecutionRunCreate"];
+                "application/json": components["schemas"]["ExecutionRunStart"];
             };
         };
         responses: {
@@ -76414,7 +76428,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ExecutionRunComplete"];
+                "application/json": components["schemas"]["ExecutionRunEnd"];
             };
         };
         responses: {

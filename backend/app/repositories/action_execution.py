@@ -5,6 +5,7 @@ Handles query logic for action executions, encapsulating database access
 and providing reusable methods for listing, filtering, and batch operations.
 """
 
+from collections.abc import Collection
 from uuid import UUID
 
 import structlog
@@ -22,6 +23,29 @@ logger = structlog.get_logger(__name__)
 
 class ActionExecutionRepository:
     """Repository for action execution database operations."""
+
+    @staticmethod
+    async def ids_by_sequence_number(
+        db: AsyncSession, run_id: UUID, sequence_numbers: Collection[int]
+    ) -> dict[int, UUID]:
+        """
+        Find which of these steps a run already has.
+
+        Args:
+            db: Database session
+            run_id: ID of the execution run
+            sequence_numbers: Step numbers to look for
+
+        Returns:
+            Dictionary of sequence number to action execution ID
+        """
+        rows = await db.execute(
+            select(ActionExecution.sequence_number, ActionExecution.id).where(
+                ActionExecution.run_id == run_id,
+                ActionExecution.sequence_number.in_(sequence_numbers),
+            )
+        )
+        return dict(rows.tuples().all())
 
     @staticmethod
     async def list_for_run(
