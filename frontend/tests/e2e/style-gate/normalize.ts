@@ -933,14 +933,21 @@ export function enrichElement(el: Record<string, unknown>): void {
     // scroll_width_px — laid-out content width. This is what makes
     // horizontal truncation measurable at all; `text_fits_container`
     // compared only heights before it existed, so every ellipsised label
-    // passed. Emitted only when it EXCEEDS the box: an element whose
-    // content fits carries no information here, and the Rust side treats
-    // absence as "not measured", so writing equal values everywhere would
-    // bloat every snapshot for nothing.
+    // passed. Emitted whenever both widths were measured, fitting content
+    // included: the Rust side reads absence as "not measured" and passes an
+    // element only when both arms were measured. A `scrollWidth` of 0 (an
+    // inline box reports 0/0) is omitted, because sent as 0 it would read as
+    // fitting.
     if (el.scroll_width_px === undefined) {
-      const sw = typeof state.scrollWidth === "number" ? state.scrollWidth : null;
-      const cw = typeof state.clientWidth === "number" ? state.clientWidth : null;
-      if (sw !== null && cw !== null && sw > cw) {
+      const sw = state.scrollWidth;
+      const cw = state.clientWidth;
+      if (
+        typeof sw === "number" &&
+        Number.isFinite(sw) &&
+        typeof cw === "number" &&
+        Number.isFinite(cw) &&
+        sw > 0
+      ) {
         el.scroll_width_px = Math.round(sw);
       }
     }
