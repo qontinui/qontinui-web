@@ -10,9 +10,12 @@
  *
  * Usage:
  *   /api/grounding-isolated?component=Button&variant=destructive&theme=dark&bg=solid-blue&left=45&top=30
+ *
+ * Dev-only: returns 404 in production.
  */
 
 import { type NextRequest, NextResponse } from "next/server";
+import { devOnly } from "@/lib/server/dev-only";
 
 function escapeHtml(str: string): string {
   return str
@@ -122,7 +125,7 @@ function componentHtml(
 // Handler
 // ---------------------------------------------------------------------------
 
-export async function GET(request: NextRequest) {
+export const GET = devOnly(async (request: NextRequest) => {
   const sp = request.nextUrl.searchParams;
   const component = escapeHtml(sp.get("component") ?? "Button");
   const variant = escapeHtml(sp.get("variant") ?? "default");
@@ -290,4 +293,4 @@ export async function GET(request: NextRequest) {
   return new NextResponse(html, {
     headers: { "Content-Type": "text/html; charset=utf-8" },
   });
-}
+});

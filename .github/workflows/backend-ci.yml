@@ -64,9 +64,6 @@ on:
       # must run the check here, not fail a later backend PR. The module
       # asserts this entry appears in BOTH filters.
       - 'frontend/src/lib/api/fleet.ts'
-      # Its request-body limit is held to the backend's upload caps by
-      # tests/test_frontend_upload_limit.py, which asserts this entry in BOTH filters.
-      - 'frontend/next.config.mjs'
       # scripts/ci/** — backend/tests/test_alembic_head_gate.py exercises
       # scripts/ci/{count_alembic_heads,notify_forked_open_prs,_alembic_graph}.py
       # directly, including a guard pinning the ABSENCE of a deleted retry
@@ -176,7 +173,6 @@ on:
       # Read by tests/test_fleet_apps_platform_admin_gate.py; see the
       # pull_request filter above.
       - 'frontend/src/lib/api/fleet.ts'
-      - 'frontend/next.config.mjs'
       - 'scripts/ci/**'
       # See the pull_request filter above (gate lane rosters).
       - '.github/workflows/web-guards.yml'

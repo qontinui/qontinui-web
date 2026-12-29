@@ -4,6 +4,7 @@ import { useState, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { recordingService } from "@/services/service-factory";
+import { MAX_RECORDING_MB } from "../_upload-limit";
 
 export interface UploadState {
   file: File | null;
@@ -37,8 +38,6 @@ const INITIAL_STATE: UploadState = {
   validationWarnings: [],
 };
 
-const MAX_FILE_SIZE = 500 * 1024 * 1024;
-
 export function useRecordingUpload() {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -63,8 +62,8 @@ export function useRecordingUpload() {
       return;
     }
 
-    if (file.size > MAX_FILE_SIZE) {
-      toast.error("File size must be less than 500MB");
+    if (file.size > MAX_RECORDING_MB * 1_000_000) {
+      toast.error(`File size must be at most ${MAX_RECORDING_MB} MB`);
       return;
     }
 

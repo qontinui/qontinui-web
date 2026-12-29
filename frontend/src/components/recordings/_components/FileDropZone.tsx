@@ -4,6 +4,7 @@ import { RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Upload, FileArchive, X } from "lucide-react";
+import { MAX_RECORDING_MB } from "../_upload-limit";
 
 interface FileDropZoneProps {
   file: File | null;
@@ -65,7 +66,7 @@ export function FileDropZone({
                 Drag and drop your recording ZIP file here
               </p>
               <p className="text-sm text-muted-foreground mt-1">
-                or click to browse (max 500MB)
+                or click to browse (max {MAX_RECORDING_MB} MB)
               </p>
             </div>
             <Button

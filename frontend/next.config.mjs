@@ -96,13 +96,13 @@ const nextConfig = {
     // src/middleware.ts matches /api, so this server copies each request body into
     // memory and silently cuts it here (Next's default is 10 MB) before the
     // backend sees it. Just above the 100 MB Cloudflare lets through, so no upload
-    // that gets this far is cut. backend/tests/test_frontend_upload_limit.py holds
-    // it to the backend's own caps and reads this line.
+    // that gets this far is cut. src/app/proxy-limits.config.test.ts holds both
+    // options here; backend/tests/test_upload_caps.py holds the backend's own caps.
     // Next 16 renames this option to `proxyClientMaxBodySize`: carry it over.
     middlewareClientMaxBodySize: 101 * 1024 * 1024,
     // How long a rewrite waits on a silent upstream; Next's default is 30 s. Above
     // Cloudflare's own read timeout (120 s, 125 on some of its pages), so the outer
-    // limit is the one a visitor meets. The same test reads this line.
+    // limit is the one a visitor meets.
     proxyTimeout: 130_000,
   },
   ...(hideDevOverlays ? { devIndicators: false } : {}),
