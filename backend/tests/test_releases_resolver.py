@@ -386,6 +386,7 @@ def redis(monkeypatch: pytest.MonkeyPatch) -> FakeRedis:
 def trust_the_test_key(monkeypatch: pytest.MonkeyPatch) -> None:
     trust(monkeypatch, (VECTORS / "test-key.pub").read_text())
     monkeypatch.setattr(resolver, "_MIN_REFRESH_GAP_SECONDS", 0)
+    monkeypatch.setattr(resolver, "_LINK_RETRY_PAUSE_SECONDS", 0)
 
 
 def trust(monkeypatch: pytest.MonkeyPatch, *pubkeys: str) -> None:
@@ -408,6 +409,7 @@ def web(github: FakeGitHub, redis: FakeRedis) -> TestClient:
 
 refresh = resolver.refresh_verified_releases
 BUDGET_IS_LOW = resolver._budget_is_low
+LINK_RETRY_PAUSE_SECONDS = resolver._LINK_RETRY_PAUSE_SECONDS
 
 
 def assert_unavailable(web: TestClient, reason: str) -> None:
@@ -763,6 +765,84 @@ async def test_a_link_github_cannot_confirm_is_not_followed(
 
 
 @pytest.mark.asyncio
+async def test_one_failed_recheck_does_not_refuse_a_download(
+    github: FakeGitHub, web: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    github.publish("v1.0.14", BOUND)
+    await refresh()
+    answer, asked = github.handle, 0
+
+    def fail_once(request: httpx.Request) -> httpx.Response:
+        nonlocal asked
+        asked += 1
+        return httpx.Response(502) if asked == 1 else answer(request)
+
+    monkeypatch.setattr(github, "handle", fail_once)
+    assert web.get(DOWNLOAD).status_code == 302
+    assert asked == 3
+
+
+@pytest.mark.asyncio
+async def test_a_recheck_that_keeps_failing_is_tried_twice_then_remembered(
+    github: FakeGitHub, web: TestClient
+) -> None:
+    github.publish("v1.0.14", BOUND)
+    await refresh()
+    github.down = True
+    before = len(github.requests)
+    for _ in range(3):
+        assert web.get(DOWNLOAD).json()["reason"] == "asset_recheck_failed"
+    assert len(github.requests) == before + 2
+
+
+def test_the_claim_outlasts_both_tries() -> None:
+    both = 2 * resolver._LINK_ASK_SECONDS + LINK_RETRY_PAUSE_SECONDS
+    assert both < resolver._LINK_CLAIM_SECONDS
+
+
+BROWSER = {"accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("query", "page"),
+    [("", "/runner/download"), ("&page=app", "/download")],
+    ids=["public", "app"],
+)
+async def test_a_refused_browser_returns_to_its_page_with_the_reason(
+    github: FakeGitHub, web: TestClient, query: str, page: str
+) -> None:
+    """A person who pressed the button would otherwise be shown raw JSON."""
+    unchecked = web.get(DOWNLOAD + query, headers=BROWSER)
+    assert unchecked.status_code == 302
+    assert unchecked.headers["location"] == f"{page}?refused=verification_pending"
+    assert unchecked.headers["cache-control"] == "no-store"
+
+    release = github.publish("v1.0.14", BOUND)
+    await refresh()
+    github.replace_installer(release, b"something else")
+    changed = web.get(DOWNLOAD + query, headers=BROWSER)
+    assert changed.headers["location"] == f"{page}?refused=asset_changed"
+    # Anything that is not a person still gets the reason as data.
+    assert web.get(DOWNLOAD + query, headers={"accept": "*/*"}).status_code == 503
+
+
+def test_a_refusal_cannot_be_aimed_at_another_address(web: TestClient) -> None:
+    aimed = web.get(DOWNLOAD + "&page=https://example.test", headers=BROWSER)
+    assert aimed.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_a_browser_is_given_the_verified_installer(
+    github: FakeGitHub, web: TestClient
+) -> None:
+    github.publish("v1.0.14", BOUND)
+    await refresh()
+    response = web.get(DOWNLOAD, headers=BROWSER)
+    assert github.fetch(response.headers["location"]) == BOUND[0]
+
+
+@pytest.mark.asyncio
 async def test_one_recheck_answer_is_reused(
     github: FakeGitHub, web: TestClient
 ) -> None:
@@ -958,7 +1038,10 @@ async def test_an_empty_signature_download_is_not_remembered(
 # --- a push holder flooding or shadowing the release list ----------------------
 
 
-def flood(github: FakeGitHub, count: int = 45) -> None:
+def flood(github: FakeGitHub, count: int | None = None) -> None:
+    """More bogus releases than are read, unless ``count`` says how many."""
+    if count is None:
+        count = resolver._PAGE_SIZE * resolver._MAX_PAGES + 5
     for patch in range(count):
         github.publish(f"v9.0.{patch}", UNTRUSTED, latest=True)
 
@@ -981,7 +1064,7 @@ async def test_bogus_newer_releases_do_not_hide_the_first_one_ever_verified(
     github: FakeGitHub, web: TestClient
 ) -> None:
     github.publish("v1.0.14", BOUND)
-    flood(github)
+    flood(github, 250)
     await refresh()
     body = web.get(LATEST).json()
     assert (body["reason"], body["tag"]) == (None, "v1.0.14")
@@ -1380,6 +1463,25 @@ async def test_a_withdrawn_release_also_leaves_the_last_calls(
 
 
 @pytest.mark.asyncio
+async def test_deleting_the_mark_takes_effect_though_few_calls_are_left(
+    github: FakeGitHub,
+    web: TestClient,
+    marks: FakeMarks,
+    signer: Signer,
+    budget: async_sessionmaker[AsyncSession],
+) -> None:
+    github.publish("v1.0.1", signer.installer("1.0.1"))
+    withdrawn = github.publish("v1.0.2", signer.installer("1.0.2"))
+    await refresh()
+    github.withdraw(withdrawn)
+    github.rate_limit = calls_left(3)
+    await refresh()
+    assert_unavailable(web, "verified_release_withdrawn")
+    marks.rows.clear()
+    assert (await refresh())["current"] == "1.0.1"
+
+
+@pytest.mark.asyncio
 async def test_a_low_budget_does_not_outlast_its_window(
     github: FakeGitHub, redis: FakeRedis, budget: async_sessionmaker[AsyncSession]
 ) -> None:
@@ -1491,6 +1593,22 @@ async def test_a_failed_second_download_keeps_the_verified_release(
 
 
 @pytest.mark.asyncio
+async def test_a_replaced_file_that_cannot_be_downloaded_is_not_kept(
+    github: FakeGitHub, web: TestClient
+) -> None:
+    """The listing alone shows that the verified file is gone."""
+    release = github.publish("v1.0.14", BOUND)
+    await refresh()
+    github.replace_installer(release, b"something else")
+    github.broken_downloads = True
+    await refresh()
+    assert_unavailable(web, "verification_pending")
+    github.broken_downloads = False
+    await refresh()
+    assert_unavailable(web, "verified_release_withdrawn")
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("github_down", [True, False])
 async def test_a_state_older_than_the_mark_is_not_kept(
     github: FakeGitHub,
@@ -1540,7 +1658,22 @@ async def test_a_list_that_was_cut_short_is_logged(
     # The manifest's reason stays "pending" while this lasts; this says why.
     assert (await resolver.load_state()).updater_reason == "verification_pending"
     [cut] = [log for log in logs if log["event"] == "runner_release_list_cut_short"]
-    assert (cut["log_level"], cut["releases_read"]) == ("warning", 30)
+    assert (cut["log_level"], cut["releases_read"]) == ("warning", 400)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("count", [30, 100, 250])
+async def test_a_long_list_is_read_to_its_end(
+    github: FakeGitHub, redis: FakeRedis, count: int
+) -> None:
+    """Releases only add up, so a list that is cut short would stay cut short."""
+    github.publish("v1.0.13", LEGACY)
+    await refresh()
+    flood(github, count)
+    with structlog.testing.capture_logs() as logs:
+        await refresh()
+    assert "runner_release_list_cut_short" not in [log["event"] for log in logs]
+    assert (await resolver.load_state()).updater_reason == "no_version_bound_release"
 
 
 @pytest.mark.asyncio

@@ -48,9 +48,10 @@ refused because there is no link to give.
 Unless a token is set, GitHub allows 60 API calls an hour per address. Files
 are therefore fetched by their public URL, which costs none, and matched to the
 asset by the SHA-256 digest GitHub publishes for it. Per hour, all replicas
-together: 15 refreshes of 1 call (the list; 2 when it leaves the current release
-out) and 4 link answers of 2 calls (the release, the asset) make 23 to 38. A
-failed link answer is kept for less time, so failures can cost up to 24.
+together: 15 refreshes of 1 call (the list; 1 more when it leaves the current
+release out, and 1 more for every further 100 releases) and 4 link answers of 2
+calls (the release, the asset) make 23 to 38. A failed link answer is asked for
+twice and kept for less time, so failures can cost up to 48.
 
 ``github_repo_visibility`` and the sign-in code in
 ``api/v1/endpoints/auth/identities.py`` read GitHub from the same address. So
@@ -58,7 +59,7 @@ every answer's rate limit is recorded in ``github_rate_budget``, and a refresh i
 skipped once that budget is down to ``RELEASE_POLL_RESERVE``, while a verified
 release is being served or is known to be withdrawn. Two things still ask: a
 download, because a visitor is waiting, and a refresh that has no such verdict
-yet (up to 4 list pages).
+yet.
 """
 
 from __future__ import annotations
@@ -138,8 +139,10 @@ _MIN_REFRESH_GAP_SECONDS: Final = 240
 _LINK_TTL_SECONDS: Final = 900
 #: How long "there is no link" is reused.
 _NO_LINK_TTL_SECONDS: Final = 300
-#: One process asks GitHub, for at most this long, and its claim outlasts that.
-_LINK_ASK_SECONDS: Final = 20.0
+#: One process asks GitHub, twice at most and for this long each time. Its claim
+#: outlasts both.
+_LINK_ASK_SECONDS: Final = 12.0
+_LINK_RETRY_PAUSE_SECONDS: Final = 0.5
 _LINK_CLAIM_SECONDS: Final = 30
 #: The others wait this long for its answer.
 _LINK_WAIT_SECONDS: Final = 5.0
@@ -147,13 +150,13 @@ _LINK_POLL_SECONDS: Final = 0.25
 #: How many earlier verified releases to offer beside the current one.
 PREVIOUS_LIMIT: Final = 5
 
-_PAGE_SIZE: Final = 30
-#: Pages read while no release has been verified yet. Once one has, a single
-#: page is enough: it is only there to find newer releases.
+#: GitHub's largest page: every page is a call on each refresh.
+_PAGE_SIZE: Final = 100
 _MAX_PAGES: Final = 4
 #: The 15 releases there were on 2026-12-27 came to 0.26 MB. Whoever can publish
-#: a release chooses how long its notes and file list are.
-_MAX_JSON_BYTES: Final = 4 * 1024**2
+#: a release chooses how long its notes and file list are; a page of releases
+#: with the longest notes GitHub takes (125,000 characters) still fits.
+_MAX_JSON_BYTES: Final = 14 * 1024**2
 _MAX_SIGNATURE_BYTES: Final = 8 * 1024
 _MAX_INSTALLER_BYTES: Final = 512 * 1024**2
 #: A genuine .sig can be copied beside other bytes, so having one does not
@@ -419,6 +422,11 @@ async def installer_link(release: VerifiedRelease) -> InstallerLink:
                 stored = False
                 try:
                     link = await _ask_for_link(release)
+                    if link.problem == "asset_recheck_failed":
+                        # Storing this refuses every visitor for minutes, so one
+                        # dropped connection must not be enough.
+                        await asyncio.sleep(_LINK_RETRY_PAUSE_SECONDS)
+                        link = await _ask_for_link(release)
                     ttl = _LINK_TTL_SECONDS if link.url else _NO_LINK_TTL_SECONDS
                     await redis.set(key, link.model_dump_json(), ex=ttl)
                     stored = True
@@ -550,16 +558,19 @@ async def refresh_verified_releases() -> dict[str, Any]:
         and _version(before.current) < mark.version
     ):
         before = None  # The mark was raised, but the state after it was lost.
-    if (
-        before is not None
-        and (before.current or before.reason == "verified_release_withdrawn")
-        and await _budget_is_low()
-    ):
+    # "Withdrawn" is a verdict about the marked release. Without a mark (deleted, to
+    # accept an older release) it no longer holds, so look again at once.
+    withdrawn = (
+        mark is not None
+        and before is not None
+        and before.reason == "verified_release_withdrawn"
+    )
+    if before is not None and (before.current or withdrawn) and await _budget_is_low():
         # What is stored stays, with the time it was last checked, and a download
         # still asks GitHub about its own file. GitHub's window is an hour.
         return {"skipped": "github_budget_reserved"}
     try:
-        releases, complete = await _list_releases(1 if mark else _MAX_PAGES)
+        releases, complete = await _list_releases()
     except (_Unsettled, httpx.HTTPError, ValueError) as e:
         # Whether the current release still stands is unknown, so what was
         # stored about it stays, with the time it was last checked.
@@ -590,11 +601,11 @@ async def refresh_verified_releases() -> dict[str, Any]:
     ).run(releases)
 
 
-async def _list_releases(max_pages: int) -> tuple[list[dict[str, Any]], bool]:
+async def _list_releases() -> tuple[list[dict[str, Any]], bool]:
     """The newest published releases, and whether that is all of them."""
     releases: list[dict[str, Any]] = []
     async with _api_client() as client:
-        for page in range(1, max_pages + 1):
+        for page in range(1, _MAX_PAGES + 1):
             try:
                 found = await _get_json(
                     client, _API, {"per_page": _PAGE_SIZE, "page": page}
@@ -616,7 +627,7 @@ async def _list_releases(max_pages: int) -> tuple[list[dict[str, Any]], bool]:
     logger.warning(
         "runner_release_list_cut_short",
         releases_read=len(releases),
-        why=f"only {max_pages} page(s) are read",
+        why=f"only {_MAX_PAGES} pages are read",
     )
     return releases, False
 
@@ -693,10 +704,17 @@ class _Refresh:
         self._settled = settled
         #: The marked release was looked at, whatever came of it.
         self._mark_settled = True
+        #: GitHub's listing no longer shows the release that is being served.
+        self._before_changed = False
         self._verified: list[VerifiedRelease] = []
         self._installers_hashed = 0
 
     async def run(self, releases: list[dict[str, Any]]) -> dict[str, Any]:
+        served = self._before.current if self._before else None
+        self._before_changed = served is not None and any(
+            r.get("id") == served.release_id and not _still_holds(r, served)
+            for r in releases
+        )
         # The marked release first: nothing published since can use up the
         # downloads it might need.
         for candidate in sorted(
@@ -833,11 +851,15 @@ class _Refresh:
                 self._mark is None or _version(newest) >= self._mark.version
             ):
                 state = self._offer(newest, settled=settled)
-            elif self._before is not None and (
-                self._mark_unread or not self._mark_settled
+            elif (
+                self._before is not None
+                and not self._before_changed
+                and (self._mark_unread or not self._mark_settled)
             ):
                 # Nothing newer, and the marked release could not be looked at, so
-                # what was stored stays, with the time it was last checked.
+                # what was stored stays, with the time it was last checked. Not
+                # when the listing shows another file in its place: that one has
+                # not been checked.
                 return self._before
             else:
                 state = self._withhold(finished=finished, settled=settled)

@@ -24874,7 +24874,8 @@ export interface paths {
          *
          *     Public, no auth. Used as the ``href`` of download buttons, so the URL is
          *     permanent and version-free. ``kind`` and ``arch`` are preferences: the one
-         *     verified Windows installer is handed out whatever they say.
+         *     verified Windows installer is handed out whatever they say. ``page`` names the
+         *     page the button is on, where a browser returns when the download is refused.
          */
         get: operations["api_v1_releases_runner_download_get"];
         put?: never;
@@ -99649,6 +99650,7 @@ export interface operations {
                 platform: string;
                 kind?: string | null;
                 arch?: string | null;
+                page?: string;
             };
             header?: never;
             path?: never;

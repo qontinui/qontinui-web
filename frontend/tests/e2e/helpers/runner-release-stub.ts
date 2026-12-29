@@ -1,40 +1,39 @@
 import type { Page } from "@playwright/test";
 
+import type { RunnerRelease } from "../../../src/lib/runner-release";
+
+const SHA256 = "3f".repeat(32);
+
 /**
- * Canonical stub for the GitHub-backed release endpoint
- * (`/api/v1/releases/runner/latest`).
+ * A verified release, as `/api/v1/releases/runner/latest` answers with one.
  *
- * Download pages resolve their asset lists dynamically from this endpoint;
- * installer labels and the "Recommended" badge are rendered ONLY from real
- * assets. The e2e backend runs in development with Redis off, where no release
- * is ever checked, so it always answers `available: false`. Stub the endpoint so
- * these pages have a release to show. Windows-only assets are intentional:
- * macOS/Linux then exercise the build-from-source fallback (no prebuilt binaries
- * yet), matching the real release contents.
+ * The e2e backend runs in development with Redis off, where no release is ever
+ * checked, so it always answers `available: false`. Stub the endpoint so the
+ * download pages have a release to show. Windows is the only platform with an
+ * installer, as in the real releases.
  */
-export const RUNNER_RELEASE_STUB = {
-  version: "1.0.0-beta.1",
-  tag: "v1.0.0-beta.1",
-  name: "Qontinui Runner v1.0.0-beta.1",
+export const RUNNER_RELEASE_STUB: RunnerRelease = {
+  version: "1.0.14",
+  tag: "v1.0.14",
+  name: "Qontinui Runner v1.0.14",
   published_at: "2026-06-01T00:00:00Z",
-  html_url:
-    "https://github.com/qontinui/qontinui-runner/releases/tag/v1.0.0-beta.1",
-  prerelease: true,
+  html_url: "https://github.com/qontinui/qontinui-runner/releases/tag/v1.0.14",
+  prerelease: false,
   available: true,
+  verified: true,
   reason: null,
+  sha256: SHA256,
+  authenticode: null,
+  checked_at: "2026-06-02T00:00:00Z",
+  platforms: ["windows"],
+  previous: [],
   assets: [
     {
-      name: "Qontinui.Runner_1.0.0-beta.1_x64_en-US.msi",
-      url: "https://example.test/runner.msi",
-      size: 12_000_000,
-      content_type: "application/octet-stream",
-      platform: "windows",
-      kind: "msi",
-      arch: "x64",
-    },
-    {
-      name: "Qontinui.Runner_1.0.0-beta.1_x64-setup.exe",
-      url: "https://example.test/runner-setup.exe",
+      name: "Qontinui.Runner_1.0.14_x64-setup.exe",
+      url: "/api/v1/releases/runner/download?platform=windows",
+      signature_url:
+        "https://github.com/qontinui/qontinui-runner/releases/download/v1.0.14/Qontinui.Runner_1.0.14_x64-setup.exe.sig",
+      sha256: SHA256,
       size: 11_000_000,
       content_type: "application/octet-stream",
       platform: "windows",

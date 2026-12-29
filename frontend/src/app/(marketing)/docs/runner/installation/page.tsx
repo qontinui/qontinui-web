@@ -395,9 +395,13 @@ export default function InstallationGuidePage() {
 
           <div className="bg-card border border-border rounded-lg p-6">
             <p className="text-foreground mb-4">
-              For security-conscious users, you can verify the integrity of your
-              download using checksums. All releases include SHA-256 checksums
-              on GitHub.
+              The{" "}
+              <Link href="/runner/download" className="text-primary underline">
+                download page
+              </Link>{" "}
+              shows the SHA-256 of the installer it hands out, and how to check
+              our signature. Compute the SHA-256 of your file and compare the
+              two.
             </p>
 
             <div className="space-y-4">
@@ -407,9 +411,6 @@ export default function InstallationGuidePage() {
                   Get-FileHash .\Qontinui.Runner_*_x64-setup.exe -Algorithm
                   SHA256
                 </div>
-                <p className="text-sm text-muted-foreground mt-2">
-                  Compare it with the release&apos;s checksums-windows-x64.txt.
-                </p>
               </div>
 
               <div>
@@ -417,32 +418,7 @@ export default function InstallationGuidePage() {
                 <div className="bg-slate-900 text-slate-100 p-3 rounded font-mono text-xs break-all">
                   shasum -a 256 Qontinui.Runner_*
                 </div>
-                <p className="text-sm text-muted-foreground mt-2">
-                  Compare it with the release&apos;s checksums-macos-arm64.txt,
-                  checksums-macos-x64.txt or checksums-linux-x64.txt, whichever
-                  matches the file you downloaded.
-                </p>
               </div>
-
-              <p className="text-sm text-muted-foreground">
-                Compare the output with the checksum listed on the{" "}
-                <Link
-                  href="/runner/download"
-                  className="text-primary underline"
-                >
-                  download page
-                </Link>{" "}
-                or{" "}
-                <a
-                  href="https://github.com/jspinak/qontinui-runner/releases"
-                  className="text-primary underline"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  GitHub releases
-                </a>
-                .
-              </p>
             </div>
           </div>
         </section>

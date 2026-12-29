@@ -1,8 +1,23 @@
 import type { components } from "@/lib/api-client/generated-types";
 
-type Reason = NonNullable<
-  components["schemas"]["LatestRunnerRelease"]["reason"]
->;
+export type RunnerRelease = components["schemas"]["LatestRunnerRelease"];
+export type RunnerReleaseAsset = components["schemas"]["RunnerReleaseAsset"];
+export type PreviousRunnerRelease =
+  components["schemas"]["PreviousRunnerRelease"];
+export type RunnerPlatform = RunnerReleaseAsset["platform"];
+
+export const LATEST_RUNNER_RELEASE = "/api/v1/releases/runner/latest";
+
+/**
+ * The updater signing key, as `minisign -P` takes it: the second line of the
+ * first entry in the backend's `TRUSTED_PUBKEYS`, decoded. A constant and not a
+ * field of the API answer, so that a visitor can compare the page with the key
+ * in the runner's own source. `runner-release.test.ts` holds the two together.
+ */
+export const RUNNER_PUBLIC_KEY =
+  "RWQpho5QqbIwwS3L7yvCXa9M+D/Ezzmz74nCz+hnfrAnK+SfIFhfKKgW";
+
+type Reason = NonNullable<RunnerRelease["reason"]>;
 
 const SENTENCES: Record<Reason, string> = {
   verification_pending:

@@ -55,12 +55,8 @@ test.describe("Connect Runner Page", () => {
 });
 
 test.describe("Download Page", () => {
-  // /download resolves its file list from the GitHub-backed release endpoint;
-  // download buttons and the "Recommended" badge render ONLY from real assets.
-  // Under CI's shared-IP anonymous rate limit the backend degrades to an empty
-  // asset list, timing out the assertions below (red main runs 29859706423 +
-  // 29696362417). Stub the endpoint so the render is deterministic — see
-  // helpers/runner-release-stub.ts.
+  // Without the stub the backend has no verified release, and the page offers
+  // no installer. See helpers/runner-release-stub.ts.
   test.beforeEach(async ({ page }) => {
     await stubRunnerRelease(page);
   });
@@ -84,42 +80,13 @@ test.describe("Download Page", () => {
     ).toBeVisible({ timeout: 15000 });
   });
 
-  test("shows platform-specific download buttons", async ({ page }) => {
+  test("offers the verified Windows installer", async ({ page, isMobile }) => {
+    test.skip(isMobile, "phones get a link to open on a computer instead");
     await page.goto("/download");
-    await page.waitForLoadState("domcontentloaded");
 
-    // Verify platform selector buttons are present
-    await expect(page.getByText("Windows").first()).toBeVisible({
-      timeout: 15000,
-    });
-    await expect(page.getByText("macOS").first()).toBeVisible();
-    await expect(page.getByText("Linux").first()).toBeVisible();
-  });
-
-  test("detects current platform", async ({ page }) => {
-    await page.goto("/download");
-    await page.waitForLoadState("domcontentloaded");
-
-    // Should show "Detected" badge on one platform
-    await expect(page.getByText("Detected")).toBeVisible({ timeout: 15000 });
-  });
-
-  test("shows download files for selected platform", async ({ page }) => {
-    await page.goto("/download");
-    await page.waitForLoadState("domcontentloaded");
-
-    // Wait for the download buttons to render before counting — the page
-    // initially shows a platform selector skeleton, then hydrates with the
-    // file list. Asserting visibility before count() avoids the 0-count race.
-    const downloadButtons = page.getByRole("button", { name: /Download/i });
-    await expect(downloadButtons.first()).toBeVisible({ timeout: 15000 });
-    const count = await downloadButtons.count();
-    expect(count).toBeGreaterThan(0);
-
-    // Should show a "Recommended" badge on at least one option
-    await expect(page.getByText("Recommended").first()).toBeVisible({
-      timeout: 15000,
-    });
+    await expect(
+      page.getByRole("link", { name: /download for (a )?windows/i })
+    ).toBeVisible({ timeout: 15000 });
   });
 
   test("shows installation instructions", async ({ page }) => {

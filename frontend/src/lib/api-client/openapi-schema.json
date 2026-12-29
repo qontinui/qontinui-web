@@ -145878,7 +145878,7 @@
     },
     "/api/v1/releases/runner/download": {
       "get": {
-        "description": "302-redirect to the verified installer.\n\nPublic, no auth. Used as the ``href`` of download buttons, so the URL is\npermanent and version-free. ``kind`` and ``arch`` are preferences: the one\nverified Windows installer is handed out whatever they say.",
+        "description": "302-redirect to the verified installer.\n\nPublic, no auth. Used as the ``href`` of download buttons, so the URL is\npermanent and version-free. ``kind`` and ``arch`` are preferences: the one\nverified Windows installer is handed out whatever they say. ``page`` names the\npage the button is on, where a browser returns when the download is refused.",
         "operationId": "api_v1_releases_runner_download_get",
         "parameters": [
           {
@@ -145923,6 +145923,17 @@
                 }
               ],
               "title": "Arch"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": "public",
+              "pattern": "^(public|app)$",
+              "title": "Page",
+              "type": "string"
             }
           }
         ],
