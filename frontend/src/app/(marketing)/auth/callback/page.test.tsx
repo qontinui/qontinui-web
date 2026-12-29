@@ -6,6 +6,8 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { SIGN_IN_UNCHECKED_MESSAGE } from "@/services/auth/user-fetch-error";
+
 import AuthCallbackPage from "./page";
 
 const captureAuthCallbackFailure = vi.hoisted(() => vi.fn());
@@ -24,19 +26,23 @@ vi.mock("@/contexts/auth-context", () => ({
 }));
 
 const exchangeCodeForTokens = vi.hoisted(() => vi.fn());
+const verifyStateAndExtractNext = vi.hoisted(() =>
+  vi.fn((): string | null => null)
+);
 const isLinkModeState = vi.hoisted(() => vi.fn(() => false));
 const consumePkceState = vi.hoisted(() => vi.fn());
 vi.mock("@/services/auth/cognito-oauth", () => ({
   consumePkceState,
   exchangeCodeForTokens,
   isLinkModeState,
-  verifyStateAndExtractNext: vi.fn(() => null),
+  verifyStateAndExtractNext,
 }));
 vi.mock("@/lib/api/identities", () => ({ linkIdentity: vi.fn() }));
 
 beforeEach(() => {
   vi.clearAllMocks();
   isLinkModeState.mockReturnValue(false);
+  verifyStateAndExtractNext.mockReturnValue(null);
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -105,6 +111,20 @@ describe("auth callback failures", () => {
     await screen.findByText("token endpoint 400");
     expect(uuid).toHaveBeenCalled(); // the report was tried
     expect(consumePkceState).toHaveBeenCalled();
+  });
+
+  it("an unchecked sign-in is not called failed, and keeps its destination", async () => {
+    query = "code=abc&state=xyz";
+    verifyStateAndExtractNext.mockReturnValue("/co-pilot?tab=runs");
+    exchangeCodeForTokens.mockResolvedValue({ id_token: "t", expires_in: 60 });
+    completeExternalLogin.mockRejectedValueOnce(
+      new Error(SIGN_IN_UNCHECKED_MESSAGE)
+    );
+    render(<AuthCallbackPage />);
+    await screen.findByText("Sign-in not checked");
+    expect(
+      screen.getByRole("link", { name: "Back to sign in" }).getAttribute("href")
+    ).toBe("/login?next=%2Fco-pilot%3Ftab%3Druns");
   });
 
   it("a completed sign-in is not", async () => {
