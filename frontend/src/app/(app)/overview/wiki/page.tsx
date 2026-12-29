@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LoadFailure } from "@/components/overview/LoadFailure";
 import { useResourceList } from "@/components/overview/editing/useResource";
+import { useOverviewBasePath } from "@/components/overview/view-context";
 import { useCanEdit } from "@/components/overview/editing/permissions";
 import { MirrorsRepoChip } from "../_components/DocumentProvenance";
 import { alphabeticalIndex, pageHref, type PageRecord } from "../_lib/pages";
@@ -31,7 +32,8 @@ function useDebounced<T>(value: T, ms: number): T {
 
 export default function WikiPage() {
   const router = useRouter();
-  const { projectId, hold, tenantsError } = useOverviewProject();
+  const basePath = useOverviewBasePath();
+  const { projectId, hold, tenantsError, unresolved } = useOverviewProject();
   const canEdit = useCanEdit("pages");
   const [query, setQuery] = useState("");
   const q = useDebounced(query.trim(), 300);
@@ -45,7 +47,7 @@ export default function WikiPage() {
   if (tenantsError) {
     return (
       <LoadFailure
-        what="the list of projects"
+        what={unresolved}
         message={tenantsError}
         uiBridgeId="overview.wiki.tenants.error"
       />
@@ -88,7 +90,7 @@ export default function WikiPage() {
       {creating && (
         <NewPageForm
           kind="wiki"
-          onCreated={(page) => router.push(pageHref(page))}
+          onCreated={(page) => router.push(pageHref(page, basePath))}
           onCancel={() => setCreating(false)}
           uiBridgeId="overview.wiki.new-form"
         />
@@ -119,7 +121,7 @@ export default function WikiPage() {
               {list.items.map((page) => (
                 <li key={page.id}>
                   <Link
-                    href={pageHref(page)}
+                    href={pageHref(page, basePath)}
                     className="text-[15px] font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
                     data-ui-bridge-id={`overview.wiki.result-${page.slug}`}
                   >
@@ -188,7 +190,7 @@ export default function WikiPage() {
                       {g.items.map((page) => (
                         <li key={page.id}>
                           <Link
-                            href={pageHref(page)}
+                            href={pageHref(page, basePath)}
                             className="text-[15px] text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
                             data-ui-bridge-id={`overview.wiki.page-${page.slug}`}
                           >

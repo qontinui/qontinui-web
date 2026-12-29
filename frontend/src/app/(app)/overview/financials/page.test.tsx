@@ -1,4 +1,9 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@/components/overview/__fixtures__/renderInTeamView";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 

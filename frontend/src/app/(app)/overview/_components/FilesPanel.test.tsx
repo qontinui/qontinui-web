@@ -1,4 +1,9 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@/components/overview/__fixtures__/renderInTeamView";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { FileRecord } from "../_lib/pages";
 
@@ -142,6 +147,8 @@ describe("FilesPanel", () => {
     panel(false);
     fireEvent.click(screen.getByRole("button", { name: "Contract.pdf" }));
     await waitFor(() => expect(created).toHaveBeenCalled());
-    expect(api.fetchFileBlob).toHaveBeenCalledWith(file.id);
+    expect(api.fetchFileBlob).toHaveBeenCalledWith(file.id, {
+      pin: undefined,
+    });
   });
 });

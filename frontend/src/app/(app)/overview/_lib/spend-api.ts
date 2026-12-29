@@ -14,7 +14,11 @@
  */
 
 import type { components } from "@/lib/api-client/generated-types";
-import { OVERVIEW_API } from "@/components/overview/editing/api";
+import {
+  OVERVIEW_API,
+  type RequestOptions,
+} from "@/components/overview/editing/api";
+import { pinned } from "@/services/http-client";
 import { httpClient } from "@/services/service-factory";
 
 type Schemas = components["schemas"];
@@ -38,17 +42,27 @@ export interface SummaryQuery {
   to?: string;
 }
 
-export function fetchSpendSummary(query: SummaryQuery): Promise<SpendSummary> {
+export function fetchSpendSummary(
+  query: SummaryQuery,
+  { pin }: RequestOptions = {}
+): Promise<SpendSummary> {
   const qs = new URLSearchParams({ group_by: query.groupBy });
   if (query.vendor) qs.set("vendor", query.vendor);
   if (query.from) qs.set("from", query.from);
   if (query.to) qs.set("to", query.to);
-  return httpClient.get<SpendSummary>(`${SPEND_API}/summary?${qs.toString()}`);
+  return httpClient.get<SpendSummary>(
+    `${SPEND_API}/summary?${qs.toString()}`,
+    pinned(pin)
+  );
 }
 
-export async function fetchRenewals(days = 60): Promise<Renewal[]> {
+export async function fetchRenewals(
+  days = 60,
+  { pin }: RequestOptions = {}
+): Promise<Renewal[]> {
   const body = await httpClient.get<RenewalsRead>(
-    `${SPEND_API}/renewals?days=${days}`
+    `${SPEND_API}/renewals?days=${days}`,
+    pinned(pin)
   );
   return body.renewals;
 }

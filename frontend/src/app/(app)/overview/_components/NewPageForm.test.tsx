@@ -1,4 +1,9 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@/components/overview/__fixtures__/renderInTeamView";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ createResource: vi.fn() }));
@@ -34,7 +39,8 @@ describe("NewPageForm", () => {
     expect(api.createResource).toHaveBeenCalledWith(
       "pages",
       { kind: "wiki", title: "Risks", body_md: "" },
-      expect.any(String)
+      expect.any(String),
+      { pin: undefined }
     );
   });
 

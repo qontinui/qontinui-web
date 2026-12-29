@@ -12,6 +12,7 @@ import {
   deriveVerifierAgreement,
   refutedUnitsInWindow,
 } from "@/components/admin/coord/verificationMetrics";
+import { useOverviewPin } from "@/components/overview/view-context";
 import { TrustPanel, type RefutedList } from "./TrustPanel";
 
 export function TrustTile({
@@ -24,11 +25,13 @@ export function TrustTile({
   /** The project list failed: render "could not look", not a skeleton. */
   tenantError?: string | null;
 }) {
+  const pin = useOverviewPin();
   const { read, refuted, lastGood } = useVerificationMetrics(
     tenantId,
     hold,
     undefined,
-    tenantError
+    tenantError,
+    pin
   );
   const view = useMemo(() => deriveTrustView(read, lastGood), [read, lastGood]);
   const agreement = useMemo(

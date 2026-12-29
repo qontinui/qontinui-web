@@ -50,7 +50,7 @@ export interface Tenant {
   roles?: string[];
 }
 
-interface TenantContextValue {
+export interface TenantContextValue {
   tenants: Tenant[];
   activeTenantId: string | null;
   /** True when the operator belongs to >1 tenant. Drives the SESSIONS-page
