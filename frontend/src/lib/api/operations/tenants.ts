@@ -22,6 +22,7 @@
  */
 
 import type {
+  PolicySource,
   RegisteredRepo,
   RegisteredReposResponse,
   TenantCreateRequest,
@@ -348,6 +349,23 @@ export async function createTenant(
     throw new TenantCreateError(res.status, code, detail, fields);
   }
   return (await res.json()) as TenantCreateResponse;
+}
+
+/**
+ * May the caller's new project start with the owner's current policies?
+ * `null` when coord could not say, and from a coord without the door: the
+ * dialog then offers nothing and the project gets the published edition.
+ */
+export async function fetchPolicySource(): Promise<PolicySource | null> {
+  try {
+    const res = await httpClient.fetch(
+      `${OPERATIONS_BASE}/tenants/policy-source`,
+      { idempotent: true }
+    );
+    return res.ok ? ((await res.json()) as PolicySource) : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

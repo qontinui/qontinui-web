@@ -262,6 +262,22 @@ const CASES: Case[] = [
     url: `${BASE}/prompt-documents/auto-publish/status`,
     init: GET,
   },
+  {
+    name: "fetchOwnerCopyStatus",
+    call: () => api.fetchOwnerCopyStatus(),
+    url: `${BASE}/prompt-document-owner-copy`,
+    init: GET,
+  },
+  {
+    name: "copyPoliciesFromOwner",
+    call: () => api.copyPoliciesFromOwner("token"),
+    url: `${BASE}/prompt-document-owner-copy`,
+    init: {
+      method: "POST",
+      body: JSON.stringify({ preview_token: "token" }),
+      idempotent: false,
+    },
+  },
   // kind tiers
   {
     name: "fetchKindTiers",

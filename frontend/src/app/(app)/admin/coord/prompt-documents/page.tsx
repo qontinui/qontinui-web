@@ -85,7 +85,7 @@
  * is handed up from the list, and no section takes a guard as a prop.
  */
 
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { NotebookText } from "lucide-react";
 import { KindAuthorshipTierControl } from "./_components/KindAuthorshipTierControl";
@@ -97,6 +97,7 @@ import {
   observedFromPublishAll,
   PolicyAutoPublishDialControl,
 } from "./_components/PolicyAutoPublishDialControl";
+import { OwnerPoliciesSection } from "./_components/OwnerPoliciesSection";
 import { PolicyUpstreamDialControl } from "./_components/PolicyUpstreamDialControl";
 import { PolicyWriteDialControl } from "./_components/PolicyWriteDialControl";
 import { PromptDocumentList } from "./_components/PromptDocumentList";
@@ -155,6 +156,9 @@ function PromptDocumentsPageBody() {
   // response, so they must not come from two fetches that can disagree. A
   // write to the D5 switch re-takes it, because the badges key on the switch.
   const publishAllState = usePublishAll(guard);
+  // Copying the owner's policies replaces rows the list is showing, so the
+  // list is mounted again and reads them.
+  const [copies, setCopies] = useState(0);
   return (
     <div className="space-y-8">
       {/* R9 — no page <h1>: `coord/layout.tsx` already renders the console
@@ -182,6 +186,8 @@ function PromptDocumentsPageBody() {
         </span>
       </p>
 
+      <OwnerPoliciesSection onCopied={() => setCopies((n) => n + 1)} />
+
       <Suspense
         fallback={
           <div className="py-10 text-center text-sm text-muted-foreground">
@@ -189,7 +195,7 @@ function PromptDocumentsPageBody() {
           </div>
         }
       >
-        <DeepLinkedList publishAllState={publishAllState} />
+        <DeepLinkedList key={copies} publishAllState={publishAllState} />
       </Suspense>
 
       {/*

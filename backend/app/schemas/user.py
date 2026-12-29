@@ -21,6 +21,14 @@ class UserPreferences(BaseModel):
             "plans/2026-05-28-production-safe-ui-bridge-design.md §4.5."
         ),
     )
+    new_project_policies: Literal["current", "published"] | None = Field(
+        default=None,
+        description=(
+            "What this user's new projects start with, where they have the "
+            "choice: the owner's `current` policies or the `published` "
+            "edition. Null means the default, `current`."
+        ),
+    )
 
     model_config = ConfigDict(extra="allow")
 
@@ -190,6 +198,13 @@ class UserPreferencesUpdate(BaseModel):
             "When set, persists the per-user UI Bridge co-pilot opt-in. "
             "Pass `true` to enable, `false` to disable, omit to leave "
             "unchanged. See §4.5 of the production-safe plan."
+        ),
+    )
+    new_project_policies: Literal["current", "published"] | None = Field(
+        default=None,
+        description=(
+            "The remembered choice for new projects. Omit to leave it "
+            "unchanged; null returns to the default."
         ),
     )
 

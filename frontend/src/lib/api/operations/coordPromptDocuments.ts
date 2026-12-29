@@ -72,6 +72,7 @@ import type {
   SessionComplianceConfig,
   SessionComplianceConfigUpdate,
 } from "@/app/(app)/admin/coord/prompt-documents/compliance-types";
+import type { OwnerCopyStatus } from "@/app/(app)/admin/coord/prompt-documents/_lib/ownerCopy";
 import type {
   ListPolicyProposalsResponse,
   ListWritesResponse,
@@ -593,6 +594,42 @@ export async function fetchAutoPublishStatus(
     ...pinned(pin),
   });
   return readJson<AutoPublishStatusResponse>(res, `GET ${url}`);
+}
+
+/**
+ * `GET /coord/prompt-document-owner-copy` —
+ * `get_owner_policy_copy_status`: whether this project follows its owner's
+ * policies, and which do not.
+ */
+export async function fetchOwnerCopyStatus(
+  pin?: TenantPin
+): Promise<OwnerCopyStatus> {
+  const url = `${OPERATIONS_BASE}/coord/prompt-document-owner-copy`;
+  const res = await httpClient.fetch(url, {
+    method: "GET",
+    idempotent: true,
+    ...pinned(pin),
+  });
+  return readJson<OwnerCopyStatus>(res, `GET ${url}`);
+}
+
+/**
+ * `POST /coord/prompt-document-owner-copy` — `copy_policies_from_owner`:
+ * take the owner's current policies and follow them. `previewToken` is the one
+ * of the status the operator confirmed.
+ */
+export async function copyPoliciesFromOwner(
+  previewToken: string,
+  pin?: TenantPin
+): Promise<{ written: number }> {
+  const url = `${OPERATIONS_BASE}/coord/prompt-document-owner-copy`;
+  const res = await httpClient.fetch(url, {
+    method: "POST",
+    body: JSON.stringify({ preview_token: previewToken }),
+    idempotent: false,
+    ...pinned(pin),
+  });
+  return readJson<{ written: number }>(res, `POST ${url}`);
 }
 
 // ────────────────────────── per-kind authorship tiers ──────────────────────────

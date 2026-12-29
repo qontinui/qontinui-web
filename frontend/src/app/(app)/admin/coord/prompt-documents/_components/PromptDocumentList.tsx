@@ -36,6 +36,7 @@ import {
   usePageWriteGuardContext,
   useRequiredPageWriteGuard,
 } from "./PageWriteGuard";
+import { isOwnerCopy } from "../_lib/ownerCopy";
 import { projectLabel } from "../_lib/projectLabel";
 import { upstreamBadge } from "../_lib/upstreamStatus";
 import { resolveDeepLink, type DeepLink } from "../_lib/deepLink";
@@ -1331,8 +1332,11 @@ function DocumentRow({
   autoPublishEnabled,
 }: DocumentRowProps) {
   // A document with a `default_source` has a shipped default the editor can
-  // restore; one without is hand-authored with nothing to fall back to.
-  const restorable = doc.default_source != null;
+  // restore; one without is hand-authored with nothing to fall back to. A copy
+  // of the owner's policy names its owner's text, which "Copy policies" above
+  // the list brings back, not the editor.
+  const restorable =
+    doc.default_source != null && !isOwnerCopy(doc.default_source);
   /**
    * A `session_briefing` row under a name the runner does not resolve.
    *

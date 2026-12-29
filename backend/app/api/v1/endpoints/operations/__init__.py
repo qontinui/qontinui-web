@@ -12925,6 +12925,27 @@ class TenantCreateIn(BaseModel):
     """
 
     display_name: str = Field(min_length=1, max_length=120)
+    policies: Literal["current", "published"] | None = Field(
+        default=None,
+        description=(
+            "What the project starts with: `current` copies the owner's "
+            "policies as they are now and follows them, `published` is the "
+            "published edition. Coord honours `current` only for an "
+            "administrator of the project the policies come from, and reports "
+            "what it did as `policies` in its answer. Absent means "
+            "`published`."
+        ),
+    )
+
+
+class OwnerPolicyCopyIn(BaseModel):
+    """Body for ``POST /coord/prompt-document-owner-copy``."""
+
+    preview_token: str = Field(
+        min_length=1,
+        max_length=128,
+        description="The `preview_token` of the status the operator confirmed.",
+    )
 
 
 #: Coord's canonical slug shape (``slugify_user_tenant_name``'s output):
@@ -13033,8 +13054,26 @@ async def create_user_tenant(
     # ``plan_library``, ``agent_registry``) — do not "tidy" it into a Depends.
     capture_caller_bearer(request)
     return await _proxy_coord_post(
-        "/coord/tenants", body.model_dump(), forward_bearer=True
+        "/coord/tenants", body.model_dump(exclude_none=True), forward_bearer=True
     )
+
+
+@router.get("/tenants/policy-source")
+async def get_tenant_policy_source(
+    request: Request,
+    current_user: UserModel = Depends(get_current_active_user_async),
+) -> Any:
+    """May the caller's new project start with the owner's current policies?
+
+    Asked by the "New project" dialog before it shows the switch (plan
+    ``2026-12-29-a-new-project-starts-with-the-owners-current-policies``).
+    Coord answers ``{eligible, source_name?, policy_count?}`` from the
+    caller's own roles. Like the create itself it resolves no tenant: a caller
+    with no project yet may ask.
+    """
+    # Inline for the reason ``create_user_tenant`` gives.
+    capture_caller_bearer(request)
+    return await _proxy_coord_get("/coord/tenants/policy-source", forward_bearer=True)
 
 
 # ---- Repo management proxy (canonical-repos on coord) ----------------------
@@ -14985,6 +15024,43 @@ async def publish_all_prompt_documents(
     return await _proxy_coord_post(
         "/coord/prompt-documents/publish-all",
         payload,
+        tenant_id=tenant_id,
+    )
+
+
+@router.get("/coord/prompt-document-owner-copy")
+async def get_owner_policy_copy_status(
+    tenant_id: UUID = Depends(get_tenant_id),
+) -> Any:
+    """Does this project follow its owner's policies, and which do not?
+
+    Plan ``2026-12-29-a-new-project-starts-with-the-owners-current-policies``.
+    A read for any tenant member. Coord decides who is told what: a caller who
+    does not administer the source learns nothing about a project that does not
+    follow it.
+    """
+    return await _proxy_coord_get(
+        "/coord/prompt-document-owner-copy", tenant_id=tenant_id
+    )
+
+
+@router.post("/coord/prompt-document-owner-copy")
+async def copy_policies_from_owner(
+    body: OwnerPolicyCopyIn,
+    tenant_id: UUID = Depends(require_coord_tenant_admin),
+) -> Any:
+    """Replace this project's policies with the owner's current ones, and
+    follow them from now on. Tenant-admin only.
+
+    Coord also requires the caller to administer the project the policies come
+    from (``source_admin_required``), refuses while people outside it can read
+    this project's policies (``outside_readers``), and refuses a
+    ``preview_token`` that no longer describes what is there
+    (``preview_moved``). Each passes through.
+    """
+    return await _proxy_coord_post(
+        "/coord/prompt-document-owner-copy",
+        body.model_dump(),
         tenant_id=tenant_id,
     )
 
