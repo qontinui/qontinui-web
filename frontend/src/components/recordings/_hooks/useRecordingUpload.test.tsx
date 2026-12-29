@@ -29,21 +29,21 @@ function choose(file: File) {
 
 beforeEach(() => vi.clearAllMocks());
 
-it("refuses a recording over 100 MB before any upload starts", async () => {
-  const { result } = choose(zip(100_000_001));
+it("refuses a recording over 99 MB before any upload starts", async () => {
+  const { result } = choose(zip(99_000_001));
   expect(result.current.state.file).toBeNull();
-  expect(fx.error).toHaveBeenCalledWith("File size must be at most 100 MB");
+  expect(fx.error).toHaveBeenCalledWith("File size must be at most 99 MB");
   await act(() => result.current.handleUpload());
   expect(fx.upload).not.toHaveBeenCalled();
 });
 
-it("takes a recording of exactly 100 MB", () => {
-  const { result } = choose(zip(100_000_000));
+it("takes a recording of exactly 99 MB", () => {
+  const { result } = choose(zip(99_000_000));
   expect(result.current.state.file).not.toBeNull();
   expect(fx.error).not.toHaveBeenCalled();
 });
 
-it("the page says 100 MB", () => {
+it("the page says 99 MB", () => {
   render(
     <FileDropZone
       file={null}
@@ -56,5 +56,5 @@ it("the page says 100 MB", () => {
       onClearFile={vi.fn()}
     />
   );
-  expect(screen.getByText(/max 100 MB/)).toBeInTheDocument();
+  expect(screen.getByText(/max 99 MB/)).toBeInTheDocument();
 });

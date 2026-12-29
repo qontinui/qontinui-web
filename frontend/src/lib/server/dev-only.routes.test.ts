@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // these directories must answer 404 and leave the body unread. The glob finds
 // new routes by itself.
 const ROUTES = import.meta.glob<Record<string, unknown>>([
-  "../../app/api/dev-debug/**/route.{ts,tsx,js,mjs}",
-  "../../app/api/grounding-isolated/**/route.{ts,tsx,js,mjs}",
+  "../../app/api/dev-debug/**/route.{ts,tsx,js,jsx,mjs}",
+  "../../app/api/grounding-isolated/**/route.{ts,tsx,js,jsx,mjs}",
 ]);
 const METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 const API = "../../app/api/";
@@ -96,6 +96,18 @@ describe("dev-only routes in production", () => {
     expect(response.status).toBe(404);
     expect(stores().map((store) => store.size)).toEqual([0, 0, 0]);
   });
+});
+
+it("a production screenshot post is refused and not stored", async () => {
+  vi.stubEnv("NODE_ENV", "production");
+  const { POST } =
+    await import("@/app/api/grounding-isolated/screenshot/route");
+  const body = JSON.stringify({ sampleIndex: 1, dataUrl: PNG });
+  const response = await POST(
+    send("grounding-isolated/screenshot", { method: "POST", body })
+  );
+  expect(response.status).toBe(404);
+  expect(stores().map((store) => store.size)).toEqual([0, 0, 0]);
 });
 
 describe("dev-only routes in development", () => {

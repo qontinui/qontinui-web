@@ -1,7 +1,7 @@
 import path from "path";
 import { expect, it } from "vitest";
 
-// The limits this server puts on what it proxies, as Next resolves them.
+// The limits this server puts on what it proxies, as the config file evaluates.
 // Cloudflare is in front; its own limits must be the ones a visitor meets.
 // Upload caps are held to the same 100 MiB by backend/tests/test_upload_caps.py.
 const FRONTEND = path.join(__dirname, "..", "..");
