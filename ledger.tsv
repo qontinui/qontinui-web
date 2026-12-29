@@ -2,3 +2,4 @@
 # time	event	batch	stem	from	to	review_id	banner	tip	extra
 2026-12-29T05:05:34Z	open	1						a88b62fdbb7e1f2df704a00b6c08bb866152600d	base=main
 2026-12-29T05:08:08Z	acquire	1	2026-12-23-web-coord-call-paths-have-no-contract-with-coords-route-table					a88b62fdbb7e1f2df704a00b6c08bb866152600d	session=56db9205-35b4-4619-af28-608115904764 device=c79a07d5 worktree=D:/qontinui-root/agent-worktrees/01a2bff0-5f3e-7df1-99e8-b0f64a0673c1/qontinui-web
+2026-12-29T06:01:00Z	release	1	2026-12-23-web-coord-call-paths-have-no-contract-with-coords-route-table	a88b62fdbb7e1f2df704a00b6c08bb866152600d	c94bf588b62818931d91349abf0f2ffb325f62d5	review-arm:56db9205-35b4-4619-af28-608115904764@c94bf588b62818931d91349abf0f2ffb325f62d5	test-verify: verdict=VERIFIED repo=qontinui-web runner=pytest tests_ran=186 skipped=0 runner_exit=0 min_tests=none	c94bf588b62818931d91349abf0f2ffb325f62d5	commits=1
