@@ -9,7 +9,7 @@
  * context-bound list (and only it).
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ESLint, Linter } from "eslint";
@@ -18,6 +18,10 @@ import {
   UI_BRIDGE_CONTEXT_FREE_EXPORTS,
   UI_BRIDGE_ROOT_ONLY_CONTEXT_FREE_REACT_EXPORTS,
 } from "./ui-bridge-root-imports.mjs";
+
+// The first lint case loads the real eslint config cold, which took 26.8 s on a
+// loaded CI host (job 159525093735). A real hang still fails.
+vi.setConfig({ testTimeout: 60_000 });
 
 const reactEntry = await import("@qontinui/ui-bridge/react");
 const installed = Object.keys(reactEntry).filter((k) => k !== "default");
