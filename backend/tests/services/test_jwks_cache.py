@@ -17,9 +17,12 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import gc
 import time
-from collections.abc import Awaitable
-from types import FrameType, SimpleNamespace
+import weakref
+from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
+from types import FrameType, ModuleType, SimpleNamespace
 from typing import Any
 
 import httpx
@@ -27,8 +30,11 @@ import jwt as pyjwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from app.config.logging_config import sanitize_event_dict
+from app.core.log_sanitizer import REDACTED_VALUE
 from app.core.single_flight_cache import SingleFlight
-from app.services import coord_jwks, jwks_cache
+from app.services import cognito_jwks, coord_jwks, jwks_cache
+from app.services.cognito_jwks import CognitoJWKSClient
 from app.services.coord_jwks import (
     CoordJWKSClient,
     CoordJWKSUnavailableError,
@@ -188,6 +194,7 @@ def test_coords_client_runs_with_the_planned_bounds(client: CoordJWKSClient) -> 
     assert client._fetch_wait_s == 5.0
     assert client._http_timeout_s == 10.0
     assert client._forced_cooldown_s == 30
+    assert client._hold_off_without_set is True
     assert jwks_cache._FAILURE_MEMORY_S == 10.0
 
 
@@ -237,7 +244,7 @@ async def test_old_keys_keep_verifying_while_the_refresh_fails(
 
     [(level, _, warning)] = [e for e in log.events if e[1].endswith("refresh_failed")]
     assert level == "warning"
-    assert warning["keys_age_s"] == 901
+    assert warning["jwks_age_s"] == 901
     assert warning["usable_for_s"] == 3600 - 901
     assert warning["failure"] == "CoordJWKSUnavailableError"
     assert warning["cause"] == "ConnectTimeout"
@@ -459,6 +466,117 @@ async def test_the_http_fetch_has_a_total_deadline(
     assert "error_class=TimeoutError" in message
 
 
+@pytest.mark.parametrize(
+    "build",
+    [
+        pytest.param(
+            lambda url: CoordJWKSClient(coord_url=url, http_timeout_s=1.5),
+            id="coord",
+        ),
+        pytest.param(
+            lambda url: CognitoJWKSClient(
+                issuer=url, allowed_audiences=[], http_timeout_s=1.5
+            ),
+            id="cognito",
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_server_that_never_answers_is_named_by_its_phase(
+    monkeypatch: pytest.MonkeyPatch,
+    build: Callable[[str], CoordJWKSClient | CognitoJWKSClient],
+) -> None:
+    """httpx's per-phase timeout runs out before the total deadline, so the log
+    says which phase hung rather than a bare ``TimeoutError``."""
+    for name in ("HTTP_PROXY", "ALL_PROXY", "http_proxy", "all_proxy"):
+        monkeypatch.delenv(name, raising=False)
+
+    async def silent(
+        reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        try:
+            await reader.read()  # until the client gives up and closes
+        finally:
+            writer.close()
+
+    server = await asyncio.start_server(silent, "127.0.0.1", 0)
+    async with server:
+        port = server.sockets[0].getsockname()[1]
+        client = build(f"http://127.0.0.1:{port}")
+        with pytest.raises(client._unavailable_error) as raised:
+            await _within(client._fetch_jwks(), 5)
+
+    assert isinstance(raised.value.__cause__, httpx.ReadTimeout)
+    assert "error_class=ReadTimeout" in str(raised.value)
+
+
+# ---------------------------------------------------------------------------
+# What the cache logs can be read in production
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("prefix", "module", "build"),
+    [
+        pytest.param(
+            "coord",
+            coord_jwks,
+            lambda: CoordJWKSClient(coord_url="http://coord.test"),
+            id="coord",
+        ),
+        pytest.param(
+            "cognito",
+            cognito_jwks,
+            lambda: CognitoJWKSClient(issuer="http://pool.test", allowed_audiences=[]),
+            id="cognito",
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_no_field_a_key_cache_line_logs_is_redacted(
+    monkeypatch: pytest.MonkeyPatch,
+    prefix: str,
+    module: ModuleType,
+    build: Callable[[], CoordJWKSClient | CognitoJWKSClient],
+) -> None:
+    """The log sanitizer redacts by field name: any that contains "key" or
+    "token", say."""
+    recorder = _Log()
+    monkeypatch.setattr(module, "logger", recorder)
+    _, jwk = _keypair()
+    answers: list[dict[str, Any] | Exception] = [
+        {"keys": [jwk]},
+        RuntimeError("no answer"),
+        RuntimeError("no answer"),
+    ]
+
+    async def fetch() -> dict[str, Any]:
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    warm, cold = build(), build()
+    for client in (warm, cold):
+        monkeypatch.setattr(client, "_fetch_jwks", fetch)
+    await _within(warm._read_jwks(force_refresh=False))
+    for read in (
+        warm._read_jwks(force_refresh=True),
+        cold._read_jwks(force_refresh=False),
+    ):
+        with pytest.raises(warm._unavailable_error):
+            await _within(read)
+
+    assert [event for _, event, _ in recorder.events] == [
+        f"{prefix}_jwks_fetched",
+        f"{prefix}_jwks_refresh_failed",
+        f"{prefix}_jwks_fetch_failed",
+    ]
+    for level, event, fields in recorder.events:
+        shown = sanitize_event_dict(None, level, {"event": event, **fields})
+        assert REDACTED_VALUE not in shown.values(), shown
+
+
 # ---------------------------------------------------------------------------
 # One fetch shared by every request that needs it
 # ---------------------------------------------------------------------------
@@ -525,19 +643,11 @@ async def test_a_forced_fetch_in_flight_does_not_delay_a_cached_kid() -> None:
         await _within(unknown)
 
 
-@pytest.mark.asyncio
-async def test_the_remembered_failure_holds_no_request_frame() -> None:
-    """A traceback keeps its frames, and their callers, alive with their locals.
-    The failure is kept until a later fetch succeeds, so a frame of a request
-    that waited for it would keep that request's bearer in memory."""
-    private, jwk = _keypair()
-    client = _Client(jwk)
-    client.failure = RuntimeError("boom")
-    with pytest.raises(CoordJWKSUnavailableError):
-        await _within(client.verify_token(_token(private)))
-
+def _frames_the_failure_keeps(client: _Client) -> set[str]:
+    """The functions whose frames, locals included, the failure keeps alive."""
+    assert client._failure is not None
     held: set[str] = set()
-    traceback = client.failure.__traceback__
+    traceback = client._failure.error.__traceback__
     while traceback is not None:
         frame: FrameType | None = traceback.tb_frame
         while frame is not None:
@@ -545,7 +655,94 @@ async def test_the_remembered_failure_holds_no_request_frame() -> None:
             frame = frame.f_back
         traceback = traceback.tb_next
     assert "_fetch" in held, "the walk reached the fetch's own frames"
-    assert "verify_token" not in held
+    return held
+
+
+@pytest.mark.asyncio
+async def test_the_remembered_failure_holds_no_request_frame(clock: _Clock) -> None:
+    """A traceback keeps its frames, and their callers, alive with their locals.
+    The failure is kept until a later fetch succeeds, so a frame of a request
+    that waited for it, or was refused from it, would keep that request's
+    bearer in memory."""
+    private, jwk = _keypair()
+
+    # Refused by the fetch itself, then from memory on a cold client.
+    cold = _Client(jwk)
+    cold.failure = _unreachable()
+    for _ in range(2):
+        with pytest.raises(CoordJWKSUnavailableError):
+            await _within(cold.verify_token(_token(private)))
+        assert "verify_token" not in _frames_the_failure_keeps(cold)
+    assert cold.fetch_count == 1
+
+    # A kid the set lacks: by a forced fetch, from memory, then inside the
+    # forced cooldown once the memory has run out.
+    warm = _Client(jwk)
+    await _warm(warm, private)
+    warm.failure = _unreachable()
+    for seconds_later in (0, 0, 10):
+        clock.advance(seconds_later)
+        with pytest.raises(CoordJWKSUnavailableError):
+            await _within(warm.verify_token(_unknown_kid_token()))
+        assert "verify_token" not in _frames_the_failure_keeps(warm)
+    assert warm.fetch_count == 2
+
+
+class _Bearer:
+    """Stands in for what a request's context carries."""
+
+
+_REQUEST_STATE: ContextVar[_Bearer] = ContextVar("_REQUEST_STATE")
+
+
+@pytest.mark.asyncio
+async def test_a_remembered_timeout_keeps_no_request_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A ``TimeoutError``'s frames hold its ``asyncio.Timeout``, which holds the
+    fetch task and so the context the task runs in."""
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        "app.services.coord_jwks.httpx.AsyncClient",
+        lambda **kwargs: real_client(transport=_SilentTransport(), **kwargs),
+    )
+    client = CoordJWKSClient(coord_url="https://coord.example.test", http_timeout_s=0.1)
+    state: list[weakref.ref[_Bearer]] = []
+
+    async def request() -> None:
+        _REQUEST_STATE.set(_Bearer())
+        state.append(weakref.ref(_REQUEST_STATE.get()))
+        with pytest.raises(CoordJWKSUnavailableError):
+            await client.get_jwks()
+
+    await _within(asyncio.create_task(request()))
+    await _settle()
+    gc.collect()
+
+    assert client._failure is not None, "the failure is still remembered"
+    assert state[0]() is None
+
+
+@pytest.mark.asyncio
+async def test_a_failure_with_no_set_is_logged_after_its_waiter_gave_up(
+    log: _Log,
+) -> None:
+    """The waiter's refusal says only that the wait ran out, so without this
+    line nothing would say why the fetch failed."""
+    private, jwk = _keypair()
+    client = _Client(jwk, fetch_wait_s=0.05)
+    client.gate = asyncio.Event()
+    client.failure = _unreachable()
+    with pytest.raises(CoordJWKSUnavailableError):
+        await _within(client.verify_token(_token(private)))
+    assert log.named("coord_jwks_fetch_failed") == []
+
+    client.gate.set()
+    await _settle()
+
+    [fields] = log.named("coord_jwks_fetch_failed")
+    assert fields["cause"] == "ConnectTimeout"
+    assert log.named("coord_jwks_refresh_failed") == []
 
 
 class _Unbounded(jwks_cache.JWKSCache[CoordJWKSUnavailableError]):
@@ -583,6 +780,9 @@ class _Unbounded(jwks_cache.JWKSCache[CoordJWKSUnavailableError]):
         usable_for_s: float | None,
     ) -> None:
         self.usable_for.append(usable_for_s)
+
+    def _on_fetch_failed(self, refusal: CoordJWKSUnavailableError) -> None:
+        pass
 
 
 _TEN_DAYS_S = 10 * 24 * 3600
