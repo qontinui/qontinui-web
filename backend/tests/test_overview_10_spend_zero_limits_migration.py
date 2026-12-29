@@ -29,7 +29,7 @@ from tests._alembic_harness import (
 )
 
 _REVISION_ID = "overview_10_spend_zero_limits"
-_PARENT_REVISION_ID = "push_devices_client_build_01"
+_PARENT_REVISION_ID = "acctconsent_01"
 _REVISION_FILENAME = "overview_10_spend_zero_limits.py"
 _CHECKS = (
     "ck_overview_spend_rules_ceiling",

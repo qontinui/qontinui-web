@@ -1,7 +1,7 @@
 """overview.spend_rules — a spend limit of zero
 
 Revision ID: overview_10_spend_zero_limits
-Revises: push_devices_client_build_01
+Revises: acctconsent_01
 Create Date: 2026-12-25
 
 Plan ``2026-12-07-provider-reported-spend-collection-successor``, Phase 5:
@@ -28,7 +28,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "overview_10_spend_zero_limits"
-down_revision: str | Sequence[str] | None = "push_devices_client_build_01"
+down_revision: str | Sequence[str] | None = "acctconsent_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
