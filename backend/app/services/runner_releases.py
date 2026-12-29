@@ -579,9 +579,13 @@ async def refresh_verified_releases() -> dict[str, Any]:
     if (
         before is not None
         and mark is not None
-        # A withdrawn release whose mark is gone was deleted to accept an older
-        # one, so look again at once.
-        and (before.current or before.withdrawn_id == mark.release_id)
+        # Another mark than the one behind this state means that one was deleted,
+        # to accept an older release, so look again at once.
+        and (
+            _version(before.current) == mark.version
+            if before.current
+            else before.withdrawn_id == mark.release_id
+        )
         and await _budget_is_low()
     ):
         # What is stored stays, with the time it was last checked, and a download

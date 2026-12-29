@@ -186,9 +186,9 @@ export default function InstallationGuidePage() {
               rel="noopener noreferrer"
               className="text-primary underline"
             >
-              Build the runner from source
+              Set the runner up from source
             </a>
-            , then use the steps below with the package you built.
+            , then follow the steps below.
           </p>
 
           <div className="space-y-6">
@@ -202,9 +202,10 @@ export default function InstallationGuidePage() {
                     1.
                   </span>
                   <div>
-                    <p className="font-medium">Take the .dmg file you built</p>
+                    <p className="font-medium">Build the .dmg file</p>
                     <p className="text-sm text-muted-foreground">
-                      Universal binary works on Intel and Apple Silicon Macs
+                      <code>pnpm run tauri build</code> puts it in{" "}
+                      <code>src-tauri/target/release/bundle/dmg/</code>
                     </p>
                   </div>
                 </li>
@@ -317,9 +318,9 @@ export default function InstallationGuidePage() {
               rel="noopener noreferrer"
               className="text-primary underline"
             >
-              Build the runner from source
+              Set the runner up from source
             </a>
-            , then use the steps below with the package you built.
+            , then follow the steps below.
           </p>
 
           <div className="space-y-6">
@@ -333,9 +334,10 @@ export default function InstallationGuidePage() {
                     1.
                   </span>
                   <div>
-                    <p className="font-medium">Take the AppImage you built</p>
+                    <p className="font-medium">Build the AppImage</p>
                     <p className="text-sm text-muted-foreground">
-                      Universal format that works on most distros
+                      <code>pnpm run tauri build</code> puts it in{" "}
+                      <code>src-tauri/target/release/bundle/appimage/</code>
                     </p>
                   </div>
                 </li>

@@ -263,7 +263,7 @@ function OnAPhone({
       <p className="text-foreground">
         The runner is a desktop app. <strong>{names} only today.</strong>{" "}
         {narrowWindow
-          ? "To download it, make this window wider, or open this page on that computer:"
+          ? "To download it, make this window wider or zoom out, or open this page on that computer:"
           : "Open this page on that computer to download it:"}
       </p>
       <Copyable

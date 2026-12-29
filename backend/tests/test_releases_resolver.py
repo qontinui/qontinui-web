@@ -1518,12 +1518,14 @@ async def test_deleting_the_mark_takes_effect_though_few_calls_are_left(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("withdrawal_seen", [True, False])
 async def test_deleting_one_keys_mark_takes_effect_though_few_calls_are_left(
     github: FakeGitHub,
     web: TestClient,
     marks: FakeMarks,
     budget: async_sessionmaker[AsyncSession],
     monkeypatch: pytest.MonkeyPatch,
+    withdrawal_seen: bool,
 ) -> None:
     """In a key rotation the other key's mark is still there."""
     old, new = Signer(b"old-key!"), Signer(b"new-key!")
@@ -1531,10 +1533,14 @@ async def test_deleting_one_keys_mark_takes_effect_though_few_calls_are_left(
     github.publish("v1.0.1", old.installer("1.0.1"))
     withdrawn = github.publish("v1.1.0", new.installer("1.1.0"))
     await refresh()
-    github.withdraw(withdrawn)
     github.rate_limit = calls_left(3)
-    await refresh()
-    assert_unavailable(web, "verified_release_withdrawn")
+    if withdrawal_seen:
+        github.withdraw(withdrawn)
+        await refresh()
+        assert_unavailable(web, "verified_release_withdrawn")
+    else:
+        await refresh()
+        github.withdraw(withdrawn)
     assert (await refresh()) == {"skipped": "github_budget_reserved"}
     newest = max(marks.rows.values())
     del marks.rows[newest.key_id]

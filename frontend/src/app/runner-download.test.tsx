@@ -243,7 +243,7 @@ describe.each([
   it("says what else to do in a narrow window on a computer", async () => {
     visit({ Page, width: 500 });
     expect(
-      await screen.findByText(/make this window wider/)
+      await screen.findByText(/make this window wider or zoom out/)
     ).toBeInTheDocument();
   });
 
