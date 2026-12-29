@@ -1,23 +1,23 @@
 {
  "schema": "lane-resolution-answers/1",
- "reviewer": "",
- "arm": "",
+ "reviewer": "code-reviewer-subagent-run-20261229-packet-1193de5466c1 (spawned by session e5131baf-12f0-44ab-bd2b-4958dd4b0f67)",
+ "arm": "code-reviewer",
  "answers": {
   "88a36329e85ec1a2": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "Lower the exact bare-refusal baseline from 729 to 726 and record why: the task-run de-duplication (task_runs.py 21 to 14) less four new bare refusals.",
+   "lane_needs": "Lower the baseline by one more for the marketplace request fix (code_packages.py 14 to 13) and record that this is not a conversion.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_refusal_ratchet.py::test_bare_refusal_count_matches_baseline"
   },
   "6f7b391251105b32": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "Hold the baseline at the count of the earlier batch commit, 725, which is the landed 726 less the marketplace refusal.",
+   "lane_needs": "Lower the baseline by one for the identity-link 503 that became a typed, retryable refusal_error (auth/identities.py 17 to 16) and record why.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_refusal_ratchet.py::test_bare_refusal_count_matches_baseline"
   }
  }
 }

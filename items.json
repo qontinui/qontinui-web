@@ -1,8 +1,8 @@
 {
  "schema": "lane-resolution-packet/1",
  "signed": [
-  "",
-  ""
+  "code-reviewer-subagent-run-20261229-packet-1193de5466c1 (spawned by session e5131baf-12f0-44ab-bd2b-4958dd4b0f67)",
+  "code-reviewer"
  ],
  "repo": "qontinui/qontinui-web",
  "onto": "3f2711d60d89d9d253ae2fa2840e1f46e25b4088",
@@ -145,7 +145,7 @@
    "resolved": "1193de5466c1fd9870a5f74ec252749be7d29dce"
   }
  ],
- "tools_commit": "d0e4645fe9c1d31c2c303a896ff169ff092eb6e7",
+ "tools_commit": "7f3407eb04d0f9816187e1b0becfe4e527d044bd",
  "markers": [],
  "generated": {},
  "read_beside": {},
@@ -156,81 +156,18 @@
    "kind": "conflict",
    "stem": "2026-12-28-web-key-cache-survives-coord-outage",
    "path": "backend/tests/test_refusal_ratchet.py",
-   "released_commit": "bcede0e59e469fc7221e5ac007b84448ee27aa0d",
-   "resolved_commit": "77fd28302e35596144dcfc815acbe18ca25e4eb1",
-   "line": 97,
-   "above": "#: ``endpoints/state_machine_configs.py`` (5), ``endpoints/known_issues.py``\n#: (1) and ``services/known_issue_service.py`` (4) left with their files. A\n#: deletion, not a conversion.\n",
-   "below": "\nAPP_DIR = Path(__file__).resolve().parent.parent / \"app\"\n\n",
-   "before": "BASELINE = 729\n",
-   "landed": "#: 726 (from 729), plan 2026-12-23-web-models-realigned-with-the-migrated-\n#: schema Phase 2: nine copies of the task-run 404 and 403 in\n#: ``endpoints/task_runs.py`` became the two in ``_owned_task_run_id``, and four\n#: new bare refusals came in (``endpoints/error_monitor.py`` 1 and the\n#: ``services/task_run`` modules 3). A de-duplication, not a conversion.\nBASELINE = 726\n",
-   "lane": "#: Lowered again for the marketplace request fix: the f-string refusal of\n#: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``\n#: gained one. This count does not read them. That is NOT a conversion: those\n#: refusals are still free text.\nBASELINE = 728\n",
-   "resolved": "#: 726 (from 729), plan 2026-12-23-web-models-realigned-with-the-migrated-\n#: schema Phase 2: nine copies of the task-run 404 and 403 in\n#: ``endpoints/task_runs.py`` became the two in ``_owned_task_run_id``, and four\n#: new bare refusals came in (``endpoints/error_monitor.py`` 1 and the\n#: ``services/task_run`` modules 3). A de-duplication, not a conversion.\n#: Lowered again for the marketplace request fix: the f-string refusal of\n#: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``\n#: gained one. This count does not read them. That is NOT a conversion: those\n#: refusals are still free text.\nBASELINE = 725\n",
-   "other_side": [
-    {
-     "commit": "dc7c32eefa2dfd73c09da3a28b601e50afaa3205",
-     "subject": "test: lower the bare-refusal baseline to 726",
-     "pull_request": null,
-     "plans": [
-      "2026-12-23-web-models-realigned-with-the-migrated-schema"
-     ],
-     "side": "landed"
-    }
-   ]
+   "commit": "77fd28302e35596144dcfc815acbe18ca25e4eb1",
+   "state": "accepted",
+   "test": "backend/tests/test_refusal_ratchet.py::test_bare_refusal_count_matches_baseline"
   },
   {
    "id": "6f7b391251105b32",
    "kind": "conflict",
    "stem": "2026-12-29-cognito-signing-keys-have-a-maximum-age",
    "path": "backend/tests/test_refusal_ratchet.py",
-   "released_commit": "8371ef30d1ecf1b7634eeaee840f6a0fc20390b9",
-   "resolved_commit": "6701e5fac343381076a7e4bf5f482b842256a770",
-   "line": 106,
-   "above": "#: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``\n#: gained one. This count does not read them. That is NOT a conversion: those\n#: refusals are still free text.\n",
-   "below": "\nAPP_DIR = Path(__file__).resolve().parent.parent / \"app\"\n\n",
-   "before": "BASELINE = 728\n",
-   "landed": "BASELINE = 725\n",
-   "lane": "#: Lowered for the unreadable Cognito key set on the identity-link route, which now\n#: answers a typed, retryable refusal.\nBASELINE = 727\n",
-   "resolved": "#: Lowered for the unreadable Cognito key set on the identity-link route, which now\n#: answers a typed, retryable refusal.\nBASELINE = 724\n",
-   "other_side": [
-    {
-     "commit": "77fd28302e35596144dcfc815acbe18ca25e4eb1",
-     "subject": "chore: lane regen refusal ratchet",
-     "pull_request": null,
-     "plans": [
-      "2026-12-28-web-key-cache-survives-coord-outage"
-     ],
-     "side": "earlier commit of this batch"
-    }
-   ]
+   "commit": "6701e5fac343381076a7e4bf5f482b842256a770",
+   "state": "accepted",
+   "test": "backend/tests/test_refusal_ratchet.py::test_bare_refusal_count_matches_baseline"
   }
- ],
- "hints": {
-  "missing_lines": [
-   {
-    "file": "backend/tests/test_refusal_ratchet.py",
-    "side": "main",
-    "line": "BASELINE = 726",
-    "need": 1,
-    "have": 0
-   },
-   {
-    "file": "backend/tests/test_refusal_ratchet.py",
-    "side": "original",
-    "line": "BASELINE = 727",
-    "need": 1,
-    "have": 0
-   },
-   {
-    "file": "backend/tests/test_refusal_ratchet.py",
-    "side": "successor",
-    "line": "BASELINE = 724",
-    "why": "glue: a line neither side wrote"
-   }
-  ],
-  "test_guard": {
-   "state": "unknown",
-   "why": "guard_test_weakening.py is not there",
-   "hits": []
-  }
- }
+ ]
 }
