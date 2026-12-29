@@ -1,7 +1,7 @@
 """coord.outbound_call_daily + coord.outbound_call_coverage — daily outbound call counts
 
 Revision ID: outbound_call_daily_01
-Revises: plan_library_tenant_axis_01
+Revises: prwatch_token_01
 Create Date: 2026-12-24
 
 Phase 1 of plan
@@ -86,7 +86,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "outbound_call_daily_01"
-down_revision: str | Sequence[str] | None = "plan_library_tenant_axis_01"
+down_revision: str | Sequence[str] | None = "prwatch_token_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
