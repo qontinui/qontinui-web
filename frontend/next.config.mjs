@@ -100,6 +100,10 @@ const nextConfig = {
     // it to the backend's own caps and reads this line.
     // Next 16 renames this option to `proxyClientMaxBodySize`: carry it over.
     middlewareClientMaxBodySize: 101 * 1024 * 1024,
+    // How long a rewrite waits on a silent upstream; Next's default is 30 s. Above
+    // Cloudflare's own read timeout (120 s, 125 on some of its pages), so the outer
+    // limit is the one a visitor meets. The same test reads this line.
+    proxyTimeout: 130_000,
   },
   ...(hideDevOverlays ? { devIndicators: false } : {}),
   // `next dev` refuses hot reload and error-overlay requests from a page opened
