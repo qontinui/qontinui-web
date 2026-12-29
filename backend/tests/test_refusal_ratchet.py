@@ -110,7 +110,7 @@ from pathlib import Path
 #: ``refusal_error``, which does not change it.
 #: Lowered for the unreadable Cognito key set on the identity-link route, which now
 #: answers a typed, retryable refusal.
-BASELINE = 723
+BASELINE = 713
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
