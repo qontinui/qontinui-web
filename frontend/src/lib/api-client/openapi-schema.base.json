@@ -40155,6 +40155,23 @@
         "title": "OverviewSettingsWrite",
         "type": "object"
       },
+      "OwnerPolicyCopyIn": {
+        "description": "Body for ``POST /coord/prompt-document-owner-copy``.",
+        "properties": {
+          "preview_token": {
+            "description": "The `preview_token` of the status the operator confirmed.",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Preview Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "preview_token"
+        ],
+        "title": "OwnerPolicyCopyIn",
+        "type": "object"
+      },
       "PRAnchor": {
         "additionalProperties": false,
         "description": "A pull request, resolved against coord's PR twin.",
@@ -69269,6 +69286,22 @@
             "minLength": 1,
             "title": "Display Name",
             "type": "string"
+          },
+          "policies": {
+            "anyOf": [
+              {
+                "enum": [
+                  "current",
+                  "published"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the project starts with: `current` copies the owner's policies as they are now and follows them, `published` is the published edition. Coord honours `current` only for an administrator of the project the policies come from, and reports what it did as `policies` in its answer. Absent means `published`.",
+            "title": "Policies"
           }
         },
         "required": [
@@ -73233,6 +73266,22 @@
         "additionalProperties": true,
         "description": "User preferences stored as JSON.",
         "properties": {
+          "new_project_policies": {
+            "anyOf": [
+              {
+                "enum": [
+                  "current",
+                  "published"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What this user's new projects start with, where they have the choice: the owner's `current` policies or the `published` edition. Null means the default, `current`.",
+            "title": "New Project Policies"
+          },
           "product_mode": {
             "anyOf": [
               {
@@ -73261,6 +73310,22 @@
       "UserPreferencesUpdate": {
         "description": "Request model for updating user preferences. Merges with existing preferences.",
         "properties": {
+          "new_project_policies": {
+            "anyOf": [
+              {
+                "enum": [
+                  "current",
+                  "published"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The remembered choice for new projects. Omit to leave it unchanged; null returns to the default.",
+            "title": "New Project Policies"
+          },
           "product_mode": {
             "anyOf": [
               {
@@ -113358,6 +113423,73 @@
         ]
       }
     },
+    "/api/v1/operations/coord/prompt-document-owner-copy": {
+      "get": {
+        "description": "Does this project follow its owner's policies, and which do not?\n\nPlan ``2026-12-29-a-new-project-starts-with-the-owners-current-policies``.\nA read for any tenant member. Coord decides who is told what: a caller who\ndoes not administer the source learns nothing about a project that does not\nfollow it.",
+        "operationId": "api_v1_operations_coord_prompt_document_owner_copy_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Owner Policy Copy Status Api V1 Operations Coord Prompt Document Owner Copy Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Owner Policy Copy Status",
+        "tags": [
+          "operations"
+        ]
+      },
+      "post": {
+        "description": "Replace this project's policies with the owner's current ones, and\nfollow them from now on. Tenant-admin only.\n\nCoord also requires the caller to administer the project the policies come\nfrom (``source_admin_required``), refuses while people outside it can read\nthis project's policies (``outside_readers``), and refuses a\n``preview_token`` that no longer describes what is there\n(``preview_moved``). Each passes through.",
+        "operationId": "api_v1_operations_coord_prompt_document_owner_copy_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerPolicyCopyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Copy Policies From Owner Api V1 Operations Coord Prompt Document Owner Copy Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Copy Policies From Owner",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
     "/api/v1/operations/coord/prompt-document-proposals": {
       "get": {
         "description": "List the tenant's policy-edit proposals, newest first. Any tenant member.\n\n``status`` is forwarded verbatim (coord owns the ``pending`` | ``approved`` |\n``rejected`` | ``stale`` vocabulary \u2014 the web tier deliberately does not\nre-encode it, so a coord-side vocabulary addition needs no web change).\nCoord returns ``{\"proposals\": [...]}``.\n\n``stale`` is coord's TERMINAL self-retirement: coord closes a pending\nproposal inside the same transaction that bumps its target document's\nversion, stamping ``decided_by='system:proposal-staleness'`` and a\n``decision_note`` (plan\n``2026-09-13-policy-proposals-agent-decidable-dial-driven-self-retiring``).\nIt was added to this sentence, and to nothing else, on purpose: forwarding\nverbatim is what made the vocabulary addition a docstring change rather than\na code one, and re-encoding the set here would turn every future one into a\ndeploy-ordered edit.\n\nA coord older than that change rejects ``?status=stale`` with ``400 invalid\nstatus``, which passes through unaltered \u2014 the console reads that as \"the\nretired section is unavailable\" and leaves the pending queue alone, so the\ntwo tiers have no deploy-order dependency in either direction.\n\n``limit`` IS declared, unlike ``status``'s vocabulary \u2014 because an\nundeclared query parameter is not forwarded, it is DISCARDED. FastAPI only\nbinds what the signature names, so a caller's ``?limit=20`` used to vanish\nhere and coord fell back to its own ``unwrap_or(100)`` \u2014 five times the\nbound the caller asked for, while the caller's own constant documented 20 as\nhonoured. Declaring it is safe in both deploy directions: coord has accepted\n``limit`` on this route since before the proposal console existed, and the\ndefault is coord's own ``100``, so the pending queue's behaviour is\nunchanged. The collapsed sections that DO pass a smaller bound (the retired\nand recently-decided reads) now get the page size they ask for.\n\nDegrades rather than 502s while coord's Phase 5 half is undeployed: the\nresponse then carries an empty list plus an ``unavailable`` note (and its\n``unavailable_kind``, so the page can style a benign pre-deploy window\ndifferently from coord actually being down), so an unreadable queue is never\ndisplayed as an empty one.",
@@ -125396,6 +125528,33 @@
           }
         ],
         "summary": "Create User Tenant",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
+    "/api/v1/operations/tenants/policy-source": {
+      "get": {
+        "description": "May the caller's new project start with the owner's current policies?\n\nAsked by the \"New project\" dialog before it shows the switch (plan\n``2026-12-29-a-new-project-starts-with-the-owners-current-policies``).\nCoord answers ``{eligible, source_name?, policy_count?}`` from the\ncaller's own roles. Like the create itself it resolves no tenant: a caller\nwith no project yet may ask.",
+        "operationId": "api_v1_operations_tenants_policy_source_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Tenant Policy Source Api V1 Operations Tenants Policy Source Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Get Tenant Policy Source",
         "tags": [
           "operations"
         ]

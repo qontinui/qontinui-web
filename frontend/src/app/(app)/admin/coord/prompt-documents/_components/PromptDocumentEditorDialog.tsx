@@ -28,6 +28,7 @@ import {
 } from "../_lib/sessionBriefingBody";
 import { PromptDocumentClaims } from "./PromptDocumentClaims";
 import { InitiativeSchedulePanel } from "./InitiativeSchedulePanel";
+import { isOwnerCopy } from "../_lib/ownerCopy";
 import { SUMMARY_INTENT_KINDS } from "@/app/(app)/overview/_lib/intent";
 
 /** Documents of these kinds are the ones the Summary page's reading-order
@@ -109,7 +110,8 @@ export function PromptDocumentEditorDialog({
   }, [open, document]);
 
   const bodyDirty = document !== null && body !== document.body;
-  const orderable = document !== null && ORDERABLE_KINDS.includes(document.kind);
+  const orderable =
+    document !== null && ORDERABLE_KINDS.includes(document.kind);
   /**
    * Blank clears the order (matches `readOrder`'s `null` for "unset"); a
    * value must be a non-negative integer — `readOrder` accepts any finite
@@ -118,11 +120,15 @@ export function PromptDocumentEditorDialog({
    * `sortOneKind` can actually place.
    */
   const orderError =
-    orderable && overviewOrder.trim() !== "" && !/^\d+$/.test(overviewOrder.trim())
+    orderable &&
+    overviewOrder.trim() !== "" &&
+    !/^\d+$/.test(overviewOrder.trim())
       ? "Must be a whole number (1 = first), or blank to clear."
       : null;
   const orderDirty =
-    document !== null && orderable && overviewOrder !== orderFieldValue(document);
+    document !== null &&
+    orderable &&
+    overviewOrder !== orderFieldValue(document);
   const dirty =
     document !== null &&
     (description !== (document.description ?? "") || bodyDirty || orderDirty);
@@ -162,9 +168,7 @@ export function PromptDocumentEditorDialog({
 
   /** Computed once per render rather than three times inside the budget line. */
   const bodyBytes =
-    document?.kind === "session_briefing"
-      ? sessionBriefingByteLength(body)
-      : 0;
+    document?.kind === "session_briefing" ? sessionBriefingByteLength(body) : 0;
 
   const canSubmit =
     !saving &&
@@ -195,7 +199,8 @@ export function PromptDocumentEditorDialog({
     // Safe as an unconditional guard: `canSubmit` already blocks submit while a
     // REQUIRED note is blank, so the only path that reaches here with an empty
     // note is a kind where coord treats it as optional.
-    if (changeNote.trim().length > 0) patch.change_description = changeNote.trim();
+    if (changeNote.trim().length > 0)
+      patch.change_description = changeNote.trim();
     const ok = await onUpdate(document.kind, document.name, patch);
     if (ok) onOpenChange(false);
   };
@@ -323,7 +328,9 @@ export function PromptDocumentEditorDialog({
                     className="max-w-40"
                     aria-invalid={orderError !== null}
                     aria-describedby={
-                      orderError !== null ? "doc-overview-order-error" : undefined
+                      orderError !== null
+                        ? "doc-overview-order-error"
+                        : undefined
                     }
                   />
                   <p className="text-xs text-muted-foreground">
@@ -467,7 +474,8 @@ export function PromptDocumentEditorDialog({
             </div>
 
             <DialogFooter className="sm:justify-between">
-              {document.default_source != null ? (
+              {document.default_source != null &&
+              !isOwnerCopy(document.default_source) ? (
                 <Button
                   variant="outline"
                   onClick={handleRestore}

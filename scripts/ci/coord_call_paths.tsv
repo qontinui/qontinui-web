@@ -1,6 +1,6 @@
 # Every coord (method, path) backend/app calls. Written by scripts/ci/check_coord_call_paths.py refresh; do not hand-edit.
 # format: 1
-# coord build: 76aafc8b751c2e91a4330390acc29a61eb2fbb3c
+# coord build: 5d236c018447c9f4c418f7b6b9d4ec13682dd72f
 # kind	method	web template	coord route	mark	owner	date	reason
 dynamic	-	backend/app/services/coord_jwks.py::CoordJWKSClient.coord_url::self._coord_url	-	non_url	-	-	property that reports the base for error messages
 dynamic	-	backend/app/services/coord_jwks.py::CoordJWKSClient.get_jwks::self._jwks_url	-	non_url	-	-	label passed to JWKS validation; _fetch_jwks makes the request
@@ -14,15 +14,18 @@ pending	GET	/coord/domain-cost	-	-	2026-09-20-the-second-ratchet-domain-is-opera
 pending	GET	/coord/fleet/worktree-cap	-	-	2026-09-18-coord-allocation-budgets-ignore-the-machine-they-gate	2026-12-29	coord half is open in the plan; qontinui/qontinui-coord#2772 closed unlanded
 pending	GET	/coord/fleet/worktree-slots	-	-	2026-09-25-fleet-worktree-slots-hang-mechanism-and-safe-reland	2026-12-29	coord route was reverted; the plan re-lands it
 pending	GET	/coord/operator-action-items	-	-	2026-10-12-operator-action-items-pushed-to-the-phone	2026-12-29	to be re-implemented; qontinui/qontinui-coord#3172 closed unlanded
+pending	GET	/coord/prompt-document-owner-copy	-	-	2026-12-29-a-new-project-starts-with-the-owners-current-policies	2026-12-29	coord half is released into lane qontinui/qontinui-coord/auto-14 batch 2
 pending	GET	/coord/spawns	-	-	2026-10-21-spawns-outrank-ci-and-builds-in-fleet-capacity-arbitration	2026-12-29	Phase 2 spawn ledger; qontinui/qontinui-coord#4076 closed unlanded
 pending	GET	/coord/spawns/stats	-	-	2026-10-21-spawns-outrank-ci-and-builds-in-fleet-capacity-arbitration	2026-12-29	Phase 2 spawn ledger; qontinui/qontinui-coord#4076 closed unlanded
 pending	GET	/coord/spawns/{}	-	-	2026-10-21-spawns-outrank-ci-and-builds-in-fleet-capacity-arbitration	2026-12-29	Phase 2 spawn ledger; qontinui/qontinui-coord#4076 closed unlanded
+pending	GET	/coord/tenants/policy-source	-	-	2026-12-29-a-new-project-starts-with-the-owners-current-policies	2026-12-29	coord half is released into lane qontinui/qontinui-coord/auto-14 batch 2
 pending	GET	/coord/verification/label-sample	-	-	2026-10-11-reverify-verdicts-are-source-bound-tree-checked-and-judge-agreement-is-measured	2026-12-29	to be re-implemented; qontinui/qontinui-coord#3851 closed unlanded
 pending	GET	/pr-merge/cross-tenant-repos	-	-	qontinui/qontinui-coord#5299	2026-12-29	coord half is that open pull request
 pending	GET	/pr-merge/plan-of-attack	-	-	2026-12-21-coord-derives-each-prs-next-step-and-a-plan-of-attack	2026-12-29	coord half is qontinui/qontinui-coord#5318 (open)
 pending	POST	/coord/fleet/worktree-cap	-	-	2026-09-18-coord-allocation-budgets-ignore-the-machine-they-gate	2026-12-29	coord half is open in the plan; qontinui/qontinui-coord#2772 closed unlanded
 pending	POST	/coord/fleet/worktree-cap/clear	-	-	2026-09-18-coord-allocation-budgets-ignore-the-machine-they-gate	2026-12-29	coord half is open in the plan; qontinui/qontinui-coord#2772 closed unlanded
 pending	POST	/coord/operator-action-items/resolve	-	-	2026-10-12-operator-action-items-pushed-to-the-phone	2026-12-29	to be re-implemented; qontinui/qontinui-coord#3172 closed unlanded
+pending	POST	/coord/prompt-document-owner-copy	-	-	2026-12-29-a-new-project-starts-with-the-owners-current-policies	2026-12-29	coord half is released into lane qontinui/qontinui-coord/auto-14 batch 2
 pending	POST	/coord/sessions/{}/control	-	-	2026-09-13-drained-runner-never-reaches-idle	2026-12-29	to be re-implemented; qontinui/qontinui-coord#2493 closed unlanded
 pending	POST	/coord/verification/labels	-	-	2026-10-11-reverify-verdicts-are-source-bound-tree-checked-and-judge-agreement-is-measured	2026-12-29	to be re-implemented; qontinui/qontinui-coord#3851 closed unlanded
 pending	PUT	/coord/fleet-policy/secrets-broker-device	-	-	2026-10-20-secrets-broker-agents-act-on-secrets-never-see-them	2026-12-29	the plan serves the designation door the web panel calls
