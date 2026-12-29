@@ -1,7 +1,7 @@
 """web.runner_release_high_water: the newest runner release ever verified.
 
 Revision ID: runner_release_hw_01
-Revises: acctconsent_01
+Revises: coord_ci_runs_workflow_run_01
 Create Date: 2026-12-27
 
 Phase 2 of plan
@@ -34,7 +34,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "runner_release_hw_01"
-down_revision: str | Sequence[str] | None = "acctconsent_01"
+down_revision: str | Sequence[str] | None = "coord_ci_runs_workflow_run_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
