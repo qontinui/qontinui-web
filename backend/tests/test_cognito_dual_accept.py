@@ -41,6 +41,7 @@ from app.services.cognito_provision import (
     CognitoClaimError,
     resolve_user_for_cognito_claims,
 )
+from app.spend.router import _resolve_session_user
 from tests._committing_sessions import SessionMaker, committing_sessions
 
 _ISSUER = "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_rgTB9dbZ1"
@@ -947,12 +948,14 @@ async def test_strategy_returns_none_on_invalid_token(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_strategy_lets_the_503_for_unreadable_keys_through(monkeypatch) -> None:
+async def test_spend_lets_the_503_for_unreadable_keys_through(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Not ``None``: that is a 401, and the token was never checked."""
     _fail_every_check(monkeypatch, CognitoJWKSUnavailableError("timeout"))
 
     with pytest.raises(HTTPException) as failure:
-        await _strategy().read_token("some-token", _user_manager_with_session(None))
+        await _resolve_session_user("some-token", MagicMock())
     assert failure.value.status_code == 503
 
 
