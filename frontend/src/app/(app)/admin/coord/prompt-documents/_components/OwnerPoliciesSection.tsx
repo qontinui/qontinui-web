@@ -112,7 +112,11 @@ export function OwnerPoliciesSection({ onCopied }: { onCopied: () => void }) {
     if (failure === null || !wasRefused(failure)) onCopied();
     const fresh = await load();
     if (failure !== null && fresh) {
-      if (documentsToCopy(fresh).length === 0) {
+      if (
+        !wasRefused(failure) &&
+        fresh.follows &&
+        documentsToCopy(fresh).length === 0
+      ) {
         setOpen(false);
         toast.success("The policies are copied.");
       } else {
