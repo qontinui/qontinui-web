@@ -1023,9 +1023,14 @@ async def test_oversized_kid_is_truncated_before_it_reaches_a_message() -> None:
     assert len(str(exc_info.value)) < 500
 
 
+@pytest.mark.parametrize(
+    "kid",
+    ["abc123XYZ/Example=", _thumbprint_kid("0011223344556677")],
+    ids=["outside-coords-family", "coords-family-unserved"],
+)
 @pytest.mark.asyncio
 async def test_verify_token_does_not_raise_the_identity_alarm_itself(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, kid: str
 ) -> None:
     """``coord_identity_mismatch`` belongs to the TERMINAL callers only.
 
@@ -1037,7 +1042,9 @@ async def test_verify_token_does_not_raise_the_identity_alarm_itself(
     request. Logging the alarm at the raise site therefore fired at
     WARNING on routine successful traffic, which buries the one line the
     alarm exists to surface. ``deps`` and ``devices_ws`` raise it instead,
-    because for them a rejection really is terminal.
+    because for them a rejection really is terminal. Both raise sites are
+    covered: a kid outside coord's family is refused before any key read, and
+    a coord kid the set does not serve after the lookup.
 
     Observes the module logger directly. The `structlog.configure` capture
     this test shipped with could not fail: the app configures structlog with
@@ -1050,12 +1057,11 @@ async def test_verify_token_does_not_raise_the_identity_alarm_itself(
     private, jwk = _ed25519_keypair()
     client = _FakeClient(jwks={"keys": [jwk]})
 
-    # A Cognito-shaped kid: well-formed, simply not coord's.
     token = pyjwt.encode(
         _coord_claims(),
         private,
         algorithm="EdDSA",
-        headers={"kid": "abc123XYZ/Example=", "typ": "JWT"},
+        headers={"kid": kid, "typ": "JWT"},
     )
 
     recorder = _record(monkeypatch)
@@ -1791,3 +1797,93 @@ def test_kid_outside_coord_family(token: str, outside: bool) -> None:
     from app.services.coord_jwks import kid_outside_coord_family
 
     assert kid_outside_coord_family(token) is outside
+
+
+# ---------------------------------------------------------------------------
+# A kid coord never mints is refused before any key read — plan
+# 2026-12-28-web-key-cache-survives-coord-outage, Phase 3. No fetch can turn up
+# a key for it, so it costs coord's key endpoint nothing and is answered while
+# that endpoint does not.
+# ---------------------------------------------------------------------------
+
+
+class _UnreachableClient(CoordJWKSClient):
+    """Every fetch fails, and is counted."""
+
+    def __init__(self) -> None:
+        super().__init__(coord_url="http://test")
+        self.fetches = 0
+
+    async def _fetch_jwks(self) -> dict[str, Any]:
+        self.fetches += 1
+        raise CoordJWKSUnavailableError("coord does not answer")
+
+
+@pytest.mark.asyncio
+async def test_a_kid_outside_coords_family_is_refused_without_a_fetch() -> None:
+    client = _UnreachableClient()
+    token = _token_with_header({"kid": "us-east-1_TestPool-signing-key"})
+
+    with pytest.raises(CoordTokenForeignIssuerError) as exc_info:
+        await client.verify_token(token)
+
+    exc = exc_info.value
+    assert client.fetches == 0
+    assert exc.token_kid == "us-east-1_TestPool-signing-key"
+    assert exc.coord_url == "http://test"
+    assert exc.served_kids == []  # nothing cached, and nothing was read
+    assert exc.token_kid in str(exc)
+    assert "http://test" in str(exc)
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_outside_coords_family_names_the_cached_kids_only_in_part() -> (
+    None
+):
+    """With a set already cached, the refusal names its kids, bounded as the
+    other foreign-issuer refusal bounds them, and starts no forced refetch."""
+    private, jwk = _ed25519_keypair()
+    served = [jwk] + [{**jwk, "kid": f"coord-{i:02d}" + "q" * 1_000} for i in range(20)]
+    client = _FakeClient(jwks={"keys": served})
+    await client.verify_token(_mint_jwt(private, _coord_claims()))
+    assert client.fetch_count == 1
+
+    with pytest.raises(CoordTokenForeignIssuerError) as exc_info:
+        await client.verify_token(_token_with_header({"kid": "abc123="}))
+
+    exc = exc_info.value
+    assert client.fetch_count == 1, "no forced refetch for a kid coord never mints"
+    assert exc.served_kids[0] == "coord-ed25519-v1"
+    assert len(exc.served_kids) == coord_jwks_module._MAX_SERVED_KIDS
+    assert all(len(kid) <= _MAX_KID_CHARS for kid in exc.served_kids)
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_outside_coords_family_stays_short_whatever_the_kid() -> None:
+    """The kid is attacker-supplied and reaches the terminal callers' logs. It
+    is cut to ``_MAX_KID_CHARS``, and so is the text it takes in the message,
+    since a character ``repr`` escapes takes up to ten characters there."""
+    client = _UnreachableClient()
+
+    with pytest.raises(CoordTokenForeignIssuerError) as exc_info:
+        await client.verify_token(_token_with_header({"kid": "\U000e0001" * 200}))
+
+    assert len(exc_info.value.token_kid) == _MAX_KID_CHARS
+    assert len(str(exc_info.value)) < 500
+    assert client.fetches == 0
+
+
+@pytest.mark.parametrize(
+    "token",
+    ["not-a-jwt", _token_with_header({}), _token_with_header({"kid": ""})],
+    ids=["unparseable-header", "no-kid", "empty-kid"],
+)
+@pytest.mark.asyncio
+async def test_a_header_that_names_no_kid_takes_the_normal_path(token: str) -> None:
+    """Neither says anything about whose key it needs, so the verifier reads
+    coord's keys first and answers as it did."""
+    client = _UnreachableClient()
+
+    with pytest.raises(CoordJWKSUnavailableError):
+        await client.verify_token(token)
+    assert client.fetches == 1
