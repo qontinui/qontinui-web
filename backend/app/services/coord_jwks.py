@@ -11,9 +11,12 @@ obtained via the OAuth-loopback pairing flow (``POST
 This module fetches coord's JWKS (``GET {coord_device_base()}/coord/auth/jwks``
 -- the DEVICE-identity coord, which is ``COORD_DEVICE_URL`` when set and
 ``COORD_URL`` otherwise)
-on demand, caches it for 1 hour, and verifies presented device-token
-JWTs using ``PyJWT`` (with the ``cryptography`` backend, required for
-the ``EdDSA`` / Ed25519 algorithm coord uses to sign).
+on demand, keeps it under the rules of :mod:`app.services.jwks_cache`, and
+verifies presented device-token JWTs using ``PyJWT`` (with the
+``cryptography`` backend, required for the ``EdDSA`` / Ed25519 algorithm coord
+uses to sign). The set is refreshed in the background from 15 minutes old, and
+keeps verifying while that fails, but never past 1 hour from the start of the
+fetch that got it.
 
 We use PyJWT instead of ``python-jose`` because the latter does not
 support ``EdDSA`` (see ``python-jose`` ``ALGORITHMS.SUPPORTED`` — no
@@ -21,9 +24,9 @@ support ``EdDSA`` (see ``python-jose`` ``ALGORITHMS.SUPPORTED`` — no
 for key`` against any coord-minted token). PyJWT 2.x supports the
 ``OKP`` key type + ``EdDSA`` algorithm natively via ``cryptography``.
 
-Failure mode (per plan): if JWKS is unreachable on cold start, REJECT
-all WS handshakes with a clear log. Never silently fall back to
-"trust the token".
+Failure mode (per plan): with no usable set -- a cold start, or a set past
+its hour -- and coord unreachable, REJECT every token with a clear log. Never
+silently fall back to "trust the token".
 """
 
 from __future__ import annotations
@@ -55,11 +58,21 @@ from app.core.config import (
     coord_device_split_active,
     settings,
 )
+from app.services.jwks_cache import JWKSCache
 
 logger = structlog.get_logger(__name__)
 
-# JWKS cache TTL (1h per plan).
+# The longest a fetched set is used (1h per plan), counted from the start of its
+# fetch, so this is also the longest a key coord has withdrawn is accepted.
 _JWKS_TTL_S = 3600
+
+# From this age a verification still answers from the set, and starts a refresh
+# in the background. While coord answers, a withdrawn key is accepted for about
+# this long.
+_JWKS_REFRESH_AFTER_S = 900
+
+# The longest one verification waits for coord's keys, over all its reads.
+_JWKS_FETCH_WAIT_S = 5.0
 
 # Clock-skew tolerance for ``iat`` / ``exp`` validation. Coord and web
 # may run on different machines (or in different docker containers on
@@ -133,7 +146,7 @@ _PUBLIC_KEY_TYPES = (
 # Minimum interval between FORCED (kid-miss-driven) JWKS re-fetches.
 #
 # A kid miss triggers a live re-fetch so a key-id change is picked up in
-# seconds instead of at the next TTL expiry. But `kid` is attacker-supplied,
+# seconds instead of at the next refresh. But `kid` is attacker-supplied,
 # so an unbounded stream of unknown-kid bearers would otherwise let anyone
 # drive one coord round-trip per request. The cooldown collapses that to at
 # most one forced fetch per window, at the cost of at most one window of
@@ -142,18 +155,8 @@ _PUBLIC_KEY_TYPES = (
 # 30s mirrors coord's own `auth_sso::FORCED_REFRESH_COOLDOWN`, which exists
 # for exactly this reason. The sibling `cognito_jwks` no longer lacks a
 # cooldown — web #1076 gave it this same 30s — so keep the two in step if
-# this number moves. Both now measure the window on `time.monotonic`, so
-# neither is fooled by a clock step; see `get_jwks`'s docstring for why that
-# clock and not the wall one.
-#
-# What still differs is the NEVER-FORCED sentinel, not the clock. This door
-# spells it `None` and guards on `is not None`; `cognito_jwks` spells it
-# `0.0`, which on `monotonic` is a live reading a few seconds after host
-# boot rather than a value far in the past — so its first kid miss in that
-# window reads as "already refetched recently" and skips the one forced
-# re-fetch that recovers from a rotation. That is the open half of the row
-# on plan `2026-08-25-coord-jwt-kid-collides-across-environments`; do not
-# read this paragraph as describing THIS door.
+# this number moves. Both measure the window on `time.monotonic`, so neither
+# is fooled by a clock step (`app.services.jwks_cache` says why that clock).
 _FORCED_REFRESH_COOLDOWN_S = 30
 
 #: Every ``kid`` coord mints carries this prefix — the current
@@ -190,7 +193,8 @@ def kid_outside_coord_family(token: str) -> bool:
 
 
 class CoordJWKSUnavailableError(RuntimeError):
-    """Raised when coord's JWKS cannot be fetched (cold-start failure)."""
+    """Raised when coord's JWKS could not be had to answer with: no usable set,
+    or a ``kid`` miss while coord could not be asked."""
 
 
 class CoordTokenInvalidError(RuntimeError):
@@ -449,44 +453,37 @@ def _usable_coord_jwks(body: Any, *, url: str) -> dict[str, Any]:
     return {**body, "keys": usable}
 
 
-class CoordJWKSClient:
-    """Thread-safe JWKS fetcher + cached verifier for coord-issued JWTs.
+class CoordJWKSClient(JWKSCache[CoordJWKSUnavailableError]):
+    """Cached verifier for coord-issued JWTs.
 
     Lifetime: process-wide singleton (see module-level
-    ``coord_jwks_client`` below). The first verification request after
-    process start triggers the fetch; subsequent requests within the TTL
-    window reuse the cache. If the fetch fails on cold start, all
-    handshakes are rejected per the plan's failure-mode discipline.
+    ``coord_jwks_client`` below). The first verification after process start
+    fetches the set; later ones reuse it under the rules of
+    :class:`~app.services.jwks_cache.JWKSCache`, with ``ttl_s`` as its maximum
+    age. With no usable set and no answer from coord, every token is rejected
+    per the plan's failure-mode discipline.
     """
+
+    _unavailable_error = CoordJWKSUnavailableError
 
     def __init__(
         self,
         coord_url: str,
         *,
         ttl_s: int = _JWKS_TTL_S,
+        refresh_after_s: int = _JWKS_REFRESH_AFTER_S,
+        fetch_wait_s: float = _JWKS_FETCH_WAIT_S,
         http_timeout_s: float = 10.0,
         forced_cooldown_s: float = _FORCED_REFRESH_COOLDOWN_S,
     ) -> None:
+        super().__init__(
+            max_age_s=ttl_s,
+            refresh_after_s=refresh_after_s,
+            fetch_wait_s=fetch_wait_s,
+            forced_cooldown_s=forced_cooldown_s,
+        )
         self._coord_url = coord_url.rstrip("/")
-        self._ttl_s = ttl_s
         self._http_timeout_s = http_timeout_s
-        self._forced_cooldown_s = forced_cooldown_s
-        self._jwks: dict[str, Any] | None = None
-        # Both stamps are ``time.monotonic`` readings, NOT wall-clock times
-        # (see ``get_jwks``), and ``None`` means "never", not "at zero".
-        #
-        # A ``0.0`` sentinel was safe only while these were wall-clock
-        # stamps, where ``now - 0.0`` is ~1.8e9 and so never inside any
-        # window. ``monotonic``'s origin is arbitrary and on both Linux and
-        # Windows is near process/host boot, so ``now - 0.0`` can legitimately
-        # be a small number: a kid miss arriving within
-        # ``forced_cooldown_s`` of boot would read as "already refetched
-        # recently" and skip the one forced re-fetch that recovers from a
-        # coord key-id change. ``self._jwks is not None`` does not cover it,
-        # because ``_forced_at`` is set independently of the cache.
-        self._fetched_at: float | None = None
-        self._forced_at: float | None = None
-        self._lock = asyncio.Lock()
 
     @property
     def coord_url(self) -> str:
@@ -506,8 +503,10 @@ class CoordJWKSClient:
     async def _fetch_jwks(self) -> Any:
         """Fetch coord's JWKS over HTTP and parse it. Raises on any failure.
 
-        Its shape is ``_usable_coord_jwks``'s to check, which ``get_jwks`` runs on
-        whatever this returns.
+        Its shape is ``_usable_coord_jwks``'s to check, which ``_load_jwks`` runs
+        on whatever this returns. The request as a whole is bounded by
+        ``http_timeout_s``: httpx's ``timeout=`` bounds each phase (connect, each
+        read), not the total.
 
         Every raise names the resolved URL AND, for a transport fault, the
         underlying exception's concrete class. ``httpx.HTTPError`` covers
@@ -517,9 +516,12 @@ class CoordJWKSClient:
         """
         url = self._jwks_url
         try:
-            async with httpx.AsyncClient(timeout=self._http_timeout_s) as c:
+            async with (
+                asyncio.timeout(self._http_timeout_s),
+                httpx.AsyncClient(timeout=self._http_timeout_s) as c,
+            ):
                 resp = await c.get(url)
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, TimeoutError) as exc:
             raise CoordJWKSUnavailableError(
                 f"coord JWKS fetch failed (transport): url={url} "
                 f"timeout_s={self._http_timeout_s} "
@@ -542,62 +544,50 @@ class CoordJWKSClient:
                 f"{resp.text[:_MAX_SERVED_TEXT_CHARS]}"
             ) from exc
 
+    async def _load_jwks(self) -> dict[str, Any]:
+        return _usable_coord_jwks(await self._fetch_jwks(), url=self._jwks_url)
+
+    def _on_fetched(
+        self, jwks: dict[str, Any], *, forced: bool, background: bool
+    ) -> None:
+        logger.info(
+            "coord_jwks_fetched",
+            coord_url=self._coord_url,
+            forced=forced,
+            background=background,
+            key_count=len(jwks.get("keys", [])),
+            ttl_s=self._max_age_s,
+        )
+
+    def _on_refresh_failed(
+        self,
+        refusal: CoordJWKSUnavailableError,
+        *,
+        keys_age_s: float,
+        usable_for_s: float | None,
+    ) -> None:
+        logger.warning(
+            "coord_jwks_refresh_failed",
+            keys_age_s=round(keys_age_s),
+            usable_for_s=None if usable_for_s is None else round(usable_for_s),
+            **jwks_failure_log_fields(refusal),
+        )
+
     async def get_jwks(self, *, force_refresh: bool = False) -> dict[str, Any]:
-        """Return the cached JWKS, refetching when expired, absent, or forced.
+        """The key set, under the rules of :mod:`app.services.jwks_cache`.
 
         ``force_refresh`` is the kid-miss path: the presented token names a
         key this cache has never seen, which is exactly what a coord key-id
-        change looks like from here. Without it, a verifier holding a cache
+        change looks like from here. Without it, a verifier holding a set
         from before the change rejects every legitimately-issued token until
-        the TTL expires — up to an hour of ``1008 "Invalid or expired device
-        token."``, textually indistinguishable from the incident this module's
-        error split exists to diagnose. Rate-limited by
+        the next refresh — ``1008 "Invalid or expired device token."``,
+        textually indistinguishable from the incident this module's error
+        split exists to diagnose. Rate-limited by
         ``_FORCED_REFRESH_COOLDOWN_S``; when the cooldown is in force the
-        cached copy is served and the caller's lookup fails as it would have.
-
-        Both the TTL and the cooldown are measured on ``time.monotonic``,
-        which never steps. On the wall clock a single BACKWARD adjustment —
-        an NTP step, a VM resume, a container host correcting its RTC —
-        makes ``now - self._fetched_at`` negative, so the cache reads as
-        fresh for the whole size of the jump and the forced re-fetch reads
-        as still in cooldown. Both suppressions land on the one path that
-        exists to escape a stale JWKS, reproducing this module's own
-        incident: hours of ``401`` / ``WS 1008`` against a token that is
-        perfectly good. The sibling ``cognito_jwks`` already throttles on
-        ``monotonic``, and its comment claims all three doors throttle
-        identically — a claim this makes true.
+        cached copy is served and the caller's lookup fails as it would have,
+        unless the last fetch failed, when this raises instead.
         """
-        async with self._lock:
-            now = time.monotonic()
-            if force_refresh:
-                if (
-                    self._jwks is not None
-                    and self._forced_at is not None
-                    and (now - self._forced_at) < self._forced_cooldown_s
-                ):
-                    # Already refetched recently: serve the cache rather than
-                    # letting a stream of unknown kids drive one coord
-                    # round-trip per request.
-                    return self._jwks
-                self._forced_at = now
-            elif (
-                self._jwks is not None
-                and self._fetched_at is not None
-                and (now - self._fetched_at) < self._ttl_s
-            ):
-                return self._jwks
-
-            jwks = _usable_coord_jwks(await self._fetch_jwks(), url=self._jwks_url)
-            self._jwks = jwks
-            self._fetched_at = now
-            logger.info(
-                "coord_jwks_fetched",
-                coord_url=self._coord_url,
-                forced=force_refresh,
-                key_count=len(jwks.get("keys", [])),
-                ttl_s=self._ttl_s,
-            )
-            return jwks
+        return await self._read_jwks(force_refresh=force_refresh)
 
     async def verify_token(
         self, token: str, *, expired_grace_s: int | None = None
@@ -617,58 +607,62 @@ class CoordJWKSClient:
         Phase 2); every other caller omits it.
 
         Raises:
-            CoordJWKSUnavailableError: JWKS could not be fetched on cold
-                start.
+            CoordJWKSUnavailableError: no usable JWKS could be had, or the
+                wait for one passed ``fetch_wait_s``, or the token names a
+                ``kid`` not in it while coord could not be asked.
             CoordTokenInvalidError: Token failed signature / claim
                 validation (bad signature, expired, malformed, etc.).
         """
-        try:
-            jwks = await self.get_jwks()
-        except CoordJWKSUnavailableError:
-            raise
-        except Exception as exc:  # defensive
-            raise CoordJWKSUnavailableError(str(exc)) from exc
-
-        # Parse the header to pick the right JWK by ``kid``. This is
-        # signature-unverified; we only trust the resulting ``kid`` for
-        # key-lookup, and PyJWT.decode below refuses any algorithm but the
-        # matched key's own before doing any crypto.
-        try:
-            header = pyjwt.get_unverified_header(token)
-        except _UNPARSEABLE_HEADER_ERRORS as exc:
-            raise CoordTokenInvalidError(
-                f"token header malformed: {str(exc)[:_MAX_HEADER_ERROR_CHARS]}"
-            ) from exc
-
-        kid = header.get("kid")
-        if not kid:
-            raise CoordTokenInvalidError("token header missing 'kid'")
-        # The kid is attacker-supplied (read from an UNVERIFIED header) and
-        # otherwise unbounded, and it flows into an exception message that
-        # callers log. Coerce and cap it so a caller cannot turn a rejection
-        # into a log-write amplifier with content of its own choosing.
-        kid = str(kid)[:_MAX_KID_CHARS]
-
-        jwk_dict = next(
-            (k for k in jwks.get("keys", []) if k.get("kid") == kid),
-            None,
-        )
-        if jwk_dict is None:
-            # A kid we have never seen is what a coord key-id change looks
-            # like from here, so re-fetch ONCE and re-check before declaring
-            # the token foreign. Without this, a cache populated before the
-            # change rejects every legitimate token until the TTL expires.
-            # A refetch that fails is an unavailable JWKS, as the first read's is.
+        # One wait bound over both key reads (the second follows a kid miss).
+        async with self._bounded_key_reads(url=self._jwks_url):
             try:
-                jwks = await self.get_jwks(force_refresh=True)
+                jwks = await self.get_jwks()
             except CoordJWKSUnavailableError:
                 raise
             except Exception as exc:  # defensive
                 raise CoordJWKSUnavailableError(str(exc)) from exc
+
+            # Parse the header to pick the right JWK by ``kid``. This is
+            # signature-unverified; we only trust the resulting ``kid`` for
+            # key-lookup, and PyJWT.decode below refuses any algorithm but the
+            # matched key's own before doing any crypto.
+            try:
+                header = pyjwt.get_unverified_header(token)
+            except _UNPARSEABLE_HEADER_ERRORS as exc:
+                raise CoordTokenInvalidError(
+                    f"token header malformed: {str(exc)[:_MAX_HEADER_ERROR_CHARS]}"
+                ) from exc
+
+            kid = header.get("kid")
+            if not kid:
+                raise CoordTokenInvalidError("token header missing 'kid'")
+            # The kid is attacker-supplied (read from an UNVERIFIED header) and
+            # otherwise unbounded, and it flows into an exception message that
+            # callers log. Coerce and cap it so a caller cannot turn a rejection
+            # into a log-write amplifier with content of its own choosing.
+            kid = str(kid)[:_MAX_KID_CHARS]
+
             jwk_dict = next(
                 (k for k in jwks.get("keys", []) if k.get("kid") == kid),
                 None,
             )
+            if jwk_dict is None:
+                # A kid we have never seen is what a coord key-id change looks
+                # like from here, so re-fetch ONCE and re-check before declaring
+                # the token foreign. Without this, a set fetched before the
+                # change rejects every legitimate token until its next refresh.
+                # A refetch that fails is an unavailable JWKS, as the first
+                # read's is.
+                try:
+                    jwks = await self.get_jwks(force_refresh=True)
+                except CoordJWKSUnavailableError:
+                    raise
+                except Exception as exc:  # defensive
+                    raise CoordJWKSUnavailableError(str(exc)) from exc
+                jwk_dict = next(
+                    (k for k in jwks.get("keys", []) if k.get("kid") == kid),
+                    None,
+                )
 
         if jwk_dict is None:
             # A served kid that is no string is named in its ``reprlib`` form,

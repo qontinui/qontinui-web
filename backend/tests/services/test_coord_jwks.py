@@ -537,19 +537,27 @@ async def test_no_malformed_jwks_key_raises_past_verify_token() -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("keys", [None, "coord-ed25519-v1", 7, {"kid": "coord-x"}])
 async def test_a_jwks_whose_keys_is_no_array_is_unavailable_every_time(
-    keys: Any,
+    keys: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A set whose ``keys`` is no array is no JWK Set, so the fetch failed:
-    every caller answers it as an unavailable JWKS, and nothing is cached, so
-    the next request fetches again. Before, a ``null`` ``keys`` was cached as
-    the fetch logged its size, and the second request's key lookup raised
-    ``TypeError``: a 500 for the rest of the TTL."""
+    every caller answers it as an unavailable JWKS, and nothing is cached. The
+    failure is remembered for 10 s, after which the next request fetches again.
+    Before, a ``null`` ``keys`` was cached as the fetch logged its size, and the
+    second request's key lookup raised ``TypeError``: a 500 for the rest of the
+    TTL."""
+    fake = _FakeMonotonic()
+    monkeypatch.setattr(time, "monotonic", fake)
     private, _ = _ed25519_keypair()
     client = _FakeClient(jwks={"keys": keys})
     token = _mint_jwt(private, _coord_claims())
     for _ in range(2):
         with pytest.raises(CoordJWKSUnavailableError, match="'keys' is not an array"):
             await client.verify_token(token)
+    assert client.fetch_count == 1
+
+    fake.advance(10)
+    with pytest.raises(CoordJWKSUnavailableError, match="'keys' is not an array"):
+        await client.verify_token(token)
     assert client.fetch_count == 2
 
 
