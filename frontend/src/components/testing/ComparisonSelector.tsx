@@ -85,8 +85,7 @@ export function ComparisonSelector({
                 {runs.map((run) => (
                   <SelectItem key={run.id} value={run.id}>
                     {run.workflow_name} -{" "}
-                    {format(new Date(run.start_time), "MMM dd, yyyy HH:mm")} (
-                    {run.coverage_percentage.toFixed(1)}%)
+                    {format(new Date(run.start_time), "MMM dd, yyyy HH:mm")}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -103,8 +102,7 @@ export function ComparisonSelector({
                 {runs.map((run) => (
                   <SelectItem key={run.id} value={run.id}>
                     {run.workflow_name} -{" "}
-                    {format(new Date(run.start_time), "MMM dd, yyyy HH:mm")} (
-                    {run.coverage_percentage.toFixed(1)}%)
+                    {format(new Date(run.start_time), "MMM dd, yyyy HH:mm")}
                   </SelectItem>
                 ))}
               </SelectContent>

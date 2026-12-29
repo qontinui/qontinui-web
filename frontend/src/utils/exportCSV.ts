@@ -66,7 +66,7 @@ export function exportRunnerSessionsCSV(
 /**
  * Escape CSV field - handle commas, quotes, and newlines
  */
-function escapeCSVField(field: string): string {
+export function escapeCSVField(field: string): string {
   if (field.includes(",") || field.includes('"') || field.includes("\n")) {
     return `"${field.replace(/"/g, '""')}"`;
   }

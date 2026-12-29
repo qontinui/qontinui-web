@@ -33,21 +33,21 @@ frontend/src/
 
 ### 1. Test Runs Dashboard
 
-- **Paginated List**: View all test runs with filtering and sorting
-- **Status Indicators**: Visual indicators for completed, failed, and running tests
-- **Coverage Metrics**: See coverage percentage and states covered
-- **Success Rates**: View transition success rates
-- **Deficiency Counts**: Quick view of deficiencies found
-- **Export Functionality**: Export test runs as JSON, CSV, or PDF
+- **Paginated List**: View all test runs, newest first, filtered by status
+- **Status Indicators**: The status each run reported; "Completed" says that a run ended, not that it passed
+- **Start and Duration**: When each run started and how long it took
+- **Export Functionality**: Export a test run as JSON
+
+The API sends no counts and no coverage with a list of runs. They are on the page of the run.
 
 ### 2. Test Run Details
 
-- **Comprehensive Overview**: Duration, coverage, success rate, deficiencies
-- **Transition Results**: Detailed list of all transitions with status and timing
-- **State Coverage**: Per-state visit counts and success rates
+- **Comprehensive Overview**: Status, how the steps ended, the first failed step with its reason, duration, deficiencies
+- **Transition Results**: Every step of the run with status and timing
+- **State Coverage**: Coverage of the run, per-state visit counts and success rates
 - **Deficiencies**: All deficiencies found during the run
-- **Screenshots**: Visual evidence of transitions and deficiencies
-- **Error Messages**: Detailed error information
+- **Error Messages**: The error of each failed step, or why the run stopped
+- **Failed Reads**: What could not be read and why, with a button to read it again
 
 ### 3. Coverage Trends
 
@@ -80,8 +80,7 @@ frontend/src/
 - **Detailed Cards**: Expandable cards with full information
 - **Expected vs Actual**: Side-by-side comparison
 - **Reproduction Steps**: Step-by-step instructions
-- **Screenshots**: Visual evidence of deficiencies
-- **Export**: Export deficiencies as JSON or CSV
+- **Export**: Export all deficiencies the filters match, as CSV
 
 ## Components
 
@@ -94,10 +93,10 @@ frontend/src/
 
 **Features:**
 
+- Columns: status, workflow, started, duration
+- Newest run first
 - Pagination (10 items per page)
 - Status filtering (all, completed, failed, running)
-- Date range filtering
-- Sorting by date, coverage, duration
 - Export individual runs
 - Click to view details
 
@@ -109,11 +108,12 @@ frontend/src/
 
 **Features:**
 
-- Overview metrics card
-- Tabbed interface (Transitions, Coverage, Deficiencies)
-- Transition timeline with screenshots
+- Overview card: status, how the steps ended, duration, deficiencies
+- Tabbed interface (Transitions, State Coverage, Deficiencies)
+- Every step with its status, duration and error
 - State coverage statistics
 - Deficiency list
+- Reads the run, its steps and its deficiencies apart, so the run stays on screen when one of its lists fails
 
 ### DeficiencyList
 
@@ -128,7 +128,7 @@ frontend/src/
 - Severity filtering (critical, high, medium, low)
 - Status filtering (open, in progress, resolved, won't fix)
 - Pagination (20 items per page)
-- Export all deficiencies
+- Export all deficiencies the filters match
 
 ### DeficiencyCard
 
@@ -143,7 +143,6 @@ frontend/src/
 - Expected vs actual behavior
 - Reproduction steps
 - Error messages
-- Screenshots with zoom
 
 ### CoverageTrendChart
 
@@ -200,9 +199,21 @@ All hooks use `@tanstack/react-query` for caching and state management:
 
 Fetch paginated list of test runs with optional filters.
 
-### useTestRun(id: string, enabled?: boolean)
+### useTestRunOverview(id: string)
 
-Fetch a single test run with full details.
+Fetch what a test run says about itself: name, status, times, counts, coverage, and why it stopped.
+
+### useTestRunSteps(id: string)
+
+Fetch every step of a test run, and the state coverage worked out from them.
+
+### useTestRunDeficiencies(id: string)
+
+Fetch every deficiency of a test run.
+
+### useTestRunComparison(run1Id: string, run2Id: string)
+
+Fetch two test runs with all of their steps and deficiencies, and compare them.
 
 ### useDeficiencies(filters?: DeficiencyFilters)
 
@@ -226,11 +237,11 @@ Fetch state graph data for visualization.
 
 ### useExportTestRun()
 
-Mutation hook to export test run data (JSON, CSV, PDF).
+Mutation hook to export a test run with every step and every deficiency (JSON), or its key figures (CSV).
 
 ### useExportDeficiencies()
 
-Mutation hook to export deficiencies (JSON, CSV).
+Mutation hook to export every deficiency the filters match (JSON, CSV).
 
 ## API Endpoints
 
@@ -239,15 +250,25 @@ store; no `/api/v1/testing/*` route backs it:
 
 ### Test Runs
 
-- `GET /api/v1/execution/runs` - List test runs (with filters)
-- `GET /api/v1/execution/runs/:id` - Get test run details (plus its
-  `/actions` and `/issues`)
-- Export is built client-side from the run detail (`exportTestRun`)
+- `GET /api/v1/execution/runs` - List test runs (with filters), at most 100
+  to a request
+- `GET /api/v1/execution/runs/:id` - Get a test run: its counts are in `stats`,
+  its coverage in `coverage`
+- `GET /api/v1/execution/runs/:id/actions` - Get its steps, at most 500 to a
+  request
+- `GET /api/v1/execution/runs/:id/issues` - Get its deficiencies, at most 100 to
+  a request
+- Export is built client-side from the run with both lists (`exportTestRun`)
+
+The API answers 422 to a `limit` above these numbers. A list that is needed
+whole is read page after page until `pagination.has_more` is false
+(`src/services/fetch-all-pages.ts`).
 
 ### Deficiencies
 
-- `GET /api/v1/execution/issues` - List deficiencies (with filters)
-- `PATCH /api/v1/execution/issues/:id` - Update deficiency
+- `GET /api/v1/execution/issues` - List deficiencies (with filters), at most
+  100 to a request
+- `PUT /api/v1/execution/issues/:id` - Update deficiency
 
 ### Analytics
 
@@ -284,6 +305,8 @@ Query parameters:
 - `?project=:id` - Filter by project
 - `?run=:id` - Filter by test run
 - `?workflow=:id` - Filter by workflow
+
+The page of a run needs none of them: the run says which project it belongs to.
 
 ## Dependencies
 

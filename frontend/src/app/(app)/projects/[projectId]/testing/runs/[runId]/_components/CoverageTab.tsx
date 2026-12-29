@@ -8,76 +8,104 @@ import {
   CardDescription,
 } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import type { StateCoverage } from "@/services/testing-service";
+import { formatCoverage, STATE_EXPLANATION } from "@/components/testing/utils";
+import type { RunRead } from "@/hooks/useTesting";
+import type { TestRunOverview, TestRunSteps } from "@/services/testing-service";
+import { LoadedList } from "./LoadedList";
 
 interface CoverageTabProps {
-  stateCoverage: StateCoverage[];
+  run: TestRunOverview;
+  steps: RunRead<TestRunSteps>;
 }
 
-export function CoverageTab({ stateCoverage }: CoverageTabProps) {
+export function CoverageTab({ run, steps }: CoverageTabProps) {
+  // A run without a record of its own leaves the counting to its steps.
+  const states_covered =
+    run.states_covered ?? steps.data?.state_coverage.length;
+  const coverage =
+    states_covered === undefined
+      ? null
+      : formatCoverage({ ...run, states_covered });
+
   return (
     <Card className="bg-muted border-border">
       <CardHeader>
         <CardTitle>State Coverage Summary</CardTitle>
+        {coverage && (
+          <p className="flex items-baseline gap-3 text-sm">
+            {coverage.percentage && (
+              <span className="text-2xl font-bold text-primary">
+                {coverage.percentage}
+              </span>
+            )}
+            <span>{coverage.states}</span>
+          </p>
+        )}
+        <CardDescription>{STATE_EXPLANATION}</CardDescription>
         <CardDescription>How many times each state was visited</CardDescription>
       </CardHeader>
       <CardContent>
-        <ScrollArea className="h-[600px] pr-4">
-          <div className="space-y-3">
-            {stateCoverage.map((state) => {
-              const stateSuccessRate =
-                state.times_visited > 0
-                  ? (
-                      (state.successful_visits / state.times_visited) *
-                      100
-                    ).toFixed(0)
-                  : "0";
+        <LoadedList what="the steps" read={steps}>
+          {({ state_coverage }) => (
+            <ScrollArea className="h-[600px] pr-4">
+              <ul aria-label="States" className="space-y-3">
+                {state_coverage.map((state) => {
+                  const stateSuccessRate =
+                    state.times_visited > 0
+                      ? (
+                          (state.successful_visits / state.times_visited) *
+                          100
+                        ).toFixed(0)
+                      : "0";
 
-              return (
-                <div
-                  key={state.state_name}
-                  className="flex items-center justify-between p-4 rounded-lg bg-background/50 border border-border"
-                >
-                  <div className="flex-1 min-w-0">
-                    <div className="font-medium mb-2">{state.state_name}</div>
-                    <div className="flex items-center gap-4 text-sm text-muted-foreground">
-                      <span>Visited: {state.times_visited} times</span>
-                      <span className="text-green-500">
-                        Success: {state.successful_visits}
-                      </span>
-                      <span className="text-red-400">
-                        Failed: {state.failed_visits}
-                      </span>
-                      <span>
-                        Avg: {state.average_duration_ms.toFixed(0)}
-                        ms
-                      </span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <div className="w-24 h-2 bg-border rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-green-500"
-                        style={{
-                          width: `${stateSuccessRate}%`,
-                        }}
-                      />
-                    </div>
-                    <span className="text-sm font-medium w-12 text-right">
-                      {stateSuccessRate}%
-                    </span>
-                  </div>
+                  return (
+                    <li
+                      key={state.state_name}
+                      className="flex items-center justify-between p-4 rounded-lg bg-background/50 border border-border"
+                    >
+                      <div className="flex-1 min-w-0">
+                        <div className="font-medium mb-2">
+                          {state.state_name}
+                        </div>
+                        <div className="flex items-center gap-4 text-sm text-muted-foreground">
+                          <span>Visited: {state.times_visited} times</span>
+                          <span className="text-green-500">
+                            Success: {state.successful_visits}
+                          </span>
+                          <span className="text-red-400">
+                            Failed: {state.failed_visits}
+                          </span>
+                          <span>
+                            Avg: {state.average_duration_ms.toFixed(0)}
+                            ms
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <div className="w-24 h-2 bg-border rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-green-500"
+                            style={{
+                              width: `${stateSuccessRate}%`,
+                            }}
+                          />
+                        </div>
+                        <span className="text-sm font-medium w-12 text-right">
+                          {stateSuccessRate}%
+                        </span>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              {state_coverage.length === 0 && (
+                <div className="text-center py-12 text-muted-foreground">
+                  No state coverage data yet
                 </div>
-              );
-            })}
-
-            {stateCoverage.length === 0 && (
-              <div className="text-center py-12 text-muted-foreground">
-                No state coverage data yet
-              </div>
-            )}
-          </div>
-        </ScrollArea>
+              )}
+            </ScrollArea>
+          )}
+        </LoadedList>
       </CardContent>
     </Card>
   );

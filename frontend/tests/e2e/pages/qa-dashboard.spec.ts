@@ -20,16 +20,19 @@
 import { test, expect } from "../fixtures";
 import { TEST_PROJECT_ID } from "../test-project";
 
-// `/qa-dashboard/*` pages all wrap in <RequireProject>; the URL
-// `?project=` param is the cheapest way to mark the project as
+// `/qa-dashboard/*` pages wrap in <RequireProject>, except the two named
+// below; the URL `?project=` param is the cheapest way to mark the project as
 // selected (`src/components/require-project.tsx:37`). Backed by the
 // seeded test project (`backend/tests/utils/seed_test_project.py`).
+//
+// The run detail page has no `?project=`: the run itself says which project it
+// belongs to, so the page must open without a selected one.
 //
 // The `/compare` route uses a different param name (`project_id`,
 // underscored) which it reads directly with `searchParams.get`.
 const QA_URL = `/qa-dashboard?project=${TEST_PROJECT_ID}`;
 const QA_RUNS_URL = `/qa-dashboard/runs?project=${TEST_PROJECT_ID}`;
-const QA_RUN_DETAIL_URL = `/qa-dashboard/runs/non-existent-id-12345?project=${TEST_PROJECT_ID}`;
+const QA_RUN_DETAIL_URL = "/qa-dashboard/runs/non-existent-id-12345";
 const QA_COVERAGE_URL = `/qa-dashboard/coverage?project=${TEST_PROJECT_ID}`;
 const QA_DEFICIENCIES_URL = `/qa-dashboard/deficiencies?project=${TEST_PROJECT_ID}`;
 const QA_COMPARE_URL = `/qa-dashboard/compare?project_id=${TEST_PROJECT_ID}`;
@@ -167,7 +170,9 @@ test.describe("QA Dashboard - Runs Page", () => {
 });
 
 test.describe("QA Dashboard - Run Detail Page", () => {
-  test("should show error state for non-existent run ID", async ({ page }) => {
+  test("should show not-found message for non-existent run ID", async ({
+    page,
+  }) => {
     await page.goto(QA_RUN_DETAIL_URL);
     await page.waitForLoadState("domcontentloaded");
 
@@ -181,6 +186,12 @@ test.describe("QA Dashboard - Run Detail Page", () => {
 
     // The page heading should still render
     await expect(page.locator("h1")).toContainText("Test Run Details");
+
+    // A failed read is repeated three times, over about 7 s, before the page
+    // says so.
+    await expect(
+      page.getByRole("alert").filter({ hasText: "This run was not found." })
+    ).toBeVisible({ timeout: 20000 });
   });
 
   test("should display heading and back button", async ({ page }) => {

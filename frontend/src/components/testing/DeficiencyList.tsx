@@ -74,14 +74,6 @@ export function DeficiencyList({ projectId, testRunId }: DeficiencyListProps) {
     setFilters((prev) => ({ ...prev, page: newPage }));
   };
 
-  const handleExport = async (format: "json" | "csv") => {
-    try {
-      await exportDeficiencies.mutateAsync({ filters, format });
-    } catch (error) {
-      console.error("Export failed:", error);
-    }
-  };
-
   if (isLoading) {
     return (
       <Card className="bg-surface-raised/50 border-border-subtle/50">
@@ -117,11 +109,14 @@ export function DeficiencyList({ projectId, testRunId }: DeficiencyListProps) {
             <Button
               size="sm"
               variant="outline"
-              onClick={() => handleExport("csv")}
+              onClick={() =>
+                exportDeficiencies.mutate({ filters, format: "csv" })
+              }
+              disabled={exportDeficiencies.isPending}
               className="border-border-default hover:border-brand-primary hover:text-brand-primary"
             >
               <Download className="w-4 h-4 mr-2" />
-              Export
+              {exportDeficiencies.isPending ? "Exporting…" : "Export"}
             </Button>
           </div>
         </div>

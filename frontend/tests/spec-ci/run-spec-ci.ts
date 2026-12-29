@@ -1002,9 +1002,6 @@ const GATED_SPECS = new Set<string>([
   // the page on its real (project-selected) render. routeForSpec maps this id
   // to /automation-builder/navigation-tests (slug != spec id).
   "navigation-test-generator",
-  // RequireProject-wrapped detail pages — need ?project=<fixture> to clear the gate.
-  "testing-run-detail",
-  "qa-dashboard-run-detail",
 ]);
 
 /**
