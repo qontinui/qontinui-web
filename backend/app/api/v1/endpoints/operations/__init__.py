@@ -186,6 +186,10 @@ _COORD_TIMEOUT = httpx.Timeout(5.0)
 # single-flight every 45s, so this is a longer hold, not more requests.
 _COORD_PR_LIST_TIMEOUT = httpx.Timeout(20.0, connect=5.0)
 
+#: The owner policy copy writes a whole policy corpus in one transaction, and
+#: an answer that is cut off leaves the operator not knowing whether it did.
+_COORD_POLICY_COPY_TIMEOUT = httpx.Timeout(45.0, connect=5.0)
+
 # Timeout for the slowest coord read: the recently-merged ROWS
 # (``GET /pr-merge/prs?include_merged=<hours>``). coord resolves a deploy
 # surface per repo and runs a git-ancestry probe per merged PR, so it is slow
@@ -15062,6 +15066,7 @@ async def copy_policies_from_owner(
         "/coord/prompt-document-owner-copy",
         body.model_dump(),
         tenant_id=tenant_id,
+        timeout=_COORD_POLICY_COPY_TIMEOUT,
     )
 
 

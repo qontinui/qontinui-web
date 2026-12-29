@@ -59,6 +59,9 @@ export function ownerCopySummary(status: OwnerCopyStatus): string | null {
   const waiting = docs.filter((d) => d.state === "awaiting_approval").length;
   const behind = docs.filter((d) => d.state === "behind").length;
   const edited = docs.filter((d) => d.state === "edited").length;
+  const apart = docs.filter(
+    (d) => d.state === "missing" || d.state === "not_following"
+  ).length;
   const readers = status.outside_reader_count ?? 0;
 
   if (!status.follows) {
@@ -73,15 +76,19 @@ export function ownerCopySummary(status: OwnerCopyStatus): string | null {
       "The policies here are no longer updated: people outside the owner's project can read them."
     );
   } else {
-    parts.push("The policies here follow the owner's current ones.");
+    parts.push(
+      apart > 0
+        ? `${docs.length - apart} of ${docs.length} policies here follow the owner's current ones.`
+        : "The policies here follow the owner's current ones."
+    );
     if (waiting > 0) {
       parts.push(
-        `${count(waiting, "change waits", "changes wait")} for your approval, because an agent made ${waiting === 1 ? "it" : "them"}.`
+        `${count(waiting, "policy waits", "policies wait")} for an administrator's approval, because an agent made the change.`
       );
     }
     if (behind > 0) {
       parts.push(
-        `${count(behind, "change arrives", "changes arrive")} within ten minutes.`
+        `${count(behind, "policy is", "policies are")} updated within ten minutes.`
       );
     }
   }
@@ -112,5 +119,10 @@ export function copyRefusal(message: string): string {
   if (message.includes("source_admin_required")) {
     return "Nothing was copied: only an administrator of the project these policies come from can copy them.";
   }
-  return `The policies were not copied: ${message}`;
+  if (/failed: 4\d\d\b/.test(message)) {
+    return `The policies were not copied: ${message}`;
+  }
+  // A timeout or a lost answer says nothing about the copy, which coord may
+  // have made. The list above is read again after every attempt.
+  return "No answer came back, so the policies may or may not have been copied. The list shows how they are now.";
 }

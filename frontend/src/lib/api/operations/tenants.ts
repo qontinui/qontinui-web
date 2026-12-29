@@ -360,7 +360,8 @@ export async function fetchPolicySource(): Promise<PolicySource | null> {
   try {
     const res = await httpClient.fetch(
       `${OPERATIONS_BASE}/tenants/policy-source`,
-      { idempotent: true }
+      // The dialog's Create button waits for this.
+      { idempotent: true, timeoutMs: 8_000 }
     );
     return res.ok ? ((await res.json()) as PolicySource) : null;
   } catch {

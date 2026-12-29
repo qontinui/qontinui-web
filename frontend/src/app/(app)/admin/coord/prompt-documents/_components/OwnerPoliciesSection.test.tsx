@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const status = vi.fn();
@@ -86,15 +86,39 @@ describe("OwnerPoliciesSection", () => {
     expect(onCopied).not.toHaveBeenCalled();
   });
 
-  it("shows nothing for an unrelated project and for a coord without it", async () => {
-    status.mockResolvedValueOnce({ follows: false, can_copy: false });
+  it.each([
+    [
+      "an unrelated project",
+      () => Promise.resolve({ follows: false, can_copy: false }),
+    ],
+    [
+      "a coord without the door",
+      () => Promise.reject(new Error("GET /x failed: 404 - ")),
+    ],
+  ])("shows nothing for %s", async (_what, answer) => {
+    status.mockImplementationOnce(answer);
     mount();
     await waitFor(() => expect(status).toHaveBeenCalled());
+    // The answer, and the render after it.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
     expect(screen.queryByTestId("owner-policies")).toBeNull();
-    status.mockRejectedValueOnce(new Error("GET /x failed: 404 - "));
+  });
+
+  it("does not claim that nothing was copied when no answer came", async () => {
+    status.mockResolvedValueOnce(served({})).mockResolvedValueOnce(served({}));
+    copy.mockRejectedValue(new Error("POST /x failed: 504 - timeout"));
+    const user = userEvent.setup();
     mount();
-    await waitFor(() => expect(status).toHaveBeenCalledTimes(2));
-    expect(screen.queryByTestId("owner-policies")).toBeNull();
+    await user.click(await screen.findByTestId("owner-policies-copy"));
+    // The read after the attempt fails too; the dialog and its text stay.
+    status.mockRejectedValue(new Error("GET /x failed: 504 - "));
+    await user.click(await screen.findByTestId("owner-policies-confirm"));
+    expect(
+      (await screen.findByTestId("owner-policies-refusal")).textContent
+    ).toContain("may or may not");
+    expect(screen.getByTestId("owner-policies-dialog")).toBeTruthy();
   });
 
   it("offers no button to someone who may not copy", async () => {
@@ -113,8 +137,14 @@ describe("ownerCopySummary", () => {
     expect(
       say({ documents: [doc("a", "awaiting_approval"), doc("b", "edited")] })
     ).toBe(
-      "The policies here follow the owner's current ones. 1 change waits for your approval, because an agent made it. 1 policy was edited here and stays as edited."
+      "The policies here follow the owner's current ones. 1 policy waits for an administrator's approval, because an agent made the change. 1 policy was edited here and stays as edited."
     );
+  });
+
+  it("does not count policies that are not followed as followed", () => {
+    expect(
+      say({ documents: [doc("a", "current"), doc("b", "missing")] })
+    ).toContain("1 of 2 policies here follow");
   });
 
   it("says that updates stopped rather than that they arrive", () => {
