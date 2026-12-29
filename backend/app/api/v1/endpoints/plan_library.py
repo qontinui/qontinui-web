@@ -1697,8 +1697,9 @@ def _resolve_tenant(
       way to stamp an arbitrary row ``ambiguous``. ``WorkArtifactUpsert``
       therefore carries no ``tenant_id`` field at all and ``extra="forbid"``
       422s one, exactly as it does for ``organization_id``. An operator edit
-      does not BLANK a tenant either — :func:`_settle_tenant` preserves what
-      the row already holds when a write asserts nothing.
+      does not BLANK a tenant either —
+      :func:`~app.crud.work_artifact._settle_tenant` preserves what the row
+      already holds when a write asserts nothing.
 
     A MALFORMED claim still 401s — that is ``tenant_id_optional``'s own
     posture, and it is the right one: silently filing a broken credential's

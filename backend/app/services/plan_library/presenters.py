@@ -25,7 +25,7 @@ def _actor(user: User) -> str:
 
 
 #: What :func:`_currency` needs, computed ONCE per response by
-#: :func:`status_currency_inputs`: the rendered scan-root rows grouped by
+#: :func:`~app.services.plan_scan_root_health.status_currency_inputs`: the rendered scan-root rows grouped by
 #: ``source_repo``, and the read-failure detail (``None`` when the read held).
 _CurrencyInputs = tuple[dict[str, list[ScanRootRow]], str | None]
 
@@ -60,7 +60,7 @@ def _work_unit_candidate(unit: crud.CandidateWorkUnit, now: datetime) -> PlanCan
 
     The row the union added: a plan coord holds work for and the library never
     captured a body of. Everything it carries came out of the SINGLE population
-    read (:meth:`_CoordProbe.candidate_units`), so rendering it costs no
+    read (:meth:`~app.services.plan_library.coord_probe._CoordProbe.candidate_units`), so rendering it costs no
     further coord traffic.
 
     Three fields are the honest part of this projection:
