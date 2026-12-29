@@ -460,24 +460,18 @@ async def test_a_jwks_key_that_is_no_rsa_public_key_is_refused(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("keys", [None, _KID, 7, {"kid": _KID}])
 async def test_a_jwks_whose_keys_is_no_array_is_unavailable_and_never_cached(
-    keys: Any, clock: _Clock
+    keys: Any,
 ) -> None:
     """A set whose ``keys`` is no array is no JWK Set, so the fetch failed,
-    and nothing is cached: once the failure's 10 s are over, the next request
-    fetches again. Before, a ``null`` ``keys`` was cached for the life of the
-    process as the fetch logged its size, and every later token was refused as
-    an unavailable JWKS."""
+    and nothing is cached: the next request fetches again. Before, a ``null``
+    ``keys`` was cached for the life of the process as the fetch logged its
+    size, and every later token was refused as an unavailable JWKS."""
     private, _ = _rsa_keypair()
     client = _FakeClient({"keys": keys})
     token = _mint(private, _id_token_claims())
     for _ in range(2):
         with pytest.raises(CognitoJWKSUnavailableError, match="'keys' is not an array"):
             await client.verify_token(token)
-    assert client.fetch_count == 1
-
-    clock.advance(10)
-    with pytest.raises(CognitoJWKSUnavailableError, match="'keys' is not an array"):
-        await client.verify_token(token)
     assert client.fetch_count == 2
 
 
@@ -810,6 +804,7 @@ def test_cognitos_client_runs_with_the_planned_bounds(
     assert client._fetch_wait_s == 5.0
     assert client._http_timeout_s == 10.0
     assert client._forced_cooldown_s == 30
+    assert client._hold_off_without_set is False
 
 
 @pytest.mark.asyncio
@@ -848,23 +843,37 @@ async def test_five_cold_requests_against_a_failing_cognito_make_one_fetch() -> 
 
 
 @pytest.mark.asyncio
-async def test_a_failed_fetch_is_remembered_for_ten_seconds(clock: _Clock) -> None:
+async def test_a_cold_client_fetches_again_right_after_a_failed_fetch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A refusal here is a 401, which the web app may read as the end of the
+    session, so one failed fetch after a restart holds nothing off."""
+    warnings: list[tuple[str, dict[str, Any]]] = []
+    monkeypatch.setattr(
+        cognito_jwks_module,
+        "logger",
+        SimpleNamespace(
+            info=lambda event, **fields: None,
+            warning=lambda event, **fields: warnings.append((event, fields)),
+        ),
+    )
     private, jwk = _rsa_keypair()
     client = _ScriptedClient({"keys": [jwk]})
     client.failure = _unreachable()
     token = _mint(private, _id_token_claims())
 
-    for _ in range(3):
+    for attempt in (1, 2):
         with pytest.raises(CognitoJWKSUnavailableError) as raised:
             await _within(client.verify_token(token))
         # The handlers log the transport class from the cause.
         assert isinstance(raised.value.__cause__, httpx.ConnectTimeout)
-    assert client.fetch_count == 1
+        assert client.fetch_count == attempt
+    assert [event for event, _ in warnings] == ["cognito_jwks_fetch_failed"] * 2
+    assert warnings[0][1]["cause"] == "ConnectTimeout"
 
-    clock.advance(10)
-    with pytest.raises(CognitoJWKSUnavailableError):
-        await _within(client.verify_token(token))
-    assert client.fetch_count == 2
+    client.failure = None
+    assert (await _within(client.verify_token(token)))["iss"] == _ISSUER
+    assert client.fetch_count == 3
 
 
 @pytest.mark.asyncio
@@ -920,7 +929,7 @@ async def test_an_unknown_kid_is_unavailable_while_the_last_fetch_failed(
 
     [(event, fields)] = warnings
     assert event == "cognito_jwks_refresh_failed"
-    assert fields["keys_age_s"] == 0
+    assert fields["jwks_age_s"] == 0
     assert fields["cause"] == "ConnectTimeout"
     assert "jwks_url" in fields and "issuer_setting" in fields
 
