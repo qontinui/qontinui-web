@@ -259,8 +259,14 @@ export interface SinkAttribution<E> {
    * Take the window of an attempt that is about to be retried. Its own entries
    * are discarded and late ones are handed back. Entries whose issuer took no
    * window are no attempt's noise, so they are returned for the final attempt.
+   * So are its own entries that `keep` accepts: a re-sampled route's window can
+   * hold findings of its FIRST visit, which this attempt did not cause.
    */
-  discardAttempt(specId: string, during: string): Promise<E[]>;
+  discardAttempt(
+    specId: string,
+    during: string,
+    keep?: (entry: E) => boolean
+  ): Promise<E[]>;
   /**
    * Hand back everything captured since the last window, with no page current.
    * Returns how many entries it took. `reprobe: false` keeps them all.
@@ -324,12 +330,12 @@ export function createSinkAttribution<E extends Attributed & object>(
       record(current, "current");
       return current;
     },
-    async discardAttempt(specId, during) {
+    async discardAttempt(specId, during, keep = () => false) {
       const window = cursor.next();
-      const own = window.filter((e) => e.specId === specId);
-      record(own, "retry_discarded");
+      const isNoise = (e: E): boolean => e.specId === specId && !keep(e);
+      record(window.filter(isNoise), "retry_discarded");
       const kept = await confirm(
-        window.filter((e) => e.specId !== specId),
+        window.filter((e) => !isNoise(e)),
         during
       );
       const { current, late } = assignToIssuer(kept, specId, ownerIds());

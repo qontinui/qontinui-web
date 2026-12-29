@@ -179,6 +179,20 @@ those routes' per-route attribution** (console + health). The gate still goes
 the rate-limit in the first place, `spec-ci.yml` serializes ALL runs to a
 single global concurrency lane.
 
+### When the renderer crashes
+
+A crashed page never recovers, so one Chromium crash used to fail every later
+spec and route, or hang the run. Both lanes now drive their page through
+`live-page.ts`: a crash ends the step at once, and the spec or route is visited
+once more on a fresh page. A second crash there gates it. In the spec lane that
+visit does not use up the retry for a structural miss. A crash whose retry
+passed is a workflow warning and is listed in the report's `rendererCrashes`.
+More than `MAX_RENDERER_CRASHES` in one run red it.
+
+A crash that lands after a visit has settled (while its findings are judged, or
+just before the next visit) does not repeat or gate that visit. It is still
+reported, and still counts towards `MAX_RENDERER_CRASHES`.
+
 ### Waiving a pre-existing crawl finding (baseline)
 
 Crawled routes have no spec file, so their waivers live in a single
