@@ -111,6 +111,7 @@ export function toVolumeReading(raw: unknown): VolumeReading | null {
     purpose: stringOrNull(raw.purpose),
     projected_danger:
       typeof raw.projected_danger === "boolean" ? raw.projected_danger : null,
+    read_only: typeof raw.read_only === "boolean" ? raw.read_only : null,
     inode_grade: toInodeGrade(raw.inode_grade),
     inodes_total: numberOrNull(raw.inodes_total),
     inodes_free: numberOrNull(raw.inodes_free),
@@ -667,4 +668,12 @@ export function resolveDeviceVolumes(
     };
   }
   return { state: "never_reported", deviceId: requestedDeviceId };
+}
+
+/** Whether the read answered with at least one volume, readable or not. */
+export function anyVolumeReported(fetched: VolumesFetch): boolean {
+  return (
+    fetched.state === "ok" &&
+    [...fetched.byDevice.values()].some((d) => d.volumes.length > 0)
+  );
 }

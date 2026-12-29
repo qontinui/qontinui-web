@@ -322,7 +322,9 @@ function VolumeRows({ volumes }: { volumes: VolumeReading[] }) {
                 aria-label={`${name}: ${pct}% free`}
               >
                 <div
-                  className={`h-full ${barColor}`}
+                  // The width is bytes used, near zero on a mount that is out
+                  // of inodes; a low volume always shows some of its colour.
+                  className={`h-full ${barColor} ${grade.lowOn ? "min-w-2" : ""}`}
                   style={{ width: `${Math.min(100, Math.max(0, 100 - pct))}%` }}
                 />
               </div>

@@ -58,6 +58,16 @@ describe("gradeVolume", () => {
     expect(gradeVolume(temp(unread)).bytes).toBeNull();
   });
 
+  it("never calls a read-only volume low on space", () => {
+    const full = { free_bytes: 0, inode_grade: "ok" } as const;
+    expect(gradeVolume(disk({ ...full, read_only: true })).lowOn).toBeNull();
+    for (const read_only of [false, null]) {
+      expect(gradeVolume(disk({ ...full, read_only })).lowOn).toBe(
+        "Low on space"
+      );
+    }
+  });
+
   it("grades a temp mount's bytes by coord's verdict, not the disk bands", () => {
     const small = { total_bytes: 4 * GIB, free_bytes: 3 * GIB };
     expect(gradeVolume(disk(small)).bytes).toBe("critical");

@@ -5,6 +5,7 @@ import {
   MachineCard,
   runnerHealthState,
 } from "./MachineCard";
+import { FixedPresentationMode } from "@/components/presentation/PresentationModeProvider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { MachineGroup, SymbolClaim, VolumeReading } from "./types";
 import type { MachineMaintenanceView } from "./maintenanceWindow";
@@ -355,6 +356,42 @@ describe("MachineCard — inodes", () => {
       "Inodes unknown: this filesystem reports no inode limit"
     );
     expect(row.textContent).not.toMatch(/0% used|Low on/);
+  });
+
+  it("shows some red when almost no bytes are used", () => {
+    const fill = rowFor({ free_bytes: TMP.total_bytes }).querySelector(
+      ".bg-red-500"
+    )!;
+    expect((fill as HTMLElement).style.width).toBe("0%");
+    expect(fill.classList.contains("min-w-2")).toBe(true);
+  });
+
+  it("drops the mount and the runner's reason while presenting", () => {
+    const { container } = render(
+      <TooltipProvider>
+        <FixedPresentationMode presenting>
+          <MachineCard
+            machine={baseGroup({
+              volumes: {
+                state: "reported",
+                deviceId: "00000000-0000-0000-0000-000000000001",
+                volumes: [
+                  {
+                    ...TMP,
+                    volume: "/srv/acme (mount unresolved)",
+                    inode_grade: "unknown",
+                    inodes_unknown_reason: "no mount for /srv/acme",
+                  },
+                ],
+              },
+            })}
+          />
+        </FixedPresentationMode>
+      </TooltipProvider>
+    );
+    const row = container.querySelector("[data-volume-severity]")!;
+    expect(row.textContent).toContain("Inodes unknown");
+    expect(row.outerHTML).not.toContain("acme");
   });
 });
 

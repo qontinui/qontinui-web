@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  anyVolumeReported,
   DEVICE_VOLUMES_NOT_YET_READ,
   groupFlatRows,
   indexDeviceVolumes,
@@ -622,6 +623,20 @@ describe("tightestVolume", () => {
     expect(tightestVolume(indexDeviceVolumes(parsed.devices))?.volume).toBe(
       "/"
     );
+  });
+
+  it("tells unreadable rows from no rows", () => {
+    const fetched = (volumes: DeviceVolumes["volumes"]) =>
+      indexDeviceVolumes([{ device_id: DEVICE, hostname: null, volumes }]);
+    const unread = toVolumeReading({
+      volume: "/",
+      total_bytes: 0,
+      free_bytes: 0,
+    })!;
+    expect(tightestVolume(fetched([unread]))).toBeNull();
+    expect(anyVolumeReported(fetched([unread]))).toBe(true);
+    expect(anyVolumeReported(fetched([]))).toBe(false);
+    expect(anyVolumeReported(VOLUMES_NOT_YET_READ)).toBe(false);
   });
 
   it("returns null (→ unknown) when the read did not answer", () => {

@@ -8,12 +8,12 @@ import type { VolumeReading } from "./types";
 export function VolumeInodeLine({
   volume,
   grade,
-  withReason = true,
+  withReason,
 }: {
   volume: VolumeReading;
   grade: VolumeGrade;
   /** `false` in presentation mode: the reason is text a runner wrote. */
-  withReason?: boolean;
+  withReason: boolean;
 }) {
   return (
     <p className="text-[11px] text-muted-foreground" data-volume-inodes>
