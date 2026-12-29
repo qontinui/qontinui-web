@@ -363,6 +363,51 @@ async def test_coords_kid_under_an_rs256_header_is_401_not_a_500(
     assert exc.value.status_code == 401
 
 
+class _UnreachableJWKSClient(CoordJWKSClient):
+    """The real verifier whose every key fetch fails, and is counted."""
+
+    def __init__(self) -> None:
+        super().__init__(coord_url="http://coord.test")
+        self.fetches = 0
+
+    async def _fetch_jwks(self) -> dict[str, Any]:
+        self.fetches += 1
+        raise CoordJWKSUnavailableError("coord does not answer")
+
+
+@pytest.mark.asyncio
+async def test_a_cognito_bearer_resolves_the_operator_while_coords_keys_are_unreachable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Runs the REAL verifier. Every bearer reaches it first, and a Cognito
+    ``kid`` is one coord never mints, so it is refused before any key read and
+    falls through to the operator path whether or not coord's key endpoint
+    answers. It used to force a fetch, and answer 503 when that failed."""
+    header = _b64url(
+        json.dumps({"alg": "RS256", "kid": "aB3/cognito+pool+key="}).encode()
+    )
+    payload = _b64url(json.dumps({"token_use": "access"}).encode())
+    client = _UnreachableJWKSClient()
+    monkeypatch.setattr(memory_ep, "coord_jwks_client", client)
+    tenant_id, user_id = uuid4(), uuid4()
+    identity = MagicMock()
+    identity.home_tenant_id = tenant_id
+    monkeypatch.setattr(
+        memory_ep, "get_coord_identity", AsyncMock(return_value=identity)
+    )
+
+    principal = await memory_ep.get_memory_tenant(
+        request=MagicMock(),
+        user=_user(user_id),
+        credentials=_creds(f"{header}.{payload}.{_b64url(b'signature')}"),
+    )
+
+    assert principal.actor == "operator"
+    assert principal.tenant_id == tenant_id
+    assert principal.user_id == user_id
+    assert client.fetches == 0
+
+
 # ---------------------------------------------------------------------------
 # WHICH coord failures fall through to Cognito, and which stop here.
 #

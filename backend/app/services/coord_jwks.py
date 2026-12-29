@@ -172,12 +172,12 @@ def kid_outside_coord_family(token: str) -> bool:
 
     Header-only and signature-unverified, so it can only REFUSE: such a token
     is not a coord token whatever else is true of it (a Cognito token that
-    did not resolve, typically), and a caller that reads one bearer as either
-    family answers it as an unauthenticated request instead of verifying it.
-    Verifying it would cost a forced JWKS re-fetch (an unknown ``kid``) and
-    end in :class:`CoordTokenForeignIssuerError`, whose terminal callers log
-    the ``coord_identity_mismatch`` wiring alarm — an alarm about a token
-    minted by ANOTHER coord, which this is not.
+    did not resolve, typically). :meth:`CoordJWKSClient.verify_token` refuses
+    it before any key read, as :class:`CoordTokenForeignIssuerError`, whose
+    terminal callers log the ``coord_identity_mismatch`` wiring alarm — an
+    alarm about a token minted by ANOTHER coord, which this is not. So a
+    caller that reads one bearer as either family asks here first and answers
+    such a token as an unauthenticated request instead of verifying it.
 
     ``False`` when the header does not parse or names no ``kid``: that is not
     a statement about anyone's key, so the verifier gives its own answer.
@@ -230,7 +230,9 @@ class CoordTokenNotYetValidError(CoordTokenInvalidError):
 
 
 class CoordTokenForeignIssuerError(CoordTokenInvalidError):
-    """No key in the configured coord's JWKS carries the token's ``kid``.
+    """No key in the configured coord's JWKS carries the token's ``kid``, or
+    the ``kid`` is outside the family coord mints, which is refused before any
+    key read (:func:`kid_outside_coord_family`).
 
     Called out separately because the historical failure was the
     opposite — coord stamped one hardcoded ``kid`` on every deployment's
@@ -242,13 +244,15 @@ class CoordTokenForeignIssuerError(CoordTokenInvalidError):
     **Not inherently a fault.** For a caller that treats a rejection as
     terminal (``deps``, ``devices_ws``) this arm means the token was
     minted by a different coord than ``coord_device_base()`` points at —
-    a deployment-wiring bug worth an alarm. But ``memory`` verifies every
-    bearer here purely to decide whether it is coord-signed at all, and a
-    Cognito token legitimately lands in this arm on the way to a
-    SUCCESSFUL request. So this class carries the facts (``coord_url`` /
-    ``served_kids``) and the terminal callers decide whether to raise the
-    alarm — logging at the raise site would fire on routine successful
-    traffic and bury the one line that matters.
+    a deployment-wiring bug worth an alarm. (A ``kid`` outside coord's
+    family was minted by no coord; those callers still log the alarm for
+    it, as they did when the key lookup was what refused it.) But
+    ``memory`` verifies every bearer here purely to decide whether it is
+    coord-signed at all, and a Cognito token legitimately lands in this arm
+    on the way to a SUCCESSFUL request. So this class carries the facts
+    (``coord_url`` / ``served_kids``) and the terminal callers decide whether
+    to raise the alarm — logging at the raise site would fire on routine
+    successful traffic and bury the one line that matters.
     """
 
     def __init__(
@@ -258,6 +262,23 @@ class CoordTokenForeignIssuerError(CoordTokenInvalidError):
         self.coord_url = coord_url
         self.token_kid = token_kid
         self.served_kids = served_kids
+
+
+def _named_served_kids(jwks: dict[str, Any] | None) -> tuple[list[str], int]:
+    """The kids ``jwks`` names, bounded for a refusal and its ``served_kids``
+    log field (see ``_MAX_SERVED_KIDS``), and how many more it names.
+
+    A served kid that is no string is named in its ``reprlib`` form, which
+    bounds its depth as well as its length; no token's kid can equal one, since
+    the header's kid is read as a string.
+    """
+    entries = jwks.get("keys", []) if jwks else []
+    served_all = [k.get("kid") for k in entries if k.get("kid")]
+    served = [
+        (s if isinstance(s, str) else reprlib.repr(s))[:_MAX_KID_CHARS]
+        for s in served_all[:_MAX_SERVED_KIDS]
+    ]
+    return served, len(served_all) - len(served)
 
 
 def describe_token_rejection(exc: CoordTokenInvalidError) -> str:
@@ -612,7 +633,29 @@ class CoordJWKSClient(JWKSCache[CoordJWKSUnavailableError]):
                 ``kid`` not in it while coord could not be asked.
             CoordTokenInvalidError: Token failed signature / claim
                 validation (bad signature, expired, malformed, etc.).
+            CoordTokenForeignIssuerError: (a ``CoordTokenInvalidError``) no
+                served key carries the ``kid``. A ``kid`` outside coord's
+                family raises it before any key read, so it costs no fetch
+                and is answered while coord's key endpoint does not answer.
         """
+        # A kid coord never mints (a Cognito bearer handed to a door that also
+        # reads device tokens, typically) is refused here: no fetch can turn up
+        # a key for it. A header that does not parse, or names no kid, says
+        # nothing about anyone's key and takes the path below.
+        if kid_outside_coord_family(token):
+            foreign = str(pyjwt.get_unverified_header(token)["kid"])[:_MAX_KID_CHARS]
+            served, _ = _named_served_kids(self._jwks)
+            # The message cuts the kid's repr as well: a character repr
+            # escapes takes up to ten characters there.
+            raise CoordTokenForeignIssuerError(
+                f"kid={repr(foreign)[: _MAX_KID_CHARS + 2]} is no coord key id "
+                f"(every one starts {COORD_KID_PREFIX!r}), so the coord at "
+                f"{self._coord_url} did not sign this token",
+                coord_url=self._coord_url,
+                token_kid=foreign,
+                served_kids=served,
+            )
+
         # One wait bound over both key reads (the second follows a kid miss).
         async with self._bounded_key_reads(url=self._jwks_url):
             try:
@@ -665,15 +708,7 @@ class CoordJWKSClient(JWKSCache[CoordJWKSUnavailableError]):
                 )
 
         if jwk_dict is None:
-            # A served kid that is no string is named in its ``reprlib`` form,
-            # which bounds its depth as well as its length; no token's kid can
-            # equal one, since the header's kid is read as a string above.
-            served_all = [k.get("kid") for k in jwks.get("keys", []) if k.get("kid")]
-            served = [
-                (s if isinstance(s, str) else reprlib.repr(s))[:_MAX_KID_CHARS]
-                for s in served_all[:_MAX_SERVED_KIDS]
-            ]
-            unnamed = len(served_all) - len(served)
+            served, unnamed = _named_served_kids(jwks)
             more = f" and {unnamed} more" if unnamed else ""
             raise CoordTokenForeignIssuerError(
                 f"no JWK with kid={kid!r} in the JWKS served by "
