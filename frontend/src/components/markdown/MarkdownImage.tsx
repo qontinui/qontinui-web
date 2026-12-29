@@ -10,10 +10,12 @@ const subscribeToNothing = () => () => {};
 export function MarkdownImage({
   src,
   alt,
+  title,
   inLink,
 }: {
   src: string | undefined;
   alt: string | undefined;
+  title: string | undefined;
   /** The image is inside a link, which cannot hold another one. */
   inLink: boolean;
 }) {
@@ -30,7 +32,7 @@ export function MarkdownImage({
   const origins = storageImageOrigins();
   if (isAllowedImageSrc(src, site ? [site, ...origins] : origins)) {
     // eslint-disable-next-line @next/next/no-img-element -- markdown content, sizes unknown
-    return <img src={src} alt={alt ?? ""} />;
+    return <img src={src} alt={alt ?? ""} title={title} />;
   }
   const label = alt ? `Image: ${alt}` : "External image";
   if (inLink) return <span>{label}</span>;

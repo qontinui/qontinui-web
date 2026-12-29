@@ -117,6 +117,11 @@ describe("Markdown", () => {
     expect(imagesIn(container)).toEqual([]);
   });
 
+  it("keeps an image's title", () => {
+    const { container } = render(<Markdown>{'![a](/a.png "Fig 1")'}</Markdown>);
+    expect(container.querySelector("img")?.title).toBe("Fig 1");
+  });
+
   it("renders tables without being asked", () => {
     const { container } = render(<Markdown>{"|a|\n|-|\n|b|"}</Markdown>);
     expect(container.querySelector("table")).not.toBeNull();

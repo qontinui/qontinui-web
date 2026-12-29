@@ -777,7 +777,10 @@ describe("a content-security-policy violation", () => {
     document.dispatchEvent(violation("report"));
     await settle();
     expect(kinds()).toEqual(["page_view", "csp_violation"]);
-    expect(net.inhouse[1]!.event.request_host).toBe("tracker.example");
+    expect(net.inhouse[1]!.event).toMatchObject({
+      request_host: "tracker.example",
+      failure_class: "report_only",
+    });
     expect(net.inhouse[1]!.init.body).not.toContain("secret");
     expect(net.sentry).toEqual([]);
 
@@ -785,6 +788,7 @@ describe("a content-security-policy violation", () => {
     document.dispatchEvent(violation("enforce", "https://other.example/p.gif"));
     await settle();
     expect(kinds()).toEqual(["page_view", "csp_violation", "csp_violation"]);
+    expect(net.inhouse[2]!.event.failure_class).toBe("opaque");
     expect(net.sentry).toHaveLength(1);
   });
 });
