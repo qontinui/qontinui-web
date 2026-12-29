@@ -1,7 +1,7 @@
 """overview.vendors — the Anthropic cost-report connector is removed
 
 Revision ID: overview_11_no_anthropic_connector
-Revises: overview_10_spend_zero_limits
+Revises: coord_harness_01
 Create Date: 2026-12-25
 
 Plan ``2026-12-07-provider-reported-spend-collection-successor``, Phase 12:
@@ -26,7 +26,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "overview_11_no_anthropic_connector"
-down_revision: str | Sequence[str] | None = "overview_10_spend_zero_limits"
+down_revision: str | Sequence[str] | None = "coord_harness_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
