@@ -191,11 +191,11 @@ function VolumeRow({ reading }: { reading: VolumeReading }) {
         </span>
       </div>
       <div className="h-2 rounded-full bg-muted overflow-hidden">
-        {/* A percentage that could not be computed draws NO bar — a
-            zero-width bar and a genuinely full disk would look identical. */}
+        {/* A percentage that could not be computed draws NO bar. The width is
+            bytes free, so a full disk keeps a sliver of red to differ. */}
         {pct === null ? null : (
           <div
-            className={`h-full rounded-full ${barColor}`}
+            className={`h-full rounded-full ${barColor} ${grade.lowOn ? "min-w-2" : ""}`}
             style={{ width: `${Math.max(0, Math.min(100, pct))}%` }}
           />
         )}

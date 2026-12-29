@@ -60,7 +60,12 @@ describe("gradeVolume", () => {
 
   it("never calls a read-only volume low on space", () => {
     const full = { free_bytes: 0, inode_grade: "ok" } as const;
-    expect(gradeVolume(disk({ ...full, read_only: true })).lowOn).toBeNull();
+    expect(gradeVolume(disk({ ...full, read_only: true }))).toEqual({
+      bytes: "ok",
+      inodes: "ok",
+      worst: "ok",
+      lowOn: null,
+    });
     for (const read_only of [false, null]) {
       expect(gradeVolume(disk({ ...full, read_only })).lowOn).toBe(
         "Low on space"
