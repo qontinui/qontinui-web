@@ -3,21 +3,13 @@
 import React from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Map,
-  MapPin,
-  Type,
-  Image as ImageIcon,
-  Target,
-  Accessibility,
-} from "lucide-react";
+import { Map, MapPin, Type, Image as ImageIcon, Target } from "lucide-react";
 import { StateHeader } from "./StateHeader";
 import { StateImageTab } from "./StateImageTab";
 import { RegionsTab } from "./RegionsTab";
 import { LocationsTab } from "./LocationsTab";
 import { StringsTab } from "./StringsTab";
 import { TransitionsTab } from "./TransitionsTab";
-import { AccessibilityTab } from "./AccessibilityTab";
 import type { StatePropertiesPanelProps } from "./types";
 
 export function StatePropertiesPanel({
@@ -53,7 +45,7 @@ export function StatePropertiesPanel({
           defaultValue="images"
           className="flex-1 flex flex-col min-h-0 rounded-lg bg-surface-raised overflow-hidden"
         >
-          <TabsList className="grid w-full grid-cols-6 h-10 bg-surface-raised/80 p-1 rounded-none">
+          <TabsList className="grid w-full grid-cols-5 h-10 bg-surface-raised/80 p-1 rounded-none">
             <TabsTrigger
               value="images"
               className="text-xs flex items-center justify-center data-[state=active]:bg-brand-primary/20 data-[state=active]:text-brand-primary data-[state=active]:border data-[state=active]:border-brand-primary/50 data-[state=inactive]:text-text-muted transition-all"
@@ -77,12 +69,6 @@ export function StatePropertiesPanel({
               className="text-xs flex items-center justify-center data-[state=active]:bg-[#FFD700]/20 data-[state=active]:text-[#FFD700] data-[state=active]:border data-[state=active]:border-[#FFD700]/50 data-[state=inactive]:text-text-muted transition-all"
             >
               <Type className="w-4 h-4" />
-            </TabsTrigger>
-            <TabsTrigger
-              value="accessibility"
-              className="text-xs flex items-center justify-center data-[state=active]:bg-purple-500/20 data-[state=active]:text-purple-500 data-[state=active]:border data-[state=active]:border-purple-500/50 data-[state=inactive]:text-text-muted transition-all"
-            >
-              <Accessibility className="w-4 h-4" />
             </TabsTrigger>
             <TabsTrigger
               value="transitions"
@@ -126,9 +112,6 @@ export function StatePropertiesPanel({
             updateString={updateString}
             removeString={removeString}
           />
-
-          {/* Accessibility Tab */}
-          <AccessibilityTab state={state} />
 
           {/* Transitions Tab */}
           <TransitionsTab

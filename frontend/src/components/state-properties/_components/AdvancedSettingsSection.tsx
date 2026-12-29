@@ -2,7 +2,6 @@
 
 import React from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import {
@@ -12,14 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Plus,
-  Trash2,
-  ChevronDown,
-  ChevronRight,
-  Link2,
-  Accessibility,
-} from "lucide-react";
+import { Plus, Trash2, ChevronDown, ChevronRight, Link2 } from "lucide-react";
 import { MonitorSelector } from "@/components/monitor-selector";
 import type { State, StateImage, Pattern } from "@/stores/automation";
 
@@ -181,11 +173,7 @@ export function AdvancedSettingsSection({
               value={stateImage.searchMode || "default"}
               onValueChange={(value) =>
                 updateStateImage(index, {
-                  searchMode: value as
-                    | "default"
-                    | "rag"
-                    | "template"
-                    | "accessibility",
+                  searchMode: value as "default" | "rag" | "template",
                 })
               }
             >
@@ -196,129 +184,16 @@ export function AdvancedSettingsSection({
                 <SelectItem value="default">Default (Image Pattern)</SelectItem>
                 <SelectItem value="rag">RAG (Vector Search)</SelectItem>
                 <SelectItem value="template">Template Matching</SelectItem>
-                <SelectItem value="accessibility">
-                  Accessibility (Ref-based)
-                </SelectItem>
               </SelectContent>
             </Select>
             <p className="text-xs text-text-muted italic">
-              {stateImage.searchMode === "accessibility"
-                ? "Using accessibility ref for element targeting"
-                : stateImage.searchMode === "rag"
-                  ? "Using vector similarity search"
-                  : stateImage.searchMode === "template"
-                    ? "Using template matching"
-                    : "Using default image pattern matching"}
+              {stateImage.searchMode === "rag"
+                ? "Using vector similarity search"
+                : stateImage.searchMode === "template"
+                  ? "Using template matching"
+                  : "Using default image pattern matching"}
             </p>
           </div>
-
-          {/* Accessibility Selector (only show if accessibility mode) */}
-          {stateImage.searchMode === "accessibility" && (
-            <div className="space-y-2 pb-2 border-b border-purple-500/30 bg-purple-500/5 p-2 rounded">
-              <div className="flex items-center gap-2">
-                <Accessibility className="w-3 h-3 text-purple-500" />
-                <Label className="text-xs text-purple-400">
-                  Accessibility Selector
-                </Label>
-              </div>
-              <div className="space-y-2">
-                <div className="space-y-1">
-                  <Label className="text-xs text-text-muted">
-                    Ref (e.g., @e1, @e2)
-                  </Label>
-                  <Input
-                    placeholder="@e1"
-                    value={stateImage.accessibilitySelector?.ref || ""}
-                    onChange={(e) =>
-                      updateStateImage(index, {
-                        accessibilitySelector: {
-                          ...stateImage.accessibilitySelector,
-                          ref: e.target.value || undefined,
-                        },
-                      })
-                    }
-                    className="h-7 text-xs bg-surface-canvas font-mono"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs text-text-muted">
-                    Role (e.g., button, textbox)
-                  </Label>
-                  <Input
-                    placeholder="button"
-                    value={
-                      Array.isArray(stateImage.accessibilitySelector?.role)
-                        ? stateImage.accessibilitySelector.role.join(", ")
-                        : stateImage.accessibilitySelector?.role || ""
-                    }
-                    onChange={(e) =>
-                      updateStateImage(index, {
-                        accessibilitySelector: {
-                          ...stateImage.accessibilitySelector,
-                          role: e.target.value || undefined,
-                        },
-                      })
-                    }
-                    className="h-7 text-xs bg-surface-canvas"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs text-text-muted">
-                    Name (exact match)
-                  </Label>
-                  <Input
-                    placeholder="Submit"
-                    value={stateImage.accessibilitySelector?.name || ""}
-                    onChange={(e) =>
-                      updateStateImage(index, {
-                        accessibilitySelector: {
-                          ...stateImage.accessibilitySelector,
-                          name: e.target.value || undefined,
-                        },
-                      })
-                    }
-                    className="h-7 text-xs bg-surface-canvas"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs text-text-muted">
-                    Name Contains
-                  </Label>
-                  <Input
-                    placeholder="Log"
-                    value={stateImage.accessibilitySelector?.nameContains || ""}
-                    onChange={(e) =>
-                      updateStateImage(index, {
-                        accessibilitySelector: {
-                          ...stateImage.accessibilitySelector,
-                          nameContains: e.target.value || undefined,
-                        },
-                      })
-                    }
-                    className="h-7 text-xs bg-surface-canvas"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs text-text-muted">
-                    Automation ID (data-testid)
-                  </Label>
-                  <Input
-                    placeholder="submit-button"
-                    value={stateImage.accessibilitySelector?.automationId || ""}
-                    onChange={(e) =>
-                      updateStateImage(index, {
-                        accessibilitySelector: {
-                          ...stateImage.accessibilitySelector,
-                          automationId: e.target.value || undefined,
-                        },
-                      })
-                    }
-                    className="h-7 text-xs bg-surface-canvas"
-                  />
-                </div>
-              </div>
-            </div>
-          )}
 
           {/* StateImage-level Similarity Override (optional) */}
           <div className="space-y-1">
