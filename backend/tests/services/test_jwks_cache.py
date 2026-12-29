@@ -432,7 +432,7 @@ async def test_the_wait_bound_covers_both_key_reads() -> None:
 
     started = time.monotonic()
     with pytest.raises(CoordJWKSUnavailableError) as raised:
-        await _within(client.verify_token(_unknown_kid_token()))
+        await _within(client.verify_token(_unknown_kid_token()), 10)
     assert time.monotonic() - started < 2.8
     assert isinstance(raised.value.__cause__, TimeoutError)
     assert client.fetch_count == 2
