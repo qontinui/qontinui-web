@@ -20,11 +20,10 @@ database_backup.sql
 htmlcov/
 .pytest_cache/
 .mypy_cache/
-# Stray lockfiles from scratch envs stay out; the two the build reads are
+# Stray lockfiles from scratch envs stay out; the one the build reads is
 # tracked and must NOT be ignored (see the tracked-file gate in
 # scripts/ci/check_tracked_ignored.py).
 poetry.lock
-!/poetry.lock
 !/backend/poetry.lock
 
 # Keep ad-hoc/local backend scripts out, but NOT the tracked ones.
