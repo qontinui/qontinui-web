@@ -29,6 +29,7 @@ export function GeneratePanelFooter({
     <div className="shrink-0 border-t border-zinc-800 bg-zinc-900/50 px-6 py-3 min-h-[60px]">
       <div className="max-w-3xl mx-auto flex items-center gap-3">
         <Button
+          data-ui-bridge-id="workflow-builder.generate"
           onClick={onGenerate}
           disabled={
             !canGenerate || submittingAction !== null || refusal !== null
@@ -48,6 +49,7 @@ export function GeneratePanelFooter({
               : "Generate"}
         </Button>
         <Button
+          data-ui-bridge-id="workflow-builder.generate-and-run"
           variant="outline"
           onClick={onGenerateAndRun}
           disabled={

@@ -9,18 +9,23 @@
     "deliberately excluded.",
     "",
     "contrast_meets_wcag is asserted ONLY on elements with DECLARED fg+bg colors",
-    "(button-generate-0, button-search-k); on sampled-color elements it would fail",
-    "spuriously. button-generate-0 is the Stage-A contrast fix (was 3.34:1, now",
-    "white-on-#3573bd = 4.84:1) — this assertion locks that fix in."
+    "(workflow-builder.generate, button-search-k); on sampled-color elements it would fail",
+    "spuriously. workflow-builder.generate is the Stage-A contrast fix (was 3.34:1, now",
+    "white-on-#3573bd = 4.84:1) — this assertion locks that fix in. It checks the",
+    "declared colours only: the evaluator ignores opacity, so it says nothing about",
+    "the dimmed disabled state.",
+    "",
+    "The two Generate buttons carry authored data-ui-bridge-id stamps: a derived id",
+    "comes from `title`, which holds runtime state (the refusal reason)."
   ],
   "assertions": [
     { "type": "no_clipping" },
-    { "type": "no_overlap", "elements": ["workflow-list-sidebar", "button-generate-0"] },
-    { "type": "no_overlap", "elements": ["button-generate-0", "button-generate-run-1"] },
+    { "type": "no_overlap", "elements": ["workflow-list-sidebar", "workflow-builder.generate"] },
+    { "type": "no_overlap", "elements": ["workflow-builder.generate", "workflow-builder.generate-and-run"] },
     { "type": "no_overlap", "elements": ["input-search", "button-new-workflow"] },
-    { "type": "text_fits_container", "element": "button-generate-0" },
+    { "type": "text_fits_container", "element": "workflow-builder.generate" },
     { "type": "text_fits_container", "element": "button-new-workflow" },
-    { "type": "contrast_meets_wcag", "element": "button-generate-0", "level": "aa" },
+    { "type": "contrast_meets_wcag", "element": "workflow-builder.generate", "level": "aa" },
     { "type": "contrast_meets_wcag", "element": "button-search-k", "level": "aa" },
     { "type": "no_layout_shift_since", "baseline": "build-workflows" }
   ]
