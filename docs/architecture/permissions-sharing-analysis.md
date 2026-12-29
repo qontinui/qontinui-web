@@ -14,7 +14,6 @@ The permission system demonstrates a solid foundation with well-structured datab
 ✅ Resource locking for concurrent editing protection
 ✅ Time-based access control with expiration
 ✅ Optimized single-query permission resolution
-✅ Real-time WebSocket notifications for collaboration
 
 **Critical Weaknesses:**
 ⚠️ Missing permission checks on 3 critical endpoints

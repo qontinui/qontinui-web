@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiClient } from "@/lib/api-client";
 import { RunnerWebSocket } from "@/lib/runner-websocket";
 import { createSyncWebSocketClient } from "@/lib/sync/sync-websocket";
-import { WebSocketCollaborationService } from "@/services/collaboration/websocket-collaboration-service";
 import { ExecutionWebSocket } from "@/services/execution-websocket";
 import { WS_BEARER_SUBPROTOCOL, openBearerWebSocket } from "./ws-bearer";
 
@@ -92,15 +91,6 @@ describe("every client opens with the subprotocol bearer and a token-free URL", 
         const client = createSyncWebSocketClient();
         client.setAuthToken(TOKEN);
         client.connect("p1");
-      },
-    ],
-    [
-      "WebSocketCollaborationService",
-      () => {
-        void new WebSocketCollaborationService({
-          projectId: "p1",
-          token: TOKEN,
-        }).connect();
       },
     ],
     [

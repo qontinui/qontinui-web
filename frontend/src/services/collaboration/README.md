@@ -1,6 +1,6 @@
 # Collaboration Services
 
-Comprehensive collaboration features for qontinui-web, enabling real-time team collaboration on projects.
+Comprehensive collaboration features for qontinui-web, covering organizations, project sharing, locks, comments and activity.
 
 ## Overview
 
@@ -11,7 +11,6 @@ The collaboration services provide:
 - **Edit Locking** - Prevent concurrent modifications with resource locking
 - **Comments & Discussions** - Threaded comments with mentions and reactions
 - **Activity Tracking** - Audit log of all project activities
-- **Real-time Sync** - WebSocket-based real-time updates and presence
 
 ## Services
 
@@ -165,75 +164,6 @@ const workflowActivity = await activityService.getResourceActivity(
   "workflow",
   workflowId
 );
-
-// Subscribe to real-time updates
-const subscription = activityService.subscribeToActivity(
-  projectId,
-  (activity) => {
-    console.log("New activity:", activity);
-  }
-);
-
-// Unsubscribe when done
-subscription.unsubscribe();
-```
-
-### WebSocketCollaborationService
-
-Real-time collaboration features via WebSocket.
-
-```typescript
-import { WebSocketCollaborationService } from "@/services/collaboration";
-
-// Create and connect
-const wsService = new WebSocketCollaborationService(
-  {
-    projectId,
-    token: accessToken,
-  },
-  {
-    onPresenceUpdate: (presence) => {
-      console.log(`${presence.user_name} is ${presence.status}`);
-    },
-    onCursorMove: (data) => {
-      console.log(`${data.user_name} moved cursor to`, data.x, data.y);
-    },
-    onLockUpdate: (data) => {
-      console.log("Lock update:", data.lock, data.action);
-    },
-    onResourceUpdate: (data) => {
-      console.log("Resource updated:", data.resource_type, data.resource_id);
-    },
-    onCommentAdded: (comment) => {
-      console.log("New comment:", comment);
-    },
-    onActivityUpdate: (activity) => {
-      console.log("New activity:", activity);
-    },
-    onConnect: () => {
-      console.log("Connected to collaboration server");
-    },
-    onDisconnect: (reason) => {
-      console.log("Disconnected:", reason);
-    },
-  }
-);
-
-await wsService.connect();
-
-// Send presence updates
-wsService.sendPresenceUpdate("active", "workflow-123");
-
-// Share cursor position
-wsService.sendCursorPosition(250, 350, "canvas-viewport");
-
-// Notify about resource changes
-wsService.sendResourceUpdate("workflow", workflowId, {
-  name: "Updated Workflow",
-});
-
-// Disconnect when done
-wsService.disconnect();
 ```
 
 ## Usage Patterns
@@ -246,7 +176,6 @@ import {
   lockService,
   commentService,
   activityService,
-  WebSocketCollaborationService,
 } from "@/services/service-factory";
 
 // 1. Check permissions
@@ -262,39 +191,14 @@ if (!canEdit) {
 // 2. Acquire lock
 const lock = await lockService.acquireLock(projectId, "workflow", workflowId);
 
-// 3. Set up real-time collaboration
-const wsService = new WebSocketCollaborationService(
-  { projectId, token: accessToken },
-  {
-    onResourceUpdate: (data) => {
-      // Handle remote changes
-      if (data.resource_id === workflowId) {
-        mergeRemoteChanges(data.changes);
-      }
-    },
-    onLockUpdate: (data) => {
-      // Update UI when locks change
-      if (data.action === "acquired") {
-        showLockedIndicator(data.lock);
-      }
-    },
-  }
-);
-
-await wsService.connect();
-
-// 4. Make changes
+// 3. Make changes
 const changes = updateWorkflow(workflow);
 
-// 5. Track activity
+// 4. Track activity
 await activityService.trackUpdate(projectId, "workflow", workflowId, changes);
 
-// 6. Notify others via WebSocket
-wsService.sendResourceUpdate("workflow", workflowId, changes);
-
-// 7. Cleanup
+// 5. Release the lock
 await lockService.releaseLock(lock.id);
-wsService.disconnect();
 ```
 
 ### Organization-wide Project Sharing
@@ -423,9 +327,8 @@ import type {
 2. **Acquire locks** before editing shared resources
 3. **Release locks** promptly when done editing
 4. **Track activities** for important changes (automatic in most cases)
-5. **Use WebSocket service** for real-time collaboration features
-6. **Handle errors gracefully** and show appropriate UI feedback
-7. **Clean up resources** (subscriptions, WebSocket connections) when components unmount
+5. **Handle errors gracefully** and show appropriate UI feedback
+6. **Clean up resources** (locks) when components unmount
 
 ## Backend Requirements
 
@@ -436,6 +339,5 @@ These services require corresponding backend endpoints:
 - `/api/v1/projects/{id}/locks` - Lock management
 - `/api/v1/projects/{id}/comments` - Comments
 - `/api/v1/projects/{id}/activity` - Activity tracking
-- `/api/v1/projects/{id}/collaboration/ws` - WebSocket endpoint
 
 Ensure the backend implements these endpoints with proper authentication and authorization.

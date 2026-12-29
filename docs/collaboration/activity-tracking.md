@@ -4,7 +4,7 @@ Complete guide to tracking project activities, viewing audit logs, and monitorin
 
 ## Overview
 
-Qontinui's activity tracking system provides comprehensive logging of all project actions, enabling real-time activity feeds, audit trails, and collaboration monitoring.
+Qontinui's activity tracking system provides comprehensive logging of all project actions, enabling activity feeds, audit trails, and collaboration monitoring.
 
 ## Activity Feed
 
@@ -312,34 +312,6 @@ const exportActivityToJSON = async (projectId: number) => {
 };
 ```
 
-## Real-Time Activity Updates
-
-### WebSocket Activity Stream
-
-```typescript
-// Subscribe to real-time activity updates
-const subscribeToActivity = (projectId: number) => {
-  ws.send({
-    type: 'activity:subscribe',
-    project_id: projectId
-  });
-
-  ws.on('message', (event) => {
-    if (event.type === 'activity:new') {
-      // Update UI with new activity
-      addActivityToFeed(event.activity);
-
-      // Show notification
-      if (event.activity.user_id !== currentUser.id) {
-        showNotification(
-          `${event.activity.user.username} ${event.activity.action_type} ${event.activity.resource_name}`
-        );
-      }
-    }
-  });
-};
-```
-
 ## Activity Analytics
 
 ### Activity Metrics
@@ -382,7 +354,6 @@ const getActivityMetrics = async (
 
 ## Related Documentation
 
-- [Real-Time Sync](./real-time-sync.md) - Live activity updates
 - [Permissions](./permissions.md) - Activity permission auditing
 - [API Reference](./api-reference.md) - Activity API endpoints
 
