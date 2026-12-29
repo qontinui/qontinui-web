@@ -51,7 +51,7 @@ from tests._alembic_harness import (
 )
 
 _REVISION_ID = "claims_audit_nonhb_01_partial_idx"
-_PARENT_REVISION_ID = "plan_library_tenant_axis_01"
+_PARENT_REVISION_ID = "overview_10_spend_zero_limits"
 _REVISION_FILE = (
     Path(__file__).resolve().parent.parent
     / "alembic"
