@@ -2,7 +2,7 @@
   "version": "1.0",
   "id": "testing-run-detail",
   "name": "Test Run Detail (Testing)",
-  "description": "Test run detail view under the Testing surface (/testing/runs/[id]). Wrapped in RequireProject — the harness appends ?project=<fixture> via GATED_SPECS. testingService.getTestRun() makes THREE sequential fetches: GET /runs/{id} (ExecutionRunBackend), GET /runs/{id}/actions (transitions), GET /runs/{id}/issues (deficiencies). Each needs its own routeStub with a distinct URL pattern — the original single wildcard pattern matched all three and returned the wrong shape for actions/issues, crashing on .map(). Ports testing-project.spec.ts / testing-global.spec.ts test-run detail. Read-only; structural only.",
+  "description": "Test run detail view under the Testing surface (/testing/runs/[id]). Not wrapped in RequireProject: the run itself says which project it belongs to, so the harness opens the page without ?project=. The run and its two lists are read apart: GET /runs/{id} (its counts in `stats`, its coverage in `coverage`), GET /runs/{id}/actions (the steps, 500 to a request) and GET /runs/{id}/issues (the deficiencies, 100 to a request). The state graph under them reads the project's latest runs, GET /runs?project_id=…. Each needs its own routeStub with a distinct URL pattern: a single wildcard would answer the lists with the shape of the run, and a request without a stub goes to the backend, which refuses these ids, so that the page logs an error and the gate turns red (tests/spec-ci/run-detail-stubs.test.ts checks the stubs against the requests). Ports testing-project.spec.ts / testing-global.spec.ts test-run detail. Read-only; structural only.",
   "provenance": { "source": "ai-generated", "appId": "qontinui-web" },
   "metadata": {
     "tags": ["testing", "run-detail", "route-stub"],
@@ -17,7 +17,7 @@
               "id": "a1",
               "run_id": "spec-ci-sentinel-run",
               "sequence_number": 1,
-              "action_type": "navigation",
+              "action_type": "go_to_state",
               "action_name": "Navigate to dashboard",
               "status": "success",
               "started_at": "2026-05-25T12:00:10Z",
@@ -27,7 +27,7 @@
               "to_state": "dashboard"
             }
           ],
-          "pagination": { "total": 1, "limit": 1000, "offset": 0, "has_more": false }
+          "pagination": { "total": 1, "limit": 500, "offset": 0, "has_more": false }
         }
       },
       {
@@ -36,7 +36,7 @@
         "contentType": "application/json",
         "body": {
           "issues": [],
-          "pagination": { "total": 0, "limit": 1000, "offset": 0, "has_more": false }
+          "pagination": { "total": 0, "limit": 100, "offset": 0, "has_more": false }
         }
       },
       {
@@ -55,19 +55,16 @@
           "runner_metadata": {
             "runner_version": "1.0.0",
             "os": "linux",
-            "hostname": "ci",
-            "workflow_id": "spec-ci-workflow",
-            "total_transitions": 1,
-            "successful_transitions": 1,
-            "failed_transitions": 0,
-            "coverage_percentage": 80.0,
-            "states_covered": 8,
-            "total_states": 10,
-            "deficiencies_found": 0
+            "hostname": "ci"
           },
           "workflow_metadata": {
             "workflow_id": "spec-ci-workflow",
             "workflow_name": "Spec CI Workflow"
+          },
+          "coverage": {
+            "coverage_percentage": 80.0,
+            "states_covered": 8,
+            "states_total": 10
           },
           "stats": {
             "total_actions": 1,
@@ -75,6 +72,15 @@
             "failed_actions": 0,
             "total_issues": 0
           }
+        }
+      },
+      {
+        "urlPattern": "**/api/v1/execution/runs?**",
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "runs": [],
+          "pagination": { "total": 0, "limit": 10, "offset": 0, "has_more": false }
         }
       }
     ]

@@ -1,15 +1,33 @@
 /**
- * How an overview page says a read failed. The reader is a business leader,
- * so the first line is a plain sentence about what is missing and what to
- * do; the raw error (status code, proxy body) is kept, folded away, for
- * whoever they forward the screen to.
+ * How an overview page or a test run page says a read failed. The reader is a
+ * business leader or runs an automation, so the first line is a plain sentence
+ * about what is missing and what to do; the raw error (status code, proxy body)
+ * is kept, folded away, for whoever they forward the screen to.
  */
+
+import {
+  NO_CONNECTION_MESSAGE,
+  REQUEST_TIMEOUT_MESSAGE,
+} from "@/services/http-client";
+
+/** What Chromium, Firefox and Safari say when a request got no answer at all.
+ *  A service that is down mostly looks like this and not like a 5xx: the error
+ *  page of its gateway carries no CORS headers. */
+const NO_ANSWER_MESSAGES = [
+  "Failed to fetch",
+  "NetworkError when attempting to fetch resource.",
+  "Load failed",
+];
 
 /** A plain-language cause for the common failure shapes `httpClient`
  *  reports (`"<METHOD> <path> failed: <status> - <body>"`). A caller holding
  *  the answer's status passes it: a `ResourceError`'s message is the server's
  *  own sentence and names no status. */
 export function describeFailure(message: string, httpStatus?: number): string {
+  if (message === NO_CONNECTION_MESSAGE)
+    return "This device has no internet connection. Check the connection, then try again.";
+  if (message === REQUEST_TIMEOUT_MESSAGE)
+    return "The service took too long to answer. It may be starting up. Try again in a minute.";
   const status =
     httpStatus !== undefined
       ? String(httpStatus)
@@ -18,7 +36,9 @@ export function describeFailure(message: string, httpStatus?: number): string {
     return "Your session has expired. Sign in again to see it.";
   if (status === "403")
     return "Your account doesn't have access to this project's information.";
-  if (status && status.startsWith("5"))
+  if (status === "422")
+    return "The service refused the request. This is a fault in Qontinui, not in your data.";
+  if (status?.startsWith("5") || NO_ANSWER_MESSAGES.includes(message))
     return "The service that holds this information isn't responding right now. Try again in a few minutes.";
   return "Something went wrong while loading it. Try again in a few minutes.";
 }
