@@ -240,7 +240,7 @@ describe("DiskSection — inodes", () => {
     expect(row.querySelector(".bg-red-500")).not.toBeNull();
   });
 
-  it("says why a mount's inodes are unknown", async () => {
+  it("tags a read-only mount and says why its inodes are unknown", async () => {
     httpFetch.mockResolvedValue(
       volumesResponse({
         device_id: DEVICE,
@@ -250,6 +250,7 @@ describe("DiskSection — inodes", () => {
             total_bytes: 252 * 1024 ** 3,
             free_bytes: 224 * 1024 ** 3,
             observed_at: new Date().toISOString(),
+            read_only: true,
             inode_grade: null,
             inodes_free: null,
             inodes_unknown_reason: "made-up reason",
@@ -259,8 +260,11 @@ describe("DiskSection — inodes", () => {
     );
     render(<DiskSection />);
     await waitFor(() =>
-      expect(screen.getByText(/Inodes unknown: .+/)).toBeInTheDocument()
+      expect(
+        screen.getByText(/Inodes unknown: made-up reason/)
+      ).toBeInTheDocument()
     );
+    expect(screen.getByText("read-only")).toBeInTheDocument();
   });
 });
 

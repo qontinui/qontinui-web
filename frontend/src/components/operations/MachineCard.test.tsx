@@ -358,6 +358,18 @@ describe("MachineCard — inodes", () => {
     expect(row.textContent).not.toMatch(/0% used|Low on/);
   });
 
+  it("tags a full read-only mount instead of calling it low", () => {
+    const row = rowFor({
+      read_only: true,
+      free_bytes: 0,
+      inode_grade: "ok",
+    });
+    expect(row.getAttribute("data-volume-severity")).toBe("ok");
+    expect(row.textContent).toContain("read-only");
+    expect(row.textContent).not.toContain("Low on");
+    expect(rowFor({}).textContent).not.toContain("read-only");
+  });
+
   it("shows some red when almost no bytes are used", () => {
     const fill = rowFor({ free_bytes: TMP.total_bytes }).querySelector(
       ".bg-red-500"

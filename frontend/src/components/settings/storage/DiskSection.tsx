@@ -181,6 +181,11 @@ function VolumeRow({ reading }: { reading: VolumeReading }) {
               temp
             </span>
           )}
+          {reading.read_only === true && (
+            <span className="ml-1 font-sans text-xs text-muted-foreground">
+              read-only
+            </span>
+          )}
         </span>
         <span className={textColor}>
           {formatBytes(reading.free_bytes)} free
