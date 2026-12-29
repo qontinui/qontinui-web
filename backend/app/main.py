@@ -1,6 +1,7 @@
 import contextlib
 import faulthandler
 import signal
+import sys
 
 # First, so that a start stuck in one of the imports below can still be asked
 # where it is: `docker kill -s USR1` prints every thread's stack to stderr and
@@ -8,7 +9,8 @@ import signal
 # tells qontinui-stack's deploy.sh that this handler is here; without it the
 # signal ends the process. Windows has no SIGUSR1, and a stderr replaced by an
 # object without a file descriptor (pytest --capture=sys) cannot take a dump.
-if hasattr(signal, "SIGUSR1"):
+# `sys.platform` and not `hasattr`: only that tells mypy on Windows to skip this.
+if sys.platform != "win32":
     with contextlib.suppress(AttributeError, OSError, RuntimeError, ValueError):
         faulthandler.register(signal.SIGUSR1)
 
