@@ -3,3 +3,4 @@
 2026-12-29T05:00:36Z	open	1						a88b62fdbb7e1f2df704a00b6c08bb866152600d	base=main
 2026-12-29T05:02:59Z	acquire	1	2026-12-29-organisation-hook-invitation-refresh-and-pin-test-follow-ups					a88b62fdbb7e1f2df704a00b6c08bb866152600d	session=4d5bb35e-4c71-4bca-9d6e-010acdc23e0e device=c79a07d5 worktree=D:/qontinui-root/agent-worktrees/01a2bfd6-0ac6-7423-a582-41574988c7aa/qontinui-web
 2026-12-29T09:19:54Z	release	1	2026-12-29-organisation-hook-invitation-refresh-and-pin-test-follow-ups	a88b62fdbb7e1f2df704a00b6c08bb866152600d	d8c62a6a14248375689157b48698f324336aee7b	review-arm:4d5bb35e-4c71-4bca-9d6e-010acdc23e0e@d8c62a6a14248375689157b48698f324336aee7b	test-verify: verdict=VERIFIED repo=qontinui-web runner=pytest tests_ran=20 skipped=0 runner_exit=0 min_tests=none	d8c62a6a14248375689157b48698f324336aee7b	commits=3
+2026-12-29T09:43:09Z	gates	1							close_gate=45ed1641-989c-475e-b262-1f6f9f254207 backstop_gate=5609a51b-1d08-4bde-9728-e50b54ae79f3 pr_gate=none
