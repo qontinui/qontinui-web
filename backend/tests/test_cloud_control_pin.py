@@ -6,6 +6,7 @@ can only read ``.github/sibling-pins.conf``, so that file carries a copy.
 """
 
 import re
+import shutil
 import subprocess
 import tomllib
 from pathlib import Path
@@ -26,9 +27,17 @@ _CLONE = re.compile(
 )
 
 
-def _resolve(pin_file: Path) -> subprocess.CompletedProcess[str]:
+def _resolve(tmp_path: Path, pin: str) -> subprocess.CompletedProcess[str]:
+    """Run a copy of the script on ``pin``, both named relative to the cwd.
+
+    On Windows ``bash`` can be WSL's, which opens no ``C:/`` path but does
+    translate the cwd.
+    """
+    shutil.copy(SCRIPT, tmp_path)
+    (tmp_path / "pin").write_text(pin)
     return subprocess.run(
-        ["bash", str(SCRIPT), "--pin-file", str(pin_file)],
+        ["bash", SCRIPT.name, "--pin-file", "pin"],
+        cwd=tmp_path,
         capture_output=True,
         text=True,
         timeout=30,
@@ -56,8 +65,8 @@ def _unpinned(text: str) -> list[str]:
     return bad
 
 
-def test_the_runner_lane_pin_equals_the_deploy_pin() -> None:
-    resolved = _resolve(ROOT / "frontend/cloud-control.pin")
+def test_the_runner_lane_pin_equals_the_deploy_pin(tmp_path: Path) -> None:
+    resolved = _resolve(tmp_path, (ROOT / "frontend/cloud-control.pin").read_text())
     assert resolved.returncode == 0, resolved.stderr
     rows = [
         line.split("#")[0].split()
@@ -75,7 +84,7 @@ def test_the_runner_lane_reads_its_pin_file() -> None:
 
 def test_no_workflow_checks_out_cloud_control_or_the_core_repo_unpinned() -> None:
     bad = {
-        str(path.relative_to(ROOT)): found
+        path.relative_to(ROOT).as_posix(): found
         for path in _workflow_files()
         if (found := _unpinned(path.read_text()))
     }
@@ -89,7 +98,7 @@ def test_a_pull_request_that_edits_a_pin_user_runs_this_module() -> None:
     on = yaml.safe_load((ROOT / ".github/workflows/backend-ci.yml").read_text())[True]
     paths = on["pull_request"]["paths"]
     users = [
-        str(path.relative_to(ROOT))
+        path.relative_to(ROOT).as_posix()
         for path in _workflow_files()
         if "cloud-control-pin.sh" in path.read_text()
     ]
@@ -128,15 +137,12 @@ def test_the_scan_ignores_other_repos_and_comments(line: str) -> None:
 
 
 def test_the_pin_is_read_past_comments(tmp_path: Path) -> None:
-    pin = tmp_path / "pin"
-    pin.write_text(f"# why\n\n{SHA}  # note\n")
-    assert _resolve(pin).stdout.strip() == SHA
+    resolved = _resolve(tmp_path, f"# why\n\n{SHA}  # note\n")
+    assert resolved.stdout.strip() == SHA
 
 
 @pytest.mark.parametrize("body", ["# nothing\n", "main\n", f"{SHA}\n{SHA}\n", SHA[:12]])
 def test_anything_but_one_full_sha_is_refused(tmp_path: Path, body: str) -> None:
-    pin = tmp_path / "pin"
-    pin.write_text(body)
-    result = _resolve(pin)
+    result = _resolve(tmp_path, body)
     assert result.returncode == 1
     assert result.stdout == ""
