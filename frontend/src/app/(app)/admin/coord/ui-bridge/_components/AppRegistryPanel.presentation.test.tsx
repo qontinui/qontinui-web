@@ -32,20 +32,20 @@ const BUILD = { state: "known", buildId: BUILD_ID, gitSha: GIT_SHA } as const;
 /** What a runner's own `GET /apps` would list, were a relay to carry it. */
 const RUNNER_APPS: RegisteredApp[] = [
   {
-    app_id: "qontinui-runner",
-    display_name: "Qontinui Runner",
-    repo_root: "/home/dev/src/qontinui-runner",
-    ui_bridge_url: "http://127.0.0.1:1420",
-    last_seen_at_ms: 1761200000000,
+    appId: "qontinui-runner",
+    displayName: "Qontinui Runner",
+    repoRoot: "/home/dev/src/qontinui-runner",
+    uiBridgeUrl: "http://127.0.0.1:1420",
+    lastSeenAtMs: 1761200000000,
   },
   {
-    app_id: "acme-portal",
-    display_name: "Acme Portal",
-    repo_root: "/home/dev/src/acme-portal",
-    ui_bridge_url: "http://127.0.0.1:5173",
+    appId: "acme-portal",
+    displayName: "Acme Portal",
+    repoRoot: "/home/dev/src/acme-portal",
+    uiBridgeUrl: "http://127.0.0.1:5173",
     // A strategy this build does not know: the row says "other", never this.
-    update_strategy: "acme_rollout",
-    last_seen_at_ms: 1761200000000,
+    updateStrategy: "acme_rollout",
+    lastSeenAtMs: 1761200000000,
   },
 ];
 
