@@ -1,0 +1,1494 @@
+{
+ "schema": "lane-resolution-packet/1",
+ "signed": [
+  "",
+  ""
+ ],
+ "repo": "qontinui/qontinui-web",
+ "onto": "60d681afcc7b4e6b9e8c2ab11dd225ac2abb6d0a",
+ "head": "84ed8ac1e097dc36f8186899854df69b67a365b1",
+ "released_head": "1193de5466c1fd9870a5f74ec252749be7d29dce",
+ "commits": [
+  {
+   "released": "3c5eb600edb62f9a7d9fc19372d6118ad7cc7cd2",
+   "stem": "2026-12-26-a-failed-personal-organization-insert-rolls-back-the-new-cognito-user-but-returns-it",
+   "resolved": "5838d884dc1dfcdb088c6937539938772639b1d8"
+  },
+  {
+   "released": "e17b4bec5aff29c254e685cdb474d5ab17815820",
+   "stem": "2026-12-26-websocket-auth-temporary-failure-close-code-and-hermetic-test-env",
+   "resolved": "6798eaba370fa33d367431859e933b9594c3f0a8"
+  },
+  {
+   "released": "a86b4886c98a0093bcbc7dede255fd35930bff43",
+   "stem": "2026-12-26-websocket-auth-temporary-failure-close-code-and-hermetic-test-env",
+   "resolved": "1f16cf17b5289e84cd83796a80a44514765b272c"
+  },
+  {
+   "released": "a2d3cc0dc1a3dcb3c6a7b63dec59f77c55685b0f",
+   "stem": "2026-12-26-websocket-auth-temporary-failure-close-code-and-hermetic-test-env",
+   "resolved": "366e5e9785a77c729f8d55590629fe94fa93ed2b"
+  },
+  {
+   "released": "a5b7f5961733d861142af7d2f0c4b68a2fa9229a",
+   "stem": "2026-12-26-followup-qontinui-web-late-cancel-animation-frame",
+   "resolved": "f28c620e881667713168670d5bb07a8ad5740223"
+  },
+  {
+   "released": "41324dee7d60f4e77418d5ed23cd13e1d69569a2",
+   "stem": "2026-12-27-configured-search-regions-name-the-right-monitor-and-carry-an-id",
+   "resolved": "c818fcd2b2fc752b180627a1b5d43c634d259d3d"
+  },
+  {
+   "released": "6b0d7d526aafc3f69f12e70199dfd636472602a8",
+   "stem": "2026-12-27-presentation-mode-withholds-titles-that-name-an-open-advisory",
+   "resolved": "0c2ee58e95b1eedee22326ad38ca101eb7dd08ae"
+  },
+  {
+   "released": "69923b76e4a75b6f75af076adf77003b122ccfc6",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "resolved": "a546c522744498624bc3a0b03e2b1504020abb6d"
+  },
+  {
+   "released": "6833ca42a1ece2a16fc2a948798bc30c8f44fa35",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "resolved": "5c4547664bb5fe8f3013d3681c9ea6ecd6adac11"
+  },
+  {
+   "released": "396ac1b2b0e91d9d43838675434a03355c0da740",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "resolved": "a7af445953ddd09c18725921d7d5b209fec3badf"
+  },
+  {
+   "released": "e65faab2e7faa885c6f60d4f8bdf524b8d03ba52",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "resolved": "c7018e4a61cba51cc36034db9902dea63c56abc4"
+  },
+  {
+   "released": "2608492f8c60d9db1cc235655184368e08accb07",
+   "stem": "2026-12-10-closed-session-warm-output-outlives-its-cold-copy-and-pins-the-tenant-at-quota",
+   "resolved": "be4b71a4a3ab0f6ed76d8f83cefb792493ddac8e"
+  },
+  {
+   "released": "763cdebe0c4ce7d4a5f93ba5a3fb7d4e2cdafdd4",
+   "stem": "2026-11-07-the-marketplace-install-and-publish-requests-match-the-api-contract",
+   "resolved": "af36aea21d09c4f71d3423d5cb0b082b13e09f58"
+  },
+  {
+   "released": "20ed81cd95781f94bd39b9c36b3255b619d72cc0",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "73880f2df5ffce7155bf79befa0b7bb7b596eb09"
+  },
+  {
+   "released": "1a5e47acd4a1a90c162d16b774fa2c703304ddf7",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "2842c752686149e920c41e41038e927c86d1ccf8"
+  },
+  {
+   "released": "04588bbc1f3deeb4c610e679004d40e91e70a0d8",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "0637e9509ccca9ecfc4dd224d4d5d0abd8b3f1ce"
+  },
+  {
+   "released": "9c800aead5371dcb08cca1b8358c8f2047fb0072",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "699e3e53a00f9c20c5b7c08e9d3fe923ad379990"
+  },
+  {
+   "released": "83a6958d6032d293b08ce6c14e0afb25c1c532d5",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "0fefbe92c8921283a43d59a4ff9c6846811c171c"
+  },
+  {
+   "released": "ccfb1cfac36f83a58fa6b43e58beae22b595399d",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "aa83814fe773c592f8310ea1863cc46fb4690844"
+  },
+  {
+   "released": "0feb01c6fa5328bec3a0238f0fbef466e35db88d",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "9fd80143a504706735b8c9fa3fd75c086a90f75f"
+  },
+  {
+   "released": "ac3f413d3c528e284c4e8ee1873cdca84d3aaac9",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "324aee24c005fc68f9d705165343a25c739e9d77"
+  },
+  {
+   "released": "681b7c8a91a9fb435e58a9c5add718481929e049",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "06be89f3ab1ed1ed06e8b37a2e3ee941b9568994"
+  },
+  {
+   "released": "42f423083e98f3995f2ca3eb878212a4c4a96fe7",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "343fbf9341801fe943e92f76084626091072a058"
+  },
+  {
+   "released": "77fd28302e35596144dcfc815acbe18ca25e4eb1",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "4371bb1a6933eb4e3ad49aae84699f852b291421"
+  },
+  {
+   "released": "6701e5fac343381076a7e4bf5f482b842256a770",
+   "stem": "2026-12-29-cognito-signing-keys-have-a-maximum-age",
+   "resolved": "f79ed9844b47b32d24d4e10da4f8e4cc122de47f"
+  },
+  {
+   "released": "73e311c2a2533ee3a2bcce5688def8cca2a88338",
+   "stem": "2026-12-29-cognito-signing-keys-have-a-maximum-age",
+   "resolved": "a0980c85bc469e703fd3edf9b98feb3104145d66"
+  },
+  {
+   "released": "1193de5466c1fd9870a5f74ec252749be7d29dce",
+   "stem": "2026-12-29-cognito-signing-keys-have-a-maximum-age",
+   "resolved": "84ed8ac1e097dc36f8186899854df69b67a365b1"
+  }
+ ],
+ "tools_commit": "unknown",
+ "markers": [],
+ "generated": {},
+ "read_beside": {},
+ "not_regenerated": [],
+ "items": [
+  {
+   "id": "b40f6ca851e80281",
+   "kind": "conflict",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts",
+   "released_commit": "69923b76e4a75b6f75af076adf77003b122ccfc6",
+   "resolved_commit": "a546c522744498624bc3a0b03e2b1504020abb6d",
+   "line": 320,
+   "above": "    expect(facts.map((f) => f.label)).not.toContain(\"Freshness\");\n  });\n});\n",
+   "below": "",
+   "before": "",
+   "landed": "\ndescribe(\"the operator's Delivery sentence\", () => {\n  it.each([\n    [\"closed\", \"This work was superseded or dropped.\"],\n    [\n      \"not-landed\",\n      \"This work has not landed, and its status does not claim it has.\",\n    ],\n    [\"unknown\", \"Whether this work landed is unknown.\"],\n    [\"landed\", null],\n  ] as const)(\"agrees with a badge of %s\", (outcome, said) => {\n    expect(operatorWords.delivery.sentence(outcome)).toBe(said);\n  });\n\n  it(\"does not call unread PRs none\", () => {\n    const { prose } = summarizeVerdict(\"delivery\", {\n      instance: \"delivery\",\n      drift_class: \"none\",\n      components: { prs: [], error: \"no table\" },\n    });\n    expect(prose).toContain(\"The cited PRs could not be read (no table).\");\n    expect(prose).not.toContain(\"No cited PRs found\");\n  });\n});\n\ndescribe(\"summarizeVerdict \u2014 a credibility served as text\", () => {\n  const config = (credibility: string): DriftVerdict => ({\n    drift_class: \"ok\",\n    coverage: 0.9,\n    credibility,\n    provenance: \"config_observer_composed\",\n  });\n\n  it(\"rates the reading the same in the sentence and the fact\", () => {\n    const { prose, facts } = summarizeVerdict(\"config\", config(\"0.9\"));\n    expect(prose).toContain(\"credibility 90%\");\n    expect(facts.map((f) => f.value)).toContain(\"90%\");\n  });\n\n  it.each([\"n/a\", \"\"])(\"shows no rating for %j, never NaN or 0\", (text) => {\n    const { prose, facts } = summarizeVerdict(\"config\", config(text));\n    expect(prose).toContain(\"credibility \u2014\");\n    expect(JSON.stringify(facts)).not.toMatch(/NaN|\"0%\"/);\n  });\n});\n\ndescribe(\"summarizeVerdict \u2014 a coverage of 0\", () => {\n  const read = (drift_class: string, coverage: number) =>\n    summarizeVerdict(\"config\", { drift_class, coverage }).prose;\n\n  it.each([\"ok\", \"none\", \"in_sync\"])(\"never calls %s in sync\", (cls) => {\n    expect(read(cls, 0)).toContain(\"unknown \u2014 the reading covered none of it\");\n    expect(read(cls, 0)).not.toContain(\"in sync\");\n    expect(read(cls, 0.1)).toContain(\"in sync\");\n  });\n\n  it(\"keeps a problem that was found\", () => {\n    expect(read(\"divergent\", 0)).toContain(\"diverged\");\n  });\n});\n",
+   "lane": "\ndescribe(\"summarizeVerdict \u2014 the dependency and schema sentences name what coord serves\", () => {\n  // The shapes are those of `coord_query_dependency_state` and\n  // `coord_query_migration_state`, the only doors the two rows are read from.\n  const verdictOf = (\n    instance: string,\n    components: Record<string, unknown>\n  ): DriftVerdict => ({ ...deliveryVerdict(\"none\", components), instance });\n  const read = (ecosystem: string) => ({\n    ecosystem,\n    coverage: 0.6,\n    members: [{ workspace_member: \"@qontinui/ui-bridge\", drift_class: \"ok\" }],\n  });\n  const unread = (ecosystem: string) => ({\n    ecosystem,\n    coverage: 0,\n    members: [],\n  });\n  const ecosystemProse = (ecosystems: unknown[]) =>\n    summarizeVerdict(\"deps\", verdictOf(\"dependency\", { ecosystems })).prose;\n\n  it(\"names an ecosystem once, however many roots coord read there\", () => {\n    const prose = ecosystemProse([read(\"npm\"), read(\"cargo\"), read(\"cargo\")]);\n    expect(prose).toContain(\"Ecosystems observed: npm, cargo.\");\n    expect(prose).not.toContain(\"[object\");\n  });\n\n  it(\"does not call an ecosystem observed that coord could not read\", () => {\n    expect(ecosystemProse([unread(\"npm\"), read(\"cargo\")])).toContain(\n      \"Ecosystems observed: cargo.\"\n    );\n    expect(ecosystemProse([unread(\"npm\")])).not.toContain(\"Ecosystems\");\n    expect(ecosystemProse([])).not.toContain(\"Ecosystems\");\n  });\n\n  it(\"names the migration head the database is stamped with\", () => {\n    const { prose } = summarizeVerdict(\n      \"schema\",\n      verdictOf(\"schema\", { applied_head: \"rev_02\", chain_head: \"rev_03\" })\n    );\n    expect(prose).toContain(\"Stamped alembic head: rev_02.\");\n  });\n\n  it(\"says nothing of the head when coord could not read it\", () => {\n    const { prose } = summarizeVerdict(\n      \"schema\",\n      verdictOf(\"schema\", { applied_head: null, chain_head: \"rev_03\" })\n    );\n    expect(prose).not.toContain(\"alembic head\");\n  });\n});\n",
+   "resolved": "\ndescribe(\"the operator's Delivery sentence\", () => {\n  it.each([\n    [\"closed\", \"This work was superseded or dropped.\"],\n    [\n      \"not-landed\",\n      \"This work has not landed, and its status does not claim it has.\",\n    ],\n    [\"unknown\", \"Whether this work landed is unknown.\"],\n    [\"landed\", null],\n  ] as const)(\"agrees with a badge of %s\", (outcome, said) => {\n    expect(operatorWords.delivery.sentence(outcome)).toBe(said);\n  });\n\n  it(\"does not call unread PRs none\", () => {\n    const { prose } = summarizeVerdict(\"delivery\", {\n      instance: \"delivery\",\n      drift_class: \"none\",\n      components: { prs: [], error: \"no table\" },\n    });\n    expect(prose).toContain(\"The cited PRs could not be read (no table).\");\n    expect(prose).not.toContain(\"No cited PRs found\");\n  });\n});\n\ndescribe(\"summarizeVerdict \u2014 a credibility served as text\", () => {\n  const config = (credibility: string): DriftVerdict => ({\n    drift_class: \"ok\",\n    coverage: 0.9,\n    credibility,\n    provenance: \"config_observer_composed\",\n  });\n\n  it(\"rates the reading the same in the sentence and the fact\", () => {\n    const { prose, facts } = summarizeVerdict(\"config\", config(\"0.9\"));\n    expect(prose).toContain(\"credibility 90%\");\n    expect(facts.map((f) => f.value)).toContain(\"90%\");\n  });\n\n  it.each([\"n/a\", \"\"])(\"shows no rating for %j, never NaN or 0\", (text) => {\n    const { prose, facts } = summarizeVerdict(\"config\", config(text));\n    expect(prose).toContain(\"credibility \u2014\");\n    expect(JSON.stringify(facts)).not.toMatch(/NaN|\"0%\"/);\n  });\n});\n\ndescribe(\"summarizeVerdict \u2014 a coverage of 0\", () => {\n  const read = (drift_class: string, coverage: number) =>\n    summarizeVerdict(\"config\", { drift_class, coverage }).prose;\n\n  it.each([\"ok\", \"none\", \"in_sync\"])(\"never calls %s in sync\", (cls) => {\n    expect(read(cls, 0)).toContain(\"unknown \u2014 the reading covered none of it\");\n    expect(read(cls, 0)).not.toContain(\"in sync\");\n    expect(read(cls, 0.1)).toContain(\"in sync\");\n  });\n\n  it(\"keeps a problem that was found\", () => {\n    expect(read(\"divergent\", 0)).toContain(\"diverged\");\n  });\n});\n\ndescribe(\"summarizeVerdict \u2014 the dependency and schema sentences name what coord serves\", () => {\n  // The shapes are those of `coord_query_dependency_state` and\n  // `coord_query_migration_state`, the only doors the two rows are read from.\n  const verdictOf = (\n    instance: string,\n    components: Record<string, unknown>\n  ): DriftVerdict => ({ ...deliveryVerdict(\"none\", components), instance });\n  const read = (ecosystem: string) => ({\n    ecosystem,\n    coverage: 0.6,\n    members: [{ workspace_member: \"@qontinui/ui-bridge\", drift_class: \"ok\" }],\n  });\n  const unread = (ecosystem: string) => ({\n    ecosystem,\n    coverage: 0,\n    members: [],\n  });\n  const ecosystemProse = (ecosystems: unknown[]) =>\n    summarizeVerdict(\"deps\", verdictOf(\"dependency\", { ecosystems })).prose;\n\n  it(\"names an ecosystem once, however many roots coord read there\", () => {\n    const prose = ecosystemProse([read(\"npm\"), read(\"cargo\"), read(\"cargo\")]);\n    expect(prose).toContain(\"Ecosystems observed: npm, cargo.\");\n    expect(prose).not.toContain(\"[object\");\n  });\n\n  it(\"does not call an ecosystem observed that coord could not read\", () => {\n    expect(ecosystemProse([unread(\"npm\"), read(\"cargo\")])).toContain(\n      \"Ecosystems observed: cargo.\"\n    );\n    expect(ecosystemProse([unread(\"npm\")])).not.toContain(\"Ecosystems\");\n    expect(ecosystemProse([])).not.toContain(\"Ecosystems\");\n  });\n\n  it(\"names the migration head the database is stamped with\", () => {\n    const { prose } = summarizeVerdict(\n      \"schema\",\n      verdictOf(\"schema\", { applied_head: \"rev_02\", chain_head: \"rev_03\" })\n    );\n    expect(prose).toContain(\"Stamped alembic head: rev_02.\");\n  });\n\n  it(\"says nothing of the head when coord could not read it\", () => {\n    const { prose } = summarizeVerdict(\n      \"schema\",\n      verdictOf(\"schema\", { applied_head: null, chain_head: \"rev_03\" })\n    );\n    expect(prose).not.toContain(\"alembic head\");\n  });\n});\n",
+   "other_side": [
+    {
+     "commit": "a87f4dba361fb7a3ecc990d9d551bc75f62ff18f",
+     "subject": "feat: give the digital twin page a typed vocabulary per view",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "4b0c5864fe0f2143",
+   "kind": "conflict",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+   "released_commit": "69923b76e4a75b6f75af076adf77003b122ccfc6",
+   "resolved_commit": "a546c522744498624bc3a0b03e2b1504020abb6d",
+   "line": 85,
+   "above": "      return null;\n    }\n    case \"schema\": {\n",
+   "below": "    }\n    case \"dependency\": {\n      // A block for every root coord looks at, so an ecosystem can have several;\n",
+   "before": "      const head = comp.alembic_head ?? comp.stamped_head;\n      if (head !== undefined) return `Stamped alembic head: ${String(head)}.`;\n      return null;\n",
+   "landed": "      const head = comp.alembic_head ?? comp.stamped_head;\n      if (head !== undefined) return words.verdict.schemaHead(String(head));\n      return null;\n",
+   "lane": "      const head = comp.applied_head;\n      return typeof head === \"string\" ? `Stamped alembic head: ${head}.` : null;\n",
+   "resolved": "      const head = comp.applied_head;\n      return typeof head === \"string\" ? words.verdict.schemaHead(head) : null;\n",
+   "other_side": [
+    {
+     "commit": "a87f4dba361fb7a3ecc990d9d551bc75f62ff18f",
+     "subject": "feat: give the digital twin page a typed vocabulary per view",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "5adbfac2b84d77d3",
+   "kind": "conflict",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+   "released_commit": "69923b76e4a75b6f75af076adf77003b122ccfc6",
+   "resolved_commit": "a546c522744498624bc3a0b03e2b1504020abb6d",
+   "line": 89,
+   "above": "      return typeof head === \"string\" ? words.verdict.schemaHead(head) : null;\n    }\n    case \"dependency\": {\n",
+   "below": "    }\n    case \"delivery\": {\n      // The anchor noun is generic over plan vs work-unit (coord generalized\n",
+   "before": "      const eco = comp.ecosystem ?? comp.ecosystems;\n      if (eco !== undefined) return `Ecosystems observed: ${String(eco)}.`;\n      return null;\n",
+   "landed": "      const eco = comp.ecosystem ?? comp.ecosystems;\n      if (eco !== undefined) return words.verdict.ecosystems(String(eco));\n      return null;\n",
+   "lane": "      // A block for every root coord looks at, so an ecosystem can have several;\n      // coverage 0 is a root it could not read.\n      type Block = { ecosystem?: unknown; coverage?: unknown } | null;\n      const blocks: Block[] = Array.isArray(comp.ecosystems)\n        ? comp.ecosystems\n        : [];\n      const names = new Set<string>();\n      for (const block of blocks) {\n        const { ecosystem, coverage } = block ?? {};\n        if (typeof ecosystem !== \"string\") continue;\n        if (typeof coverage === \"number\" && coverage > 0) names.add(ecosystem);\n      }\n      return names.size > 0\n        ? `Ecosystems observed: ${[...names].join(\", \")}.`\n        : null;\n",
+   "resolved": "      // A block for every root coord looks at, so an ecosystem can have several;\n      // coverage 0 is a root it could not read.\n      type Block = { ecosystem?: unknown; coverage?: unknown } | null;\n      const blocks: Block[] = Array.isArray(comp.ecosystems)\n        ? comp.ecosystems\n        : [];\n      const names = new Set<string>();\n      for (const block of blocks) {\n        const { ecosystem, coverage } = block ?? {};\n        if (typeof ecosystem !== \"string\") continue;\n        if (typeof coverage === \"number\" && coverage > 0) names.add(ecosystem);\n      }\n      return names.size > 0\n        ? words.verdict.ecosystems([...names].join(\", \"))\n        : null;\n",
+   "other_side": [
+    {
+     "commit": "a87f4dba361fb7a3ecc990d9d551bc75f62ff18f",
+     "subject": "feat: give the digital twin page a typed vocabulary per view",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "e37fcc1a7cc14c16",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/page.presented-words.test.tsx",
+   "released_commit": "69923b76e4a75b6f75af076adf77003b122ccfc6",
+   "resolved_commit": "a546c522744498624bc3a0b03e2b1504020abb6d",
+   "line": 283,
+   "above": "  credibility: 0.9,\n  staleness_seconds: 240,\n  provenance: \"live_rds_catalog\",\n",
+   "below": "};\nconst RAW_VERDICT = {\n  subspace: \"schema\",\n",
+   "before": "",
+   "landed": "",
+   "lane": "  components: { alembic_head: \"head_0001\" },\n",
+   "resolved": "  components: { applied_head: \"head_0001\" },\n",
+   "other_side": [
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "f387f8d17dcd991c29d925bdcad6c5e11b467c8a",
+     "subject": "fix: presented words that misled the first reviews",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "d7bf7b1cb5ab4ea44ceadc50365d423c623af515",
+     "subject": "feat: say the digital twin page in plain words while presenting",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "523f32e65a86825b",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/drawer-status.test.ts",
+   "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
+   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "line": 114,
+   "above": "    [\n      \"blind\",\n      {},\n",
+   "below": "    ],\n    [\"served\", {}, /^Coord's live probe was answered with coord's own report/],\n    [\n",
+   "before": "",
+   "landed": "",
+   "lane": "      /^Coord's live probe found this observer built but without a usable verdict for this tenant \\(disabled, unconfigured, or unable to read or judge its source\\)/,\n",
+   "resolved": "      /^Coord's live probe found this observer answering but unable to determine the state: disabled, unconfigured, out of date, or unable to read or judge its source\\.$/,\n",
+   "other_side": [
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "d7bf7b1cb5ab4ea44ceadc50365d423c623af515",
+     "subject": "feat: say the digital twin page in plain words while presenting",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "32adc46924f8afd8",
+   "kind": "conflict",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/drawer-status.test.ts",
+   "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
+   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "line": 116,
+   "above": "      {},\n      /^Coord's live probe found this observer answering but unable to determine the state: disabled, unconfigured, out of date, or unable to read or judge its source\\.$/,\n    ],\n",
+   "below": "    [\"served\", {}, /^Coord's live probe was answered with coord's own report/],\n    [\n      \"restricted\",\n",
+   "before": "    [\"blind\", {}, /^Coord's live probe found this observer built but disabled/],\n",
+   "landed": "    [\n      \"blind\",\n      {},\n      /^Coord's live probe found this observer answering but unable to determine the state/,\n    ],\n",
+   "lane": "",
+   "resolved": "",
+   "other_side": [
+    {
+     "commit": "d7bf7b1cb5ab4ea44ceadc50365d423c623af515",
+     "subject": "feat: say the digital twin page in plain words while presenting",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "e96d194a7734c8c5",
+   "kind": "conflict",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/drawer-status.ts",
+   "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
+   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "line": 72,
+   "above": " * a failed refresh; `null` for a status listed as an answer later, before it\n * has one here.\n */\n",
+   "below": "}\n\n/**\n",
+   "before": "const PROBE_FINDINGS: Readonly<\n  Record<\"implemented\" | \"blind\" | \"served\" | \"restricted\", string>\n> = {\n  // `implemented` is coverage at or above the backend's full-coverage line.\n  implemented:\n    \"found this observer answering with full coverage for this tenant\",\n  blind:\n    \"found this observer built but disabled or unconfigured for this tenant \u2014 not the same as unbuilt\",\n  // No pointer at a report: the drawer shows one only in operator mode, and\n  // only once its own read of the observer has answered.\n  served:\n    \"was answered with coord's own report rather than a verdict \u2014 served, not graded: neither healthy nor broken\",\n  restricted:\n    \"was refused this sub-space, which is Qontinui-internal (readable only by Qontinui's own operators) or, for the outbound budget, admin-only; your other sub-spaces are unaffected\",\n};\n\n/**\n * The probe's finding for a row it answered ({@link probeAnswered}), as a\n * predicate of the probe; `null` for a status listed as an answer later,\n * before it has one here.\n */\nfunction probeFinding(row: DrawerStatusRow): string | null {\n  const status: CellStatus = row.cellStatus;\n  if (status === \"error\") return errorFinding(row.error);\n  if (status === \"partial\") return partialFinding(row);\n  return status in PROBE_FINDINGS\n    ? PROBE_FINDINGS[status as keyof typeof PROBE_FINDINGS]\n    : null;\n",
+   "landed": "function probeFinding(row: DrawerStatusRow, words: TwinWords): string | null {\n  switch (row.cellStatus) {\n    case \"error\":\n      return errorFinding(row.error, words);\n    case \"partial\":\n      return partialFinding(row, words);\n    case \"implemented\":\n    case \"blind\":\n    case \"served\":\n    case \"restricted\":\n      return words.status.findings[row.cellStatus];\n    default:\n      return null;\n  }\n",
+   "lane": "const PROBE_FINDINGS: Readonly<\n  Record<\"implemented\" | \"blind\" | \"served\" | \"restricted\", string>\n> = {\n  // `implemented` is coverage at or above the backend's full-coverage line.\n  implemented:\n    \"found this observer answering with full coverage for this tenant\",\n  // The three answers named at `STATUS_STYLES.blind`.\n  blind:\n    \"found this observer built but without a usable verdict for this tenant (disabled, unconfigured, or unable to read or judge its source) \u2014 not the same as unbuilt\",\n  // No pointer at a report: the drawer shows one only in operator mode, and\n  // only once its own read of the observer has answered.\n  served:\n    \"was answered with coord's own report rather than a verdict \u2014 served, not graded: neither healthy nor broken\",\n  restricted:\n    \"was refused this sub-space, which is Qontinui-internal (readable only by Qontinui's own operators) or, for the outbound budget, admin-only; your other sub-spaces are unaffected\",\n};\n\n/**\n * The probe's finding for a row it answered ({@link probeAnswered}), as a\n * predicate of the probe; `null` for a status listed as an answer later,\n * before it has one here.\n */\nfunction probeFinding(row: DrawerStatusRow): string | null {\n  const status: CellStatus = row.cellStatus;\n  if (status === \"error\") return errorFinding(row.error);\n  if (status === \"partial\") return partialFinding(row);\n  return status in PROBE_FINDINGS\n    ? PROBE_FINDINGS[status as keyof typeof PROBE_FINDINGS]\n    : null;\n",
+   "resolved": "function probeFinding(row: DrawerStatusRow, words: TwinWords): string | null {\n  switch (row.cellStatus) {\n    case \"error\":\n      return errorFinding(row.error, words);\n    case \"partial\":\n      return partialFinding(row, words);\n    case \"implemented\":\n    case \"blind\":\n    case \"served\":\n    case \"restricted\":\n      return words.status.findings[row.cellStatus];\n    default:\n      return null;\n  }\n",
+   "other_side": [
+    {
+     "commit": "a87f4dba361fb7a3ecc990d9d551bc75f62ff18f",
+     "subject": "feat: give the digital twin page a typed vocabulary per view",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "a8e39d0e79828a63",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/status-presentation.test.ts",
+   "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
+   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "line": 80,
+   "above": "\n  it(\"says a blind observer may have failed to read its source, not only that it is off\", () => {\n    expect(presentStatus({ cellStatus: \"blind\" }).meaning).toBe(\n",
+   "below": "    );\n  });\n});\n",
+   "before": "",
+   "landed": "",
+   "lane": "      \"Observer exists but gave no usable verdict for this tenant: it is disabled or unconfigured, or it could not read or judge its source \u2014 not the same as unbuilt.\"\n",
+   "resolved": "      \"Observer answered but could not determine the state: disabled, unconfigured, out of date, or unable to read or judge its source.\"\n",
+   "other_side": [
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "4e176a2ac9b84872",
+   "kind": "conflict",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/status-presentation.ts",
+   "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
+   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "line": 60,
+   "above": "  blind: {\n    dot: \"bg-sky-500\",\n    border: \"border-l-sky-500\",\n",
+   "below": "  },\n  served: {\n    dot: \"bg-violet-500\",\n",
+   "before": "    meaning:\n      \"Observer exists but is disabled / unconfigured for this tenant \u2014 not the same as unbuilt.\",\n",
+   "landed": "",
+   "lane": "    // Three answers to the backend (`digital_twin.py` `_classify`): an\n    // unconfigured observer, a class of `unknown`, and a coverage of none.\n    meaning:\n      \"Observer exists but gave no usable verdict for this tenant: it is disabled or unconfigured, or it could not read or judge its source \u2014 not the same as unbuilt.\",\n",
+   "resolved": "",
+   "other_side": [
+    {
+     "commit": "a87f4dba361fb7a3ecc990d9d551bc75f62ff18f",
+     "subject": "feat: give the digital twin page a typed vocabulary per view",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "f387f8d17dcd991c29d925bdcad6c5e11b467c8a",
+     "subject": "fix: presented words that misled the first reviews",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "343fcc87278953dc",
+   "kind": "conflict",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/status-presentation.ts",
+   "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
+   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "line": 134,
+   "above": "  row: Partial<Pick<ResolvedSubspace, \"metrics\">>,\n  words: TwinWords = operatorWords\n): string {\n",
+   "below": "}\n\n/**\n",
+   "before": "  return typeof row.metrics?.coverage === \"number\"\n    ? \"found this observer answering, but with some dimensions unconfigured (coverage below 100%)\"\n    : \"found this observer answering, with no coverage in its answer to grade\";\n",
+   "landed": "  return words.status.partialFinding(typeof row.metrics?.coverage === \"number\");\n",
+   "lane": "  return typeof row.metrics?.coverage === \"number\"\n    ? \"found this observer answering, but from an incomplete or older reading (coverage below 100%)\"\n    : \"found this observer answering, with no coverage in its answer to grade\";\n",
+   "resolved": "  return words.status.partialFinding(typeof row.metrics?.coverage === \"number\");\n",
+   "other_side": [
+    {
+     "commit": "a87f4dba361fb7a3ecc990d9d551bc75f62ff18f",
+     "subject": "feat: give the digital twin page a typed vocabulary per view",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "1dadc06b4077a9cf",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/operator.ts",
+   "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
+   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "line": 81,
+   "above": "      },\n      blind: {\n        label: \"Blind\",\n",
+   "below": "        meaning:\n          \"Observer answered but could not determine the state: disabled, unconfigured, out of date, or unable to read or judge its source.\",\n      },\n",
+   "before": "",
+   "landed": "",
+   "lane": "",
+   "resolved": "        // Three answers to the backend (`digital_twin.py` `_classify`): an\n        // unconfigured observer, a class of `unknown`, and a coverage of none.\n",
+   "other_side": [
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "f387f8d17dcd991c29d925bdcad6c5e11b467c8a",
+     "subject": "fix: presented words that misled the first reviews",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "d7bf7b1cb5ab4ea44ceadc50365d423c623af515",
+     "subject": "feat: say the digital twin page in plain words while presenting",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "a87f4dba361fb7a3ecc990d9d551bc75f62ff18f",
+     "subject": "feat: give the digital twin page a typed vocabulary per view",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "c086e583a314c5fb",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/operator.ts",
+   "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
+   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "line": 84,
+   "above": "        // Three answers to the backend (`digital_twin.py` `_classify`): an\n        // unconfigured observer, a class of `unknown`, and a coverage of none.\n        meaning:\n",
+   "below": "      },\n      served: {\n        label: \"Served\",\n",
+   "before": "",
+   "landed": "",
+   "lane": "          \"Observer answered but could not determine the state: disabled, unconfigured, out of date, or unable to read its source.\",\n",
+   "resolved": "          \"Observer answered but could not determine the state: disabled, unconfigured, out of date, or unable to read or judge its source.\",\n",
+   "other_side": [
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "f387f8d17dcd991c29d925bdcad6c5e11b467c8a",
+     "subject": "fix: presented words that misled the first reviews",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "d7bf7b1cb5ab4ea44ceadc50365d423c623af515",
+     "subject": "feat: say the digital twin page in plain words while presenting",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "a87f4dba361fb7a3ecc990d9d551bc75f62ff18f",
+     "subject": "feat: give the digital twin page a typed vocabulary per view",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "5fe3a7a638b26575",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/operator.ts",
+   "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
+   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "line": 162,
+   "above": "      // `implemented` is coverage at or above the backend's full-coverage line.\n      implemented:\n        \"found this observer answering with full coverage for this tenant\",\n",
+   "below": "      blind:\n        \"found this observer answering but unable to determine the state: disabled, unconfigured, out of date, or unable to read or judge its source\",\n      served:\n",
+   "before": "",
+   "landed": "",
+   "lane": "",
+   "resolved": "      // The three answers named at `words.blind`.\n",
+   "other_side": [
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "f387f8d17dcd991c29d925bdcad6c5e11b467c8a",
+     "subject": "fix: presented words that misled the first reviews",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "d7bf7b1cb5ab4ea44ceadc50365d423c623af515",
+     "subject": "feat: say the digital twin page in plain words while presenting",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "a87f4dba361fb7a3ecc990d9d551bc75f62ff18f",
+     "subject": "feat: give the digital twin page a typed vocabulary per view",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "47837d78d16f2e2f",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/operator.ts",
+   "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
+   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "line": 164,
+   "above": "        \"found this observer answering with full coverage for this tenant\",\n      // The three answers named at `words.blind`.\n      blind:\n",
+   "below": "      served:\n        \"was answered with coord's own report rather than a verdict \u2014 served, not graded: neither healthy nor broken\",\n      restricted:\n",
+   "before": "",
+   "landed": "",
+   "lane": "        \"found this observer answering but unable to determine the state: disabled, unconfigured, out of date, or unable to read its source\",\n",
+   "resolved": "        \"found this observer answering but unable to determine the state: disabled, unconfigured, out of date, or unable to read or judge its source\",\n",
+   "other_side": [
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "f387f8d17dcd991c29d925bdcad6c5e11b467c8a",
+     "subject": "fix: presented words that misled the first reviews",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "d7bf7b1cb5ab4ea44ceadc50365d423c623af515",
+     "subject": "feat: say the digital twin page in plain words while presenting",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "a87f4dba361fb7a3ecc990d9d551bc75f62ff18f",
+     "subject": "feat: give the digital twin page a typed vocabulary per view",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "ca4bdbbb239141df",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/operator.ts",
+   "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
+   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "line": 172,
+   "above": "    },\n    partialFinding: (gradesCoverage) =>\n      gradesCoverage\n",
+   "below": "        : \"found this observer answering, with no coverage in its answer to grade\",\n    errorFinding: (token) => {\n      if (token === undefined) {\n",
+   "before": "",
+   "landed": "",
+   "lane": "        ? \"found this observer answering, but with some dimensions unconfigured (coverage below 100%)\"\n",
+   "resolved": "        ? \"found this observer answering, but from an incomplete or older reading (coverage below 100%)\"\n",
+   "other_side": [
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "f387f8d17dcd991c29d925bdcad6c5e11b467c8a",
+     "subject": "fix: presented words that misled the first reviews",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "d7bf7b1cb5ab4ea44ceadc50365d423c623af515",
+     "subject": "feat: say the digital twin page in plain words while presenting",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "a87f4dba361fb7a3ecc990d9d551bc75f62ff18f",
+     "subject": "feat: give the digital twin page a typed vocabulary per view",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "716f4f6af6317911",
+   "kind": "conflict",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/test/subspaceDetailMatrixCases.tsx",
+   "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
+   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "line": 275,
+   "above": "const FOUND_FULL =\n  \"found this observer answering with full coverage for this tenant.\";\nconst FOUND_BLIND =\n",
+   "below": "/**\n * What a reading's envelope says of its age: the age its door served, or\n * UNKNOWN on the ignorance floor, with why, where none was served.\n",
+   "before": "  \"found this observer built but disabled or unconfigured for this tenant \u2014 not the same as unbuilt.\";\n",
+   "landed": "  \"found this observer answering but unable to determine the state: disabled, unconfigured, out of date, or unable to read its source.\";\n",
+   "lane": "  \"found this observer built but without a usable verdict for this tenant (disabled, unconfigured, or unable to read or judge its source) \u2014 not the same as unbuilt.\";\n",
+   "resolved": "  \"found this observer answering but unable to determine the state: disabled, unconfigured, out of date, or unable to read or judge its source.\";\n",
+   "other_side": [
+    {
+     "commit": "d7bf7b1cb5ab4ea44ceadc50365d423c623af515",
+     "subject": "feat: say the digital twin page in plain words while presenting",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "3cc8c841a20f8ecc",
+   "kind": "conflict",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/test/subspaceDetailMatrixCases.tsx",
+   "released_commit": "396ac1b2b0e91d9d43838675434a03355c0da740",
+   "resolved_commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+   "line": 316,
+   "above": "  \"partial\",\n  \"partial\",\n  \"Partial\",\n",
+   "below": ");\n/** The backend's partial for an answer that carried no coverage to grade. */\nconst PARTIAL_UNGRADED = graded(\n",
+   "before": "  \"found this observer answering, but with some dimensions unconfigured (coverage below 100%).\",\n  verdictMetrics(0.6)\n",
+   "landed": "  \"found this observer answering, but with some dimensions unconfigured (coverage below 100%).\",\n  verdictMetrics(0.6),\n  {\n    label: \"Read in part\",\n    finding:\n      \"It gave a reading, but the reading did not cover all of this part.\",\n  }\n",
+   "lane": "  \"found this observer answering, but from an incomplete or older reading (coverage below 100%).\",\n  verdictMetrics(0.6)\n",
+   "resolved": "  \"found this observer answering, but from an incomplete or older reading (coverage below 100%).\",\n  verdictMetrics(0.6),\n  {\n    label: \"Read in part\",\n    finding:\n      \"It gave a reading, but the reading did not cover all of this part.\",\n  }\n",
+   "other_side": [
+    {
+     "commit": "d7bf7b1cb5ab4ea44ceadc50365d423c623af515",
+     "subject": "feat: say the digital twin page in plain words while presenting",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "9d3ca56cfb6569d1",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts",
+   "released_commit": "e65faab2e7faa885c6f60d4f8bdf524b8d03ba52",
+   "resolved_commit": "c7018e4a61cba51cc36034db9902dea63c56abc4",
+   "line": 400,
+   "above": "    summarizeVerdict(\"config\", { drift_class, coverage }).prose;\n\n  it.each([\"ok\", \"none\", \"in_sync\"])(\"never calls %s in sync\", (cls) => {\n",
+   "below": "    expect(read(cls, 0)).not.toContain(\"in sync\");\n    expect(read(cls, 0.1)).toContain(\"in sync\");\n  });\n",
+   "before": "",
+   "landed": "",
+   "lane": "    expect(read(cls, 0)).toContain(\"unknown \u2014 the reading covered none of it\");\n",
+   "resolved": "    expect(read(cls, 0)).toContain(\n      \"unknown \u2014 the observer reports no drift, but at least one part was not read\"\n    );\n",
+   "other_side": [
+    {
+     "commit": "a546c522744498624bc3a0b03e2b1504020abb6d",
+     "subject": "fix: Twin map drawer names the ecosystems and the migration head",
+     "pull_request": null,
+     "plans": [
+      "2026-12-27-twin-map-row-for-advisory-exposure"
+     ],
+     "side": "earlier commit of this batch"
+    },
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "a87f4dba361fb7a3ecc990d9d551bc75f62ff18f",
+     "subject": "feat: give the digital twin page a typed vocabulary per view",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "c16192112f916536",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+   "released_commit": "e65faab2e7faa885c6f60d4f8bdf524b8d03ba52",
+   "resolved_commit": "c7018e4a61cba51cc36034db9902dea63c56abc4",
+   "line": 229,
+   "above": "const CLEAN_CLASSES = new Set([\"none\", \"ok\", \"in_sync\"]);\n\n/**\n",
+   "below": " */\nfunction verdictState(verdict: DriftVerdict, words: TwinWords): string {\n  return ratioOf(verdict.coverage) === 0 &&\n",
+   "before": "",
+   "landed": "",
+   "lane": " * What a verdict says of its part. A clean class over a coverage of 0 found\n * nothing wrong because it read nothing (coord's config answer starts from\n * empty lists), so it is unknown. An unhappy class stands: it was found.\n",
+   "resolved": " * What a verdict says of its part. A clean class over a coverage of 0 is\n * unknown, and the page calls the part blind. An observer of several parts\n * reports the lowest coverage among them, so at least one was not read, and\n * coord's config answer starts from empty lists, so it finds nothing wrong\n * where it read nothing. An unhappy class stands at any coverage: it was found.\n",
+   "other_side": [
+    {
+     "commit": "a546c522744498624bc3a0b03e2b1504020abb6d",
+     "subject": "fix: Twin map drawer names the ecosystems and the migration head",
+     "pull_request": null,
+     "plans": [
+      "2026-12-27-twin-map-row-for-advisory-exposure"
+     ],
+     "side": "earlier commit of this batch"
+    },
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "f387f8d17dcd991c29d925bdcad6c5e11b467c8a",
+     "subject": "fix: presented words that misled the first reviews",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "a87f4dba361fb7a3ecc990d9d551bc75f62ff18f",
+     "subject": "feat: give the digital twin page a typed vocabulary per view",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "4ad3ad58da876851",
+   "kind": "conflict",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+   "released_commit": "e65faab2e7faa885c6f60d4f8bdf524b8d03ba52",
+   "resolved_commit": "c7018e4a61cba51cc36034db9902dea63c56abc4",
+   "line": 19,
+   "above": "  type ReadingAge,\n} from \"./status-presentation\";\nimport type { DeliveryComponents, DoorShape, DriftVerdict } from \"./types\";\n",
+   "below": "\n/** How a summary words what coord holds. */\nexport interface SummaryOptions {\n",
+   "before": "\n/** Plain-language reading of the canonical drift_class. */\nfunction driftClassPhrase(driftClass: string | undefined): string {\n  switch (driftClass) {\n    case \"none\":\n    case \"ok\":\n    case \"in_sync\":\n      return \"in sync \u2014 declared matches actual\";\n    case \"pending\":\n    case \"in_flight\":\n      return \"a change is in flight (declared moved, actual catching up)\";\n    case \"divergent\":\n      return \"diverged \u2014 declared and actual disagree\";\n    case \"in_place\":\n    case \"in_place_change\":\n      return \"changed in place outside the declared source\";\n    case \"active_negation\":\n      return \"an active negation \u2014 applying the declared state would strip live config\";\n    case \"benign_add\":\n      return \"a benign addition (extra live state, not a conflict)\";\n    case \"stale\":\n      return \"stale \u2014 the deployed artifact is behind\";\n    case \"rolled_back\":\n      return \"rolled back from the declared artifact\";\n    case \"degraded\":\n      return \"degraded \u2014 a soft SLO breach, still serving\";\n    case \"unavailable\":\n      return \"unavailable \u2014 a live serving element is gone\";\n    case \"unknown\":\n      return \"unknown \u2014 the observer could not read this for your tenant\";\n    default:\n      return driftClass ? `classified \u201c${driftClass}\u201d` : \"unclassified\";\n  }\n}\n\n/** A confidence qualifier from credibility + coverage. */\nfunction trustPhrase(verdict: DriftVerdict): string {\n  const cov = verdict.coverage;\n  const cred = verdict.credibility;\n  const covPct = formatRatio(cov);\n  const credPct = formatRatio(cred);\n  return `Coverage ${covPct}, credibility ${credPct}`;\n}\n",
+   "landed": "import { operatorWords } from \"./words/operator\";\nimport type { TwinWords } from \"./words/types\";\n",
+   "lane": "\n/**\n * Plain-language reading of the canonical drift_class. An observer of several\n * parts reports the lowest coverage among them, so a clean class at a coverage\n * of none leaves at least one part unread: no \"in sync\", and the page calls it\n * blind (`STATUS_STYLES.blind`). A drift that was seen is named at any coverage.\n */\nfunction driftClassPhrase({\n  drift_class: driftClass,\n  coverage,\n}: DriftVerdict): string {\n  switch (driftClass) {\n    case \"none\":\n    case \"ok\":\n    case \"in_sync\":\n      return typeof coverage === \"number\" && coverage <= 0\n        ? \"unknown \u2014 the observer reports no drift, but at least one part was not read\"\n        : \"in sync \u2014 declared matches actual\";\n    case \"pending\":\n    case \"in_flight\":\n      return \"a change is in flight (declared moved, actual catching up)\";\n    case \"divergent\":\n      return \"diverged \u2014 declared and actual disagree\";\n    case \"in_place\":\n    case \"in_place_change\":\n      return \"changed in place outside the declared source\";\n    case \"active_negation\":\n      return \"an active negation \u2014 applying the declared state would strip live config\";\n    case \"benign_add\":\n      return \"a benign addition (extra live state, not a conflict)\";\n    case \"stale\":\n      return \"stale \u2014 the deployed artifact is behind\";\n    case \"rolled_back\":\n      return \"rolled back from the declared artifact\";\n    case \"degraded\":\n      return \"degraded \u2014 a soft SLO breach, still serving\";\n    case \"unavailable\":\n      return \"unavailable \u2014 a live serving element is gone\";\n    case \"unknown\":\n      return \"unknown \u2014 the observer gave no usable verdict for your tenant\";\n    default:\n      return driftClass ? `classified \u201c${driftClass}\u201d` : \"unclassified\";\n  }\n}\n\n/** A confidence qualifier from credibility + coverage. */\nfunction trustPhrase(verdict: DriftVerdict): string {\n  const cov = verdict.coverage;\n  const cred = verdict.credibility;\n  const covPct = formatRatio(cov);\n  const credPct = formatRatio(cred);\n  return `Coverage ${covPct}, credibility ${credPct}`;\n}\n",
+   "resolved": "import { operatorWords } from \"./words/operator\";\nimport type { TwinWords } from \"./words/types\";\n",
+   "other_side": [
+    {
+     "commit": "a87f4dba361fb7a3ecc990d9d551bc75f62ff18f",
+     "subject": "feat: give the digital twin page a typed vocabulary per view",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "342ecbf15a0dc8fd",
+   "kind": "conflict",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+   "released_commit": "e65faab2e7faa885c6f60d4f8bdf524b8d03ba52",
+   "resolved_commit": "c7018e4a61cba51cc36034db9902dea63c56abc4",
+   "line": 248,
+   "above": "  options: SummaryOptions = {},\n  words: TwinWords = operatorWords\n): VerdictSummary {\n",
+   "below": "  const age = readingAge(verdict.staleness_seconds, options.doorShape);\n  const ageText = formatReadingAge(age, words);\n\n",
+   "before": "  const name = subspaceId.replace(/_/g, \" \");\n  const drift = driftClassPhrase(verdict.drift_class);\n",
+   "landed": "  const name = upperFirst(words.parts.name(subspaceId));\n",
+   "lane": "  const name = subspaceId.replace(/_/g, \" \");\n  const drift = driftClassPhrase(verdict);\n",
+   "resolved": "  const name = upperFirst(words.parts.name(subspaceId));\n",
+   "other_side": [
+    {
+     "commit": "a87f4dba361fb7a3ecc990d9d551bc75f62ff18f",
+     "subject": "feat: give the digital twin page a typed vocabulary per view",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "1a18f5e787f85a45",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/operator.ts",
+   "released_commit": "e65faab2e7faa885c6f60d4f8bdf524b8d03ba52",
+   "resolved_commit": "c7018e4a61cba51cc36034db9902dea63c56abc4",
+   "line": 519,
+   "above": "        case \"unavailable\":\n          return \"unavailable \u2014 a live serving element is gone\";\n        case \"unknown\":\n",
+   "below": "        default:\n          return driftClass ? `classified \u201c${driftClass}\u201d` : \"unclassified\";\n      }\n",
+   "before": "",
+   "landed": "",
+   "lane": "          return \"unknown \u2014 the observer could not read this for your tenant\";\n",
+   "resolved": "          return \"unknown \u2014 the observer gave no usable verdict for your tenant\";\n",
+   "other_side": [
+    {
+     "commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+     "subject": "fix: blind twin parts are no longer all called disabled or unconfigured",
+     "pull_request": null,
+     "plans": [
+      "2026-12-27-twin-map-row-for-advisory-exposure"
+     ],
+     "side": "earlier commit of this batch"
+    },
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "f387f8d17dcd991c29d925bdcad6c5e11b467c8a",
+     "subject": "fix: presented words that misled the first reviews",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "d7bf7b1cb5ab4ea44ceadc50365d423c623af515",
+     "subject": "feat: say the digital twin page in plain words while presenting",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "a87f4dba361fb7a3ecc990d9d551bc75f62ff18f",
+     "subject": "feat: give the digital twin page a typed vocabulary per view",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "e84f956d8f895f50",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/operator.ts",
+   "released_commit": "e65faab2e7faa885c6f60d4f8bdf524b8d03ba52",
+   "resolved_commit": "c7018e4a61cba51cc36034db9902dea63c56abc4",
+   "line": 524,
+   "above": "          return driftClass ? `classified \u201c${driftClass}\u201d` : \"unclassified\";\n      }\n    },\n",
+   "below": "    headline: (name, drift) => `${name} is ${drift}.`,\n    trust: ({ coverage, credibility, age, bucket, provenance }) => {\n      const trust = `Coverage ${coverage ?? \"\u2014\"}, credibility ${credibility ?? \"\u2014\"}`;\n",
+   "before": "",
+   "landed": "",
+   "lane": "    nothingRead: \"unknown \u2014 the reading covered none of it\",\n",
+   "resolved": "    nothingRead:\n      \"unknown \u2014 the observer reports no drift, but at least one part was not read\",\n",
+   "other_side": [
+    {
+     "commit": "a7af445953ddd09c18725921d7d5b209fec3badf",
+     "subject": "fix: blind twin parts are no longer all called disabled or unconfigured",
+     "pull_request": null,
+     "plans": [
+      "2026-12-27-twin-map-row-for-advisory-exposure"
+     ],
+     "side": "earlier commit of this batch"
+    },
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "f387f8d17dcd991c29d925bdcad6c5e11b467c8a",
+     "subject": "fix: presented words that misled the first reviews",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "d7bf7b1cb5ab4ea44ceadc50365d423c623af515",
+     "subject": "feat: say the digital twin page in plain words while presenting",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "a87f4dba361fb7a3ecc990d9d551bc75f62ff18f",
+     "subject": "feat: give the digital twin page a typed vocabulary per view",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "ec7f79a3db2a80d0",
+   "kind": "conflict",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/test/subspaceDetailMatrixCases.tsx",
+   "released_commit": "e65faab2e7faa885c6f60d4f8bdf524b8d03ba52",
+   "resolved_commit": "c7018e4a61cba51cc36034db9902dea63c56abc4",
+   "line": 395,
+   "above": "  FOUND_BLIND,\n  outboundEnvelope(null),\n  {\n",
+   "below": "    freshness: UNSERVED,\n  }\n);\n",
+   "before": "    prose: `Outbound is unknown \u2014 the observer could not read this for your tenant. Coverage 0%, credibility 95%, ${NO_AGE}`,\n",
+   "landed": "    ...PLAIN_BLIND,\n    envelopeProse:\n      \"Outside services: unknown, this reading does not settle it. The reading covered 0% of it, so it has no trust rating; the reading came without its age, so its age is UNKNOWN.\",\n    envelopeFreshness: PLAIN_UNSERVED,\n  },\n  {\n    prose: `Outbound is unknown \u2014 the observer could not read this for your tenant. Coverage 0%, credibility 95%, ${NO_AGE}`,\n",
+   "lane": "    prose: `Outbound is unknown \u2014 the observer gave no usable verdict for your tenant. Coverage 0%, credibility 95%, ${NO_AGE}`,\n",
+   "resolved": "    ...PLAIN_BLIND,\n    envelopeProse:\n      \"Outside services: unknown, this reading does not settle it. The reading covered 0% of it, so it has no trust rating; the reading came without its age, so its age is UNKNOWN.\",\n    envelopeFreshness: PLAIN_UNSERVED,\n  },\n  {\n    prose: `Outbound is unknown \u2014 the observer gave no usable verdict for your tenant. Coverage 0%, credibility 95%, ${NO_AGE}`,\n",
+   "other_side": [
+    {
+     "commit": "d7bf7b1cb5ab4ea44ceadc50365d423c623af515",
+     "subject": "feat: say the digital twin page in plain words while presenting",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
+     "subject": "fix: status words say what was read, not that a part is live",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
+     ],
+     "side": "landed"
+    }
+   ]
+  }
+ ],
+ "hints": {
+  "missing_lines": [
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/drawer-status.test.ts",
+    "side": "main",
+    "line": "      /^Coord's live probe found this observer answering but unable to determine the state/,",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/drawer-status.test.ts",
+    "side": "original",
+    "line": "      /^Coord's live probe found this observer built but without a usable verdict for this tenant \\(disabled, unconfigured, or unable to read or judge its source\\)/,",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/drawer-status.ts",
+    "side": "original",
+    "line": "    \"found this observer built but without a usable verdict for this tenant (disabled, unconfigured, or unable to read or judge its source) \u2014 not the same as unbuilt\",",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/drawer-status.ts",
+    "side": "original",
+    "line": "  // The three answers named at `STATUS_STYLES.blind`.",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/status-presentation.ts",
+    "side": "original",
+    "line": "      \"Observer exists but gave no usable verdict for this tenant: it is disabled or unconfigured, or it could not read or judge its source \u2014 not the same as unbuilt.\",",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/status-presentation.ts",
+    "side": "original",
+    "line": "    // Three answers to the backend (`digital_twin.py` `_classify`): an",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/status-presentation.ts",
+    "side": "original",
+    "line": "    // unconfigured observer, a class of `unknown`, and a coverage of none.",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/status-presentation.ts",
+    "side": "original",
+    "line": "    ? \"found this observer answering, but from an incomplete or older reading (coverage below 100%)\"",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts",
+    "side": "main",
+    "line": "    expect(read(cls, 0)).toContain(\"unknown \u2014 the reading covered none of it\");",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "original",
+    "line": "        : \"in sync \u2014 declared matches actual\";",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "original",
+    "line": "        ? \"unknown \u2014 the observer reports no drift, but at least one part was not read\"",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "original",
+    "line": "        ? `Ecosystems observed: ${[...names].join(\", \")}.`",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "main",
+    "line": "      if (eco !== undefined) return words.verdict.ecosystems(String(eco));",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "main",
+    "line": "      if (head !== undefined) return words.verdict.schemaHead(String(head));",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "original",
+    "line": "      return \"unknown \u2014 the observer gave no usable verdict for your tenant\";",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "original",
+    "line": "      return typeof coverage === \"number\" && coverage <= 0",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "original",
+    "line": "      return typeof head === \"string\" ? `Stamped alembic head: ${head}.` : null;",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "original",
+    "line": "  const drift = driftClassPhrase(verdict);",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "original",
+    "line": "  coverage,",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "original",
+    "line": "  drift_class: driftClass,",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "original",
+    "line": " * Plain-language reading of the canonical drift_class. An observer of several",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "main",
+    "line": " * What a verdict says of its part. A clean class over a coverage of 0 found",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "original",
+    "line": " * blind (`STATUS_STYLES.blind`). A drift that was seen is named at any coverage.",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "main",
+    "line": " * empty lists), so it is unknown. An unhappy class stands: it was found.",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "main",
+    "line": " * nothing wrong because it read nothing (coord's config answer starts from",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "original",
+    "line": " * of none leaves at least one part unread: no \"in sync\", and the page calls it",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "original",
+    "line": " * parts reports the lowest coverage among them, so a clean class at a coverage",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "main",
+    "line": " */",
+    "need": 5,
+    "have": 4
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "main",
+    "line": "/**",
+    "need": 5,
+    "have": 4
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "original",
+    "line": "function driftClassPhrase({",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "original",
+    "line": "}: DriftVerdict): string {",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/test/subspaceDetailMatrixCases.tsx",
+    "side": "main",
+    "line": "  \"found this observer answering but unable to determine the state: disabled, unconfigured, out of date, or unable to read its source.\";",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/test/subspaceDetailMatrixCases.tsx",
+    "side": "original",
+    "line": "  \"found this observer built but without a usable verdict for this tenant (disabled, unconfigured, or unable to read or judge its source) \u2014 not the same as unbuilt.\";",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/drawer-status.test.ts",
+    "side": "successor",
+    "line": "      /^Coord's live probe found this observer answering but unable to determine the state: disabled, unconfigured, out of date, or unable to read or judge its source\\.$/,",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts",
+    "side": "successor",
+    "line": "      \"unknown \u2014 the observer reports no drift, but at least one part was not read\"",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts",
+    "side": "successor",
+    "line": "    );",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts",
+    "side": "successor",
+    "line": "    expect(read(cls, 0)).toContain(",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "successor",
+    "line": "        ? words.verdict.ecosystems([...names].join(\", \"))",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "successor",
+    "line": "      return typeof head === \"string\" ? words.verdict.schemaHead(head) : null;",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "successor",
+    "line": " * What a verdict says of its part. A clean class over a coverage of 0 is",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "successor",
+    "line": " * coord's config answer starts from empty lists, so it finds nothing wrong",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "successor",
+    "line": " * reports the lowest coverage among them, so at least one was not read, and",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "successor",
+    "line": " * unknown, and the page calls the part blind. An observer of several parts",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+    "side": "successor",
+    "line": " * where it read nothing. An unhappy class stands at any coverage: it was found.",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "frontend/src/test/subspaceDetailMatrixCases.tsx",
+    "side": "successor",
+    "line": "  \"found this observer answering but unable to determine the state: disabled, unconfigured, out of date, or unable to read or judge its source.\";",
+    "why": "glue: a line neither side wrote"
+   }
+  ],
+  "test_guard": {
+   "state": "read",
+   "why": "",
+   "hits": [
+    {
+     "shape": 1,
+     "path": "frontend/src/app/(app)/digital-twin/_lib/drawer-status.test.ts",
+     "key": "line:<top-level>:\"blind\",",
+     "detail": "line added by #1 missing from test <top-level>: \"blind\","
+    },
+    {
+     "shape": 1,
+     "path": "frontend/src/app/(app)/digital-twin/_lib/drawer-status.test.ts",
+     "key": "line:<top-level>:/^Coord's live probe found this observer built but without a usable verdict for this tenant \\(disabled, unconfigured, or unable to read or judge its source\\)/,",
+     "detail": "line added by #1 missing from test <top-level>: /^Coord's live probe found this observer built but without a usable verdict for this tenant \\(disabled, unconfigured, or unable to read or judge its source\\)/,"
+    },
+    {
+     "shape": 2,
+     "path": "frontend/src/app/(app)/digital-twin/_lib/drawer-status.test.ts",
+     "key": "line:<top-level>:/^Coord's live probe found this observer answering but unable to determine the state/,",
+     "detail": "base line missing or changed in test <top-level>: /^Coord's live probe found this observer answering but unable to determine the state/,"
+    },
+    {
+     "shape": 2,
+     "path": "frontend/src/app/(app)/digital-twin/_lib/drawer-status.test.ts",
+     "key": "added:<top-level>:/^Coord's live probe found this observer answering but unable to determine the state: disabled, unconfigured, out of date, or unable to read or judge its source\\.$/,",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: /^Coord's live probe found this observer answering but unable to determine the state: disabled, unconfigured, out of date, or unable to read or judge its source\\.$/,"
+    },
+    {
+     "shape": 1,
+     "path": "frontend/src/app/(app)/digital-twin/_lib/status-presentation.test.ts",
+     "key": "line:says a blind observer may have failed to read its source, not only that it is off:\"Observer exists but gave no usable verdict for this tenant: it is disabled or unconfigured, or it could not read or judge its source \u2014 not the same as unbuilt.\"",
+     "detail": "line added by #1 missing from test says a blind observer may have failed to read its source, not only that it is off: \"Observer exists but gave no usable verdict for this tenant: it is disabled or unconfigured, or it could not read or judge its source \u2014 not the same as unbuilt.\""
+    },
+    {
+     "shape": 2,
+     "path": "frontend/src/app/(app)/digital-twin/_lib/status-presentation.test.ts",
+     "key": "added:says a blind observer may have failed to read its source, not only that it is off:\"Observer answered but could not determine the state: disabled, unconfigured, out of date, or unable to read or judge its source.\"",
+     "detail": "line no source wrote, and not an assertion, in says a blind observer may have failed to read its source, not only that it is off: \"Observer answered but could not determine the state: disabled, unconfigured, out of date, or unable to read or judge its source.\""
+    },
+    {
+     "shape": 2,
+     "path": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts",
+     "key": "line:never calls %s in sync:expect(read(cls, 0)).toContain(\"unknown \u2014 the reading covered none of it\");",
+     "detail": "base line missing or changed in test never calls %s in sync: expect(read(cls, 0)).toContain(\"unknown \u2014 the reading covered none of it\");"
+    },
+    {
+     "shape": 2,
+     "path": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts",
+     "key": "added:never calls %s in sync:\"unknown \u2014 the observer reports no drift, but at least one part was not read\"",
+     "detail": "line no source wrote, and not an assertion, in never calls %s in sync: \"unknown \u2014 the observer reports no drift, but at least one part was not read\""
+    },
+    {
+     "shape": 2,
+     "path": "frontend/src/app/(app)/digital-twin/page.presented-words.test.tsx",
+     "key": "line:<top-level>:components: { alembic_head: \"head_0001\" },",
+     "detail": "base line missing or changed in test <top-level>: components: { alembic_head: \"head_0001\" },"
+    },
+    {
+     "shape": 2,
+     "path": "frontend/src/app/(app)/digital-twin/page.presented-words.test.tsx",
+     "key": "added:<top-level>:components: { applied_head: \"head_0001\" },",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: components: { applied_head: \"head_0001\" },"
+    }
+   ]
+  }
+ }
+}
