@@ -210,6 +210,37 @@ describe("DiskSection — free space", () => {
   });
 });
 
+describe("DiskSection — inodes", () => {
+  it("fails a mount that is out of inodes with bytes free", async () => {
+    httpFetch.mockResolvedValue(
+      volumesResponse({
+        device_id: DEVICE,
+        volumes: [
+          {
+            volume: "/tmp",
+            total_bytes: 252 * 1024 ** 3,
+            free_bytes: 224 * 1024 ** 3,
+            observed_at: new Date().toISOString(),
+            purpose: "temp",
+            projected_danger: false,
+            inode_grade: "breach",
+            inodes_total: 1_048_576,
+            inodes_free: 782,
+            inodes_pct_used: 99.9,
+          },
+        ],
+      })
+    );
+    const { container } = render(<DiskSection />);
+    await waitFor(() =>
+      expect(screen.getByText(/Low on inodes/)).toBeInTheDocument()
+    );
+    const row = container.querySelector('[data-disk-volume="/tmp"]')!;
+    expect(row.getAttribute("data-volume-severity")).toBe("critical");
+    expect(row.querySelector(".bg-red-500")).not.toBeNull();
+  });
+});
+
 describe("DiskSection — reclaim survey", () => {
   it("renders a cold census as NOT READY, never as 'nothing to clean'", async () => {
     runnerFetch.mockResolvedValue({ items: [], census_status: "pending" });

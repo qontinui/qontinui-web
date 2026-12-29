@@ -614,7 +614,28 @@ export interface VolumeReading {
   free_bytes: number;
   /** RFC 3339, or `null` when coord served no timestamp. */
   observed_at: string | null;
+  /**
+   * `"temp"` for a mount that holds a temp directory; `null` or absent for an
+   * ordinary disk. A temp mount the runner could not resolve is named
+   * `"<path> (mount unresolved)"`: a label to show, never a path to use.
+   */
+  purpose?: string | null;
+  /**
+   * Coord's byte verdict for this volume; `null` or absent when it has none.
+   * Read here for temp mounts only (`volumeGrade.ts`).
+   */
+  projected_danger?: boolean | null;
+  /** Coord's inode grade. Absent means unknown, never healthy. */
+  inode_grade?: InodeGrade;
+  inodes_total?: number | null;
+  inodes_free?: number | null;
+  inodes_pct_used?: number | null;
+  /** Why there is no grade: a runner's reason code, or coord's sentence. */
+  inodes_unknown_reason?: string | null;
 }
+
+/** Coord's grade of a volume's inodes (`resource_headroom_inodes.rs`). */
+export type InodeGrade = "ok" | "warn" | "breach" | "unknown";
 
 /** One device's entry in the fleet volumes payload. */
 export interface DeviceVolumes {
