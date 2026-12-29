@@ -353,16 +353,17 @@ export async function createTenant(
 
 /**
  * May the caller's new project start with the owner's current policies?
- * `null` when coord could not say, and from a coord without the door: the
- * dialog then offers nothing and the project gets the published edition.
+ * `null` when nobody could say. A coord without the door (404, or 405 from the
+ * `:tenant_id` route beside it) has no such choice: not eligible.
  */
 export async function fetchPolicySource(): Promise<PolicySource | null> {
   try {
     const res = await httpClient.fetch(
       `${OPERATIONS_BASE}/tenants/policy-source`,
-      // The dialog's Create button waits for this.
-      { idempotent: true, timeoutMs: 8_000 }
+      // The dialog's Create button waits for this: one attempt, bounded.
+      { idempotent: true, timeoutMs: 8_000, maxRetries: 0 }
     );
+    if (res.status === 404 || res.status === 405) return { eligible: false };
     return res.ok ? ((await res.json()) as PolicySource) : null;
   } catch {
     return null;

@@ -120,6 +120,16 @@ describe("the policy choice of a new project", () => {
     );
   });
 
+  it("says so when it could not be checked", async () => {
+    source.mockResolvedValue(null);
+    open();
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("coord-project-create-policies-note").textContent
+      ).toContain("could not be checked")
+    );
+  });
+
   it("offers nothing to anyone else, and sends nothing", async () => {
     source.mockResolvedValue({ eligible: false });
     const user = userEvent.setup();

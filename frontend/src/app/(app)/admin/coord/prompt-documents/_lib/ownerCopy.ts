@@ -60,7 +60,10 @@ export function ownerCopySummary(status: OwnerCopyStatus): string | null {
   const behind = docs.filter((d) => d.state === "behind").length;
   const edited = docs.filter((d) => d.state === "edited").length;
   const apart = docs.filter(
-    (d) => d.state === "missing" || d.state === "not_following"
+    (d) =>
+      d.state === "missing" ||
+      d.state === "not_following" ||
+      d.state === "edited"
   ).length;
   const readers = status.outside_reader_count ?? 0;
 
@@ -108,8 +111,16 @@ export function copyEffect(doc: OwnerCopyDocument): string {
   return "replaced";
 }
 
-/** Coord's refusal, from the client's error message. */
-export function copyRefusal(message: string): string {
+/** Coord answered, and copied nothing. */
+export function wasRefused(message: string): boolean {
+  return /failed: 4\d\d\b/.test(message);
+}
+
+/**
+ * Why the click did not end in "copied". `reread` says whether the state was
+ * read again afterwards: without that, nothing on the page can tell.
+ */
+export function copyFailure(message: string, reread: boolean): string {
   if (message.includes("preview_moved")) {
     return "A policy changed since you opened this list. Check it again and confirm.";
   }
@@ -119,10 +130,8 @@ export function copyRefusal(message: string): string {
   if (message.includes("source_admin_required")) {
     return "Nothing was copied: only an administrator of the project these policies come from can copy them.";
   }
-  if (/failed: 4\d\d\b/.test(message)) {
-    return `The policies were not copied: ${message}`;
-  }
-  // A timeout or a lost answer says nothing about the copy, which coord may
-  // have made. The list above is read again after every attempt.
-  return "No answer came back, so the policies may or may not have been copied. The list shows how they are now.";
+  if (wasRefused(message)) return `The policies were not copied: ${message}`;
+  return reread
+    ? "No answer came back. The list below is how the policies are now."
+    : "No answer came back, so the policies may or may not have been copied. Reload the page to see.";
 }
