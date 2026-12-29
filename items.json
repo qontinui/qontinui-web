@@ -1,0 +1,78 @@
+{
+ "schema": "lane-resolution-packet/1",
+ "signed": [
+  "code-reviewer-subagent-of-0c3284f6",
+  "code-reviewer"
+ ],
+ "repo": "qontinui/qontinui-web",
+ "onto": "2071319babe87b705334775efd737e0c311681f0",
+ "head": "d5df097cb4a3a4e89c33db7ce9069abf6e001daa",
+ "released_head": "fc7c9054e1ef32f9989a57ff723e80281833173c",
+ "commits": [
+  {
+   "released": "ef856b4da21f3b1cfc0b2944f953b23d00f2d64e",
+   "stem": "2026-12-26-followup-qontinui-web-constraint-reader-guard-forms",
+   "resolved": "11c87b00938e6949439d70f58cdd5dabb6ac7155"
+  },
+  {
+   "released": "c68e677886694e10e84eca0f86bed00510587631",
+   "stem": "2026-12-26-followup-qontinui-web-twin-map-data-row",
+   "resolved": "c5b43ed07c2caad7a74b4173e6e220c750470073"
+  },
+  {
+   "released": "9ec2576af5cc90fc57c854bb31f69f839aa85283",
+   "stem": "2026-12-26-followup-qontinui-web-twin-map-test-row",
+   "resolved": "4f19a04da3454a57d61339487713d46fce80ef6e"
+  },
+  {
+   "released": "f5c0aca08f5c895b5a2bd0593234f40479dc6632",
+   "stem": "2026-12-23-the-gates-page-redraws-every-row-each-second-and-hangs-its-own-tests-on-a-busy-host",
+   "resolved": "24f93ef83d819daa72a9aee3df47fab2c0c659b1"
+  },
+  {
+   "released": "a5fa1828a3fdbf25f4ad7fe641581ad372bec523",
+   "stem": "2026-12-27-web-state-import-export-and-annotation-keep-every-field",
+   "resolved": "8f17b21147c282e674a1ca31f2d97d575f3b83f3"
+  },
+  {
+   "released": "865b159ffd74076a233a90e99701287b75bdc5e1",
+   "stem": "2026-12-27-web-state-import-export-and-annotation-keep-every-field",
+   "resolved": "80563a357cce47fc74b29f90b52b7897220823d4"
+  },
+  {
+   "released": "93c93100619fb388ce1fbf6919652d5e73d3cb22",
+   "stem": "2026-12-27-web-state-import-export-and-annotation-keep-every-field",
+   "resolved": "376e49ea3db781aadfeefe1775cc100767b9151e"
+  },
+  {
+   "released": "fc7c9054e1ef32f9989a57ff723e80281833173c",
+   "stem": "2026-12-27-remove-the-dead-accessibility-search-mode-from-qontinui-web",
+   "resolved": "d5df097cb4a3a4e89c33db7ce9069abf6e001daa"
+  }
+ ],
+ "tools_commit": "d0e4645fe9c1d31c2c303a896ff169ff092eb6e7",
+ "markers": [],
+ "generated": {},
+ "read_beside": {},
+ "not_regenerated": [],
+ "items": [
+  {
+   "id": "91fb8d8e6e0da062",
+   "kind": "conflict",
+   "stem": "2026-12-26-followup-qontinui-web-twin-map-data-row",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/subspaces.manifest.json",
+   "commit": "c5b43ed07c2caad7a74b4173e6e220c750470073",
+   "state": "accepted",
+   "test": "none: the conflict is only the $comment prose and the version; no test reads $comment, and twin-plans.test.ts only asks for a version of at least 2.2, so losing the landed entries here would go unnoticed (tried on the final head, see the other item). The rows beside the conflict are guarded by CoverageMatrix.test.tsx (53 of 71 sub-spaces) and twin-aspects.test.ts (3 of 28 parts)."
+  },
+  {
+   "id": "d5485bcd95db6ea9",
+   "kind": "conflict",
+   "stem": "2026-12-26-followup-qontinui-web-twin-map-test-row",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/subspaces.manifest.json",
+   "commit": "4f19a04da3454a57d61339487713d46fce80ef6e",
+   "state": "accepted",
+   "test": "none: the conflict is only the $comment prose and the version; no test reads $comment, and twin-plans.test.ts only asks for a version of at least 2.2, so losing the landed entries would go unnoticed (tried: lane side of both lines taken whole on the final head, all 17 test files of digital-twin/_lib and CoverageMatrix still pass)."
+  }
+ ]
+}

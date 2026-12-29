@@ -1,23 +1,23 @@
 {
  "schema": "lane-resolution-answers/1",
- "reviewer": "",
- "arm": "",
+ "reviewer": "code-reviewer-subagent-of-0c3284f6",
+ "arm": "code-reviewer",
  "answers": {
   "91fb8d8e6e0da062": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "2b16d3c23 and the two commits before it record why the cost (2.9.0), queue (2.10.0) and performance_budgets (2.11.0) rows read as they do, and raise the version to 2.11.0.",
+   "lane_needs": "c68e67788 records why the data row moves to the process twin and reads partial (entry 2.12.0), and sets a version above every number then in use.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "none: the conflict is only the $comment prose and the version; no test reads $comment, and twin-plans.test.ts only asks for a version of at least 2.2, so losing the landed entries here would go unnoticed (tried on the final head, see the other item). The rows beside the conflict are guarded by CoverageMatrix.test.tsx (53 of 71 sub-spaces) and twin-aspects.test.ts (3 of 28 parts)."
   },
   "d5485bcd95db6ea9": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "c5b43ed07 carries the entries 2.9.0 to 2.11.0 from main and its own data-row entry 2.12.0, with version 2.12.0.",
+   "lane_needs": "9ec2576af records why the test row cites theory/test-evidence.md, its new plan and the areas test-evidence and selective-ci (entry 2.13.0), and raises the version to 2.13.0.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "none: the conflict is only the $comment prose and the version; no test reads $comment, and twin-plans.test.ts only asks for a version of at least 2.2, so losing the landed entries would go unnoticed (tried: lane side of both lines taken whole on the final head, all 17 test files of digital-twin/_lib and CoverageMatrix still pass)."
   }
  }
 }

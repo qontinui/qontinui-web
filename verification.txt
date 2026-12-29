@@ -1,0 +1,4 @@
+lane-verify: commit=d5df097cb4a3a4e89c33db7ce9069abf6e001daa tree=b5a31891faf94a468738ac0747dc434daef94ca3 exit=0 clean_before=yes unchanged=yes untracked=0 start=2026-12-29T10:46:22Z end=2026-12-29T11:12:46Z cmd=bf8923b9ca4f86f96bb07e1d808c5abce86e4eb0 command=bash -c cd\ frontend\ \&\&\ npx\ vitest\ run\ --maxWorkers=4
+Tests  21515 passed | 16 skipped (21531)
+lane-verify: commit=d5df097cb4a3a4e89c33db7ce9069abf6e001daa tree=b5a31891faf94a468738ac0747dc434daef94ca3 exit=0 clean_before=yes unchanged=yes untracked=0 start=2026-12-29T10:25:30Z end=2026-12-29T10:31:31Z cmd=93e68a2634ef3ee04a84c02d58d02800f9b7144c command=bash -c cd\ backend\ \&\&\ PYTHONPATH=\"\$PWD\"\ /c/Users/jspin/AppData/Local/pypoetry/Cache/virtualenvs/backend-7bxVaETx-py3.13/Scripts/python.exe\ -m\ pytest\ tests/test_live_walk_helpers_are_not_co
+================= 32 passed, 35 warnings in 306.08s (0:05:06) =================
