@@ -38,7 +38,6 @@ from qontinui_schemas.api.execution import (
     ExecutionRunComplete,
     ExecutionRunCompleteResponse,
     ExecutionRunCreate,
-    ExecutionRunDetail,
     ExecutionRunListResponse,
     ExecutionRunResponse,
     ExecutionScreenshotResponse,
@@ -71,6 +70,7 @@ from app.repositories.deps import (
     get_execution_screenshot_repository,
     get_execution_tree_event_repository,
 )
+from app.schemas.execution import ExecutionRunDetailWithReason
 from app.services.execution_issue_service import ExecutionIssueService
 from app.services.execution_run_service import ExecutionRunService
 from app.services.execution_screenshot_service import (
@@ -218,7 +218,7 @@ async def list_workflows(
 
 @router.get(
     "/runs/{run_id}",
-    response_model=ExecutionRunDetail,
+    response_model=ExecutionRunDetailWithReason,
     summary="Get execution run details",
     description="Get detailed information about a specific execution run.",
 )
@@ -227,7 +227,7 @@ async def get_run(
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(current_active_user),
     service: ExecutionRunService = Depends(get_run_service),
-) -> ExecutionRunDetail:
+) -> ExecutionRunDetailWithReason:
     """Get detailed execution run information."""
     result = await service.get_run_detail(db, run_id)
     if not result:

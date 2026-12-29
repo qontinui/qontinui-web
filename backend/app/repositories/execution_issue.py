@@ -62,9 +62,12 @@ class ExecutionIssueRepository:
         total_result = await db.execute(count_query)
         total = total_result.scalar() or 0
 
-        # Apply ordering and pagination
+        # Apply ordering and pagination. The id gives rows of the same time one
+        # fixed order, so that no page skips or repeats a row.
         query = (
-            query.order_by(ExecutionIssue.created_at.desc()).offset(offset).limit(limit)
+            query.order_by(ExecutionIssue.created_at.desc(), ExecutionIssue.id)
+            .offset(offset)
+            .limit(limit)
         )
 
         result = await db.execute(query)
@@ -128,9 +131,12 @@ class ExecutionIssueRepository:
         total_result = await db.execute(count_query)
         total = total_result.scalar() or 0
 
-        # Apply ordering and pagination
+        # Apply ordering and pagination. The id gives rows of the same time one
+        # fixed order, so that no page skips or repeats a row.
         query = (
-            query.order_by(ExecutionIssue.created_at.desc()).offset(offset).limit(limit)
+            query.order_by(ExecutionIssue.created_at.desc(), ExecutionIssue.id)
+            .offset(offset)
+            .limit(limit)
         )
 
         result = await db.execute(query)
