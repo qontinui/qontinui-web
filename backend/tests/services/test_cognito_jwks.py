@@ -162,9 +162,9 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> _Clock:
     return fake
 
 
-async def _within[T](awaitable: Awaitable[T]) -> T:
+async def _within[T](awaitable: Awaitable[T], seconds: float = 2) -> T:
     """An await that can meet a blocked fetch, bounded so it fails, not hangs."""
-    return await asyncio.wait_for(awaitable, 2)
+    return await asyncio.wait_for(awaitable, seconds)
 
 
 async def _settle() -> None:
@@ -983,7 +983,7 @@ async def test_the_wait_bound_covers_both_key_reads() -> None:
     started = loop.time()
 
     with pytest.raises(CognitoJWKSUnavailableError):
-        await _within(client.verify_token(token))
+        await _within(client.verify_token(token), 10)
 
     assert loop.time() - started < 2.8
     assert client.fetch_count == 2
