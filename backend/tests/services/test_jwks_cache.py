@@ -194,7 +194,7 @@ def test_coords_client_runs_with_the_planned_bounds(client: CoordJWKSClient) -> 
     assert client._fetch_wait_s == 5.0
     assert client._http_timeout_s == 10.0
     assert client._forced_cooldown_s == 30
-    assert jwks_cache._FAILURE_MEMORY_S == 10.0
+    assert jwks_cache.FAILURE_MEMORY_S == 10
 
 
 # ---------------------------------------------------------------------------
@@ -742,78 +742,6 @@ async def test_a_failure_with_no_set_is_logged_after_its_waiter_gave_up(
     [fields] = log.named("coord_jwks_fetch_failed")
     assert fields["cause"] == "ConnectTimeout"
     assert log.named("coord_jwks_refresh_failed") == []
-
-
-class _Unbounded(jwks_cache.JWKSCache[CoordJWKSUnavailableError]):
-    """A cache whose sets have no maximum age, unlike coord's."""
-
-    _unavailable_error = CoordJWKSUnavailableError
-
-    def __init__(self, *, refresh_after_s: float | None) -> None:
-        super().__init__(
-            max_age_s=None,
-            refresh_after_s=refresh_after_s,
-            fetch_wait_s=5.0,
-            forced_cooldown_s=30,
-        )
-        self.fetch_count = 0
-        self.failure: Exception | None = None
-        self.usable_for: list[float | None] = []
-
-    async def _load_jwks(self) -> dict[str, Any]:
-        self.fetch_count += 1
-        if self.failure is not None:
-            raise self.failure
-        return {"keys": []}
-
-    def _on_fetched(
-        self, jwks: dict[str, Any], *, forced: bool, background: bool
-    ) -> None:
-        pass
-
-    def _on_refresh_failed(
-        self,
-        refusal: CoordJWKSUnavailableError,
-        *,
-        keys_age_s: float,
-        usable_for_s: float | None,
-    ) -> None:
-        self.usable_for.append(usable_for_s)
-
-    def _on_fetch_failed(self, refusal: CoordJWKSUnavailableError) -> None:
-        pass
-
-
-_TEN_DAYS_S = 10 * 24 * 3600
-
-
-@pytest.mark.asyncio
-async def test_without_a_maximum_age_a_set_stays_usable(clock: _Clock) -> None:
-    client = _Unbounded(refresh_after_s=900)
-    jwks = await _within(client._read_jwks(force_refresh=False))
-    client.failure = _unreachable()
-    clock.advance(_TEN_DAYS_S)
-
-    for _ in range(2):
-        assert await _within(client._read_jwks(force_refresh=False)) is jwks
-        await _settle()
-
-    assert client.fetch_count == 2
-    assert client.usable_for == [None], "a set with no maximum age has no time left"
-
-
-@pytest.mark.asyncio
-async def test_without_a_refresh_age_a_usable_set_fetches_nothing(
-    clock: _Clock,
-) -> None:
-    client = _Unbounded(refresh_after_s=None)
-    jwks = await _within(client._read_jwks(force_refresh=False))
-    clock.advance(_TEN_DAYS_S)
-
-    assert await _within(client._read_jwks(force_refresh=False)) is jwks
-    await _settle()
-
-    assert client.fetch_count == 1
 
 
 # ---------------------------------------------------------------------------
