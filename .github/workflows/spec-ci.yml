@@ -172,9 +172,6 @@ jobs:
       REDIS_HOST: localhost
       REDIS_PORT: 6379
       REDIS_ENABLED: "true"
-      # Do not download the runner's installers from GitHub to verify them. The
-      # task is already absent in development; this holds if that changes.
-      QONTINUI_SCHEDULER_RUNNER_RELEASE_VERIFY_ENABLED: "0"
       # Run-local token issuer (hermetic auth). The backend's Cognito
       # verifier trusts whatever issuer is configured and fetches
       # <issuer>/.well-known/jwks.json — both run on this VM. The
