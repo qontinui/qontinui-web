@@ -13,6 +13,8 @@ export interface NewProjectPoliciesChoice {
   offered: boolean;
   /** Not known yet whether there is a choice; creating waits for it. */
   loading: boolean;
+  /** Nobody could say whether there is a choice. */
+  unread: boolean;
   sourceName: string;
   count: number;
   /** The switch: the current policies (on), or the published edition. */
@@ -45,6 +47,7 @@ interface Offer {
 export function useNewProjectPolicies(open: boolean): NewProjectPoliciesChoice {
   const [offer, setOffer] = useState<Offer | null>(null);
   const [loading, setLoading] = useState(open);
+  const [unread, setUnread] = useState(false);
   const [current, setCurrent] = useState(true);
   const [remember, setRemember] = useState(false);
 
@@ -53,11 +56,13 @@ export function useNewProjectPolicies(open: boolean): NewProjectPoliciesChoice {
     let live = true;
     setOffer(null);
     setLoading(true);
+    setUnread(false);
     setRemember(false);
     void Promise.all([fetchPolicySource(), readNewProjectPolicies()]).then(
       ([source, saved]) => {
         if (!live) return;
         setLoading(false);
+        setUnread(source === null);
         if (!source?.eligible) return;
         const defaultOn = saved === "current" || saved === null;
         setOffer({
@@ -88,6 +93,7 @@ export function useNewProjectPolicies(open: boolean): NewProjectPoliciesChoice {
   return {
     offered: offer !== null,
     loading,
+    unread,
     sourceName: offer?.sourceName ?? "",
     count: offer?.count ?? 0,
     current,

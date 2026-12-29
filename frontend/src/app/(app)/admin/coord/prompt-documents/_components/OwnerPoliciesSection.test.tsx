@@ -121,6 +121,24 @@ describe("OwnerPoliciesSection", () => {
     expect(screen.getByTestId("owner-policies-dialog")).toBeTruthy();
   });
 
+  it("finds out that a copy without an answer landed", async () => {
+    status
+      .mockResolvedValueOnce(served({}))
+      .mockResolvedValueOnce(served({}))
+      .mockResolvedValue(
+        served({ follows: true, documents: [doc("testing", "current")] })
+      );
+    copy.mockRejectedValue(new Error("POST /x failed: 504 - timeout"));
+    const user = userEvent.setup();
+    const onCopied = mount();
+    await user.click(await screen.findByTestId("owner-policies-copy"));
+    await user.click(await screen.findByTestId("owner-policies-confirm"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("owner-policies-dialog")).toBeNull()
+    );
+    expect(onCopied).toHaveBeenCalledTimes(1);
+  });
+
   it("offers no button to someone who may not copy", async () => {
     status.mockResolvedValue(served({ follows: true, can_copy: false }));
     mount();
@@ -137,7 +155,7 @@ describe("ownerCopySummary", () => {
     expect(
       say({ documents: [doc("a", "awaiting_approval"), doc("b", "edited")] })
     ).toBe(
-      "The policies here follow the owner's current ones. 1 policy waits for an administrator's approval, because an agent made the change. 1 policy was edited here and stays as edited."
+      "1 of 2 policies here follow the owner's current ones. 1 policy waits for an administrator's approval, because an agent made the change. 1 policy was edited here and stays as edited."
     );
   });
 

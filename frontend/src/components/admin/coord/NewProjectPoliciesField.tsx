@@ -16,6 +16,19 @@ export function NewProjectPoliciesField({
   choice: NewProjectPoliciesChoice;
   disabled: boolean;
 }) {
+  if (choice.loading || choice.unread) {
+    return (
+      <p
+        className="text-xs text-muted-foreground"
+        role="status"
+        data-testid="coord-project-create-policies-note"
+      >
+        {choice.loading
+          ? "Checking which policies this project can start with…"
+          : "It could not be checked whether this project can start with your current policies. Created now, it starts with the published edition; you can copy yours later in Prompt documents."}
+      </p>
+    );
+  }
   if (!choice.offered) return null;
   return (
     <div
@@ -41,7 +54,7 @@ export function NewProjectPoliciesField({
         className="text-xs text-muted-foreground"
       >
         {choice.current
-          ? `Its ${choice.count} current policies are copied and kept up to date. Everyone you add to this project can read them.`
+          ? `Its ${choice.count} current policies are copied and kept up to date; a change an agent made can wait for your approval. Everyone you add to this project can read them.`
           : "The project starts with the published edition, which can be older."}
       </p>
       {choice.differsFromDefault ? (
