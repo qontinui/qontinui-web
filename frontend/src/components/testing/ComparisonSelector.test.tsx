@@ -23,7 +23,12 @@ it("offers each run by its name and its start, and compares the two chosen", asy
   api.record({ id: OTHER_RUN_ID, run_name: "Order a lamp" });
   const onCompare = vi.fn();
   renderWithQueries(
-    <ComparisonSelector projectId="project-1" onCompare={onCompare} />
+    <ComparisonSelector
+      projectId="project-1"
+      comparedRun1Id={null}
+      comparedRun2Id={null}
+      onCompare={onCompare}
+    />
   );
   await screen.findByRole("button", { name: "Compare with Previous" });
 

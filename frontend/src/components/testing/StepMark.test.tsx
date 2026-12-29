@@ -31,7 +31,7 @@ describe("the mark of a step", () => {
     [{ ...look, duration_ms: 3000 }, "Failed", "text-red-500"],
     [step({ status: "skipped" }), "skipped", "text-muted-foreground"],
     [step({ status: "pending" }), "pending", "text-muted-foreground"],
-    [look, "not found", "text-muted-foreground"],
+    [look, "found nothing", "text-muted-foreground"],
   ])("%o has the word %s and the colour %s", (recorded, word, expected) => {
     const { container } = render(<StepMark step={recorded} />);
 
@@ -40,7 +40,7 @@ describe("the mark of a step", () => {
   });
 
   it.each([
-    [look, "not found"],
+    [look, "found nothing"],
     [step({ status: "skipped" }), "skipped"],
     [step({ status: "pending" }), "pending"],
   ])("shows everybody why %o is grey", (recorded, words) => {

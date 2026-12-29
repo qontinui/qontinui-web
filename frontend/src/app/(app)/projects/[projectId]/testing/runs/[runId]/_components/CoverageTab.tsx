@@ -79,10 +79,9 @@ export function CoverageTab({ run, steps }: CoverageTabProps) {
                           <span className="text-red-400">
                             Failed: {state.failed_visits}
                           </span>
-                          <span>
-                            Avg: {state.average_duration_ms.toFixed(0)}
-                            ms
-                          </span>
+                          {state.average_duration_ms !== null && (
+                            <span>Avg: {state.average_duration_ms}ms</span>
+                          )}
                         </div>
                       </div>
                       <div className="flex items-center gap-3">
