@@ -1,9 +1,11 @@
-"""A small in-process TTL cache whose misses are single-flight.
+"""Single flights, and a small in-process TTL cache built on one.
 
-Built for reads that are expensive, shared by many requests, and honest only
-when their age is stated: :meth:`SingleFlightCache.get_or_load` returns the value WITH
-its age, so a caller can put the age on the wire instead of presenting a cached
-answer as a fresh one.
+:class:`SingleFlight` keeps at most one running task per key and hands it to
+everyone who asks while it runs. :class:`SingleFlightCache` is built for reads
+that are expensive, shared by many requests, and honest only when their age is
+stated: :meth:`SingleFlightCache.get_or_load` returns the value WITH its age, so
+a caller can put the age on the wire instead of presenting a cached answer as a
+fresh one.
 """
 
 from __future__ import annotations
@@ -11,14 +13,58 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Hashable
+from collections.abc import Awaitable, Callable, Coroutine, Hashable
 from dataclasses import dataclass
+from typing import Any
 
 
 @dataclass(frozen=True, slots=True)
 class _Entry[V]:
     value: V
     loaded_at: float
+
+
+class SingleFlight[K: Hashable, V]:
+    """At most one running task per key, shared by everyone who asks for it.
+
+    The flight only: what its result is worth, how long a failure is remembered
+    and how long a caller waits are the holder's to decide. Await the task
+    through ``asyncio.shield``, so that a caller that goes away does not cancel
+    it for the others. A task of another event loop cannot be awaited from this
+    one, so it is discarded rather than joined.
+    """
+
+    def __init__(self) -> None:
+        self._tasks: dict[K, asyncio.Task[V]] = {}
+
+    def running(self, key: K) -> asyncio.Task[V] | None:
+        """The task still in flight for ``key`` on this event loop, if any."""
+        task = self._tasks.get(key)
+        if task is None or task.done():
+            return None
+        return task if task.get_loop() is asyncio.get_running_loop() else None
+
+    def start(
+        self, key: K, factory: Callable[[], Coroutine[Any, Any, V]]
+    ) -> asyncio.Task[V]:
+        """The running task for ``key``, or a new one made by ``factory``."""
+        task = self.running(key)
+        if task is None:
+            task = asyncio.create_task(factory())
+            self._tasks[key] = task
+            task.add_done_callback(lambda done: self._land(key, done))
+        return task
+
+    def clear(self) -> None:
+        """Disown every task, without cancelling any."""
+        self._tasks.clear()
+
+    def _land(self, key: K, done: asyncio.Task[V]) -> None:
+        if self._tasks.get(key) is done:
+            del self._tasks[key]
+        if not done.cancelled():
+            # Marks a failure as retrieved when every waiter has gone away.
+            done.exception()
 
 
 class SingleFlightCache[K: Hashable, V]:
@@ -48,11 +94,11 @@ class SingleFlightCache[K: Hashable, V]:
         self._max_entries = max_entries
         self._clock = clock
         self._entries: OrderedDict[K, _Entry[V]] = OrderedDict()
-        self._flights: dict[K, asyncio.Task[_Entry[V]]] = {}
+        self._flight: SingleFlight[K, _Entry[V]] = SingleFlight()
 
     def clear(self) -> None:
         self._entries.clear()
-        self._flights.clear()
+        self._flight.clear()
 
     async def get_or_load(
         self, key: K, loader: Callable[[], Awaitable[tuple[V, bool]]]
@@ -62,25 +108,9 @@ class SingleFlightCache[K: Hashable, V]:
         if entry is not None and self._clock() - entry.loaded_at < self._ttl:
             self._entries.move_to_end(key)
         else:
-            entry = await self._load_shared(key, loader)
+            flight = self._flight.start(key, lambda: self._load(key, loader))
+            entry = await asyncio.shield(flight)
         return entry.value, max(0.0, self._clock() - entry.loaded_at)
-
-    async def _load_shared(
-        self, key: K, loader: Callable[[], Awaitable[tuple[V, bool]]]
-    ) -> _Entry[V]:
-        flight = self._flights.get(key)
-        if flight is None:
-            flight = asyncio.create_task(self._load(key, loader))
-            self._flights[key] = flight
-            flight.add_done_callback(lambda done: self._land(key, done))
-        return await asyncio.shield(flight)
-
-    def _land(self, key: K, done: asyncio.Task[_Entry[V]]) -> None:
-        if self._flights.get(key) is done:
-            del self._flights[key]
-        if not done.cancelled():
-            # Marks a failure as retrieved when every waiter has gone away.
-            done.exception()
 
     async def _load(
         self, key: K, loader: Callable[[], Awaitable[tuple[V, bool]]]
@@ -89,7 +119,7 @@ class SingleFlightCache[K: Hashable, V]:
         value, cacheable = await loader()
         entry = _Entry(value=value, loaded_at=started)
         # A load that ``clear`` has disowned must not repopulate the cache.
-        if cacheable and self._flights.get(key) is asyncio.current_task():
+        if cacheable and self._flight.running(key) is asyncio.current_task():
             self._store(key, entry)
         return entry
 
