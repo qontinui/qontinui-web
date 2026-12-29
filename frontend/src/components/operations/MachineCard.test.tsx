@@ -365,7 +365,7 @@ describe("MachineCard — inodes", () => {
       inode_grade: "ok",
     });
     expect(row.getAttribute("data-volume-severity")).toBe("ok");
-    expect(row.textContent).toContain("read-only");
+    expect(row.textContent).toContain("/tmp temp read-only");
     expect(row.textContent).not.toContain("Low on");
     expect(rowFor({}).textContent).not.toContain("read-only");
   });

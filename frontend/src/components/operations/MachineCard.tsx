@@ -297,12 +297,12 @@ function VolumeRows({ volumes }: { volumes: VolumeReading[] }) {
           >
             <div className="flex items-baseline justify-between gap-2">
               <span className="font-mono text-sm font-medium">
-                {name}
+                {name}{" "}
                 {isTempVolume(v) && (
                   <span className="ml-1 font-sans text-[11px] font-normal text-muted-foreground">
                     temp
                   </span>
-                )}
+                )}{" "}
                 {v.read_only === true && (
                   <span className="ml-1 font-sans text-[11px] font-normal text-muted-foreground">
                     read-only
