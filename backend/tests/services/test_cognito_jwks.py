@@ -801,8 +801,11 @@ def test_cognitos_client_runs_with_the_planned_bounds(
 ) -> None:
     assert client._max_age_s is None
     assert client._refresh_after_s is None
-    assert client._fetch_wait_s == 5.0
+    assert client._fetch_wait_s == 10.0
     assert client._http_timeout_s == 10.0
+    # A waiter that gave up before the fetch could end would answer 401 for a
+    # fetch that then succeeded.
+    assert client._fetch_wait_s >= client._http_timeout_s
     assert client._forced_cooldown_s == 30
     assert client._hold_off_without_set is False
 
@@ -974,7 +977,7 @@ class _SlowThenSilentClient(_FakeClient):
 @pytest.mark.asyncio
 async def test_the_wait_bound_covers_both_key_reads() -> None:
     private, jwk = _rsa_keypair()
-    client = _SlowThenSilentClient({"keys": [jwk]}, fetch_wait_s=1.0)
+    client = _SlowThenSilentClient({"keys": [jwk]}, fetch_wait_s=2.0)
     token = _mint(private, _id_token_claims(), kid="unknown")
     loop = asyncio.get_running_loop()
     started = loop.time()
@@ -982,7 +985,7 @@ async def test_the_wait_bound_covers_both_key_reads() -> None:
     with pytest.raises(CognitoJWKSUnavailableError):
         await _within(client.verify_token(token))
 
-    assert loop.time() - started < 1.3
+    assert loop.time() - started < 2.8
     assert client.fetch_count == 2
 
 
