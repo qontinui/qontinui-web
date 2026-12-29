@@ -18,6 +18,11 @@ frontend/src/
 │   ├── index.ts                    # Component exports
 │   ├── TestRunsList.tsx            # Paginated table of test runs
 │   ├── TestRunDetails.tsx          # Detailed view of a test run
+│   ├── RunOutcome.tsx              # How the steps ended, and why the run broke
+│   ├── RunStatusBadge.tsx          # The status a run reported
+│   ├── RunLoadFailure.tsx          # Why a part of a run cannot be shown
+│   ├── ExportRunButton.tsx         # Saves a run as a file
+│   ├── StepMark.tsx                # The mark of one step's outcome
 │   ├── DeficiencyList.tsx          # Filterable list of deficiencies
 │   ├── DeficiencyCard.tsx          # Expandable deficiency card
 │   ├── CoverageTrendChart.tsx      # Line chart for coverage trends
@@ -26,6 +31,8 @@ frontend/src/
 ├── hooks/
 │   └── useTesting.ts               # React Query hooks for testing data
 └── services/
+    ├── fetch-all-pages.ts          # Reads a paginated list to its end
+    ├── test-run-steps.ts           # What the outcome of a step means
     └── testing-service.ts          # API service for testing endpoints
 ```
 

@@ -29,7 +29,13 @@ import { RunLoadFailure } from "./RunLoadFailure";
 import { RunOutcome } from "./RunOutcome";
 import { RunStatusBadge } from "./RunStatusBadge";
 import { StepMark } from "./StepMark";
-import { formatCoverage, formatRunDuration, STATE_EXPLANATION } from "./utils";
+import {
+  formatCoverage,
+  formatRunDuration,
+  NO_STATE,
+  STATE_EXPLANATION,
+  STATE_LIST_EXPLANATION,
+} from "./utils";
 
 interface TestRunDetailsProps {
   runId: string;
@@ -48,7 +54,9 @@ export function TestRunDetails({ runId }: TestRunDetailsProps) {
     return (
       <Card className="bg-surface-raised/50 border-border-subtle/50">
         <CardContent className="p-12 text-center">
-          <div className="text-text-muted">Loading test run details...</div>
+          <div role="status" className="text-text-muted">
+            Loading…
+          </div>
         </CardContent>
       </Card>
     );
@@ -94,7 +102,14 @@ export function TestRunDetails({ runId }: TestRunDetailsProps) {
                 <CoverageHead run={run.data} steps={steps.data} />
                 <RunLoadFailure what="the steps" read={steps} />
                 {steps.isLoading && <Loading />}
-                {steps.data && <StateList states={steps.data.state_coverage} />}
+                {steps.data && (
+                  <>
+                    <p className="text-sm text-text-muted">
+                      {STATE_LIST_EXPLANATION}
+                    </p>
+                    <StateList states={steps.data.state_coverage} />
+                  </>
+                )}
               </Panel>
             </TabsContent>
 
@@ -182,7 +197,11 @@ function Panel({
 }
 
 function Loading() {
-  return <div className="text-center py-12 text-text-muted">Loading…</div>;
+  return (
+    <div role="status" className="text-center py-12 text-text-muted">
+      Loading…
+    </div>
+  );
 }
 
 function StepList({ steps }: { steps: TransitionResult[] }) {
@@ -222,7 +241,8 @@ function StepList({ steps }: { steps: TransitionResult[] }) {
                   {step.from_state} → {step.to_state}
                 </span>
               )}
-              <span>{step.duration_ms}ms</span>
+              {/* The API sends 0 for a duration that nobody recorded. */}
+              {step.duration_ms > 0 && <span>{step.duration_ms}ms</span>}
               <span>{format(new Date(step.executed_at), "HH:mm:ss")}</span>
             </div>
             {step.error_message && (
@@ -245,7 +265,7 @@ function CoverageHead({
   run: TestRunOverview;
   steps?: TestRunSteps;
 }) {
-  const states_covered = run.states_covered ?? steps?.state_coverage.length;
+  const states_covered = run.states_covered ?? steps?.states_visited;
   if (states_covered === undefined) return null;
 
   const { percentage, states } = formatCoverage({ ...run, states_covered });
@@ -262,6 +282,10 @@ function CoverageHead({
 }
 
 function StateList({ states }: { states: StateCoverage[] }) {
+  if (states.length === 0) {
+    return <div className="text-center py-12 text-text-muted">{NO_STATE}</div>;
+  }
+
   return (
     <ul aria-label="States" className="space-y-3">
       {states.map((state) => {
@@ -272,8 +296,10 @@ function StateList({ states }: { states: StateCoverage[] }) {
             key={state.state_name}
             className="flex items-center justify-between p-4 rounded-lg bg-surface-canvas/50 border border-border-subtle/30"
           >
-            <div className="flex-1">
-              <div className="font-medium mb-1">{state.state_name}</div>
+            <div className="flex-1 min-w-0">
+              <div className="font-medium mb-1 break-words">
+                {state.state_name}
+              </div>
               <div className="flex items-center gap-4 text-sm text-text-muted">
                 <span>Visited: {state.times_visited}</span>
                 <span>Success: {state.successful_visits}</span>
@@ -316,9 +342,11 @@ function DeficiencyRows({ deficiencies }: { deficiencies: Deficiency[] }) {
           className="p-4 rounded-lg bg-surface-canvas/50 border border-red-500/30"
         >
           <div className="flex items-start justify-between mb-3">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="w-5 h-5 text-red-400" />
-              <span className="font-medium">{deficiency.title}</span>
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="w-5 h-5 shrink-0 text-red-400" />
+              <span className="font-medium min-w-0 break-words">
+                {deficiency.title}
+              </span>
             </div>
             <Badge
               className={
@@ -334,15 +362,16 @@ function DeficiencyRows({ deficiencies }: { deficiencies: Deficiency[] }) {
               {deficiency.severity}
             </Badge>
           </div>
-          <p className="text-sm text-text-muted mb-2">
+          <p className="text-sm text-text-muted mb-2 break-words">
             {deficiency.description}
           </p>
-          <div className="text-xs text-text-muted">
-            State: {deficiency.state_name}
+          <div className="flex flex-wrap gap-x-4 text-xs text-text-muted">
+            {deficiency.state_name && (
+              <span>State: {deficiency.state_name}</span>
+            )}
             {deficiency.transition_from && deficiency.transition_to && (
               <span>
-                {" "}
-                • Transition: {deficiency.transition_from} →{" "}
+                Transition: {deficiency.transition_from} →{" "}
                 {deficiency.transition_to}
               </span>
             )}

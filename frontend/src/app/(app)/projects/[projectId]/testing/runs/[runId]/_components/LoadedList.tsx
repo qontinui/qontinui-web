@@ -16,7 +16,9 @@ export function LoadedList<T>({ what, read, children }: LoadedListProps<T>) {
   return (
     <div className="space-y-4">
       {read.isLoading && (
-        <p className="py-12 text-center text-muted-foreground">Loading…</p>
+        <p role="status" className="py-12 text-center text-muted-foreground">
+          Loading…
+        </p>
       )}
       <RunLoadFailure what={what} read={read} />
       {read.data !== undefined && children(read.data)}
