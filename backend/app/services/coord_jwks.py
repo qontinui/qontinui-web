@@ -174,11 +174,12 @@ def kid_outside_coord_family(token: str) -> bool:
     Header-only and signature-unverified, so it can only REFUSE: such a token
     is not a coord token whatever else is true of it (a Cognito token that
     did not resolve, typically). :meth:`CoordJWKSClient.verify_token` refuses
-    it before any key read, as :class:`CoordTokenForeignIssuerError`, whose
-    terminal callers log the ``coord_identity_mismatch`` wiring alarm — an
-    alarm about a token minted by ANOTHER coord, which this is not. So a
-    caller that reads one bearer as either family asks here first and answers
-    such a token as an unauthenticated request instead of verifying it.
+    it before any key read, as :class:`CoordTokenForeignIssuerError`, and its
+    terminal callers raise no ``coord_identity_mismatch`` alarm for it, which is
+    about a token minted by ANOTHER coord
+    (:attr:`CoordTokenForeignIssuerError.names_a_coord_key`). A caller that
+    reads one bearer as either family may ask here first and answer such a
+    token as an unauthenticated request without verifying it.
 
     ``False`` when the header does not parse or names no ``kid``: that is not
     a statement about anyone's key, so the verifier gives its own answer.
@@ -300,7 +301,7 @@ def describe_token_rejection(exc: CoordTokenInvalidError) -> str:
     caller can pass the result straight through as a close reason.
     """
     if isinstance(exc, CoordTokenForeignIssuerError):
-        return "Device token was issued by a different coord than this backend verifies against."
+        return "Device token was not issued by the coord this backend verifies against."
     if isinstance(exc, CoordTokenExpiredError):
         return "Device token has expired."
     if isinstance(exc, CoordTokenNotYetValidError):

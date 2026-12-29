@@ -103059,7 +103059,7 @@
                   },
                   "foreign_issuer": {
                     "value": {
-                      "detail": "Device token was issued by a different coord than this backend verifies against."
+                      "detail": "Device token was not issued by the coord this backend verifies against."
                     }
                   },
                   "invalid": {

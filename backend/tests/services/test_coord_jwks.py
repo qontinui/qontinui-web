@@ -237,23 +237,22 @@ async def test_verify_missing_kid_rejected() -> None:
 
 @pytest.mark.asyncio
 async def test_verify_unknown_kid_rejected() -> None:
-    """A token with a ``kid`` not present in the JWKS is rejected."""
+    """A token with a coord ``kid`` not present in the JWKS is rejected."""
     private, jwk = _ed25519_keypair()
     client = _FakeClient(jwks={"keys": [jwk]})
+    absent = _thumbprint_kid("0123456789abcdef")
 
     token = pyjwt.encode(
         _coord_claims(),
         private,
         algorithm="EdDSA",
-        headers={"kid": "different-kid", "typ": "JWT"},
+        headers={"kid": absent, "typ": "JWT"},
     )
 
-    with pytest.raises(CoordTokenInvalidError) as exc_info:
+    with pytest.raises(CoordTokenForeignIssuerError) as exc_info:
         await client.verify_token(token)
-    assert (
-        "different-kid" in str(exc_info.value)
-        or "no jwk" in str(exc_info.value).lower()
-    )
+    assert absent in str(exc_info.value)
+    assert exc_info.value.served_kids == [jwk["kid"]]
 
 
 @pytest.mark.asyncio
@@ -891,8 +890,8 @@ async def test_same_kid_different_key_is_not_classified_as_foreign() -> None:
     assert type(exc_info.value) is CoordTokenInvalidError
     # And this is the user-visible residue Phase 1 has to remove: a
     # genuine token from another coord still reads as a verification
-    # failure rather than as "a different coord issued this".
-    assert "different coord" not in describe_token_rejection(exc_info.value)
+    # failure rather than as "another coord issued this".
+    assert "not issued by the coord" not in describe_token_rejection(exc_info.value)
 
 
 def test_describe_token_rejection_says_only_what_is_true() -> None:
@@ -908,13 +907,13 @@ def test_describe_token_rejection_says_only_what_is_true() -> None:
     bad_sig_msg = describe_token_rejection(bad_sig)
 
     assert len({foreign_msg, expired_msg, bad_sig_msg}) == 3
-    assert "different coord" in foreign_msg
+    assert "not issued by the coord" in foreign_msg
     assert "expired" in expired_msg.lower()
     # The historical catch-all claimed two causes at once; no arm may do
     # that, in either direction.
     assert "expired" not in foreign_msg.lower()
     assert "expired" not in bad_sig_msg.lower()
-    assert "different coord" not in bad_sig_msg.lower()
+    assert "not issued" not in bad_sig_msg.lower()
     assert "signature" not in foreign_msg.lower()
     # The generic arm must NOT name the signature: it is the residue arm
     # (malformed token, unusable JWK, missing kid), and naming a specific
