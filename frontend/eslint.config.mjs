@@ -53,6 +53,21 @@ const MONACO_DYNAMIC_IMPORT_RESTRICTIONS = [
   "ImportExpression[source.value=/^@?monaco-editor(\\u002F|$)/]",
   "ImportExpression[source.quasis.0.value.raw=/^@?monaco-editor(\\u002F|$)/]",
 ].map((selector) => ({ selector, message: MONACO_IMPORT_MESSAGE }));
+// react-markdown, imported directly, renders images from any address in text
+// that models and outsiders wrote. The shared component holds the image rule.
+const MARKDOWN_IMPORT_MESSAGE =
+  "render Markdown with <Markdown> from @/components/markdown/Markdown, which decides which images may load";
+const MARKDOWN_RESTRICTION = {
+  regex: "^react-markdown(/|$)",
+  message: MARKDOWN_IMPORT_MESSAGE,
+};
+const DYNAMIC_IMPORT_RESTRICTIONS = [
+  ...MONACO_DYNAMIC_IMPORT_RESTRICTIONS,
+  ...[
+    "ImportExpression[source.value=/^react-markdown(\\u002F|$)/]",
+    "ImportExpression[source.quasis.0.value.raw=/^react-markdown(\\u002F|$)/]",
+  ].map((selector) => ({ selector, message: MARKDOWN_IMPORT_MESSAGE })),
+];
 
 const eslintConfig = [
   { ...nextBlock, name: "next/cjs", files: ["**/*.cjs"] },
@@ -180,14 +195,14 @@ const eslintConfig = [
         "error",
         {
           paths: [UI_BRIDGE_ROOT_RESTRICTION],
-          patterns: [MONACO_RESTRICTION],
+          patterns: [MONACO_RESTRICTION, MARKDOWN_RESTRICTION],
         },
       ],
     },
   },
   {
     rules: {
-      "no-restricted-syntax": ["error", ...MONACO_DYNAMIC_IMPORT_RESTRICTIONS],
+      "no-restricted-syntax": ["error", ...DYNAMIC_IMPORT_RESTRICTIONS],
     },
   },
   {
@@ -195,7 +210,26 @@ const eslintConfig = [
     // loader at web's own copy first.
     files: ["src/components/ui/code-editor.tsx"],
     rules: {
-      "no-restricted-imports": ["error", { paths: [UI_BRIDGE_ROOT_RESTRICTION] }],
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [UI_BRIDGE_ROOT_RESTRICTION],
+          patterns: [MARKDOWN_RESTRICTION],
+        },
+      ],
+    },
+  },
+  {
+    // The one module that may import react-markdown: it applies the image rule.
+    files: ["src/components/markdown/Markdown.tsx"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [UI_BRIDGE_ROOT_RESTRICTION],
+          patterns: [MONACO_RESTRICTION],
+        },
+      ],
     },
   },
   {
@@ -217,7 +251,7 @@ const eslintConfig = [
     rules: {
       "no-restricted-syntax": [
         "error",
-        ...MONACO_DYNAMIC_IMPORT_RESTRICTIONS,
+        ...DYNAMIC_IMPORT_RESTRICTIONS,
         {
           selector: "CallExpression[callee.name='fetch']",
           message:
