@@ -57,7 +57,7 @@ skips it and reports success, so re-running alembic does NOT repair it. Check
    ``upgrade()`` by hand.
 
 Revision ID: coord_ci_runs_workflow_run_01
-Revises: push_devices_client_build_01
+Revises: propagation_lag_ledger_01_create
 Create Date: 2026-12-27
 """
 
@@ -67,7 +67,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coord_ci_runs_workflow_run_01"
-down_revision: str | None = "push_devices_client_build_01"
+down_revision: str | None = "propagation_lag_ledger_01_create"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
