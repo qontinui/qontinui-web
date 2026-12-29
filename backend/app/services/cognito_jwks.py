@@ -3,9 +3,10 @@
 Phase 1 of the unified-Cognito-identity plan. The web backend must
 accept AWS Cognito user-pool JWTs as a valid session *in addition to*
 the existing FastAPI-Users local HS256 JWT (dual-accept). This module
-is the Cognito half: it fetches the pool JWKS once, caches it for the
-process lifetime, lazily refreshes on a ``kid``-miss (covers Cognito
-signing-key rotation without a restart), and verifies a presented token.
+is the Cognito half: it fetches the pool JWKS, refreshes it in the
+background after 15 minutes and stops using it after 24 hours (so a key
+Cognito withdraws stops being trusted without a restart), refreshes at once
+on a ``kid``-miss (covers a newly added key), and verifies a presented token.
 
 Design mirrors ``app/services/coord_jwks.py`` (coord device-token
 verifier) and ``qontinui-coord/src/auth_sso.rs`` ``JwksCache`` /
@@ -32,9 +33,10 @@ JWKS verifier in this codebase) and because ``PyJWK`` materializes a
 Cognito RSA JWK directly. Both libs are already backend deps; we reuse
 the one the sibling verifier uses.
 
-Failure-mode discipline (per the coord verifier precedent): if the JWKS
-is unreachable on cold start, REJECT — never silently fall back to
-"trust the token".
+Failure-mode discipline (per the coord verifier precedent): with no key set
+young enough to use and Cognito unreachable, REJECT — never silently fall
+back to "trust the token". The refusal is ``CognitoJWKSUnavailableError``,
+which callers answer with a retryable 503, not a 401.
 """
 
 from __future__ import annotations
@@ -64,10 +66,19 @@ logger = structlog.get_logger(__name__)
 # stream of unknown kids identically.
 _FORCED_REFRESH_COOLDOWN_S = 30
 
+# A set older than this is replaced by a fetch behind the requests it still
+# answers. Matches `coord_jwks._JWKS_REFRESH_AFTER_S`. With Cognito answering,
+# a key it withdrew is dropped by the first request after this age.
+_JWKS_REFRESH_AFTER_S = 900
+
+# A set older than this is not used, so a withdrawn key is trusted no longer
+# than this even while every refresh fails. Far above coord's hour on purpose:
+# past it no one can sign in, so a Cognito outage of some hours must fit inside.
+_JWKS_MAX_AGE_S = 86400
+
 # The longest one verification waits for the pool's keys, over all its reads.
 # Not less than one fetch's deadline (``http_timeout_s``): a waiter that gave up
-# sooner would answer 401 while the fetch went on to succeed, and the web app
-# reads a 401 at boot as the end of its session. coord's memory client, which
+# sooner would answer 503 for a fetch that went on to succeed. coord's memory client, which
 # gives up after 10 s, never waits here: a coord ``kid`` is refused before any
 # key read.
 _JWKS_FETCH_WAIT_S = 10.0
@@ -113,8 +124,8 @@ _ALLOWED_ALGORITHMS = ["RS256"]
 
 
 class CognitoJWKSUnavailableError(RuntimeError):
-    """Raised when the pool JWKS could not be had to answer with: no set yet,
-    or a ``kid`` miss while Cognito could not be asked."""
+    """Raised when the pool JWKS could not be had to answer with: no set young
+    enough to use, or a ``kid`` miss while Cognito could not be asked."""
 
 
 class CognitoTokenInvalidError(RuntimeError):
@@ -124,15 +135,18 @@ class CognitoTokenInvalidError(RuntimeError):
 def _usable_cognito_jwks(body: Any, *, url: str) -> dict[str, Any]:
     """``body`` as a JWK Set whose ``keys`` holds only entries a lookup can read.
 
-    The same rule as ``coord_jwks._usable_coord_jwks``: a body that is not an
-    object, or whose ``keys`` is absent or not an array, is no JWK Set (the
-    fetch failed), and an entry that is not an object is dropped, as RFC 7517
-    section 5 has a reader ignore a JWK it cannot use. Without it a ``null``
-    ``keys`` was cached before anything read it, and a string entry stayed in
-    the cached set. The lookup in ``_find_jwk`` then raised ``TypeError`` or
-    ``AttributeError`` before the kid-miss refetch, and ``verify_token``
-    answers that as an unavailable JWKS. Every Cognito token was refused as a
-    503 for the life of the process, which is how long the set is cached.
+    A body that is not an object, or whose ``keys`` is absent or not an array,
+    is no JWK Set (the fetch failed), and an entry that is not an object is
+    dropped, as RFC 7517 section 5 has a reader ignore a JWK it cannot use.
+    Without it a ``null`` ``keys`` was cached before anything read it, and a
+    string entry stayed in the cached set. The lookup in ``_find_jwk`` then
+    raised ``TypeError`` or ``AttributeError`` before the kid-miss refetch, and
+    ``verify_token`` answers that as an unavailable JWKS, for every Cognito
+    token, for as long as the set is cached.
+
+    A set left with no entry is a failed fetch too: a user pool always has
+    signing keys, and a refresh that cached such an answer would replace good
+    keys with none and refuse every token as invalid.
     """
     if not isinstance(body, dict) or "keys" not in body:
         served = reprlib.repr(body)[:_MAX_SERVED_TEXT_CHARS]
@@ -152,6 +166,10 @@ def _usable_cognito_jwks(body: Any, *, url: str) -> dict[str, Any]:
             dropped=len(keys) - len(usable),
             kept=len(usable),
         )
+    if not usable:
+        raise CognitoJWKSUnavailableError(
+            f"Cognito JWKS has no usable key: url={url} entries={len(keys)}"
+        )
     return {**body, "keys": usable}
 
 
@@ -160,16 +178,12 @@ class CognitoJWKSClient(JWKSCache[CognitoJWKSUnavailableError]):
 
     Lifetime: process-wide singleton (see module-level
     ``cognito_jwks_client`` below). The first verification after process
-    start fetches the set, which is then used for the process lifetime under
-    the rules of :class:`~app.services.jwks_cache.JWKSCache`. A ``kid`` not
-    present in it forces a single re-fetch (absorbs Cognito key rotation),
-    then the token is rejected if the key is still absent. A request the
-    cached set can answer never waits for a fetch.
-
-    With no set yet, a failed fetch does not hold off the next one: a request
-    waits for a new fetch, shared with whoever else asks meanwhile. A refusal
-    here is a 401, which the web app may read as the end of the session, so
-    one failed fetch after a restart must not refuse every user for 10 s.
+    start fetches the set, which is then used under the rules of
+    :class:`~app.services.jwks_cache.JWKSCache`: refreshed in the background
+    after ``_JWKS_REFRESH_AFTER_S``, not used past ``_JWKS_MAX_AGE_S``. A
+    ``kid`` not present in it forces a single re-fetch (absorbs Cognito key
+    rotation), then the token is rejected if the key is still absent. A
+    request the cached set can answer never waits for a fetch.
     """
 
     _unavailable_error = CognitoJWKSUnavailableError
@@ -183,13 +197,11 @@ class CognitoJWKSClient(JWKSCache[CognitoJWKSUnavailableError]):
         http_timeout_s: float = 10.0,
         fetch_wait_s: float = _JWKS_FETCH_WAIT_S,
     ) -> None:
-        # No maximum age and no refresh age: a set lives as long as the process.
         super().__init__(
-            max_age_s=None,
-            refresh_after_s=None,
+            max_age_s=_JWKS_MAX_AGE_S,
+            refresh_after_s=_JWKS_REFRESH_AFTER_S,
             fetch_wait_s=fetch_wait_s,
             forced_cooldown_s=_FORCED_REFRESH_COOLDOWN_S,
-            hold_off_without_set=False,
         )
         self._issuer = issuer.rstrip("/")
         self._allowed_audiences = set(allowed_audiences)
@@ -271,12 +283,12 @@ class CognitoJWKSClient(JWKSCache[CognitoJWKSUnavailableError]):
     def _on_fetched(
         self, jwks: dict[str, Any], *, forced: bool, background: bool
     ) -> None:
-        # ``background`` is always False here: there is no refresh age.
         logger.info(
             "cognito_jwks_fetched",
             jwks_url=self._jwks_url,
             jwk_count=len(jwks.get("keys", [])),
             forced=forced,
+            background=background,
         )
 
     def _on_refresh_failed(
@@ -286,10 +298,10 @@ class CognitoJWKSClient(JWKSCache[CognitoJWKSUnavailableError]):
         keys_age_s: float,
         usable_for_s: float | None,
     ) -> None:
-        # ``usable_for_s`` is always None here: the set has no maximum age.
         logger.warning(
             "cognito_jwks_refresh_failed",
             jwks_age_s=round(keys_age_s),
+            usable_for_s=None if usable_for_s is None else round(usable_for_s),
             **cognito_jwks_failure_log_fields(refusal),
         )
 
@@ -301,9 +313,7 @@ class CognitoJWKSClient(JWKSCache[CognitoJWKSUnavailableError]):
     async def _get_jwks(self, *, force_refresh: bool) -> dict[str, Any]:
         """The key set, under the rules of :mod:`app.services.jwks_cache`.
 
-        Unlike a TTL cache, the Cognito set is cached for the process
-        lifetime; the only refetch trigger is a ``kid``-miss (handled by
-        the caller passing ``force_refresh=True``).
+        A ``kid``-miss is handled by the caller passing ``force_refresh=True``.
 
         Forced refetches are RATE-LIMITED. ``kid`` is read from an
         unverified header, so it is attacker-controlled: without a

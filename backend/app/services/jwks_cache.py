@@ -11,8 +11,7 @@ across it: a request the cached set can answer never waits for the network.
 * With no usable set, a request waits for the shared fetch.
 * A failed fetch is remembered. For 10 s after it no fetch starts: a request
   with a usable set gets it, and any other is refused at once with that
-  failure. A cache built with ``hold_off_without_set=False`` waits for a new
-  fetch instead while it has no usable set.
+  failure.
 * A forced read (a ``kid`` the set does not have) waits for the fetch in flight,
   else forces one, at most once per ``forced_cooldown_s``. While the last fetch
   failed it is refused rather than answered from the old set.
@@ -82,13 +81,11 @@ class JWKSCache[E: RuntimeError](ABC):
         refresh_after_s: float | None,
         fetch_wait_s: float,
         forced_cooldown_s: float,
-        hold_off_without_set: bool = True,
     ) -> None:
         self._max_age_s = max_age_s
         self._refresh_after_s = refresh_after_s
         self._fetch_wait_s = fetch_wait_s
         self._forced_cooldown_s = forced_cooldown_s
-        self._hold_off_without_set = hold_off_without_set
         self._jwks: dict[str, Any] | None = None
         # ``None`` means "never", not "at zero": monotonic's origin sits near
         # host boot, so a 0.0 stamp would read as a moment ago on a machine
@@ -251,8 +248,6 @@ class JWKSCache[E: RuntimeError](ABC):
         """The last failure, while it still keeps another fetch from starting."""
         failure = self._failure
         if failure is None or now - failure.at >= _FAILURE_MEMORY_S:
-            return None
-        if not self._hold_off_without_set and self._usable_jwks(now) is None:
             return None
         return failure
 
