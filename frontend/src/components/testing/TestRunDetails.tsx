@@ -1,21 +1,50 @@
 "use client";
 
-import { useTestRun } from "@/hooks/useTesting";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import type { ReactNode } from "react";
+import {
+  useTestRunDeficiencies,
+  useTestRunOverview,
+  useTestRunSteps,
+} from "@/hooks/useTesting";
+import type {
+  Deficiency,
+  StateCoverage,
+  TestRunOverview,
+  TestRunSteps,
+  TransitionResult,
+} from "@/services/testing-service";
+import { cn } from "@/lib/utils";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { CheckCircle2, XCircle, AlertTriangle } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import { format } from "date-fns";
-import Image from "next/image";
+import { RunLoadFailure } from "./RunLoadFailure";
+import { RunOutcome } from "./RunOutcome";
+import { RunStatusBadge } from "./RunStatusBadge";
+import { StepMark } from "./StepMark";
+import { formatCoverage, formatRunDuration, STATE_EXPLANATION } from "./utils";
 
 interface TestRunDetailsProps {
   runId: string;
 }
 
+/**
+ * One test run. The run, its steps and its deficiencies are read apart, so the
+ * run stands as soon as it is read, and stays when one of its lists fails.
+ */
 export function TestRunDetails({ runId }: TestRunDetailsProps) {
-  const { data: run, isLoading, error } = useTestRun(runId);
+  const run = useTestRunOverview(runId);
+  const steps = useTestRunSteps(runId);
+  const deficiencies = useTestRunDeficiencies(runId);
 
-  if (isLoading) {
+  if (run.isLoading) {
     return (
       <Card className="bg-surface-raised/50 border-border-subtle/50">
         <CardContent className="p-12 text-center">
@@ -25,267 +54,301 @@ export function TestRunDetails({ runId }: TestRunDetailsProps) {
     );
   }
 
-  if (error || !run) {
-    return (
-      <Card className="bg-surface-raised/50 border-border-subtle/50">
-        <CardContent className="p-12 text-center">
-          <div className="text-red-400">Error loading test run details</div>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  const successRate =
-    run.total_transitions > 0
-      ? ((run.successful_transitions / run.total_transitions) * 100).toFixed(1)
-      : 0;
+  // One press reads all that failed: without a run, the page has no other
+  // button for its lists.
+  const retry = () => {
+    for (const read of [run, steps, deficiencies]) {
+      if (read.failure) read.retry();
+    }
+  };
 
   return (
     <div className="space-y-6">
-      {/* Header Card */}
-      <Card className="bg-surface-raised/50 border-border-subtle/50">
-        <CardHeader>
-          <div className="flex items-start justify-between">
-            <div>
-              <CardTitle className="text-2xl mb-2">
-                {run.workflow_name}
-              </CardTitle>
-              <div className="text-sm text-text-muted">
-                Run ID: {run.id} • Started{" "}
-                {format(new Date(run.start_time), "MMM dd, yyyy HH:mm")}
+      <RunLoadFailure
+        what="this run"
+        runIds={[runId]}
+        read={{ ...run, retry }}
+      />
+
+      {run.data && (
+        <>
+          <RunSummary run={run.data} steps={steps.data?.transitions} />
+
+          <Tabs defaultValue="transitions" className="w-full">
+            <TabsList className="bg-surface-raised/50 border border-border-subtle/50">
+              <TabsTrigger value="transitions">Transitions</TabsTrigger>
+              <TabsTrigger value="coverage">State Coverage</TabsTrigger>
+              <TabsTrigger value="deficiencies">Deficiencies</TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="transitions">
+              <Panel title="Transition Results">
+                <RunLoadFailure what="the steps" read={steps} />
+                {steps.isLoading && <Loading />}
+                {steps.data && <StepList steps={steps.data.transitions} />}
+              </Panel>
+            </TabsContent>
+
+            <TabsContent value="coverage">
+              <Panel title="State Coverage" description={STATE_EXPLANATION}>
+                <CoverageHead run={run.data} steps={steps.data} />
+                <RunLoadFailure what="the steps" read={steps} />
+                {steps.isLoading && <Loading />}
+                {steps.data && <StateList states={steps.data.state_coverage} />}
+              </Panel>
+            </TabsContent>
+
+            <TabsContent value="deficiencies">
+              <Panel title="Deficiencies Found">
+                <RunLoadFailure what="the deficiencies" read={deficiencies} />
+                {deficiencies.isLoading && <Loading />}
+                {deficiencies.data && (
+                  <DeficiencyRows deficiencies={deficiencies.data} />
+                )}
+              </Panel>
+            </TabsContent>
+          </Tabs>
+        </>
+      )}
+    </div>
+  );
+}
+
+function RunSummary({
+  run,
+  steps,
+}: {
+  run: TestRunOverview;
+  steps?: TransitionResult[];
+}) {
+  return (
+    <Card className="bg-surface-raised/50 border-border-subtle/50">
+      <CardHeader>
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0 break-words">
+            <CardTitle className="text-2xl mb-2">{run.workflow_name}</CardTitle>
+            <div className="text-sm text-text-muted">
+              Run ID: {run.id} • Started{" "}
+              {format(new Date(run.start_time), "MMM dd, yyyy HH:mm")}
+            </div>
+          </div>
+          <RunStatusBadge status={run.status} steps={steps} />
+        </div>
+      </CardHeader>
+      <CardContent>
+        <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_auto_auto]">
+          <RunOutcome run={run} steps={steps} />
+          <div className="space-y-2">
+            <div className="text-sm text-text-muted">Duration</div>
+            <div className="text-2xl font-bold">
+              {formatRunDuration(run.duration_seconds)}
+            </div>
+          </div>
+          <div className="space-y-2">
+            <div className="text-sm text-text-muted">Deficiencies</div>
+            <div
+              className={cn(
+                "text-2xl font-bold",
+                run.deficiencies_found > 0 && "text-red-400"
+              )}
+            >
+              {run.deficiencies_found}
+            </div>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function Panel({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: ReactNode;
+}) {
+  return (
+    <Card className="bg-surface-raised/50 border-border-subtle/50">
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        {description && <CardDescription>{description}</CardDescription>}
+      </CardHeader>
+      <CardContent className="space-y-4">{children}</CardContent>
+    </Card>
+  );
+}
+
+function Loading() {
+  return <div className="text-center py-12 text-text-muted">Loading…</div>;
+}
+
+function StepList({ steps }: { steps: TransitionResult[] }) {
+  if (steps.length === 0) {
+    return (
+      <div className="text-center py-12 text-text-muted">
+        No step was recorded.
+      </div>
+    );
+  }
+
+  return (
+    <ol aria-label="Steps" className="space-y-3">
+      {steps.map((step, index) => (
+        <li
+          key={step.id}
+          className="flex items-start gap-4 p-4 rounded-lg bg-surface-canvas/50 border border-border-subtle/30"
+        >
+          <div className="flex h-8 shrink-0 items-center gap-4">
+            <span className="flex h-8 min-w-8 items-center justify-center rounded-full bg-surface-raised px-1.5 text-xs font-bold">
+              {index + 1}
+            </span>
+            <StepMark step={step} />
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex min-h-8 flex-wrap items-center gap-x-2">
+              <span className="min-w-0 break-words font-medium">
+                {step.action_name}
+              </span>
+              <Badge variant="outline" className="text-xs">
+                {step.action_type}
+              </Badge>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 text-sm text-text-muted">
+              {step.from_state && step.to_state && (
+                <span>
+                  {step.from_state} → {step.to_state}
+                </span>
+              )}
+              <span>{step.duration_ms}ms</span>
+              <span>{format(new Date(step.executed_at), "HH:mm:ss")}</span>
+            </div>
+            {step.error_message && (
+              <div className="mt-2 whitespace-pre-wrap break-words text-sm text-red-400 bg-red-500/10 p-2 rounded">
+                {step.error_message}
               </div>
+            )}
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** A run that recorded no coverage leaves the counting to its steps. */
+function CoverageHead({
+  run,
+  steps,
+}: {
+  run: TestRunOverview;
+  steps?: TestRunSteps;
+}) {
+  const states_covered = run.states_covered ?? steps?.state_coverage.length;
+  if (states_covered === undefined) return null;
+
+  const { percentage, states } = formatCoverage({ ...run, states_covered });
+  return (
+    <div className="flex items-baseline gap-3 text-sm">
+      {percentage && (
+        <span className="text-2xl font-bold text-brand-primary">
+          {percentage}
+        </span>
+      )}
+      <span>{states}</span>
+    </div>
+  );
+}
+
+function StateList({ states }: { states: StateCoverage[] }) {
+  return (
+    <ul aria-label="States" className="space-y-3">
+      {states.map((state) => {
+        const successRate =
+          (state.successful_visits / state.times_visited) * 100;
+        return (
+          <li
+            key={state.state_name}
+            className="flex items-center justify-between p-4 rounded-lg bg-surface-canvas/50 border border-border-subtle/30"
+          >
+            <div className="flex-1">
+              <div className="font-medium mb-1">{state.state_name}</div>
+              <div className="flex items-center gap-4 text-sm text-text-muted">
+                <span>Visited: {state.times_visited}</span>
+                <span>Success: {state.successful_visits}</span>
+                <span>Failed: {state.failed_visits}</span>
+                <span>Avg: {state.average_duration_ms}ms</span>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="w-16 h-2 bg-surface-raised rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-green-500"
+                  style={{ width: `${successRate}%` }}
+                />
+              </div>
+              <span className="text-sm font-medium">
+                {successRate.toFixed(0)}%
+              </span>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function DeficiencyRows({ deficiencies }: { deficiencies: Deficiency[] }) {
+  if (deficiencies.length === 0) {
+    return (
+      <div className="text-center py-12 text-text-muted">
+        No deficiencies found in this test run
+      </div>
+    );
+  }
+
+  return (
+    <ul aria-label="Deficiencies" className="space-y-4">
+      {deficiencies.map((deficiency) => (
+        <li
+          key={deficiency.id}
+          className="p-4 rounded-lg bg-surface-canvas/50 border border-red-500/30"
+        >
+          <div className="flex items-start justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-5 h-5 text-red-400" />
+              <span className="font-medium">{deficiency.title}</span>
             </div>
             <Badge
               className={
-                run.status === "completed"
-                  ? "bg-green-500/20 text-green-500 border-green-500/30"
-                  : run.status === "failed"
-                    ? "bg-red-500/20 text-red-500 border-red-500/30"
-                    : "bg-blue-500/20 text-blue-500 border-blue-500/30"
+                deficiency.severity === "critical"
+                  ? "bg-red-500/20 text-red-400 border-red-500/30"
+                  : deficiency.severity === "high"
+                    ? "bg-orange-500/20 text-orange-400 border-orange-500/30"
+                    : deficiency.severity === "medium"
+                      ? "bg-yellow-500/20 text-yellow-400 border-yellow-500/30"
+                      : "bg-blue-500/20 text-blue-400 border-blue-500/30"
               }
             >
-              {run.status}
+              {deficiency.severity}
             </Badge>
           </div>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
-            <div className="space-y-2">
-              <div className="text-sm text-text-muted">Duration</div>
-              <div className="text-2xl font-bold">
-                {run.duration_seconds
-                  ? `${Math.floor(run.duration_seconds / 60)}m ${run.duration_seconds % 60}s`
-                  : "-"}
-              </div>
-            </div>
-            <div className="space-y-2">
-              <div className="text-sm text-text-muted">Coverage</div>
-              <div className="text-2xl font-bold text-brand-primary">
-                {run.coverage_percentage.toFixed(1)}%
-              </div>
-              <div className="text-xs text-text-muted">
-                {run.states_covered} / {run.total_states} states
-              </div>
-            </div>
-            <div className="space-y-2">
-              <div className="text-sm text-text-muted">Success Rate</div>
-              <div className="text-2xl font-bold text-green-500">
-                {successRate}%
-              </div>
-              <div className="text-xs text-text-muted">
-                {run.successful_transitions} / {run.total_transitions}
-              </div>
-            </div>
-            <div className="space-y-2">
-              <div className="text-sm text-text-muted">Deficiencies</div>
-              <div className="text-2xl font-bold text-red-400">
-                {run.deficiencies_found}
-              </div>
-            </div>
+          <p className="text-sm text-text-muted mb-2">
+            {deficiency.description}
+          </p>
+          <div className="text-xs text-text-muted">
+            State: {deficiency.state_name}
+            {deficiency.transition_from && deficiency.transition_to && (
+              <span>
+                {" "}
+                • Transition: {deficiency.transition_from} →{" "}
+                {deficiency.transition_to}
+              </span>
+            )}
           </div>
-        </CardContent>
-      </Card>
-
-      {/* Tabbed Content */}
-      <Tabs defaultValue="transitions" className="w-full">
-        <TabsList className="bg-surface-raised/50 border border-border-subtle/50">
-          <TabsTrigger value="transitions">Transitions</TabsTrigger>
-          <TabsTrigger value="coverage">State Coverage</TabsTrigger>
-          <TabsTrigger value="deficiencies">Deficiencies</TabsTrigger>
-        </TabsList>
-
-        {/* Transitions Tab */}
-        <TabsContent value="transitions">
-          <Card className="bg-surface-raised/50 border-border-subtle/50">
-            <CardHeader>
-              <CardTitle>Transition Results</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-3">
-                {run.transitions.map((transition) => (
-                  <div
-                    key={transition.id}
-                    className="flex items-start gap-4 p-4 rounded-lg bg-surface-canvas/50 border border-border-subtle/30"
-                  >
-                    <div className="flex-shrink-0 mt-1">
-                      {transition.success ? (
-                        <CheckCircle2 className="w-5 h-5 text-green-500" />
-                      ) : (
-                        <XCircle className="w-5 h-5 text-red-500" />
-                      )}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className="font-medium">
-                          {transition.from_state}
-                        </span>
-                        <span className="text-text-muted">→</span>
-                        <span className="font-medium">
-                          {transition.to_state}
-                        </span>
-                        <Badge variant="outline" className="ml-2 text-xs">
-                          {transition.action_type}
-                        </Badge>
-                      </div>
-                      <div className="flex items-center gap-4 text-sm text-text-muted">
-                        <span>{transition.duration_ms}ms</span>
-                        <span>
-                          {format(new Date(transition.executed_at), "HH:mm:ss")}
-                        </span>
-                      </div>
-                      {transition.error_message && (
-                        <div className="mt-2 text-sm text-red-400 bg-red-500/10 p-2 rounded">
-                          {transition.error_message}
-                        </div>
-                      )}
-                    </div>
-                    {transition.screenshot_url && (
-                      <div className="flex-shrink-0">
-                        <Image
-                          src={transition.screenshot_url}
-                          alt="Transition screenshot"
-                          width={100}
-                          height={75}
-                          className="rounded border border-border-default cursor-pointer hover:border-brand-primary"
-                        />
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* Coverage Tab */}
-        <TabsContent value="coverage">
-          <Card className="bg-surface-raised/50 border-border-subtle/50">
-            <CardHeader>
-              <CardTitle>State Coverage</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-3">
-                {run.state_coverage.map((state) => (
-                  <div
-                    key={state.state_name}
-                    className="flex items-center justify-between p-4 rounded-lg bg-surface-canvas/50 border border-border-subtle/30"
-                  >
-                    <div className="flex-1">
-                      <div className="font-medium mb-1">{state.state_name}</div>
-                      <div className="flex items-center gap-4 text-sm text-text-muted">
-                        <span>Visited: {state.times_visited}</span>
-                        <span>Success: {state.successful_visits}</span>
-                        <span>Failed: {state.failed_visits}</span>
-                        <span>Avg: {state.average_duration_ms}ms</span>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <div className="w-16 h-2 bg-surface-raised rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-green-500"
-                          style={{
-                            width: `${state.times_visited > 0 ? (state.successful_visits / state.times_visited) * 100 : 0}%`,
-                          }}
-                        />
-                      </div>
-                      <span className="text-sm font-medium">
-                        {state.times_visited > 0
-                          ? (
-                              (state.successful_visits / state.times_visited) *
-                              100
-                            ).toFixed(0)
-                          : 0}
-                        %
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* Deficiencies Tab */}
-        <TabsContent value="deficiencies">
-          <Card className="bg-surface-raised/50 border-border-subtle/50">
-            <CardHeader>
-              <CardTitle>Deficiencies Found</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {run.deficiencies.length === 0 ? (
-                <div className="text-center py-12 text-text-muted">
-                  No deficiencies found in this test run
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {run.deficiencies.map((deficiency) => (
-                    <div
-                      key={deficiency.id}
-                      className="p-4 rounded-lg bg-surface-canvas/50 border border-red-500/30"
-                    >
-                      <div className="flex items-start justify-between mb-3">
-                        <div className="flex items-center gap-2">
-                          <AlertTriangle className="w-5 h-5 text-red-400" />
-                          <span className="font-medium">
-                            {deficiency.title}
-                          </span>
-                        </div>
-                        <Badge
-                          className={
-                            deficiency.severity === "critical"
-                              ? "bg-red-500/20 text-red-400 border-red-500/30"
-                              : deficiency.severity === "high"
-                                ? "bg-orange-500/20 text-orange-400 border-orange-500/30"
-                                : deficiency.severity === "medium"
-                                  ? "bg-yellow-500/20 text-yellow-400 border-yellow-500/30"
-                                  : "bg-blue-500/20 text-blue-400 border-blue-500/30"
-                          }
-                        >
-                          {deficiency.severity}
-                        </Badge>
-                      </div>
-                      <p className="text-sm text-text-muted mb-2">
-                        {deficiency.description}
-                      </p>
-                      <div className="text-xs text-text-muted">
-                        State: {deficiency.state_name}
-                        {deficiency.transition_from &&
-                          deficiency.transition_to && (
-                            <span>
-                              {" "}
-                              • Transition: {deficiency.transition_from} →{" "}
-                              {deficiency.transition_to}
-                            </span>
-                          )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
-    </div>
+        </li>
+      ))}
+    </ul>
   );
 }

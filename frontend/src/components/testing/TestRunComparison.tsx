@@ -1,6 +1,10 @@
 "use client";
 
 import { useTestRunComparison } from "@/hooks/useTesting";
+import type {
+  TestRunComparisonData,
+  TestRunDetail,
+} from "@/services/testing-service";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -13,55 +17,49 @@ import {
   Clock,
 } from "lucide-react";
 import { format } from "date-fns";
+import { RunLoadFailure } from "./RunLoadFailure";
+import { RunStatusBadge } from "./RunStatusBadge";
+import { formatCoverage, formatRunDuration } from "./utils";
 
 interface TestRunComparisonProps {
   run1Id: string;
   run2Id: string;
 }
 
+const getCoverageColor = (change: number) => {
+  if (change > 0) return "text-green-500";
+  if (change < 0) return "text-red-500";
+  return "text-text-muted";
+};
+
 export function TestRunComparison({ run1Id, run2Id }: TestRunComparisonProps) {
-  const {
-    data: comparison,
-    isLoading,
-    error,
-  } = useTestRunComparison(run1Id, run2Id);
+  const comparison = useTestRunComparison(run1Id, run2Id);
 
-  if (isLoading) {
+  if (comparison.isLoading) {
     return (
       <Card className="bg-surface-raised/50 border-border-subtle/50">
         <CardContent className="p-12 text-center">
-          <div className="text-text-muted">Loading comparison...</div>
+          <div className="text-text-muted">Loading…</div>
         </CardContent>
       </Card>
     );
   }
-
-  if (error || !comparison) {
-    return (
-      <Card className="bg-surface-raised/50 border-border-subtle/50">
-        <CardContent className="p-12 text-center">
-          <div className="text-red-400">Error loading comparison</div>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  const { run1, run2, comparison: comp } = comparison;
-
-  const getCoverageColor = (change: number) => {
-    if (change > 0) return "text-green-500";
-    if (change < 0) return "text-red-500";
-    return "text-text-muted";
-  };
-
-  const formatDuration = (seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins}m ${secs}s`;
-  };
 
   return (
     <div className="space-y-6">
+      <RunLoadFailure
+        what="one of the two runs"
+        runIds={[run1Id, run2Id]}
+        read={comparison}
+      />
+      {comparison.data && <Comparison {...comparison.data} />}
+    </div>
+  );
+}
+
+function Comparison({ run1, run2, comparison: comp }: TestRunComparisonData) {
+  return (
+    <>
       {/* Summary Comparison Card */}
       <Card className="bg-surface-raised/50 border-border-subtle/50">
         <CardHeader>
@@ -69,131 +67,14 @@ export function TestRunComparison({ run1Id, run2Id }: TestRunComparisonProps) {
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {/* Run 1 */}
-            <div className="space-y-4">
-              <div>
-                <div className="text-sm text-text-muted mb-1">Baseline Run</div>
-                <div className="font-medium text-lg">{run1.workflow_name}</div>
-                <div className="text-xs text-text-muted">
-                  {format(new Date(run1.start_time), "MMM dd, yyyy HH:mm")}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex justify-between">
-                  <span className="text-sm text-text-muted">Coverage</span>
-                  <span className="font-medium">
-                    {run1.coverage_percentage.toFixed(1)}%
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-sm text-text-muted">Pass Rate</span>
-                  <span className="font-medium text-green-500">
-                    {run1.total_transitions > 0
-                      ? (
-                          (run1.successful_transitions /
-                            run1.total_transitions) *
-                          100
-                        ).toFixed(1)
-                      : 0}
-                    %
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-sm text-text-muted">Deficiencies</span>
-                  <span className="font-medium text-red-400">
-                    {run1.deficiencies_found}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-sm text-text-muted">Duration</span>
-                  <span className="font-medium">
-                    {formatDuration(run1.duration_seconds || 0)}
-                  </span>
-                </div>
-              </div>
-            </div>
+            <RunColumn label="Baseline Run" run={run1} />
 
             {/* Comparison Arrow */}
             <div className="flex items-center justify-center">
               <ArrowRight className="w-8 h-8 text-brand-primary" />
             </div>
 
-            {/* Run 2 */}
-            <div className="space-y-4">
-              <div>
-                <div className="text-sm text-text-muted mb-1">
-                  Comparison Run
-                </div>
-                <div className="font-medium text-lg">{run2.workflow_name}</div>
-                <div className="text-xs text-text-muted">
-                  {format(new Date(run2.start_time), "MMM dd, yyyy HH:mm")}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex justify-between">
-                  <span className="text-sm text-text-muted">Coverage</span>
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium">
-                      {run2.coverage_percentage.toFixed(1)}%
-                    </span>
-                    <span
-                      className={`text-xs ${getCoverageColor(comp.coverage_diff.percentage_change)}`}
-                    >
-                      ({comp.coverage_diff.percentage_change > 0 ? "+" : ""}
-                      {comp.coverage_diff.percentage_change.toFixed(1)}%)
-                    </span>
-                  </div>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-sm text-text-muted">Pass Rate</span>
-                  <span className="font-medium text-green-500">
-                    {run2.total_transitions > 0
-                      ? (
-                          (run2.successful_transitions /
-                            run2.total_transitions) *
-                          100
-                        ).toFixed(1)
-                      : 0}
-                    %
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-sm text-text-muted">Deficiencies</span>
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium text-red-400">
-                      {run2.deficiencies_found}
-                    </span>
-                    {comp.deficiencies_diff.new_count !== 0 && (
-                      <span
-                        className={`text-xs ${comp.deficiencies_diff.new_count > 0 ? "text-red-400" : "text-green-500"}`}
-                      >
-                        ({comp.deficiencies_diff.new_count > 0 ? "+" : ""}
-                        {comp.deficiencies_diff.new_count})
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-sm text-text-muted">Duration</span>
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium">
-                      {formatDuration(run2.duration_seconds || 0)}
-                    </span>
-                    {comp.execution_time_diff.seconds_change !== 0 && (
-                      <span
-                        className={`text-xs ${comp.execution_time_diff.seconds_change > 0 ? "text-red-400" : "text-green-500"}`}
-                      >
-                        (
-                        {comp.execution_time_diff.seconds_change > 0 ? "+" : ""}
-                        {comp.execution_time_diff.seconds_change}s)
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
+            <RunColumn label="Comparison Run" run={run2} differences={comp} />
           </div>
         </CardContent>
       </Card>
@@ -205,24 +86,26 @@ export function TestRunComparison({ run1Id, run2Id }: TestRunComparisonProps) {
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="p-4 rounded-lg bg-surface-canvas/50 border border-border-subtle/30">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-sm text-text-muted">Coverage %</span>
-                {comp.coverage_diff.percentage_change > 0 ? (
-                  <TrendingUp className="w-4 h-4 text-green-500" />
-                ) : comp.coverage_diff.percentage_change < 0 ? (
-                  <TrendingDown className="w-4 h-4 text-red-500" />
-                ) : (
-                  <Clock className="w-4 h-4 text-text-muted" />
-                )}
+            {comp.coverage_diff.percentage_change !== null && (
+              <div className="p-4 rounded-lg bg-surface-canvas/50 border border-border-subtle/30">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-sm text-text-muted">Coverage %</span>
+                  {comp.coverage_diff.percentage_change > 0 ? (
+                    <TrendingUp className="w-4 h-4 text-green-500" />
+                  ) : comp.coverage_diff.percentage_change < 0 ? (
+                    <TrendingDown className="w-4 h-4 text-red-500" />
+                  ) : (
+                    <Clock className="w-4 h-4 text-text-muted" />
+                  )}
+                </div>
+                <div
+                  className={`text-2xl font-bold ${getCoverageColor(comp.coverage_diff.percentage_change)}`}
+                >
+                  {comp.coverage_diff.percentage_change > 0 ? "+" : ""}
+                  {comp.coverage_diff.percentage_change.toFixed(2)}%
+                </div>
               </div>
-              <div
-                className={`text-2xl font-bold ${getCoverageColor(comp.coverage_diff.percentage_change)}`}
-              >
-                {comp.coverage_diff.percentage_change > 0 ? "+" : ""}
-                {comp.coverage_diff.percentage_change.toFixed(2)}%
-              </div>
-            </div>
+            )}
 
             <div className="p-4 rounded-lg bg-surface-canvas/50 border border-border-subtle/30">
               <div className="flex items-center justify-between mb-2">
@@ -396,6 +279,95 @@ export function TestRunComparison({ run1Id, run2Id }: TestRunComparisonProps) {
           </div>
         </CardContent>
       </Card>
+    </>
+  );
+}
+
+/** What one run recorded. The second one says how it differs from the first. */
+function RunColumn({
+  label,
+  run,
+  differences,
+}: {
+  label: string;
+  run: TestRunDetail;
+  differences?: TestRunComparisonData["comparison"];
+}) {
+  const coverage = formatCoverage(run);
+  const coverageChange = differences?.coverage_diff.percentage_change ?? null;
+  const newDeficiencies = differences?.deficiencies_diff.new_count ?? 0;
+  const secondsChange = differences?.execution_time_diff.seconds_change ?? 0;
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <div className="text-sm text-text-muted mb-1">{label}</div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium text-lg">{run.workflow_name}</span>
+          <RunStatusBadge status={run.status} steps={run.transitions} />
+        </div>
+        <div className="text-xs text-text-muted">
+          {format(new Date(run.start_time), "MMM dd, yyyy HH:mm")}
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <div className="flex justify-between gap-4">
+          <span className="text-sm text-text-muted">Coverage</span>
+          <div className="flex items-center gap-2 text-right">
+            <span className="font-medium">
+              {coverage.percentage ?? coverage.states}
+            </span>
+            {coverageChange !== null && (
+              <span className={`text-xs ${getCoverageColor(coverageChange)}`}>
+                ({coverageChange > 0 ? "+" : ""}
+                {coverageChange.toFixed(1)}%)
+              </span>
+            )}
+          </div>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-sm text-text-muted">Pass Rate</span>
+          {run.total_transitions > 0 ? (
+            <span className="font-medium text-green-500">
+              {(
+                (run.successful_transitions / run.total_transitions) *
+                100
+              ).toFixed(1)}
+              %
+            </span>
+          ) : (
+            <span className="font-medium">no steps</span>
+          )}
+        </div>
+        <div className="flex justify-between">
+          <span className="text-sm text-text-muted">Deficiencies</span>
+          <div className="flex items-center gap-2">
+            <span className="font-medium text-red-400">
+              {run.deficiencies_found}
+            </span>
+            {newDeficiencies > 0 && (
+              <span className="text-xs text-red-400">(+{newDeficiencies})</span>
+            )}
+          </div>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-sm text-text-muted">Duration</span>
+          <div className="flex items-center gap-2">
+            <span className="font-medium">
+              {formatRunDuration(run.duration_seconds)}
+            </span>
+            {secondsChange !== 0 && (
+              <span
+                className={`text-xs ${secondsChange > 0 ? "text-red-400" : "text-green-500"}`}
+              >
+                ({secondsChange > 0 ? "+" : ""}
+                {secondsChange}s)
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
