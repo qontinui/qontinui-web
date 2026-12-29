@@ -679,10 +679,8 @@ async def test_what_was_not_mailed_goes_out_together_once_an_hour(
 
     # A failed send marks nothing, so the next run has them all again.
     mailbox.outcome = False
-    assert await notice.notify_team_of_waiting_proposals() == {
-        "waiting": 3,
-        "mailed": 0,
-    }
+    with pytest.raises(RuntimeError, match="3 project proposals are still not"):
+        await notice.notify_team_of_waiting_proposals()
     mailbox.outcome = True
     assert await notice.notify_team_of_waiting_proposals() == {
         "waiting": 3,
