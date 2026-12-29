@@ -11,7 +11,11 @@ Nothing about your own account has changed. Sign in the way you always do,
 then use the team selector at the top of the page to switch to
 {{ tenant_name }}.
 
-{{ login_url }}
+Being added does not connect any of your computers to {{ tenant_name }}. If you
+know this team and want it to use your computers, open "Your workspaces" and
+choose "Use on all my computers".
+
+{{ workspaces_url }}
 
 If you were not expecting this, you can ignore this message - nothing is
 required of you.

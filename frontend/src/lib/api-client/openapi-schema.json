@@ -420,6 +420,244 @@
         "title": "AIPromptTemplateUpdate",
         "type": "object"
       },
+      "AccountWorkspace": {
+        "description": "One workspace the caller is a member of.",
+        "properties": {
+          "accepted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
+          },
+          "accepted_via": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted Via"
+          },
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/AccountWorkspaceDevice"
+            },
+            "title": "Devices",
+            "type": "array"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "tenant_id": {
+            "format": "uuid",
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "withdrawn_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withdrawn At"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "slug",
+          "display_name",
+          "state",
+          "accepted_at",
+          "accepted_via",
+          "withdrawn_at",
+          "devices"
+        ],
+        "title": "AccountWorkspace",
+        "type": "object"
+      },
+      "AccountWorkspaceConsentRequest": {
+        "additionalProperties": false,
+        "description": "Closed body: the choice, and nothing that could name a subject.",
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accepted"
+        ],
+        "title": "AccountWorkspaceConsentRequest",
+        "type": "object"
+      },
+      "AccountWorkspaceConsentResponse": {
+        "description": "The consent as it now reads and, on a withdraw, what it disconnected.",
+        "properties": {
+          "accepted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
+          },
+          "accepted_via": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted Via"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "still_home_device_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Still Home Device Ids",
+            "type": "array"
+          },
+          "tenant_id": {
+            "format": "uuid",
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "unbound_device_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Unbound Device Ids",
+            "type": "array"
+          },
+          "withdrawn_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withdrawn At"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "state",
+          "accepted_at",
+          "accepted_via",
+          "withdrawn_at",
+          "unbound_device_ids",
+          "still_home_device_ids"
+        ],
+        "title": "AccountWorkspaceConsentResponse",
+        "type": "object"
+      },
+      "AccountWorkspaceDevice": {
+        "description": "One of the caller's own computers, as it stands in one workspace.",
+        "properties": {
+          "autobind": {
+            "title": "Autobind",
+            "type": "string"
+          },
+          "bindable": {
+            "title": "Bindable",
+            "type": "boolean"
+          },
+          "bound": {
+            "title": "Bound",
+            "type": "boolean"
+          },
+          "device_id": {
+            "format": "uuid",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "unbound_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unbound Reason"
+          }
+        },
+        "required": [
+          "device_id",
+          "name",
+          "bound",
+          "unbound_reason",
+          "bindable",
+          "autobind"
+        ],
+        "title": "AccountWorkspaceDevice",
+        "type": "object"
+      },
+      "AccountWorkspacesResponse": {
+        "description": "Every workspace the caller is a member of.",
+        "properties": {
+          "tenants": {
+            "items": {
+              "$ref": "#/components/schemas/AccountWorkspace"
+            },
+            "title": "Tenants",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tenants"
+        ],
+        "title": "AccountWorkspacesResponse",
+        "type": "object"
+      },
       "ActionExecutionBatch": {
         "description": "Batch of action executions to report.",
         "properties": {
@@ -113785,6 +114023,92 @@
           }
         ],
         "summary": "Post Coord Group Tenant Role",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
+    "/api/v1/operations/coord/me/tenant-consents": {
+      "get": {
+        "description": "The caller's workspaces, and how each of their computers stands there.",
+        "operationId": "api_v1_operations_coord_me_tenant_consents_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountWorkspacesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Get Account Workspaces",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
+    "/api/v1/operations/coord/me/tenant-consents/{tenant_id}": {
+      "put": {
+        "description": "Accept one workspace for all of the caller's computers, or withdraw.",
+        "operationId": "api_v1_operations_coord_me_tenant_consents_tenant_id_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountWorkspaceConsentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountWorkspaceConsentResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Put Account Workspace Consent",
         "tags": [
           "operations"
         ]

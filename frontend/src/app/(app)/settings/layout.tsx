@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import {
@@ -89,24 +90,34 @@ export default function SettingsLayout({
 
   const visibleItems = getSettingsNavItems();
 
+  // On a phone the strip is wider than the screen: bring the open page's entry
+  // into view, so it does not look as if no entry were selected.
+  const activeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    activeRef.current?.scrollIntoView?.({ block: "nearest", inline: "center" });
+  }, [pathname]);
+
   return (
-    <div className="flex h-full">
-      {/* Settings Sidebar */}
-      <nav className="w-56 shrink-0 border-r border-border bg-background overflow-y-auto">
-        <div className="p-3">
-          <h2 className="px-3 py-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+    <div className="flex h-full flex-col md:flex-row">
+      {/* Settings Sidebar — a strip above the content on a phone, where a
+          fixed column would leave the settings themselves about 100px. */}
+      <nav className="w-full shrink-0 overflow-x-auto border-b border-border bg-background md:w-56 md:overflow-y-auto md:border-b-0 md:border-r">
+        <div className="p-2 md:p-3">
+          <h2 className="hidden md:block px-3 py-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
             Settings
           </h2>
-          <div className="space-y-0.5">
+          <div className="flex gap-1 md:block md:space-y-0.5">
             {visibleItems.map((item) => {
               const isActive =
                 pathname === item.href || pathname?.startsWith(item.href + "/");
               return (
                 <button
                   key={item.id}
+                  ref={isActive ? activeRef : undefined}
+                  aria-current={isActive ? "page" : undefined}
                   onClick={() => router.push(item.href)}
                   className={cn(
-                    "w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors",
+                    "shrink-0 md:w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors",
                     isActive
                       ? "bg-primary/10 text-primary font-medium"
                       : "text-muted-foreground hover:text-foreground hover:bg-muted"
@@ -122,7 +133,7 @@ export default function SettingsLayout({
       </nav>
 
       {/* Settings Content */}
-      <div className="flex-1 overflow-y-auto">{children}</div>
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">{children}</div>
     </div>
   );
 }

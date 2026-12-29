@@ -21,6 +21,7 @@ See: D:/qontinui-root/qontinui-cloud-control/  (separate repo)
 from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
+    account_workspaces,
     admin_dev,
     agent_commands,
     agent_registry,
@@ -289,6 +290,14 @@ api_router.include_router(
 # `2026-11-15-stale-ci-hosts-and-devices-are-removable-from-the-web-console` Phase 1.
 api_router.include_router(
     fleet_device_bindings.router, prefix="/operations", tags=["operations"]
+)
+# Account workspaces — which workspaces may use the signed-in user's own
+# computers (coord's `/coord/me/tenant-consents` doors). Open to every signed-in
+# member, not tenant admins: it is the account's choice about its own computers.
+# Plan `2026-11-07-pair-a-runner-once-to-the-account-and-reach-every-tenant`
+# Phase 3.
+api_router.include_router(
+    account_workspaces.router, prefix="/operations", tags=["operations"]
 )
 # Plan & Prompt Library — versioned store for plans, prompts, investigation
 # reports and handoffs (agent.work_artifacts). Phase 1 of

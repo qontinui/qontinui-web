@@ -8,6 +8,7 @@ import {
 } from "@/lib/runner-api";
 import { RunnerOfflineState } from "@/components/runner/RunnerOfflineState";
 import { ConnectedAccounts } from "./_components/ConnectedAccounts";
+import { YourWorkspaces } from "./_components/YourWorkspaces";
 import { useAuth } from "@/contexts/auth-context";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -56,10 +57,37 @@ export default function AccountSettingsPage() {
     loadDeviceInfo();
   }, [isOffline, loadDeviceInfo]);
 
+  // Header and workspaces first, in every state below: neither depends on a
+  // runner on this machine, so they must not wait for the probe of one. The
+  // same position in each branch keeps the section mounted across them.
+  const top = (
+    <>
+      <div>
+        <h2 className="text-lg font-semibold flex items-center gap-2">
+          <User className="size-5" />
+          Account
+        </h2>
+        <p className="text-sm text-muted-foreground mt-1">
+          {isOffline
+            ? "Identity information and connected accounts"
+            : "Connection status and identity information"}
+        </p>
+      </div>
+      {user && (
+        <Suspense fallback={null}>
+          <YourWorkspaces />
+        </Suspense>
+      )}
+    </>
+  );
+
   if (healthLoading || loading) {
     return (
-      <div className="flex items-center justify-center py-20">
-        <Loader2 className="size-8 animate-spin text-muted-foreground" />
+      <div className="p-6 space-y-6">
+        {top}
+        <div className="flex items-center justify-center py-20">
+          <Loader2 className="size-8 animate-spin text-muted-foreground" />
+        </div>
       </div>
     );
   }
@@ -70,15 +98,7 @@ export default function AccountSettingsPage() {
   if (isOffline) {
     return (
       <div className="p-6 space-y-6">
-        <div>
-          <h2 className="text-lg font-semibold flex items-center gap-2">
-            <User className="size-5" />
-            Account
-          </h2>
-          <p className="text-sm text-muted-foreground mt-1">
-            Identity information and connected accounts
-          </p>
-        </div>
+        {top}
         <Suspense fallback={null}>
           <ConnectedAccounts />
         </Suspense>
@@ -91,16 +111,7 @@ export default function AccountSettingsPage() {
 
   return (
     <div className="p-6 space-y-6">
-      {/* Header */}
-      <div>
-        <h2 className="text-lg font-semibold flex items-center gap-2">
-          <User className="size-5" />
-          Account
-        </h2>
-        <p className="text-sm text-muted-foreground mt-1">
-          Connection status and identity information
-        </p>
-      </div>
+      {top}
 
       {/* Signed in as — identity + tenant */}
       {user ? (

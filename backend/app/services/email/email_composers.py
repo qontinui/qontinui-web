@@ -95,6 +95,12 @@ def _safe_tenant_name(tenant_name: str | None) -> str:
 #: no attacker-chosen character reaches it at all.
 _MEMBER_ADDED_SUBJECT = "You have been given access to a team on Qontinui"
 
+#: The "Your workspaces" section of the account settings page, where the new
+#: member chooses whether this workspace may use their own computers. A query
+#: string rather than a `#fragment`: a signed-out reader is sent through
+#: `/login?next=…`, which keeps the first and drops the second.
+_YOUR_WORKSPACES_PATH = "/settings/account?section=workspaces"
+
 
 class MemberAddedNoticeComposer(BaseEmailComposer):
     """Tells somebody who ALREADY has an account that they were given access.
@@ -174,7 +180,7 @@ class MemberAddedNoticeComposer(BaseEmailComposer):
         context = {
             "tenant_name": tenant_label,
             "role_label": role_label,
-            "login_url": f"{settings.FRONTEND_URL}/login",
+            "workspaces_url": f"{settings.FRONTEND_URL}{_YOUR_WORKSPACES_PATH}",
         }
 
         html_body = self.template_service.render_template("member_added", context)

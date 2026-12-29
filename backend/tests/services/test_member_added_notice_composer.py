@@ -36,6 +36,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.core.config import settings
 from app.services.email.email_composers import MemberAddedNoticeComposer
 from app.services.email.email_template_service import EmailTemplateService
 
@@ -371,20 +372,31 @@ class TestItCarriesNoCredential:
                 assert word not in lowered, f"{name} mentions {word!r}"
 
     @pytest.mark.asyncio
-    async def test_the_only_link_is_the_plain_sign_in_page(self):
-        """A bare `/login` is the app's front door, not a credential: it
-        carries no token and grants nothing by being clicked."""
+    async def test_the_only_link_is_the_your_workspaces_section(self):
+        """A plain page address, not a credential: it carries no token, names
+        nobody, and grants nothing by being clicked. The member still has to
+        sign in and choose."""
         import re
 
         composer, transport = _composer()
         await composer.send(email="c@example.com", role="operator")
 
-        html = _sent_kwargs(transport)["html_body"]
-        urls = re.findall(r'href="([^"]+)"', html)
-        assert urls, "the email should give them a way in"
-        for url in urls:
-            assert url.endswith("/login"), url
-            assert "?" not in url and "#" not in url, url
+        expected = f"{settings.FRONTEND_URL}/settings/account?section=workspaces"
+        kwargs = _sent_kwargs(transport)
+        assert re.findall(r'href="([^"]+)"', kwargs["html_body"]) == [expected]
+        assert re.findall(r"https?://\S+", kwargs["text_body"]) == [expected]
+
+    @pytest.mark.asyncio
+    async def test_it_says_what_to_choose_and_that_it_is_a_choice(self):
+        composer, transport = _composer()
+        await composer.send(email="c@example.com", role="operator", tenant_name="Acme")
+
+        for name in ("html_body", "text_body"):
+            body = " ".join(_sent_kwargs(transport)[name].split())
+            assert (
+                "Being added does not connect any of your computers to Acme." in body
+            ), name
+            assert "Use on all my computers" in body, name
 
 
 class TestTheTransportsAnswerIsReported:
@@ -455,7 +467,7 @@ class TestTheTemplatesArePaired:
             {
                 "tenant_name": "Bob's Team & Co",
                 "role_label": "Developer",
-                "login_url": "http://x/login",
+                "workspaces_url": "http://x/settings/account",
             },
         )
         # The plain-text part is not HTML, so escaping it is a rendering bug:
@@ -474,7 +486,7 @@ class TestTheTemplatesArePaired:
             {
                 "tenant_name": "<script>alert(1)</script>",
                 "role_label": "Developer",
-                "login_url": "http://x/login",
+                "workspaces_url": "http://x/settings/account",
             },
         )
         assert "<script>alert(1)</script>" not in html

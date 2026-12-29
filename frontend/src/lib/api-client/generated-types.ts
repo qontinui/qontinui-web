@@ -11831,6 +11831,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/coord/me/tenant-consents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Account Workspaces
+         * @description The caller's workspaces, and how each of their computers stands there.
+         */
+        get: operations["api_v1_operations_coord_me_tenant_consents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/coord/me/tenant-consents/{tenant_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Account Workspace Consent
+         * @description Accept one workspace for all of the caller's computers, or withdraw.
+         */
+        put: operations["api_v1_operations_coord_me_tenant_consents_tenant_id_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/coord/members": {
         parameters: {
             query?: never;
@@ -28309,6 +28349,91 @@ export interface components {
             prompt?: string | null;
             /** Tags */
             tags?: string[] | null;
+        };
+        /**
+         * AccountWorkspace
+         * @description One workspace the caller is a member of.
+         */
+        AccountWorkspace: {
+            /** Accepted At */
+            accepted_at: string | null;
+            /** Accepted Via */
+            accepted_via: string | null;
+            /** Devices */
+            devices: components["schemas"]["AccountWorkspaceDevice"][];
+            /** Display Name */
+            display_name: string | null;
+            /** Slug */
+            slug: string;
+            /** State */
+            state: string;
+            /**
+             * Tenant Id
+             * Format: uuid
+             */
+            tenant_id: string;
+            /** Withdrawn At */
+            withdrawn_at: string | null;
+        };
+        /**
+         * AccountWorkspaceConsentRequest
+         * @description Closed body: the choice, and nothing that could name a subject.
+         */
+        AccountWorkspaceConsentRequest: {
+            /** Accepted */
+            accepted: boolean;
+        };
+        /**
+         * AccountWorkspaceConsentResponse
+         * @description The consent as it now reads and, on a withdraw, what it disconnected.
+         */
+        AccountWorkspaceConsentResponse: {
+            /** Accepted At */
+            accepted_at: string | null;
+            /** Accepted Via */
+            accepted_via: string | null;
+            /** State */
+            state: string;
+            /** Still Home Device Ids */
+            still_home_device_ids: string[];
+            /**
+             * Tenant Id
+             * Format: uuid
+             */
+            tenant_id: string;
+            /** Unbound Device Ids */
+            unbound_device_ids: string[];
+            /** Withdrawn At */
+            withdrawn_at: string | null;
+        };
+        /**
+         * AccountWorkspaceDevice
+         * @description One of the caller's own computers, as it stands in one workspace.
+         */
+        AccountWorkspaceDevice: {
+            /** Autobind */
+            autobind: string;
+            /** Bindable */
+            bindable: boolean;
+            /** Bound */
+            bound: boolean;
+            /**
+             * Device Id
+             * Format: uuid
+             */
+            device_id: string;
+            /** Name */
+            name: string;
+            /** Unbound Reason */
+            unbound_reason: string | null;
+        };
+        /**
+         * AccountWorkspacesResponse
+         * @description Every workspace the caller is a member of.
+         */
+        AccountWorkspacesResponse: {
+            /** Tenants */
+            tenants: components["schemas"]["AccountWorkspace"][];
         };
         /**
          * ActionExecutionBatch
@@ -81676,6 +81801,61 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_operations_coord_me_tenant_consents_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountWorkspacesResponse"];
+                };
+            };
+        };
+    };
+    api_v1_operations_coord_me_tenant_consents_tenant_id_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountWorkspaceConsentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountWorkspaceConsentResponse"];
                 };
             };
             /** @description Validation Error */
