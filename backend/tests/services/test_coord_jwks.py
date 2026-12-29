@@ -23,6 +23,7 @@ import hmac
 import json
 import time
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import jwt as pyjwt
@@ -34,7 +35,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 from jwt.algorithms import RSAAlgorithm, get_default_algorithms
 
+from app.config.logging_config import sanitize_event_dict
 from app.core.config import settings
+from app.core.log_sanitizer import REDACTED_VALUE
 from app.services import coord_jwks as coord_jwks_module
 from app.services.coord_jwks import (
     _MAX_KID_CHARS,
@@ -1555,6 +1558,58 @@ def test_terminal_callers_emit_the_remedy(monkeypatch: pytest.MonkeyPatch) -> No
         assert "COORD_URL points at" not in handler, (
             f"{func.__name__} must not name COORD_URL as the knob to turn"
         )
+
+
+@pytest.mark.parametrize(
+    ("kid", "alarmed"),
+    [
+        pytest.param("coord-ed25519-another-coord", True, id="coord-kid"),
+        pytest.param("a-cognito-shaped-kid=", False, id="not-a-coord-kid"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_only_a_coord_kid_raises_the_identity_alarm_at_the_device_doors(
+    monkeypatch: pytest.MonkeyPatch, kid: str, alarmed: bool
+) -> None:
+    """A bearer whose ``kid`` no coord could have minted (a Cognito one, say)
+    is the wrong kind of token, not a token from the wrong coord."""
+    from fastapi import HTTPException
+
+    from app.api import deps
+    from app.api.v1.endpoints import devices_ws
+
+    refusal = CoordTokenForeignIssuerError(
+        "foreign", coord_url="u", token_kid=kid, served_kids=[]
+    )
+    monkeypatch.setattr(
+        coord_jwks_module.coord_jwks_client,
+        "verify_token",
+        AsyncMock(side_effect=refusal),
+    )
+    recorders = []
+    for module in (deps, devices_ws):
+        recorders.append(_RecordingLogger())
+        monkeypatch.setattr(module, "logger", recorders[-1])
+
+    with pytest.raises(HTTPException):
+        await deps._verify_device_jwt("t")
+
+    websocket = MagicMock()
+    websocket.headers = {"authorization": "Bearer t"}
+    websocket.query_params = {}
+    websocket.accept = AsyncMock()
+    websocket.send_json = AsyncMock()
+    websocket.close = AsyncMock()
+    await devices_ws.websocket_device_unified_endpoint(websocket)
+    websocket.close.assert_awaited()
+
+    for recorder in recorders:
+        events = [w["event"] for w in recorder.warnings]
+        assert ("coord_identity_mismatch" in events) is alarmed, events
+        for alarm in recorder.events:
+            if alarm["event"] == "coord_identity_mismatch":
+                shown = sanitize_event_dict(None, "warning", dict(alarm))
+                assert REDACTED_VALUE not in shown.values(), shown
 
 
 # ---------------------------------------------------------------------------

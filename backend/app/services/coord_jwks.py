@@ -58,7 +58,7 @@ from app.core.config import (
     coord_device_split_active,
     settings,
 )
-from app.services.jwks_cache import JWKSCache
+from app.services.jwks_cache import JWKSCache, http_phase_timeout_s
 
 logger = structlog.get_logger(__name__)
 
@@ -67,8 +67,9 @@ logger = structlog.get_logger(__name__)
 _JWKS_TTL_S = 3600
 
 # From this age a verification still answers from the set, and starts a refresh
-# in the background. While coord answers, a withdrawn key is accepted for about
-# this long.
+# in the background. While coord answers and verifications keep coming, a
+# withdrawn key is accepted for about this long; with none in between, for up to
+# the maximum age.
 _JWKS_REFRESH_AFTER_S = 900
 
 # The longest one verification waits for coord's keys, over all its reads.
@@ -242,11 +243,11 @@ class CoordTokenForeignIssuerError(CoordTokenInvalidError):
     ``2026-08-25-coord-jwt-kid-collides-across-environments``.
 
     **Not inherently a fault.** For a caller that treats a rejection as
-    terminal (``deps``, ``devices_ws``) this arm means the token was
-    minted by a different coord than ``coord_device_base()`` points at —
-    a deployment-wiring bug worth an alarm. (A ``kid`` outside coord's
-    family was minted by no coord; those callers still log the alarm for
-    it, as they did when the key lookup was what refused it.) But
+    terminal (``deps``, ``devices_ws``) a coord ``kid`` in this arm means the
+    token was minted by a different coord than ``coord_device_base()``
+    points at — a deployment-wiring bug worth an alarm. A ``kid`` outside
+    coord's family was minted by no coord, so those callers raise no alarm
+    for it (:attr:`names_a_coord_key`). But
     ``memory`` verifies every bearer here purely to decide whether it is
     coord-signed at all, and a Cognito token legitimately lands in this arm
     on the way to a SUCCESSFUL request. So this class carries the facts
@@ -262,6 +263,11 @@ class CoordTokenForeignIssuerError(CoordTokenInvalidError):
         self.coord_url = coord_url
         self.token_kid = token_kid
         self.served_kids = served_kids
+
+    @property
+    def names_a_coord_key(self) -> bool:
+        """Whether the refused ``kid`` is in the family coord mints."""
+        return self.token_kid.startswith(COORD_KID_PREFIX)
 
 
 def _named_served_kids(jwks: dict[str, Any] | None) -> tuple[list[str], int]:
@@ -539,7 +545,9 @@ class CoordJWKSClient(JWKSCache[CoordJWKSUnavailableError]):
         try:
             async with (
                 asyncio.timeout(self._http_timeout_s),
-                httpx.AsyncClient(timeout=self._http_timeout_s) as c,
+                httpx.AsyncClient(
+                    timeout=http_phase_timeout_s(self._http_timeout_s)
+                ) as c,
             ):
                 resp = await c.get(url)
         except (httpx.HTTPError, TimeoutError) as exc:
@@ -576,7 +584,7 @@ class CoordJWKSClient(JWKSCache[CoordJWKSUnavailableError]):
             coord_url=self._coord_url,
             forced=forced,
             background=background,
-            key_count=len(jwks.get("keys", [])),
+            jwk_count=len(jwks.get("keys", [])),
             ttl_s=self._max_age_s,
         )
 
@@ -589,10 +597,13 @@ class CoordJWKSClient(JWKSCache[CoordJWKSUnavailableError]):
     ) -> None:
         logger.warning(
             "coord_jwks_refresh_failed",
-            keys_age_s=round(keys_age_s),
+            jwks_age_s=round(keys_age_s),
             usable_for_s=None if usable_for_s is None else round(usable_for_s),
             **jwks_failure_log_fields(refusal),
         )
+
+    def _on_fetch_failed(self, refusal: CoordJWKSUnavailableError) -> None:
+        logger.warning("coord_jwks_fetch_failed", **jwks_failure_log_fields(refusal))
 
     async def get_jwks(self, *, force_refresh: bool = False) -> dict[str, Any]:
         """The key set, under the rules of :mod:`app.services.jwks_cache`.
