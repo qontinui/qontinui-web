@@ -2257,7 +2257,9 @@ describe("review round 8: confirmed rows, unknown counts, chip views, outages, s
     expect(row.textContent).toMatch(
       /Only the newest 2000 of 2001 approvals are loaded, so an older approval may match/
     );
-  }, 30_000);
+    // On a loaded CI host the 30 s time-out was reported only after 54.7 s (job
+    // 159355311211), so the file's 60 s would leave no known margin.
+  }, 120_000);
 
   it("47: under skew an id search the server could not look up says so, never 'no match'", async () => {
     // Break: render nothing for an unsupported by-id reading, or leave the
