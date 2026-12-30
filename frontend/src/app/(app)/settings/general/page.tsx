@@ -110,6 +110,9 @@ export default function GeneralSettingsPage() {
       await runnerApi.saveGeneralSettings({
         auto_load_last_config: autoLoadLastConfig,
         include_summary_step_by_default: includeSummaryStep,
+        // Nothing reads these two, but a runner whose settings route still
+        // requires them refuses a save without them. They go when no such
+        // runner is in use.
         preflight_check_enabled: false,
         session_auto_fix_on_failure: false,
       } satisfies GeneralSettings);
