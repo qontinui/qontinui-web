@@ -92,6 +92,7 @@ def _service(sent: bool = True) -> tuple[SharingService, AsyncMock]:
 
 async def _send_invitation(service: SharingService, name: str = "Acme Ops") -> bool:
     invitation: Any = SimpleNamespace(
+        id="invitation-1",
         email="invitee@example.com",
         token="tok-123",
         role="member",

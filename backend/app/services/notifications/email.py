@@ -42,6 +42,7 @@ class NotificationEmailService:
         Returns:
             True if email sent successfully
         """
+        notification_id = notification.id
         try:
             # Get user
             result = await db.execute(
@@ -94,25 +95,30 @@ class NotificationEmailService:
                 subject=str(notification.title),
                 text_body=str(notification.message),
                 html_body=html_body,
+                email_kind="notification",
             )
 
             if success:
                 logger.info(
                     "notification_email_sent",
-                    notification_id=notification.id,
+                    notification_id=notification_id,
                     user_id=user.id,
                 )
             else:
                 logger.error(
                     "notification_email_failed",
-                    notification_id=notification.id,
+                    notification_id=notification_id,
                     user_id=user.id,
                 )
 
             return success
 
         except Exception as e:
-            logger.error("send_notification_email_failed", error=str(e))
+            logger.error(
+                "send_notification_email_failed",
+                notification_id=notification_id,
+                error_type=type(e).__name__,
+            )
             return False
 
 

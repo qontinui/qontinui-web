@@ -1,8 +1,10 @@
 """Email transport service - handles AWS SES API and SMTP email sending."""
 
 import asyncio
+import re
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from typing import Literal
 
 import aiosmtplib
 import boto3
@@ -13,6 +15,51 @@ from botocore.exceptions import BotoCoreError, ClientError
 from app.core.config import settings
 
 logger = structlog.get_logger(__name__)
+
+#: What a send is for. Every per-send log line carries it in place of the
+#: recipient and the subject, so it is always a constant from this list and
+#: never built from user data.
+EmailKind = Literal[
+    "admin_project_created",
+    "admin_test",
+    "admin_user_signup",
+    "beta_welcome",
+    "feedback",
+    "member_added",
+    "notification",
+    "organization_invitation",
+    "project_share",
+]
+
+#: The two final replies that name the queued message: SES (``Ok <id>``) and
+#: Postfix (``2.0.0 Ok: queued as <id>``). The whole reply must match, because
+#: a server may put anything in it, the recipient included.
+_SMTP_QUEUED_REPLY = re.compile(
+    r"(?:\d\.\d\.\d )?Ok(?:: queued as)? (?P<id>(?=[A-Za-z-]*\d)[A-Za-z0-9-]{8,})",
+    re.IGNORECASE,
+)
+
+
+def _smtp_message_id(reply: str) -> str | None:
+    """The id in the server's final reply, or ``None`` if it names none."""
+    match = _SMTP_QUEUED_REPLY.fullmatch(reply.strip())
+    return match["id"] if match else None
+
+
+def _error_code(error: Exception) -> str | int | list[int] | None:
+    """The provider's code for a failed send, safe to log.
+
+    The exception text is not: a refusal can quote the recipient address.
+    """
+    if isinstance(error, ClientError):
+        code: str | None = error.response.get("Error", {}).get("Code")
+        return code
+    if isinstance(error, aiosmtplib.SMTPRecipientsRefused):
+        return [refused.code for refused in error.recipients]
+    if isinstance(error, aiosmtplib.SMTPResponseException):
+        return error.code
+    return None
+
 
 #: Connect/read timeouts, in seconds, for the SES client.
 SES_CONNECT_TIMEOUT = 5
@@ -106,7 +153,13 @@ class EmailTransportService:
                 )
 
     async def send_email(
-        self, to_email: str, subject: str, text_body: str, html_body: str | None = None
+        self,
+        to_email: str,
+        subject: str,
+        text_body: str,
+        html_body: str | None = None,
+        *,
+        email_kind: EmailKind,
     ) -> bool:
         """
         Send an email using AWS SES API (preferred) or SMTP (fallback).
@@ -116,6 +169,8 @@ class EmailTransportService:
             subject: Email subject line
             text_body: Plain text version of the email
             html_body: HTML version of the email (optional)
+            email_kind: What the email is for; logged in place of the recipient
+                and the subject
 
         Returns:
             True if email sent successfully, False otherwise
@@ -124,14 +179,14 @@ class EmailTransportService:
         if settings.USE_SES_API and self.ses_client:
             try:
                 return await self._send_via_ses_api(
-                    to_email, subject, text_body, html_body
+                    to_email, subject, text_body, html_body, email_kind=email_kind
                 )
             except Exception as e:
                 logger.warning(
                     "ses_api_failed_trying_smtp",
-                    to_email=to_email,
-                    error=str(e),
+                    email_kind=email_kind,
                     error_type=type(e).__name__,
+                    error_code=_error_code(e),
                 )
                 # Continue to SMTP fallback
 
@@ -139,18 +194,14 @@ class EmailTransportService:
         if settings.SMTP_HOST:
             try:
                 return await self._send_via_smtp(
-                    to_email, subject, text_body, html_body
+                    to_email, subject, text_body, html_body, email_kind=email_kind
                 )
             except Exception as e:
-                import traceback
-
                 logger.error(
                     "smtp_send_failed",
-                    to_email=to_email,
-                    subject=subject,
-                    error=str(e),
+                    email_kind=email_kind,
                     error_type=type(e).__name__,
-                    traceback=traceback.format_exc(),
+                    error_code=_error_code(e),
                     smtp_host=settings.SMTP_HOST,
                     smtp_port=settings.SMTP_PORT,
                 )
@@ -159,13 +210,20 @@ class EmailTransportService:
         # No email transport configured
         logger.warning(
             "no_email_transport_configured",
+            email_kind=email_kind,
             message="Neither SES API nor SMTP configured, skipping email send",
         )
-        logger.info("would_send_email", to_email=to_email, subject=subject)
+        logger.info("would_send_email", email_kind=email_kind)
         return False
 
     async def _send_via_ses_api(
-        self, to_email: str, subject: str, text_body: str, html_body: str | None
+        self,
+        to_email: str,
+        subject: str,
+        text_body: str,
+        html_body: str | None,
+        *,
+        email_kind: EmailKind,
     ) -> bool:
         """
         Send email using AWS SES API (boto3).
@@ -175,6 +233,7 @@ class EmailTransportService:
             subject: Email subject
             text_body: Plain text content
             html_body: HTML content (optional)
+            email_kind: What the email is for, for the log lines
 
         Returns:
             True if sent successfully
@@ -184,8 +243,7 @@ class EmailTransportService:
         """
         logger.info(
             "ses_api_send_start",
-            to_email=to_email,
-            subject=subject,
+            email_kind=email_kind,
             region=settings.AWS_REGION,
         )
 
@@ -225,8 +283,7 @@ class EmailTransportService:
 
             logger.info(
                 "ses_api_send_success",
-                to_email=to_email,
-                subject=subject,
+                email_kind=email_kind,
                 message_id=response.get("MessageId"),
             )
             return True
@@ -234,16 +291,21 @@ class EmailTransportService:
         except (BotoCoreError, ClientError) as e:
             logger.error(
                 "ses_api_send_failed",
-                to_email=to_email,
-                subject=subject,
-                error=str(e),
+                email_kind=email_kind,
                 error_type=type(e).__name__,
+                error_code=_error_code(e),
                 region=settings.AWS_REGION,
             )
             raise
 
     async def _send_via_smtp(
-        self, to_email: str, subject: str, text_body: str, html_body: str | None
+        self,
+        to_email: str,
+        subject: str,
+        text_body: str,
+        html_body: str | None,
+        *,
+        email_kind: EmailKind,
     ) -> bool:
         """
         Send email using SMTP.
@@ -253,6 +315,7 @@ class EmailTransportService:
             subject: Email subject
             text_body: Plain text content
             html_body: HTML content (optional)
+            email_kind: What the email is for, for the log lines
 
         Returns:
             True if sent successfully
@@ -262,14 +325,14 @@ class EmailTransportService:
         """
         logger.info(
             "smtp_send_start",
-            to_email=to_email,
-            subject=subject,
+            email_kind=email_kind,
             smtp_host=settings.SMTP_HOST,
         )
 
         message = self._create_message(to_email, subject, text_body, html_body)
 
-        await aiosmtplib.send(
+        # The first value maps each refused recipient's address to its error.
+        _, reply = await aiosmtplib.send(
             message,
             hostname=settings.SMTP_HOST,
             port=settings.SMTP_PORT,
@@ -285,7 +348,11 @@ class EmailTransportService:
             timeout=SMTP_TIMEOUT,
         )
 
-        logger.info("smtp_send_success", to_email=to_email, subject=subject)
+        logger.info(
+            "smtp_send_success",
+            email_kind=email_kind,
+            message_id=_smtp_message_id(reply),
+        )
         return True
 
     def _create_message(

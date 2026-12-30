@@ -12,4 +12,4 @@
 # (.github/scripts/cloud-control-pin.sh). When you bump it, put the same sha in
 # .github/sibling-pins.conf and regenerate the OpenAPI snapshots;
 # backend/tests/test_cloud_control_pin.py and the snapshot check say so if not.
-1cfb5a2adf94d4a00bf682faa89ba15a9daab946
+52b9832454f11dbb55c62307a1a00a780be327cd

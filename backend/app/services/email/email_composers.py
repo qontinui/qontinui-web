@@ -57,6 +57,7 @@ class BetaWelcomeEmailComposer(BaseEmailComposer):
             subject="🎉 Welcome to Qontinui Beta!",
             text_body="",
             html_body=html_body,
+            email_kind="beta_welcome",
         )
 
 
@@ -196,6 +197,7 @@ class MemberAddedNoticeComposer(BaseEmailComposer):
             subject=_MEMBER_ADDED_SUBJECT,
             text_body=text_body,
             html_body=html_body,
+            email_kind="member_added",
         )
 
 
@@ -267,4 +269,5 @@ This feedback was submitted through the Qontinui Beta feedback form.
             subject=f"Qontinui Beta Feedback from {name}",
             text_body=text_body,
             html_body=html_body,
+            email_kind="feedback",
         )

@@ -161,7 +161,7 @@ async def test_a_message_is_delivered_without_starttls(
     async with _smtp_server(mailbox, tls_context=context) as port:
         configure(port, tls=False)
         sent = await EmailTransportService().send_email(
-            RECIPIENT, "Hello", "plain body", "<p>html body</p>"
+            RECIPIENT, "Hello", "plain body", "<p>html body</p>", email_kind="feedback"
         )
 
     assert sent is True
@@ -186,7 +186,7 @@ async def test_a_message_is_delivered_over_starttls_with_a_login(
     ) as port:
         configure(port, tls=True, user=USER, login=GOOD_LOGIN)
         sent = await EmailTransportService().send_email(
-            RECIPIENT, "Hello", "plain body", "<p>html body</p>"
+            RECIPIENT, "Hello", "plain body", "<p>html body</p>", email_kind="feedback"
         )
 
     assert sent is True
@@ -206,8 +206,12 @@ async def test_an_untrusted_certificate_is_refused_before_anything_is_sent(
         with pytest.raises(
             (ssl.SSLCertVerificationError, aiosmtplib.SMTPConnectError)
         ) as refused:
-            await service._send_via_smtp(RECIPIENT, "Hello", "plain body", None)
-        sent = await service.send_email(RECIPIENT, "Hello", "plain body")
+            await service._send_via_smtp(
+                RECIPIENT, "Hello", "plain body", None, email_kind="feedback"
+            )
+        sent = await service.send_email(
+            RECIPIENT, "Hello", "plain body", email_kind="feedback"
+        )
 
     # 5.1.4 raises the TLS error itself; 5.1.5 wraps it in SMTPConnectError.
     causes = (refused.value, refused.value.__cause__)
@@ -235,8 +239,12 @@ async def test_a_refused_login_raises_and_send_email_reports_false(
         configure(port, tls=True, user=USER, login=BAD_LOGIN)
         service = EmailTransportService()
         with pytest.raises(aiosmtplib.SMTPAuthenticationError) as refused:
-            await service._send_via_smtp(RECIPIENT, "Hello", "plain body", None)
-        sent = await service.send_email(RECIPIENT, "Hello", "plain body")
+            await service._send_via_smtp(
+                RECIPIENT, "Hello", "plain body", None, email_kind="feedback"
+            )
+        sent = await service.send_email(
+            RECIPIENT, "Hello", "plain body", email_kind="feedback"
+        )
 
     assert refused.value.code == 535
     assert sent is False

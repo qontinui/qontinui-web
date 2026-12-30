@@ -325,6 +325,8 @@ class SharingService:
         Returns:
             True if sent successfully
         """
+        invitation_id = invitation.id
+        organization_id = organization.id
         try:
             from app.core.config import settings
 
@@ -367,25 +369,31 @@ class SharingService:
                 subject=_INVITATION_SUBJECT,
                 text_body=text_body,
                 html_body=html_body,
+                email_kind="organization_invitation",
             )
 
             if success:
                 logger.info(
                     "invitation_email_sent",
-                    email=invitation.email,
-                    organization_id=organization.id,
+                    invitation_id=invitation_id,
+                    organization_id=organization_id,
                 )
             else:
                 logger.error(
                     "invitation_email_failed",
-                    email=invitation.email,
-                    organization_id=organization.id,
+                    invitation_id=invitation_id,
+                    organization_id=organization_id,
                 )
 
             return success
 
         except Exception as e:
-            logger.error("invitation_email_error", error=str(e))
+            logger.error(
+                "invitation_email_error",
+                invitation_id=invitation_id,
+                organization_id=organization_id,
+                error_type=type(e).__name__,
+            )
             return False
 
     async def send_project_share_email(
@@ -453,19 +461,22 @@ class SharingService:
                 subject=_PROJECT_SHARE_SUBJECT,
                 text_body=text_body,
                 html_body=html_body,
+                email_kind="project_share",
             )
 
             if success:
-                logger.info(
-                    "project_share_email_sent", email=to_email, project=project_name
-                )
+                logger.info("project_share_email_sent", project_id=project_id)
             else:
-                logger.error("project_share_email_failed", email=to_email)
+                logger.error("project_share_email_failed", project_id=project_id)
 
             return success
 
         except Exception as e:
-            logger.error("project_share_email_error", error=str(e))
+            logger.error(
+                "project_share_email_error",
+                project_id=project_id,
+                error_type=type(e).__name__,
+            )
             return False
 
 

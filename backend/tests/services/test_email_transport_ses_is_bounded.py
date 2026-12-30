@@ -117,9 +117,13 @@ class TestTheSmtpFallbackIsBoundedToo:
             fake_settings.SMTP_USER = ""
             fake_settings.SMTP_PASSWORD = ""
             fake_settings.SMTP_FROM_EMAIL = "no-reply@example.com"
-            smtp_send.return_value = None
+            smtp_send.return_value = ({}, "OK")
             sent = await service._send_via_smtp(
-                "to@example.com", "Subject", "text", "<p>html</p>"
+                "to@example.com",
+                "Subject",
+                "text",
+                "<p>html</p>",
+                email_kind="feedback",
             )
 
         assert sent is True
@@ -165,7 +169,11 @@ class TestTheSendDoesNotBlockTheEventLoop:
             fake_settings.SMTP_FROM_EMAIL = "no-reply@example.com"
             fake_settings.AWS_REGION = "us-east-1"
             sent = await service._send_via_ses_api(
-                "to@example.com", "Subject", "text", "<p>html</p>"
+                "to@example.com",
+                "Subject",
+                "text",
+                "<p>html</p>",
+                email_kind="feedback",
             )
         ticker.cancel()
 
@@ -188,7 +196,11 @@ class TestTheSendDoesNotBlockTheEventLoop:
             fake_settings.SMTP_FROM_EMAIL = "no-reply@example.com"
             fake_settings.AWS_REGION = "us-east-1"
             await service._send_via_ses_api(
-                "to@example.com", "Subject", "text", "<p>html</p>"
+                "to@example.com",
+                "Subject",
+                "text",
+                "<p>html</p>",
+                email_kind="feedback",
             )
 
         service.ses_client.send_email.assert_called_once()
