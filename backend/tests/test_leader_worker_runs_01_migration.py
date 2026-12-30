@@ -84,6 +84,7 @@ from tests._alembic_harness import (
     primary_key,
     run_alembic,
     scalar,
+    statement_shape,
     table_exists,
 )
 from tests._index_revision import assert_revision_wiring
@@ -191,18 +192,6 @@ def _function(tree: ast.Module, name: str) -> ast.FunctionDef:
     raise AssertionError(f"{_REVISION_FILENAME} has no top-level {name}()")
 
 
-def _sql_literals(fn: ast.FunctionDef) -> list[str]:
-    """Every string constant inside ``fn`` except its own docstring."""
-    doc = ast.get_docstring(fn, clean=False)
-    return [
-        node.value
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value != doc
-    ]
-
-
 # ---------------------------------------------------------------------------
 # 1. chain wiring
 # ---------------------------------------------------------------------------
@@ -226,7 +215,7 @@ def test_docstring_header_matches_the_identifiers() -> None:
 def test_every_ddl_object_is_coord_leader_worker_runs() -> None:
     tree = _tree()
     for fn_name in ("upgrade", "downgrade"):
-        for sql in _sql_literals(_function(tree, fn_name)):
+        for sql in statement_shape(_function(tree, fn_name)):
             for obj in re.findall(
                 r"(?:CREATE\s+TABLE|DROP\s+TABLE|ALTER\s+TABLE|COMMENT\s+ON\s+TABLE"
                 r"|COMMENT\s+ON\s+COLUMN)(?:\s+IF\s+(?:NOT\s+)?EXISTS)?\s+([A-Za-z_.\"]+)",
@@ -244,9 +233,9 @@ def test_every_ddl_object_is_coord_leader_worker_runs() -> None:
 
 def test_every_drop_is_inside_downgrade() -> None:
     tree = _tree()
-    up = "\n".join(_sql_literals(_function(tree, "upgrade")))
+    up = "\n".join(statement_shape(_function(tree, "upgrade")))
     assert not re.search(r"\bDROP\b", up, re.I), "upgrade() must not DROP anything"
-    down = "\n".join(_sql_literals(_function(tree, "downgrade")))
+    down = "\n".join(statement_shape(_function(tree, "downgrade")))
     assert re.search(rf"DROP\s+TABLE\s+IF\s+EXISTS\s+{_SCHEMA}\.{_TABLE}\b", down, re.I)
 
 
@@ -262,7 +251,7 @@ def test_no_foreign_key_is_declared() -> None:
     # lease row's churn, and a FK would lock coord.leader_lease on every start.
     ddl = [
         sql
-        for sql in _sql_literals(_function(_tree(), "upgrade"))
+        for sql in statement_shape(_function(_tree(), "upgrade"))
         if not re.match(r"\s*COMMENT\s+ON\b", sql, re.I)
     ]
     assert ddl
@@ -294,7 +283,7 @@ def test_both_directions_are_static_op_execute_with_no_bind() -> None:
 
 
 def test_upgrade_ddl_is_idempotent_by_construction() -> None:
-    up = "\n".join(_sql_literals(_function(_tree(), "upgrade")))
+    up = "\n".join(statement_shape(_function(_tree(), "upgrade")))
     assert re.search(rf"CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+{_SCHEMA}\.{_TABLE}\b", up)
     creates = re.findall(r"CREATE\s+(?:UNIQUE\s+)?INDEX\b[^\n]*", up, re.I)
     assert len(creates) == 2, creates

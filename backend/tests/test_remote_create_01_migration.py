@@ -43,11 +43,12 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     column_info,
+    declared_parent_revision_id,
     ephemeral_database,
     index_exists,
-    load_revision_module,
     run_alembic,
     scalar,
+    statement_shape,
     table_exists,
 )
 from tests._index_revision import assert_revision_wiring
@@ -106,14 +107,9 @@ def _revision_source() -> str:
     return _revision_path().read_text(encoding="utf-8")
 
 
-def _revision_module():
-    return load_revision_module(_revision_path(), f"_test_{_REVISION_ID}")
-
-
 def _parent_revision_id() -> str:
-    parent = _revision_module().down_revision
-    assert isinstance(parent, str) and parent, "down_revision must name ONE parent"
-    return parent
+    """The parent this revision currently names: read, never pinned."""
+    return declared_parent_revision_id(_revision_source(), _REVISION_FILENAME)
 
 
 def _module_tree() -> ast.Module:
@@ -125,21 +121,6 @@ def _function(tree: ast.Module, name: str) -> ast.FunctionDef:
         if isinstance(node, ast.FunctionDef) and node.name == name:
             return node
     raise AssertionError(f"{_REVISION_FILENAME} has no top-level {name}()")
-
-
-def _sql_literals(fn: ast.FunctionDef) -> list[str]:
-    """Every string literal passed to an ``op.execute`` inside ``fn``."""
-    out: list[str] = []
-    for node in ast.walk(fn):
-        if not isinstance(node, ast.Call):
-            continue
-        func = node.func
-        if not (isinstance(func, ast.Attribute) and func.attr == "execute"):
-            continue
-        for arg in node.args:
-            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-                out.append(arg.value)
-    return out
 
 
 # ---------------------------------------------------------------------------
@@ -155,7 +136,11 @@ def test_revision_ids_are_wired_and_the_parent_is_a_real_sibling() -> None:
     parent would red on every rebase. What is pinned is coherence.
     """
     assert_revision_wiring(
-        _revision_path(), _REVISION_ID, None, parent_defined_once=False
+        _revision_path(),
+        _REVISION_ID,
+        None,
+        parent_defined_once=False,
+        gate_parser=True,
     )
 
 
@@ -179,7 +164,7 @@ def test_every_drop_is_inside_downgrade() -> None:
     no ``IF NOT EXISTS`` form.
     """
     tree = _module_tree()
-    for sql in _sql_literals(_function(tree, "upgrade")):
+    for sql in statement_shape(_function(tree, "upgrade")):
         upper = sql.upper()
         if "DROP" not in upper:
             continue
@@ -192,7 +177,7 @@ def test_every_drop_is_inside_downgrade() -> None:
 def test_every_upgrade_object_is_coord_qualified() -> None:
     """Nothing lands in ``public``. An unqualified object is a schema bug that
     only shows up as a missing table at query time."""
-    for sql in _sql_literals(_function(_module_tree(), "upgrade")):
+    for sql in statement_shape(_function(_module_tree(), "upgrade")):
         if "CREATE TABLE" in sql.upper():
             assert f"{_SCHEMA}.{_TABLE}" in sql, sql
         if "ALTER TABLE" in sql.upper():
@@ -203,7 +188,7 @@ def test_every_upgrade_object_is_coord_qualified() -> None:
 
 def test_the_source_declares_the_off_default_and_the_three_values() -> None:
     """The DDL itself, before any database is involved."""
-    upgrade_sql = " ".join(_sql_literals(_function(_module_tree(), "upgrade")))
+    upgrade_sql = " ".join(statement_shape(_function(_module_tree(), "upgrade")))
     assert f"DEFAULT '{_DEFAULT}'" in upgrade_sql
     assert f"DEFAULT '{_ATTACH_DEFAULT}'" not in upgrade_sql, (
         "the create dial must not inherit the attach dial's default"
@@ -214,7 +199,7 @@ def test_the_source_declares_the_off_default_and_the_three_values() -> None:
 
 def test_the_source_creates_no_session_shaped_column() -> None:
     """``coord.create_grants`` is not ``coord.attach_grants`` with extra nulls."""
-    upgrade_sql = " ".join(_sql_literals(_function(_module_tree(), "upgrade")))
+    upgrade_sql = " ".join(statement_shape(_function(_module_tree(), "upgrade")))
     for forbidden in _FORBIDDEN_COLUMNS:
         assert forbidden not in upgrade_sql, (
             f"a create grant addresses a DEVICE; {forbidden} belongs to the attach table"

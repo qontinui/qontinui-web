@@ -49,6 +49,7 @@ from tests._alembic_harness import (
     primary_key,
     run_alembic,
     scalar,
+    statement_shape,
     table_exists,
 )
 
@@ -98,18 +99,6 @@ def _function(name: str) -> ast.FunctionDef:
     raise AssertionError(f"{_REVISION_FILENAME} has no top-level {name}()")
 
 
-def _sql_literals(name: str) -> list[str]:
-    fn = _function(name)
-    doc = ast.get_docstring(fn, clean=False)
-    return [
-        node.value
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value != doc
-    ]
-
-
 # ---------------------------------------------------------------------------
 # Static checks (no database)
 # ---------------------------------------------------------------------------
@@ -151,14 +140,14 @@ def test_every_ddl_object_is_coord_qualified_and_upgrade_drops_no_table() -> Non
         f"{_SCHEMA}.tenants",
     )
     for name in ("upgrade", "downgrade"):
-        for sql in _sql_literals(name):
+        for sql in statement_shape(_function(name)):
             for obj in object_re.findall(sql):
                 assert obj.startswith(allowed), (name, obj)
-    up = "\n".join(_sql_literals("upgrade"))
+    up = "\n".join(statement_shape(_function("upgrade")))
     assert not re.search(r"\bDROP\s+(?:TABLE|COLUMN|INDEX)\b", up, re.I), (
         "upgrade() must not drop a table, column or index"
     )
-    down = "\n".join(_sql_literals("downgrade"))
+    down = "\n".join(statement_shape(_function("downgrade")))
     assert re.search(rf"DROP\s+TABLE\s+IF\s+EXISTS\s+{_SCHEMA}\.{_TABLE}\b", down)
     assert re.search(rf"DROP\s+INDEX\s+IF\s+EXISTS\s+{_SCHEMA}\.{_INDEX}\b", down)
     assert re.search(r"DROP\s+COLUMN\s+IF\s+EXISTS\s+membership_autobind\b", down)

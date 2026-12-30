@@ -47,6 +47,7 @@ from tests._alembic_harness import (
     index_exists,
     run_alembic,
     scalar,
+    statement_shape,
     table_constraints,
 )
 from tests._index_revision import assert_revision_wiring
@@ -101,21 +102,6 @@ def _function(tree: ast.Module, name: str) -> ast.FunctionDef:
     raise AssertionError(f"{_REVISION_FILENAME} has no top-level {name}()")
 
 
-def _sql_literals(fn: ast.FunctionDef) -> list[str]:
-    """Every string constant (including f-string parts) inside ``fn``, minus its
-    docstring, in source order (``ast.walk`` is breadth-first)."""
-    doc = ast.get_docstring(fn, clean=False)
-    nodes = [
-        node
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value != doc
-    ]
-    nodes.sort(key=lambda n: (n.lineno, n.col_offset))
-    return [n.value for n in nodes]
-
-
 # ---------------------------------------------------------------------------
 # 1. chain wiring
 # ---------------------------------------------------------------------------
@@ -148,7 +134,7 @@ def test_every_ddl_object_is_coord_qualified() -> None:
     tree = _tree()
     seen = 0
     for fn_name in ("upgrade", "downgrade"):
-        for sql in _sql_literals(_function(tree, fn_name)):
+        for sql in statement_shape(_function(tree, fn_name)):
             for obj in _OBJECT_RE.findall(sql):
                 if obj.upper() in {"DELETE"}:  # "ON DELETE SET NULL"
                     continue
@@ -161,9 +147,9 @@ def test_every_ddl_object_is_coord_qualified() -> None:
 
 def test_the_only_drop_is_inside_downgrade() -> None:
     tree = _tree()
-    up = "\n".join(_sql_literals(_function(tree, "upgrade")))
+    up = "\n".join(statement_shape(_function(tree, "upgrade")))
     assert not re.search(r"\bDROP\b", up, re.I), "upgrade() must not DROP anything"
-    down = "\n".join(_sql_literals(_function(tree, "downgrade")))
+    down = "\n".join(statement_shape(_function(tree, "downgrade")))
     assert re.search(
         rf"{_TARGETS}\s+DROP\s+COLUMN\s+IF\s+EXISTS\s+production_url", down
     )
@@ -225,14 +211,14 @@ def test_both_directions_are_op_execute_only() -> None:
 
 def test_upgrade_is_schema_only() -> None:
     """Data DML is refused by coord's classifier; the seed lives in twin_11."""
-    for sql in _sql_literals(_function(_tree(), "upgrade")):
+    for sql in statement_shape(_function(_tree(), "upgrade")):
         assert not re.match(r"\s*(?:UPDATE|INSERT|DELETE|MERGE|COPY)\b", sql, re.I), (
             f"data DML in upgrade(): {sql.strip()[:80]!r}"
         )
 
 
 def test_upgrade_bounds_its_lock_wait() -> None:
-    up = _sql_literals(_function(_tree(), "upgrade"))
+    up = statement_shape(_function(_tree(), "upgrade"))
     assert up and re.match(r"\s*SET\s+LOCAL\s+lock_timeout", up[0], re.I), (
         "the first statement of upgrade() must bound the ACCESS EXCLUSIVE wait"
     )
@@ -246,7 +232,7 @@ def test_fk_is_a_separate_not_valid_constraint_added_last() -> None:
     """coord's classifier rejects ``ADD COLUMN ... REFERENCES`` (a validated
     FK) and admits ``ADD CONSTRAINT`` only with ``NOT VALID`` as its last two
     tokens. Last, so it commits only with the version stamp."""
-    up = _sql_literals(_function(_tree(), "upgrade"))
+    up = statement_shape(_function(_tree(), "upgrade"))
     for sql in up:
         if re.search(r"ADD\s+COLUMN", sql, re.I):
             assert "REFERENCES" not in sql.upper(), sql
@@ -264,7 +250,7 @@ def test_both_directions_end_by_restoring_the_lock_bound() -> None:
     """env.py runs every pending revision in one transaction; the 3s bound
     must not leak into the next one."""
     for fn_name in ("upgrade", "downgrade"):
-        sql = _sql_literals(_function(_tree(), fn_name))
+        sql = statement_shape(_function(_tree(), fn_name))
         assert re.fullmatch(
             r"\s*SET\s+LOCAL\s+lock_timeout\s*=\s*DEFAULT\s*", sql[-1], re.I
         ), f"{fn_name}() must end with SET LOCAL lock_timeout = DEFAULT"
@@ -277,7 +263,7 @@ def test_downgrade_is_one_bounded_transaction() -> None:
     fn = _function(_tree(), "downgrade")
     body = ast.unparse(fn)
     assert "get_context" not in body and "autocommit_block" not in body
-    sql = _sql_literals(fn)
+    sql = statement_shape(fn)
     assert not any("CONCURRENTLY" in s.upper() for s in sql)
     assert re.match(r"\s*SET\s+LOCAL\s+lock_timeout\s*=\s*'3s'", sql[0], re.I)
 
@@ -287,7 +273,7 @@ def test_no_sql_body_carries_a_bind_parameter_spelling() -> None:
     bind parameter — ``https://`` is safe (``:`` followed by ``/``)."""
     tree = _tree()
     for fn_name in ("upgrade", "downgrade"):
-        for sql in _sql_literals(_function(tree, fn_name)):
+        for sql in statement_shape(_function(tree, fn_name)):
             hits = re.findall(r"(?<![:\w]):[A-Za-z_]\w*", sql)
             assert not hits, f"{fn_name}(): bind-parameter spelling {hits} in SQL"
 

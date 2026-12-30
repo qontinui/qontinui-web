@@ -42,7 +42,6 @@
 "test_gate_arming_01_migration.py" = 1
 "test_merge_capture_01_migration.py" = 2
 "test_merge_lane_ledger_01_migration.py" = 2
-"test_remote_create_01_migration.py" = 1
 "test_schrs_01_schema_read_surfaces_migration.py" = 1
 
 [strict.sql_walkers]
@@ -53,14 +52,6 @@
 "test_coord_test_result_runs_01_migration.py" = 1
 "test_coord_test_results_heads_01_migration.py" = 1
 "test_fpl_01_fleet_placement_plans_migration.py" = 1
-"test_fpl_02_fleet_machine_hourly_migration.py" = 1
-"test_leader_worker_runs_01_migration.py" = 1
-"test_prbody_citation_01_migration.py" = 1
-"test_run_outcomes_01_migration.py" = 1
-"test_tdunbind_01_tenant_device_unbinds_migration.py" = 1
-"test_twin_10_served_bundle_target_columns_migration.py" = 1
-"test_wtcensus_split_01_migration.py" = 1
-"test_wtcensus_volpath_01_migration.py" = 1
 
 [in_flight]
 "test_acctconsent_01_account_tenant_consents_migration.py" = ["main 11b696fc0"]
