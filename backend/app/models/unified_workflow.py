@@ -10,11 +10,11 @@ execution.
 """
 
 import json
+import logging
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-import structlog
 from sqlalchemy import BigInteger, Boolean, DateTime, Dialect, Text, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
@@ -23,7 +23,9 @@ from sqlalchemy.types import TypeDecorator
 
 from app.db.base import Base
 
-logger = structlog.get_logger(__name__)
+# The standard library's logger, not structlog: the migrator image loads every
+# model and installs only what they need to load.
+logger = logging.getLogger(__name__)
 
 
 class JsonText(TypeDecorator[Any]):
@@ -44,7 +46,7 @@ class JsonText(TypeDecorator[Any]):
         try:
             return json.loads(value)
         except ValueError:
-            logger.warning("Workflow column does not hold JSON", length=len(value))
+            logger.warning("Workflow column does not hold JSON (length %d)", len(value))
             return None
 
 
