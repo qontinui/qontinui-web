@@ -12,7 +12,7 @@ same as one it never set, and takes the value from ``definition``.
 It is safe to run twice: a copied column no longer differs from ``definition``.
 
 Revision ID: uw_definition_columns_01
-Revises: push_devices_client_build_01
+Revises: arming_proofs_01
 Create Date: 2026-12-27
 """
 
@@ -21,7 +21,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "uw_definition_columns_01"
-down_revision: str | Sequence[str] | None = "push_devices_client_build_01"
+down_revision: str | Sequence[str] | None = "arming_proofs_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
