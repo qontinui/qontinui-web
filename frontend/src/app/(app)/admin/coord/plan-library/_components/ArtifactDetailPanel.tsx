@@ -362,7 +362,7 @@ function EdgeList({
                   {edge.relation}
                 </Badge>
                 {peerId === null ? (
-                  <span className="text-muted-foreground">No artifact yet</span>
+                  <span className="text-muted-foreground">No artifact</span>
                 ) : (
                   <button
                     type="button"

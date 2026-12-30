@@ -37,6 +37,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   act,
   fireEvent,
+  within,
   render,
   screen,
   waitFor,
@@ -102,14 +103,17 @@ function detail(
   };
 }
 
-function renderDialog(d: WorkArtifactDetail) {
+function renderDialog(
+  d: WorkArtifactDetail,
+  { onOpenArtifact = vi.fn() } = {}
+) {
   return render(
     <ArtifactDetailPanel
       artifactId={d.id}
       onClose={vi.fn()}
       fetchDetail={vi.fn().mockResolvedValue(d)}
       correctKind={vi.fn().mockResolvedValue(true)}
-      onOpenArtifact={vi.fn()}
+      onOpenArtifact={onOpenArtifact}
     />
   );
 }
@@ -428,6 +432,43 @@ describe("ArtifactDetailPanel — a corrected edge says so", () => {
     expect(screen.queryByTestId("edge-correction-plain")).toBeNull();
   });
 
+  it("links a replaced target, and names the open artifact", async () => {
+    const onOpenArtifact = vi.fn();
+    const claim = {
+      relation: "depends_on",
+      note: null,
+      corrected_at: null,
+      corrected_by: null,
+      corrected_reason: null,
+    };
+    renderDialog(
+      detail({
+        edges: [
+          {
+            ...edge,
+            id: "incoming",
+            direction: "incoming",
+            from_id: "art-2",
+            to_id: "art-1",
+            source: "corrected",
+            corrected_replaced: [
+              { ...claim, to_id: "art-1" },
+              { ...claim, to_id: "art-9" },
+            ],
+          },
+        ],
+      }),
+      { onOpenArtifact }
+    );
+
+    const correction = await screen.findByTestId("edge-correction-incoming");
+    expect(correction).toHaveTextContent("Before: depends_on → this artifact");
+    fireEvent.click(
+      within(correction).getByRole("button", { name: "another artifact" })
+    );
+    expect(onOpenArtifact).toHaveBeenCalledWith("art-9");
+  });
+
   it("an open follow-up says it has no artifact, not an empty link", async () => {
     renderDialog(
       detail({
@@ -447,7 +488,7 @@ describe("ArtifactDetailPanel — a corrected edge says so", () => {
     );
 
     const outgoing = await screen.findByTestId("edges-outgoing");
-    expect(outgoing).toHaveTextContent("No artifact yet");
+    expect(outgoing).toHaveTextContent("No artifact");
     expect(screen.queryByTestId("edge-peer-open")).toBeNull();
   });
 });
