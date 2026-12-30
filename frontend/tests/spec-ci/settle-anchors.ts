@@ -200,13 +200,7 @@ export function deriveSettleCriteria(doc: unknown): SettleAnchors {
   return { criteria, explicit };
 }
 
-const DESCRIBED_KEYS = [
-  "id",
-  "role",
-  "text",
-  "textContains",
-  "text_contains",
-] as const;
+const DESCRIBED_KEYS = ["id", "role", "text", "textContains"] as const;
 const MAX_DESCRIBED_VALUE_CHARS = 40;
 
 function clip(text: string, max: number): string {
