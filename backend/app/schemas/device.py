@@ -40,6 +40,24 @@ class DeviceTenantBinding(BaseModel):
     )
 
 
+class DevicePrimaryConnection(BaseModel):
+    """The latest connection of a device's primary runner, open or closed."""
+
+    runner_version: str | None = Field(
+        ...,
+        description=(
+            "Version the runner reported when it connected. ``null`` means no "
+            "usable version is recorded, and says nothing about the runner's age."
+        ),
+    )
+    last_seen_at: IsoDatetime = Field(
+        ..., description="When the runner was last seen on this connection (UTC)."
+    )
+    connected: bool = Field(
+        ..., description="True while this connection is the device's live one."
+    )
+
+
 class DeviceResponse(RunnerWire):
     """Response shape for ``GET /api/v1/devices`` and ``GET /api/v1/devices/{id}``.
 
@@ -55,6 +73,9 @@ class DeviceResponse(RunnerWire):
       Never render this as "no tenants".
     * ``[]`` — coord measured ZERO bindings for this device.
     * a non-empty list — the tenants the device is paired to.
+
+    ``last_primary_connection`` comes from this backend's own connection log.
+    ``null`` means no primary runner of the caller has ever connected.
     """
 
     tenant_bindings: list[DeviceTenantBinding] | None = Field(
@@ -63,6 +84,13 @@ class DeviceResponse(RunnerWire):
             "Tenants this device is paired to. ``null`` means coord did not "
             "report bindings (UNKNOWN, never zero); ``[]`` means coord measured "
             "zero bindings."
+        ),
+    )
+    last_primary_connection: DevicePrimaryConnection | None = Field(
+        default=None,
+        description=(
+            "The latest connection of this device's primary runner under the "
+            "calling user. ``null`` means none has ever connected."
         ),
     )
 

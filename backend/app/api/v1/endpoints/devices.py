@@ -82,6 +82,7 @@ from app.schemas.device import (
     DeviceMachineCredentialExchangeResponse,
     DeviceMachineCredentialMintResponse,
     DeviceMachineKeyPosture,
+    DevicePrimaryConnection,
     DeviceResponse,
     DeviceTenantBinding,
     DispatchDeviceRequest,
@@ -612,8 +613,29 @@ def _ws_session_id_from_row(row: dict[str, Any]) -> int | None:
         return None
 
 
+def _primary_connection_to_wire(
+    conn: DeviceConnection | None, ws_session_id: int | None
+) -> DevicePrimaryConnection | None:
+    """A device's newest primary connection → its wire block.
+
+    ``connected`` is :func:`_live_instances`' rule: only the row the device's
+    ``ws_session_id`` points at is live. An open row that is not the pointer is
+    the orphan of an unclean close.
+    """
+    if conn is None:
+        return None
+    return DevicePrimaryConnection(
+        runner_version=conn.runner_version,
+        last_seen_at=conn.last_seen_at or conn.disconnected_at or conn.connected_at,
+        connected=ws_session_id is not None and conn.id == ws_session_id,
+    )
+
+
 def _device_row_to_wire(
-    row: dict[str, Any], *, instances: list[RunnerInstance]
+    row: dict[str, Any],
+    *,
+    instances: list[RunnerInstance],
+    last_primary_connection: DevicePrimaryConnection | None = None,
 ) -> DeviceResponse:
     """Convert a coord ``coord.devices`` JSON row to the canonical wire shape.
 
@@ -641,14 +663,19 @@ def _device_row_to_wire(
         recentCrash=_recent_crash_from(row.get("recent_crash")),
         createdAt=str(row.get("created_at") or ""),
         tenant_bindings=_tenant_bindings_from(row.get("tenant_bindings")),
+        last_primary_connection=last_primary_connection,
         instances=instances,
     )
 
 
 async def device_rows_to_wire(
-    db: AsyncSession, rows: list[dict[str, Any]]
+    db: AsyncSession, rows: list[dict[str, Any]], *, user_id: UUID
 ) -> list[DeviceResponse]:
-    """Batch :func:`_device_row_to_wire` for coord-sourced rows (one query)."""
+    """Batch :func:`_device_row_to_wire` for coord-sourced rows of ``user_id``.
+
+    Two queries for the whole list, never one per device: the live instances,
+    and each device's newest primary connection.
+    """
     pointers: dict[UUID, int | None] = {}
     for row in rows:
         try:
@@ -656,6 +683,9 @@ async def device_rows_to_wire(
         except ValueError:
             continue
     instances = await load_live_instances(db, pointers)
+    newest = await device_connection_crud.list_newest_primary_rows(
+        db, list(pointers), user_id=user_id
+    )
     wire: list[DeviceResponse] = []
     for row in rows:
         try:
@@ -666,6 +696,13 @@ async def device_rows_to_wire(
             _device_row_to_wire(
                 row,
                 instances=instances.get(device_id, []) if device_id else [],
+                last_primary_connection=(
+                    _primary_connection_to_wire(
+                        newest.get(device_id), pointers[device_id]
+                    )
+                    if device_id
+                    else None
+                ),
             )
         )
     return wire
@@ -700,8 +737,9 @@ async def list_devices_endpoint(
     """
     rows = await coord_device.list_devices_for_user(request, str(current_user.id))
     # ``instances`` come from ``coord.device_connections``, which only this
-    # backend writes; one batched query for the whole list, never one per row.
-    wire = await device_rows_to_wire(db, rows)
+    # backend writes, as does ``last_primary_connection``; both are batched
+    # for the whole list, never one query per row.
+    wire = await device_rows_to_wire(db, rows, user_id=current_user.id)
 
     if status_filter:
         allowed = {s.strip() for s in status_filter.split(",") if s.strip()}
@@ -1802,7 +1840,7 @@ async def get_device_endpoint(
     web-side ``_ensure_owned``.
     """
     row = await coord_device.get_owned_device(request, device_id, str(current_user.id))
-    (wire,) = await device_rows_to_wire(db, [row])
+    (wire,) = await device_rows_to_wire(db, [row], user_id=current_user.id)
     return wire
 
 

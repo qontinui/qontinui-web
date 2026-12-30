@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID, uuid4
@@ -315,6 +316,35 @@ def _close_in_background(ws: Any, *, device_id: UUID, connection_pk: int) -> Non
 _PENDING_KEYS: set[tuple[UUID, str]] = set()
 
 
+# ``X.Y.Z`` with an optional pre-release / build suffix.
+_RUNNER_VERSION_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?")
+_MAX_RUNNER_VERSION_LEN = 64
+
+
+def parse_runner_version(info_msg: dict[str, Any], *, device_id: UUID) -> str | None:
+    """The version ``runner_info`` names, or ``None`` when it names no usable one.
+
+    The value is the client's claim and only ever displayed, so a malformed one
+    is dropped and logged; it never refuses the socket. A runner that predates
+    the field sends none, which is not logged.
+    """
+    raw = info_msg.get("runnerVersion")
+    if raw is None:
+        return None
+    if (
+        isinstance(raw, str)
+        and len(raw) <= _MAX_RUNNER_VERSION_LEN
+        and _RUNNER_VERSION_RE.fullmatch(raw)
+    ):
+        return raw
+    logger.warning(
+        "devices_ws_runner_version_invalid",
+        device_id=str(device_id),
+        runner_version=repr(raw)[:_MAX_RUNNER_VERSION_LEN],
+    )
+    return None
+
+
 class InstanceClaimError(ValueError):
     """``runner_info`` carried a malformed ``instanceKey`` / ``instanceRole``."""
 
@@ -512,6 +542,7 @@ async def _register_socket(
     os_name: str | None,
     os_version: str | None,
     client_ip: str | None,
+    runner_version: str | None,
     websocket: Any,
 ) -> tuple[UUID, int, bool]:
     """Upsert the device row, open this socket's connection row, settle the pointer.
@@ -583,6 +614,7 @@ async def _register_socket(
             os_name=os_name,
             os_version=os_version,
             client_ip=client_ip,
+            runner_version=runner_version,
             websocket=websocket,
         )
     finally:
@@ -603,6 +635,7 @@ async def _register_socket_unguarded(
     os_name: str | None,
     os_version: str | None,
     client_ip: str | None,
+    runner_version: str | None,
     websocket: Any,
 ) -> tuple[UUID, int, bool]:
     """Body of :func:`_register_socket`, run under its pending-key guard.
@@ -663,6 +696,7 @@ async def _register_socket_unguarded(
             instance_key=claim.key,
             instance_role=claim.role,
             port=port,
+            runner_version=runner_version,
         )
     except IntegrityError as exc:
         # The partial unique index lost us a race: a concurrent handshake with
@@ -952,6 +986,7 @@ async def websocket_device_unified_endpoint(websocket: WebSocket) -> None:
         )
         return
 
+    runner_version = parse_runner_version(info_msg, device_id=token_device_id)
     client_ip = websocket.client.host if websocket.client else None
 
     device_id: UUID | None = None
@@ -970,6 +1005,7 @@ async def websocket_device_unified_endpoint(websocket: WebSocket) -> None:
                 os_name=os_name,
                 os_version=os_version,
                 client_ip=client_ip,
+                runner_version=runner_version,
                 websocket=websocket,
             )
     except InstanceKeyConflict as conflict:
