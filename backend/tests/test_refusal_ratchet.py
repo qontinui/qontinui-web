@@ -114,7 +114,11 @@ from pathlib import Path
 #: handler-that-never-records-the-image Phases 1-2: four left with
 #: ``endpoints/images.py``, and two came in for an image or screenshot that
 #: storage would not delete. A deletion, not a conversion.
-BASELINE = 721
+#: Lowered for plan 2026-12-23-web-models-realigned-with-the-migrated-schema
+#: Phase 2: six copies of the project and recording 404s in
+#: ``endpoints/recordings.py`` became the two in its access helpers. A
+#: de-duplication, not a conversion.
+BASELINE = 717
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
