@@ -86336,7 +86336,7 @@
     },
     "/api/v1/build-records/products/{slug}": {
       "put": {
-        "description": "Create or replace one product definition. Tenant admins only: this is\nthe switch that makes a product publishable (``is_public``).\n\n``is_public: false`` \u2014 or a ``repos`` list that no longer covers every repo\nthe live snapshot names \u2014 retracts this tenant's live public snapshot of\nthe slug FIRST and commits, then calls coord \u2014 so whatever coord answers, the\npage is not left public under a product that was just made private. The\n``X-Build-Record-Retracted`` header says whether this request retracted.",
+        "description": "Create or replace one product definition. Tenant admins only: this is\nthe switch that makes a product publishable (``is_public``).\n\n``is_public: false`` \u2014 or a ``repos`` list that no longer covers every repo\nthe live snapshot names \u2014 retracts this tenant's live public snapshot of\nthe slug FIRST and commits, then calls coord \u2014 so whatever coord answers, the\npage is not left public under a product that was just made private. A PUT\ncoord then refuses has retracted all the same, with coord's definition\nunchanged; a publish with ``reactivate: true`` brings the page back. The\n``X-Build-Record-Retracted`` header says whether this request retracted, on\na refusal too.\n\nA device's PUT that names a repo of another tenant is refused by coord with\ncoord's own code, passed on unchanged. Should coord ever store a device's\nproduct under another tenant than the one named, the answer is 409\n``build_record_tenant_mismatch`` with ``stored: true``, not a success.",
         "operationId": "api_v1_build_records_products_slug_put",
         "parameters": [
           {
@@ -86385,6 +86385,9 @@
         "security": [
           {
             "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Put Build Record Product",
@@ -86412,6 +86415,9 @@
         "security": [
           {
             "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Reconcile Build Records",
@@ -86510,7 +86516,7 @@
     },
     "/api/v1/build-records/{slug}/publish": {
       "delete": {
-        "description": "D7's one-step unpublish: retract the public address immediately.\n\n``GET /api/v1/public/build-records/{slug}`` answers 404 from the moment\nthis commits. Every snapshot row is kept as history and the tenant keeps\nthe slug; ``POST /{slug}/publish`` with ``{\"reactivate\": true}``\nre-activates it as the next version. Idempotent: unpublishing a retracted\nslug keeps its first retraction time.\n\nRefuses with the publish route's own answers: 404\n``build_record_not_published`` when nothing was ever published under the\nslug, 409 ``public_slug_owned_by_another_tenant`` when another tenant owns\nit. coord is not consulted \u2014 retraction must work while coord is down.",
+        "description": "D7's one-step unpublish: retract the public address immediately.\n\n``GET /api/v1/public/build-records/{slug}`` answers 404 from the moment\nthis commits. Every snapshot row is kept as history and the tenant keeps\nthe slug; ``POST /{slug}/publish`` with ``{\"reactivate\": true}``\nre-activates it as the next version. Idempotent: unpublishing a retracted\nslug keeps its first retraction time.\n\nRefuses with the publish route's own answers: 404\n``build_record_not_published`` when nothing was ever published under the\nslug, 409 ``public_slug_owned_by_another_tenant`` when another tenant owns\nit. No build record is read from coord: retraction does not depend on what\ncoord would compose.",
         "operationId": "api_v1_build_records_slug_publish_delete",
         "parameters": [
           {
@@ -86549,6 +86555,9 @@
         "security": [
           {
             "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Unpublish Build Record",
@@ -86613,6 +86622,9 @@
         "security": [
           {
             "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Publish Build Record",

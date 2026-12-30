@@ -1857,6 +1857,7 @@ async def _proxy_coord_put(
     body: Any,
     *,
     tenant_id: UUID | None = None,
+    headers: dict[str, str] | None = None,
     structured_errors: bool = False,
 ) -> Any:
     """Proxy a PUT request to coord. Returns the JSON body (``None`` for an
@@ -1866,10 +1867,17 @@ async def _proxy_coord_put(
     the two cannot drift. Used by the decision-engine next-step-settings
     endpoint (§5.3 of plan ``2026-05-30-decision-engine-tenant-ui.md``) where
     coord expects a full-replacement PUT rather than a partial PATCH.
+
+    ``headers`` — extra request headers merged ON TOP of the bearer/tenant
+    headers, as on :func:`_proxy_coord_get`. With no ``tenant_id`` they are the
+    only headers sent: a caller holding its own verified bearer passes it here
+    and nothing captured from the request goes with it.
     """
-    headers = _tenant_headers(tenant_id) if tenant_id is not None else None
+    merged = _tenant_headers(tenant_id) if tenant_id is not None else None
+    if headers:
+        merged = {**(merged or {}), **headers}
     return await _proxy_coord_write(
-        "put", path, body, headers=headers, structured_errors=structured_errors
+        "put", path, body, headers=merged, structured_errors=structured_errors
     )
 
 

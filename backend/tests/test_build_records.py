@@ -483,10 +483,7 @@ def _fresh_public_rate_limit_bucket():
 def _build_app(db_session: AsyncSession, tenant_id: UUID) -> FastAPI:
     from app.api.deps import get_async_db
     from app.api.v1.endpoints import build_records, public
-    from app.api.v1.endpoints.operations import (
-        get_tenant_id,
-        require_coord_tenant_admin_target,
-    )
+    from app.api.v1.endpoints.operations import get_tenant_id
 
     app = _app_with_production_errors()
 
@@ -495,7 +492,11 @@ def _build_app(db_session: AsyncSession, tenant_id: UUID) -> FastAPI:
 
     app.dependency_overrides[get_async_db] = _db_override
     app.dependency_overrides[get_tenant_id] = lambda: tenant_id
-    app.dependency_overrides[require_coord_tenant_admin_target] = lambda: tenant_id
+    app.dependency_overrides[build_records.require_build_record_admin_target] = (
+        lambda: build_records.BuildRecordAdmin(
+            tenant_id=tenant_id, kind="user", user_id=None
+        )
+    )
     app.include_router(build_records.router, prefix="/api/v1/build-records")
     app.include_router(public.router, prefix="/api/v1/public")
     return app
@@ -1003,13 +1004,16 @@ def _identity(*, admin: bool) -> Any:
 @pytest.fixture()
 def signed_in_user(real_app: FastAPI) -> Iterator[None]:
     """A signed-in, non-superuser web user — the session, NOT the coord gate."""
-    from app.auth.config import current_active_user
+    from app.auth.config import current_active_user, current_active_user_optional
     from app.models.user import User
 
     user = User(email="builder@example.com", is_active=True, is_superuser=False)
-    real_app.dependency_overrides[current_active_user] = lambda: user
+    # The build-record writes resolve the session through the optional twin.
+    for dependency in (current_active_user, current_active_user_optional):
+        real_app.dependency_overrides[dependency] = lambda: user
     yield
-    real_app.dependency_overrides.pop(current_active_user, None)
+    for dependency in (current_active_user, current_active_user_optional):
+        real_app.dependency_overrides.pop(dependency, None)
 
 
 @pytest.mark.asyncio
@@ -1403,10 +1407,7 @@ def _committed_app(maker: Any, tenant_id: UUID) -> FastAPI:
     """Like :func:`_build_app`, but every request gets its OWN session."""
     from app.api.deps import get_async_db
     from app.api.v1.endpoints import build_records, public
-    from app.api.v1.endpoints.operations import (
-        get_tenant_id,
-        require_coord_tenant_admin_target,
-    )
+    from app.api.v1.endpoints.operations import get_tenant_id
 
     app = _app_with_production_errors()
 
@@ -1416,7 +1417,11 @@ def _committed_app(maker: Any, tenant_id: UUID) -> FastAPI:
 
     app.dependency_overrides[get_async_db] = _db_override
     app.dependency_overrides[get_tenant_id] = lambda: tenant_id
-    app.dependency_overrides[require_coord_tenant_admin_target] = lambda: tenant_id
+    app.dependency_overrides[build_records.require_build_record_admin_target] = (
+        lambda: build_records.BuildRecordAdmin(
+            tenant_id=tenant_id, kind="user", user_id=None
+        )
+    )
     app.include_router(build_records.router, prefix="/api/v1/build-records")
     app.include_router(public.router, prefix="/api/v1/public")
     return app

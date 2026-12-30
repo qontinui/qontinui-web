@@ -105,6 +105,7 @@ _RESOLVERS: dict[int, str] = {
         (coord_device_resolve.CoordCaller, "CoordCaller"),
         (overview_permissions.get_overview_caller, "get_overview_caller"),
         (overview_permissions.get_overview_access, "get_overview_access"),
+        (overview_permissions.device_caller, "device_caller"),
         (plan_library._soft_tenant_id, "_soft_tenant_id"),  # noqa: SLF001
         (operations._effective_tenant_id, "_effective_tenant_id"),  # noqa: SLF001
     )

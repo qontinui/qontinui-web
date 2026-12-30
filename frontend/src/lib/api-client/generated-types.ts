@@ -2376,8 +2376,16 @@ export interface paths {
          *     ``is_public: false`` — or a ``repos`` list that no longer covers every repo
          *     the live snapshot names — retracts this tenant's live public snapshot of
          *     the slug FIRST and commits, then calls coord — so whatever coord answers, the
-         *     page is not left public under a product that was just made private. The
-         *     ``X-Build-Record-Retracted`` header says whether this request retracted.
+         *     page is not left public under a product that was just made private. A PUT
+         *     coord then refuses has retracted all the same, with coord's definition
+         *     unchanged; a publish with ``reactivate: true`` brings the page back. The
+         *     ``X-Build-Record-Retracted`` header says whether this request retracted, on
+         *     a refusal too.
+         *
+         *     A device's PUT that names a repo of another tenant is refused by coord with
+         *     coord's own code, passed on unchanged. Should coord ever store a device's
+         *     product under another tenant than the one named, the answer is 409
+         *     ``build_record_tenant_mismatch`` with ``stored: true``, not a success.
          */
         put: operations["api_v1_build_records_products_slug_put"];
         post?: never;
@@ -2525,7 +2533,8 @@ export interface paths {
          *     Refuses with the publish route's own answers: 404
          *     ``build_record_not_published`` when nothing was ever published under the
          *     slug, 409 ``public_slug_owned_by_another_tenant`` when another tenant owns
-         *     it. coord is not consulted — retraction must work while coord is down.
+         *     it. No build record is read from coord: retraction does not depend on what
+         *     coord would compose.
          */
         delete: operations["api_v1_build_records_slug_publish_delete"];
         options?: never;
