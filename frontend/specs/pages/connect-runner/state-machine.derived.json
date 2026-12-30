@@ -77,7 +77,7 @@
           "assertionType": "exists",
           "target": {
             "type": "search",
-            "criteria": { "id": "content-paragraph-to-pair-a-runner-ope-0", "text_contains": "Connect with web login" },
+            "criteria": { "id": "content-paragraph-to-pair-a-runner-ope-0", "textContains": "Connect with web login" },
             "label": "Next-action mention"
           },
           "source": "ai-generated",

@@ -122,7 +122,7 @@
           "assertionType": "exists",
           "target": {
             "type": "search",
-            "criteria": { "id": "content-paragraph-cron-style-recurring-0", "text_contains": "UTC" },
+            "criteria": { "id": "content-paragraph-cron-style-recurring-0", "textContains": "UTC" },
             "label": "Subtitle references UTC"
           },
           "source": "ai-generated",
@@ -190,7 +190,7 @@
           "assertionType": "exists",
           "target": {
             "type": "search",
-            "criteria": { "id": "content-paragraph-no-scheduled-runs-ye-0", "text_contains": "cron" },
+            "criteria": { "id": "content-paragraph-no-scheduled-runs-ye-0", "textContains": "cron" },
             "label": "Empty-state references cron"
           },
           "source": "ai-generated",
