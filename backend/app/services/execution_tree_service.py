@@ -26,12 +26,33 @@ from qontinui_schemas.events import TreeEventType as SchemaTreeEventType
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.action_execution import ActionExecution
-from app.models.execution_run import ExecutionRun
+from app.models.execution_run import ExecutionRun, ExecutionRunStatus
 from app.models.execution_tree_event import ExecutionTreeEvent
 from app.repositories.action_execution import ActionExecutionRepository
 from app.repositories.execution_tree_event import ExecutionTreeEventRepository
 
 logger = structlog.get_logger(__name__)
+
+_TREE_STATUS = {
+    ExecutionRunStatus.PENDING: SchemaNodeStatus.PENDING,
+    ExecutionRunStatus.RUNNING: SchemaNodeStatus.RUNNING,
+    ExecutionRunStatus.PAUSED: SchemaNodeStatus.RUNNING,
+    ExecutionRunStatus.COMPLETED: SchemaNodeStatus.SUCCESS,
+    ExecutionRunStatus.FAILED: SchemaNodeStatus.FAILED,
+    ExecutionRunStatus.TIMEOUT: SchemaNodeStatus.FAILED,
+    ExecutionRunStatus.CANCELLED: SchemaNodeStatus.FAILED,
+}
+
+
+def _tree_status(run: ExecutionRun, step_failed: bool) -> SchemaNodeStatus:
+    """The status of a run's tree: how the run was reported, not how its steps look.
+
+    A run reported as completed although one of its steps failed reads as failed.
+    """
+    reported = ExecutionRunStatus(run.status)
+    if reported is ExecutionRunStatus.COMPLETED and step_failed:
+        return SchemaNodeStatus.FAILED
+    return _TREE_STATUS[reported]
 
 
 def _model_to_tree_event_response(event: ExecutionTreeEvent) -> TreeEventResponse:
@@ -229,16 +250,9 @@ class ExecutionTreeService:
         ]
         root_nodes = [build_tree(node_id) for node_id in root_node_ids]
 
-        # Calculate overall status
-        all_statuses = [n["status"] for n in nodes.values()]
-        if "failed" in all_statuses:
-            overall_status = SchemaNodeStatus.FAILED
-        elif all(s == "success" for s in all_statuses):
-            overall_status = SchemaNodeStatus.SUCCESS
-        elif "running" in all_statuses:
-            overall_status = SchemaNodeStatus.RUNNING
-        else:
-            overall_status = SchemaNodeStatus.PENDING
+        overall_status = _tree_status(
+            run, any(n["status"] == "failed" for n in nodes.values())
+        )
 
         # Calculate total duration
         start_times = [n["timestamp"] for n in nodes.values() if n.get("timestamp")]
@@ -296,9 +310,7 @@ class ExecutionTreeService:
             ExecutionTreeResponse built from actions
         """
         # Get all actions for this run
-        actions, _ = await self.action_repo.list_for_run(
-            db, run_id, offset=0, limit=1000
-        )
+        actions = await self.action_repo.get_all_for_run(db, run_id, with_payload=False)
 
         logger.info(
             "building_tree_from_actions",
@@ -309,15 +321,9 @@ class ExecutionTreeService:
         # Build flat list of display nodes from actions
         root_nodes = self._convert_actions_to_nodes(actions)
 
-        # Calculate overall status
-        if not root_nodes:
-            overall_status = SchemaNodeStatus.PENDING
-        elif any(n.status == SchemaNodeStatus.FAILED for n in root_nodes):
-            overall_status = SchemaNodeStatus.FAILED
-        elif all(n.status == SchemaNodeStatus.SUCCESS for n in root_nodes):
-            overall_status = SchemaNodeStatus.SUCCESS
-        else:
-            overall_status = SchemaNodeStatus.PENDING
+        overall_status = _tree_status(
+            run, any(n.status == SchemaNodeStatus.FAILED for n in root_nodes)
+        )
 
         # Calculate total duration from run data or from actions
         duration_ms = None
