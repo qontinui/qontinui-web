@@ -1,7 +1,6 @@
 // services/integration-testing.ts
 // Service for Integration Testing API calls to runner
 
-import { ApiConfig } from "./api-config";
 import { useMemo } from "react";
 import { useRunnerTarget } from "@/contexts/active-runner-context";
 import { runnerRequest } from "@/lib/runner/api-client";
@@ -9,8 +8,6 @@ import type { RunnerTarget } from "@/lib/runner/target";
 import { httpClient } from "@/services/service-factory";
 import type {
   IntegrationTestResponse,
-  IntegrationTestRunListResponse,
-  IntegrationTestRunSummary,
   WorkflowConfig,
   IntegrationTestOptions,
 } from "@/types/integration-testing";
@@ -308,67 +305,6 @@ class IntegrationTestingService {
   }
 
   /**
-   * Get a list of integration test runs for a project
-   *
-   * @param projectId - The project ID
-   * @param limit - Maximum number of runs to return
-   * @param offset - Offset for pagination
-   * @returns List of integration test run summaries
-   */
-  async getIntegrationTestRuns(
-    projectId: string,
-    limit = 20,
-    offset = 0
-  ): Promise<IntegrationTestRunListResponse> {
-    // Query the main backend for all execution runs (no run_type filter)
-    // This includes integration_test, live_automation, and other run types
-    const params = new URLSearchParams({
-      limit: limit.toString(),
-      offset: offset.toString(),
-    });
-
-    const response = await httpClient.fetch(
-      `${ApiConfig.API_BASE_URL}/api/v1/execution/runs?project_id=${projectId}&${params.toString()}`
-    );
-
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.detail ||
-          `Failed to fetch integration test runs: ${response.statusText}`
-      );
-    }
-
-    // Transform the generic execution run response to IntegrationTestRunListResponse
-    const data = await response.json();
-    return {
-      runs: data.runs.map((run: Record<string, unknown>) => ({
-        id: run.id,
-        workflow_id:
-          (run.workflow_metadata as Record<string, unknown>)?.workflow_id ?? "",
-        workflow_name:
-          (run.workflow_metadata as Record<string, unknown>)?.workflow_name ??
-          run.run_name,
-        status: run.status,
-        started_at: run.started_at,
-        ended_at: run.ended_at,
-        duration_ms: run.duration_seconds
-          ? (run.duration_seconds as number) * 1000
-          : 0,
-        coverage_percentage:
-          (run.coverage as Record<string, unknown>)?.coverage_percentage ?? 0,
-        success_rate: calculateSuccessRate(
-          run.stats as Record<string, unknown>
-        ),
-        total_actions:
-          (run.stats as Record<string, unknown>)?.total_actions ?? 0,
-        issues_count: (run.stats as Record<string, unknown>)?.total_issues ?? 0,
-      })) as IntegrationTestRunSummary[],
-      pagination: data.pagination,
-    };
-  }
-
-  /**
    * Get detailed results for a specific integration test run
    *
    * @param runId - The run ID
@@ -377,19 +313,9 @@ class IntegrationTestingService {
   async getIntegrationTestResult(
     runId: string
   ): Promise<IntegrationTestResponse> {
-    const response = await httpClient.fetch(
-      `${ApiConfig.API_BASE_URL}/api/v1/execution/runs/${runId}`
+    const data = await httpClient.get<Record<string, unknown>>(
+      `/api/v1/execution/runs/${runId}`
     );
-
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.detail ||
-          `Failed to fetch integration test result: ${response.statusText}`
-      );
-    }
-
-    const data = await response.json();
     return transformExecutionRunToIntegrationTest(data);
   }
 
@@ -409,19 +335,6 @@ class IntegrationTestingService {
       return false;
     }
   }
-}
-
-/**
- * Calculate success rate from execution stats
- */
-function calculateSuccessRate(
-  stats: Record<string, unknown> | undefined
-): number {
-  if (!stats) return 0;
-  const total = (stats.total_actions as number) ?? 0;
-  const successful = (stats.successful_actions as number) ?? 0;
-  if (total === 0) return 100;
-  return Math.round((successful / total) * 100);
 }
 
 /**

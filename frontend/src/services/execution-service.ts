@@ -5,10 +5,10 @@
  * Replaces the fragmented testing-service.ts.
  */
 
+import type { components } from "@/lib/api-client/generated-types";
 import type {
   ExecutionRunCreate,
   ExecutionRunResponse,
-  ExecutionRunDetail,
   ExecutionRunListResponse,
   ExecutionRunComplete,
   ExecutionRunCompleteResponse,
@@ -97,33 +97,13 @@ export async function listExecutionRuns(params: {
 }
 
 /**
- * Workflow summary from execution runs
- */
-export interface WorkflowSummary {
-  workflow_id: string | null;
-  workflow_name: string;
-  run_count: number;
-  last_run_at: string | null;
-}
-
-/**
- * List unique workflows from execution runs
- */
-export async function listWorkflows(
-  projectId: string
-): Promise<WorkflowSummary[]> {
-  return fetchWithAuth(
-    `/api/v1/execution/runs/workflows?project_id=${projectId}`
-  );
-}
-
-/**
  * Get execution run details
  */
 export async function getExecutionRun(
   runId: string
-): Promise<ExecutionRunDetail> {
-  return fetchWithAuth(`/api/v1/execution/runs/${runId}`);
+): Promise<components["schemas"]["ExecutionRunDetailWithReason"]> {
+  // Its error names the status, by which a page says why the read failed.
+  return httpClient.get(`/api/v1/execution/runs/${runId}`);
 }
 
 /**
@@ -496,8 +476,6 @@ export const executionService = {
   getRun: getExecutionRun,
   completeRun: completeExecutionRun,
   cancelRun: cancelExecutionRun,
-  // Workflows
-  listWorkflows,
   // Actions
   reportActions,
   listActions,
@@ -590,9 +568,6 @@ export const executionApi = {
     runId: string,
     params?: Parameters<typeof listTreeEvents>[1]
   ) => listTreeEvents(runId, params),
-
-  // Workflows
-  listWorkflows: (projectId: string) => listWorkflows(projectId),
 };
 
 export default executionService;

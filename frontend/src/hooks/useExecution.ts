@@ -6,21 +6,18 @@
  */
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryRead } from "@/hooks/use-query-read";
 import {
   getActionReliability,
   getExecutionRun,
   getExecutionTrends,
   getIssue,
   listActions,
-  listExecutionRuns,
   listIssues,
-  listWorkflows,
   updateIssue,
-  type WorkflowSummary,
 } from "@/services/execution-service";
 import type {
   RunType,
-  RunStatus,
   IssueStatus,
   IssueSeverity,
   ExecutionIssueUpdate,
@@ -34,13 +31,7 @@ export const executionKeys = {
   all: ["execution"] as const,
   // Runs
   runs: () => [...executionKeys.all, "runs"] as const,
-  runsList: (filters?: ExecutionRunFilters) =>
-    [...executionKeys.runs(), "list", { filters }] as const,
   runDetail: (id: string) => [...executionKeys.runs(), "detail", id] as const,
-  // Workflows (extracted from runs)
-  workflows: () => [...executionKeys.all, "workflows"] as const,
-  workflowsList: (projectId: string) =>
-    [...executionKeys.workflows(), "list", projectId] as const,
   // Actions
   actions: () => [...executionKeys.all, "actions"] as const,
   runActions: (runId: string, params?: { limit?: number; offset?: number }) =>
@@ -80,17 +71,6 @@ export const executionKeys = {
 // Filter Types
 // =============================================================================
 
-export interface ExecutionRunFilters {
-  project_id?: string;
-  run_type?: RunType;
-  status?: RunStatus;
-  workflow_name?: string;
-  start_date?: string;
-  end_date?: string;
-  limit?: number;
-  offset?: number;
-}
-
 export interface ExecutionIssueFilters {
   project_id?: string;
   run_id?: string;
@@ -104,43 +84,15 @@ export interface ExecutionIssueFilters {
 // Execution Run Hooks
 // =============================================================================
 
-/**
- * Hook to fetch execution runs with optional filters
- */
-export function useExecutionRuns(filters?: ExecutionRunFilters) {
-  return useQuery({
-    queryKey: executionKeys.runsList(filters),
-    queryFn: async () => {
-      try {
-        return await listExecutionRuns(filters || {});
-      } catch (error) {
-        console.error("[useExecutionRuns] Error fetching runs:", error);
-        throw error;
-      }
-    },
-    enabled: !!filters?.project_id,
-    placeholderData: (previousData) => previousData,
-    staleTime: 30000,
-  });
-}
-
-/**
- * Hook to fetch a single execution run by ID
- */
-export function useExecutionRun(id: string, enabled = true) {
-  return useQuery({
+/** Hook to read a run: how it ended, why, and how many of its steps failed */
+export function useExecutionRun(id: string) {
+  const query = useQuery({
     queryKey: executionKeys.runDetail(id),
-    queryFn: async () => {
-      try {
-        return await getExecutionRun(id);
-      } catch (error) {
-        console.error("[useExecutionRun] Error fetching run:", error);
-        throw error;
-      }
-    },
-    enabled: enabled && !!id,
-    placeholderData: (previousData) => previousData,
+    queryFn: () => getExecutionRun(id),
+    networkMode: "always", // Without a connection it fails instead of waiting
+    refetchOnReconnect: true,
   });
+  return useQueryRead(query, id);
 }
 
 /**
@@ -163,33 +115,6 @@ export function useRunActions(
     },
     enabled: enabled && !!runId,
     placeholderData: (previousData) => previousData,
-  });
-}
-
-// =============================================================================
-// Workflow Hooks
-// =============================================================================
-
-/**
- * Hook to fetch unique workflows from execution runs for a project
- */
-export function useExecutionWorkflows(projectId: string, enabled = true) {
-  return useQuery<WorkflowSummary[]>({
-    queryKey: executionKeys.workflowsList(projectId),
-    queryFn: async () => {
-      try {
-        return await listWorkflows(projectId);
-      } catch (error) {
-        console.error(
-          "[useExecutionWorkflows] Error fetching workflows:",
-          error
-        );
-        throw error;
-      }
-    },
-    enabled: enabled && !!projectId,
-    placeholderData: (previousData) => previousData,
-    staleTime: 30000,
   });
 }
 

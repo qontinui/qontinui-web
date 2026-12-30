@@ -11,22 +11,13 @@
  * Uses the UnifiedStepCard for consistent display across all execution views.
  */
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, type ReactNode } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import {
-  CheckCircle2,
-  XCircle,
-  Clock,
-  Route,
-  Activity,
-  AlertTriangle,
-  Loader2,
-} from "lucide-react";
+import { Clock, Route, Activity, AlertTriangle } from "lucide-react";
 import { UnifiedStepCard } from "./UnifiedStepCard";
 import type {
   DisplayNode,
-  NodeStatus,
   TreeEvent,
   UnifiedExecutionStep,
 } from "@/types/tree-events";
@@ -44,8 +35,8 @@ interface TreeExecutionResultsProps {
   unifiedSteps?: UnifiedExecutionStep[];
   /** Workflow name for the header */
   workflowName?: string;
-  /** Overall execution status */
-  status?: NodeStatus | "running" | "completed" | "failed" | "pending";
+  /** How the run ended: its events do not say it */
+  badge?: ReactNode;
   /** Total duration in milliseconds */
   durationMs?: number;
   /** Initial states */
@@ -82,7 +73,7 @@ export function TreeExecutionResults({
   treeEvents,
   unifiedSteps: providedSteps,
   workflowName = "Execution",
-  status = "pending",
+  badge,
   durationMs = 0,
   initialStates = DEFAULT_INITIAL_STATES,
   finalStates = DEFAULT_FINAL_STATES,
@@ -135,40 +126,6 @@ export function TreeExecutionResults({
     }
   };
 
-  const getStatusBadge = () => {
-    switch (status) {
-      case "success":
-      case "completed":
-        return (
-          <Badge className="bg-green-500/20 text-green-400 border-green-500/30">
-            <CheckCircle2 className="w-3 h-3 mr-1" />
-            Completed
-          </Badge>
-        );
-      case "failed":
-        return (
-          <Badge className="bg-red-500/20 text-red-400 border-red-500/30">
-            <XCircle className="w-3 h-3 mr-1" />
-            Failed
-          </Badge>
-        );
-      case "running":
-        return (
-          <Badge className="bg-blue-500/20 text-blue-400 border-blue-500/30">
-            <Loader2 className="w-3 h-3 mr-1 animate-spin" />
-            Running
-          </Badge>
-        );
-      default:
-        return (
-          <Badge className="bg-surface-raised/20 text-text-muted border-border-default/30">
-            <Clock className="w-3 h-3 mr-1" />
-            Pending
-          </Badge>
-        );
-    }
-  };
-
   return (
     <div className="space-y-6">
       {/* Summary Header */}
@@ -179,7 +136,7 @@ export function TreeExecutionResults({
               <CardTitle className="text-xl text-white">
                 {workflowName}
               </CardTitle>
-              {getStatusBadge()}
+              {badge}
               {isLive && (
                 <Badge className="bg-green-500/20 text-green-400 border-green-500/30 animate-pulse">
                   <Activity className="w-3 h-3 mr-1" />
