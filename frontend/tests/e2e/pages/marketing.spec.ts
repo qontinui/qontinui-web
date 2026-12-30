@@ -237,9 +237,8 @@ test.describe("Runner Page (/runner)", () => {
 });
 
 test.describe("Runner Download Page (/runner/download)", () => {
-  // The download page renders installer labels ONLY from real release assets;
-  // without the stub, a GitHub-degraded backend response empties the asset
-  // list and the assertions below rot (red on main since 2026-06-24). See
+  // The download page renders installer labels ONLY from real release assets,
+  // and the e2e backend has none to serve, so stub the endpoint. See
   // helpers/runner-release-stub.ts for the full rationale.
   test.beforeEach(async ({ page }) => {
     await stubRunnerRelease(page);
