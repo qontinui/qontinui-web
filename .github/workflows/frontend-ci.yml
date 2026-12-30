@@ -24,6 +24,10 @@ on:
       # edits only that workflow must run those tests here. The test asserts
       # this entry appears in BOTH filters.
       - ".github/workflows/frontend-npm-audit.yml"
+      # MAX_VIDEO_FILE_SIZE, which frontend/config/proxy-body-limit.test.mjs
+      # compares with the /api proxy's limit. The test asserts this entry
+      # appears in BOTH filters.
+      - "backend/app/api/v1/endpoints/videos.py"
   push:
     branches: [main, develop]
     paths:
@@ -41,6 +45,8 @@ on:
       - "backend/app/api/admin_deps.py"
       # Read by scripts/ci-npm-audit-gate.test.mjs; see the pull_request filter above.
       - ".github/workflows/frontend-npm-audit.yml"
+      # Read by config/proxy-body-limit.test.mjs; see the pull_request filter above.
+      - "backend/app/api/v1/endpoints/videos.py"
   workflow_dispatch:
     inputs:
       # The seeded randomized-order run (plan

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
 import { canonicalRunnerCallback } from "@/app/(app)/connect-runner/callback-redirect";
 import { FORMATS } from "@/lib/image-slots/manifest";
+import { PROXY_MAX_BODY_BYTES } from "../config/proxy-body-limit.mjs";
 import { config, middleware } from "./middleware";
 
 /** An anonymous request, as a link-preview crawler sends it: no cookies. */
@@ -60,6 +61,33 @@ describe("middleware — anonymous requests", () => {
         "/login"
       );
     }
+  });
+});
+
+describe("middleware — the size of a proxied request", () => {
+  function upload(bytes: number) {
+    return middleware(
+      new NextRequest("https://qontinui.io/api/v1/recordings/upload", {
+        method: "POST",
+        headers: { "content-length": String(bytes) },
+      })
+    );
+  }
+
+  it("refuses a body longer than the proxy forwards, instead of letting it be cut", async () => {
+    const res = await upload(PROXY_MAX_BODY_BYTES + 1);
+
+    expect(res.status).toBe(413);
+    expect(await res.json()).toMatchObject({
+      error: "request_too_large",
+      max_bytes: PROXY_MAX_BODY_BYTES,
+    });
+  });
+
+  it("forwards a body of exactly the limit", async () => {
+    const res = await upload(PROXY_MAX_BODY_BYTES);
+
+    expect(res.headers.get("x-middleware-next")).toBe("1");
   });
 });
 
