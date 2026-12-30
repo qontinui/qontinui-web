@@ -12,9 +12,9 @@
  * answers 413 to a request whose Content-Length is over it. A chunked request
  * declares no length, so one that is longer is still cut here.
  *
- * 512 MB is the 500 MB the backend accepts for a video (`MAX_VIDEO_FILE_SIZE`)
- * and the recordings page for a ZIP, plus room for the multipart framing. It
- * is also the ceiling for routes the backend does not cap, such as dataset
+ * 512 MB is the 500 MB the backend accepts for a video (`MAX_VIDEO_FILE_SIZE`),
+ * plus room for the multipart framing. Behind Cloudflare a request over 100 MB
+ * never gets here, which is why the recordings page stops at 99 MB. It is also the ceiling for routes the backend does not cap, such as dataset
  * import, and for design-refs blobs, which the backend takes up to 4 GB.
  *
  * The copy is held in memory, before anyone is authenticated, and the 413 does

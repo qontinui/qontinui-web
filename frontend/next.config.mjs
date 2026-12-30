@@ -92,19 +92,6 @@ const hideDevOverlays = process.env.NEXT_PUBLIC_HIDE_DEV_OVERLAYS === '1';
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
-  experimental: {
-    // src/middleware.ts matches /api, so this server copies each request body into
-    // memory and silently cuts it here (Next's default is 10 MB) before the
-    // backend sees it. Just above the 100 MB Cloudflare lets through, so no upload
-    // that gets this far is cut. src/app/proxy-limits.config.test.ts holds both
-    // options here; backend/tests/test_upload_caps.py holds the backend's own caps.
-    // Next 16 renames this option to `proxyClientMaxBodySize`: carry it over.
-    middlewareClientMaxBodySize: 101 * 1024 * 1024,
-    // How long a rewrite waits on a silent upstream; Next's default is 30 s. Above
-    // Cloudflare's own read timeout (120 s, 125 on some of its pages), so the outer
-    // limit is the one a visitor meets.
-    proxyTimeout: 130_000,
-  },
   ...(hideDevOverlays ? { devIndicators: false } : {}),
   // `next dev` refuses hot reload and error-overlay requests from a page opened
   // at any host but localhost and those named here.
@@ -382,6 +369,10 @@ const nextConfig = {
     // Next.js cuts a longer /api request body to 10 MB by default, without an
     // error. See config/proxy-body-limit.mjs.
     proxyClientMaxBodySize: PROXY_MAX_BODY_BYTES,
+    // How long a rewrite waits on a silent upstream; Next's default is 30 s. Above
+    // Cloudflare's own read timeout (120 s, 125 on some of its pages), so the outer
+    // limit is the one a visitor meets. Held by src/app/proxy-limits.config.test.ts.
+    proxyTimeout: 130_000,
   },
   typescript: {
     // Warning: This allows production builds to successfully complete even if
