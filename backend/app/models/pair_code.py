@@ -60,6 +60,15 @@ class PairCode(Base):
                 "bound_device_id IS NOT NULL AND redeemed_at IS NULL"
             ),
         ),
+        # alembic ``pair_codes_newest_bound_01``: serves
+        # ``pair_code_crud.pending_for_devices``, which reads each device's
+        # newest bound code whether or not it was redeemed.
+        Index(
+            "idx_pair_codes_bound_device_newest",
+            "bound_device_id",
+            text("created_at DESC"),
+            postgresql_where=text("bound_device_id IS NOT NULL"),
+        ),
         {"schema": "auth"},
     )
 
