@@ -52,6 +52,7 @@ export function LoadFailure({
   forbidden,
   uiBridgeId,
   announce = true,
+  announcement = 0,
 }: {
   /** What could not be loaded, e.g. "the project's description". */
   what: string;
@@ -66,19 +67,24 @@ export function LoadFailure({
    * after another.
    */
   announce?: boolean;
+  /** A new number has the two sentences announced again. */
+  announcement?: number;
 }) {
   return (
     <div
-      role={announce ? "alert" : "status"}
       className="border-l-2 border-destructive pl-4"
       data-ui-bridge-id={uiBridgeId}
     >
-      <p className="text-[15px] leading-relaxed text-foreground">
-        Couldn&rsquo;t load {what}.
-      </p>
-      <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-        {describeFailure(message, undefined, forbidden)}
-      </p>
+      {/* The key makes a new alert. The details stay out of it: they keep the
+          focus and stay open. */}
+      <div key={announcement} role={announce ? "alert" : "status"}>
+        <p className="text-[15px] leading-relaxed text-foreground">
+          Couldn&rsquo;t load {what}.
+        </p>
+        <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+          {describeFailure(message, undefined, forbidden)}
+        </p>
+      </div>
       <details className="mt-2 text-xs text-muted-foreground">
         <summary className="inline-block cursor-pointer select-none rounded-sm py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           Technical details
