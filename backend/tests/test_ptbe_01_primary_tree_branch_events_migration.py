@@ -165,6 +165,7 @@ from tests._alembic_harness import (
     scalar,
     table_exists,
 )
+from tests._index_revision import assert_revision_wiring
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "scripts" / "ci"))
@@ -295,27 +296,7 @@ def _sql_literals(fn: ast.FunctionDef, tree: ast.Module) -> list[str]:
 
 
 def test_revision_ids_are_wired_and_the_parent_is_a_real_sibling() -> None:
-    module = _revision_module()
-    assert module.revision == _REVISION_ID
-    parent = _parent_revision_id()
-    assert parent != "head", "down_revision must be a concrete revision id"
-
-    versions_dir = backend_root() / "alembic" / "versions"
-    pattern = re.compile(
-        rf'^revision(?:: str)?\s*=\s*["\']{re.escape(parent)}["\']', re.M
-    )
-    siblings = [
-        f
-        for f in versions_dir.glob("*.py")
-        if f.name != _REVISION_FILENAME
-        and pattern.search(f.read_text(encoding="utf-8"))
-    ]
-    assert len(siblings) == 1, (
-        f"down_revision {parent!r} must name exactly one existing sibling revision "
-        f"(found {[f.name for f in siblings]})"
-    )
-    assert module.branch_labels is None
-    assert module.depends_on is None
+    assert_revision_wiring(_revision_path(), _REVISION_ID, None)
 
 
 def test_docstring_header_matches_the_identifiers() -> None:

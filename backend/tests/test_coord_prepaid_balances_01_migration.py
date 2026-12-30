@@ -30,6 +30,8 @@ import ast
 import re
 from pathlib import Path
 
+from tests._index_revision import assert_revision_wiring
+
 _REVISION_ID = "coord_prepaid_balances_01"
 _PARENT_ID = "drr_01"
 _FILENAME = "coord_prepaid_balances_01_create.py"
@@ -56,22 +58,6 @@ def _function(name: str) -> ast.FunctionDef:
     raise AssertionError(f"{name}() not found in {_FILENAME}")
 
 
-def _module_assignment(name: str) -> object:
-    """Read a module-level literal assignment without importing the module."""
-    for node in _tree().body:
-        targets = []
-        if isinstance(node, ast.Assign):
-            targets = node.targets
-        elif isinstance(node, ast.AnnAssign):
-            targets = [node.target]
-        else:
-            continue
-        for t in targets:
-            if isinstance(t, ast.Name) and t.id == name and node.value is not None:
-                return ast.literal_eval(node.value)
-    raise AssertionError(f"{name} not assigned at module level")
-
-
 def _sql_literals(fn: ast.FunctionDef) -> list[str]:
     """Every string constant inside `fn`, minus its own docstring."""
     doc = ast.get_docstring(fn)
@@ -90,26 +76,13 @@ def _sql_literals(fn: ast.FunctionDef) -> list[str]:
 
 
 def test_revision_ids_are_wired_and_the_parent_is_a_real_sibling() -> None:
-    assert _module_assignment("revision") == _REVISION_ID
-    parent = _module_assignment("down_revision")
-    assert parent == _PARENT_ID
-    # The parent must be a revision that actually exists in this directory —
-    # a typo'd parent is a dangling chain alembic only complains about at
-    # runtime, and never the literal string "head".
-    assert parent != "head"
-    siblings = {
-        m.group(1)
-        for p in _VERSIONS.glob("*.py")
-        for m in [
-            re.search(
-                r'^revision(?::\s*str)?\s*=\s*["\']([^"\']+)["\']',
-                p.read_text(encoding="utf-8", errors="replace"),
-                re.M,
-            )
-        ]
-        if m
-    }
-    assert parent in siblings, f"down_revision {parent!r} names no revision file"
+    assert_revision_wiring(
+        _VERSIONS / _FILENAME,
+        _REVISION_ID,
+        _PARENT_ID,
+        parent_defined_once=False,
+        no_labels_or_dependencies=False,
+    )
 
 
 def test_revision_id_is_unique_across_the_versions_dir() -> None:

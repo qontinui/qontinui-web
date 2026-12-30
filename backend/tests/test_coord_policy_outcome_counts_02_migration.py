@@ -51,11 +51,11 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     ephemeral_database,
-    load_revision_module,
     run_alembic,
     scalar,
     upgrade_execute_calls,
 )
+from tests._index_revision import assert_revision_wiring
 from tests.test_coord_policy_outcome_counts_01_migration import (
     _OTHER_TENANT,
     _TENANT,
@@ -145,26 +145,13 @@ def _body_lines(path: Path, function: str) -> list[str]:
 
 
 def test_revision_ids_are_wired_and_the_parent_is_a_real_sibling() -> None:
-    module = load_revision_module(_revision_path(), f"_test_{_REVISION_ID}")
-    assert module.revision == _REVISION_ID
-    assert module.down_revision == _PARENT_REVISION_ID, (
-        f"down_revision is {module.down_revision!r}; if the revision was "
-        "re-pointed onto a moved head, _PARENT_REVISION_ID was not updated with it"
+    assert_revision_wiring(
+        _revision_path(),
+        _REVISION_ID,
+        _PARENT_REVISION_ID,
+        no_labels_or_dependencies=False,
+        docstring=True,
     )
-    pattern = re.compile(
-        rf'^revision(?:: str)?\s*=\s*["\']{re.escape(_PARENT_REVISION_ID)}["\']',
-        re.M,
-    )
-    siblings = [
-        f
-        for f in _revision_path().parent.glob("*.py")
-        if f.name != _REVISION_FILENAME
-        and pattern.search(f.read_text(encoding="utf-8"))
-    ]
-    assert len(siblings) == 1, [f.name for f in siblings]
-    source = _revision_path().read_text(encoding="utf-8")
-    assert re.search(rf"^Revision ID: {re.escape(_REVISION_ID)}$", source, re.M)
-    assert re.search(rf"^Revises: {re.escape(_PARENT_REVISION_ID)}$", source, re.M)
 
 
 def test_every_execute_is_static_and_nothing_is_dropped() -> None:

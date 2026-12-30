@@ -54,12 +54,12 @@ from tests._alembic_harness import (
     ephemeral_database,
     index_definition,
     index_exists,
-    load_revision_module,
     primary_key,
     run_alembic,
     scalar,
     table_exists,
 )
+from tests._index_revision import assert_revision_wiring
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "scripts" / "ci"))
@@ -140,10 +140,6 @@ def _revision_source() -> str:
     return _revision_path().read_text(encoding="utf-8")
 
 
-def _revision_module():
-    return load_revision_module(_revision_path(), f"_test_{_REVISION_ID}")
-
-
 def _tree() -> ast.Module:
     return ast.parse(_revision_source(), filename=str(_revision_path()))
 
@@ -173,30 +169,7 @@ def _sql_literals(fn: ast.FunctionDef) -> list[str]:
 
 
 def test_revision_ids_are_wired_and_the_parent_is_a_real_sibling() -> None:
-    module = _revision_module()
-    assert module.revision == _REVISION_ID
-    assert module.down_revision == _PARENT_REVISION_ID, (
-        f"down_revision is {module.down_revision!r}; this revision chains off "
-        "Phase 1a of its plan and is not re-pointed on its own"
-    )
-    parent = _PARENT_REVISION_ID
-
-    versions_dir = backend_root() / "alembic" / "versions"
-    pattern = re.compile(
-        rf'^revision(?:: str)?\s*=\s*["\']{re.escape(parent)}["\']', re.M
-    )
-    siblings = [
-        f
-        for f in versions_dir.glob("*.py")
-        if f.name != _REVISION_FILENAME
-        and pattern.search(f.read_text(encoding="utf-8"))
-    ]
-    assert len(siblings) == 1, (
-        f"down_revision {parent!r} must name exactly one existing sibling "
-        f"(found {[f.name for f in siblings]})"
-    )
-    assert module.branch_labels is None
-    assert module.depends_on is None
+    assert_revision_wiring(_revision_path(), _REVISION_ID, _PARENT_REVISION_ID)
 
 
 def test_docstring_header_matches_the_identifiers() -> None:

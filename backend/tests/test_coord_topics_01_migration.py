@@ -60,7 +60,6 @@ import uuid
 from collections.abc import Callable, Iterator
 from functools import partial
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 from sqlalchemy import text
@@ -73,14 +72,13 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     comment_body_from_source,
-    declared_parent_revision_id,
     ephemeral_database,
     index_exists,
-    load_revision_module,
     run_alembic,
     table_exists,
     upgrade_execute_calls,
 )
+from tests._index_revision import assert_revision_wiring
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "scripts" / "ci"))
@@ -333,10 +331,6 @@ def _revision_source() -> str:
     return _revision_path().read_text(encoding="utf-8")
 
 
-def _revision_module() -> ModuleType:
-    return load_revision_module(_revision_path(), f"_test_{_REVISION_ID}")
-
-
 def _collapsed(sql: str | None) -> str:
     """``sql`` with every whitespace run collapsed to one space."""
     assert sql is not None, "every op.execute takes ONE static string literal"
@@ -349,31 +343,9 @@ def _collapsed(sql: str | None) -> str:
 
 
 def test_revision_ids_are_wired_and_the_parent_is_a_real_sibling() -> None:
-    module = _revision_module()
-    assert module.revision == _REVISION_ID
-    assert module.down_revision == _PARENT_REVISION_ID, (
-        "a re-point moves down_revision, the docstring's `Revises:` line AND "
-        "_PARENT_REVISION_ID in this test together"
+    assert_revision_wiring(
+        _revision_path(), _REVISION_ID, _PARENT_REVISION_ID, gate_parser=True
     )
-    assert (
-        declared_parent_revision_id(_revision_source(), _REVISION_FILENAME)
-        == _PARENT_REVISION_ID
-    ), "the head gate's own parser must read the same parent"
-    pattern = re.compile(
-        rf'^revision(?:: str)?\s*=\s*["\']{re.escape(_PARENT_REVISION_ID)}["\']', re.M
-    )
-    siblings = [
-        f.name
-        for f in (backend_root() / "alembic" / "versions").glob("*.py")
-        if f.name != _REVISION_FILENAME
-        and pattern.search(f.read_text(encoding="utf-8"))
-    ]
-    assert len(siblings) == 1, (
-        f"down_revision {_PARENT_REVISION_ID!r} must name exactly one existing "
-        f"revision (found {siblings})"
-    )
-    assert module.branch_labels is None
-    assert module.depends_on is None
 
 
 def test_docstring_header_matches_the_identifiers() -> None:

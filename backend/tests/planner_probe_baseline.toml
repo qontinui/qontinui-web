@@ -7,44 +7,6 @@
 [strict.phase6]
 
 [strict.phase8]
-"test_cinode_02_required_capabilities_migration.py" = 1
-"test_cinode_03_dispatch_pr_head_base_sha_migration.py" = 1
-"test_coord_ci_job_observations_01_migration.py" = 1
-"test_coord_ci_job_observations_02_migration.py" = 1
-"test_coord_ci_pool_baselines_01_migration.py" = 1
-"test_coord_ci_pool_observations_01_migration.py" = 1
-"test_coord_ci_runner_probes_02_migration.py" = 1
-"test_coord_ci_runner_quarantines_01_migration.py" = 1
-"test_coord_displaced_pr_rows_01_migration.py" = 1
-"test_coord_dp_write_auth_daily_01_migration.py" = 1
-"test_coord_fleet_focus_01_migration.py" = 1
-"test_coord_maint_agent_req_01_migration.py" = 1
-"test_coord_maintenance_windows_01_migration.py" = 1
-"test_coord_policy_outcome_counts_01_migration.py" = 1
-"test_coord_policy_outcome_counts_02_migration.py" = 1
-"test_coord_pr_holds_01_migration.py" = 1
-"test_coord_pr_holds_02_safety_loosening_migration.py" = 1
-"test_coord_pr_holds_03_idle_parked_migration.py" = 1
-"test_coord_prepaid_balances_01_migration.py" = 1
-"test_coord_proposal_family_comments_01_migration.py" = 1
-"test_coord_specchain_01_invalidated_reason_migration.py" = 1
-"test_coord_subprojects_01_migration.py" = 1
-"test_coord_test_importance_01_migration.py" = 1
-"test_coord_test_result_runs_01_migration.py" = 1
-"test_coord_test_results_heads_01_migration.py" = 1
-"test_coord_topics_01_migration.py" = 1
-"test_coord_wt_cargo_lock_01_migration.py" = 1
-"test_coordprio_01_queued_at_priority_tier_migration.py" = 1
-"test_fpl_01_fleet_placement_plans_migration.py" = 1
-"test_leader_worker_runs_01_migration.py" = 1
-"test_prbody_citation_01_migration.py" = 1
-"test_ptbe_01_primary_tree_branch_events_migration.py" = 1
-"test_remote_create_01_migration.py" = 1
-"test_run_outcomes_01_migration.py" = 1
-"test_saved_session_lists_01_migration.py" = 1
-"test_schrs_01_schema_read_surfaces_migration.py" = 1
-"test_twin_10_served_bundle_target_columns_migration.py" = 1
-"test_wtcensus_split_01_migration.py" = 1
 
 [strict.phase8_other_names]
 "test_agent_action_exceptions_01_create_migration.py" = 1

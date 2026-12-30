@@ -50,6 +50,7 @@ from tests._alembic_harness import (
     scalar,
     table_exists,
 )
+from tests._index_revision import assert_revision_wiring
 
 _REVISION_ID = "remote_create_01"
 _REVISION_FILENAME = "remote_create_01_accept_remote_create_and_create_grants.py"
@@ -119,33 +120,6 @@ def _module_tree() -> ast.Module:
     return ast.parse(_revision_source(), filename=str(_revision_path()))
 
 
-def _revision_id_of(path: Path) -> str | None:
-    """The ``revision`` literal of a revision file, read without importing it.
-
-    ``None`` when the file has no top-level ``revision = "<str>"`` — which is
-    every non-revision module that happens to live in the directory, and would
-    otherwise have to be special-cased by name.
-    """
-    try:
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    except (OSError, SyntaxError):
-        return None
-    for node in tree.body:
-        targets: list[ast.expr] = []
-        if isinstance(node, ast.Assign):
-            targets = list(node.targets)
-        elif isinstance(node, ast.AnnAssign):
-            targets = [node.target]
-        else:
-            continue
-        if not any(isinstance(t, ast.Name) and t.id == "revision" for t in targets):
-            continue
-        value = node.value
-        if isinstance(value, ast.Constant) and isinstance(value.value, str):
-            return value.value
-    return None
-
-
 def _function(tree: ast.Module, name: str) -> ast.FunctionDef:
     for node in tree.body:
         if isinstance(node, ast.FunctionDef) and node.name == name:
@@ -174,34 +148,15 @@ def _sql_literals(fn: ast.FunctionDef) -> list[str]:
 
 
 def test_revision_ids_are_wired_and_the_parent_is_a_real_sibling() -> None:
-    """The chain is coherent, and the parent names exactly one real revision.
+    """The chain is coherent, and the parent names a real revision.
 
     The parent is read FROM the module rather than pinned to a literal: coord
     re-points ``down_revision`` at the live merged head at LAND time, so a pinned
     parent would red on every rebase. What is pinned is coherence.
     """
-    module = _revision_module()
-    assert module.revision == _REVISION_ID
-    parent = _parent_revision_id()
-    versions = _revision_path().parent
-    # The sibling scan reads each file's ``revision = "..."`` with ``ast``
-    # rather than IMPORTING it. Importing executes ~550 migration modules, some
-    # of which import optional third-party packages (pgvector, for one), so an
-    # import-based scan fails on any environment missing one of them — a
-    # question about this revision's chaining answered by an unrelated package's
-    # absence. The assignment is a plain literal in every file here.
-    siblings = {
-        rev
-        for p in versions.glob("*.py")
-        if p.name != _REVISION_FILENAME
-        for rev in (_revision_id_of(p),)
-        if rev is not None
-    }
-    assert parent in siblings, (
-        f"down_revision {parent!r} names no revision in {versions}"
+    assert_revision_wiring(
+        _revision_path(), _REVISION_ID, None, parent_defined_once=False
     )
-    assert module.branch_labels is None
-    assert module.depends_on is None
 
 
 def test_docstring_header_matches_the_assignment() -> None:

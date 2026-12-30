@@ -11,12 +11,10 @@ per-focus target unique, the cascade on clear, and downgrade/re-upgrade.
 
 from __future__ import annotations
 
-import re
 import sys
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 from sqlalchemy import text
@@ -28,14 +26,13 @@ from tests._alembic_harness import (
     admin_url_or_skip,
     backend_root,
     can_connect,
-    declared_parent_revision_id,
     ephemeral_database,
     index_exists,
-    load_revision_module,
     run_alembic,
     table_exists,
     upgrade_execute_calls,
 )
+from tests._index_revision import assert_revision_wiring
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "scripts" / "ci"))
@@ -74,38 +71,19 @@ def _revision_source() -> str:
     return _revision_path().read_text(encoding="utf-8")
 
 
-def _revision_module() -> ModuleType:
-    return load_revision_module(_revision_path(), f"_test_{_REVISION_ID}")
-
-
 def _collapsed(sql: str | None) -> str:
     assert sql is not None, "every op.execute takes ONE static string literal"
     return " ".join(sql.split())
 
 
 def test_revision_ids_are_wired_and_the_parent_is_a_real_sibling() -> None:
-    module = _revision_module()
-    assert module.revision == _REVISION_ID
-    assert module.down_revision == _PARENT_REVISION_ID
-    assert (
-        declared_parent_revision_id(_revision_source(), _REVISION_FILENAME)
-        == _PARENT_REVISION_ID
-    )
-    pattern = re.compile(
-        rf'^revision(?:: str)?\s*=\s*["\']{re.escape(_PARENT_REVISION_ID)}["\']', re.M
-    )
-    siblings = [
-        f.name
-        for f in (backend_root() / "alembic" / "versions").glob("*.py")
-        if f.name != _REVISION_FILENAME
-        and pattern.search(f.read_text(encoding="utf-8"))
-    ]
-    assert len(siblings) == 1, siblings
-    assert re.search(
-        rf"^Revision ID: {re.escape(_REVISION_ID)}$", _revision_source(), re.M
-    )
-    assert re.search(
-        rf"^Revises: {re.escape(_PARENT_REVISION_ID)}$", _revision_source(), re.M
+    assert_revision_wiring(
+        _revision_path(),
+        _REVISION_ID,
+        _PARENT_REVISION_ID,
+        no_labels_or_dependencies=False,
+        docstring=True,
+        gate_parser=True,
     )
 
 

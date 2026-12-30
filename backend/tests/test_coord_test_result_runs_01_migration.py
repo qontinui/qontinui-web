@@ -53,7 +53,6 @@ import sys
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 from sqlalchemy import text
@@ -69,12 +68,12 @@ from tests._alembic_harness import (
     constraint_state,
     ephemeral_database,
     index_exists,
-    load_revision_module,
     primary_key,
     run_alembic,
     scalar,
     table_exists,
 )
+from tests._index_revision import assert_revision_wiring
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "scripts" / "ci"))
@@ -219,10 +218,6 @@ def _revision_source() -> str:
     return _revision_path().read_text(encoding="utf-8")
 
 
-def _revision_module() -> ModuleType:
-    return load_revision_module(_revision_path(), f"_test_{_REVISION_ID}")
-
-
 def _function_sql(name: str) -> list[str]:
     """Every string constant inside the module-level function ``name`` except its docstring."""
     tree = ast.parse(_revision_source())
@@ -248,27 +243,7 @@ def _function_sql(name: str) -> list[str]:
 
 
 def test_revision_ids_are_wired_and_the_parent_is_a_real_sibling() -> None:
-    module = _revision_module()
-    assert module.revision == _REVISION_ID
-    assert module.down_revision == _PARENT_REVISION_ID, (
-        "a re-point moves down_revision, the docstring's `Revises:` line AND "
-        "_PARENT_REVISION_ID in this test together"
-    )
-    pattern = re.compile(
-        rf'^revision(?:: str)?\s*=\s*["\']{re.escape(_PARENT_REVISION_ID)}["\']', re.M
-    )
-    siblings = [
-        f
-        for f in (backend_root() / "alembic" / "versions").glob("*.py")
-        if f.name != _REVISION_FILENAME
-        and pattern.search(f.read_text(encoding="utf-8"))
-    ]
-    assert len(siblings) == 1, (
-        f"down_revision {_PARENT_REVISION_ID!r} must name exactly one existing "
-        f"revision (found {[f.name for f in siblings]})"
-    )
-    assert module.branch_labels is None
-    assert module.depends_on is None
+    assert_revision_wiring(_revision_path(), _REVISION_ID, _PARENT_REVISION_ID)
 
 
 def test_docstring_header_matches_the_identifiers() -> None:
