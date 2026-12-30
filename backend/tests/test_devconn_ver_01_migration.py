@@ -26,6 +26,7 @@ from tests._alembic_harness import (
     declared_parent_revision_id,
     ephemeral_database,
     index_exists,
+    invalidate_index,
     run_alembic,
 )
 
@@ -93,14 +94,7 @@ def test_devconn_ver_01_adds_the_column_and_index() -> None:
 
         # A re-run is a no-op, except that it rebuilds an index a failed
         # CONCURRENTLY build left INVALID.
-        with engine.begin() as conn:
-            conn.execute(
-                text(
-                    "UPDATE pg_index SET indisvalid = false "
-                    "WHERE indexrelid = CAST(:name AS regclass)"
-                ),
-                {"name": f"coord.{_INDEX}"},
-            )
+        invalidate_index(engine, _INDEX)
         run_alembic(root, url, "stamp", parent)
         run_alembic(root, url, "upgrade", _REVISION_ID)
         assert _index_state(engine)[0] is True

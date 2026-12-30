@@ -351,8 +351,8 @@ async def list_newest_primary_rows(
     """Each device's newest primary connection of ``user_id``, in ONE query.
 
     Open or closed. A device with none is absent from the result. "Primary"
-    means not ``secondary``: a NULL role (a runner that reports none, or a row
-    written before the column) is unknown and reads as the primary's.
+    means not ``secondary``: a NULL role (a row written before the column) is
+    unknown and reads as the primary's.
     ``user_id`` keeps out the rows a device left behind under a previous owner.
 
     One index probe per device on ``ix_device_connections_newest_non_secondary``.
