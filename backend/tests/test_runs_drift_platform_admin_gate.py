@@ -393,6 +393,27 @@ def test_the_runners_not_found_sentence_is_what_the_ui_reads(
     assert resp.json()["message"] == "drift-report-not-found"
 
 
+def test_a_runner_405_is_not_labelled_a_server_error(
+    runner: StandInRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Through the production error handler, which infers the label."""
+    from app.main import app
+
+    user = MagicMock(id=uuid4(), is_active=True, is_superuser=True)
+    monkeypatch.setitem(
+        app.dependency_overrides, get_current_active_user_async, lambda: user
+    )
+    runner.script("GET", "/runs/run-123/drift", Scripted(405, '{"error": "no"}'))
+
+    resp = TestClient(app).get("/api/v1/runs/run-123/drift")
+
+    assert resp.status_code == 405, resp.text
+    assert resp.json()["error"] == "METHOD_NOT_ALLOWED"
+    # The runner's 405, not one this app raised about its own route.
+    assert resp.json()["refusal"]["discriminator"] == "runs_drift_runner_refused"
+    assert _targets(runner) == ["/runs/run-123/drift"]
+
+
 @pytest.mark.parametrize(
     ("error", "status"),
     [

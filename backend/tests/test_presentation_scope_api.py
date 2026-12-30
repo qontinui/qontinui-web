@@ -56,7 +56,6 @@ from app.api.deps import get_async_db
 from app.api.v1.endpoints import operations
 from app.api.v1.endpoints import presentation as endpoints
 from app.auth.config import current_active_user
-from app.core.error_codes import get_default_error_code
 from app.middleware.error_handler import (
     http_exception_handler,
     validation_exception_handler,
@@ -512,27 +511,45 @@ async def test_an_identity_naming_no_project_is_refused_presentation(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("coord", "bearer", "status_code", "message"),
+    ("coord", "bearer", "status_code", "error", "message"),
     [
         # No coord runs in the hermetic Spec CI stack, and the crawl waiver
         # for this route (frontend/tests/spec-ci/crawl-baseline.ts) covers
         # exactly these two statuses: a coord outage is not a missing project.
         pytest.param(
-            _coord_unreachable, "b", 502, "coord is not reachable", id="unreachable"
+            _coord_unreachable,
+            "b",
+            502,
+            "BAD_GATEWAY",
+            "coord is not reachable",
+            id="unreachable",
         ),
-        pytest.param(_coord_slow, "b", 504, "timeout waiting for coord", id="timeout"),
+        pytest.param(
+            _coord_slow,
+            "b",
+            504,
+            "GATEWAY_TIMEOUT",
+            "timeout waiting for coord",
+            id="timeout",
+        ),
         # The status is half of the match: coord's 401 (an expired session)
         # stays a 401, whatever its text says.
         pytest.param(
             lambda request: httpx.Response(401, text="tenant_not_resolved"),
             "b",
             401,
+            "UNAUTHORIZED",
             "tenant_not_resolved",
             id="coord-401",
         ),
         # No bearer at all: refused before coord is asked.
         pytest.param(
-            _coord_unreachable, None, 401, "not_authenticated", id="no-bearer"
+            _coord_unreachable,
+            None,
+            401,
+            "UNAUTHORIZED",
+            "not_authenticated",
+            id="no-bearer",
         ),
     ],
 )
@@ -542,6 +559,7 @@ async def test_an_identity_failure_that_is_not_the_condition_keeps_its_answer_pr
     coord: Callable[[httpx.Request], httpx.Response],
     bearer: str | None,
     status_code: int,
+    error: str,
     message: str,
 ) -> None:
     _real_identity_read(monkeypatch, coord)
@@ -549,7 +567,7 @@ async def test_an_identity_failure_that_is_not_the_condition_keeps_its_answer_pr
     assert resp.status_code == status_code, resp.text
     body = resp.json()
     assert "refusal" not in body
-    assert body["error"] == get_default_error_code(status_code).value
+    assert body["error"] == error
     assert body["message"] == message
     assert harness.coord.repo_calls == []
 
