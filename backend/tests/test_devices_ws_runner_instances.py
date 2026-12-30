@@ -835,6 +835,44 @@ async def _last_primary(env: SimpleNamespace) -> Any:
     return wire.last_primary_connection
 
 
+async def test_the_handshake_stores_the_version_on_its_connection(env) -> None:
+    info = _info(port=9876, key="primary", role="primary")
+    await _connect(env, info | {"runnerVersion": "1.0.14"})
+    (row,) = await _rows(env)
+    assert row.runner_version == "1.0.14"
+
+
+async def test_the_device_list_serves_a_stored_version(env) -> None:
+    seen = datetime(2026, 12, 3, tzinfo=UTC)
+    async with env.maker() as db:
+        await device_crud.register_device(
+            db,
+            device_id=env.device_id,
+            user_id=env.user_id,
+            name="box",
+            hostname="box",
+            port=9876,
+            capabilities=[],
+            restate_enabled=False,
+            restate_healthy=False,
+        )
+        db.add(
+            DeviceConnection(
+                device_id=env.device_id,
+                user_id=env.user_id,
+                instance_key="primary",
+                instance_role="primary",
+                connected_at=seen,
+                last_seen_at=seen,
+                runner_version="1.0.14",
+            )
+        )
+        await db.commit()
+    served = await _last_primary(env)
+    assert (served.runner_version, served.last_seen_at) == ("1.0.14", seen)
+    assert served.connected is False
+
+
 @pytest.mark.parametrize("version", ["1.0.14", "1.1.0-rc.1", "2.0.0+build.7"])
 async def test_a_reported_version_is_stored_and_served(env, version: str) -> None:
     info = _info(port=9876, key="primary", role="primary")
