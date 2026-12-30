@@ -65,7 +65,7 @@ injected roles (``tests/test_overview_outside_read.py``).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 from uuid import UUID
 
@@ -191,8 +191,8 @@ class OverviewPrincipal:
     Deliberately not :class:`app.api.deps.ActorPrincipal`: that type is the
     narrow "which arm" answer and forbids carrying claims, while a device
     principal here needs its claims (``device_id`` for attribution) and its
-    verified bearer (forwarded to coord's device-membership door and the three
-    schedule read doors listed on :attr:`token`, and nowhere else).
+    verified bearer (forwarded to the closed list of coord doors on
+    :attr:`token`, and nowhere else).
     """
 
     kind: PrincipalKind
@@ -202,22 +202,27 @@ class OverviewPrincipal:
     #: The verified device JWT's claim set; ``None`` for a user.
     claims: dict[str, Any] | None = None
     #: The verified device bearer itself; ``None`` for a user. Sent to a CLOSED
-    #: list of coord READ doors, and nowhere else (plan
+    #: list of coord doors, and nowhere else (plan
     #: ``2026-11-25-overview-timeline-and-milestones-derive-from-coord`` D1
     #: widened this from the single memberships door):
     #:
-    #: * ``/coord/devices/me/memberships`` (:func:`_device_caller`);
+    #: * ``/coord/devices/me/memberships`` (:func:`device_caller`);
     #: * ``/coord/agent-work-units``, ``/coord/agent-gates`` and
     #:   ``/coord/agent-prompt-documents`` (``app.overview.coord_schedule``
-    #:   ``DEVICE_READ_DOORS``, reached only by ``GET /overview/schedule``).
+    #:   ``DEVICE_READ_DOORS``, reached only by ``GET /overview/schedule``);
+    #: * ``/coord/build-record-products`` (GET, and PUT of one product) and GET
+    #:   ``/coord/build-records/{slug}`` (``app.api.v1.endpoints.build_records``
+    #:   ``DEVICE_COORD_DOORS``, reached only by its tenant-admin writes, after
+    #:   the token's tenant and the user's admin role were checked).
     #:
-    #: Every one is a GET; no write verb is reachable with it, and it is never
-    #: forwarded to an operator route. ``tests/test_overview_schedule.py`` pins
-    #: the list: a new door is a visible change to that test and to this comment.
+    #: The one write is that product PUT, and it is never forwarded to an
+    #: operator route. ``tests/test_overview_schedule.py`` and
+    #: ``tests/test_build_records_device.py`` pin the list: a new door is a
+    #: visible change to those tests and to this comment.
     #: The device source puts it in an explicit ``Authorization`` header; it
     #: never goes through ``capture_caller_bearer``'s ContextVars, which are the
-    #: operator door's.
-    token: str | None = None
+    #: operator door's. Kept out of ``repr``, so a logged principal shows no bearer.
+    token: str | None = field(default=None, repr=False)
 
 
 _overview_bearer = HTTPBearer(auto_error=False)
@@ -423,7 +428,7 @@ async def _operator_caller(request: Request) -> OverviewCaller:
     )
 
 
-async def _device_caller(
+async def device_caller(
     request: Request, principal: OverviewPrincipal
 ) -> OverviewCaller:
     """A device's ACTIVE project and roles, from coord's device-membership door.
@@ -484,13 +489,13 @@ async def get_overview_caller(
 
     A Cognito user resolves through coord ``/admin/coord/me``
     (:func:`_operator_caller`, unchanged); a device through coord's
-    device-membership door (:func:`_device_caller`).
+    device-membership door (:func:`device_caller`).
 
     Kept separate from :func:`get_overview_access` so a test can stand in for
     coord here and still exercise the real ``editing_roles`` resolution.
     """
     if principal.kind == "device":
-        return await _device_caller(request, principal)
+        return await device_caller(request, principal)
     return await _operator_caller(request)
 
 
