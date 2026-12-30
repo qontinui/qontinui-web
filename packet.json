@@ -1,229 +1,235 @@
 {
  "schema": "lane-resolution-packet/1",
  "signed": [
-  "",
-  ""
+  "code-reviewer-web2854-conflict3-round1",
+  "code-reviewer"
  ],
  "repo": "qontinui/qontinui-web",
- "onto": "870a368e02fc3c76895a10310a10298f3665cd7f",
- "head": "ac02f0d36751f8464b5aa452a76ce3e4d4817603",
+ "onto": "dabc7f65c290b963d208805ebb6e32ae6b11d038",
+ "head": "87b80cd7e0c7d4d6e635162672d6c0bdbdfa28ec",
  "released_head": "18352b3b461ae5f009b5979c6b2cbf08d76b8029",
  "commits": [
   {
    "released": "d86beb1bc1a6ecd0814c642582be06d2aa9ab614",
    "stem": "2026-12-25-the-merge-pages-show-the-queue-before-main",
-   "resolved": "4433654c8e6b638e98ff9979bc0e1b2eba74394d"
+   "resolved": "28861227371ca0a58d82abe3246528f7f0b32e0f"
   },
   {
    "released": "1e57ce753baf99ed3411c76a50ad650e7f7da1d3",
    "stem": "2026-12-25-the-merge-pages-show-the-queue-before-main",
-   "resolved": "7ac6621abea693881b74d2eec62a9938af54b1a5"
+   "resolved": "7cd216b229c0adfb4f7436336717d8fe241f6da1"
   },
   {
    "released": "0f506733de3cf64c01a13fec69b4a99bb3981971",
    "stem": "2026-12-25-the-merge-pages-show-the-queue-before-main",
-   "resolved": "022b3dda767acf82b57d5bc79f39f44ec608e14b"
+   "resolved": "d26f75b839354e788e4540093997b836417d1daf"
   },
   {
    "released": "0c74a868edf8a2c3422b9c9294d7588347a645f8",
    "stem": "2026-12-25-the-merge-pages-show-the-queue-before-main",
-   "resolved": "96cd6f313ef558b3fc3622a880d5b4421024b597"
+   "resolved": "9fc5bf1812869a7481a803c8bdb5efa65ef72f35"
   },
   {
    "released": "4e0d94fa65470e324e2dac1613c9c4508a790419",
    "stem": "2026-12-25-the-merge-pages-show-the-queue-before-main",
-   "resolved": "e1e659d878121d6cde153a7f1c54a64d11a6d7b2"
+   "resolved": "d833936ac295e3c49f5dba38d550d02aea58f35d"
   },
   {
    "released": "afd3f96602ac49484879eba0a2c4fefc13d95485",
    "stem": "2026-12-25-the-merge-pages-show-the-queue-before-main",
-   "resolved": "6f686befc5d10574c94968b564324d8c03223584"
+   "resolved": "fc987f501dae4570aa474073fc47a21feaa916d5"
   },
   {
    "released": "b524e64a1a08a6c6ad53a948f9d2c5a36f42b5ba",
    "stem": "2026-12-24-web-pages-name-the-real-cause",
-   "resolved": "8fce6d94a64d0a0f47a64cbe5edcebab87b3b1b6"
+   "resolved": "cc7adbd72a8c258361f41f5544c26c9c36952eed"
   },
   {
    "released": "4f5070c93980224e85de128bf42a0c2e0a317b39",
    "stem": "2026-12-24-web-pages-name-the-real-cause",
-   "resolved": "3e75134b0d6b80f24f2b23ccdf056120f69aeaf8"
+   "resolved": "a7c7d9e34282b84df4c86aae381c15eab7976940"
   },
   {
    "released": "b3408f1dc079062d6fc1347bfe6064fe9ef3a747",
    "stem": "2026-12-24-web-pages-name-the-real-cause",
-   "resolved": "bb0bd9ef32ecd8b23d62155177e1df4fc552d6bf"
+   "resolved": "7cb90d1bb45be16b7e33c882fc3d4a76e0a4f9f1"
   },
   {
    "released": "4d97049294e3ce506a9a78d41449d8e4607d7f4b",
    "stem": "2026-12-24-web-pages-name-the-real-cause",
-   "resolved": "7bf326bf76a3b82ad2669a639bf78b3536b35cf8"
+   "resolved": "3cbe96cf9019841b991c02cfd3bea49e5bf69238"
   },
   {
    "released": "1f0f6751154834cd6a9e37d7aad344c2a525a25a",
    "stem": "2026-12-24-web-pages-name-the-real-cause",
-   "resolved": "228ef97fda2ffeeaccd91939337f812c2e8b5f4f"
+   "resolved": "ae644135c5c1305dea36bab4f6d2be173ef4f451"
   },
   {
    "released": "a1352a9f694f9f3a7e99e8a829892a1263f9abaf",
    "stem": "2026-12-26-migration-test-harness-follow-ups",
-   "resolved": "97368a323f099c10b1cf59a3d1eab5cfc93f6b58"
+   "resolved": "cffd9f3b657907cae1b5634b2efc0059f4f961b7"
   },
   {
    "released": "4a0cce35aae5452a23b59d0193f83be73fc7d4b3",
    "stem": "2026-12-26-migration-test-harness-follow-ups",
-   "resolved": "12f06d671d3ba5453f902020e1e7f4fb02aa0255"
+   "resolved": "ba77e8be61b9e8513f4784de7080edbbd518d8a3"
   },
   {
    "released": "4964fe71c3d1319443a2094c8990b804e89b4108",
    "stem": "2026-12-08-plan-library-list-route-loads-a-head-body-per-row-to-serve-a-body-free-page",
-   "resolved": "ea3518e6a0a9801df6563f993e03e78c64d10190"
+   "resolved": "6e75ebb971c0d63f2f4c6ec49c9c50943625c18f"
   },
   {
    "released": "45e17c2c1af679c2be5f5f2d6931dd05139b0aaa",
    "stem": "2026-12-26-migration-test-harness-follow-ups",
-   "resolved": "7ce924fcf8df30af3fa41afc956923091ff1d053"
+   "resolved": "486313f038d526901f378f5567db25926411e601"
   },
   {
    "released": "0a834ff24f7d2f921280b0453dca9b217f508ef4",
    "stem": "2026-12-27-twin-map-row-for-real-user-observation",
-   "resolved": "7bd12def3306d1ed03987507225f5138992f6727"
+   "resolved": "cb43806aa6db441bd66d00280275a7e74f4843a3"
   },
   {
    "released": "653193836e896868aab330acef96e62adcca8acb",
    "stem": "2026-12-27-followup-qontinui-web-written-claims-twin-map-row",
-   "resolved": "af2356ce53a7f01608cfd0d9651747edba317f64"
+   "resolved": "6b12f45b347a7f5bfd667cec469a338b8ed33abb"
   },
   {
    "released": "8a74b2973f5598d6971a8ec464c37edea94fc99b",
    "stem": "2026-12-27-twin-map-row-for-pre-merge-coordination",
-   "resolved": "2f5d4d2cbeb07190feaf0f210dd563a699c62d5d"
+   "resolved": "ec99d92d79d61bfce4a0e8c84868f3ed247963c7"
   },
   {
    "released": "ddead94aa78029109a287215c3d403fdbf186fc7",
    "stem": "2026-12-27-followup-qontinui-web-leaked-port-needle",
-   "resolved": "ef9824b44b72a6a8f69d7a337b0ae69c07b94eb6"
+   "resolved": "55e20406ceddbfce5216deb1aa56c81ef590b001"
   },
   {
    "released": "0fe86d59c2bbbc4fd2c672e2515bb442df5aa729",
    "stem": "2026-12-27-twin-map-row-for-published-parity",
-   "resolved": "0044821134b1fd593f3b04970e796322b2b66bce"
+   "resolved": "c906beedbac52b71aba4e888f203fe6b96f60559"
   },
   {
    "released": "24d9301d9d4f79acdc9f6c6bd7027faef8b23b45",
    "stem": "2026-12-27-followup-qontinui-web-vitest-local-worker-cap",
-   "resolved": "22f5b546235fb1d1f42c3cab968046b772ee4524"
+   "resolved": "921f458f53c966ecdc0b1577d14309507b52c1c7"
   },
   {
    "released": "36d76e28a54c7d01ed83db3438a89074dfbe9e6c",
    "stem": "2026-12-27-twin-map-row-for-process-ownership",
-   "resolved": "bd53c8deb51b1e2c4425e2f741b01cdd291d71a2"
+   "resolved": "092ad4b348f3a1953984f478095a4b85947fe8d8"
   },
   {
    "released": "94f068e6edebc69d49a3fd49848c52141fd6290c",
    "stem": "2026-12-27-twin-map-row-for-machine-load",
-   "resolved": "25eca28413b28f499c484f117248f6b1d37a62da"
+   "resolved": "1102479363155e49d0aafc3d3dd00d0bccf2f960"
   },
   {
    "released": "6aa2404bb3ca4a7f11142deba16826228432d44a",
    "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
-   "resolved": "47edd96f001121bdbbbf9a60434ff9f159672634"
+   "resolved": "e3277a3b44b63b34e1f9eb26fb9925e7fa45d93e"
   },
   {
    "released": "ec64ff0e28eb5625ca71ec2dee65f00ee187cfad",
    "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
-   "resolved": "44db6ef1c1808363bcb6f0b0d7e63c5a63cf0646"
+   "resolved": "aa600938a2db1ed394ce6ca964ac93b4d735d140"
   },
   {
    "released": "61b5a3ba04716d62763f78febc50d7067fa1c260",
    "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
-   "resolved": "a76a7e7cf6e84c4c5dd03bb9f4aa9215f96eb7e9"
+   "resolved": "f13e249f2872ae8cb268622ff7837ce8cabdf77c"
   },
   {
    "released": "76e4f389b4057791dc64d6b4b2f5b00d5c659ffd",
    "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
-   "resolved": "c0d8ffd36c553785eb86280d237ec9edf198ba78"
+   "resolved": "b13e589b03754fe825ac14bdb8681ed7dea1b376"
   },
   {
    "released": "25108f85a203260cd41a70b1fc789e0f07384fe0",
    "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
-   "resolved": "3a68af797f46c239098823bef5fb0e6f54777042"
+   "resolved": "8eafd42ac18da5161cb4664bbc1dfaac718a15ef"
   },
   {
    "released": "493478680fe350610edf4bb04e02abff98e7a15e",
    "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
-   "resolved": "2ef817fef68f8419813e8df5fb71602d7afe3c86"
+   "resolved": "1b76a4ce6c22f09d8f015295728d78dc6b122ad9"
   },
   {
    "released": "7ebc41b4a1537dad95a44f21c3d71869ac78dbbc",
    "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
-   "resolved": "c6aa68131d4693612229311b748dd12824ddc9a0"
+   "resolved": "253b71638f9a5290ac698f080f33ea20d9faa5d9"
   },
   {
    "released": "3e727b9ba103ac13eb7e6a44bd1fb6e732f1f112",
    "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
-   "resolved": "cbb40c30cca54f885fca7b902922afa9a3d9c3d8"
+   "resolved": "4f2e0f4194987375e8b079792f830fac79d9830f"
   },
   {
    "released": "9808f70ff0f073c49bc83bbcb089220573f932d4",
    "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
-   "resolved": "590ebed133cc90bdfc9d1cf301c61c07206a5a9c"
+   "resolved": "5214e01fb87feb0fa5754c732fa3dad250097f3e"
   },
   {
    "released": "0c1654843deb1dba6f27e689fc7f4c9a6d7513d1",
    "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
-   "resolved": "d1c9269d75baa4f6489fb6b999cc4f364b5f3875"
+   "resolved": "9840b2eacc3d7847f3ec1a154a1ad8660a79f2aa"
   },
   {
    "released": "e87d7c9598b9ef82572cf2d7656afa528ddce4b4",
    "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
-   "resolved": "55403b445992dd50523ea536066a76fbb4030b1f"
+   "resolved": "d02b5cd6971d9d3e221a25f0641a643e4be927d2"
   },
   {
    "released": "b417b47af7c59a80b0599132ffa86e000c50a54b",
    "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
-   "resolved": "e2ed6cf6039ff1fb8d259ca3bf74f259edd9480f"
+   "resolved": "26b9f786b86807d37250cf282d213e395a075f76"
   },
   {
    "released": "34dd95da1ccf1a4e9d0089556ceddb3a3f81895e",
    "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
-   "resolved": "2a186c43bde77ea4869b3d270a99db79ccd9ed7c"
+   "resolved": "a88af71c363973b167874c2cbb2a7a8da39e0c14"
   },
   {
    "released": "606f616473c9d14c203caf05c1499a2d5739f582",
    "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
-   "resolved": "64a7e10ef81db6e26a373c6273ed6623608eadb3"
+   "resolved": "5ff8b351cab65562b36d7ac1f13695bf136f4cf1"
   },
   {
    "released": "a1051df5a438cee149223e2f491b9d6208345fb2",
    "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
-   "resolved": "9ffc75bd148c1594891cd135c7c1685806a67fc5"
+   "resolved": "35f43e201bfa3a6802716e1259fd1c21a8fba691"
   },
   {
    "released": "1e497ab07681201b3cb4b0bad8119c3e97ce2f34",
    "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
-   "resolved": "befa40b362b411af55c67ea378b37c0631ef7c48"
+   "resolved": "4ca4b9a9a6d021da952ff2e807728024a6bfdf10"
   },
   {
    "released": "0ee80575ff491810e1b6b40fd9f12575dbd59640",
    "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
-   "resolved": "54c37241cf46e6aeded81f4f6e5033e8cb085cbc"
+   "resolved": "735fca55f0e6bba6b6c44825f4077524d7fad3a4"
   },
   {
    "released": "e2e2935625f32478302978539c92c9f1724b0208",
    "stem": "2026-09-25-fleet-worktree-slots-hang-mechanism-and-safe-reland",
-   "resolved": "bf118ddf18a647bc5a7c71d7ee2f497ba8d2b91b"
+   "resolved": "c51ae294e564c678028aea20793b0f69d3baed7b"
   },
   {
    "released": "18352b3b461ae5f009b5979c6b2cbf08d76b8029",
    "stem": "2026-12-24-web-pages-name-the-real-cause",
-   "resolved": "ac02f0d36751f8464b5aa452a76ce3e4d4817603"
+   "resolved": "87b80cd7e0c7d4d6e635162672d6c0bdbdfa28ec"
   }
  ],
  "tools_commit": "f8c7e433cdde7e70a6a832ca9e3c24b10b64db56",
  "markers": [],
- "generated": {},
- "read_beside": {},
+ "generated": {
+  "backend/tests/fixtures/operations_openapi.sha256": "unknown"
+ },
+ "read_beside": {
+  "qontinui-schemas": "5c3201a85822196552932d12887b61b3ade1992b",
+  "qontinui": "c1d7a9b6613a7ee978fe5547f59ab06d19ccfbfa",
+  "qontinui-train": "749befc1afa8f74b665a1d1c2939afab974d07ff"
+ },
  "not_regenerated": [],
  "items": [
   {
@@ -232,7 +238,7 @@
    "stem": "2026-12-25-the-merge-pages-show-the-queue-before-main",
    "path": "frontend/src/app/(app)/digital-twin/_lib/subspaces.manifest.json",
    "released_commit": "d86beb1bc1a6ecd0814c642582be06d2aa9ab614",
-   "resolved_commit": "4433654c8e6b638e98ff9979bc0e1b2eba74394d",
+   "resolved_commit": "28861227371ca0a58d82abe3246528f7f0b32e0f",
    "line": 2,
    "above": "{\n",
    "below": "  \"subspaces\": [\n    {\n      \"id\": \"dom\",\n",
@@ -269,7 +275,7 @@
    "stem": "2026-12-25-the-merge-pages-show-the-queue-before-main",
    "path": "frontend/src/app/(app)/admin/coord/prs/page.tsx",
    "released_commit": "0f506733de3cf64c01a13fec69b4a99bb3981971",
-   "resolved_commit": "022b3dda767acf82b57d5bc79f39f44ec608e14b",
+   "resolved_commit": "d26f75b839354e788e4540093997b836417d1daf",
    "line": 52,
    "above": "  type HealthBadge,\n  type HealthStripLevel,\n} from \"@/components/console\";\n",
    "below": "\n// Auto-refresh cadence \u2014 matches the gates dashboard.\nconst AUTO_REFRESH_MS = 45_000;\n",
@@ -295,7 +301,7 @@
    "stem": "2026-12-24-web-pages-name-the-real-cause",
    "path": "frontend/src/lib/api/operations/coordVerification.ts",
    "released_commit": "4f5070c93980224e85de128bf42a0c2e0a317b39",
-   "resolved_commit": "3e75134b0d6b80f24f2b23ccdf056120f69aeaf8",
+   "resolved_commit": "a7c7d9e34282b84df4c86aae381c15eab7976940",
    "line": 26,
    "above": " * distinct {@link LabelSampleAnswer} / {@link OperatorLabelResult}.\n */\n\n",
    "below": "import { httpClient } from \"@/services/service-factory\";\nimport { OPERATIONS_BASE, readJson } from \"./base\";\n\n",
@@ -316,13 +322,77 @@
    ]
   },
   {
+   "id": "3f07c809d4f76018",
+   "kind": "outside",
+   "stem": "2026-12-24-web-pages-name-the-real-cause",
+   "path": "backend/app/services/runner/__init__.py",
+   "released_commit": "1f0f6751154834cd6a9e37d7aad344c2a525a25a",
+   "resolved_commit": "ae644135c5c1305dea36bab4f6d2be173ef4f451",
+   "line": 5,
+   "above": "\nfrom app.services.runner.command_relay import (\n    CommandRelayService,\n",
+   "below": "    RunnerCommandTimeoutError,\n    RunnerDispatchBusError,\n    RunnerNotConnectedError,\n",
+   "before": "",
+   "landed": "",
+   "lane": "",
+   "resolved": "    RunnerCommandNotSentError,\n",
+   "other_side": []
+  },
+  {
+   "id": "0bf7f73a36904a3f",
+   "kind": "outside",
+   "stem": "2026-12-24-web-pages-name-the-real-cause",
+   "path": "backend/app/services/runner/__init__.py",
+   "released_commit": "1f0f6751154834cd6a9e37d7aad344c2a525a25a",
+   "resolved_commit": "ae644135c5c1305dea36bab4f6d2be173ef4f451",
+   "line": 9,
+   "above": "    RunnerCommandTimeoutError,\n    RunnerDispatchBusError,\n    RunnerNotConnectedError,\n",
+   "below": ")\nfrom app.services.runner.connection_registry import WebSocketConnectionRegistry\nfrom app.services.runner.device_selector import (\n",
+   "before": "",
+   "landed": "",
+   "lane": "",
+   "resolved": "    RunnerResponseLostError,\n",
+   "other_side": []
+  },
+  {
+   "id": "b8fb4ac5982fe0b5",
+   "kind": "outside",
+   "stem": "2026-12-24-web-pages-name-the-real-cause",
+   "path": "backend/app/services/runner/__init__.py",
+   "released_commit": "1f0f6751154834cd6a9e37d7aad344c2a525a25a",
+   "resolved_commit": "ae644135c5c1305dea36bab4f6d2be173ef4f451",
+   "line": 27,
+   "above": "    \"RunnerStateRepository\",\n    \"CommandRelayService\",\n    \"RunnerEventPublisher\",\n",
+   "below": "    \"RunnerCommandTimeoutError\",\n    \"RunnerDispatchBusError\",\n    \"RunnerNotConnectedError\",\n",
+   "before": "",
+   "landed": "",
+   "lane": "",
+   "resolved": "    \"RunnerCommandNotSentError\",\n",
+   "other_side": []
+  },
+  {
+   "id": "5ece1fa6b4d685ab",
+   "kind": "outside",
+   "stem": "2026-12-24-web-pages-name-the-real-cause",
+   "path": "backend/app/services/runner/__init__.py",
+   "released_commit": "1f0f6751154834cd6a9e37d7aad344c2a525a25a",
+   "resolved_commit": "ae644135c5c1305dea36bab4f6d2be173ef4f451",
+   "line": 31,
+   "above": "    \"RunnerCommandTimeoutError\",\n    \"RunnerDispatchBusError\",\n    \"RunnerNotConnectedError\",\n",
+   "below": "    \"pick_active_device_for_user\",\n    \"device_bridge_503_no_device\",\n    \"get_owned_runner_or_404\",\n",
+   "before": "",
+   "landed": "",
+   "lane": "",
+   "resolved": "    \"RunnerResponseLostError\",\n",
+   "other_side": []
+  },
+  {
    "id": "f4b78f8ebfa241d9",
    "kind": "outside",
    "stem": "2026-12-24-web-pages-name-the-real-cause",
    "path": "backend/app/services/runner/command_relay.py",
    "released_commit": "1f0f6751154834cd6a9e37d7aad344c2a525a25a",
-   "resolved_commit": "228ef97fda2ffeeaccd91939337f812c2e8b5f4f",
-   "line": 280,
+   "resolved_commit": "ae644135c5c1305dea36bab4f6d2be173ef4f451",
+   "line": 299,
    "above": "                )\n\n                payload = {**command, \"request_id\": request_id}\n",
    "below": "                try:\n                    await self._redis.publish(command_channel, json.dumps(payload))\n                except Exception as e:\n",
    "before": "",
@@ -347,7 +417,7 @@
    "stem": "2026-12-24-web-pages-name-the-real-cause",
    "path": "backend/app/services/runner/command_relay.py",
    "released_commit": "1f0f6751154834cd6a9e37d7aad344c2a525a25a",
-   "resolved_commit": "228ef97fda2ffeeaccd91939337f812c2e8b5f4f",
+   "resolved_commit": "ae644135c5c1305dea36bab4f6d2be173ef4f451",
    "line": 15,
    "above": "import structlog\nfrom fastapi import WebSocket\nfrom redis import asyncio as aioredis\n",
    "below": "\nfrom app.core.redis_pubsub import listen, release_pubsub, subscribe\nfrom app.services.runner.connection_registry import WebSocketConnectionRegistry\n",
@@ -368,19 +438,19 @@
    ]
   },
   {
-   "id": "b040ca20a4f2a011",
+   "id": "4cf10714f3e4c35d",
    "kind": "conflict",
    "stem": "2026-12-24-web-pages-name-the-real-cause",
    "path": "backend/app/services/runner/command_relay.py",
    "released_commit": "1f0f6751154834cd6a9e37d7aad344c2a525a25a",
-   "resolved_commit": "228ef97fda2ffeeaccd91939337f812c2e8b5f4f",
+   "resolved_commit": "ae644135c5c1305dea36bab4f6d2be173ef4f451",
    "line": 55,
    "above": "        self.timeout_s = timeout_s\n\n\n",
    "below": "class CommandRelayService:\n    \"\"\"\n    Handles command/response routing via Redis pub/sub.\n",
    "before": "",
    "landed": "class RunnerResponseLostError(RunnerCommandTimeoutError):\n    \"\"\"Raised when Redis reconnected while a dispatch waited for its response.\n\n    The response may have been published in between, so waiting on could only end\n    in the timeout this is a kind of.\n    \"\"\"\n\n    def __str__(self) -> str:\n        return (\n            f\"Redis reconnected during request {self.request_id!s} to runner \"\n            f\"{self.runner_id!s}; the response may be lost\"\n        )\n\n\n",
    "lane": "class RunnerDispatchBusError(RedisError):\n    \"\"\"Raised when Redis, the bus of a dispatch, fails under it.\n\n    ``may_have_been_sent`` is ``False`` up to and including the subscribe:\n    the command was not published. From the publish on it is ``True``, because\n    a publish that failed may still have been delivered, and a wait that\n    failed says nothing about the runner.\n\n    It is a ``RedisError``, so a caller that catches Redis's errors still\n    catches it. A raw ``OSError`` becomes one too. The original error is the\n    ``__cause__``.\n    \"\"\"\n\n    def __init__(\n        self,\n        runner_id: str,\n        request_id: str,\n        *,\n        may_have_been_sent: bool,\n        cause: Exception,\n    ) -> None:\n        when = \"after\" if may_have_been_sent else \"before\"\n        super().__init__(\n            f\"redis failed {when} request {request_id!s} was published to \"\n            f\"runner {runner_id!s}: {cause}\"\n        )\n        self.runner_id = runner_id\n        self.request_id = request_id\n        self.may_have_been_sent = may_have_been_sent\n\n\n",
-   "resolved": "class RunnerResponseLostError(RunnerCommandTimeoutError):\n    \"\"\"Raised when Redis reconnected while a dispatch waited for its response.\n\n    The response may have been published in between, so waiting on could only end\n    in the timeout this is a kind of.\n    \"\"\"\n\n    def __str__(self) -> str:\n        return (\n            f\"Redis reconnected during request {self.request_id!s} to runner \"\n            f\"{self.runner_id!s}; the response may be lost\"\n        )\n\n\nclass RunnerDispatchBusError(RedisError):\n    \"\"\"Raised when Redis, the bus of a dispatch, fails under it.\n\n    ``may_have_been_sent`` is ``False`` up to and including the subscribe:\n    the command was not published. From the publish on it is ``True``, because\n    a publish that failed may still have been delivered, and a wait that\n    failed says nothing about the runner.\n\n    It is a ``RedisError``, so a caller that catches Redis's errors still\n    catches it. A raw ``OSError`` becomes one too. The original error is the\n    ``__cause__``.\n    \"\"\"\n\n    def __init__(\n        self,\n        runner_id: str,\n        request_id: str,\n        *,\n        may_have_been_sent: bool,\n        cause: Exception,\n    ) -> None:\n        when = \"after\" if may_have_been_sent else \"before\"\n        super().__init__(\n            f\"redis failed {when} request {request_id!s} was published to \"\n            f\"runner {runner_id!s}: {cause}\"\n        )\n        self.runner_id = runner_id\n        self.request_id = request_id\n        self.may_have_been_sent = may_have_been_sent\n\n\n",
+   "resolved": "class RunnerCommandNotSentError(RunnerCommandTimeoutError):\n    \"\"\"Raised when Redis did not accept the subscription of a dispatch in time.\n\n    The command was not published, so the runner did not get it.\n    \"\"\"\n\n    def __str__(self) -> str:\n        return (\n            f\"Redis did not accept a subscription for request {self.request_id!s}; \"\n            f\"the request was not sent to runner {self.runner_id!s}\"\n        )\n\n\nclass RunnerResponseLostError(RunnerCommandTimeoutError):\n    \"\"\"Raised when a dispatch lost its Redis connection while it waited.\n\n    The response may have been published in between, so waiting on could only end\n    in the timeout this is a kind of.\n    \"\"\"\n\n    def __str__(self) -> str:\n        return (\n            f\"The Redis connection was lost during request {self.request_id!s} \"\n            f\"to runner {self.runner_id!s}; the response may be lost\"\n        )\n\n\nclass RunnerDispatchBusError(RedisError):\n    \"\"\"Raised when Redis, the bus of a dispatch, fails under it with an error.\n\n    A Redis that is away shows as a kind of ``RunnerCommandTimeoutError``\n    instead, because the subscriber client keeps trying to reach it.\n\n    ``may_have_been_sent`` is ``False`` up to and including the subscribe:\n    the command was not published. From the publish on it is ``True``, because\n    a publish that failed may still have been delivered, and a wait that\n    failed says nothing about the runner.\n\n    It is a ``RedisError``, so a caller that catches Redis's errors still\n    catches it. A raw ``OSError`` becomes one too. The original error is the\n    ``__cause__``.\n    \"\"\"\n\n    def __init__(\n        self,\n        runner_id: str,\n        request_id: str,\n        *,\n        may_have_been_sent: bool,\n        cause: Exception,\n    ) -> None:\n        when = \"after\" if may_have_been_sent else \"before\"\n        super().__init__(\n            f\"redis failed {when} request {request_id!s} was published to \"\n            f\"runner {runner_id!s}: {cause}\"\n        )\n        self.runner_id = runner_id\n        self.request_id = request_id\n        self.may_have_been_sent = may_have_been_sent\n\n\n",
    "other_side": [
     {
      "commit": "25e7de8ffbe6c372e052f04650a0a8078070565e",
@@ -394,19 +464,19 @@
    ]
   },
   {
-   "id": "c2fc08db7192a649",
+   "id": "8749787907c82a6e",
    "kind": "conflict",
    "stem": "2026-12-24-web-pages-name-the-real-cause",
    "path": "backend/app/services/runner/command_relay.py",
    "released_commit": "1f0f6751154834cd6a9e37d7aad344c2a525a25a",
-   "resolved_commit": "228ef97fda2ffeeaccd91939337f812c2e8b5f4f",
-   "line": 248,
+   "resolved_commit": "ae644135c5c1305dea36bab4f6d2be173ef4f451",
+   "line": 264,
    "above": "                dispatch time (only when ``require_local_connection`` is\n                ``True``).\n            RunnerCommandTimeoutError: No matching response arrived within\n",
    "below": "        \"\"\"\n        if require_local_connection and not self._registry.can_send_to_runner(\n            runner_id, path=\"dispatch\", message_type=command.get(\"command\")\n",
    "before": "                ``timeout_s``.\n",
    "landed": "                ``timeout_s``, or Redis did not accept the subscription.\n            RunnerResponseLostError: The Redis connection was lost while\n                waiting, so the response may have been missed. A kind of\n                ``RunnerCommandTimeoutError``.\n            redis.exceptions.ConnectionError: Redis dropped the connection\n                while subscribing or publishing. If it was publishing, the\n                command may have been sent.\n",
    "lane": "                ``timeout_s``.\n            RunnerDispatchBusError: Redis failed; ``may_have_been_sent`` says\n                whether the command can have left.\n",
-   "resolved": "                ``timeout_s``, or Redis did not accept the subscription.\n            RunnerResponseLostError: The Redis connection was lost while\n                waiting, so the response may have been missed. A kind of\n                ``RunnerCommandTimeoutError``.\n            RunnerDispatchBusError: Redis failed in any other way;\n                ``may_have_been_sent`` says whether the command can have left.\n",
+   "resolved": "                ``timeout_s``.\n            RunnerCommandNotSentError: Redis did not accept the subscription in\n                time, so nothing was sent. A kind of\n                ``RunnerCommandTimeoutError``.\n            RunnerResponseLostError: The Redis connection was lost while\n                waiting, so the response may have been missed. A kind of\n                ``RunnerCommandTimeoutError``.\n            RunnerDispatchBusError: Redis failed in any other way;\n                ``may_have_been_sent`` says whether the command can have left.\n",
    "other_side": [
     {
      "commit": "25e7de8ffbe6c372e052f04650a0a8078070565e",
@@ -425,8 +495,8 @@
    "stem": "2026-12-24-web-pages-name-the-real-cause",
    "path": "backend/app/services/runner/command_relay.py",
    "released_commit": "1f0f6751154834cd6a9e37d7aad344c2a525a25a",
-   "resolved_commit": "228ef97fda2ffeeaccd91939337f812c2e8b5f4f",
-   "line": 264,
+   "resolved_commit": "ae644135c5c1305dea36bab4f6d2be173ef4f451",
+   "line": 283,
    "above": "        command_channel = f\"runner:commands:{runner_id}\"\n\n        # Subscribe BEFORE publishing to avoid losing a fast response.\n",
    "below": "        try:\n            # Covers the subscribe too, which has a shorter bound of its own.\n            async with asyncio.timeout(timeout_s):\n",
    "before": "        pubsub = self._redis.pubsub()\n",
@@ -451,8 +521,8 @@
    "stem": "2026-12-24-web-pages-name-the-real-cause",
    "path": "backend/app/services/runner/command_relay.py",
    "released_commit": "1f0f6751154834cd6a9e37d7aad344c2a525a25a",
-   "resolved_commit": "228ef97fda2ffeeaccd91939337f812c2e8b5f4f",
-   "line": 269,
+   "resolved_commit": "ae644135c5c1305dea36bab4f6d2be173ef4f451",
+   "line": 288,
    "above": "        confirmed = False\n        may_have_been_sent = False\n        try:\n",
    "below": "                    runner_id=runner_id,\n                    request_id=request_id,\n                    channel=response_channel,\n",
    "before": "            await pubsub.subscribe(response_channel)\n            logger.debug(\n                \"dispatch_subscribed\",\n                runner_id=runner_id,\n                request_id=request_id,\n                channel=response_channel,\n            )\n\n            payload = {**command, \"request_id\": request_id}\n            try:\n                await self._redis.publish(command_channel, json.dumps(payload))\n            except Exception as e:\n                logger.error(\n                    \"dispatch_publish_failed\",\n",
@@ -472,19 +542,123 @@
    ]
   },
   {
-   "id": "f242321b3a1b7431",
+   "id": "eef5cbde7ada65e0",
    "kind": "conflict",
    "stem": "2026-12-24-web-pages-name-the-real-cause",
    "path": "backend/app/services/runner/command_relay.py",
    "released_commit": "1f0f6751154834cd6a9e37d7aad344c2a525a25a",
-   "resolved_commit": "228ef97fda2ffeeaccd91939337f812c2e8b5f4f",
-   "line": 292,
+   "resolved_commit": "ae644135c5c1305dea36bab4f6d2be173ef4f451",
+   "line": 311,
    "above": "                    )\n                    raise\n\n",
    "below": "        finally:\n            await release_pubsub(pubsub)\n\n",
    "before": "            raise RunnerCommandTimeoutError(runner_id, request_id, timeout_s)\n",
    "landed": "                while True:\n                    remaining = deadline - time.monotonic()\n                    if remaining <= 0:\n                        raise TimeoutError\n                    # Poll with a 1s cap so cancellation is responsive.\n                    wait_s = min(1.0, remaining)\n                    try:\n                        msg = await pubsub.get_message(timeout=wait_s)\n                    except RedisConnectionError as e:\n                        raise RunnerResponseLostError(\n                            runner_id, request_id, timeout_s\n                        ) from e\n                    if msg is None:\n                        continue\n                    if msg.get(\"type\") == \"subscribe\":\n                        if confirmed:\n                            # Waiting out the timeout for a response that may\n                            # already have been missed would only hide that.\n                            raise RunnerResponseLostError(\n                                runner_id, request_id, timeout_s\n                            )\n                        confirmed = True\n                    if msg.get(\"type\") != \"message\":\n                        continue\n                    try:\n                        data = msg[\"data\"]\n                        if isinstance(data, bytes | bytearray):\n                            data = data.decode(\"utf-8\")\n                        response = json.loads(data)\n                    except (TypeError, ValueError) as e:\n                        logger.warning(\n                            \"dispatch_response_parse_failed\",\n                            runner_id=runner_id,\n                            request_id=request_id,\n                            error=str(e),\n                        )\n                        continue\n                    if not isinstance(response, dict):\n                        continue\n                    if response.get(\"request_id\") == request_id:\n                        logger.debug(\n                            \"dispatch_response_matched\",\n                            runner_id=runner_id,\n                            request_id=request_id,\n                        )\n                        return response\n                    # Mismatched request_id \u2014 keep listening; the response is\n                    # for some other in-flight dispatcher.\n        except RunnerCommandTimeoutError:\n            raise\n        except TimeoutError as e:\n            raise RunnerCommandTimeoutError(runner_id, request_id, timeout_s) from e\n",
    "lane": "            raise RunnerCommandTimeoutError(runner_id, request_id, timeout_s)\n        except RunnerCommandTimeoutError:\n            # A ``TimeoutError`` is an ``OSError``; this one is not Redis's.\n            raise\n        except (RedisError, OSError) as e:\n            raise RunnerDispatchBusError(\n                runner_id,\n                request_id,\n                may_have_been_sent=may_have_been_sent,\n                cause=e,\n            ) from e\n",
-   "resolved": "                while True:\n                    remaining = deadline - time.monotonic()\n                    if remaining <= 0:\n                        raise TimeoutError\n                    # Poll with a 1s cap so cancellation is responsive.\n                    wait_s = min(1.0, remaining)\n                    try:\n                        msg = await pubsub.get_message(timeout=wait_s)\n                    except RedisConnectionError as e:\n                        raise RunnerResponseLostError(\n                            runner_id, request_id, timeout_s\n                        ) from e\n                    if msg is None:\n                        continue\n                    if msg.get(\"type\") == \"subscribe\":\n                        if confirmed:\n                            # Waiting out the timeout for a response that may\n                            # already have been missed would only hide that.\n                            raise RunnerResponseLostError(\n                                runner_id, request_id, timeout_s\n                            )\n                        confirmed = True\n                    if msg.get(\"type\") != \"message\":\n                        continue\n                    try:\n                        data = msg[\"data\"]\n                        if isinstance(data, bytes | bytearray):\n                            data = data.decode(\"utf-8\")\n                        response = json.loads(data)\n                    except (TypeError, ValueError) as e:\n                        logger.warning(\n                            \"dispatch_response_parse_failed\",\n                            runner_id=runner_id,\n                            request_id=request_id,\n                            error=str(e),\n                        )\n                        continue\n                    if not isinstance(response, dict):\n                        continue\n                    if response.get(\"request_id\") == request_id:\n                        logger.debug(\n                            \"dispatch_response_matched\",\n                            runner_id=runner_id,\n                            request_id=request_id,\n                        )\n                        return response\n                    # Mismatched request_id \u2014 keep listening; the response is\n                    # for some other in-flight dispatcher.\n        except RunnerCommandTimeoutError:\n            # A ``TimeoutError`` is an ``OSError``; this one is not Redis's.\n            raise\n        except TimeoutError as e:\n            raise RunnerCommandTimeoutError(runner_id, request_id, timeout_s) from e\n        except (RedisError, OSError) as e:\n            raise RunnerDispatchBusError(\n                runner_id,\n                request_id,\n                may_have_been_sent=may_have_been_sent,\n                cause=e,\n            ) from e\n",
+   "resolved": "                while True:\n                    remaining = deadline - time.monotonic()\n                    if remaining <= 0:\n                        raise TimeoutError\n                    # Poll with a 1s cap so cancellation is responsive.\n                    wait_s = min(1.0, remaining)\n                    try:\n                        msg = await pubsub.get_message(timeout=wait_s)\n                    except RedisConnectionError as e:\n                        raise RunnerResponseLostError(\n                            runner_id, request_id, timeout_s\n                        ) from e\n                    if msg is None:\n                        continue\n                    if msg.get(\"type\") == \"subscribe\":\n                        if confirmed:\n                            # Waiting out the timeout for a response that may\n                            # already have been missed would only hide that.\n                            raise RunnerResponseLostError(\n                                runner_id, request_id, timeout_s\n                            )\n                        confirmed = True\n                    if msg.get(\"type\") != \"message\":\n                        continue\n                    try:\n                        data = msg[\"data\"]\n                        if isinstance(data, bytes | bytearray):\n                            data = data.decode(\"utf-8\")\n                        response = json.loads(data)\n                    except (TypeError, ValueError) as e:\n                        logger.warning(\n                            \"dispatch_response_parse_failed\",\n                            runner_id=runner_id,\n                            request_id=request_id,\n                            error=str(e),\n                        )\n                        continue\n                    if not isinstance(response, dict):\n                        continue\n                    if response.get(\"request_id\") == request_id:\n                        logger.debug(\n                            \"dispatch_response_matched\",\n                            runner_id=runner_id,\n                            request_id=request_id,\n                        )\n                        return response\n                    # Mismatched request_id \u2014 keep listening; the response is\n                    # for some other in-flight dispatcher.\n        except RunnerCommandTimeoutError:\n            # A ``TimeoutError`` is an ``OSError``; this one is not Redis's.\n            raise\n        except TimeoutError as e:\n            if not may_have_been_sent:\n                raise RunnerCommandNotSentError(runner_id, request_id, timeout_s) from e\n            if pubsub.connection is None or not pubsub.connection.is_connected:\n                # Redis is still away, so a response could not have come through.\n                raise RunnerResponseLostError(runner_id, request_id, timeout_s) from e\n            raise RunnerCommandTimeoutError(runner_id, request_id, timeout_s) from e\n        except (RedisError, OSError) as e:\n            raise RunnerDispatchBusError(\n                runner_id,\n                request_id,\n                may_have_been_sent=may_have_been_sent,\n                cause=e,\n            ) from e\n",
+   "other_side": [
+    {
+     "commit": "25e7de8ffbe6c372e052f04650a0a8078070565e",
+     "subject": "fix: give Redis subscriptions their own pool, and stop losing events",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-web-redis-subscribers-share-the-command-pool-and-drop-events-while-idle"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "1b18ceca30f0cf90",
+   "kind": "outside",
+   "stem": "2026-12-24-web-pages-name-the-real-cause",
+   "path": "backend/app/services/runner_relay.py",
+   "released_commit": "1f0f6751154834cd6a9e37d7aad344c2a525a25a",
+   "resolved_commit": "ae644135c5c1305dea36bab4f6d2be173ef4f451",
+   "line": 441,
+   "above": "    the relay works across horizontally-scaled backend replicas.\n    \"\"\"\n    # Lazy imports keep the module import graph light.\n",
+   "below": "    from app.services.runner_websocket_manager import (\n        get_runner_websocket_manager,\n    )\n",
+   "before": "",
+   "landed": "",
+   "lane": "    from app.services.runner import RunnerCommandTimeoutError, RunnerDispatchBusError\n",
+   "resolved": "    from app.services.runner import (\n        RunnerCommandNotSentError,\n        RunnerCommandTimeoutError,\n        RunnerDispatchBusError,\n        RunnerResponseLostError,\n    )\n",
+   "other_side": [
+    {
+     "commit": "25e7de8ffbe6c372e052f04650a0a8078070565e",
+     "subject": "fix: give Redis subscriptions their own pool, and stop losing events",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-web-redis-subscribers-share-the-command-pool-and-drop-events-while-idle"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "84205b6c47c73559",
+   "kind": "outside",
+   "stem": "2026-12-24-web-pages-name-the-real-cause",
+   "path": "backend/app/services/runner_relay.py",
+   "released_commit": "1f0f6751154834cd6a9e37d7aad344c2a525a25a",
+   "resolved_commit": "ae644135c5c1305dea36bab4f6d2be173ef4f451",
+   "line": 588,
+   "above": "            timeout_s=timeout_s,\n            require_local_connection=False,\n        )\n",
+   "below": "    except RunnerCommandTimeoutError as e:\n        elapsed_ms = (time.monotonic() - started) * 1000.0\n        logger.error(\n",
+   "before": "",
+   "landed": "",
+   "lane": "",
+   "resolved": "    except RunnerCommandNotSentError as exc:\n        # This and the next are kinds of the timeout below, for the callers that\n        # answer 504 either way. Redis was away; the runner was not at fault.\n        return bus_failed(exc, \"no\")\n    except RunnerResponseLostError as exc:\n        return bus_failed(exc, \"unknown\")\n",
+   "other_side": [
+    {
+     "commit": "25e7de8ffbe6c372e052f04650a0a8078070565e",
+     "subject": "fix: give Redis subscriptions their own pool, and stop losing events",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-web-redis-subscribers-share-the-command-pool-and-drop-events-while-idle"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "6b48d58d00ad2d3a",
+   "kind": "outside",
+   "stem": "2026-12-24-web-pages-name-the-real-cause",
+   "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+   "released_commit": "1f0f6751154834cd6a9e37d7aad344c2a525a25a",
+   "resolved_commit": "ae644135c5c1305dea36bab4f6d2be173ef4f451",
+   "line": 20,
+   "above": "\nimport json\nfrom collections.abc import Sequence\n",
+   "below": "from typing import Any\nfrom unittest.mock import AsyncMock, MagicMock\n\n",
+   "before": "",
+   "landed": "",
+   "lane": "",
+   "resolved": "from types import SimpleNamespace\n",
+   "other_side": [
+    {
+     "commit": "25e7de8ffbe6c372e052f04650a0a8078070565e",
+     "subject": "fix: give Redis subscriptions their own pool, and stop losing events",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-web-redis-subscribers-share-the-command-pool-and-drop-events-while-idle"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "0cf9359969131c23",
+   "kind": "outside",
+   "stem": "2026-12-24-web-pages-name-the-real-cause",
+   "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+   "released_commit": "1f0f6751154834cd6a9e37d7aad344c2a525a25a",
+   "resolved_commit": "ae644135c5c1305dea36bab4f6d2be173ef4f451",
+   "line": 30,
+   "above": "\nfrom app.services.runner.command_relay import (\n    CommandRelayService,\n",
+   "below": "    RunnerCommandTimeoutError,\n    RunnerDispatchBusError,\n    RunnerNotConnectedError,\n",
+   "before": "",
+   "landed": "",
+   "lane": "",
+   "resolved": "    RunnerCommandNotSentError,\n",
    "other_side": [
     {
      "commit": "25e7de8ffbe6c372e052f04650a0a8078070565e",
@@ -503,8 +677,8 @@
    "stem": "2026-12-24-web-pages-name-the-real-cause",
    "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
    "released_commit": "1f0f6751154834cd6a9e37d7aad344c2a525a25a",
-   "resolved_commit": "228ef97fda2ffeeaccd91939337f812c2e8b5f4f",
-   "line": 32,
+   "resolved_commit": "ae644135c5c1305dea36bab4f6d2be173ef4f451",
+   "line": 34,
    "above": "    RunnerCommandTimeoutError,\n    RunnerDispatchBusError,\n    RunnerNotConnectedError,\n",
    "below": ")\n\npytestmark = pytest.mark.asyncio\n",
    "before": "",
@@ -524,19 +698,19 @@
    ]
   },
   {
-   "id": "4ba5a063277f4482",
+   "id": "ce123d01e43ccb75",
    "kind": "outside",
    "stem": "2026-12-24-web-pages-name-the-real-cause",
    "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
    "released_commit": "1f0f6751154834cd6a9e37d7aad344c2a525a25a",
-   "resolved_commit": "228ef97fda2ffeeaccd91939337f812c2e8b5f4f",
-   "line": 268,
-   "above": "\n\n@pytest.mark.parametrize(\n",
-   "below": ")\nasync def test_a_redis_failure_says_whether_the_request_can_have_been_sent(\n    fails_at: str, may_have_been_sent: bool, cause: Exception\n",
+   "resolved_commit": "ae644135c5c1305dea36bab4f6d2be173ef4f451",
+   "line": 52,
+   "above": "    def __init__(self, messages: Sequence[dict[str, Any] | None]) -> None:\n        self._messages = list(messages)\n        self.subscribed: list[str] = []\n",
+   "below": "        self.closed = False\n\n    async def subscribe(self, channel: str) -> None:\n",
    "before": "",
    "landed": "",
-   "lane": "    (\"fails_at\", \"may_have_been_sent\"),\n    [(\"subscribe\", False), (\"publish\", True), (\"get_message\", True)],\n)\n@pytest.mark.parametrize(\n    \"cause\",\n    [RedisConnectionError(\"Too many connections\"), OSError(\"connection reset\")],\n    ids=[\"redis-error\", \"os-error\"],\n",
-   "resolved": "    (\"fails_at\", \"may_have_been_sent\", \"cause\"),\n    [\n        (\"subscribe\", False, RedisConnectionError(\"Too many connections\")),\n        (\"subscribe\", False, OSError(\"connection reset\")),\n        (\"publish\", True, RedisConnectionError(\"Too many connections\")),\n        (\"publish\", True, OSError(\"connection reset\")),\n        # A connection lost here is a lost response: the next test.\n        (\"get_message\", True, RedisError(\"unexpected reply\")),\n        (\"get_message\", True, OSError(\"connection reset\")),\n    ],\n",
+   "lane": "",
+   "resolved": "        self.connection = SimpleNamespace(is_connected=True)\n",
    "other_side": [
     {
      "commit": "25e7de8ffbe6c372e052f04650a0a8078070565e",
@@ -550,19 +724,19 @@
    ]
   },
   {
-   "id": "94cf80a1f3e907af",
+   "id": "da59aed5bfb570e5",
    "kind": "outside",
    "stem": "2026-12-24-web-pages-name-the-real-cause",
    "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
    "released_commit": "1f0f6751154834cd6a9e37d7aad344c2a525a25a",
-   "resolved_commit": "228ef97fda2ffeeaccd91939337f812c2e8b5f4f",
-   "line": 309,
-   "above": "    assert pubsub.closed is True\n\n\n",
-   "below": "async def test_a_payload_that_cannot_be_serialised_is_not_a_redis_failure() -> None:\n    relay, _pubsub, publish = _make_relay(is_connected=True)\n\n",
+   "resolved_commit": "ae644135c5c1305dea36bab4f6d2be173ef4f451",
+   "line": 271,
+   "above": "\n\n@pytest.mark.parametrize(\n",
+   "below": ")\nasync def test_a_redis_failure_says_whether_the_request_can_have_been_sent(\n    fails_at: str, may_have_been_sent: bool, cause: Exception\n",
    "before": "",
    "landed": "",
-   "lane": "",
-   "resolved": "async def test_a_connection_lost_during_the_wait_is_a_lost_response(\n    monkeypatch: pytest.MonkeyPatch,\n) -> None:\n    relay, pubsub, publish = _make_relay(is_connected=True)\n    cause = RedisConnectionError(\"Connection closed by server.\")\n    monkeypatch.setattr(pubsub, \"get_message\", AsyncMock(side_effect=cause))\n\n    with pytest.raises(RunnerResponseLostError) as exc_info:\n        await relay.dispatch_and_wait(\n            \"55555555-5555-5555-5555-555555555555\",\n            {\"command\": \"x\"},\n            request_id=\"rid-lost\",\n            timeout_s=1.0,\n        )\n\n    assert exc_info.value.__cause__ is cause\n    publish.assert_awaited_once()\n    assert pubsub.closed is True\n\n\n",
+   "lane": "    (\"fails_at\", \"may_have_been_sent\"),\n    [(\"subscribe\", False), (\"publish\", True), (\"get_message\", True)],\n)\n@pytest.mark.parametrize(\n    \"cause\",\n    [RedisConnectionError(\"Too many connections\"), OSError(\"connection reset\")],\n    ids=[\"redis-error\", \"os-error\"],\n",
+   "resolved": "    (\"fails_at\", \"may_have_been_sent\", \"cause\"),\n    [\n        (\"subscribe\", False, RedisConnectionError(\"Too many connections\")),\n        (\"subscribe\", False, OSError(\"connection reset\")),\n        (\"publish\", True, RedisConnectionError(\"Too many connections\")),\n        (\"publish\", True, OSError(\"connection reset\")),\n        # A lost connection is a lost response here: see the tests below.\n        (\"get_message\", True, RedisError(\"unexpected reply\")),\n        (\"get_message\", True, OSError(\"connection reset\")),\n    ],\n    ids=[\n        \"subscribe-redis-error\",\n        \"subscribe-os-error\",\n        \"publish-redis-error\",\n        \"publish-os-error\",\n        \"wait-redis-error\",\n        \"wait-os-error\",\n    ],\n",
    "other_side": [
     {
      "commit": "25e7de8ffbe6c372e052f04650a0a8078070565e",
@@ -574,6 +748,96 @@
      "side": "landed"
     }
    ]
+  },
+  {
+   "id": "372ee923e56c9c0c",
+   "kind": "outside",
+   "stem": "2026-12-24-web-pages-name-the-real-cause",
+   "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+   "released_commit": "1f0f6751154834cd6a9e37d7aad344c2a525a25a",
+   "resolved_commit": "ae644135c5c1305dea36bab4f6d2be173ef4f451",
+   "line": 320,
+   "above": "    assert pubsub.closed is True\n\n\n",
+   "below": "async def test_a_payload_that_cannot_be_serialised_is_not_a_redis_failure() -> None:\n    relay, _pubsub, publish = _make_relay(is_connected=True)\n\n",
+   "before": "",
+   "landed": "",
+   "lane": "",
+   "resolved": "async def _dispatch_that_times_out(\n    relay: CommandRelayService, timeout_s: float = 5.0\n) -> BaseException:\n    with pytest.raises(RunnerCommandTimeoutError) as exc_info:\n        await relay.dispatch_and_wait(\n            \"55555555-5555-5555-5555-555555555555\",\n            {\"command\": \"x\"},\n            request_id=\"rid-timeout\",\n            timeout_s=timeout_s,\n        )\n    return exc_info.value\n\n\nasync def test_a_subscription_redis_does_not_accept_was_not_sent(\n    monkeypatch: pytest.MonkeyPatch,\n) -> None:\n    relay, pubsub, publish = _make_relay(is_connected=True)\n    monkeypatch.setattr(pubsub, \"subscribe\", AsyncMock(side_effect=TimeoutError))\n\n    error = await _dispatch_that_times_out(relay)\n\n    assert type(error) is RunnerCommandNotSentError\n    assert \"the request was not sent\" in str(error)\n    publish.assert_not_awaited()\n    assert pubsub.closed is True\n\n\nasync def test_a_connection_lost_during_the_wait_is_a_lost_response(\n    monkeypatch: pytest.MonkeyPatch,\n) -> None:\n    relay, pubsub, publish = _make_relay(is_connected=True)\n    cause = RedisConnectionError(\"Connection closed by server.\")\n    monkeypatch.setattr(pubsub, \"get_message\", AsyncMock(side_effect=cause))\n\n    error = await _dispatch_that_times_out(relay)\n\n    assert type(error) is RunnerResponseLostError\n    assert error.__cause__ is cause\n    publish.assert_awaited_once()\n    assert pubsub.closed is True\n\n\n@pytest.mark.parametrize(\n    (\"redis_is_back\", \"expected\"),\n    [(False, RunnerResponseLostError), (True, RunnerCommandTimeoutError)],\n)\nasync def test_a_wait_that_ends_while_redis_is_away_is_a_lost_response(\n    redis_is_back: bool, expected: type[Exception]\n) -> None:\n    \"\"\"The client is still reconnecting then, so no error came out of the wait.\"\"\"\n    relay, pubsub, publish = _make_relay(is_connected=True)\n    pubsub.connection.is_connected = redis_is_back\n\n    assert type(await _dispatch_that_times_out(relay, timeout_s=0.1)) is expected\n    publish.assert_awaited_once()\n\n\n",
+   "other_side": [
+    {
+     "commit": "25e7de8ffbe6c372e052f04650a0a8078070565e",
+     "subject": "fix: give Redis subscriptions their own pool, and stop losing events",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-web-redis-subscribers-share-the-command-pool-and-drop-events-while-idle"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "65b0e9a9f5618387",
+   "kind": "outside",
+   "stem": "2026-12-24-web-pages-name-the-real-cause",
+   "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+   "released_commit": "1f0f6751154834cd6a9e37d7aad344c2a525a25a",
+   "resolved_commit": "ae644135c5c1305dea36bab4f6d2be173ef4f451",
+   "line": 32,
+   "above": "\nfrom __future__ import annotations\n\n",
+   "below": "import base64\nfrom types import SimpleNamespace\nfrom unittest.mock import AsyncMock, MagicMock\n",
+   "before": "",
+   "landed": "",
+   "lane": "",
+   "resolved": "import asyncio\n",
+   "other_side": []
+  },
+  {
+   "id": "1ce24c83b8446fd4",
+   "kind": "outside",
+   "stem": "2026-12-24-web-pages-name-the-real-cause",
+   "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+   "released_commit": "1f0f6751154834cd6a9e37d7aad344c2a525a25a",
+   "resolved_commit": "ae644135c5c1305dea36bab4f6d2be173ef4f451",
+   "line": 43,
+   "above": "from redis.exceptions import ConnectionError as RedisConnectionError\n\nfrom app.api.v1.endpoints import device_bridge_ws\n",
+   "below": "from app.core.refusal import RefusalHTTPException\nfrom app.services import runner_relay\nfrom app.services.runner import (\n",
+   "before": "",
+   "landed": "",
+   "lane": "",
+   "resolved": "from app.config.redis_config import RedisConfig\nfrom app.core import redis_pubsub\nfrom app.core.config import settings\n",
+   "other_side": []
+  },
+  {
+   "id": "ac01acaf4741a008",
+   "kind": "outside",
+   "stem": "2026-12-24-web-pages-name-the-real-cause",
+   "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+   "released_commit": "1f0f6751154834cd6a9e37d7aad344c2a525a25a",
+   "resolved_commit": "ae644135c5c1305dea36bab4f6d2be173ef4f451",
+   "line": 48,
+   "above": "from app.core.config import settings\nfrom app.core.refusal import RefusalHTTPException\nfrom app.services import runner_relay\n",
+   "below": "\nDEVICE_ID = \"11111111-1111-1111-1111-111111111111\"\nUSER_ID = \"22222222-2222-2222-2222-222222222222\"\n",
+   "before": "",
+   "landed": "",
+   "lane": "from app.services.runner import RunnerCommandTimeoutError, RunnerDispatchBusError\n",
+   "resolved": "from app.services.runner import (\n    CommandRelayService,\n    RunnerCommandTimeoutError,\n    RunnerDispatchBusError,\n)\nfrom tests._stand_in_redis import stand_in_redis\n",
+   "other_side": []
+  },
+  {
+   "id": "72cf51d0c3233730",
+   "kind": "outside",
+   "stem": "2026-12-24-web-pages-name-the-real-cause",
+   "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+   "released_commit": "1f0f6751154834cd6a9e37d7aad344c2a525a25a",
+   "resolved_commit": "ae644135c5c1305dea36bab4f6d2be173ef4f451",
+   "line": 1044,
+   "above": "    assert _origins(response) == [b\"web\"]\n\n\n",
+   "below": "@pytest.mark.asyncio\n@pytest.mark.parametrize(\n    (\"dispatch\", \"target\"),\n",
+   "before": "",
+   "landed": "",
+   "lane": "",
+   "resolved": "@pytest.mark.asyncio\n@pytest.mark.parametrize(\n    (\"redis_goes\", \"timeout_ms\", \"status\", \"discriminator\", \"reached\"),\n    [\n        (\"before the subscribe\", 10_000, 502, \"relay_bus_unavailable\", \"no\"),\n        (\"during the wait\", 10_000, 502, \"relay_bus_unavailable\", \"unknown\"),\n        (\"for the whole wait\", 2_000, 502, \"relay_bus_unavailable\", \"unknown\"),\n        (\"nowhere\", 2_000, 504, \"runner_reply_timeout\", \"unknown\"),\n    ],\n)\nasync def test_a_redis_that_is_away_is_not_a_runner_that_is_silent(\n    monkeypatch, redis_goes, timeout_ms, status, discriminator, reached\n):\n    \"\"\"Runs the real dispatch, which reports each of these as a kind of timeout.\"\"\"\n    monkeypatch.setattr(device_bridge_ws, \"_RELAY_TIMEOUT_MS_DEFAULT\", timeout_ms)\n    async with stand_in_redis() as server:\n        monkeypatch.setattr(settings, \"REDIS_URL\", server.url)\n        await RedisConfig.close()\n        try:\n            client = await RedisConfig.get_client()\n            relay = CommandRelayService(\n                client, await RedisConfig.get_subscriber_client(), registry=MagicMock()\n            )\n            publish, published = client.publish, asyncio.Event()\n\n            async def publish_and_tell(*args):\n                await publish(*args)\n                published.set()\n\n            monkeypatch.setattr(client, \"publish\", publish_and_tell)\n            if redis_goes == \"before the subscribe\":\n                monkeypatch.setattr(redis_pubsub, \"SUBSCRIBE_TIMEOUT_SECONDS\", 0.3)\n                server.stop()\n            relayed = asyncio.create_task(\n                _relay(monkeypatch, dispatch=relay.dispatch_and_wait)\n            )\n            if redis_goes in (\"during the wait\", \"for the whole wait\"):\n                await asyncio.wait_for(published.wait(), 5)\n                server.stop()\n            if redis_goes == \"during the wait\":\n                await server.start()\n            response = await relayed\n        finally:\n            await RedisConfig.close()\n\n    assert response.status_code == status\n    body = _body(response)\n    assert body[\"refusal\"][\"discriminator\"] == discriminator\n    assert body[\"reached_runner\"] == reached\n\n\n",
+   "other_side": []
   },
   {
    "id": "b0c8c0baf979b723",
@@ -581,7 +845,7 @@
    "stem": "2026-12-24-web-pages-name-the-real-cause",
    "path": "backend/tests/test_refusal_ratchet.py",
    "released_commit": "1f0f6751154834cd6a9e37d7aad344c2a525a25a",
-   "resolved_commit": "228ef97fda2ffeeaccd91939337f812c2e8b5f4f",
+   "resolved_commit": "ae644135c5c1305dea36bab4f6d2be173ef4f451",
    "line": 102,
    "above": "#: ``endpoints/task_runs.py`` became the two in ``_owned_task_run_id``, and four\n#: new bare refusals came in (``endpoints/error_monitor.py`` 1 and the\n#: ``services/task_run`` modules 3). A de-duplication, not a conversion.\n",
    "below": "\nAPP_DIR = Path(__file__).resolve().parent.parent / \"app\"\n\n",
@@ -607,7 +871,7 @@
    "stem": "2026-12-27-twin-map-row-for-real-user-observation",
    "path": "frontend/src/app/(app)/digital-twin/_lib/subspaces.manifest.json",
    "released_commit": "0a834ff24f7d2f921280b0453dca9b217f508ef4",
-   "resolved_commit": "7bd12def3306d1ed03987507225f5138992f6727",
+   "resolved_commit": "cb43806aa6db441bd66d00280275a7e74f4843a3",
    "line": 2,
    "above": "{\n",
    "below": "  \"subspaces\": [\n    {\n      \"id\": \"dom\",\n",
@@ -627,7 +891,7 @@
      "side": "landed"
     },
     {
-     "commit": "4433654c8e6b638e98ff9979bc0e1b2eba74394d",
+     "commit": "28861227371ca0a58d82abe3246528f7f0b32e0f",
      "subject": "feat: the merge pages name every state and say what they could not read",
      "pull_request": null,
      "plans": [
@@ -653,7 +917,7 @@
    "stem": "2026-12-27-followup-qontinui-web-written-claims-twin-map-row",
    "path": "frontend/src/app/(app)/digital-twin/_lib/subspaces.manifest.json",
    "released_commit": "653193836e896868aab330acef96e62adcca8acb",
-   "resolved_commit": "af2356ce53a7f01608cfd0d9651747edba317f64",
+   "resolved_commit": "6b12f45b347a7f5bfd667cec469a338b8ed33abb",
    "line": 2,
    "above": "{\n",
    "below": "  \"subspaces\": [\n    {\n      \"id\": \"dom\",\n",
@@ -673,7 +937,7 @@
      "side": "landed"
     },
     {
-     "commit": "7bd12def3306d1ed03987507225f5138992f6727",
+     "commit": "cb43806aa6db441bd66d00280275a7e74f4843a3",
      "subject": "feat(digital-twin): add the real-user observation row to the Twin map",
      "pull_request": null,
      "plans": [
@@ -699,7 +963,7 @@
    "stem": "2026-12-27-twin-map-row-for-published-parity",
    "path": "frontend/src/app/(app)/digital-twin/_lib/twin-aspects.test.ts",
    "released_commit": "0fe86d59c2bbbc4fd2c672e2515bb442df5aa729",
-   "resolved_commit": "0044821134b1fd593f3b04970e796322b2b66bce",
+   "resolved_commit": "c906beedbac52b71aba4e888f203fe6b96f60559",
    "line": 202,
    "above": "    const f = figures(\"environment\", probeRead());\n    expect(f.observed).toMatchObject({ state: \"known\", value: \"2 of 3\" });\n    expect(f.observed.state === \"known\" && f.observed.detail).toMatch(\n",
    "below": "    );\n    expect(f.coverage).toMatchObject({ state: \"known\", value: \"80%\" });\n    expect(f.staleness).toMatchObject({\n",
@@ -726,7 +990,7 @@
    "stem": "2026-12-27-followup-qontinui-web-vitest-local-worker-cap",
    "path": "frontend/vitest.config.ts",
    "released_commit": "24d9301d9d4f79acdc9f6c6bd7027faef8b23b45",
-   "resolved_commit": "22f5b546235fb1d1f42c3cab968046b772ee4524",
+   "resolved_commit": "921f458f53c966ecdc0b1577d14309507b52c1c7",
    "line": 33,
    "above": "    : \"./src/cloud-absent\"\n);\n\n",
    "below": "export default defineConfig({\n  // `presentationReadiness()` arms the end-of-run step that fails a run which\n  // executes the readiness test without proving every presentation-ready\n",
@@ -752,7 +1016,7 @@
    "stem": "2026-12-27-followup-qontinui-web-vitest-local-worker-cap",
    "path": "frontend/vitest.config.ts",
    "released_commit": "24d9301d9d4f79acdc9f6c6bd7027faef8b23b45",
-   "resolved_commit": "22f5b546235fb1d1f42c3cab968046b772ee4524",
+   "resolved_commit": "921f458f53c966ecdc0b1577d14309507b52c1c7",
    "line": 71,
    "above": "    // Heavy component test files (e.g. workflow-canvas/auto-layout, nodes) do the\n    // same work but wall-clock-slower under parallel CPU contention, so vitest's\n    // 5s DEFAULT testTimeout flakes them on full-suite runs while they pass in\n",
    "below": "    setupFiles: [\"./src/test/setup.ts\"],\n    include: [\n      \"src/**/*.{test,spec}.{ts,tsx}\",\n",
@@ -771,10 +1035,42 @@
      "side": "landed"
     }
    ]
+  },
+  {
+   "id": "13aea57fc51d8f37",
+   "kind": "conflict",
+   "stem": "2026-09-25-fleet-worktree-slots-hang-mechanism-and-safe-reland",
+   "path": "backend/tests/fixtures/operations_openapi.sha256",
+   "released_commit": "e2e2935625f32478302978539c92c9f1724b0208",
+   "resolved_commit": "c51ae294e564c678028aea20793b0f69d3baed7b",
+   "line": 1,
+   "above": "",
+   "below": "",
+   "before": "2f0da80dcad56ad64bd898592d96c03fb099bc9b79411c085164078b0342f293\n",
+   "landed": "bc5f3f3530292396b1111c0acb5e7533238d0c185ef9bbff1b3fb72e4e67810b\n",
+   "lane": "4d88674e5efb2221cfed4fe19ab6dc6f634a4499286878a45e1b0a0e30f5a498\n",
+   "resolved": "cdb8363aa87cb74175d756fc1b7746a136d67c90a09cd5da17344326a61fab06\n",
+   "generator": "generator could not run (rc=1): Creating virtualenv backend-_VqJTm_v-py3.13 in /data/qontinui/scratch/.claude-lukas/lane-generate-8alm424k/.venvs\nTraceback (most recent call last):\n  File \"/home/jspinak/.local/bin/pytest\", line 5, in <module>\n    from pytest import console_main\nModuleNotFoundError: No module named 'pytest' (twice)",
+   "other_side": [
+    {
+     "commit": "a64b7099c554bc5b0026927675f60f57bfa1d4a9",
+     "subject": "feat(coord-schema): mdroles_02 renames dispatch role bench to testbed (+6 more commits)",
+     "pull_request": null,
+     "plans": [],
+     "side": "landed"
+    }
+   ]
   }
  ],
  "hints": {
   "missing_lines": [
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "main",
+    "line": "                ``timeout_s``, or Redis did not accept the subscription.",
+    "need": 1,
+    "have": 0
+   },
    {
     "file": "backend/app/services/runner/command_relay.py",
     "side": "main",
@@ -805,6 +1101,20 @@
    },
    {
     "file": "backend/app/services/runner/command_relay.py",
+    "side": "main",
+    "line": "            f\"Redis reconnected during request {self.request_id!s} to runner \"",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "main",
+    "line": "            f\"{self.runner_id!s}; the response may be lost\"",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
     "side": "original",
     "line": "            may_have_been_sent = True",
     "need": 1,
@@ -814,6 +1124,20 @@
     "file": "backend/app/services/runner/command_relay.py",
     "side": "main",
     "line": "            redis.exceptions.ConnectionError: Redis dropped the connection",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "main",
+    "line": "    \"\"\"Raised when Redis reconnected while a dispatch waited for its response.",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "original",
+    "line": "    \"\"\"Raised when Redis, the bus of a dispatch, fails under it.",
     "need": 1,
     "have": 0
    },
@@ -869,6 +1193,18 @@
    {
     "file": "backend/app/services/runner/command_relay.py",
     "side": "successor",
+    "line": "                # Redis is still away, so a response could not have come through.",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "successor",
+    "line": "                ``RunnerCommandTimeoutError``.",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "successor",
     "line": "                ``may_have_been_sent`` says whether the command can have left.",
     "why": "glue: a line neither side wrote"
    },
@@ -881,7 +1217,127 @@
    {
     "file": "backend/app/services/runner/command_relay.py",
     "side": "successor",
+    "line": "                raise RunnerCommandNotSentError(runner_id, request_id, timeout_s) from e",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "successor",
+    "line": "                raise RunnerResponseLostError(runner_id, request_id, timeout_s) from e",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "successor",
+    "line": "                time, so nothing was sent. A kind of",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "successor",
+    "line": "            RunnerCommandNotSentError: Redis did not accept the subscription in",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "successor",
     "line": "            RunnerDispatchBusError: Redis failed in any other way;",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "successor",
+    "line": "            f\"Redis did not accept a subscription for request {self.request_id!s}; \"",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "successor",
+    "line": "            f\"The Redis connection was lost during request {self.request_id!s} \"",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "successor",
+    "line": "            f\"the request was not sent to runner {self.runner_id!s}\"",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "successor",
+    "line": "            f\"to runner {self.runner_id!s}; the response may be lost\"",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "successor",
+    "line": "            if not may_have_been_sent:",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "successor",
+    "line": "            if pubsub.connection is None or not pubsub.connection.is_connected:",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "successor",
+    "line": "        return (",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "successor",
+    "line": "    \"\"\"",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "successor",
+    "line": "    \"\"\"Raised when Redis did not accept the subscription of a dispatch in time.",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "successor",
+    "line": "    \"\"\"Raised when Redis, the bus of a dispatch, fails under it with an error.",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "successor",
+    "line": "    \"\"\"Raised when a dispatch lost its Redis connection while it waited.",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "successor",
+    "line": "    A Redis that is away shows as a kind of ``RunnerCommandTimeoutError``",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "successor",
+    "line": "    The command was not published, so the runner did not get it.",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "successor",
+    "line": "    def __str__(self) -> str:",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "successor",
+    "line": "    instead, because the subscriber client keeps trying to reach it.",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/app/services/runner/command_relay.py",
+    "side": "successor",
+    "line": "class RunnerCommandNotSentError(RunnerCommandTimeoutError):",
     "why": "glue: a line neither side wrote"
    },
    {
@@ -902,6 +1358,12 @@
    "why": "",
    "hits": [
     {
+     "shape": 5,
+     "path": "backend/tests/fixtures/operations_openapi.sha256",
+     "key": "golden",
+     "detail": "golden file content matches no source's version"
+    },
+    {
      "shape": 1,
      "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
      "key": "line:<top-level>:\"cause\",",
@@ -912,12 +1374,6 @@
      "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
      "key": "line:<top-level>:(\"fails_at\", \"may_have_been_sent\"),",
      "detail": "line added by #1 missing from test <top-level>: (\"fails_at\", \"may_have_been_sent\"),"
-    },
-    {
-     "shape": 1,
-     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
-     "key": "line:<top-level>:@pytest.mark.parametrize(",
-     "detail": "line added by #1 missing from test <top-level>: @pytest.mark.parametrize("
     },
     {
      "shape": 1,
@@ -936,6 +1392,42 @@
      "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
      "key": "line:<top-level>:ids=[\"redis-error\", \"os-error\"],",
      "detail": "line added by #1 missing from test <top-level>: ids=[\"redis-error\", \"os-error\"],"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:\"publish-os-error\",",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: \"publish-os-error\","
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:\"publish-redis-error\",",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: \"publish-redis-error\","
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:\"subscribe-os-error\",",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: \"subscribe-os-error\","
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:\"subscribe-redis-error\",",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: \"subscribe-redis-error\","
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:\"wait-os-error\",",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: \"wait-os-error\","
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:\"wait-redis-error\",",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: \"wait-redis-error\","
     },
     {
      "shape": 2,
@@ -970,6 +1462,12 @@
     {
      "shape": 2,
      "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:(\"redis_is_back\", \"expected\"),",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: (\"redis_is_back\", \"expected\"),"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
      "key": "added:<top-level>:(\"subscribe\", False, OSError(\"connection reset\")),",
      "detail": "line no source wrote, and not an assertion, in <top-level>: (\"subscribe\", False, OSError(\"connection reset\")),"
     },
@@ -982,8 +1480,20 @@
     {
      "shape": 2,
      "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:) -> BaseException:",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: ) -> BaseException:"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
      "key": "added:<top-level>:) -> None:",
      "detail": "line no source wrote, and not an assertion, in <top-level>: ) -> None:"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:RunnerCommandNotSentError,",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: RunnerCommandNotSentError,"
     },
     {
      "shape": 2,
@@ -994,8 +1504,44 @@
     {
      "shape": 2,
      "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:[(False, RunnerResponseLostError), (True, RunnerCommandTimeoutError)],",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: [(False, RunnerResponseLostError), (True, RunnerCommandTimeoutError)],"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:async def _dispatch_that_times_out(",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: async def _dispatch_that_times_out("
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
      "key": "added:<top-level>:async def test_a_connection_lost_during_the_wait_is_a_lost_response(",
      "detail": "line no source wrote, and not an assertion, in <top-level>: async def test_a_connection_lost_during_the_wait_is_a_lost_response("
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:async def test_a_subscription_redis_does_not_accept_was_not_sent(",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: async def test_a_subscription_redis_does_not_accept_was_not_sent("
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:async def test_a_wait_that_ends_while_redis_is_away_is_a_lost_response(",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: async def test_a_wait_that_ends_while_redis_is_away_is_a_lost_response("
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:from types import SimpleNamespace",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: from types import SimpleNamespace"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:ids=[",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: ids=["
     },
     {
      "shape": 2,
@@ -1004,10 +1550,172 @@
      "detail": "line no source wrote, and not an assertion, in <top-level>: monkeypatch: pytest.MonkeyPatch,"
     },
     {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:redis_is_back: bool, expected: type[Exception]",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: redis_is_back: bool, expected: type[Exception]"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:relay: CommandRelayService, timeout_s: float = 5.0",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: relay: CommandRelayService, timeout_s: float = 5.0"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:_FakePubSub.__init__:self.connection = SimpleNamespace(is_connected=True)",
+     "detail": "line no source wrote, and not an assertion, in _FakePubSub.__init__: self.connection = SimpleNamespace(is_connected=True)"
+    },
+    {
      "shape": 4,
      "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
-     "key": "threshold:('timeout_s=#,', 8):(1.0,)",
-     "detail": "timeout/threshold no source wrote: timeout_s=#, [occurrence 9] = (1.0,)"
+     "key": "threshold:('assert type(await _dispatch_that_times_out(relay, timeout_s=#)) is expected', 0):(0.1,)",
+     "detail": "timeout/threshold no source wrote: assert type(await _dispatch_that_times_out(relay, timeout_s=#)) is expected [occurrence 1] = (0.1,)"
+    },
+    {
+     "shape": 4,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "threshold:('relay: CommandRelayService, timeout_s: float = #', 0):(5.0,)",
+     "detail": "timeout/threshold no source wrote: relay: CommandRelayService, timeout_s: float = # [occurrence 1] = (5.0,)"
+    },
+    {
+     "shape": 1,
+     "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+     "key": "line:<top-level>:from app.services.runner import RunnerCommandTimeoutError, RunnerDispatchBusError",
+     "detail": "line added by #1 missing from test <top-level>: from app.services.runner import RunnerCommandTimeoutError, RunnerDispatchBusError"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+     "key": "added:<top-level>:(\"before the subscribe\", 10_000, 502, \"relay_bus_unavailable\", \"no\"),",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: (\"before the subscribe\", 10_000, 502, \"relay_bus_unavailable\", \"no\"),"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+     "key": "added:<top-level>:(\"during the wait\", 10_000, 502, \"relay_bus_unavailable\", \"unknown\"),",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: (\"during the wait\", 10_000, 502, \"relay_bus_unavailable\", \"unknown\"),"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+     "key": "added:<top-level>:(\"for the whole wait\", 2_000, 502, \"relay_bus_unavailable\", \"unknown\"),",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: (\"for the whole wait\", 2_000, 502, \"relay_bus_unavailable\", \"unknown\"),"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+     "key": "added:<top-level>:(\"nowhere\", 2_000, 504, \"runner_reply_timeout\", \"unknown\"),",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: (\"nowhere\", 2_000, 504, \"runner_reply_timeout\", \"unknown\"),"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+     "key": "added:<top-level>:(\"redis_goes\", \"timeout_ms\", \"status\", \"discriminator\", \"reached\"),",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: (\"redis_goes\", \"timeout_ms\", \"status\", \"discriminator\", \"reached\"),"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+     "key": "added:<top-level>:):",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: ):"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+     "key": "added:<top-level>:@pytest.mark.asyncio",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: @pytest.mark.asyncio"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+     "key": "added:<top-level>:@pytest.mark.parametrize(",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: @pytest.mark.parametrize("
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+     "key": "added:<top-level>:CommandRelayService,",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: CommandRelayService,"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+     "key": "added:<top-level>:RunnerCommandTimeoutError,",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: RunnerCommandTimeoutError,"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+     "key": "added:<top-level>:RunnerDispatchBusError,",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: RunnerDispatchBusError,"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+     "key": "added:<top-level>:async def test_a_redis_that_is_away_is_not_a_runner_that_is_silent(",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: async def test_a_redis_that_is_away_is_not_a_runner_that_is_silent("
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+     "key": "added:<top-level>:from app.config.redis_config import RedisConfig",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: from app.config.redis_config import RedisConfig"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+     "key": "added:<top-level>:from app.core import redis_pubsub",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: from app.core import redis_pubsub"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+     "key": "added:<top-level>:from app.core.config import settings",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: from app.core.config import settings"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+     "key": "added:<top-level>:from app.services.runner import (",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: from app.services.runner import ("
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+     "key": "added:<top-level>:from tests._stand_in_redis import stand_in_redis",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: from tests._stand_in_redis import stand_in_redis"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+     "key": "added:<top-level>:import asyncio",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: import asyncio"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+     "key": "added:<top-level>:monkeypatch, redis_goes, timeout_ms, status, discriminator, reached",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: monkeypatch, redis_goes, timeout_ms, status, discriminator, reached"
+    },
+    {
+     "shape": 4,
+     "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+     "key": "threshold:('(\"nowhere\", #, #, \"runner_reply_timeout\", \"unknown\"),', 0):(2000.0, 504.0)",
+     "detail": "timeout/threshold no source wrote: (\"nowhere\", #, #, \"runner_reply_timeout\", \"unknown\"), [occurrence 1] = (2000.0, 504.0)"
+    },
+    {
+     "shape": 4,
+     "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+     "key": "threshold:('await asyncio.wait_for(published.wait(), #)', 0):(5.0,)",
+     "detail": "timeout/threshold no source wrote: await asyncio.wait_for(published.wait(), #) [occurrence 1] = (5.0,)"
+    },
+    {
+     "shape": 4,
+     "path": "backend/tests/test_device_bridge_runner_proxy_relay.py",
+     "key": "threshold:('monkeypatch.setattr(redis_pubsub, \"SUBSCRIBE_TIMEOUT_SECONDS\", #)', 0):(0.3,)",
+     "detail": "timeout/threshold no source wrote: monkeypatch.setattr(redis_pubsub, \"SUBSCRIBE_TIMEOUT_SECONDS\", #) [occurrence 1] = (0.3,)"
     },
     {
      "shape": 1,

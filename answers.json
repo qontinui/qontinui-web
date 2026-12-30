@@ -1,17 +1,33 @@
 {
  "schema": "lane-resolution-answers/1",
- "reviewer": "",
- "arm": "",
+ "reviewer": "code-reviewer-web2854-conflict3-round1",
+ "arm": "code-reviewer",
  "answers": {
   "c171fb9210987725": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The comment records why the data row moved to the process twin (2.12.0) and why the test row names the test-evidence model (2.13.0), and the version is the highest one, 2.13.0.",
+   "lane_needs": "The comment records that the descriptions of queue and merge_train now say which queue they mean (entry 2.9.0), without raising the version.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "none: no test reads the $comment, and frontend/src/app/(app)/digital-twin/_lib/twin-plans.test.ts only asks for a version of at least 2.2 (with every entry after 2.11.0 and the version taken back, all 729 tests I ran still passed)"
   },
   "ccc6cbcba51f1199": {
+   "verdict": "accept",
+   "landed_needs": "The page takes its 30 s row clock and the label that ticks by itself from ../_shared/agoClock, so the rows are not redrawn every second.",
+   "lane_needs": "The page takes its health colour from prsHealthLevel, so a status nobody knows turns it amber and never green.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "frontend/src/app/(app)/admin/coord/prs/page.clock.test.tsx (\"the 1 s label clock never redraws the rows; the 30 s one does\"): it fails without either side's import"
+  },
+  "3ff41961a318b92d": {
+   "verdict": "accept",
+   "landed_needs": "fetchVerificationMetrics takes HttpOptions, so an overview view can name its project on the request.",
+   "lane_needs": "The names of the refusal-origin header come from lib/errors/response-headers, which the HTTP client can import too, and are no longer defined in this file.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "frontend/src/lib/api/operations/coordVerification.test.ts for the lane's import (5 of 14 fail without it); the landed one is a type only, and npm run type-check notices its loss (TS2304)"
+  },
+  "3f07c809d4f76018": {
    "verdict": "",
    "landed_needs": "",
    "lane_needs": "",
@@ -19,7 +35,23 @@
    "lane_kept": "",
    "test": ""
   },
-  "3ff41961a318b92d": {
+  "0bf7f73a36904a3f": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "b8fb4ac5982fe0b5": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "5ece1fa6b4d685ab": {
    "verdict": "",
    "landed_needs": "",
    "lane_needs": "",
@@ -28,14 +60,22 @@
    "test": ""
   },
   "f4b78f8ebfa241d9": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The publish sits inside the timeout block that covers subscribe, publish and wait, so a line before it needs that block's indentation.",
+   "lane_needs": "From the publish on, a failure must say that the command may have left, so the flag is set right before the publish.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/services/runner/test_dispatch_and_wait.py::test_a_redis_failure_says_whether_the_request_can_have_been_sent"
   },
   "f94f6aca7474bbd9": {
+   "verdict": "accept",
+   "landed_needs": "RedisConnectionError is what a lost connection raises, and it ends the wait as a lost response.",
+   "lane_needs": "RedisError is the base class of RunnerDispatchBusError and, with OSError, what the dispatch turns into it.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/services/runner/test_dispatch_and_wait.py::test_a_connection_lost_during_the_wait_is_a_lost_response for the landed import, backend/tests/services/runner/test_dispatch_and_wait.py::test_a_redis_failure_says_whether_the_request_can_have_been_sent for the lane's"
+  },
+  "4cf10714f3e4c35d": {
    "verdict": "",
    "landed_needs": "",
    "lane_needs": "",
@@ -43,15 +83,7 @@
    "lane_kept": "",
    "test": ""
   },
-  "b040ca20a4f2a011": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
-  },
-  "c2fc08db7192a649": {
+  "8749787907c82a6e": {
    "verdict": "",
    "landed_needs": "",
    "lane_needs": "",
@@ -60,14 +92,22 @@
    "test": ""
   },
   "ce0a89e691d3923c": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The subscription comes from the subscriber client, and the deadline starts before the subscribe, so the subscribe counts against the timeout.",
+   "lane_needs": "may_have_been_sent starts as False, because nothing is published up to and including the subscribe.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_redis_subscriptions_survive.py::test_every_subscription_comes_from_the_subscriber_client for the landed lines, backend/tests/services/runner/test_dispatch_and_wait.py::test_a_redis_failure_says_whether_the_request_can_have_been_sent for the lane's"
   },
   "f0ea7916b249e35a": {
+   "verdict": "accept",
+   "landed_needs": "asyncio.timeout covers subscribe and wait, and the subscribe goes through the shared helper with a bound of its own, because the subscriber client retries for as long as Redis is away.",
+   "lane_needs": "In this block the lane adds only the line that sets may_have_been_sent before the publish, which the result carries as item 4.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_redis_subscriptions_survive.py::test_subscribing_and_listening_go_through_the_shared_helpers for the landed lines, backend/tests/services/runner/test_dispatch_and_wait.py::test_a_redis_failure_says_whether_the_request_can_have_been_sent for the lane's"
+  },
+  "eef5cbde7ada65e0": {
    "verdict": "",
    "landed_needs": "",
    "lane_needs": "",
@@ -75,7 +115,31 @@
    "lane_kept": "",
    "test": ""
   },
-  "f242321b3a1b7431": {
+  "1b18ceca30f0cf90": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "84205b6c47c73559": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "6b48d58d00ad2d3a": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "0cf9359969131c23": {
    "verdict": "",
    "landed_needs": "",
    "lane_needs": "",
@@ -84,6 +148,14 @@
    "test": ""
   },
   "2c8e7f24e57588ca": {
+   "verdict": "accept",
+   "landed_needs": "A connection lost during the wait is a RunnerResponseLostError, which the test file must import to assert it.",
+   "lane_needs": "The error types the lane's tests import, RunnerDispatchBusError among them, stay imported.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/services/runner/test_dispatch_and_wait.py::test_a_connection_lost_during_the_wait_is_a_lost_response"
+  },
+  "ce123d01e43ccb75": {
    "verdict": "",
    "landed_needs": "",
    "lane_needs": "",
@@ -91,7 +163,7 @@
    "lane_kept": "",
    "test": ""
   },
-  "4ba5a063277f4482": {
+  "da59aed5bfb570e5": {
    "verdict": "",
    "landed_needs": "",
    "lane_needs": "",
@@ -99,7 +171,39 @@
    "lane_kept": "",
    "test": ""
   },
-  "94cf80a1f3e907af": {
+  "372ee923e56c9c0c": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "65b0e9a9f5618387": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "1ce24c83b8446fd4": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "ac01acaf4741a008": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "72cf51d0c3233730": {
    "verdict": "",
    "landed_needs": "",
    "lane_needs": "",
@@ -108,46 +212,54 @@
    "test": ""
   },
   "b0c8c0baf979b723": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The baseline records the landed fall to 725 and its reason, five by-id 404s that became one beside three new 422s.",
+   "lane_needs": "The baseline records the lane's fall by six, the bare answers of the runner proxy that now carry a refusal.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_refusal_ratchet.py::test_bare_refusal_count_matches_baseline"
   },
   "1fee23564aa4bd45": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The entries 2.12.0 and 2.13.0 for the data and test rows stay, and the version stays the highest one, 2.13.0.",
+   "lane_needs": "The comment records the new planned row observer_calibration (entry 2.10.0), without raising the version.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "none: no test reads the $comment, and frontend/src/app/(app)/digital-twin/_lib/twin-plans.test.ts only asks for a version of at least 2.2 (with every entry after 2.11.0 and the version taken back, all 729 tests I ran still passed)"
   },
   "1193a2cf845ae232": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The entries 2.12.0 and 2.13.0 for the data and test rows stay, and the version is never below 2.13.0.",
+   "lane_needs": "The comment records the new planned row written_claims (entry 2.14.0), and the version rises to 2.14.0.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "none: no test reads the $comment, and frontend/src/app/(app)/digital-twin/_lib/twin-plans.test.ts only asks for a version of at least 2.2 (with every entry after 2.11.0 and the version taken back, all 729 tests I ran still passed)"
   },
   "efb82721c4ec6eb8": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The data row belongs to the process twin now, so the environment twin has one part fewer, 28 instead of 29.",
+   "lane_needs": "The new published_parity row belongs to the environment twin, so its count rises by one.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "frontend/src/app/(app)/digital-twin/_lib/twin-aspects.test.ts (\"counts live probes answering, averages their coverage and names the oldest reading\")"
   },
   "14f7069b006bb57d": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The config takes the time limit from ciTimeouts.ts and names it on stderr in CI.",
+   "lane_needs": "LOCAL_WORKER_CAP holds the cap of 24 workers for large build boxes.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "frontend/src/test/asyncUtilTimeout.test.ts, like every vitest run: without either constant the config does not load"
   },
   "c0677902b03f02c2": {
+   "verdict": "accept",
+   "landed_needs": "testTimeout and hookTimeout come from ciTimeouts.ts, 60 s in CI and 20 s locally.",
+   "lane_needs": "maxWorkers is 24 on a machine with more than 24 cores and vitest's default elsewhere, and VITEST_MAX_WORKERS still overrides it.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "frontend/src/test/asyncUtilTimeout.test.ts under CI=1 for the landed limits; no test reads maxWorkers, so I resolved the config instead (24 on this box, 3 with VITEST_MAX_WORKERS=3)"
+  },
+  "13aea57fc51d8f37": {
    "verdict": "",
    "landed_needs": "",
    "lane_needs": "",
