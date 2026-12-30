@@ -819,11 +819,19 @@ async def test_coord_row_wire_path_batches_its_queries(env) -> None:
 
 
 async def _last_primary(env: SimpleNamespace) -> Any:
-    """``last_primary_connection`` as the device list serves it."""
+    """``last_primary_connection`` as ``GET /api/v1/devices`` serves it."""
     pointer = (await _device(env)).ws_session_id
     row = {"device_id": str(env.device_id), "ws_session_id": pointer, "name": "box"}
-    async with env.maker() as db:
-        (wire,) = await devices_ep.device_rows_to_wire(db, [row], user_id=env.user_id)
+    with patch.object(
+        devices_ep.coord_device, "list_devices_for_user", AsyncMock(return_value=[row])
+    ):
+        async with env.maker() as db:
+            (wire,) = await devices_ep.list_devices_endpoint(
+                request=MagicMock(),
+                db=db,
+                current_user=SimpleNamespace(id=env.user_id),
+                status_filter=None,
+            )
     return wire.last_primary_connection
 
 
