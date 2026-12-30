@@ -10,7 +10,15 @@ import {
   type RelayReading,
 } from "./relay-consent";
 
-const ready: RelayReading = { tabId: "a", primaryTabId: "a", answered: true };
+const ready: RelayReading = {
+  tabId: "a",
+  primaryTabId: "a",
+  snapshot: { ok: true, body: { success: true } },
+};
+const answer = (ok: boolean, body: unknown): RelayReading => ({
+  ...ready,
+  snapshot: { ok, body },
+});
 
 describe("the consent this harness seeds", () => {
   it("is what the app's own gate asks for", () => {
@@ -64,7 +72,18 @@ describe("relayGap", () => {
     [{ ...ready, primaryTabId: null }, /lists no tab/],
     [{ ...ready, primaryTabId: "b" }, /another tab/],
     [{ ...ready, tabId: null }, /another tab/],
-    [{ ...ready, answered: false }, /does not answer/],
+    [{ ...ready, snapshot: null }, /does not answer/],
+    [answer(false, { success: true }), /does not answer/],
+    [answer(true, { success: false }), /does not answer/],
+    [answer(true, null), /does not answer/],
+    [
+      answer(true, { success: true, _meta: { fallback: true } }),
+      /does not answer/,
+    ],
+    [
+      answer(true, { success: true, data: { _meta: { fallback: true } } }),
+      /does not answer/,
+    ],
   ])("names the gap in %j", (reading, message) => {
     expect(relayGap(reading)).toMatch(message);
   });

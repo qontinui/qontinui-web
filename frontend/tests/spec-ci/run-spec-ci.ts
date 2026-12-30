@@ -107,6 +107,7 @@ import { isRunnableSpecDoc } from "./spec-doc";
 import {
   failedTransitionsWarning,
   gateVerdict,
+  oneLine,
   recordTransition,
   summarizeTransitions,
   transitionPassRate,
@@ -2648,7 +2649,7 @@ async function main(): Promise<number> {
   // GitHub gives every step a file for. Any of them fails the run (gateVerdict).
   for (const f of transitions.failed) {
     process.stderr.write(
-      `[spec-ci] TRANSITION-FAILED ${f.specId} ${f.id}: ${f.error}\n`
+      `[spec-ci] TRANSITION-FAILED ${f.specId} ${f.id}: ${oneLine(f.error)}\n`
     );
   }
   const transitionsWarning = failedTransitionsWarning(transitions);
