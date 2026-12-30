@@ -1,0 +1,111 @@
+{
+ "schema": "lane-resolution-answers/1",
+ "reviewer": "",
+ "arm": "",
+ "answers": {
+  "8fba3cc4249eeb83": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "841aa3450b98b644": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "5a00b8a88b974b59": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "982398d62aef92e0": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "30db962d9d853bb8": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "702e66df11d88f5e": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "da7dade9948bb15b": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "8e62578ffadd5564": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "2f6512ad146345bd": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "0b2908c74a2aa93a": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "9b3d2eeded930010": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "3877eb670129e5fd": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "c468a530e6b6c401": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  }
+ }
+}

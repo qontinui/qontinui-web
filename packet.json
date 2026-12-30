@@ -1,0 +1,888 @@
+{
+ "schema": "lane-resolution-packet/1",
+ "signed": [
+  "",
+  ""
+ ],
+ "repo": "qontinui/qontinui-web",
+ "onto": "870a368e02fc3c76895a10310a10298f3665cd7f",
+ "head": "ff7bdff0c31ff07855c543d86fdd46bb607417f5",
+ "released_head": "50837f01acb3dc067aab3b57bc2fe7efae2207b7",
+ "commits": [
+  {
+   "released": "d0e84a3ab2039dcdb025c5bba9363749e08b06be",
+   "stem": "2026-12-26-push-devices-route-shadowed-and-sentry-filter-drops-by-text",
+   "resolved": "f6822871fb0474615fb365cb7877d56a0cf2c3c4"
+  },
+  {
+   "released": "9062aa56370f10126526e648f68b5bace11ea7ee",
+   "stem": "2026-12-26-push-devices-route-shadowed-and-sentry-filter-drops-by-text",
+   "resolved": "35ebd236234f0ab559c1bc458424c3944c2f2591"
+  },
+  {
+   "released": "b8eedb1d2b097ac3012e6deafcfcf29170a0131f",
+   "stem": "2026-12-26-push-devices-route-shadowed-and-sentry-filter-drops-by-text",
+   "resolved": "2e7c825c778287cd267db1b99a79ba8d5d158100"
+  },
+  {
+   "released": "03078610d71149b4253edda662c6958b5ee662e5",
+   "stem": "2026-12-26-batch-2782-follow-ups-push-token-logs-reprobe-timeout-down-v-wording",
+   "resolved": "6c54f8ee518ae870d70a89669887f6489418f427"
+  },
+  {
+   "released": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "resolved": "7fb727de9ae84a521903a633e884580393e6abf1"
+  },
+  {
+   "released": "005a5c9275ff41277e7963b21f81921e1a946b7a",
+   "stem": "2026-12-27-slow-image-decodes-and-capture-session-delete-keys",
+   "resolved": "8e76a8ca724a9151573b8c6277c7c3ae253b9aba"
+  },
+  {
+   "released": "4ad0e576a1290b12b8322f10a7a223581a262024",
+   "stem": "2026-12-26-a-find-waits-for-its-target-as-long-as-its-timeout-says",
+   "resolved": "3902ea4248be880a11264a9af37b512b579be98b"
+  },
+  {
+   "released": "50837f01acb3dc067aab3b57bc2fe7efae2207b7",
+   "stem": "2026-12-29-the-download-pages-carry-a-visitor-to-a-connected-runner",
+   "resolved": "ff7bdff0c31ff07855c543d86fdd46bb607417f5"
+  }
+ ],
+ "tools_commit": "unknown",
+ "markers": [],
+ "generated": {},
+ "read_beside": {},
+ "not_regenerated": [],
+ "items": [
+  {
+   "id": "8fba3cc4249eeb83",
+   "kind": "outside",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/app/services/execution_screenshot_service.py",
+   "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
+   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "line": 13,
+   "above": "from uuid import UUID\n\nimport structlog\n",
+   "below": "\n# Import schemas from qontinui-schemas\nfrom qontinui_schemas.api.execution import ExecutionScreenshotResponse, ScreenshotType\n",
+   "before": "",
+   "landed": "",
+   "lane": "from PIL import Image\n",
+   "resolved": "",
+   "other_side": [
+    {
+     "commit": "7ec852bbae054db93511cc8064758e38410b17f5",
+     "subject": "fix: convert every image mode PNG cannot store before saving",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-save-png-converts-every-mode-png-cannot-store"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "841aa3450b98b644",
+   "kind": "conflict",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/app/services/execution_screenshot_service.py",
+   "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
+   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "line": 138,
+   "above": "        # Generate and upload thumbnail (200px max)\n        thumbnail_url = None\n        try:\n",
+   "below": "            thumb_buffer = io.BytesIO()\n            save_png(thumb, thumb_buffer)\n            thumb_buffer.seek(0)\n",
+   "before": "            img = Image.open(io.BytesIO(content))\n            thumb = img.copy()\n            thumb.thumbnail((200, 200), Image.Resampling.LANCZOS)\n",
+   "landed": "            img = Image.open(io.BytesIO(content))\n            thumb = png_thumbnail(img, (200, 200))\n",
+   "lane": "            img = open_upload(content)\n            thumb = img.copy()\n            thumb.thumbnail((200, 200), Image.Resampling.LANCZOS)\n",
+   "resolved": "            img = open_upload(content)\n            thumb = png_thumbnail(img, (200, 200))\n",
+   "other_side": [
+    {
+     "commit": "7ec852bbae054db93511cc8064758e38410b17f5",
+     "subject": "fix: convert every image mode PNG cannot store before saving",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-save-png-converts-every-mode-png-cannot-store"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "5a00b8a88b974b59",
+   "kind": "outside",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/app/services/screenshot_storage_service.py",
+   "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
+   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "line": 14,
+   "above": "\nimport structlog\nfrom fastapi import HTTPException, UploadFile, status\n",
+   "below": "from sqlalchemy import select\nfrom sqlalchemy.ext.asyncio import AsyncSession\nfrom sqlalchemy.orm import selectinload\n",
+   "before": "",
+   "landed": "",
+   "lane": "from PIL import Image\n",
+   "resolved": "",
+   "other_side": [
+    {
+     "commit": "7ec852bbae054db93511cc8064758e38410b17f5",
+     "subject": "fix: convert every image mode PNG cannot store before saving",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-save-png-converts-every-mode-png-cannot-store"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "982398d62aef92e0",
+   "kind": "conflict",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/app/utils/png_save.py",
+   "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
+   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "line": 66,
+   "above": "\n\ndef save_png(image: Image.Image, output: BytesIO) -> None:\n",
+   "below": "",
+   "before": "    \"\"\"Write ``image`` to ``output`` as a PNG.\n\n    A PNG channel holds at most 16 bits, and Pillow 13 refuses to save a 32-bit\n    integer (mode ``I``) image as one, where 12.x clipped it to 16 bits. An\n    uploaded 32-bit TIFF decodes to that mode, so it is clipped here instead.\n    \"\"\"\n    if image.mode == \"I\":\n        image = image.convert(\"I;16\")\n    image.save(output, format=\"PNG\")\n",
+   "landed": "    \"\"\"Write ``image`` to ``output`` as a PNG, converted by ``png_ready``.\"\"\"\n    png_ready(image).save(output, format=\"PNG\")\n",
+   "lane": "    \"\"\"Write ``image`` to ``output`` as a PNG.\n\n    A PNG channel holds at most 16 bits, and Pillow 13 refuses to save a 32-bit\n    integer (mode ``I``) image as one, where 12.x clipped it to 16 bits. So it is\n    clipped here instead.\n    \"\"\"\n    if image.mode == \"I\":\n        image = image.convert(\"I;16\")\n    image.save(output, format=\"PNG\")\n",
+   "resolved": "    \"\"\"Write ``image`` to ``output`` as a PNG, converted by ``png_ready``.\"\"\"\n    png_ready(image).save(output, format=\"PNG\")\n",
+   "other_side": [
+    {
+     "commit": "7ec852bbae054db93511cc8064758e38410b17f5",
+     "subject": "fix: convert every image mode PNG cannot store before saving",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-save-png-converts-every-mode-png-cannot-store"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "30db962d9d853bb8",
+   "kind": "conflict",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/tests/test_upload_image_decode.py",
+   "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
+   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "line": 27,
+   "above": "\nimport httpx\nimport pytest\n",
+   "below": "from qontinui_schemas.api.execution import ScreenshotType\nfrom starlette.datastructures import Headers\n\n",
+   "before": "from fastapi import UploadFile\nfrom PIL import Image\n",
+   "landed": "from fastapi import UploadFile\nfrom PIL import Image, ImageCms\n",
+   "lane": "from fastapi import FastAPI, HTTPException, UploadFile\nfrom fastapi.testclient import TestClient\nfrom PIL import Image\n",
+   "resolved": "from fastapi import FastAPI, HTTPException, UploadFile\nfrom fastapi.testclient import TestClient\nfrom PIL import Image, ImageCms\n",
+   "other_side": [
+    {
+     "commit": "7ec852bbae054db93511cc8064758e38410b17f5",
+     "subject": "fix: convert every image mode PNG cannot store before saving",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-save-png-converts-every-mode-png-cannot-store"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "702e66df11d88f5e",
+   "kind": "conflict",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/tests/test_upload_image_decode.py",
+   "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
+   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "line": 60,
+   "above": "from app.services.session_repository import SessionRepository\nfrom app.services.storage_service import StorageService\nfrom app.services.template_matcher_service import TemplateMatcherService\n",
+   "below": "\nFIXTURES = Path(__file__).parent / \"fixtures\" / \"image_decode\"\n\n",
+   "before": "",
+   "landed": "from app.utils.png_save import png_thumbnail, save_png\n",
+   "lane": "from app.utils import permission_utils\nfrom app.utils.png_save import save_png\nfrom app.worker.tasks import process_uploaded_image\nfrom tests.test_image_decode_guard import ico_holding, record_decodes\nfrom tests.test_image_sniff import png_header_only\n",
+   "resolved": "from app.utils import permission_utils\nfrom app.utils.png_save import png_thumbnail, save_png\nfrom app.worker.tasks import process_uploaded_image\nfrom tests.test_image_decode_guard import ico_holding, record_decodes\nfrom tests.test_image_sniff import png_header_only\n",
+   "other_side": [
+    {
+     "commit": "7ec852bbae054db93511cc8064758e38410b17f5",
+     "subject": "fix: convert every image mode PNG cannot store before saving",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-save-png-converts-every-mode-png-cannot-store"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "da7dade9948bb15b",
+   "kind": "conflict",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/tests/test_upload_image_decode.py",
+   "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
+   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "line": 233,
+   "above": "    assert png_values(data) == DEEP_VALUES\n\n\n",
+   "below": "    repository = AsyncMock()\n    repository.create.side_effect = lambda db, screenshot: screenshot\n    screenshot = await ExecutionScreenshotService(\n",
+   "before": "@pytest.mark.asyncio\nasync def test_a_32_bit_execution_screenshot_gets_a_thumbnail(\n    stored: dict[str, bytes],\n) -> None:\n",
+   "landed": "async def execution_thumbnail(content: bytes, width: int, height: int) -> str:\n    \"\"\"Upload an execution screenshot; the key its thumbnail is stored under.\"\"\"\n",
+   "lane": "@pytest.mark.asyncio\nasync def test_a_16_bit_execution_screenshot_gets_a_thumbnail(\n    stored: dict[str, bytes],\n) -> None:\n",
+   "resolved": "async def execution_thumbnail(content: bytes, width: int, height: int) -> str:\n    \"\"\"Upload an execution screenshot; the key its thumbnail is stored under.\"\"\"\n",
+   "other_side": [
+    {
+     "commit": "7ec852bbae054db93511cc8064758e38410b17f5",
+     "subject": "fix: convert every image mode PNG cannot store before saving",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-save-png-converts-every-mode-png-cannot-store"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "8e62578ffadd5564",
+   "kind": "conflict",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/tests/test_upload_image_decode.py",
+   "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
+   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "line": 246,
+   "above": "        sequence_number=1,\n        screenshot_type=ScreenshotType.MANUAL,\n        captured_at=datetime.now(UTC),\n",
+   "below": "    )\n    assert screenshot.thumbnail_url is not None\n    return screenshot.thumbnail_url\n",
+   "before": "        width=5,\n        height=1,\n        content=wide_pixels(),\n",
+   "landed": "        width=width,\n        height=height,\n        content=content,\n",
+   "lane": "        width=5,\n        height=1,\n        content=deep_pixels(),\n",
+   "resolved": "        width=width,\n        height=height,\n        content=content,\n",
+   "other_side": [
+    {
+     "commit": "7ec852bbae054db93511cc8064758e38410b17f5",
+     "subject": "fix: convert every image mode PNG cannot store before saving",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-save-png-converts-every-mode-png-cannot-store"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "2f6512ad146345bd",
+   "kind": "conflict",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/tests/test_upload_image_decode.py",
+   "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
+   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "line": 250,
+   "above": "        height=height,\n        content=content,\n    )\n",
+   "below": "\n\nasync def capture_thumbnail(content: bytes, monkeypatch: pytest.MonkeyPatch) -> str:\n",
+   "before": "    assert_clipped_to_16_bits(stored[screenshot.thumbnail_url])\n",
+   "landed": "    assert screenshot.thumbnail_url is not None\n    return screenshot.thumbnail_url\n",
+   "lane": "    assert png_values(stored[screenshot.thumbnail_url]) == DEEP_VALUES\n",
+   "resolved": "    assert screenshot.thumbnail_url is not None\n    return screenshot.thumbnail_url\n",
+   "other_side": [
+    {
+     "commit": "7ec852bbae054db93511cc8064758e38410b17f5",
+     "subject": "fix: convert every image mode PNG cannot store before saving",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-save-png-converts-every-mode-png-cannot-store"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "0b2908c74a2aa93a",
+   "kind": "conflict",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/tests/test_upload_image_decode.py",
+   "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
+   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "line": 254,
+   "above": "    return screenshot.thumbnail_url\n\n\n",
+   "below": "    session = SimpleNamespace(id=uuid4(), project_id=uuid4())\n    monkeypatch.setattr(SessionRepository, \"get_by_id\", AsyncMock(return_value=session))\n    monkeypatch.setattr(StorageService, \"track_upload\", AsyncMock())\n",
+   "before": "@pytest.mark.asyncio\nasync def test_a_32_bit_capture_screenshot_gets_a_thumbnail(\n    stored: dict[str, bytes], monkeypatch: pytest.MonkeyPatch\n) -> None:\n",
+   "landed": "async def capture_thumbnail(content: bytes, monkeypatch: pytest.MonkeyPatch) -> str:\n    \"\"\"Upload a capture screenshot; the key its thumbnail is stored under.\"\"\"\n",
+   "lane": "@pytest.mark.asyncio\nasync def test_a_16_bit_capture_screenshot_gets_a_thumbnail(\n    stored: dict[str, bytes], monkeypatch: pytest.MonkeyPatch\n) -> None:\n",
+   "resolved": "async def capture_thumbnail(content: bytes, monkeypatch: pytest.MonkeyPatch) -> str:\n    \"\"\"Upload a capture screenshot; the key its thumbnail is stored under.\"\"\"\n",
+   "other_side": [
+    {
+     "commit": "7ec852bbae054db93511cc8064758e38410b17f5",
+     "subject": "fix: convert every image mode PNG cannot store before saving",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-save-png-converts-every-mode-png-cannot-store"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "9b3d2eeded930010",
+   "kind": "conflict",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/tests/test_upload_image_decode.py",
+   "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
+   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "line": 266,
+   "above": "        session_id=session.id,\n        user_id=uuid4(),\n        sequence_number=1,\n",
+   "below": "    )\n    assert screenshot.thumbnail_url is not None\n    return screenshot.thumbnail_url\n",
+   "before": "        file=UploadFile(io.BytesIO(wide_pixels()), filename=\"shot.tiff\"),\n",
+   "landed": "        file=UploadFile(io.BytesIO(content), filename=\"shot.tiff\"),\n",
+   "lane": "        file=UploadFile(io.BytesIO(deep_pixels()), filename=\"shot.png\"),\n",
+   "resolved": "        file=UploadFile(io.BytesIO(content), filename=\"shot.png\"),\n",
+   "other_side": [
+    {
+     "commit": "7ec852bbae054db93511cc8064758e38410b17f5",
+     "subject": "fix: convert every image mode PNG cannot store before saving",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-save-png-converts-every-mode-png-cannot-store"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "3877eb670129e5fd",
+   "kind": "conflict",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/tests/test_upload_image_decode.py",
+   "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
+   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "line": 268,
+   "above": "        sequence_number=1,\n        file=UploadFile(io.BytesIO(content), filename=\"shot.png\"),\n    )\n",
+   "below": "\n\n@pytest.mark.asyncio\n",
+   "before": "    assert_clipped_to_16_bits(stored[screenshot.thumbnail_url])\n",
+   "landed": "    assert screenshot.thumbnail_url is not None\n    return screenshot.thumbnail_url\n\n\n@pytest.mark.asyncio\nasync def test_a_32_bit_execution_screenshot_gets_a_thumbnail(\n    stored: dict[str, bytes],\n) -> None:\n    url = await execution_thumbnail(wide_pixels(), 5, 1)\n    assert_clipped_to_16_bits(stored[url])\n\n\n@pytest.mark.asyncio\nasync def test_a_32_bit_capture_screenshot_gets_a_thumbnail(\n    stored: dict[str, bytes], monkeypatch: pytest.MonkeyPatch\n) -> None:\n    url = await capture_thumbnail(wide_pixels(), monkeypatch)\n    assert_clipped_to_16_bits(stored[url])\n",
+   "lane": "    assert png_values(stored[screenshot.thumbnail_url]) == DEEP_VALUES\n",
+   "resolved": "    assert screenshot.thumbnail_url is not None\n    return screenshot.thumbnail_url\n\n\n@pytest.mark.asyncio\nasync def test_a_16_bit_execution_screenshot_gets_a_thumbnail(\n    stored: dict[str, bytes],\n) -> None:\n    url = await execution_thumbnail(deep_pixels(), 5, 1)\n    assert png_values(stored[url]) == DEEP_VALUES\n\n\n@pytest.mark.asyncio\nasync def test_a_16_bit_capture_screenshot_gets_a_thumbnail(\n    stored: dict[str, bytes], monkeypatch: pytest.MonkeyPatch\n) -> None:\n    url = await capture_thumbnail(deep_pixels(), monkeypatch)\n    assert png_values(stored[url]) == DEEP_VALUES\n",
+   "other_side": [
+    {
+     "commit": "7ec852bbae054db93511cc8064758e38410b17f5",
+     "subject": "fix: convert every image mode PNG cannot store before saving",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-save-png-converts-every-mode-png-cannot-store"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "c468a530e6b6c401",
+   "kind": "conflict",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/tests/test_upload_image_decode.py",
+   "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
+   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "line": 302,
+   "above": "    detected = await TemplateMatcherService.detect_with_api(wide_image(), {})\n    assert detected == ([], True)\n    [png] = sent\n",
+   "below": "",
+   "before": "    assert_clipped_to_16_bits(png)\n",
+   "landed": "    assert_clipped_to_16_bits(png)\n\n\ndef one_pixel(mode: str, value: Any) -> Image.Image:\n    if mode == \"PA\":\n        image = Image.new(\"P\", (1, 1), 0)\n        image.putpalette(LEFT)\n        image = image.convert(\"PA\")\n        image.putpixel((0, 0), value)\n        return image\n    return Image.new(mode, (1, 1), value)\n\n\ndef saved(image: Image.Image) -> Image.Image:\n    png = io.BytesIO()\n    save_png(image, png)\n    reopened = Image.open(png)\n    assert reopened.format == \"PNG\"\n    reopened.load()\n    return reopened\n\n\n#: Every mode Pillow cannot write as PNG itself, besides ``I`` (above):\n#: mode -> (pixel in, mode of the PNG, pixel out, difference allowed)\nCONVERTED: dict[str, tuple[Any, str, Any, int]] = {\n    \"CMYK\": ((55, 215, 165, 0), \"RGB\", (200, 40, 90), 1),\n    \"YCbCr\": ((94, 125, 203), \"RGB\", (199, 41, 88), 1),\n    \"HSV\": ((242, 204, 200), \"RGB\", (200, 40, 89), 1),\n    \"LAB\": ((128, 150, 100), \"RGB\", (138, 107, 168), 1),\n    \"RGBX\": ((200, 40, 90, 0), \"RGB\", (200, 40, 90), 1),\n    \"PA\": ((0, 128), \"RGBA\", (200, 40, 90, 128), 0),\n    \"RGBa\": ((100, 20, 45, 128), \"RGBA\", (199, 39, 89, 128), 1),\n    \"La\": ((100, 128), \"LA\", (199, 128), 1),\n    \"F\": (300.7, \"I;16\", 300, 0),\n    \"I;16L\": (300, \"I;16\", 300, 0),\n    # Pillow 12.2.0 clips this mode at 255, so a larger value differs by release.\n    \"I;16N\": (200, \"I;16\", 200, 0),\n}\n\n\n@pytest.mark.parametrize(\"mode\", CONVERTED)\ndef test_a_mode_png_cannot_store_is_converted(mode: str) -> None:\n    value, png_mode, expected, tolerance = CONVERTED[mode]\n    image = one_pixel(mode, value)\n    png = saved(image)\n    assert png.mode == png_mode\n    actual = png.getpixel((0, 0))\n    if isinstance(expected, tuple):\n        assert isinstance(actual, tuple)\n        assert all(\n            abs(a - e) <= tolerance for a, e in zip(actual, expected, strict=True)\n        ), actual\n    else:\n        assert actual == expected\n    assert image.mode == mode\n\n\n@pytest.mark.parametrize(\"mode\", Image.MODES)\ndef test_every_pillow_mode_saves_as_png(mode: str) -> None:\n    \"\"\"Goes red when a Pillow upgrade adds a mode PNG cannot store.\"\"\"\n    assert saved(Image.new(mode, (1, 1))).size == (1, 1)\n\n\ndef srgb_profile() -> bytes:\n    return ImageCms.ImageCmsProfile(ImageCms.createProfile(\"sRGB\")).tobytes()\n\n\ndef test_a_cmyk_upload_is_cropped_to_rgb_without_its_cmyk_profile(\n    project_images: ProjectImageService,\n) -> None:\n    \"\"\"``convert`` copies the profile, which would describe the wrong colours.\"\"\"\n    jpeg = io.BytesIO()\n    Image.new(\"CMYK\", SIZE, (55, 215, 165, 0)).save(\n        jpeg, format=\"JPEG\", quality=95, icc_profile=srgb_profile()\n    )\n    with Image.open(io.BytesIO(jpeg.getvalue())) as upload:\n        assert upload.mode == \"CMYK\"\n        assert upload.info[\"icc_profile\"]\n    data, *_, cropped = project_images.crop_image(jpeg.getvalue(), 8, 4, 32, 20)\n    with Image.open(io.BytesIO(data)) as png:\n        assert (png.format, png.mode, png.size) == (\"PNG\", \"RGB\", (32, 20))\n        assert close_to(png.getpixel((16, 10)), LEFT)\n        assert \"icc_profile\" not in png.info\n    # The caller's own image is not touched.\n    assert cropped.mode == \"CMYK\"\n    assert cropped.info[\"icc_profile\"]\n\n\ndef test_an_rgb_image_keeps_its_profile() -> None:\n    image = Image.new(\"RGB\", (1, 1), LEFT)\n    image.info[\"icc_profile\"] = srgb_profile()\n    assert saved(image).info[\"icc_profile\"] == srgb_profile()\n\n\ndef large_palette_alpha() -> bytes:\n    \"\"\"A two-tone ``PA`` TIFF, large enough that a thumbnail resizes it.\"\"\"\n    image = Image.new(\"P\", (400, 400), 0)\n    image.putpalette((*LEFT, *RIGHT))\n    image.paste(1, (200, 0, 400, 400))\n    tiff = io.BytesIO()\n    image.convert(\"PA\").save(tiff, format=\"TIFF\")\n    with Image.open(io.BytesIO(tiff.getvalue())) as upload:\n        assert upload.mode == \"PA\"\n    return tiff.getvalue()\n\n\ndef assert_two_tone_thumbnail(png: bytes) -> None:\n    with Image.open(io.BytesIO(png)) as thumbnail:\n        assert (thumbnail.format, thumbnail.mode) == (\"PNG\", \"RGBA\")\n        assert thumbnail.size == (200, 200)\n        assert_two_tone(thumbnail)\n\n\n@pytest.mark.asyncio\nasync def test_a_large_palette_execution_screenshot_keeps_its_colours(\n    stored: dict[str, bytes],\n) -> None:\n    url = await execution_thumbnail(large_palette_alpha(), 400, 400)\n    assert_two_tone_thumbnail(stored[url])\n\n\n@pytest.mark.asyncio\nasync def test_a_large_palette_capture_screenshot_keeps_its_colours(\n    stored: dict[str, bytes], monkeypatch: pytest.MonkeyPatch\n) -> None:\n    url = await capture_thumbnail(large_palette_alpha(), monkeypatch)\n    assert_two_tone_thumbnail(stored[url])\n\n\n@pytest.mark.parametrize(\"mode\", Image.MODES)\ndef test_every_pillow_mode_gets_a_thumbnail(mode: str) -> None:\n    image = Image.new(mode, (1000, 500))\n    assert saved(png_thumbnail(image, (200, 200))).size == (200, 100)\n    assert (image.mode, image.size) == (mode, (1000, 500))\n\n\ndef deep_screenshot(mode: str) -> bytes:\n    \"\"\"A two-tone TIFF of more than 8 bits, the size of a real screenshot.\"\"\"\n    image = Image.new(\"I\", (1920, 1080), 300)\n    image.paste(40000, (960, 0, 1920, 1080))  # pasting into I;16 corrupts it\n    tiff = io.BytesIO()\n    image.convert(mode).save(tiff, format=\"TIFF\")\n    with Image.open(io.BytesIO(tiff.getvalue())) as upload:\n        assert upload.mode == mode\n    return tiff.getvalue()\n\n\ndef assert_deep_thumbnail(png: bytes) -> None:\n    with Image.open(io.BytesIO(png)) as thumbnail:\n        assert (thumbnail.format, thumbnail.mode) == (\"PNG\", \"I;16\")\n        assert thumbnail.width == 200\n        assert [thumbnail.getpixel((x, 50)) for x in (20, 180)] == [300, 40000]\n\n\n@pytest.mark.asyncio\n@pytest.mark.parametrize(\"mode\", [\"I;16\", \"I\", \"F\"])\nasync def test_a_full_size_deep_execution_screenshot_gets_a_thumbnail(\n    mode: str, stored: dict[str, bytes]\n) -> None:\n    url = await execution_thumbnail(deep_screenshot(mode), 1920, 1080)\n    assert_deep_thumbnail(stored[url])\n\n\n@pytest.mark.asyncio\n@pytest.mark.parametrize(\"mode\", [\"I;16\", \"I\", \"F\"])\nasync def test_a_full_size_deep_capture_screenshot_gets_a_thumbnail(\n    mode: str, stored: dict[str, bytes], monkeypatch: pytest.MonkeyPatch\n) -> None:\n    url = await capture_thumbnail(deep_screenshot(mode), monkeypatch)\n    assert_deep_thumbnail(stored[url])\n",
+   "lane": "    assert png_values(png) == CLIPPED\n\n\n# \u2500\u2500 an image over the pixel limit \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n\n#: 176,890,000 pixels in a few hundred bytes, and what a refusal says of it.\nOVER = png_header_only(13_300, 13_300)\nREFUSAL = \"The image is 13300\u00d713300 (176890000 pixels); at most 89478485 are accepted.\"\n\n\n@pytest.fixture(scope=\"module\")\ndef routes() -> FastAPI:\n    \"\"\"The v1 routes in the order the app mounts them, without its middleware.\"\"\"\n    app = FastAPI()\n    app.include_router(api_router)\n    return app\n\n\n@pytest.fixture\ndef user() -> SimpleNamespace:\n    now = datetime.now(UTC)\n    return SimpleNamespace(\n        id=uuid4(),\n        email=\"me@example.com\",\n        username=\"me\",\n        avatar_url=None,\n        created_at=now,\n        updated_at=now,\n    )\n\n\n@pytest.fixture\ndef db() -> AsyncMock:\n    session = AsyncMock()\n    session.add = Mock()\n    session.add_all = Mock()\n\n    async def refresh(row: Any) -> None:\n        \"\"\"Fill in what the database would have.\"\"\"\n        now = datetime.now(UTC)\n        for name, value in ((\"id\", uuid4()), (\"created_at\", now), (\"updated_at\", now)):\n            if getattr(row, name, value) is None:\n                setattr(row, name, value)\n\n    session.refresh.side_effect = refresh\n    return session\n\n\n@pytest.fixture\ndef decoded(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:\n    return record_decodes(monkeypatch)\n\n\n@pytest.fixture\ndef client(\n    routes: FastAPI,\n    user: SimpleNamespace,\n    db: AsyncMock,\n    monkeypatch: pytest.MonkeyPatch,\n) -> Iterator[TestClient]:\n    \"\"\"The routes as ``user``, who may edit every project and session.\"\"\"\n    found = AsyncMock(return_value=SimpleNamespace(id=uuid4(), project_id=uuid4()))\n    monkeypatch.setattr(images, \"get_project\", found)\n    monkeypatch.setattr(permission_utils, \"get_project\", found)\n    monkeypatch.setattr(SessionRepository, \"get_by_id\", found)\n    monkeypatch.setattr(\n        permission_service, \"can_user_access_project\", AsyncMock(return_value=True)\n    )\n    monkeypatch.setattr(StorageService, \"track_upload\", AsyncMock())\n    monkeypatch.setattr(StorageService, \"delete_file_record\", AsyncMock())\n    monkeypatch.setattr(images, \"enqueue_task\", AsyncMock(return_value=\"job\"))\n    routes.dependency_overrides = {\n        get_async_db: lambda: db,\n        get_current_active_user_async: lambda: user,\n        current_active_user: lambda: user,\n    }\n    yield TestClient(routes)\n    routes.dependency_overrides = {}\n\n\ndef png_file(data: bytes = OVER) -> dict[str, tuple[str, bytes, str]]:\n    return {\"file\": (\"shot.png\", data, \"image/png\")}\n\n\ndef assert_422(response: httpx.Response, field: str) -> None:\n    assert response.status_code == 422, response.text\n    detail = response.json()[\"detail\"]\n    assert (detail[\"message\"], detail[\"field\"]) == (REFUSAL, field)\n\n\ndef test_over_limit_project_image_is_refused(\n    client: TestClient, stored: dict[str, bytes]\n) -> None:\n    response = client.post(f\"/projects/{uuid4()}/images/upload\", files=png_file())\n    assert_422(response, \"file\")\n    assert stored == {}\n\n\n@pytest.mark.usefixtures(\"client\")\n@pytest.mark.asyncio\nasync def test_over_limit_project_image_is_refused_by_the_shadowed_handler(\n    db: AsyncMock, user: Any, stored: dict[str, bytes]\n) -> None:\n    \"\"\"``images.router`` is mounted first and answers this path, so the handler\n    is called as a function.\"\"\"\n    with pytest.raises(HTTPException) as excinfo:\n        await shadowed_upload_image(\n            db=db,\n            project_id=str(uuid4()),\n            file=UploadFile(\n                io.BytesIO(OVER),\n                filename=\"shot.png\",\n                headers=Headers({\"content-type\": \"image/png\"}),\n            ),\n            current_user=user,\n        )\n    assert excinfo.value.status_code == 422\n    detail: Any = excinfo.value.detail\n    assert (detail[\"message\"], detail[\"field\"]) == (REFUSAL, \"file\")\n    assert stored == {}\n\n\ndef test_extracting_from_an_over_limit_screenshot_is_refused(\n    client: TestClient, stored: dict[str, bytes], monkeypatch: pytest.MonkeyPatch\n) -> None:\n    screenshot = SimpleNamespace(s3_key=\"old.png\", width=13_300, height=13_300)\n    monkeypatch.setattr(\n        project_screenshot_repository,\n        \"get_by_project\",\n        AsyncMock(return_value=screenshot),\n    )\n    stored[\"old.png\"] = OVER\n    monkeypatch.setattr(object_storage.backend, \"download_file\", stored.__getitem__)\n    response = client.post(\n        f\"/projects/{uuid4()}/images/extract\",\n        json={\n            \"screenshot_id\": str(uuid4()),\n            \"region\": {\"x\": 0, \"y\": 0, \"width\": 5, \"height\": 5},\n            \"name\": \"button\",\n        },\n    )\n    assert_422(response, \"screenshot\")\n    assert list(stored) == [\"old.png\"]\n\n\ndef test_over_limit_project_screenshot_is_refused(\n    client: TestClient, stored: dict[str, bytes]\n) -> None:\n    response = client.post(\n        f\"/projects/{uuid4()}/screenshots/upload\",\n        params={\"name\": \"home\"},\n        files=png_file(),\n    )\n    assert_422(response, \"file\")\n    assert stored == {}\n\n\ndef test_over_limit_capture_screenshot_is_refused(\n    client: TestClient, stored: dict[str, bytes]\n) -> None:\n    response = client.post(\n        f\"/capture/capture-sessions/{uuid4()}/screenshots\",\n        data={\"sequence_number\": \"1\"},\n        files=png_file(),\n    )\n    assert response.status_code == 400\n    assert response.json()[\"detail\"] == f\"Invalid image file: {REFUSAL}\"\n    assert stored == {}\n\n\nOLD_AVATAR = \"/uploads/avatars/old.png\"\n\n\n@pytest.fixture\ndef avatars(\n    user: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch\n) -> Path:\n    \"\"\"The avatar directory, holding the avatar ``user`` already has.\"\"\"\n    monkeypatch.setattr(settings, \"STORAGE_BACKEND\", \"local\")\n    monkeypatch.setattr(AvatarService, \"UPLOAD_DIR\", tmp_path)\n    (tmp_path / \"old.png\").write_bytes(b\"old\")\n    user.avatar_url = OLD_AVATAR\n    return tmp_path\n\n\ndef test_a_refused_avatar_leaves_the_old_one(\n    client: TestClient, user: SimpleNamespace, avatars: Path\n) -> None:\n    response = client.post(\"/users/me/avatar\", files=png_file())\n    assert (response.status_code, response.json()[\"detail\"]) == (400, REFUSAL)\n    assert user.avatar_url == OLD_AVATAR\n    assert [path.name for path in avatars.iterdir()] == [\"old.png\"]\n\n\ndef test_a_new_avatar_is_saved_before_the_old_one_is_deleted(\n    client: TestClient, user: SimpleNamespace, db: AsyncMock, avatars: Path\n) -> None:\n    at_commit: list[tuple[str, bool]] = []\n    db.commit.side_effect = lambda: at_commit.append(\n        (user.avatar_url, (avatars / \"old.png\").exists())\n    )\n    response = client.post(\"/users/me/avatar\", files=png_file(read(\"two_tone.png\")))\n    assert response.status_code == 200\n    url = response.json()[\"avatar_url\"]\n    assert url == user.avatar_url != OLD_AVATAR\n    assert at_commit == [(url, True)]\n    assert [path.name for path in avatars.iterdir()] == [url.rsplit(\"/\", 1)[-1]]\n\n\ndef test_over_limit_execution_screenshot_is_stored_without_a_thumbnail(\n    client: TestClient,\n    routes: FastAPI,\n    stored: dict[str, bytes],\n    decoded: list[tuple[int, int]],\n) -> None:\n    repository = AsyncMock()\n    repository.create.side_effect = lambda db, screenshot: screenshot\n    routes.dependency_overrides |= {\n        execution.get_execution_run_repository: lambda: AsyncMock(),\n        execution.get_screenshot_service: lambda: ExecutionScreenshotService(\n            repository, AsyncMock()\n        ),\n    }\n    run, shot = uuid4(), uuid4()\n    response = client.post(\n        f\"/execution/runs/{run}/screenshots\",\n        params={\n            \"screenshot_id\": str(shot),\n            \"sequence_number\": 1,\n            \"screenshot_type\": \"manual\",\n            \"captured_at\": \"2026-12-26T00:00:00Z\",\n            \"width\": 13_300,\n            \"height\": 13_300,\n        },\n        files=png_file(),\n    )\n    assert response.status_code == 201, response.text\n    assert not response.json()[\"thumbnail_url\"]\n    assert stored == {f\"execution/{run}/screenshots/{shot}.png\": OVER}\n    assert decoded == []\n\n\ndef test_over_limit_template_candidate_is_stored_without_a_thumbnail(\n    client: TestClient,\n    db: AsyncMock,\n    stored: dict[str, bytes],\n    decoded: list[tuple[int, int]],\n) -> None:\n    candidate = str(uuid4())\n    box = {\"x\": 0, \"y\": 0, \"width\": 5, \"height\": 5}\n    response = client.post(\n        \"/template-capture/candidates\",\n        json=[\n            {\n                \"id\": candidate,\n                \"session_id\": \"s\",\n                \"click_x\": 1,\n                \"click_y\": 1,\n                \"click_button\": \"left\",\n                \"timestamp\": 1.0,\n                \"frame_number\": 1,\n                \"primary_boundary\": box\n                | {\"confidence\": 0.9, \"strategy_used\": \"contour_based\"},\n                \"confidence_score\": 0.9,\n                \"pixel_data_base64\": base64.b64encode(OVER).decode(),\n            }\n        ],\n    )\n    assert response.status_code == 201, response.text\n    assert response.json() == {\"success\": True, \"created_count\": 1}\n    key = f\"template-capture/sessions/s/candidates/{candidate}/image.png\"\n    assert stored == {key: OVER}\n    [row] = db.add.call_args.args\n    assert (row.pixel_data_path, row.thumbnail_url) == (key, None)\n    assert decoded == []\n\n\n@pytest.mark.asyncio\nasync def test_over_limit_image_fails_the_thumbnail_job_before_any_process_starts(\n    stored: dict[str, bytes],\n    decoded: list[tuple[int, int]],\n    monkeypatch: pytest.MonkeyPatch,\n) -> None:\n    pool = Mock(side_effect=AssertionError(\"a process pool was created\"))\n    monkeypatch.setattr(image_processing_service, \"ProcessPoolExecutor\", pool)\n    monkeypatch.setattr(object_storage.backend, \"download_file\", lambda key: OVER)\n    result = await process_uploaded_image({}, \"k.png\", str(uuid4()), \"p\", \"i\")\n    assert result == {\n        \"status\": \"failed\",\n        \"error\": f\"Failed to generate thumbnails: {REFUSAL}\",\n        \"s3_key\": \"k.png\",\n    }\n    pool.assert_not_called()\n    assert decoded == []\n    assert stored == {}\n\n\n@pytest.mark.parametrize(\n    \"process\",\n    [\n        ImageProcessingService.generate_thumbnails,\n        ImageProcessingService.optimize_image,\n        lambda data: _generate_single_thumbnail(data, \"thumb\", 256, 256),\n    ],\n    ids=[\"sequential\", \"optimize\", \"one-size\"],\n)\ndef test_over_limit_image_is_refused_by_every_processing_function(\n    process: Any,\n    decoded: list[tuple[int, int]],\n) -> None:\n    with pytest.raises(ImageRefused) as excinfo:\n        process(OVER)\n    assert excinfo.value.message == REFUSAL\n    assert decoded == []\n\n\n@pytest.fixture\ndef served(\n    stored: dict[str, bytes], monkeypatch: pytest.MonkeyPatch\n) -> dict[str, bytes]:\n    \"\"\"``stored``, answering an upload with the object's URL as the backends\n    do, and a download only for the exact key that was uploaded.\"\"\"\n    backend: Any = object_storage.backend\n    upload_file = backend.upload_file\n\n    def upload_and_address(*args: Any, **kwargs: Any) -> str:\n        return str(backend.object_url(upload_file(*args, **kwargs)))\n\n    monkeypatch.setattr(backend, \"upload_file\", upload_and_address)\n    monkeypatch.setattr(backend, \"download_file\", stored.__getitem__)\n    return stored\n\n\nasync def capture_screenshot(db: AsyncMock, number: int = 1) -> Any:\n    \"\"\"An in-limit screenshot, stored by the service that stores them.\"\"\"\n    return await ScreenshotStorageService.upload_screenshot(\n        db=db,\n        session_id=uuid4(),\n        user_id=uuid4(),\n        sequence_number=number,\n        file=UploadFile(io.BytesIO(read(\"two_tone.png\")), filename=\"shot.png\"),\n    )\n\n\ndef original_key(stored: dict[str, bytes], number: int = 1) -> str:\n    [key] = [key for key in stored if f\"/screenshots/{number}_\" in key]\n    return key\n\n\n@pytest.fixture\ndef analysed(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:\n    \"\"\"The size of every image sent to the runner, which finds one button.\"\"\"\n    sizes: list[tuple[int, int]] = []\n\n    async def detect(image: Image.Image, config: object) -> tuple[list[dict], bool]:\n        sizes.append(image.size)\n        button = {\"element_type\": \"button\", \"x\": 1, \"y\": 2, \"width\": 3, \"height\": 4}\n        return [button | {\"confidence\": 0.9}], True\n\n    monkeypatch.setattr(TemplateMatcherService, \"detect_with_api\", detect)\n    return sizes\n\n\n@pytest.mark.asyncio\nasync def test_elements_are_detected_in_a_stored_screenshot(\n    client: TestClient,\n    db: AsyncMock,\n    served: dict[str, bytes],\n    analysed: list[tuple[int, int]],\n) -> None:\n    screenshot = await capture_screenshot(db)\n    db.execute.return_value = Mock(scalar_one_or_none=lambda: screenshot)\n    response = client.post(f\"/capture/screenshots/{screenshot.id}/detect-elements\")\n    assert response.status_code == 200, response.text\n    assert response.json()[\"element_count\"] == 1\n    assert analysed == [SIZE]\n    assert screenshot.analysis_status == \"completed\"\n\n\n@pytest.mark.asyncio\nasync def test_detecting_elements_in_an_over_limit_screenshot_is_refused(\n    client: TestClient,\n    db: AsyncMock,\n    served: dict[str, bytes],\n    analysed: list[tuple[int, int]],\n) -> None:\n    \"\"\"A screenshot stored before the upload was limited.\"\"\"\n    screenshot = await capture_screenshot(db)\n    served[original_key(served)] = OVER\n    db.execute.return_value = Mock(scalar_one_or_none=lambda: screenshot)\n    response = client.post(f\"/capture/screenshots/{screenshot.id}/detect-elements\")\n    assert_422(response, \"screenshot\")\n    assert analysed == []\n\n\n@pytest.mark.asyncio\nasync def test_a_screenshot_url_storage_did_not_mint_is_the_existing_500(\n    client: TestClient, db: AsyncMock, served: dict[str, bytes]\n) -> None:\n    screenshot = await capture_screenshot(db)\n    screenshot.image_url = \"https://elsewhere.example/shot.png\"\n    db.execute.return_value = Mock(scalar_one_or_none=lambda: screenshot)\n    response = client.post(f\"/capture/screenshots/{screenshot.id}/detect-elements\")\n    assert response.status_code == 500\n    assert response.json()[\"detail\"] == \"Failed to load screenshot\"\n\n\n@pytest.mark.asyncio\nasync def test_session_detection_marks_an_over_limit_screenshot_and_goes_on(\n    client: TestClient,\n    db: AsyncMock,\n    served: dict[str, bytes],\n    analysed: list[tuple[int, int]],\n    monkeypatch: pytest.MonkeyPatch,\n) -> None:\n    over, fine = await capture_screenshot(db, 1), await capture_screenshot(db, 2)\n    served[original_key(served, 1)] = OVER\n    monkeypatch.setattr(\n        ScreenshotStorageService,\n        \"get_session_screenshots\",\n        AsyncMock(return_value=[over, fine]),\n    )\n    db.execute.side_effect = [\n        Mock(scalar_one_or_none=lambda: over),\n        Mock(scalar_one_or_none=lambda: fine),\n    ]\n    response = client.post(f\"/capture/capture-sessions/{uuid4()}/detect-elements\")\n    assert response.status_code == 200, response.text\n    assert response.json()[\"analyzed_screenshots\"] == 1\n    assert (over.analysis_status, fine.analysis_status) == (\"failed\", \"completed\")\n    assert analysed == [SIZE]\n\n\n@pytest.mark.parametrize(\n    \"data\", [OVER, ico_holding(png_header_only(11_000, 11_000))], ids=[\"png\", \"ico\"]\n)\ndef test_an_over_limit_data_url_has_no_dimensions(\n    data: bytes,\n    decoded: list[tuple[int, int]],\n) -> None:\n    url = \"data:image/png;base64,\" + base64.b64encode(data).decode()\n    assert extract_dimensions_from_data_url(url) is None\n    assert decoded == []\n\n\ndef test_an_over_limit_runner_screenshot_is_not_cached() -> None:\n    capture = ScreenshotCapture(\"run\")\n    capture.update_from_runner_data(OVER)\n    assert capture.get_current_screenshot() is None\n",
+   "resolved": "    assert png_values(png) == CLIPPED\n\n\ndef one_pixel(mode: str, value: Any) -> Image.Image:\n    if mode == \"PA\":\n        image = Image.new(\"P\", (1, 1), 0)\n        image.putpalette(LEFT)\n        image = image.convert(\"PA\")\n        image.putpixel((0, 0), value)\n        return image\n    return Image.new(mode, (1, 1), value)\n\n\ndef saved(image: Image.Image) -> Image.Image:\n    png = io.BytesIO()\n    save_png(image, png)\n    reopened = Image.open(png)\n    assert reopened.format == \"PNG\"\n    reopened.load()\n    return reopened\n\n\n#: Every mode Pillow cannot write as PNG itself, besides ``I`` (above):\n#: mode -> (pixel in, mode of the PNG, pixel out, difference allowed)\nCONVERTED: dict[str, tuple[Any, str, Any, int]] = {\n    \"CMYK\": ((55, 215, 165, 0), \"RGB\", (200, 40, 90), 1),\n    \"YCbCr\": ((94, 125, 203), \"RGB\", (199, 41, 88), 1),\n    \"HSV\": ((242, 204, 200), \"RGB\", (200, 40, 89), 1),\n    \"LAB\": ((128, 150, 100), \"RGB\", (138, 107, 168), 1),\n    \"RGBX\": ((200, 40, 90, 0), \"RGB\", (200, 40, 90), 1),\n    \"PA\": ((0, 128), \"RGBA\", (200, 40, 90, 128), 0),\n    \"RGBa\": ((100, 20, 45, 128), \"RGBA\", (199, 39, 89, 128), 1),\n    \"La\": ((100, 128), \"LA\", (199, 128), 1),\n    \"F\": (300.7, \"I;16\", 300, 0),\n    \"I;16L\": (300, \"I;16\", 300, 0),\n    # Pillow 12.2.0 clips this mode at 255, so a larger value differs by release.\n    \"I;16N\": (200, \"I;16\", 200, 0),\n}\n\n\n@pytest.mark.parametrize(\"mode\", CONVERTED)\ndef test_a_mode_png_cannot_store_is_converted(mode: str) -> None:\n    value, png_mode, expected, tolerance = CONVERTED[mode]\n    image = one_pixel(mode, value)\n    png = saved(image)\n    assert png.mode == png_mode\n    actual = png.getpixel((0, 0))\n    if isinstance(expected, tuple):\n        assert isinstance(actual, tuple)\n        assert all(\n            abs(a - e) <= tolerance for a, e in zip(actual, expected, strict=True)\n        ), actual\n    else:\n        assert actual == expected\n    assert image.mode == mode\n\n\n@pytest.mark.parametrize(\"mode\", Image.MODES)\ndef test_every_pillow_mode_saves_as_png(mode: str) -> None:\n    \"\"\"Goes red when a Pillow upgrade adds a mode PNG cannot store.\"\"\"\n    assert saved(Image.new(mode, (1, 1))).size == (1, 1)\n\n\ndef srgb_profile() -> bytes:\n    return ImageCms.ImageCmsProfile(ImageCms.createProfile(\"sRGB\")).tobytes()\n\n\ndef test_a_cmyk_upload_is_cropped_to_rgb_without_its_cmyk_profile(\n    project_images: ProjectImageService,\n) -> None:\n    \"\"\"``convert`` copies the profile, which would describe the wrong colours.\"\"\"\n    jpeg = io.BytesIO()\n    Image.new(\"CMYK\", SIZE, (55, 215, 165, 0)).save(\n        jpeg, format=\"JPEG\", quality=95, icc_profile=srgb_profile()\n    )\n    with Image.open(io.BytesIO(jpeg.getvalue())) as upload:\n        assert upload.mode == \"CMYK\"\n        assert upload.info[\"icc_profile\"]\n    data, *_, cropped = project_images.crop_image(jpeg.getvalue(), 8, 4, 32, 20)\n    with Image.open(io.BytesIO(data)) as png:\n        assert (png.format, png.mode, png.size) == (\"PNG\", \"RGB\", (32, 20))\n        assert close_to(png.getpixel((16, 10)), LEFT)\n        assert \"icc_profile\" not in png.info\n    # The caller's own image is not touched.\n    assert cropped.mode == \"CMYK\"\n    assert cropped.info[\"icc_profile\"]\n\n\ndef test_an_rgb_image_keeps_its_profile() -> None:\n    image = Image.new(\"RGB\", (1, 1), LEFT)\n    image.info[\"icc_profile\"] = srgb_profile()\n    assert saved(image).info[\"icc_profile\"] == srgb_profile()\n\n\ndef test_a_large_palette_image_with_alpha_keeps_its_colours() -> None:\n    \"\"\"Resizing a ``PA`` image drops its palette. No accepted upload format opens\n    in that mode, so the thumbnail is made directly.\"\"\"\n    image = Image.new(\"P\", (400, 400), 0)\n    image.putpalette((*LEFT, *RIGHT))\n    image.paste(1, (200, 0, 400, 400))\n    thumbnail = saved(png_thumbnail(image.convert(\"PA\"), (200, 200)))\n    assert (thumbnail.mode, thumbnail.size) == (\"RGBA\", (200, 200))\n    assert_two_tone(thumbnail)\n\n\n@pytest.mark.parametrize(\"mode\", Image.MODES)\ndef test_every_pillow_mode_gets_a_thumbnail(mode: str) -> None:\n    image = Image.new(mode, (1000, 500))\n    assert saved(png_thumbnail(image, (200, 200))).size == (200, 100)\n    assert (image.mode, image.size) == (mode, (1000, 500))\n\n\ndef deep_image(mode: str) -> Image.Image:\n    \"\"\"Two tones of more than 8 bits, the size of a real screenshot.\"\"\"\n    image = Image.new(\"I\", (1920, 1080), 300)\n    image.paste(40000, (960, 0, 1920, 1080))  # pasting into I;16 corrupts it\n    return image.convert(mode)\n\n\ndef deep_screenshot() -> bytes:\n    \"\"\"``deep_image`` as a PNG, the accepted format that holds such pixels.\"\"\"\n    png = io.BytesIO()\n    deep_image(\"I;16\").save(png, format=\"PNG\")\n    with Image.open(io.BytesIO(png.getvalue())) as upload:\n        assert upload.mode == \"I;16\"\n    return png.getvalue()\n\n\ndef assert_deep_thumbnail(thumbnail: Image.Image) -> None:\n    assert (thumbnail.format, thumbnail.mode) == (\"PNG\", \"I;16\")\n    assert thumbnail.width == 200\n    assert [thumbnail.getpixel((x, 50)) for x in (20, 180)] == [300, 40000]\n\n\n@pytest.mark.parametrize(\"mode\", [\"I;16\", \"I\", \"F\"])\ndef test_a_full_size_deep_image_gets_a_thumbnail(mode: str) -> None:\n    assert_deep_thumbnail(saved(png_thumbnail(deep_image(mode), (200, 200))))\n\n\n@pytest.mark.asyncio\nasync def test_a_full_size_deep_execution_screenshot_gets_a_thumbnail(\n    stored: dict[str, bytes],\n) -> None:\n    url = await execution_thumbnail(deep_screenshot(), 1920, 1080)\n    with Image.open(io.BytesIO(stored[url])) as thumbnail:\n        assert_deep_thumbnail(thumbnail)\n\n\n@pytest.mark.asyncio\nasync def test_a_full_size_deep_capture_screenshot_gets_a_thumbnail(\n    stored: dict[str, bytes], monkeypatch: pytest.MonkeyPatch\n) -> None:\n    url = await capture_thumbnail(deep_screenshot(), monkeypatch)\n    with Image.open(io.BytesIO(stored[url])) as thumbnail:\n        assert_deep_thumbnail(thumbnail)\n\n\n# \u2500\u2500 an image over the pixel limit \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n\n#: 176,890,000 pixels in a few hundred bytes, and what a refusal says of it.\nOVER = png_header_only(13_300, 13_300)\nREFUSAL = \"The image is 13300\u00d713300 (176890000 pixels); at most 89478485 are accepted.\"\n\n\n@pytest.fixture(scope=\"module\")\ndef routes() -> FastAPI:\n    \"\"\"The v1 routes in the order the app mounts them, without its middleware.\"\"\"\n    app = FastAPI()\n    app.include_router(api_router)\n    return app\n\n\n@pytest.fixture\ndef user() -> SimpleNamespace:\n    now = datetime.now(UTC)\n    return SimpleNamespace(\n        id=uuid4(),\n        email=\"me@example.com\",\n        username=\"me\",\n        avatar_url=None,\n        created_at=now,\n        updated_at=now,\n    )\n\n\n@pytest.fixture\ndef db() -> AsyncMock:\n    session = AsyncMock()\n    session.add = Mock()\n    session.add_all = Mock()\n\n    async def refresh(row: Any) -> None:\n        \"\"\"Fill in what the database would have.\"\"\"\n        now = datetime.now(UTC)\n        for name, value in ((\"id\", uuid4()), (\"created_at\", now), (\"updated_at\", now)):\n            if getattr(row, name, value) is None:\n                setattr(row, name, value)\n\n    session.refresh.side_effect = refresh\n    return session\n\n\n@pytest.fixture\ndef decoded(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:\n    return record_decodes(monkeypatch)\n\n\n@pytest.fixture\ndef client(\n    routes: FastAPI,\n    user: SimpleNamespace,\n    db: AsyncMock,\n    monkeypatch: pytest.MonkeyPatch,\n) -> Iterator[TestClient]:\n    \"\"\"The routes as ``user``, who may edit every project and session.\"\"\"\n    found = AsyncMock(return_value=SimpleNamespace(id=uuid4(), project_id=uuid4()))\n    monkeypatch.setattr(images, \"get_project\", found)\n    monkeypatch.setattr(permission_utils, \"get_project\", found)\n    monkeypatch.setattr(SessionRepository, \"get_by_id\", found)\n    monkeypatch.setattr(\n        permission_service, \"can_user_access_project\", AsyncMock(return_value=True)\n    )\n    monkeypatch.setattr(StorageService, \"track_upload\", AsyncMock())\n    monkeypatch.setattr(StorageService, \"delete_file_record\", AsyncMock())\n    monkeypatch.setattr(images, \"enqueue_task\", AsyncMock(return_value=\"job\"))\n    routes.dependency_overrides = {\n        get_async_db: lambda: db,\n        get_current_active_user_async: lambda: user,\n        current_active_user: lambda: user,\n    }\n    yield TestClient(routes)\n    routes.dependency_overrides = {}\n\n\ndef png_file(data: bytes = OVER) -> dict[str, tuple[str, bytes, str]]:\n    return {\"file\": (\"shot.png\", data, \"image/png\")}\n\n\ndef assert_422(response: httpx.Response, field: str) -> None:\n    assert response.status_code == 422, response.text\n    detail = response.json()[\"detail\"]\n    assert (detail[\"message\"], detail[\"field\"]) == (REFUSAL, field)\n\n\ndef test_over_limit_project_image_is_refused(\n    client: TestClient, stored: dict[str, bytes]\n) -> None:\n    response = client.post(f\"/projects/{uuid4()}/images/upload\", files=png_file())\n    assert_422(response, \"file\")\n    assert stored == {}\n\n\n@pytest.mark.usefixtures(\"client\")\n@pytest.mark.asyncio\nasync def test_over_limit_project_image_is_refused_by_the_shadowed_handler(\n    db: AsyncMock, user: Any, stored: dict[str, bytes]\n) -> None:\n    \"\"\"``images.router`` is mounted first and answers this path, so the handler\n    is called as a function.\"\"\"\n    with pytest.raises(HTTPException) as excinfo:\n        await shadowed_upload_image(\n            db=db,\n            project_id=str(uuid4()),\n            file=UploadFile(\n                io.BytesIO(OVER),\n                filename=\"shot.png\",\n                headers=Headers({\"content-type\": \"image/png\"}),\n            ),\n            current_user=user,\n        )\n    assert excinfo.value.status_code == 422\n    detail: Any = excinfo.value.detail\n    assert (detail[\"message\"], detail[\"field\"]) == (REFUSAL, \"file\")\n    assert stored == {}\n\n\ndef test_extracting_from_an_over_limit_screenshot_is_refused(\n    client: TestClient, stored: dict[str, bytes], monkeypatch: pytest.MonkeyPatch\n) -> None:\n    screenshot = SimpleNamespace(s3_key=\"old.png\", width=13_300, height=13_300)\n    monkeypatch.setattr(\n        project_screenshot_repository,\n        \"get_by_project\",\n        AsyncMock(return_value=screenshot),\n    )\n    stored[\"old.png\"] = OVER\n    monkeypatch.setattr(object_storage.backend, \"download_file\", stored.__getitem__)\n    response = client.post(\n        f\"/projects/{uuid4()}/images/extract\",\n        json={\n            \"screenshot_id\": str(uuid4()),\n            \"region\": {\"x\": 0, \"y\": 0, \"width\": 5, \"height\": 5},\n            \"name\": \"button\",\n        },\n    )\n    assert_422(response, \"screenshot\")\n    assert list(stored) == [\"old.png\"]\n\n\ndef test_over_limit_project_screenshot_is_refused(\n    client: TestClient, stored: dict[str, bytes]\n) -> None:\n    response = client.post(\n        f\"/projects/{uuid4()}/screenshots/upload\",\n        params={\"name\": \"home\"},\n        files=png_file(),\n    )\n    assert_422(response, \"file\")\n    assert stored == {}\n\n\ndef test_over_limit_capture_screenshot_is_refused(\n    client: TestClient, stored: dict[str, bytes]\n) -> None:\n    response = client.post(\n        f\"/capture/capture-sessions/{uuid4()}/screenshots\",\n        data={\"sequence_number\": \"1\"},\n        files=png_file(),\n    )\n    assert response.status_code == 400\n    assert response.json()[\"detail\"] == f\"Invalid image file: {REFUSAL}\"\n    assert stored == {}\n\n\nOLD_AVATAR = \"/uploads/avatars/old.png\"\n\n\n@pytest.fixture\ndef avatars(\n    user: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch\n) -> Path:\n    \"\"\"The avatar directory, holding the avatar ``user`` already has.\"\"\"\n    monkeypatch.setattr(settings, \"STORAGE_BACKEND\", \"local\")\n    monkeypatch.setattr(AvatarService, \"UPLOAD_DIR\", tmp_path)\n    (tmp_path / \"old.png\").write_bytes(b\"old\")\n    user.avatar_url = OLD_AVATAR\n    return tmp_path\n\n\ndef test_a_refused_avatar_leaves_the_old_one(\n    client: TestClient, user: SimpleNamespace, avatars: Path\n) -> None:\n    response = client.post(\"/users/me/avatar\", files=png_file())\n    assert (response.status_code, response.json()[\"detail\"]) == (400, REFUSAL)\n    assert user.avatar_url == OLD_AVATAR\n    assert [path.name for path in avatars.iterdir()] == [\"old.png\"]\n\n\ndef test_a_new_avatar_is_saved_before_the_old_one_is_deleted(\n    client: TestClient, user: SimpleNamespace, db: AsyncMock, avatars: Path\n) -> None:\n    at_commit: list[tuple[str, bool]] = []\n    db.commit.side_effect = lambda: at_commit.append(\n        (user.avatar_url, (avatars / \"old.png\").exists())\n    )\n    response = client.post(\"/users/me/avatar\", files=png_file(read(\"two_tone.png\")))\n    assert response.status_code == 200\n    url = response.json()[\"avatar_url\"]\n    assert url == user.avatar_url != OLD_AVATAR\n    assert at_commit == [(url, True)]\n    assert [path.name for path in avatars.iterdir()] == [url.rsplit(\"/\", 1)[-1]]\n\n\ndef test_over_limit_execution_screenshot_is_stored_without_a_thumbnail(\n    client: TestClient,\n    routes: FastAPI,\n    stored: dict[str, bytes],\n    decoded: list[tuple[int, int]],\n) -> None:\n    repository = AsyncMock()\n    repository.create.side_effect = lambda db, screenshot: screenshot\n    routes.dependency_overrides |= {\n        execution.get_execution_run_repository: lambda: AsyncMock(),\n        execution.get_screenshot_service: lambda: ExecutionScreenshotService(\n            repository, AsyncMock()\n        ),\n    }\n    run, shot = uuid4(), uuid4()\n    response = client.post(\n        f\"/execution/runs/{run}/screenshots\",\n        params={\n            \"screenshot_id\": str(shot),\n            \"sequence_number\": 1,\n            \"screenshot_type\": \"manual\",\n            \"captured_at\": \"2026-12-26T00:00:00Z\",\n            \"width\": 13_300,\n            \"height\": 13_300,\n        },\n        files=png_file(),\n    )\n    assert response.status_code == 201, response.text\n    assert not response.json()[\"thumbnail_url\"]\n    assert stored == {f\"execution/{run}/screenshots/{shot}.png\": OVER}\n    assert decoded == []\n\n\ndef test_over_limit_template_candidate_is_stored_without_a_thumbnail(\n    client: TestClient,\n    db: AsyncMock,\n    stored: dict[str, bytes],\n    decoded: list[tuple[int, int]],\n) -> None:\n    candidate = str(uuid4())\n    box = {\"x\": 0, \"y\": 0, \"width\": 5, \"height\": 5}\n    response = client.post(\n        \"/template-capture/candidates\",\n        json=[\n            {\n                \"id\": candidate,\n                \"session_id\": \"s\",\n                \"click_x\": 1,\n                \"click_y\": 1,\n                \"click_button\": \"left\",\n                \"timestamp\": 1.0,\n                \"frame_number\": 1,\n                \"primary_boundary\": box\n                | {\"confidence\": 0.9, \"strategy_used\": \"contour_based\"},\n                \"confidence_score\": 0.9,\n                \"pixel_data_base64\": base64.b64encode(OVER).decode(),\n            }\n        ],\n    )\n    assert response.status_code == 201, response.text\n    assert response.json() == {\"success\": True, \"created_count\": 1}\n    key = f\"template-capture/sessions/s/candidates/{candidate}/image.png\"\n    assert stored == {key: OVER}\n    [row] = db.add.call_args.args\n    assert (row.pixel_data_path, row.thumbnail_url) == (key, None)\n    assert decoded == []\n\n\n@pytest.mark.asyncio\nasync def test_over_limit_image_fails_the_thumbnail_job_before_any_process_starts(\n    stored: dict[str, bytes],\n    decoded: list[tuple[int, int]],\n    monkeypatch: pytest.MonkeyPatch,\n) -> None:\n    pool = Mock(side_effect=AssertionError(\"a process pool was created\"))\n    monkeypatch.setattr(image_processing_service, \"ProcessPoolExecutor\", pool)\n    monkeypatch.setattr(object_storage.backend, \"download_file\", lambda key: OVER)\n    result = await process_uploaded_image({}, \"k.png\", str(uuid4()), \"p\", \"i\")\n    assert result == {\n        \"status\": \"failed\",\n        \"error\": f\"Failed to generate thumbnails: {REFUSAL}\",\n        \"s3_key\": \"k.png\",\n    }\n    pool.assert_not_called()\n    assert decoded == []\n    assert stored == {}\n\n\n@pytest.mark.parametrize(\n    \"process\",\n    [\n        ImageProcessingService.generate_thumbnails,\n        ImageProcessingService.optimize_image,\n        lambda data: _generate_single_thumbnail(data, \"thumb\", 256, 256),\n    ],\n    ids=[\"sequential\", \"optimize\", \"one-size\"],\n)\ndef test_over_limit_image_is_refused_by_every_processing_function(\n    process: Any,\n    decoded: list[tuple[int, int]],\n) -> None:\n    with pytest.raises(ImageRefused) as excinfo:\n        process(OVER)\n    assert excinfo.value.message == REFUSAL\n    assert decoded == []\n\n\n@pytest.fixture\ndef served(\n    stored: dict[str, bytes], monkeypatch: pytest.MonkeyPatch\n) -> dict[str, bytes]:\n    \"\"\"``stored``, answering an upload with the object's URL as the backends\n    do, and a download only for the exact key that was uploaded.\"\"\"\n    backend: Any = object_storage.backend\n    upload_file = backend.upload_file\n\n    def upload_and_address(*args: Any, **kwargs: Any) -> str:\n        return str(backend.object_url(upload_file(*args, **kwargs)))\n\n    monkeypatch.setattr(backend, \"upload_file\", upload_and_address)\n    monkeypatch.setattr(backend, \"download_file\", stored.__getitem__)\n    return stored\n\n\nasync def capture_screenshot(db: AsyncMock, number: int = 1) -> Any:\n    \"\"\"An in-limit screenshot, stored by the service that stores them.\"\"\"\n    return await ScreenshotStorageService.upload_screenshot(\n        db=db,\n        session_id=uuid4(),\n        user_id=uuid4(),\n        sequence_number=number,\n        file=UploadFile(io.BytesIO(read(\"two_tone.png\")), filename=\"shot.png\"),\n    )\n\n\ndef original_key(stored: dict[str, bytes], number: int = 1) -> str:\n    [key] = [key for key in stored if f\"/screenshots/{number}_\" in key]\n    return key\n\n\n@pytest.fixture\ndef analysed(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:\n    \"\"\"The size of every image sent to the runner, which finds one button.\"\"\"\n    sizes: list[tuple[int, int]] = []\n\n    async def detect(image: Image.Image, config: object) -> tuple[list[dict], bool]:\n        sizes.append(image.size)\n        button = {\"element_type\": \"button\", \"x\": 1, \"y\": 2, \"width\": 3, \"height\": 4}\n        return [button | {\"confidence\": 0.9}], True\n\n    monkeypatch.setattr(TemplateMatcherService, \"detect_with_api\", detect)\n    return sizes\n\n\n@pytest.mark.asyncio\nasync def test_elements_are_detected_in_a_stored_screenshot(\n    client: TestClient,\n    db: AsyncMock,\n    served: dict[str, bytes],\n    analysed: list[tuple[int, int]],\n) -> None:\n    screenshot = await capture_screenshot(db)\n    db.execute.return_value = Mock(scalar_one_or_none=lambda: screenshot)\n    response = client.post(f\"/capture/screenshots/{screenshot.id}/detect-elements\")\n    assert response.status_code == 200, response.text\n    assert response.json()[\"element_count\"] == 1\n    assert analysed == [SIZE]\n    assert screenshot.analysis_status == \"completed\"\n\n\n@pytest.mark.asyncio\nasync def test_detecting_elements_in_an_over_limit_screenshot_is_refused(\n    client: TestClient,\n    db: AsyncMock,\n    served: dict[str, bytes],\n    analysed: list[tuple[int, int]],\n) -> None:\n    \"\"\"A screenshot stored before the upload was limited.\"\"\"\n    screenshot = await capture_screenshot(db)\n    served[original_key(served)] = OVER\n    db.execute.return_value = Mock(scalar_one_or_none=lambda: screenshot)\n    response = client.post(f\"/capture/screenshots/{screenshot.id}/detect-elements\")\n    assert_422(response, \"screenshot\")\n    assert analysed == []\n\n\n@pytest.mark.asyncio\nasync def test_a_screenshot_url_storage_did_not_mint_is_the_existing_500(\n    client: TestClient, db: AsyncMock, served: dict[str, bytes]\n) -> None:\n    screenshot = await capture_screenshot(db)\n    screenshot.image_url = \"https://elsewhere.example/shot.png\"\n    db.execute.return_value = Mock(scalar_one_or_none=lambda: screenshot)\n    response = client.post(f\"/capture/screenshots/{screenshot.id}/detect-elements\")\n    assert response.status_code == 500\n    assert response.json()[\"detail\"] == \"Failed to load screenshot\"\n\n\n@pytest.mark.asyncio\nasync def test_session_detection_marks_an_over_limit_screenshot_and_goes_on(\n    client: TestClient,\n    db: AsyncMock,\n    served: dict[str, bytes],\n    analysed: list[tuple[int, int]],\n    monkeypatch: pytest.MonkeyPatch,\n) -> None:\n    over, fine = await capture_screenshot(db, 1), await capture_screenshot(db, 2)\n    served[original_key(served, 1)] = OVER\n    monkeypatch.setattr(\n        ScreenshotStorageService,\n        \"get_session_screenshots\",\n        AsyncMock(return_value=[over, fine]),\n    )\n    db.execute.side_effect = [\n        Mock(scalar_one_or_none=lambda: over),\n        Mock(scalar_one_or_none=lambda: fine),\n    ]\n    response = client.post(f\"/capture/capture-sessions/{uuid4()}/detect-elements\")\n    assert response.status_code == 200, response.text\n    assert response.json()[\"analyzed_screenshots\"] == 1\n    assert (over.analysis_status, fine.analysis_status) == (\"failed\", \"completed\")\n    assert analysed == [SIZE]\n\n\n@pytest.mark.parametrize(\n    \"data\", [OVER, ico_holding(png_header_only(11_000, 11_000))], ids=[\"png\", \"ico\"]\n)\ndef test_an_over_limit_data_url_has_no_dimensions(\n    data: bytes,\n    decoded: list[tuple[int, int]],\n) -> None:\n    url = \"data:image/png;base64,\" + base64.b64encode(data).decode()\n    assert extract_dimensions_from_data_url(url) is None\n    assert decoded == []\n\n\ndef test_an_over_limit_runner_screenshot_is_not_cached() -> None:\n    capture = ScreenshotCapture(\"run\")\n    capture.update_from_runner_data(OVER)\n    assert capture.get_current_screenshot() is None\n",
+   "other_side": [
+    {
+     "commit": "7ec852bbae054db93511cc8064758e38410b17f5",
+     "subject": "fix: convert every image mode PNG cannot store before saving",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-save-png-converts-every-mode-png-cannot-store"
+     ],
+     "side": "landed"
+    }
+   ]
+  }
+ ],
+ "hints": {
+  "missing_lines": [
+   {
+    "file": "backend/app/utils/png_save.py",
+    "side": "original",
+    "line": "    clipped here instead.",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/app/utils/png_save.py",
+    "side": "original",
+    "line": "    integer (mode ``I``) image as one, where 12.x clipped it to 16 bits. So it is",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "        assert (thumbnail.format, thumbnail.mode) == (\"PNG\", \"I;16\")",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "        assert (thumbnail.format, thumbnail.mode) == (\"PNG\", \"RGBA\")",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "        assert [thumbnail.getpixel((x, 50)) for x in (20, 180)] == [300, 40000]",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "        assert thumbnail.size == (200, 200)",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "        assert thumbnail.width == 200",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "        assert upload.mode == \"PA\"",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "        assert upload.mode == mode",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "        assert_two_tone(thumbnail)",
+    "need": 2,
+    "have": 1
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "original",
+    "line": "        content=deep_pixels(),",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "        file=UploadFile(io.BytesIO(content), filename=\"shot.tiff\"),",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "original",
+    "line": "        file=UploadFile(io.BytesIO(deep_pixels()), filename=\"shot.png\"),",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "    \"\"\"A two-tone TIFF of more than 8 bits, the size of a real screenshot.\"\"\"",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "    \"\"\"A two-tone ``PA`` TIFF, large enough that a thumbnail resizes it.\"\"\"",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "original",
+    "line": "    assert png_values(stored[screenshot.thumbnail_url]) == DEEP_VALUES",
+    "need": 2,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "    assert_clipped_to_16_bits(stored[url])",
+    "need": 2,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "    assert_deep_thumbnail(stored[url])",
+    "need": 2,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "    assert_two_tone_thumbnail(stored[url])",
+    "need": 2,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "    image.convert(\"PA\").save(tiff, format=\"TIFF\")",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "    image.convert(mode).save(tiff, format=\"TIFF\")",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "    mode: str, stored: dict[str, bytes]",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "    mode: str, stored: dict[str, bytes], monkeypatch: pytest.MonkeyPatch",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "    return tiff.getvalue()",
+    "need": 2,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "    tiff = io.BytesIO()",
+    "need": 2,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "    url = await capture_thumbnail(deep_screenshot(mode), monkeypatch)",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "    url = await capture_thumbnail(large_palette_alpha(), monkeypatch)",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "    url = await capture_thumbnail(wide_pixels(), monkeypatch)",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "    url = await execution_thumbnail(deep_screenshot(mode), 1920, 1080)",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "    url = await execution_thumbnail(large_palette_alpha(), 400, 400)",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "    url = await execution_thumbnail(wide_pixels(), 5, 1)",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "    with Image.open(io.BytesIO(png)) as thumbnail:",
+    "need": 2,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "    with Image.open(io.BytesIO(tiff.getvalue())) as upload:",
+    "need": 2,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "original",
+    "line": ") -> None:",
+    "need": 28,
+    "have": 26
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "@pytest.mark.asyncio",
+    "need": 14,
+    "have": 12
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "@pytest.mark.parametrize(\"mode\", [\"I;16\", \"I\", \"F\"])",
+    "need": 2,
+    "have": 1
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "async def test_a_large_palette_capture_screenshot_keeps_its_colours(",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "async def test_a_large_palette_execution_screenshot_keeps_its_colours(",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "def assert_deep_thumbnail(png: bytes) -> None:",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "def assert_two_tone_thumbnail(png: bytes) -> None:",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "def deep_screenshot(mode: str) -> bytes:",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "main",
+    "line": "def large_palette_alpha() -> bytes:",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "original",
+    "line": "from app.utils.png_save import save_png",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "        assert upload.mode == \"I;16\"",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "        assert_deep_thumbnail(thumbnail)",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "        file=UploadFile(io.BytesIO(content), filename=\"shot.png\"),",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "    \"\"\"Resizing a ``PA`` image drops its palette. No accepted upload format opens",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "    \"\"\"Two tones of more than 8 bits, the size of a real screenshot.\"\"\"",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "    \"\"\"``deep_image`` as a PNG, the accepted format that holds such pixels.\"\"\"",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "    assert (thumbnail.format, thumbnail.mode) == (\"PNG\", \"I;16\")",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "    assert (thumbnail.mode, thumbnail.size) == (\"RGBA\", (200, 200))",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "    assert [thumbnail.getpixel((x, 50)) for x in (20, 180)] == [300, 40000]",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "    assert png_values(stored[url]) == DEEP_VALUES",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "    assert thumbnail.width == 200",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "    assert_deep_thumbnail(saved(png_thumbnail(deep_image(mode), (200, 200))))",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "    assert_two_tone(thumbnail)",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "    deep_image(\"I;16\").save(png, format=\"PNG\")",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "    in that mode, so the thumbnail is made directly.\"\"\"",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "    png = io.BytesIO()",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "    return image.convert(mode)",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "    return png.getvalue()",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "    thumbnail = saved(png_thumbnail(image.convert(\"PA\"), (200, 200)))",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "    url = await capture_thumbnail(deep_pixels(), monkeypatch)",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "    url = await capture_thumbnail(deep_screenshot(), monkeypatch)",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "    url = await execution_thumbnail(deep_pixels(), 5, 1)",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "    url = await execution_thumbnail(deep_screenshot(), 1920, 1080)",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "    with Image.open(io.BytesIO(png.getvalue())) as upload:",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "    with Image.open(io.BytesIO(stored[url])) as thumbnail:",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "def assert_deep_thumbnail(thumbnail: Image.Image) -> None:",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "def deep_image(mode: str) -> Image.Image:",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "def deep_screenshot() -> bytes:",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "def test_a_full_size_deep_image_gets_a_thumbnail(mode: str) -> None:",
+    "why": "glue: a line neither side wrote"
+   },
+   {
+    "file": "backend/tests/test_upload_image_decode.py",
+    "side": "successor",
+    "line": "def test_a_large_palette_image_with_alpha_keeps_its_colours() -> None:",
+    "why": "glue: a line neither side wrote"
+   }
+  ],
+  "test_guard": {
+   "state": "unknown",
+   "why": "guard_test_weakening.py is not there",
+   "hits": []
+  }
+ }
+}
