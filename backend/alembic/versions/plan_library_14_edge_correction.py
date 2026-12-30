@@ -1,7 +1,7 @@
 """agent.work_artifact_edges — a recorded edge can be corrected in place
 
 Revision ID: plan_library_14_edge_correction
-Revises: push_devices_client_build_01
+Revises: outcome_review_01_registrations
 Create Date: 2026-12-27
 
 The correct-forward half of Phase 5 of
@@ -47,7 +47,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "plan_library_14_edge_correction"
-down_revision = "push_devices_client_build_01"
+down_revision = "outcome_review_01_registrations"
 branch_labels = None
 depends_on = None
 
