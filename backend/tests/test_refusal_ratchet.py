@@ -110,7 +110,11 @@ from pathlib import Path
 #: ``refusal_error``, which does not change it.
 #: Lowered for the unreadable Cognito key set on the identity-link route, which now
 #: answers a typed, retryable refusal.
-BASELINE = 723
+#: Lowered for plan 2026-12-23-web-models-realigned-with-the-migrated-schema
+#: Phase 2: six copies of the project and recording 404s in
+#: ``endpoints/recordings.py`` became the two in its access helpers. A
+#: de-duplication, not a conversion.
+BASELINE = 719
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
