@@ -70,13 +70,11 @@ async def _seed_owner_rows(db: AsyncSession, owner: User) -> Project:
                 source=ExecutionIssueSource.AUTOMATION,
                 title=f"{SECRET} issue",
                 description="issue body",
-                title_embedding=VECTOR,
             ),
             DomainKnowledge(
                 project_id=project.id,
                 title=f"{SECRET} knowledge",
                 content="knowledge body",
-                content_embedding=VECTOR,
             ),
             ProjectEmbedding(
                 project_id=project.id,
