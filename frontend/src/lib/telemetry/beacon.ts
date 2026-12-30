@@ -122,6 +122,8 @@ interface TargetState {
 interface BeaconState {
   installed: boolean;
   targets: TargetState[];
+  /** The one of them that is ours, or null: Sentry is for incidents alone. */
+  inhouse: TargetState | null;
   release: string;
   /** True between ``pagehide`` and ``pageshow``: the page is going away. */
   pageHiding: boolean;
@@ -377,6 +379,11 @@ function transmit(event: ClientTelemetryEvent): void {
   for (const to of state.targets) transmitTo(to, event);
 }
 
+/** Give an event to the in-house target alone, if this page load has one. */
+function transmitInhouse(event: ClientTelemetryEvent): void {
+  if (state?.inhouse) transmitTo(state.inhouse, event);
+}
+
 function transmitTo(to: TargetState, event: ClientTelemetryEvent): void {
   if (!state) return;
   if (to.tripped) return; // circuit breaker open
@@ -565,7 +572,8 @@ function onTransmitFailure(to: TargetState): void {
 
 function capture(
   partial: Pick<ClientTelemetryEvent, "kind" | "error_name"> &
-    Partial<ClientTelemetryEvent> & { _rawStack?: string }
+    Partial<ClientTelemetryEvent> & { _rawStack?: string },
+  send: (event: ClientTelemetryEvent) => void = transmit
 ): void {
   if (!state) return;
   // Opt-out is checked at install AND here (in case it flips mid-session).
@@ -578,7 +586,7 @@ function capture(
     const { _rawStack: _omit, ...rest } = partial;
     void _omit;
     const event = buildEvent({ ...rest, stack_top: stack });
-    transmit(event);
+    send(event);
   } catch {
     /* never let the beacon break the app */
   }
@@ -636,13 +644,20 @@ function handleRejection(ev: PromiseRejectionEvent): void {
 }
 
 function handleCspViolation(ev: SecurityPolicyViolationEvent): void {
-  capture({
-    kind: "csp_violation",
-    error_name: "SecurityPolicyViolation",
-    error_message_norm: `SecurityPolicyViolation:${ev.violatedDirective || "unknown"}`,
-    request_host: scrubHost(ev.blockedURI || ""),
-    failure_class: "opaque",
-  });
+  // A report-only policy blocked nothing (`next.config.mjs` sends one for
+  // images). It is a measurement: Sentry, which is for incidents, is not told,
+  // and the ingest does not count a ``report_only`` event as one.
+  const reportOnly = ev.disposition === "report";
+  capture(
+    {
+      kind: "csp_violation",
+      error_name: "SecurityPolicyViolation",
+      error_message_norm: `SecurityPolicyViolation:${ev.violatedDirective || "unknown"}`,
+      request_host: scrubHost(ev.blockedURI || ""),
+      failure_class: reportOnly ? "report_only" : "opaque",
+    },
+    reportOnly ? transmitInhouse : transmit
+  );
 }
 
 /**
@@ -966,6 +981,7 @@ export function installBeacon(): boolean {
     targets: [sentry && withOwnLimits(sentry), inhouseState].filter(
       (to) => to !== null
     ),
+    inhouse: inhouseState || null,
     release: resolveRelease(),
     pageHiding: false,
     originalFetch: window.fetch.bind(window),

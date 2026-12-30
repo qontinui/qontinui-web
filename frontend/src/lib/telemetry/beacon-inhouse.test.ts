@@ -758,6 +758,41 @@ async function pageError(): Promise<void> {
   await settle();
 }
 
+describe("a content-security-policy violation", () => {
+  const violation = (
+    disposition: "report" | "enforce",
+    blockedURI = "https://tracker.example/p.gif?q=secret"
+  ) =>
+    Object.assign(new Event("securitypolicyviolation"), {
+      disposition,
+      violatedDirective: "img-src",
+      blockedURI,
+    });
+
+  it("goes to both when enforced, and never to Sentry when only reported", async () => {
+    vi.stubEnv("NEXT_PUBLIC_TELEMETRY_INGEST_URL", DSN);
+    const { installBeacon } = await pageLoad();
+    installBeacon();
+
+    document.dispatchEvent(violation("report"));
+    await settle();
+    expect(kinds()).toEqual(["page_view", "csp_violation"]);
+    expect(net.inhouse[1]!.event).toMatchObject({
+      request_host: "tracker.example",
+      failure_class: "report_only",
+    });
+    expect(net.inhouse[1]!.init.body).not.toContain("secret");
+    expect(net.sentry).toEqual([]);
+
+    // Another host, so the burst throttle does not take it for the same event.
+    document.dispatchEvent(violation("enforce", "https://other.example/p.gif"));
+    await settle();
+    expect(kinds()).toEqual(["page_view", "csp_violation", "csp_violation"]);
+    expect(net.inhouse[2]!.event.failure_class).toBe("opaque");
+    expect(net.sentry).toHaveLength(1);
+  });
+});
+
 describe("uninstalling on a live page", () => {
   it("puts back exactly the fetch and onerror it found", async () => {
     const fetchBefore = window.fetch;

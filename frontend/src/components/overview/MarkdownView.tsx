@@ -3,12 +3,8 @@
  * delivery plans are mostly tables), headings in the overview's serif.
  *
  * Overview content is authored by people and agents other than the reader,
- * so two things are deliberate:
- * - NO `rehype-raw`: raw HTML in a document is an injection vector;
- *   react-markdown escapes HTML by default. Keep it that way.
- * - Images from other sites are not loaded. An embedded remote image would
- *   tell its host who read the document and when; it is shown as a link
- *   the reader can choose to open instead.
+ * so it renders through the shared `Markdown` component, which shows no raw
+ * HTML and turns an image from another site into a link.
  *
  * Live blocks (plan
  * `2026-11-07-interactive-stakeholder-reports-in-the-project-overview` D2): a
@@ -23,11 +19,12 @@
 
 import React, { useMemo } from "react";
 import Link from "next/link";
-import ReactMarkdown, {
-  type Components,
-  type ExtraProps,
-} from "react-markdown";
 import remarkGfm from "remark-gfm";
+import {
+  Markdown,
+  type HastElement,
+  type MarkdownComponents,
+} from "@/components/markdown/Markdown";
 import { cn } from "@/lib/utils";
 import { LiveBlock } from "./blocks/LiveBlock";
 import { ReportSourceBoundary } from "./blocks/ReportContext";
@@ -36,8 +33,6 @@ import { SharedReadsBoundary } from "./editing/sharedReads";
 import { remarkWikiLinks, type WikiLinkOptions } from "./wiki-links";
 
 type HeadingTag = "h1" | "h2" | "h3" | "h4" | "h5" | "h6";
-
-type HastElement = NonNullable<ExtraProps["node"]>;
 
 /**
  * The live block a `<pre>` holds, or null: a fenced code block whose language
@@ -69,16 +64,9 @@ export function blockInPre(
   };
 }
 
-/** Same-origin (relative) sources only; anything with a scheme or a
- *  protocol-relative `//host` is remote. */
-export function isLocalImageSrc(src: string | undefined): boolean {
-  if (!src) return false;
-  return !/^[a-z][a-z0-9+.-]*:/i.test(src) && !src.startsWith("//");
-}
-
-/** The overview's own links, tables and images. With no `pre` here,
+/** The overview's own links and tables. With no `pre` here,
  *  react-markdown renders every fence as the code it is. */
-const components: Components = {
+const components: MarkdownComponents = {
   // An in-app link (a wiki link, or one a writer typed as `/overview/...`)
   // navigates within the app instead of reloading it.
   a: ({ href, children, node: _node, ...rest }) => {
@@ -107,25 +95,10 @@ const components: Components = {
       <table {...rest} />
     </div>
   ),
-  img: ({ src, alt }) => {
-    const href = typeof src === "string" ? src : undefined;
-    // react-markdown's URL filter has already emptied unsafe sources
-    // (`javascript:`, `data:`), so there may be nothing safe to link to.
-    if (!href) return <span>{alt ? `[Image: ${alt}]` : "[Image]"}</span>;
-    if (isLocalImageSrc(href)) {
-      // eslint-disable-next-line @next/next/no-img-element -- markdown content, sizes unknown
-      return <img src={href} alt={alt ?? ""} />;
-    }
-    return (
-      <a href={href} target="_blank" rel="noopener noreferrer nofollow">
-        {alt ? `Image: ${alt}` : "External image"}
-      </a>
-    );
-  },
 };
 
 /** The same, with live blocks on. */
-const componentsWithBlocks: Components = {
+const componentsWithBlocks: MarkdownComponents = {
   ...components,
   // A fence naming a live block renders the block; any other `<pre>` renders
   // as react-markdown's own would.
@@ -142,9 +115,9 @@ const componentsWithBlocks: Components = {
  * document — losing focus and jumping the scroll anchor on the very
  * interaction ("Read all of it") that reveals more of it.
  */
-const shiftedByOffset = new Map<number, Components>();
+const shiftedByOffset = new Map<number, MarkdownComponents>();
 
-function shiftedHeadings(offset: number): Components {
+function shiftedHeadings(offset: number): MarkdownComponents {
   const cached = shiftedByOffset.get(offset);
   if (cached) return cached;
   const built = Object.fromEntries(
@@ -155,7 +128,7 @@ function shiftedHeadings(offset: number): Components {
       Shifted.displayName = `ShiftedH${level}`;
       return [`h${level}`, Shifted];
     })
-  ) as Components;
+  ) as MarkdownComponents;
   shiftedByOffset.set(offset, built);
   return built;
 }
@@ -220,7 +193,7 @@ export function MarkdownView({
           distinct request (`editing/sharedReads.tsx`). */}
       <SharedReadsBoundary>
         <ReportSourceBoundary>
-          <ReactMarkdown
+          <Markdown
             remarkPlugins={remarkPlugins}
             components={{
               ...(liveBlocks ? componentsWithBlocks : components),
@@ -228,7 +201,7 @@ export function MarkdownView({
             }}
           >
             {children}
-          </ReactMarkdown>
+          </Markdown>
         </ReportSourceBoundary>
       </SharedReadsBoundary>
     </div>
