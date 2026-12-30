@@ -807,9 +807,23 @@ _BEARER_ROWS: list[tuple[str, str, dict[str, Any], Any, Any]] = [
         operations,
         FULL_HEADERS,
     ),
-    # put has no forward_bearer: tenant_id is the only switch.
+    # put has no forward_bearer: tenant_id and headers= are the only switches.
     ("put-no_tenant", "ops_put", {"tenant_id": None}, operations, None),
     ("put-tenant_id", "ops_put", {}, operations, FULL_HEADERS),
+    (
+        "put-extra_headers_only",
+        "ops_put",
+        {"tenant_id": None, "headers": _EXTRA},
+        operations,
+        _EXTRA,
+    ),
+    (
+        "put-tenant_id_plus_extra",
+        "ops_put",
+        {"headers": _EXTRA},
+        operations,
+        {**FULL_HEADERS, **_EXTRA},
+    ),
     ("delete-no_tenant", "ops_delete", {"tenant_id": None}, operations, None),
     ("delete-tenant_id", "ops_delete", {}, operations, FULL_HEADERS),
     (

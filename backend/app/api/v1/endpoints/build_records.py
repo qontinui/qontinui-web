@@ -28,7 +28,14 @@ The proxies follow ``digital_twin.py``'s shape: the caller's bearer and the
 Project-selector header are forwarded (``get_tenant_id`` /
 ``capture_caller_bearer``), so coord authorizes and scopes on the caller's own
 identity and the frontend covers this prefix in ``ACTIVE_TENANT_URL_PREFIXES``.
-The writes (PUT, publish, unpublish) require tenant admin.
+
+The writes (PUT, publish, unpublish, reconcile) require tenant admin, from one
+of two callers (:func:`require_build_record_admin_target`): a signed-in person,
+or a paired DEVICE acting for its user, in a tenant it names, is bound to, holds
+a token for, and whose user is admin there. The GET routes stay person-only; a
+device reads a publication back through the public reader. The door grants
+capability, not the decision to share: an agent publishes only a product someone
+entitled to decide has decided to publish.
 
 The unauthenticated reader is NOT here: ``public.py`` serves frozen snapshots
 only and never proxies to coord, so the authed export is never reachable
@@ -44,13 +51,15 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import re
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any, NoReturn
+from typing import Annotated, Any, Final, NoReturn
 from uuid import UUID
 
 import httpx
 import structlog
-from fastapi import APIRouter, Body, Depends, HTTPException, Path, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Path, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -61,6 +70,7 @@ from app.api.v1.endpoints.operations import (
     _proxy_coord_get,
     _proxy_coord_put,
     get_tenant_id,
+    require_coord_tenant_admin,
     require_coord_tenant_admin_target,
 )
 from app.jobs.build_record_reconcile import (
@@ -72,6 +82,12 @@ from app.models.build_record import (
     BUILD_RECORD_SLUG_PATTERN,
     BuildRecordPublicSlug,
     BuildRecordSnapshot,
+)
+from app.overview.permissions import (
+    OverviewPrincipal,
+    PrincipalKind,
+    device_caller,
+    get_overview_principal,
 )
 from app.services import github_rate_budget
 from app.services.build_record_allowlist import (
@@ -177,6 +193,148 @@ def canonical_sha256(document: dict[str, Any]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+@dataclass(frozen=True)
+class BuildRecordAdmin:
+    """A caller proven to be admin of ``tenant_id``, and how coord is asked on
+    their behalf. Built only by :func:`require_build_record_admin_target`."""
+
+    tenant_id: UUID
+    kind: PrincipalKind
+    user_id: UUID | None
+    #: The device the write came through; ``None`` for a person.
+    device_id: UUID | None = None
+    #: The verified device bearer; ``None`` for a person, whose bearer the
+    #: operator gate captured for the coord proxies.
+    device_token: str | None = field(default=None, repr=False)
+
+    def log_fields(self) -> dict[str, str | None]:
+        """Who did it, on every write this module logs."""
+        return {
+            "tenant_id": str(self.tenant_id),
+            "principal_kind": self.kind,
+            "user_id": str(self.user_id) if self.user_id is not None else None,
+            "device_id": str(self.device_id) if self.device_id is not None else None,
+        }
+
+
+def _claimed_tenant(principal: OverviewPrincipal) -> UUID | None:
+    """The tenant a verified device token was minted for, or ``None`` when the
+    claim is absent or malformed."""
+    raw = (principal.claims or {}).get("tenant_id")
+    if not isinstance(raw, str):
+        return None
+    try:
+        return UUID(raw)
+    except ValueError:
+        return None
+
+
+async def require_build_record_admin_target(
+    request: Request,
+    principal: OverviewPrincipal = Depends(get_overview_principal),
+) -> BuildRecordAdmin:
+    """The tenant a build-record write lands in, and proof of admin there.
+
+    A person passes the operator gate exactly as on every other tenant-admin
+    write (:func:`require_coord_tenant_admin`, then ``…_target``), superuser
+    rule included. It is called here, not declared as a dependency, because as
+    a dependency it would answer 401 to every device before this body ran.
+
+    A device passes three checks, all before any build-record call to coord and
+    any database write:
+
+    1. it names a tenant that is one of its memberships
+       (:func:`device_caller`: 403 ``tenant_not_bound``, and a membership
+       lookup that fails refuses);
+    2. its token was minted for THAT tenant, else 403
+       ``device_token_tenant_mismatch``. Coord takes the tenant from the token,
+       so a mismatch would compose for another tenant — and ``publish`` and
+       ``reconcile`` retract live pages missing from coord's listing, so
+       another tenant's listing would take this tenant's pages down;
+    3. its user is admin there, else 403 ``not_coord_tenant_admin``. A device
+       gets no superuser bypass.
+    """
+    user_id = getattr(principal.user, "id", None)
+    if principal.kind == "user":
+        home_tenant_id = await require_coord_tenant_admin(request, principal.user)
+        return BuildRecordAdmin(
+            tenant_id=await require_coord_tenant_admin_target(request, home_tenant_id),
+            kind="user",
+            user_id=user_id,
+        )
+
+    caller = await device_caller(request, principal)
+    if _claimed_tenant(principal) != caller.tenant_id:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "error": "device_token_tenant_mismatch",
+                "message": (
+                    "This device token was not minted for the project named in "
+                    "X-Qontinui-Active-Tenant. Ask coord for a device token for "
+                    "that project and send it instead."
+                ),
+            },
+        )
+    if "admin" not in caller.roles:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "error": "not_coord_tenant_admin",
+                "message": "This device's user is not an admin of that project.",
+            },
+        )
+    return BuildRecordAdmin(
+        tenant_id=caller.tenant_id,
+        kind="device",
+        user_id=user_id,
+        device_id=principal.device_id,
+        device_token=principal.token,
+    )
+
+
+#: Every coord request a device bearer may be sent on from this module, as
+#: ``(method, path pattern)``. ``OverviewPrincipal.token`` lists them too.
+DEVICE_COORD_DOORS: Final[tuple[tuple[str, str], ...]] = (
+    ("GET", r"/coord/build-record-products"),
+    ("PUT", r"/coord/build-record-products/[a-z0-9][a-z0-9-]{0,62}"),
+    ("GET", r"/coord/build-records/[a-z0-9][a-z0-9-]{0,62}"),
+)
+
+
+def _device_headers(admin: BuildRecordAdmin, method: str, path: str) -> dict[str, str]:
+    """The device's own verified bearer, explicitly — never the bearer
+    ``capture_caller_bearer`` would pick, which prefers the ``access_token``
+    cookie. Refuses, before anything is sent, a door not on the list."""
+    if admin.device_token is None:
+        raise RuntimeError("a device caller without its verified token")
+    if not any(m == method and re.fullmatch(p, path) for m, p in DEVICE_COORD_DOORS):
+        raise RuntimeError(f"a device bearer must not reach {method} {path}")
+    return {"Authorization": f"Bearer {admin.device_token}"}
+
+
+async def _coord_get(path: str, admin: BuildRecordAdmin) -> Any:
+    """A coord read on the caller's own credential."""
+    if admin.kind == "user":
+        return await _proxy_coord_get(
+            path, tenant_id=admin.tenant_id, structured_errors=True
+        )
+    return await _proxy_coord_get(
+        path, headers=_device_headers(admin, "GET", path), structured_errors=True
+    )
+
+
+async def _coord_put(path: str, body: Any, admin: BuildRecordAdmin) -> Any:
+    """A coord product write on the caller's own credential."""
+    if admin.kind == "user":
+        return await _proxy_coord_put(
+            path, body, tenant_id=admin.tenant_id, structured_errors=True
+        )
+    return await _proxy_coord_put(
+        path, body, headers=_device_headers(admin, "PUT", path), structured_errors=True
+    )
+
+
 def _refuse(status_code: int, error: str, slug: str, **extra: Any) -> NoReturn:
     raise HTTPException(
         status_code=status_code, detail={"error": error, "slug": slug, **extra}
@@ -224,7 +382,7 @@ async def put_build_record_product(
     body: BuildRecordProductWrite,
     slug: SlugPath,
     response: Response,
-    tenant_id: UUID = Depends(require_coord_tenant_admin_target),
+    admin: BuildRecordAdmin = Depends(require_build_record_admin_target),
     db: AsyncSession = Depends(get_async_db),
 ) -> Any:
     """Create or replace one product definition. Tenant admins only: this is
@@ -233,9 +391,18 @@ async def put_build_record_product(
     ``is_public: false`` — or a ``repos`` list that no longer covers every repo
     the live snapshot names — retracts this tenant's live public snapshot of
     the slug FIRST and commits, then calls coord — so whatever coord answers, the
-    page is not left public under a product that was just made private. The
-    ``X-Build-Record-Retracted`` header says whether this request retracted.
+    page is not left public under a product that was just made private. A PUT
+    coord then refuses has retracted all the same, with coord's definition
+    unchanged; a publish with ``reactivate: true`` brings the page back. The
+    ``X-Build-Record-Retracted`` header says whether this request retracted, on
+    a refusal too.
+
+    A device's PUT that names a repo of another tenant is refused by coord with
+    coord's own code, passed on unchanged. Should coord ever store a device's
+    product under another tenant than the one named, the answer is 409
+    ``build_record_tenant_mismatch`` with ``stored: true``, not a success.
     """
+    tenant_id = admin.tenant_id
     if slug in RESERVED_SLUGS:
         _refuse(422, "build_record_slug_reserved", slug)
 
@@ -253,14 +420,31 @@ async def put_build_record_product(
     response.headers.update(retracted_header)
 
     try:
-        row = await _proxy_coord_put(
-            f"/coord/build-record-products/{slug}",
-            body.model_dump(mode="json"),
-            tenant_id=tenant_id,
-            structured_errors=True,
+        row = await _coord_put(
+            f"/coord/build-record-products/{slug}", body.model_dump(mode="json"), admin
         )
+        if admin.kind == "device" and (
+            not isinstance(row, dict) or str(row.get("tenant_id")) != str(tenant_id)
+        ):
+            logger.warning(
+                "build_record_product_tenant_unconfirmed",
+                slug=slug,
+                stored_tenant_id=row.get("tenant_id")
+                if isinstance(row, dict)
+                else None,
+                **admin.log_fields(),
+            )
+            _refuse(409, "build_record_tenant_mismatch", slug, stored=True)
     except HTTPException as exc:
         # The retraction above is already committed; say so on the error too.
+        # "Failed", not "refused": after a 504 coord may have stored the row.
+        logger.info(
+            "build_record_product_put_failed",
+            slug=slug,
+            status_code=exc.status_code,
+            retracted=retracted,
+            **admin.log_fields(),
+        )
         exc.headers = {**(exc.headers or {}), **retracted_header}
         raise
 
@@ -276,8 +460,13 @@ async def put_build_record_product(
     ):
         retracted = await retract_live(db, slug, tenant_id)
         await db.commit()
-    if retracted:
-        logger.info("build_record_retracted_by_product_put", slug=slug)
+    logger.info(
+        "build_record_product_put",
+        slug=slug,
+        is_public=body.is_public,
+        retracted=retracted,
+        **admin.log_fields(),
+    )
     response.headers["X-Build-Record-Retracted"] = "true" if retracted else "false"
     return row
 
@@ -297,10 +486,8 @@ async def get_build_record(
     )
 
 
-async def _find_product(slug: str, tenant_id: UUID) -> dict[str, Any] | None:
-    listing = await _proxy_coord_get(
-        "/coord/build-record-products", tenant_id=tenant_id, structured_errors=True
-    )
+async def _find_product(slug: str, admin: BuildRecordAdmin) -> dict[str, Any] | None:
+    listing = await _coord_get("/coord/build-record-products", admin)
     products = listing.get("products") if isinstance(listing, dict) else None
     if not isinstance(products, list):
         _refuse(502, "coord_build_record_products_malformed", slug)
@@ -483,7 +670,7 @@ async def _store_next_version(
 async def publish_build_record(
     slug: SlugPath,
     request_body: Annotated[BuildRecordPublishRequest | None, Body()] = None,
-    tenant_id: UUID = Depends(require_coord_tenant_admin_target),
+    admin: BuildRecordAdmin = Depends(require_build_record_admin_target),
     db: AsyncSession = Depends(get_async_db),
 ) -> BuildRecordPublishResult:
     """Freeze the product's current build record as its next public version.
@@ -524,6 +711,7 @@ async def publish_build_record(
     at once and the answer is 409 ``build_record_product_not_public`` /
     502 ``build_record_post_publish_check_unanswered`` with ``retracted``.
     """
+    tenant_id = admin.tenant_id
     reactivate = request_body.reactivate if request_body is not None else False
 
     # Read the slug's state BEFORE asking coord: a retraction that lands while
@@ -537,19 +725,24 @@ async def publish_build_record(
     # End the read transaction: nothing may stay open across the coord calls.
     await db.commit()
 
-    product = await _find_product(slug, tenant_id)
+    product = await _find_product(slug, admin)
     refusal = _product_refusal(product, tenant_id)
     if refusal is not None:
         # Retract-on-attempt: a product that is gone, private or not ours must
         # not keep a live page just because nobody unpublished it.
         retracted = await retract_live(db, slug, tenant_id)
         await db.commit()
+        logger.info(
+            "build_record_publish_refused",
+            slug=slug,
+            error=refusal[1],
+            retracted=retracted,
+            **admin.log_fields(),
+        )
         _refuse(refusal[0], refusal[1], slug, retracted=retracted)
     assert product is not None
 
-    document = await _proxy_coord_get(
-        f"/coord/build-records/{slug}", tenant_id=tenant_id, structured_errors=True
-    )
+    document = await _coord_get(f"/coord/build-records/{slug}", admin)
     excluded_names = _excluded_names(document, product)
     if len(excluded_names) > MAX_EXCLUDED_REPOS:
         _refuse(
@@ -568,6 +761,7 @@ async def publish_build_record(
             "build_record_publish_refused_allowlist",
             slug=slug,
             violation_count=len(violations),
+            **admin.log_fields(),
         )
         _refuse(502, "build_record_allowlist_violation", slug, violations=violations)
 
@@ -592,15 +786,27 @@ async def publish_build_record(
     # (here or through coord's own door) may have made the product private
     # meanwhile. A failed re-read is not a "still public".
     try:
-        after = await _find_product(slug, tenant_id)
+        after = await _find_product(slug, admin)
     except (HTTPException, httpx.HTTPError, ValueError):
         await retract_live(db, slug, tenant_id)
         await db.commit()
+        logger.warning(
+            "build_record_retracted_after_publish",
+            slug=slug,
+            error="build_record_post_publish_check_unanswered",
+            **admin.log_fields(),
+        )
         _refuse(502, "build_record_post_publish_check_unanswered", slug, retracted=True)
     late_refusal = _product_refusal(after, tenant_id)
     if late_refusal is not None:
         await retract_live(db, slug, tenant_id)
         await db.commit()
+        logger.warning(
+            "build_record_retracted_after_publish",
+            slug=slug,
+            error=late_refusal[1],
+            **admin.log_fields(),
+        )
         _refuse(late_refusal[0], late_refusal[1], slug, retracted=True)
     logger.info(
         "build_record_published",
@@ -608,6 +814,7 @@ async def publish_build_record(
         version=snapshot.version,
         content_sha256=snapshot.content_sha256,
         reactivated=expected_unpublished_at is not None,
+        **admin.log_fields(),
     )
     return BuildRecordPublishResult(
         public_slug=snapshot.public_slug,
@@ -619,7 +826,7 @@ async def publish_build_record(
 @router.delete("/{slug}/publish", response_model=BuildRecordUnpublishResult)
 async def unpublish_build_record(
     slug: SlugPath,
-    tenant_id: UUID = Depends(require_coord_tenant_admin_target),
+    admin: BuildRecordAdmin = Depends(require_build_record_admin_target),
     db: AsyncSession = Depends(get_async_db),
 ) -> BuildRecordUnpublishResult:
     """D7's one-step unpublish: retract the public address immediately.
@@ -633,8 +840,10 @@ async def unpublish_build_record(
     Refuses with the publish route's own answers: 404
     ``build_record_not_published`` when nothing was ever published under the
     slug, 409 ``public_slug_owned_by_another_tenant`` when another tenant owns
-    it. coord is not consulted — retraction must work while coord is down.
+    it. No build record is read from coord: retraction does not depend on what
+    coord would compose.
     """
+    tenant_id = admin.tenant_id
     owner = await _read_owner(db, slug, lock=True)
     if owner is None:
         _refuse(404, "build_record_not_published", slug)
@@ -647,7 +856,12 @@ async def unpublish_build_record(
     latest = await _latest_snapshot(db, slug)
     await db.commit()
     latest_version = latest.version if latest is not None else None
-    logger.info("build_record_unpublished", slug=slug, latest_version=latest_version)
+    logger.info(
+        "build_record_unpublished",
+        slug=slug,
+        latest_version=latest_version,
+        **admin.log_fields(),
+    )
     return BuildRecordUnpublishResult(
         public_slug=slug, unpublished_at=unpublished_at, latest_version=latest_version
     )
@@ -661,7 +875,7 @@ class BuildRecordReconcileResult(BaseModel):
 
 @router.post("/reconcile", response_model=BuildRecordReconcileResult)
 async def reconcile_build_records(
-    tenant_id: UUID = Depends(require_coord_tenant_admin_target),
+    admin: BuildRecordAdmin = Depends(require_build_record_admin_target),
     db: AsyncSession = Depends(get_async_db),
 ) -> BuildRecordReconcileResult:
     """Retract every live public build record of this tenant whose coord
@@ -676,18 +890,16 @@ async def reconcile_build_records(
     A coord read that fails is a refusal (coord's status), never an empty
     listing — an unanswered question retracts nothing.
     """
-    listing = await _proxy_coord_get(
-        "/coord/build-record-products", tenant_id=tenant_id, structured_errors=True
-    )
+    listing = await _coord_get("/coord/build-record-products", admin)
     products = listing.get("products") if isinstance(listing, dict) else None
     if not isinstance(products, list):
         raise HTTPException(
             status_code=502,
             detail={"error": "coord_build_record_products_malformed"},
         )
-    return BuildRecordReconcileResult(
-        retracted=await reconcile_tenant(db, tenant_id, products)
-    )
+    retracted = await reconcile_tenant(db, admin.tenant_id, products)
+    logger.info("build_record_reconciled", retracted=retracted, **admin.log_fields())
+    return BuildRecordReconcileResult(retracted=retracted)
 
 
 class BuildRecordPublication(BaseModel):
