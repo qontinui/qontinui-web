@@ -284,14 +284,14 @@ class ExecutionRunService:
         """Broadcast session_start event to Redis for Live Monitor."""
         try:
             redis_client = await get_redis()
-            runner_meta = run_data.runner_metadata.model_dump()
+            runner = run_data.runner_metadata
             session_start_event = {
                 "type": "session_start",
                 "session_id": str(run.id),
                 "project_id": str(run_data.project_id),
-                "runner_version": runner_meta.get("runner_version"),
-                "runner_os": runner_meta.get("runner_os"),
-                "runner_hostname": runner_meta.get("runner_hostname"),
+                "runner_version": runner.runner_version,
+                "runner_os": runner.os,
+                "runner_hostname": runner.hostname,
                 "workflow_name": wm_dict.get("workflow_name"),
                 "run_name": run_data.run_name,
                 "run_type": run_data.run_type.value,

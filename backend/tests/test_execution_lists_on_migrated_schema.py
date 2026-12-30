@@ -8,6 +8,7 @@ chain, which is the shape production has.
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime
@@ -17,7 +18,7 @@ import httpx
 import pytest
 import pytest_asyncio
 from qontinui_schemas.api.execution import IssueType
-from sqlalchemy import event
+from sqlalchemy import event, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -29,6 +30,9 @@ from app.models.execution_issue import (
     ExecutionIssueSource,
     ExecutionIssueType,
 )
+from app.models.execution_run import ExecutionRun, ExecutionRunStatus
+from app.models.execution_screenshot import ExecutionScreenshot
+from app.models.execution_tree_event import ExecutionTreeEvent
 from app.models.project import Project
 from app.models.user import User
 from app.services import execution_run_service
@@ -74,6 +78,20 @@ STORED_TYPES = {
 STEP_ORDER = "project.action_executions.sequence_number, project.action_executions.id"
 ISSUE_ORDER = "project.execution_issues.created_at DESC, project.execution_issues.id"
 RUN_ORDER = "project.execution_runs.started_at DESC, project.execution_runs.id"
+
+#: How the tree of a run ends: the status of the run, whether one of its steps
+#: failed, and the status of the tree.
+TREE_ENDS = [
+    ("pending", False, "pending"),
+    ("running", False, "running"),
+    ("running", True, "running"),
+    ("paused", False, "running"),
+    ("completed", False, "success"),
+    ("completed", True, "failed"),
+    ("failed", False, "failed"),
+    ("timeout", False, "failed"),
+    ("cancelled", False, "failed"),
+]
 
 
 @pytest.fixture(scope="module")
@@ -214,29 +232,36 @@ async def test_every_stored_issue_type_has_an_api_type(
     assert {i["title"]: i["issue_type"] for i in issues} == STORED_TYPES
 
 
-@pytest.mark.asyncio
-async def test_a_run_of_501_steps_is_read_in_two_pages(
-    client: httpx.AsyncClient, run_id: str
+async def report_steps(
+    client: httpx.AsyncClient, run_id: str, statuses: list[str]
 ) -> None:
+    """Report one step for each status, at most 100 in one request."""
     now = datetime.now(UTC).isoformat()
     steps = [
         {
             "sequence_number": number,
             "action_type": "click",
             "action_name": f"step {number}",
-            "status": "success",
+            "status": status,
             "started_at": now,
             "completed_at": now,
             "duration_ms": 1,
         }
-        for number in range(1, 502)
+        for number, status in enumerate(statuses, start=1)
     ]
-    for start in range(0, 501, 100):
+    for start in range(0, len(steps), 100):
         reported = await client.post(
             f"/api/v1/execution/runs/{run_id}/actions",
             json={"actions": steps[start : start + 100]},
         )
         assert reported.status_code == 201, reported.text
+
+
+@pytest.mark.asyncio
+async def test_a_run_of_501_steps_is_read_in_two_pages(
+    client: httpx.AsyncClient, run_id: str
+) -> None:
+    await report_steps(client, run_id, ["success"] * 501)
 
     first = await client.get(f"/api/v1/execution/runs/{run_id}/actions?limit=500")
     second = await client.get(
@@ -314,3 +339,132 @@ async def test_a_failed_run_reads_back_why_it_stopped(
     assert read.status_code == 200, read.text
     assert read.json()["status"] == "failed"
     assert read.json()["error_message"] == reason
+
+
+@pytest.mark.asyncio
+async def test_the_start_of_a_run_is_announced_with_its_machine(
+    client: httpx.AsyncClient, project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    redis = AsyncMock()
+    monkeypatch.setattr(
+        execution_run_service, "get_redis", AsyncMock(return_value=redis)
+    )
+    run = {
+        "project_id": str(project.id),
+        "run_type": "qa_test",
+        "run_name": "checkout",
+        "runner_metadata": {"runner_version": "1", "os": "linux", "hostname": "h"},
+    }
+
+    started = await client.post("/api/v1/execution/runs", json=run)
+
+    assert started.status_code == 201, started.text
+    redis.publish.assert_awaited_once()
+    message = json.loads(redis.publish.await_args.args[1])
+    assert message["type"] == "session_start"
+    machine = ("runner_version", "runner_os", "runner_hostname")
+    assert [message[key] for key in machine] == ["1", "linux", "h"]
+
+
+@pytest.mark.parametrize("source", ["steps", "events"])
+@pytest.mark.parametrize(("run_status", "step_failed", "tree_status"), TREE_ENDS)
+@pytest.mark.asyncio
+async def test_the_tree_of_a_run_ends_as_the_run_was_reported(
+    client: httpx.AsyncClient,
+    run_id: str,
+    session_factory: SessionFactory,
+    source: str,
+    run_status: str,
+    step_failed: bool,
+    tree_status: str,
+) -> None:
+    """The tree is built from tree events, or from the steps if there are none."""
+    statuses = ["success", "failed" if step_failed else "success"]
+    if source == "steps":
+        await report_steps(client, run_id, statuses)
+    async with session_factory() as db:
+        if source == "events":
+            db.add_all(
+                ExecutionTreeEvent(
+                    run_id=uuid.UUID(run_id),
+                    event_type="action_completed",
+                    node_id=str(number),
+                    node_type="action",
+                    node_name=f"step {number}",
+                    sequence=number,
+                    event_timestamp=float(number),
+                    status=status,
+                )
+                for number, status in enumerate(statuses)
+            )
+        # Written past the API, which has no way to report every status.
+        await db.execute(
+            update(ExecutionRun)
+            .where(ExecutionRun.id == uuid.UUID(run_id))
+            .values(status=ExecutionRunStatus(run_status))
+        )
+        await db.commit()
+
+    read = await client.get(f"/api/v1/execution/runs/{run_id}/tree")
+
+    assert read.status_code == 200, read.text
+    tree = read.json()
+    assert [node["status"] for node in tree["root_nodes"]] == statuses
+    assert tree["status"] == tree_status
+
+
+def test_every_status_of_a_run_has_a_tree_status() -> None:
+    assert {run for run, _, _ in TREE_ENDS} == {s.value for s in ExecutionRunStatus}
+
+
+@pytest.mark.asyncio
+async def test_the_tree_of_a_run_holds_every_step(
+    client: httpx.AsyncClient, session_factory: SessionFactory, run_id: str
+) -> None:
+    await report_steps(client, run_id, ["success"] * 1001)
+    statements: list[str] = []
+    async with session_factory() as db:
+        event.listen(
+            db.get_bind(),
+            "before_cursor_execute",
+            lambda conn, cursor, statement, *rest: statements.append(statement),
+        )
+
+    read = await client.get(f"/api/v1/execution/runs/{run_id}/tree")
+
+    assert read.status_code == 200, read.text
+    names = [node["name"] for node in read.json()["root_nodes"]]
+    assert names == [f"step {number}" for number in range(1, 1002)]
+    [steps_sql] = [s for s in statements if "action_name" in s]
+    assert "input_data" not in steps_sql
+    assert "output_data" not in steps_sql
+
+
+@pytest.mark.asyncio
+async def test_the_pictures_and_steps_of_a_long_run_are_counted(
+    client: httpx.AsyncClient, session_factory: SessionFactory, run_id: str
+) -> None:
+    statuses = ["success", "failed", "timeout", "error", "skipped", "pending"]
+    await report_steps(client, run_id, (statuses * 84)[:501])
+    async with session_factory() as db:
+        for number in (1, 2):
+            db.add(
+                ExecutionScreenshot(
+                    run_id=uuid.UUID(run_id),
+                    sequence_number=number,
+                    screenshot_type="manual",
+                    storage_path=f"runs/{run_id}/{number}.png",
+                    image_url=f"https://example.test/{number}.png",
+                    width=1,
+                    height=1,
+                    file_size_bytes=1,
+                    captured_at=datetime.now(UTC),
+                )
+            )
+        await db.commit()
+
+    answer = await client.get(f"/api/v1/execution/runs/{run_id}")
+
+    assert answer.status_code == 200, answer.text
+    stats = answer.json()["stats"]
+    assert (stats["total_actions"], stats["total_screenshots"]) == (501, 2)

@@ -10,6 +10,7 @@ from uuid import UUID
 import structlog
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from app.models.action_execution import (
     ActionExecution,
@@ -83,6 +84,8 @@ class ActionExecutionRepository:
     async def get_all_for_run(
         db: AsyncSession,
         run_id: UUID,
+        *,
+        with_payload: bool = True,
     ) -> list[ActionExecution]:
         """
         Get all action executions for a run (no pagination).
@@ -93,6 +96,8 @@ class ActionExecutionRepository:
         Args:
             db: Database session
             run_id: ID of the execution run
+            with_payload: Load the JSON columns too. Without them, reading one
+                of them raises an error.
 
         Returns:
             List of all ActionExecution records for the run
@@ -102,6 +107,12 @@ class ActionExecutionRepository:
             .where(ActionExecution.run_id == run_id)
             .order_by(ActionExecution.sequence_number, ActionExecution.id)
         )
+        if not with_payload:
+            query = query.options(
+                defer(ActionExecution.input_data, raiseload=True),
+                defer(ActionExecution.output_data, raiseload=True),
+                defer(ActionExecution.extra_metadata, raiseload=True),
+            )
         result = await db.execute(query)
         actions = list(result.scalars().all())
 
