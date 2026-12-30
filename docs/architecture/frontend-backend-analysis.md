@@ -236,7 +236,7 @@ No bundle analysis in place
 **1. Add Bundle Analysis**
 ```bash
 # package.json
-"analyze": "ANALYZE=true next build"
+"analyze": "ANALYZE=true next build --webpack"
 ```
 
 **2. Dynamic Imports for Heavy Components**

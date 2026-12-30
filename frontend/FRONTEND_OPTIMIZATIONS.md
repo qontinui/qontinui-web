@@ -6,7 +6,7 @@ This document outlines the frontend improvements implemented for bundle analysis
 
 ### Setup
 
-- **Package**: `@next/bundle-analyzer` v16.0.3
+- **Package**: `@next/bundle-analyzer` v16.5.3
 - **Installation**: Added to devDependencies in package.json
 
 ### Configuration Files
@@ -17,7 +17,7 @@ Added analyze script:
 
 ```json
 "scripts": {
-  "analyze": "ANALYZE=true next build"
+  "analyze": "ANALYZE=true next build --webpack"
 }
 ```
 
@@ -239,7 +239,7 @@ All dynamic imports include loading indicators:
 3. **Additional Code Splitting**
    - Split large utility libraries
    - Optimize lucide-react icon imports
-   - Consider React Server Components (Next.js 15)
+   - Consider React Server Components (Next.js 16)
 
 4. **Caching Strategy**
    - Implement proper cache headers

@@ -45,7 +45,7 @@ graph TB
 
 ```mermaid
 graph TB
-    subgraph "Frontend - Next.js 15"
+    subgraph "Frontend - Next.js 16"
         subgraph "UI Layer"
             ReactComp[React Components]
             SSR[Server-Side Rendering]
@@ -191,7 +191,7 @@ graph TB
 
 ### Frontend Frameworks
 
-#### Next.js 15
+#### Next.js 16
 - **Role**: React framework with SSR/SSG capabilities
 - **Responsibilities**:
   - Server-side rendering for initial page loads
