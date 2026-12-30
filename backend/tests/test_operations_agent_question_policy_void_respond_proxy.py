@@ -12,8 +12,10 @@ Pinned here:
 * an admin's ``choice`` and ``note`` are forwarded, and
   ``responded_by_operator`` is the AUTHENTICATED user;
 * the body is validated web-side: a client-supplied ``responded_by_operator``
-  or any other extra key, a missing / blank / non-string ``choice`` or a
-  non-string ``note`` is a 422 and reaches no coord;
+  or any other extra key, a ``choice`` that is not ``none`` or an index in
+  ASCII digits, or a ``note`` that is not a string or is over coord's cap is a
+  422 and reaches no coord;
+* ``choice`` is forwarded stripped;
 * an absent ``note`` is not invented;
 * the admin check runs in the ACTIVE tenant (a Developer there is refused even
   when they administer another tenant);
@@ -190,6 +192,12 @@ def test_malformed_question_id_is_422_and_reaches_no_coord():
         {"choice": "   "},
         {"choice": 1},
         {"choice": "none", "note": 5},
+        {"choice": "suggestion:0"},
+        {"choice": "-1"},
+        {"choice": "1.0"},
+        {"choice": "abc"},
+        {"choice": "\u0661"},
+        {"choice": "none", "note": "x" * 4001},
     ],
     ids=[
         "spoofed-operator",
@@ -199,12 +207,33 @@ def test_malformed_question_id_is_422_and_reaches_no_coord():
         "blank",
         "int",
         "note-int",
+        "stored-form",
+        "negative",
+        "decimal",
+        "word",
+        "non-ascii-digit",
+        "note-too-long",
     ],
 )
 def test_invalid_body_is_422_and_reaches_no_coord(body):
     resp, instance = _run(body, admin=True)
     assert resp.status_code == 422, resp.text
     instance.post.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("sent", "forwarded"), [(" 1 ", "1"), (" none ", "none"), ("10", "10")]
+)
+def test_choice_is_forwarded_stripped(sent, forwarded):
+    resp, instance = _run({"choice": sent}, admin=True)
+    assert resp.status_code == 200, resp.text
+    assert instance.post.call_args.kwargs["json"]["choice"] == forwarded
+
+
+def test_a_note_at_the_cap_once_trimmed_is_forwarded():
+    resp, instance = _run({"choice": "none", "note": f"  {'x' * 4000}  "}, admin=True)
+    assert resp.status_code == 200, resp.text
+    assert instance.post.call_args.kwargs["json"]["note"].strip() == "x" * 4000
 
 
 def test_openapi_documents_the_request_body():

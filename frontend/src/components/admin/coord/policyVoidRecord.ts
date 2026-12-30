@@ -26,6 +26,9 @@ export interface PolicyVoidClause {
   doc: string;
   clause: string;
   version: number | null;
+  /** A version is present but is not a positive integer, coord's contract. The
+   *  clause itself still reads, so it is kept and not counted as skipped. */
+  versionUnreadable: boolean;
 }
 
 export interface PolicyVoidSuggestion {
@@ -75,6 +78,19 @@ function unreadableList(v: unknown): boolean {
   return v !== undefined && v !== null && !Array.isArray(v);
 }
 
+/** A clause's optional version: absent (or null) is no version, a positive
+ *  integer is the version, and anything else is present but unreadable. */
+function clauseVersion(
+  v: unknown
+): Pick<PolicyVoidClause, "version" | "versionUnreadable"> {
+  if (v === undefined || v === null) {
+    return { version: null, versionUnreadable: false };
+  }
+  return typeof v === "number" && Number.isInteger(v) && v > 0
+    ? { version: v, versionUnreadable: false }
+    : { version: null, versionUnreadable: true };
+}
+
 /** Narrow `row.policy_void` to a {@link PolicyVoid}. */
 export function derivePolicyVoid(
   row: Pick<AgentQuestionRow, "policy_void">
@@ -104,14 +120,7 @@ export function derivePolicyVoid(
         skippedClauses += 1;
         continue;
       }
-      clauses.push({
-        doc,
-        clause,
-        version:
-          typeof e.version === "number" && Number.isFinite(e.version)
-            ? e.version
-            : null,
-      });
+      clauses.push({ doc, clause, ...clauseVersion(e.version) });
     }
   }
 

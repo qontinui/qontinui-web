@@ -135,8 +135,9 @@
  * it opens a PENDING policy proposal, it does not change policy. Answering the
  * void is independent of answering the question, so the page stays put and
  * re-reads the row; the answered block links the proposal. For the same
- * reason, answering the QUESTION no longer returns to the list while the
- * row's void is still open — the page re-reads, the toast says the void is
+ * reason, answering the QUESTION no longer returns a coord admin to the list
+ * while the row's void is still open (anyone else is offered no control over
+ * the void, so nothing holds them here) — the page re-reads, the toast says the void is
  * still waiting, and the composer locks at once on the 2xx (`sentAnswer`) so
  * the sent text cannot be posted twice. A void the block has just answered
  * counts as answered here even before the re-read shows it. A row with no
@@ -181,7 +182,10 @@ import {
 } from "@/components/admin/coord/questionStatus";
 import { QuestionWithdrawalRecord } from "@/components/admin/coord/QuestionWithdrawalRecord";
 import { QuestionEffectChip } from "@/components/admin/coord/QuestionEffectChip";
-import { QuestionPolicyVoid } from "@/components/admin/coord/QuestionPolicyVoid";
+import {
+  QuestionPolicyVoid,
+  type RereadOutcome,
+} from "@/components/admin/coord/QuestionPolicyVoid";
 import {
   derivePolicyVoid,
   derivePolicyVoidAnswer,
@@ -268,7 +272,7 @@ function normalizeOptions(
 export default function CoordQuestionDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, isCoordAdmin } = useAuth();
 
   const id = useMemo(() => {
     const raw = params?.id;
@@ -312,8 +316,20 @@ export default function CoordQuestionDetailPage() {
   // render question A's text under B's id, and a submit posts to `id` — B.
   // The operator answers the wrong agent, having read the wrong question.
   const fetchSeq = useRef(0);
+  /** The id on screen, null once this page is gone. A write for question A can
+   *  settle after the operator moved on, whether the route re-rendered this
+   *  page for B or unmounted it: it must not mark B answered, navigate them
+   *  away, or take the generation from B's own read. */
+  const currentId = useRef<string | null>(id);
+  useEffect(() => {
+    currentId.current = id;
+    return () => {
+      currentId.current = null;
+    };
+  }, [id]);
 
-  const fetchOne = useCallback(async () => {
+  const fetchOne = useCallback(async (): Promise<RereadOutcome> => {
+    if (id !== currentId.current) return "superseded";
     const seq = ++fetchSeq.current;
     if (!id) {
       // Bailing here used to skip the `finally`, so `loading` stayed true and
@@ -321,17 +337,18 @@ export default function CoordQuestionDetailPage() {
       // indistinguishable from a read that is merely slow.
       setError("no question id in the route");
       setLoading(false);
-      return;
+      return "failed";
     }
     setNotFound(false);
     try {
       const body = await fetchAgentQuestion(id);
-      if (seq !== fetchSeq.current) return;
+      if (seq !== fetchSeq.current) return "superseded";
       setQuestion(extractQuestion(body));
       setError(null);
       setNotFound(false);
+      return "read";
     } catch (e) {
-      if (seq !== fetchSeq.current) return;
+      if (seq !== fetchSeq.current) return "superseded";
       setError(e instanceof Error ? e.message : String(e));
       // A 404 is SOMETHING answering "not found" rather than nothing
       // answering at all - a different fact, and not an unknown. Read off
@@ -340,6 +357,7 @@ export default function CoordQuestionDetailPage() {
       // echoed a 404 would have shown the calm copy AND suppressed the
       // banner naming the real status.
       setNotFound(httpStatusOf(e) === 404);
+      return "failed";
     } finally {
       if (seq === fetchSeq.current) setLoading(false);
     }
@@ -391,10 +409,21 @@ export default function CoordQuestionDetailPage() {
           response: text.trim(),
           responded_by_operator: user?.email ?? "operator",
         });
+        if (id !== currentId.current) {
+          toast.success("Response sent to agent");
+          return;
+        }
         // The policy void below is answered separately. Navigating back to
         // the list while it is still open would put it out of reach, so stay
         // and re-read instead; leave only when nothing is left on this page.
-        if (question && policyVoidOpen(question) && !voidAnsweredLocally) {
+        // Only for someone the block below offers the controls to
+        // (`CoordAdminOnly` reads the same flag); it holds nobody else.
+        if (
+          isCoordAdmin &&
+          question &&
+          policyVoidOpen(question) &&
+          !voidAnsweredLocally
+        ) {
           // Lock the composer now, not when the re-read lands: `finally`
           // re-enables `submitting`, and the sent text would otherwise sit in
           // a live composer one click from a double-post.
@@ -417,7 +446,16 @@ export default function CoordQuestionDetailPage() {
         setSubmitting(false);
       }
     },
-    [id, user?.email, router, question, fetchOne, sentAnswer, voidAnsweredLocally]
+    [
+      id,
+      user?.email,
+      isCoordAdmin,
+      router,
+      question,
+      fetchOne,
+      sentAnswer,
+      voidAnsweredLocally,
+    ]
   );
 
   // The effect below resets `question` on an `[id]` change, but an effect
@@ -911,9 +949,10 @@ export default function CoordQuestionDetailPage() {
             key={shown.question_id}
             question={shown}
             onAnswered={() => {
-              setVoidAnsweredLocally(true);
-              void fetchOne();
+              if (id === currentId.current) setVoidAnsweredLocally(true);
+              return fetchOne();
             }}
+            onReread={fetchOne}
           />
         </>
       ) : notFound ? (

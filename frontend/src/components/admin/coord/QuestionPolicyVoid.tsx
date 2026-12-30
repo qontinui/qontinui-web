@@ -25,18 +25,28 @@
  * respond door returns, or from the choice just sent when that body is not a
  * readable row — and the page re-reads behind it. Waiting for the re-read
  * would leave a live submit up until it landed (for ever, if it failed), and a
- * second click is a 409 from coord.
+ * second click is a 409 from coord. The time is shown only once coord's own is
+ * read; this browser's clock never stands in for it.
+ *
+ * A failed answer is told apart by what it proves. A 409 means the void was
+ * already answered. A 5xx, a timeout or a lost connection leaves the outcome
+ * unknown, unless the 502 says coord was never reached (`writeOutcome.ts`).
+ * Both lock the controls and re-read; an unknown one unlocks only when the
+ * re-read row still carries no answer (safe: coord locks the row and 409s a
+ * second answer), and a re-read that did not land offers "Check again". Any
+ * other failure is a refusal: its own sentence, and the controls stay live.
  *
  * A row with no `policy_void` renders a notice instead of the block — the
- * absence is UNKNOWN (the asker did not say), never "policy was applied", and
+ * absence is UNKNOWN (the asker may not have recorded one, or this coord does
+ * not serve it), never "policy was applied" and never the asker's fault, and
  * there is nothing to answer, so no control is offered. A record that is
  * present but malformed says so, and offers ONLY "Do nothing with policy" +
  * submit, so the operator can still close the void out while no suggestion can
  * be read to propose.
  *
- * That rests on the respond contract as the qontinui-coord change DESIGNS it
- * (in flight, not landed): `choice: "none"` is accepted on any row; a
- * NON-"none" choice on a row without a `policy_void` is a 422.
+ * That rests on coord's respond contract (`respond_to_policy_void`):
+ * `choice: "none"` is accepted on any row; a NON-"none" choice on a row without
+ * a `policy_void` is a 422, and only a second answer is a 409.
  */
 
 import { useState } from "react";
@@ -51,7 +61,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { CollapsiblePanel } from "@/components/console";
 import { cn } from "@/lib/utils";
 import { respondToPolicyVoid } from "@/lib/api/operations/agentQuestions";
+import { operationsErrorMessage } from "@/lib/api/operations/base";
 import { CoordAdminOnly, ReadOnlyNotice } from "./CoordAdminOnly";
+import { httpStatusOf } from "./httpStatus";
 import { formatRelative, type AgentQuestionRow } from "./questionStatus";
 import {
   derivePolicyVoid,
@@ -60,8 +72,24 @@ import {
   type PolicyVoidAnswer,
   type PolicyVoidSuggestion,
 } from "./policyVoidRecord";
+import { isWriteFailureUnknown, outcomeUnknownReason } from "./writeOutcome";
 
 const NONE = "none";
+
+/** Coord's audit cap on the note; the web backend refuses a longer one. */
+const NOTE_MAX_CHARS = 4000;
+
+/** What became of a re-read of the question: `superseded` when a newer read
+ *  took its place, so this one says nothing about the row. */
+export type RereadOutcome = "read" | "failed" | "superseded";
+
+/** An answer coord did not confirm with a 2xx. `reading` while the row is
+ *  re-read; `unread` when that did not settle it; `unrecorded` when the row was
+ *  read and still carries no answer. */
+interface Unsettled {
+  cause: "already-answered" | "unknown";
+  state: "reading" | "unread" | "unrecorded";
+}
 
 /** The answer fields of a row — what the read-only record renders. */
 type PolicyVoidRecord = Pick<
@@ -73,7 +101,8 @@ type PolicyVoidRecord = Pick<
 >;
 
 /** The record to show right after a 2xx: the returned row's own answer
- *  fields when it carries them, else the choice that was just sent. */
+ *  fields when it carries them, else the choice that was just sent. The time
+ *  is coord's or absent, never this browser's clock. */
 function recordAfterAnswer(
   returned: unknown,
   choice: string
@@ -94,7 +123,7 @@ function recordAfterAnswer(
   }
   return {
     policy_void_response: choice === NONE ? NONE : `suggestion:${choice}`,
-    policy_void_responded_at: new Date().toISOString(),
+    policy_void_responded_at: null,
     policy_void_responded_by: null,
     policy_void_proposal_id: null,
   };
@@ -108,15 +137,23 @@ const subHeading =
 function answerWords(
   answer: PolicyVoidAnswer,
   suggestions: PolicyVoidSuggestion[],
-  isUnreadable: (index: number) => boolean
+  /** What this console could not read: the whole list, that one entry, or
+   *  neither. */
+  unreadable: (index: number) => "list" | "entry" | null
 ): string {
   if (answer.kind === "none") return "Do nothing with policy";
   if (answer.kind === "suggestion") {
     const s = suggestions.find((x) => x.index === answer.index);
     if (s) return `Propose “${s.label}” (policy/${s.doc})`;
-    return isUnreadable(answer.index)
-      ? `Propose suggestion ${answer.index + 1} (this console could not read it)`
-      : `Propose suggestion ${answer.index + 1}`;
+    const words = `Propose suggestion ${answer.index + 1}`;
+    switch (unreadable(answer.index)) {
+      case "list":
+        return `${words} (this record's suggestion list could not be read)`;
+      case "entry":
+        return `${words} (this console could not read it)`;
+      default:
+        return words;
+    }
   }
   return answer.raw;
 }
@@ -124,11 +161,16 @@ function answerWords(
 export function QuestionPolicyVoid({
   question,
   onAnswered,
+  onReread,
 }: {
   question: AgentQuestionRow;
-  /** Called after coord recorded the answer (2xx), so the page knows the void
-   *  is answered before its re-read lands, and re-reads the row. */
-  onAnswered: () => void;
+  /** Called once coord is known to hold an answer (a 2xx, or a 409), so the
+   *  page knows the void is answered before its re-read lands, and re-reads
+   *  the row. */
+  onAnswered: () => Promise<RereadOutcome>;
+  /** Re-reads the row WITHOUT calling the void answered: whether it was is
+   *  what the re-read settles. */
+  onReread: () => Promise<RereadOutcome>;
 }) {
   const policyVoid = derivePolicyVoid(question);
   const [choice, setChoice] = useState<string>(NONE);
@@ -138,6 +180,9 @@ export function QuestionPolicyVoid({
   /** Set on a 2xx, so the record replaces the controls without waiting for
    *  the page's re-read. The served row wins once it carries an answer. */
   const [recorded, setRecorded] = useState<PolicyVoidRecord | null>(null);
+  const [unsettled, setUnsettled] = useState<Unsettled | null>(null);
+  const locked =
+    submitting || (unsettled !== null && unsettled.state !== "unrecorded");
   const record: PolicyVoidRecord =
     derivePolicyVoidAnswer(question) || !recorded ? question : recorded;
   const answer = derivePolicyVoidAnswer(record);
@@ -150,10 +195,29 @@ export function QuestionPolicyVoid({
     choice === NONE
       ? null
       : (suggestions.find((s) => String(s.index) === choice) ?? null);
+  // A re-read can drop the chosen suggestion. Fall back to the default, and shut
+  // a confirm opened for it, so neither comes back if the suggestion does.
+  if (choice !== NONE && !chosenSuggestion) {
+    setChoice(NONE);
+    setConfirmOpen(false);
+  }
+
+  const settle = async (cause: Unsettled["cause"]) => {
+    setUnsettled({ cause, state: "reading" });
+    const outcome =
+      cause === "already-answered" ? await onAnswered() : await onReread();
+    // A row that now carries an answer shows its record, whatever this says.
+    setUnsettled({
+      cause,
+      state:
+        cause === "unknown" && outcome === "read" ? "unrecorded" : "unread",
+    });
+  };
 
   const post = async () => {
-    if (submitting || recorded) return;
+    if (locked || recorded) return;
     setSubmitting(true);
+    setUnsettled(null);
     try {
       const returned = await respondToPolicyVoid(question.question_id, {
         choice,
@@ -167,11 +231,19 @@ export function QuestionPolicyVoid({
           ? "Recorded: no change to policy"
           : "Pending policy proposal opened for review"
       );
-      onAnswered();
+      void onAnswered();
     } catch (e) {
-      toast.error(
-        e instanceof Error ? e.message : "Failed to answer the policy void"
-      );
+      if (httpStatusOf(e) === 409) {
+        toast.info("Already answered — re-reading the recorded answer");
+        void settle("already-answered");
+      } else if (isWriteFailureUnknown(e)) {
+        toast.warning(
+          `Outcome unknown: ${outcomeUnknownReason(e)} — re-reading`
+        );
+        void settle("unknown");
+      } else {
+        toast.error(operationsErrorMessage(e));
+      }
       setSubmitting(false);
     }
   };
@@ -190,8 +262,9 @@ export function QuestionPolicyVoid({
         className="text-sm text-muted-foreground italic rounded-lg border border-dashed border-border px-4 py-3"
         data-testid="coord-question-policy-void-absent"
       >
-        This question reached you without a policy-void record: the asker did
-        not state why fleet policy could not answer it.
+        No policy-void record is available for this question — the asker may not
+        have recorded one, or this coord does not serve it — so why fleet policy
+        could not answer it is unknown.
       </p>
     );
   }
@@ -241,37 +314,39 @@ export function QuestionPolicyVoid({
                   data-testid="coord-question-policy-void-clause"
                 >
                   {c.doc} · {c.clause}
-                  {c.version !== null ? ` · v${c.version}` : ""}
+                  {c.version !== null
+                    ? ` · v${c.version}`
+                    : c.versionUnreadable
+                      ? " · version unreadable"
+                      : ""}
                 </li>
               ))}
             </ul>
-          ) : policyVoid.clausesUnreadable ||
-            policyVoid.skippedClauses > 0 ? null : (
+          ) : (
             <p className="text-xs text-muted-foreground italic">
-              The asker listed no readable clause, so which policy it applied is
-              unknown.
+              {policyVoid.clausesUnreadable || policyVoid.skippedClauses > 0
+                ? "No clause to show; see the note below."
+                : "The asker listed no readable clause, so which policy it applied is unknown."}
             </p>
           )}
-          {policyVoid.clausesUnreadable ? (
-            <p
-              className="text-xs text-muted-foreground italic"
-              data-testid="coord-question-policy-void-skipped-clauses"
-            >
-              This record&apos;s consulted-clause list could not be read, so
-              which policy the asker applied is unknown.
-            </p>
-          ) : policyVoid.skippedClauses > 0 ? (
-            <p
-              className="text-xs text-muted-foreground italic"
-              data-testid="coord-question-policy-void-skipped-clauses"
-            >
-              {policyVoid.skippedClauses} consulted clause
-              {policyVoid.skippedClauses === 1 ? "" : "s"} in this record could
-              not be read.
-            </p>
-          ) : null}
         </CollapsiblePanel>
       )}
+
+      {/* Outside the panel: its collapsed state persists across visits, and a
+          collapsed panel must not hide that part of the record is unreadable. */}
+      {policyVoid.kind === "present" &&
+        (policyVoid.clausesUnreadable || policyVoid.skippedClauses > 0) && (
+          <p
+            className="text-xs text-muted-foreground italic"
+            data-testid="coord-question-policy-void-skipped-clauses"
+          >
+            {policyVoid.clausesUnreadable
+              ? "This record's consulted-clause list could not be read, so which policy the asker applied is unknown."
+              : `${policyVoid.skippedClauses} consulted clause${
+                  policyVoid.skippedClauses === 1 ? "" : "s"
+                } in this record could not be read.`}
+          </p>
+        )}
 
       {policyVoid.kind === "present" &&
         (policyVoid.suggestionsUnreadable ||
@@ -295,22 +370,26 @@ export function QuestionPolicyVoid({
         >
           <h3 className={subHeading}>Recorded answer</h3>
           <p className="text-sm">
-            {answerWords(
-              answer,
-              suggestions,
-              (i) =>
-                policyVoid.kind === "present" &&
-                (policyVoid.suggestionsUnreadable ||
-                  policyVoid.skippedSuggestionIndexes.includes(i))
-            )}
+            {answerWords(answer, suggestions, (i) => {
+              if (policyVoid.kind !== "present") return null;
+              if (policyVoid.suggestionsUnreadable) return "list";
+              return policyVoid.skippedSuggestionIndexes.includes(i)
+                ? "entry"
+                : null;
+            })}
           </p>
           <p className="text-xs text-muted-foreground">
-            answered{" "}
+            answered
             {record.policy_void_responded_at
-              ? formatRelative(record.policy_void_responded_at)
-              : "(time not recorded)"}
+              ? ` ${formatRelative(record.policy_void_responded_at)}`
+              : record === recorded
+                ? ""
+                : " (time not recorded)"}
             {record.policy_void_responded_by
               ? ` by ${record.policy_void_responded_by}`
+              : ""}
+            {!record.policy_void_responded_at && record === recorded
+              ? " — the time appears once the question is re-read"
               : ""}
           </p>
           {record.policy_void_proposal_id && (
@@ -320,7 +399,7 @@ export function QuestionPolicyVoid({
                 className="underline underline-offset-2"
                 data-testid="coord-question-policy-void-proposal-link"
               >
-                Open the pending policy proposal
+                Open the policy proposal
               </Link>
               <span className="text-muted-foreground">
                 {" "}
@@ -353,6 +432,7 @@ export function QuestionPolicyVoid({
                 value={NONE}
                 selected={choice === NONE}
                 onSelect={setChoice}
+                disabled={locked}
                 title="Do nothing with policy"
                 subtitle="Answer the question above as a one-off; no policy proposal is opened."
               />
@@ -362,6 +442,7 @@ export function QuestionPolicyVoid({
                   value={String(s.index)}
                   selected={choice === String(s.index)}
                   onSelect={setChoice}
+                  disabled={locked}
                   title={s.label}
                   subtitle={
                     <>
@@ -409,22 +490,58 @@ export function QuestionPolicyVoid({
                 rows={2}
                 placeholder="Optional note"
                 value={note}
+                maxLength={NOTE_MAX_CHARS}
+                disabled={locked}
                 onChange={(e) => setNote(e.target.value)}
                 data-testid="coord-question-policy-void-note"
               />
+              {note.length >= NOTE_MAX_CHARS && (
+                <p
+                  className="text-xs text-muted-foreground"
+                  role="status"
+                  data-testid="coord-question-policy-void-note-limit"
+                >
+                  Note is at the {NOTE_MAX_CHARS}-character limit; anything
+                  beyond it was not kept.
+                </p>
+              )}
               <div className="flex items-center gap-2">
                 <Button
                   onClick={submit}
-                  disabled={submitting}
+                  disabled={locked}
                   data-testid="coord-question-policy-void-submit"
                 >
                   {submitting
                     ? "Sending..."
-                    : choice === NONE
-                      ? "Record: no policy change"
-                      : "Open policy proposal…"}
+                    : unsettled?.state === "reading"
+                      ? "Checking..."
+                      : choice === NONE
+                        ? "Record: no policy change"
+                        : "Open policy proposal…"}
                 </Button>
+                {unsettled?.state === "unread" && (
+                  <Button
+                    variant="outline"
+                    onClick={() => void settle(unsettled.cause)}
+                    data-testid="coord-question-policy-void-check-again"
+                  >
+                    Check again
+                  </Button>
+                )}
               </div>
+              {unsettled && unsettled.state !== "reading" && (
+                <p
+                  className="text-xs text-muted-foreground"
+                  role="status"
+                  data-testid="coord-question-policy-void-unsettled"
+                >
+                  {unsettled.state === "unrecorded"
+                    ? "The last attempt was not recorded when this was re-read. You can send it again; coord refuses a second answer."
+                    : unsettled.cause === "already-answered"
+                      ? "Already answered; the recorded answer could not be read."
+                      : "Whether your answer was recorded is unknown."}
+                </p>
+              )}
             </CoordAdminOnly>
           </div>
 
@@ -449,7 +566,7 @@ export function QuestionPolicyVoid({
               </>
             }
             confirmLabel="Open proposal"
-            busy={submitting}
+            busy={locked}
             onConfirm={() => {
               setConfirmOpen(false);
               void post();
@@ -466,6 +583,7 @@ function OptionCard({
   value,
   selected,
   onSelect,
+  disabled,
   title,
   subtitle,
   children,
@@ -473,6 +591,9 @@ function OptionCard({
   value: string;
   selected: boolean;
   onSelect: (value: string) => void;
+  /** While an answer is being sent or settled: what is shown stays what was
+   *  sent. */
+  disabled: boolean;
   title: string;
   subtitle: React.ReactNode;
   children?: React.ReactNode;
@@ -490,7 +611,10 @@ function OptionCard({
     >
       <label
         htmlFor={inputId}
-        className="flex items-start gap-2 cursor-pointer"
+        className={cn(
+          "flex items-start gap-2",
+          disabled ? "cursor-not-allowed" : "cursor-pointer"
+        )}
       >
         <input
           id={inputId}
@@ -498,6 +622,7 @@ function OptionCard({
           name="coord-question-policy-void-choice"
           value={value}
           checked={selected}
+          disabled={disabled}
           onChange={() => onSelect(value)}
           className="mt-1"
         />

@@ -166,7 +166,7 @@ export async function respondToAgentQuestion(
  *
  * `choice` is `"none"` (do nothing with policy — the default) or a
  * suggestion's index as a string. No `responded_by_operator`: the web backend
- * stamps it from the authenticated user and drops any client value.
+ * stamps it from the authenticated user and refuses a client value (422).
  */
 export interface PolicyVoidResponseBody {
   choice: string;
@@ -180,8 +180,9 @@ export interface PolicyVoidResponseBody {
  * `2026-12-02-operator-questions-carry-a-policy-void-and-the-question-page-answers-it`).
  *
  * A non-`"none"` choice makes coord open a PENDING policy proposal; it never
- * edits policy. Never re-sent on a 5xx (`idempotent: false`): coord 409s a
- * second answer, and a retried suggestion could open a second proposal.
+ * edits policy. Sent exactly once (`idempotent: false`, and `maxRetries: 0`
+ * because a 429 is otherwise re-sent): the caller classifies a failure with
+ * `writeOutcome.ts`, which reads only the attempt it is handed.
  * Resolves the updated row (`unknown` — the caller re-reads the question
  * rather than trusting the shape), or `null` on an unparseable 2xx.
  */
@@ -198,6 +199,7 @@ export async function respondToPolicyVoid(
     method: "POST",
     body: JSON.stringify(payload),
     idempotent: false,
+    maxRetries: 0,
   });
   return readJson<unknown>(res, `POST ${url}`, { unparseable: "null" });
 }

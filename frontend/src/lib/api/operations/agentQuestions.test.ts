@@ -155,7 +155,12 @@ describe("agentQuestions", () => {
     await respondToPolicyVoid("q/1", { choice: "none" });
     expect(fetchMock.mock.calls[0]).toEqual([
       "/api/v1/operations/agent-questions/q%2F1/policy-void/respond",
-      { method: "POST", body: '{"choice":"none"}', idempotent: false },
+      {
+        method: "POST",
+        body: '{"choice":"none"}',
+        idempotent: false,
+        maxRetries: 0,
+      },
     ]);
   });
 

@@ -9025,11 +9025,19 @@ async def post_agent_question_response(
     )
 
 
+#: Coord's ``POLICY_VOID_AUDIT_NOTE_MAX_CHARS`` (``agent_questions.rs``).
+_POLICY_VOID_NOTE_MAX_CHARS = 4000
+
+
 class PolicyVoidResponseRequest(BaseModel):
     """Body of ``POST /agent-questions/{id}/policy-void/respond``.
 
     ``choice`` is ``"none"`` (do nothing with policy) or a suggestion's index
-    as a string; coord decides whether the index exists (422 otherwise).
+    in ASCII digits, the grammar coord's ``parse_policy_void_choice`` accepts;
+    anything else is a 422 here, and coord decides whether the index exists
+    (422 otherwise). It is forwarded stripped. ``note`` is capped, trimmed, at
+    :data:`_POLICY_VOID_NOTE_MAX_CHARS`: coord's audit row keeps no more than
+    that.
     ``extra="forbid"``: ``responded_by_operator`` is stamped from the
     authenticated user, so a body carrying it — or any other key — is a 422
     here rather than a value silently dropped.
@@ -9042,9 +9050,20 @@ class PolicyVoidResponseRequest(BaseModel):
 
     @field_validator("choice")
     @classmethod
-    def _choice_not_blank(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("choice must not be blank")
+    def _choice_is_none_or_an_index(cls, value: str) -> str:
+        stripped = value.strip()
+        # `[0-9]`, not `\d`: `\d` also matches non-ASCII digits, which coord refuses.
+        if not re.fullmatch(r"none|[0-9]+", stripped):
+            raise ValueError('choice must be "none" or a suggestion index')
+        return stripped
+
+    @field_validator("note")
+    @classmethod
+    def _note_fits_the_audit_row(cls, value: str | None) -> str | None:
+        if value is not None and len(value.strip()) > _POLICY_VOID_NOTE_MAX_CHARS:
+            raise ValueError(
+                f"note must be at most {_POLICY_VOID_NOTE_MAX_CHARS} characters"
+            )
         return value
 
 
@@ -9080,11 +9099,12 @@ async def post_agent_question_policy_void_response(
     ``question_id`` is a ``UUID`` path parameter, so a malformed id is
     FastAPI's 422 and never reaches coord.
 
-    The coord side is the qontinui-coord change's DESIGN (in flight, not
-    landed): ``choice: "none"`` is accepted on any row; a NON-``"none"`` choice
-    on a row without a ``policy_void`` is a 422, as is an index with no such
-    suggestion; an unknown id is a 404 and a second answer a 409. Each of
-    those passes through verbatim.
+    Coord's contract (``respond_to_policy_void``): ``choice: "none"`` is
+    accepted on any row; a NON-``"none"`` choice on a row without a
+    ``policy_void`` is a 422, as is an index with no such suggestion, a target
+    document that does not exist and a clause it already declares; an unknown
+    id is a 404 and a second answer a 409. Each of those passes through
+    verbatim.
     """
     forwarded: dict[str, Any] = {
         "choice": body.choice,

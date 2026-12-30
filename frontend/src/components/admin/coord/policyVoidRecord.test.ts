@@ -26,7 +26,9 @@ describe("derivePolicyVoid", () => {
     });
     expect(v.kind).toBe("present");
     if (v.kind !== "present") return;
-    expect(v.clauses).toEqual([{ doc: "d", clause: "c", version: null }]);
+    expect(v.clauses).toEqual([
+      { doc: "d", clause: "c", version: null, versionUnreadable: true },
+    ]);
     expect(v.suggestions.map((s) => s.index)).toEqual([1]);
     expect(v.suggestions[0].rationale).toBeNull();
     expect(v.skippedSuggestions).toBe(1);
@@ -66,6 +68,27 @@ describe("derivePolicyVoid", () => {
     });
   });
 
+  it("tells an absent clause version from one it cannot read", () => {
+    const read = (clause: Record<string, unknown>) => {
+      const v = derivePolicyVoid({
+        policy_void: {
+          why_policy_cannot_answer: "why",
+          clauses_consulted: [{ doc: "d", clause: "c", ...clause }],
+        },
+      });
+      if (v.kind !== "present") throw new Error(v.kind);
+      // The clause itself reads either way.
+      expect(v.skippedClauses).toBe(0);
+      return [v.clauses[0].version, v.clauses[0].versionUnreadable];
+    };
+    expect(read({})).toEqual([null, false]);
+    expect(read({ version: null })).toEqual([null, false]);
+    expect(read({ version: 11 })).toEqual([11, false]);
+    for (const version of [0, -1, 1.5, "7"]) {
+      expect(read({ version })).toEqual([null, true]);
+    }
+  });
+
   it("counts unreadable consulted clauses the same way", () => {
     const base = { why_policy_cannot_answer: "why" };
     expect(
@@ -76,7 +99,9 @@ describe("derivePolicyVoid", () => {
         },
       })
     ).toMatchObject({
-      clauses: [{ doc: "d", clause: "c", version: null }],
+      clauses: [
+        { doc: "d", clause: "c", version: null, versionUnreadable: false },
+      ],
       skippedClauses: 2,
       clausesUnreadable: false,
     });

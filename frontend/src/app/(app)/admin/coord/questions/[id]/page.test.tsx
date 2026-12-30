@@ -26,6 +26,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
 
 const get = vi.fn();
 const post = vi.fn();
@@ -1192,6 +1193,28 @@ describe("the policy void is a second question, answered on the same page", () =
   const VOID_URL = "/api/v1/operations/agent-questions/q-1/policy-void/respond";
   const voidOptions = () =>
     screen.queryAllByTestId("coord-question-policy-void-option");
+  const voidSubmit = () =>
+    screen.queryByTestId("coord-question-policy-void-submit");
+  const voidRecord = () =>
+    screen.queryByTestId("coord-question-policy-void-record");
+  const voidError = (status: number, body: unknown) =>
+    new Error(`POST ${VOID_URL} failed: ${status} - ${JSON.stringify(body)}`);
+  const ANSWERED_ROW = {
+    ...VOID_ROW,
+    policy_void_response: "suggestion:0",
+    policy_void_responded_at: "2026-12-02T10:00:00Z",
+    policy_void_responded_by: "peer@example.com",
+  };
+  const pickSuggestion = () =>
+    fireEvent.click(
+      voidOptions()[1].querySelector("input[type=radio]") as HTMLElement
+    );
+  const answerQuestion = () => {
+    fireEvent.change(screen.getByTestId("coord-question-response-textarea"), {
+      target: { value: "pin it" },
+    });
+    fireEvent.click(screen.getByTestId("coord-question-submit"));
+  };
 
   it("keeps the question block and adds the void block below it", async () => {
     get.mockResolvedValue(VOID_ROW);
@@ -1308,16 +1331,22 @@ describe("the policy void is a second question, answered on the same page", () =
     ).not.toBeInTheDocument();
   });
 
-  it("says the record is absent — unknown, not 'policy was applied'", async () => {
-    get.mockResolvedValue(QUESTION);
-    render(<CoordQuestionDetailPage />);
-    const notice = await screen.findByTestId("coord-question-policy-void-absent");
-    expect(notice).toHaveTextContent(
-      "This question reached you without a policy-void record: the asker did not state why fleet policy could not answer it."
-    );
-    expect(
-      screen.queryByTestId("coord-question-policy-void")
-    ).not.toBeInTheDocument();
+  it("an absent policy-void record blames no one", async () => {
+    for (const row of [QUESTION, { ...QUESTION, policy_void: null }]) {
+      get.mockResolvedValue(row);
+      const { unmount } = render(<CoordQuestionDetailPage />);
+      const notice = await screen.findByTestId(
+        "coord-question-policy-void-absent"
+      );
+      expect(notice).toHaveTextContent(
+        "No policy-void record is available for this question — the asker may not have recorded one, or this coord does not serve it — so why fleet policy could not answer it is unknown."
+      );
+      expect(notice).not.toHaveTextContent("did not state");
+      expect(
+        screen.queryByTestId("coord-question-policy-void")
+      ).not.toBeInTheDocument();
+      unmount();
+    }
   });
 
   it("says how many suggestions it could not read, rather than showing none", async () => {
@@ -1521,9 +1550,453 @@ describe("the policy void is a second question, answered on the same page", () =
       "coord-question-policy-void-record"
     );
     expect(record).toHaveTextContent("Pin by default");
+    // No clock but coord's: the time waits for the re-read.
+    expect(record).toHaveTextContent(
+      "answered — the time appears once the question is re-read"
+    );
+    expect(record).not.toHaveTextContent(/ago|just now|time not recorded/);
     expect(
       screen.queryByTestId("coord-question-policy-void-submit")
     ).not.toBeInTheDocument();
+  });
+
+  it("claims no time when the 2xx row omits it", async () => {
+    get.mockResolvedValue(VOID_ROW);
+    post.mockResolvedValue({
+      ...VOID_ROW,
+      policy_void_response: "none",
+      policy_void_responded_by: "op@example.com",
+    });
+    render(<CoordQuestionDetailPage />);
+    fireEvent.click(
+      await screen.findByTestId("coord-question-policy-void-submit")
+    );
+    const record = await screen.findByTestId(
+      "coord-question-policy-void-record"
+    );
+    expect(record).toHaveTextContent(
+      "answered by op@example.com — the time appears once the question is re-read"
+    );
+  });
+
+  it("on a 409 re-reads and shows the answer coord already holds", async () => {
+    const info = vi.spyOn(toast, "info");
+    get.mockResolvedValueOnce(VOID_ROW);
+    get.mockResolvedValue(ANSWERED_ROW);
+    post.mockRejectedValue(voidError(409, { detail: "already answered" }));
+    render(<CoordQuestionDetailPage />);
+    fireEvent.click(
+      await screen.findByTestId("coord-question-policy-void-submit")
+    );
+    await waitFor(() => expect(voidRecord()).toBeInTheDocument());
+    expect(voidRecord()).toHaveTextContent("by peer@example.com");
+    expect(voidSubmit()).not.toBeInTheDocument();
+    expect(info).toHaveBeenCalledWith(
+      "Already answered — re-reading the recorded answer"
+    );
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("on a 409 whose re-read shows no answer keeps the submit off", async () => {
+    get.mockResolvedValue(VOID_ROW);
+    post.mockRejectedValue(voidError(409, { detail: "already answered" }));
+    render(<CoordQuestionDetailPage />);
+    fireEvent.click(
+      await screen.findByTestId("coord-question-policy-void-submit")
+    );
+    expect(
+      await screen.findByTestId("coord-question-policy-void-unsettled")
+    ).toHaveTextContent(
+      "Already answered; the recorded answer could not be read."
+    );
+    expect(voidSubmit()).toBeDisabled();
+    // Answered elsewhere, so nothing holds the question's answer on this page.
+    post.mockResolvedValue({});
+    answerQuestion();
+    await waitFor(() =>
+      expect(push).toHaveBeenCalledWith("/admin/coord/questions")
+    );
+  });
+
+  it("on a 504 that did land shows the record the re-read finds", async () => {
+    get.mockResolvedValueOnce(VOID_ROW);
+    get.mockResolvedValue(ANSWERED_ROW);
+    post.mockRejectedValue(voidError(504, { detail: "coord timed out" }));
+    render(<CoordQuestionDetailPage />);
+    fireEvent.click(
+      await screen.findByTestId("coord-question-policy-void-submit")
+    );
+    await waitFor(() => expect(voidRecord()).toBeInTheDocument());
+    expect(voidSubmit()).not.toBeInTheDocument();
+  });
+
+  it("on a 504 that did not land unlocks with a note, and the void still counts as open", async () => {
+    const warning = vi.spyOn(toast, "warning");
+    let land: (row: unknown) => void = () => undefined;
+    get.mockResolvedValueOnce(VOID_ROW);
+    get.mockImplementationOnce(() => new Promise((r) => (land = r)));
+    get.mockResolvedValue(VOID_ROW);
+    post.mockRejectedValueOnce(voidError(504, { detail: "coord timed out" }));
+    render(<CoordQuestionDetailPage />);
+    fireEvent.click(
+      await screen.findByTestId("coord-question-policy-void-submit")
+    );
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    // Locked for as long as the re-read is out.
+    await waitFor(() => expect(voidSubmit()).toHaveTextContent("Checking..."));
+    expect(voidSubmit()).toBeDisabled();
+    // The choice and the note too: what is shown stays what was sent.
+    for (const option of voidOptions()) {
+      expect(option.querySelector("input[type=radio]")).toBeDisabled();
+    }
+    expect(
+      screen.getByTestId("coord-question-policy-void-note")
+    ).toBeDisabled();
+    expect(warning).toHaveBeenCalledWith(
+      "Outcome unknown: coord timed out — re-reading"
+    );
+    land(VOID_ROW);
+    expect(
+      await screen.findByTestId("coord-question-policy-void-unsettled")
+    ).toHaveTextContent(
+      "The last attempt was not recorded when this was re-read. You can send it again; coord refuses a second answer."
+    );
+    expect(voidSubmit()).toBeEnabled();
+
+    post.mockResolvedValue({});
+    answerQuestion();
+    await screen.findByTestId("coord-question-sent-answer");
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("on a 504 whose re-read failed offers 'Check again', never a live submit", async () => {
+    get.mockResolvedValueOnce(VOID_ROW);
+    get.mockRejectedValueOnce(new Error("Failed to fetch"));
+    get.mockResolvedValue(ANSWERED_ROW);
+    post.mockRejectedValue(voidError(504, { detail: "coord timed out" }));
+    render(<CoordQuestionDetailPage />);
+    fireEvent.click(
+      await screen.findByTestId("coord-question-policy-void-submit")
+    );
+    const again = await screen.findByTestId(
+      "coord-question-policy-void-check-again"
+    );
+    expect(
+      screen.getByTestId("coord-question-policy-void-unsettled")
+    ).toHaveTextContent("Whether your answer was recorded is unknown.");
+    expect(voidSubmit()).toBeDisabled();
+    fireEvent.click(again);
+    await waitFor(() => expect(voidRecord()).toBeInTheDocument());
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("on a 422 shows coord's sentence, not raw JSON, and stays live", async () => {
+    const error = vi.spyOn(toast, "error");
+    get.mockResolvedValue(VOID_ROW);
+    post.mockRejectedValue(
+      voidError(422, { detail: "that clause is already declared" })
+    );
+    render(<CoordQuestionDetailPage />);
+    fireEvent.click(
+      await screen.findByTestId("coord-question-policy-void-submit")
+    );
+    await waitFor(() => expect(error).toHaveBeenCalledTimes(1));
+    expect(error.mock.calls[0][0]).toContain("that clause is already declared");
+    expect(error.mock.calls[0][0]).not.toMatch(/[{}]|POST/);
+    await waitFor(() => expect(voidSubmit()).toBeEnabled());
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to 'Do nothing' when a re-read drops the chosen suggestion", async () => {
+    get.mockResolvedValueOnce(VOID_ROW);
+    get.mockResolvedValue({
+      ...VOID_ROW,
+      policy_void: { ...VOID, suggestions: [] },
+    });
+    post.mockResolvedValue({});
+    render(<CoordQuestionDetailPage />);
+    await waitFor(() => expect(voidOptions()).toHaveLength(2));
+    pickSuggestion();
+    answerQuestion();
+    await waitFor(() => expect(voidOptions()).toHaveLength(1));
+    expect(voidOptions()[0].getAttribute("data-selected")).toBe("true");
+    expect(voidSubmit()).toHaveTextContent("Record: no policy change");
+    fireEvent.click(voidSubmit() as HTMLElement);
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(VOID_URL, { choice: "none" })
+    );
+  });
+
+  it("does not re-open the confirm when a dropped suggestion comes back", async () => {
+    let land: (row: unknown) => void = () => undefined;
+    get.mockResolvedValueOnce(VOID_ROW);
+    get.mockImplementationOnce(() => new Promise((r) => (land = r)));
+    get.mockResolvedValue(VOID_ROW);
+    post.mockResolvedValueOnce({});
+    post.mockRejectedValueOnce(voidError(504, { detail: "coord timed out" }));
+    render(<CoordQuestionDetailPage />);
+    await waitFor(() => expect(voidOptions()).toHaveLength(2));
+    pickSuggestion();
+    answerQuestion();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    fireEvent.click(voidSubmit() as HTMLElement);
+    await screen.findByTestId("coord-question-policy-void-confirm");
+    land({ ...VOID_ROW, policy_void: { ...VOID, suggestions: [] } });
+    await waitFor(() => expect(voidOptions()).toHaveLength(1));
+    // The next attempt's unknown outcome re-reads a row that has it again.
+    fireEvent.click(voidSubmit() as HTMLElement);
+    await waitFor(() => expect(voidOptions()).toHaveLength(2));
+    expect(
+      screen.queryByTestId("coord-question-policy-void-confirm")
+    ).not.toBeInTheDocument();
+    expect(voidOptions()[0].getAttribute("data-selected")).toBe("true");
+    // Nor when it is chosen again: only the submit opens the confirm.
+    await waitFor(() => expect(voidSubmit()).toBeEnabled());
+    pickSuggestion();
+    expect(voidOptions()[1].getAttribute("data-selected")).toBe("true");
+    expect(
+      screen.queryByTestId("coord-question-policy-void-confirm")
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not take a superseded re-read for a read that found no answer", async () => {
+    let land: (row: unknown) => void = () => undefined;
+    get.mockResolvedValueOnce(VOID_ROW);
+    get.mockImplementationOnce(() => new Promise((r) => (land = r)));
+    get.mockResolvedValue(VOID_ROW);
+    post.mockRejectedValueOnce(voidError(504, { detail: "coord timed out" }));
+    post.mockResolvedValue({});
+    render(<CoordQuestionDetailPage />);
+    fireEvent.click(
+      await screen.findByTestId("coord-question-policy-void-submit")
+    );
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    // Answering the question starts a newer read, so this one settles nothing.
+    answerQuestion();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(3));
+    land(VOID_ROW);
+    await screen.findByTestId("coord-question-policy-void-check-again");
+    expect(voidSubmit()).toBeDisabled();
+  });
+
+  it("does not let a late failure for one question re-read over the next", async () => {
+    let fail: (e: Error) => void = () => undefined;
+    get.mockImplementation(async (url: string) =>
+      url.endsWith("/q-2")
+        ? { ...VOID_ROW, question_id: "q-2", question: "The second question?" }
+        : VOID_ROW
+    );
+    post.mockImplementation(() => new Promise((_, reject) => (fail = reject)));
+    const { rerender } = render(<CoordQuestionDetailPage />);
+    fireEvent.click(
+      await screen.findByTestId("coord-question-policy-void-submit")
+    );
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    routeId = "q-2";
+    rerender(<CoordQuestionDetailPage />);
+    await screen.findByText("The second question?");
+    const warning = vi.spyOn(toast, "warning");
+    warning.mockClear();
+    fail(voidError(504, { detail: "coord timed out" }));
+    await waitFor(() => expect(warning).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("The second question?")).toBeInTheDocument();
+  });
+
+  /** The page on q-1, whose next POST the test settles by hand; `next()` moves
+   *  the route to q-2 on the same mounted page. */
+  const heldPostThenRoute = async () => {
+    const held: {
+      land: (body: unknown) => void;
+      fail: (e: Error) => void;
+    } = { land: () => undefined, fail: () => undefined };
+    get.mockImplementation(async (url: string) =>
+      url.endsWith("/q-2")
+        ? { ...VOID_ROW, question_id: "q-2", question: "The second question?" }
+        : VOID_ROW
+    );
+    post.mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          held.land = resolve;
+          held.fail = reject;
+        })
+    );
+    post.mockResolvedValue({});
+    const { rerender } = render(<CoordQuestionDetailPage />);
+    await screen.findByTestId("coord-question-policy-void-submit");
+    const next = async () => {
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+      routeId = "q-2";
+      rerender(<CoordQuestionDetailPage />);
+      await screen.findByText("The second question?");
+    };
+    return { held, next };
+  };
+
+  it.each([
+    ["2xx", null],
+    ["409", voidError(409, { detail: "already answered" })],
+  ])(
+    "does not mark the next question's void answered on a late %s",
+    async (_name, failure) => {
+      const { held, next } = await heldPostThenRoute();
+      fireEvent.click(screen.getByTestId("coord-question-policy-void-submit"));
+      await next();
+      const told = vi.spyOn(toast, failure ? "info" : "success");
+      told.mockClear();
+      if (failure) held.fail(failure);
+      else held.land({});
+      await waitFor(() => expect(told).toHaveBeenCalledTimes(1));
+      answerQuestion();
+      await screen.findByTestId("coord-question-sent-answer");
+      expect(push).not.toHaveBeenCalled();
+    }
+  );
+
+  it("does not lock the next question's composer on a late answer", async () => {
+    const { held, next } = await heldPostThenRoute();
+    answerQuestion();
+    await next();
+    const success = vi.spyOn(toast, "success");
+    success.mockClear();
+    held.land({});
+    await waitFor(() => expect(success).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(
+      screen.queryByTestId("coord-question-sent-answer")
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByTestId("coord-question-response-textarea")
+    ).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("does not navigate for an answer that lands after the page was left", async () => {
+    let land: (body: unknown) => void = () => undefined;
+    get.mockResolvedValue({ ...VOID_ROW, policy_void_response: "none" });
+    post.mockImplementation(() => new Promise((r) => (land = r)));
+    const { unmount } = render(<CoordQuestionDetailPage />);
+    await screen.findByTestId("coord-question-response-textarea");
+    answerQuestion();
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    unmount();
+    const success = vi.spyOn(toast, "success");
+    success.mockClear();
+    land({});
+    await waitFor(() => expect(success).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("returns a non-admin to the list although the void is open", async () => {
+    isCoordAdmin = false;
+    get.mockResolvedValue(VOID_ROW);
+    post.mockResolvedValue({});
+    render(<CoordQuestionDetailPage />);
+    await screen.findByTestId("coord-question-policy-void-admin-only");
+    answerQuestion();
+    await waitFor(() =>
+      expect(push).toHaveBeenCalledWith("/admin/coord/questions")
+    );
+  });
+
+  it("caps the note at coord's limit and says when it is reached", async () => {
+    get.mockResolvedValue(VOID_ROW);
+    render(<CoordQuestionDetailPage />);
+    const note = await screen.findByTestId("coord-question-policy-void-note");
+    expect(note).toHaveAttribute("maxlength", "4000");
+    fireEvent.change(note, { target: { value: "x".repeat(3999) } });
+    expect(
+      screen.queryByTestId("coord-question-policy-void-note-limit")
+    ).not.toBeInTheDocument();
+    fireEvent.change(note, { target: { value: "x".repeat(4000) } });
+    expect(
+      screen.getByTestId("coord-question-policy-void-note-limit")
+    ).toHaveTextContent(
+      "Note is at the 4000-character limit; anything beyond it was not kept."
+    );
+  });
+
+  it("marks a clause version it cannot read, and does not count the clause as skipped", async () => {
+    get.mockResolvedValue({
+      ...QUESTION,
+      policy_void: {
+        ...VOID,
+        clauses_consulted: [
+          { doc: "a", clause: "b", version: "7" },
+          { doc: "a", clause: "c" },
+        ],
+      },
+    });
+    render(<CoordQuestionDetailPage />);
+    const clauses = await screen.findAllByTestId(
+      "coord-question-policy-void-clause"
+    );
+    expect(clauses[0]).toHaveTextContent("a · b · version unreadable");
+    expect(clauses[1]).not.toHaveTextContent("unreadable");
+    expect(
+      screen.queryByTestId("coord-question-policy-void-skipped-clauses")
+    ).not.toBeInTheDocument();
+  });
+
+  it("blames the list, not one entry, for a recorded choice of an unreadable list", async () => {
+    get.mockResolvedValue({
+      ...QUESTION,
+      policy_void: { ...VOID, suggestions: "pin it" },
+      policy_void_response: "suggestion:0",
+    });
+    render(<CoordQuestionDetailPage />);
+    expect(
+      await screen.findByTestId("coord-question-policy-void-record")
+    ).toHaveTextContent(
+      "Propose suggestion 1 (this record's suggestion list could not be read)"
+    );
+  });
+
+  it("offers only 'Do nothing' when every suggestion is malformed", async () => {
+    get.mockResolvedValue({
+      ...QUESTION,
+      policy_void: { ...VOID, suggestions: [{ label: "x" }, 7] },
+    });
+    render(<CoordQuestionDetailPage />);
+    expect(
+      await screen.findByTestId(
+        "coord-question-policy-void-skipped-suggestions"
+      )
+    ).toHaveTextContent("2 suggestions in this record could not be read.");
+    expect(voidOptions()).toHaveLength(1);
+    expect(voidOptions()[0]).toHaveTextContent("Do nothing with policy");
+  });
+
+  it("keeps the unreadable-clauses note in view when the clause panel is collapsed", async () => {
+    const storageKey = "coord-question-policy-void-context";
+    try {
+      for (const [clauses, note] of [
+        [[{ doc: "x" }], "1 consulted clause in this record"],
+        ["escalation-bar", "consulted-clause list could not be read"],
+      ] as const) {
+        window.localStorage.removeItem(storageKey);
+        get.mockResolvedValue({
+          ...QUESTION,
+          policy_void: { ...VOID, clauses_consulted: clauses },
+        });
+        const { unmount } = render(<CoordQuestionDetailPage />);
+        const panel = await screen.findByTestId(
+          "coord-question-policy-void-context"
+        );
+        expect(panel).toHaveTextContent("No clause to show; see the note below.");
+        fireEvent.click(panel.querySelector("button") as HTMLElement);
+        expect(panel).not.toHaveTextContent("No clause to show");
+        expect(
+          screen.getByTestId("coord-question-policy-void-skipped-clauses")
+        ).toHaveTextContent(note);
+        unmount();
+      }
+    } finally {
+      window.localStorage.removeItem(storageKey);
+    }
   });
 
   it("stays on the page after answering the QUESTION while the void is open", async () => {
