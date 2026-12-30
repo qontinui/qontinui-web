@@ -89,6 +89,7 @@ function device(id: string, hostname: string): RegisteredDevice {
     createdAt: "2026-09-01T00:00:00Z",
     instances: [],
     tenant_bindings: null,
+    last_primary_connection: null,
   } as RegisteredDevice;
 }
 
