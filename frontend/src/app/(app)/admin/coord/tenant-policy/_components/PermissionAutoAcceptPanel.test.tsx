@@ -20,6 +20,7 @@ import {
   type RenderResult,
 } from "@testing-library/react";
 import { UNKNOWN_AMBER } from "@/components/console";
+import { testTimeouts } from "@/test/ciTimeouts";
 import type {
   FleetPolicyView,
   FleetPolicyWriteResult,
@@ -735,7 +736,7 @@ describe("PermissionAutoAcceptPanel", () => {
         timer = setTimeout(() => {
           observer?.disconnect();
           reject(new Error("the badge never showed off"));
-        }, 3000);
+        }, testTimeouts(process.env).asyncUtilMs);
       });
       // A write's read-back resolving: a non-discrete (default-lane) update.
       void Promise.resolve().then(() =>
@@ -837,7 +838,7 @@ describe("PermissionAutoAcceptPanel", () => {
         timer = setTimeout(() => {
           observer?.disconnect();
           reject(new Error("the read-only notice never showed"));
-        }, 3000);
+        }, testTimeouts(process.env).asyncUtilMs);
       });
       // A role read-back resolving: a non-discrete (default-lane) update.
       void Promise.resolve().then(() =>

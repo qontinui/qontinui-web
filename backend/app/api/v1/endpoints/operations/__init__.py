@@ -18137,7 +18137,7 @@ async def _send_member_added_notice(
     person who was not told.
 
     The send goes through that shared transport rather than a second boto3
-    client, and that is a constraint as well as a style: the web task role
+    client, and that is a constraint as well as a style: the web IAM user
     holds ``ses:SendEmail`` (the API ``_send_via_ses_api`` calls) and NOT
     ``ses:SendRawEmail``, so a hand-rolled raw-MIME path would be refused at
     IAM.

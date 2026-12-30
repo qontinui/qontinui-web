@@ -130,7 +130,7 @@ def _document_classification(status: str | None) -> str:
 def _reconcile_verdict(classification: str) -> ReconciliationVerdict:
     """Which of the three groups a class falls into.
 
-    ``unknown`` is read off the vendored :data:`UNKNOWN_CLASSES`, never
+    ``unknown`` is read off the vendored :data:`plan_status.UNKNOWN_CLASSES`, never
     computed as "whatever is left" — D3: UNKNOWN is a first-class verdict, and
     a residual bucket is how "we could not tell" gets rendered as "the record
     is wrong".

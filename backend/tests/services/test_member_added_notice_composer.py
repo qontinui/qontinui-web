@@ -22,7 +22,7 @@ Two properties are load-bearing here and are pinned rather than described:
 
 The transport is stubbed throughout, and the composer goes through
 ``EmailTransportService.send_email`` like every other sender — deliberately.
-The web task role's SES grant is ``ses:SendEmail`` only, which is the API
+The web IAM user's SES grant is ``ses:SendEmail`` only, which is the API
 ``_send_via_ses_api`` calls; ``ses:SendRawEmail`` is NOT granted, so a
 hand-rolled raw-MIME path would be refused at IAM. That is a reason to keep
 using the shared transport, not to build a second one.

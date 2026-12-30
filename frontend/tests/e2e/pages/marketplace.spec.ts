@@ -100,8 +100,6 @@ test.describe("Marketplace Page", () => {
       fullPage: true,
     });
 
-    // Should show either package cards or "No packages found" empty state
-    // or loading skeleton cards
     const pageContent = await page.content();
     expect(pageContent).not.toContain("Internal Server Error");
   });

@@ -10,9 +10,10 @@ Lazy boto3 client (mirrors
 ``app/services/email/email_transport_service.py``): the
 ``cognito-idp`` client is built on first use, never at import time, so a
 module import (and FastAPI app construction) never touches AWS. The
-client uses the IAM task role in AWS and ambient creds locally.
+client uses the web IAM user's credentials in production and ambient creds
+locally.
 
-IAM actions the web task role needs on the pool ARN
+IAM actions the web IAM user needs on the pool ARN
 ``arn:aws:cognito-idp:us-east-1:047719635665:userpool/us-east-1_rgTB9dbZ1``:
 
 * ``cognito-idp:ListUsers``              (resolve_username_for_sub)
@@ -623,7 +624,7 @@ def delete_federated_user(username: str) -> None:
 # errors wrapped in :class:`CognitoAdminError` (or a more specific subclass)
 # so the endpoint layer maps them to HTTP codes without string-matching.
 #
-# IAM actions the web task role additionally needs on the pool ARN:
+# IAM actions the web IAM user additionally needs on the pool ARN:
 #
 # * ``cognito-idp:ListGroups``               (list_groups)
 # * ``cognito-idp:CreateGroup``              (create_group)
