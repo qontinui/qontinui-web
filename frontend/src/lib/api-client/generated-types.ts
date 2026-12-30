@@ -6694,7 +6694,12 @@ export interface paths {
         put?: never;
         /**
          * Unregister Push Device
-         * @description Deactivate a push notification token of the authenticated user.
+         * @description Deactivate a push notification token, whoever registered it.
+         *
+         *     Holding the token is the authority, so no user credential is needed and one
+         *     that is sent is ignored: a phone must be able to finish a sign-out after its
+         *     session is gone. A holder can already send notifications to the phone, and
+         *     the app registers again at its next signed-in start.
          *
          *     Mobile clients call this on logout. The token travels in the body, so no
          *     proxy or access log records it. An unknown token answers 200 too.
@@ -74148,20 +74153,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Not authenticated */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "detail": "Not authenticated"
-                     *     }
-                     */
                     "application/json": unknown;
                 };
             };

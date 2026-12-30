@@ -97977,7 +97977,7 @@
     },
     "/api/v1/devices/unregister-push": {
       "post": {
-        "description": "Deactivate a push notification token of the authenticated user.\n\nMobile clients call this on logout. The token travels in the body, so no\nproxy or access log records it. An unknown token answers 200 too.",
+        "description": "Deactivate a push notification token, whoever registered it.\n\nHolding the token is the authority, so no user credential is needed and one\nthat is sent is ignored: a phone must be able to finish a sign-out after its\nsession is gone. A holder can already send notifications to the phone, and\nthe app registers again at its next signed-in start.\n\nMobile clients call this on logout. The token travels in the body, so no\nproxy or access log records it. An unknown token answers 200 too.",
         "operationId": "api_v1_devices_unregister_push_post",
         "requestBody": {
           "content": {
@@ -98000,16 +98000,6 @@
             },
             "description": "Push device deactivated"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "detail": "Not authenticated"
-                }
-              }
-            },
-            "description": "Not authenticated"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -98021,11 +98011,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
         "summary": "Unregister Push Device",
         "tags": [
           "push-devices"
