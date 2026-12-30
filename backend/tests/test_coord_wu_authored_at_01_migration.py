@@ -46,7 +46,7 @@ Cases covered (each is a distinct branch of the backfill)
    a red migration on one slug's typo. The per-row exception guard is what
    this case pins.
 6. **Session-time-zone independence** — the upgrade is run with
-   ``PGTZ=America/Los_Angeles`` in the alembic subprocess's environment, and
+   ``PGTZ=America/Los_Angeles`` in the environment libpq reads, and
    the stored instant must still be midnight **UTC**. ``to_timestamp(text,
    'YYYY-MM-DD')`` reads the text in the session zone and would store
    ``2026-05-14 07:00:00+00`` here; the ``...T00:00:00Z`` literal does not.
@@ -124,7 +124,7 @@ _HAND_SET = datetime(2026, 6, 1, 15, 30, tzinfo=UTC)
 # survives byte-for-byte rather than "is still some time".
 _INGESTED_AT = datetime(2026, 6, 28, 9, 0, tzinfo=UTC)
 
-# The zone the alembic subprocess runs under for the first upgrade (case 6).
+# The zone alembic runs under for the first upgrade (case 6).
 # Chosen because its offset is never zero, in either half of the year.
 _NON_UTC_SESSION_ZONE = "America/Los_Angeles"
 
@@ -282,7 +282,7 @@ def test_coord_wu_authored_at_01_backfills_from_slug_and_downgrades(
 
         # ----------------------------------------------------------------
         # 2. Apply the revision — under a NON-UTC session zone (case 6).
-        #    libpq honours PGTZ; run_alembic copies os.environ into the child.
+        #    libpq reads PGTZ from os.environ; run_alembic runs in this process.
         # ----------------------------------------------------------------
         monkeypatch.setenv("PGTZ", _NON_UTC_SESSION_ZONE)
         run_alembic(root, url, "upgrade", _REVISION_ID)
