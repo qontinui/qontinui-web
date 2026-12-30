@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, FileText, LogOut } from "lucide-react";
+import { ChevronDown, LogOut } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -24,24 +24,18 @@ export interface UserMenuProps {
     tenant_slug?: string | null;
   } | null;
   onLogout: () => void;
-  onDocs: () => void;
 }
 
 function formatTenant(
   tenantSlug: string | null | undefined,
-  tenantId: string | null | undefined,
+  tenantId: string | null | undefined
 ): string {
   if (tenantSlug) return tenantSlug;
   if (tenantId) return tenantId;
   return "(not assigned)";
 }
 
-export function UserMenu({
-  isCollapsed,
-  user,
-  onLogout,
-  onDocs,
-}: UserMenuProps) {
+export function UserMenu({ isCollapsed, user, onLogout }: UserMenuProps) {
   if (!user) return null;
 
   const initials = user.username
@@ -84,11 +78,6 @@ export function UserMenu({
               Tenant: <span className="font-mono">{tenantLabel}</span>
             </p>
           </div>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={onDocs}>
-            <FileText className="mr-2 size-4" />
-            Documentation
-          </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={onLogout} className="text-error">
             <LogOut className="mr-2 size-4" />
@@ -139,11 +128,6 @@ export function UserMenu({
             Tenant: <span className="font-mono">{tenantLabel}</span>
           </p>
         </div>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={onDocs}>
-          <FileText className="mr-2 size-4" />
-          Documentation
-        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={onLogout} className="text-error">
           <LogOut className="mr-2 size-4" />

@@ -1,701 +1,463 @@
+import type { Metadata } from "next";
 import Link from "next/link";
+import type { ReactNode } from "react";
+
+import { COMPANY, COMPANY_ADDRESS } from "../../_landing/company";
+import { CONTACT_EMAIL, contactMailto } from "../../_landing/contact";
+
+export const metadata: Metadata = {
+  title: "Terms of Service - Qontinui",
+  description:
+    "The terms for software projects ordered from Qontinui Technologies GmbH and for accounts on qontinui.io.",
+};
+
+/**
+ * The terms for the software projects customers order and for their accounts. Written on 2026-12-27
+ * for the company the operator named (a German GmbH) and for business customers only; no lawyer has
+ * reviewed them. They repeat what the sign-up page and the film promise: an estimate first, no work
+ * and no charge before a card is added, daily updates, and a new estimate for a large change. When a
+ * page changes one of those promises, change it here too.
+ */
+
+interface Clause {
+  title: string;
+  body: ReactNode;
+}
+
+const CLAUSES: readonly Clause[] = [
+  {
+    title: "Who these terms are for",
+    body: (
+      <>
+        <p>
+          These terms apply between you and {COMPANY.name}, {COMPANY_ADDRESS}{" "}
+          (&quot;we&quot;). They cover the software projects you order from us
+          and your account on qontinui.io.
+        </p>
+        <p>
+          We work only for businesses: entrepreneurs within the meaning of
+          section 14 of the German Civil Code (BGB), legal entities under public
+          law and special funds under public law. We do not enter into contracts
+          with consumers.
+        </p>
+        <p>
+          Your own terms of business apply only if we have agreed to them in
+          text form, for example by email. Anything we agree with you
+          individually comes before these terms.
+        </p>
+      </>
+    ),
+  },
+  {
+    title: "From your proposal to a contract",
+    body: (
+      <>
+        <p>
+          Sending us a proposal is free and commits neither of us to anything.
+        </p>
+        <p>
+          If we can take the project on, we answer with a first report: the
+          project plan, a timeline and the expected total cost. That report is
+          our offer, and it refers to these terms. It stays open for 30 days
+          unless it names another period.
+        </p>
+        <p>
+          The contract is made when you accept the offer and add a credit card.
+          Until then we build nothing and charge nothing.
+        </p>
+      </>
+    ),
+  },
+  {
+    title: "How we work",
+    body: (
+      <>
+        <p>
+          The accepted project plan describes what we build. AI agents plan,
+          write, test and review the software, largely without a person taking
+          part in each step. We remain responsible to you for the result under
+          these terms.
+        </p>
+        <p>
+          We may use other companies for this, such as providers of AI models
+          and of hosting.
+        </p>
+        <p>
+          While the project runs, your project page shows the work done, the
+          timeline and the cost so far. We update it every day.
+        </p>
+      </>
+    ),
+  },
+  {
+    title: "Timeline and cost estimate",
+    body: (
+      <>
+        <p>
+          The timeline and the expected cost are careful estimates. They are a
+          fixed price or a guaranteed date only where the offer says so in those
+          words.
+        </p>
+        <p>
+          If we see that the cost will go above the highest amount named in the
+          estimate, we tell you without delay. We do not go above that amount
+          without your agreement. If we cannot agree on how to go on within 14
+          days, either of us can end the project. You then pay for the work done
+          up to that point, at most the highest amount agreed.
+        </p>
+      </>
+    ),
+  },
+  {
+    title: "Changes you ask for",
+    body: (
+      <p>
+        You can ask for changes at any time. We carry out small ones within the
+        plan. For a large one we first send you a new timeline and a new cost
+        estimate, and we start on it when you accept them. If you decline, the
+        plan stays as it was.
+      </p>
+    ),
+  },
+  {
+    title: "Payment",
+    body: (
+      <>
+        <p>
+          You pay for the work done, as shown on your project page. The offer
+          says how the cost is calculated and when we charge your card. All
+          prices are in the currency the offer names, plus value added tax where
+          it applies. We send invoices electronically.
+        </p>
+        <p>
+          If a payment fails, we ask you to pay within a reasonable period. If
+          that period passes without payment, we may pause the work until you
+          have paid. The statutory rules on late payment apply.
+        </p>
+        <p>
+          You may set off only claims that are undisputed, that a court has
+          finally confirmed, or that come from the same contract.
+        </p>
+      </>
+    ),
+  },
+  {
+    title: "What we need from you",
+    body: (
+      <>
+        <p>
+          You give us the information, documents and access the project needs,
+          name one person who can decide, and answer questions in reasonable
+          time. If something is late, the timeline moves accordingly.
+        </p>
+        <p>
+          You make sure that you may give us these materials and that our using
+          them for your project infringes nobody&apos;s rights. Please keep your
+          own copies of everything you send us.
+        </p>
+      </>
+    ),
+  },
+  {
+    title: "Early versions and acceptance",
+    body: (
+      <>
+        <p>
+          During the project you can use early versions of the software. They
+          are unfinished and meant for trying out, not for your daily business.
+        </p>
+        <p>
+          When the software is finished we tell you, and you have 14 days to
+          test it. You accept it if it does what the project plan describes.
+          Minor defects are no reason to refuse; we fix those as well.
+        </p>
+        <p>
+          If you do not refuse acceptance within these 14 days and name at least
+          one defect, the software counts as accepted. We point this out when we
+          tell you that it is finished.
+        </p>
+      </>
+    ),
+  },
+  {
+    title: "Who owns the result",
+    body: (
+      <>
+        <p>
+          The software we build for you is yours, including its source code. As
+          soon as you have paid for a piece of work, you receive the exclusive
+          right to use it, without limits of time, place or purpose. You may
+          change it, pass it on and license it to others. Before that, you may
+          use it for testing.
+        </p>
+        <p>This does not cover:</p>
+        <ul className="list-disc pl-6 space-y-2">
+          <li>open-source components, which come under their own licences;</li>
+          <li>
+            our platform, tools, methods and general know-how, which stay ours.
+            Where a part of them is built into your software, you may use that
+            part with the software, without a time limit.
+          </li>
+        </ul>
+        <p>
+          The law may not protect every part that AI has written by copyright.
+          We claim no rights against you in those parts.
+        </p>
+        <p>What you give us stays yours. We use it only for your project.</p>
+      </>
+    ),
+  },
+  {
+    title: "Defects",
+    body: (
+      <>
+        <p>
+          If the software has a defect, tell us what happens and how to see it.
+          We then fix it or deliver a version without the defect, within a
+          reasonable period. If that fails, you have the rights the law gives
+          you. The next section governs claims for damages.
+        </p>
+        <p>
+          Claims for defects expire one year after acceptance. The statutory
+          period applies instead where we acted with intent or gross negligence,
+          concealed a defect fraudulently or gave a guarantee, for injury to
+          life, body or health, and under the Product Liability Act.
+        </p>
+        <p>
+          We are not responsible for defects that come from changes made by you
+          or by others you engaged, or from services of other companies that you
+          chose.
+        </p>
+      </>
+    ),
+  },
+  {
+    title: "Liability",
+    body: (
+      <>
+        <p>We are liable without limit:</p>
+        <ul className="list-disc pl-6 space-y-2">
+          <li>for intent and gross negligence;</li>
+          <li>for injury to life, body or health;</li>
+          <li>under the Product Liability Act;</li>
+          <li>where we gave a guarantee or concealed a defect fraudulently.</li>
+        </ul>
+        <p>
+          In cases of slight negligence we are otherwise liable only if we
+          breach an essential obligation, meaning one that makes the proper
+          performance of the contract possible in the first place and on which
+          you may regularly rely. Our liability is then limited to the damage
+          that is typical for this kind of contract and was foreseeable when it
+          was made.
+        </p>
+        <p>
+          If data is lost through slight negligence, we are liable, within the
+          limits above, for the effort of restoring it that would have been
+          needed had you kept proper backups.
+        </p>
+        <p>
+          Any further liability is excluded. These rules also apply in favour of
+          our employees, representatives and the companies we use.
+        </p>
+      </>
+    ),
+  },
+  {
+    title: "Confidentiality",
+    body: (
+      <>
+        <p>
+          Each of us keeps the other&apos;s confidential information secret,
+          uses it only for the project and passes it on only to people and
+          companies that need it for the project and are bound to secrecy too.
+          This continues for three years after the project ends. It does not
+          cover information that is public, that was already known, or that the
+          law requires to be disclosed.
+        </p>
+        <p>
+          We name you as a customer or show your project only if you have
+          agreed.
+        </p>
+      </>
+    ),
+  },
+  {
+    title: "Personal data",
+    body: (
+      <>
+        <p>
+          Our{" "}
+          <Link href="/privacy" className="text-blue-600 hover:underline">
+            Privacy Policy
+          </Link>{" "}
+          describes how we handle data on qontinui.io.
+        </p>
+        <p>
+          If we process personal data for you in a project, such as a list of
+          your employees, we first sign a data processing agreement under
+          Article 28 of the General Data Protection Regulation (GDPR). Please do
+          not send us such data before then.
+        </p>
+      </>
+    ),
+  },
+  {
+    title: "After the project",
+    body: (
+      <p>
+        Hosting, maintenance and further development after acceptance are part
+        of the contract only where the offer includes them or we agree on them
+        separately.
+      </p>
+    ),
+  },
+  {
+    title: "Ending a project",
+    body: (
+      <>
+        <p>
+          You can end a project at any time, in text form and without giving a
+          reason. You then pay for the work done up to that point and for costs
+          we already took on for your project and cannot cancel. You receive the
+          work you have paid for, in the state it is in.
+        </p>
+        <p>
+          Each of us can end the contract without notice for good cause. Good
+          cause for us includes payment that is still missing after a reminder
+          and a reasonable further period, and a project that turns out to be
+          unlawful.
+        </p>
+        <p>
+          If a project ends early, we keep it available for 30 days so that you
+          can copy it. Then we delete it, except for what the law requires us to
+          keep. After acceptance we may keep a copy for as long as you can claim
+          defects.
+        </p>
+      </>
+    ),
+  },
+  {
+    title: "Your account and our platform",
+    body: (
+      <>
+        <p>
+          Keep your sign-in details secret and tell us at once if someone else
+          may have used your account. You are responsible for what the people
+          you give access do with it, unless you are not at fault.
+        </p>
+        <p>
+          We work to keep qontinui.io available, but we do not promise a
+          particular level of availability. We may develop the platform further
+          as long as your running projects do not suffer from it.
+        </p>
+        <p>
+          The{" "}
+          <Link
+            href="/acceptable-use"
+            className="text-blue-600 hover:underline"
+          >
+            Acceptable Use Policy
+          </Link>{" "}
+          applies to the use of the platform. Where it differs from these terms,
+          these terms apply. The open-source parts of Qontinui are governed by
+          their own licences.
+        </p>
+      </>
+    ),
+  },
+  {
+    title: "What we do not build",
+    body: (
+      <p>
+        You may not use Qontinui for anything unlawful. That includes malware,
+        unauthorised access to other systems, AI practices that European law
+        prohibits, infringing the rights of others, and business that sanctions
+        or export rules forbid. We may decline or stop such work.
+      </p>
+    ),
+  },
+  {
+    title: "Events outside our control",
+    body: (
+      <p>
+        Neither of us is responsible for delays caused by events that could not
+        be foreseen or avoided, such as natural disasters, war, official orders
+        or a widespread failure of networks. Dates move by the length of the
+        disruption. If it lasts longer than two months, each of us can end the
+        contract.
+      </p>
+    ),
+  },
+  {
+    title: "Changes to these terms",
+    body: (
+      <p>
+        A project keeps the version of these terms that was in force when you
+        accepted the offer. For your account, we tell you about a change by
+        email at least 30 days before it takes effect. Where a change needs your
+        agreement, we ask for it.
+      </p>
+    ),
+  },
+  {
+    title: "Law and place of jurisdiction",
+    body: (
+      <>
+        <p>
+          German law applies, without the UN Convention on Contracts for the
+          International Sale of Goods. The contract language is English.
+        </p>
+        <p>
+          If you are a merchant, a legal entity under public law or a special
+          fund under public law, or if you have no general place of jurisdiction
+          in Germany, the courts responsible for Neuss, Germany, decide
+          disputes. We may also bring a claim at your place of business.
+        </p>
+        <p>
+          If one of these terms is invalid, the others stay in force, and the
+          law applies in its place.
+        </p>
+      </>
+    ),
+  },
+  {
+    title: "Contact",
+    body: (
+      <p>
+        {COMPANY.name}, {COMPANY_ADDRESS}
+        <br />
+        <a
+          href={contactMailto("Terms of Service")}
+          className="text-blue-600 hover:underline"
+        >
+          {CONTACT_EMAIL}
+        </a>
+        <br />
+        More about the company is in the{" "}
+        <Link href="/impressum" className="text-blue-600 hover:underline">
+          Impressum
+        </Link>
+        .
+      </p>
+    ),
+  },
+];
 
 export default function TermsOfService() {
   return (
-    <div className="min-h-screen bg-white">
+    <div className="legal-page min-h-screen bg-white">
       <div className="max-w-4xl mx-auto px-4 py-12">
         <h1 className="text-4xl font-bold mb-8">Terms of Service</h1>
-        <p className="text-sm text-text-muted mb-8">
-          Last updated: January 6, 2025
-        </p>
-
+        <p className="text-sm text-text-muted mb-8">Last updated: 2026-12-27</p>
         <div className="space-y-8 text-muted-foreground">
-          <section>
-            <h2 className="text-2xl font-semibold mb-4">
-              1. Agreement to Terms
-            </h2>
-            <p>
-              By accessing or using Qontinui (&quot;Service&quot;), you agree to
-              be bound by these Terms of Service (&quot;Terms&quot;). If you do
-              not agree to these Terms, you may not access or use the Service.
-            </p>
-            <p className="mt-2">
-              These Terms constitute a legally binding agreement between you and
-              Qontinui (&quot;we,&quot; &quot;us,&quot; or &quot;our&quot;). By
-              using the Service, you represent that you have read, understood,
-              and agree to be bound by these Terms.
-            </p>
-          </section>
-
-          <section>
-            <h2 className="text-2xl font-semibold mb-4">
-              2. Description of Service
-            </h2>
-            <p>
-              Qontinui is a general-purpose GUI automation platform that enables
-              users to create, configure, and execute automated interactions
-              with graphical user interfaces. The Service includes:
-            </p>
-            <ul className="list-disc pl-6 space-y-2 mt-2">
-              <li>
-                A web-based configuration interface for building automation
-                workflows
-              </li>
-              <li>An open-source Python library for automation execution</li>
-              <li>A desktop runner application for local execution</li>
-              <li>Project management and export capabilities</li>
-              <li>Documentation and community resources</li>
-            </ul>
-            <p className="mt-4">
-              The Service is designed as a general-purpose tool.{" "}
-              <strong>
-                You, the user, are solely responsible for how you use this
-                technology and ensuring your use complies with all applicable
-                laws, regulations, and third-party terms of service.
-              </strong>
-            </p>
-          </section>
-
-          <section>
-            <h2 className="text-2xl font-semibold mb-4">3. Eligibility</h2>
-            <p>
-              You must be at least 16 years old to use this Service. By using
-              the Service, you represent and warrant that you meet this age
-              requirement and have the legal capacity to enter into these Terms.
-            </p>
-            <p className="mt-2">
-              If you are using the Service on behalf of an organization, you
-              represent that you have the authority to bind that organization to
-              these Terms.
-            </p>
-          </section>
-
-          <section>
-            <h2 className="text-2xl font-semibold mb-4">
-              4. Account Registration
-            </h2>
-            <p className="mb-2">
-              To use certain features of the Service, you must register for an
-              account. You agree to:
-            </p>
-            <ul className="list-disc pl-6 space-y-2">
-              <li>
-                Provide accurate, current, and complete information during
-                registration
-              </li>
-              <li>Maintain and promptly update your account information</li>
-              <li>Keep your password secure and confidential</li>
-              <li>
-                Notify us immediately of any unauthorized access to your account
-              </li>
-              <li>
-                Accept responsibility for all activities under your account
-              </li>
-            </ul>
-            <p className="mt-4">
-              You may not use another person&apos;s account without permission,
-              create multiple accounts for fraudulent purposes, or share your
-              account credentials.
-            </p>
-          </section>
-
-          <section>
-            <h2 className="text-2xl font-semibold mb-4">
-              5. Responsible Use and User Obligations
-            </h2>
-
-            <p className="mb-4 font-semibold text-lg">
-              <strong>IMPORTANT:</strong> Qontinui is a general-purpose
-              automation tool. You are entirely responsible for ensuring your
-              use complies with all applicable laws and third-party agreements.
-            </p>
-
-            <h3 className="text-xl font-semibold mt-4 mb-2">
-              5.1 Your Responsibilities
-            </h3>
-            <p className="mb-2">
-              When using Qontinui, you are solely responsible for:
-            </p>
-            <ul className="list-disc pl-6 space-y-2">
-              <li>
-                <strong>Compliance with Laws:</strong> Ensuring your automation
-                activities comply with all applicable local, state, national,
-                and international laws and regulations
-              </li>
-              <li>
-                <strong>Third-Party Terms:</strong> Reading and complying with
-                the Terms of Service, End User License Agreements (EULAs), and
-                acceptable use policies of any application or service you
-                automate
-              </li>
-              <li>
-                <strong>Permission and Authorization:</strong> Only automating
-                applications and services where you have explicit permission to
-                do so
-              </li>
-              <li>
-                <strong>Anti-Cheat Compliance:</strong> Not using Qontinui to
-                circumvent, disable, or interfere with anti-cheat systems,
-                security measures, or technical protection measures
-              </li>
-              <li>
-                <strong>Account Risks:</strong> Understanding that automation
-                may violate third-party terms of service and could result in
-                account suspension, bans, or legal action by third parties
-              </li>
-              <li>
-                <strong>Data Protection:</strong> Ensuring your automation
-                activities comply with applicable data protection and privacy
-                laws (GDPR, CCPA, etc.)
-              </li>
-            </ul>
-
-            <h3 className="text-xl font-semibold mt-6 mb-2">
-              5.2 Gaming and Online Services
-            </h3>
-            <p className="mb-2">
-              Many users employ Qontinui for gaming automation.{" "}
-              <strong>
-                We explicitly do not condone or support violations of game Terms
-                of Service.
-              </strong>
-            </p>
-            <p className="mt-2 mb-2">
-              If you use Qontinui with games or online services, you acknowledge
-              and agree that:
-            </p>
-            <ul className="list-disc pl-6 space-y-2">
-              <li>Many games prohibit automation in their Terms of Service</li>
-              <li>Using automation may result in permanent account bans</li>
-              <li>
-                You may not use Qontinui to gain unfair competitive advantages
-                in multiplayer or competitive environments
-              </li>
-              <li>
-                You may not use Qontinui to circumvent anti-cheat systems or
-                security measures
-              </li>
-              <li>
-                You accept all risks associated with using automation in games,
-                including account loss
-              </li>
-              <li>
-                We provide no warranty that our Service will work in any
-                specific game or avoid detection
-              </li>
-            </ul>
-
-            <h3 className="text-xl font-semibold mt-6 mb-2">
-              5.3 Recommended and Discouraged Use Cases
-            </h3>
-
-            <p className="mt-2 mb-2">
-              <strong>Recommended Use Cases (Low Risk):</strong>
-            </p>
-            <ul className="list-disc pl-6 space-y-2">
-              <li>
-                Single-player games where automation does not violate terms of
-                service
-              </li>
-              <li>
-                Applications you own or have explicit permission to automate
-              </li>
-              <li>Software testing and quality assurance</li>
-              <li>Productivity automation for personal workflows</li>
-              <li>Educational and research purposes</li>
-              <li>Game development and testing (your own games)</li>
-            </ul>
-
-            <p className="mt-4 mb-2">
-              <strong>
-                Discouraged Use Cases (High Risk - Proceed at Your Own Risk):
-              </strong>
-            </p>
-            <ul className="list-disc pl-6 space-y-2">
-              <li>Multiplayer or competitive games (likely violates ToS)</li>
-              <li>Online games with anti-cheat systems (high ban risk)</li>
-              <li>Applications that explicitly prohibit automation</li>
-              <li>Any use that provides unfair competitive advantage</li>
-              <li>
-                Commercial use on third-party platforms without permission
-              </li>
-            </ul>
-
-            <h3 className="text-xl font-semibold mt-6 mb-2">
-              5.4 No Circumvention Tools Provided
-            </h3>
-            <p>
-              <strong>
-                Qontinui does not include, provide, or support tools for
-                circumventing anti-cheat systems, security measures, or
-                technical protection measures.
-              </strong>{" "}
-              Our software operates as a general-purpose automation platform.
-              Any methods for avoiding detection or bypassing security systems
-              are:
-            </p>
-            <ul className="list-disc pl-6 space-y-2 mt-2">
-              <li>Not provided by us</li>
-              <li>Not supported by us</li>
-              <li>
-                Entirely your responsibility if you choose to develop or use
-                them
-              </li>
-              <li>
-                Potentially illegal under laws such as the DMCA (U.S.) or
-                equivalent laws in other jurisdictions
-              </li>
-            </ul>
-          </section>
-
-          <section>
-            <h2 className="text-2xl font-semibold mb-4">
-              6. Subscription Plans and Billing
-            </h2>
-
-            <h3 className="text-xl font-semibold mt-4 mb-2">
-              6.1 Free and Paid Plans
-            </h3>
-            <p>
-              We offer both free and paid subscription plans. The features,
-              limitations, and pricing for each plan are described on our
-              website at qontinui.com.
-            </p>
-
-            <h3 className="text-xl font-semibold mt-4 mb-2">6.2 Payment</h3>
-            <p>
-              Paid subscriptions are billed in advance on a recurring basis
-              (monthly or annually). You authorize us to charge your payment
-              method for all fees associated with your subscription. Payment
-              processing is handled by Stripe.
-            </p>
-
-            <h3 className="text-xl font-semibold mt-4 mb-2">
-              6.3 Automatic Renewal
-            </h3>
-            <p>
-              Your subscription will automatically renew at the end of each
-              billing period unless you cancel before the renewal date. You will
-              be charged the then-current rate for your plan.
-            </p>
-
-            <h3 className="text-xl font-semibold mt-4 mb-2">
-              6.4 Cancellation and Refunds
-            </h3>
-            <p>
-              You may cancel your subscription at any time through your account
-              settings. Cancellations take effect at the end of the current
-              billing period. We do not provide refunds for partial months or
-              unused portions of your subscription, except as required by law or
-              in cases of service failure on our part.
-            </p>
-
-            <h3 className="text-xl font-semibold mt-4 mb-2">
-              6.5 Price Changes
-            </h3>
-            <p>
-              We reserve the right to change our pricing. We will provide at
-              least 30 days&apos; notice before any price increase takes effect
-              for existing subscribers. Your continued use of the Service after
-              a price change constitutes acceptance of the new pricing.
-            </p>
-          </section>
-
-          <section>
-            <h2 className="text-2xl font-semibold mb-4">7. Prohibited Uses</h2>
-            <p className="mb-2">
-              In addition to the responsibilities outlined in Section 5, you
-              explicitly agree not to:
-            </p>
-            <ul className="list-disc pl-6 space-y-2">
-              <li>Violate any applicable laws or regulations</li>
-              <li>Infringe on intellectual property rights of others</li>
-              <li>Upload malicious code, viruses, or harmful content</li>
-              <li>
-                Attempt to gain unauthorized access to our systems or other
-                users&apos; accounts
-              </li>
-              <li>Interfere with or disrupt the Service or our servers</li>
-              <li>Use the Service to harass, abuse, or harm others</li>
-              <li>Scrape, crawl, or spider the Service without permission</li>
-              <li>
-                Reverse engineer or attempt to extract source code from the
-                proprietary components of the Service (the hosted coordination
-                service; the web interface and backend are open source under
-                AGPL-3.0 and governed by that license)
-              </li>
-              <li>Use the Service for any illegal or unauthorized purpose</li>
-              <li>
-                Resell or redistribute the Service without our written consent
-              </li>
-              <li>
-                Use Qontinui to create automation that violates third-party
-                terms of service in a manner that causes harm to those third
-                parties or their users
-              </li>
-              <li>
-                Use Qontinui in connection with any activity that could subject
-                us to legal liability or damage our reputation
-              </li>
-            </ul>
-            <p className="mt-4">
-              For complete details on acceptable use, please review our{" "}
-              <Link
-                href="/acceptable-use"
-                className="text-blue-600 hover:underline"
-              >
-                Acceptable Use Policy
-              </Link>
-              .
-            </p>
-          </section>
-
-          <section>
-            <h2 className="text-2xl font-semibold mb-4">
-              8. Intellectual Property
-            </h2>
-
-            <h3 className="text-xl font-semibold mt-4 mb-2">8.1 Our Rights</h3>
-            <p>
-              The Service, including all content, features, and functionality
-              (excluding open-source components), is owned by Qontinui and is
-              protected by copyright, trademark, and other intellectual property
-              laws. You are granted a limited, non-exclusive, non-transferable
-              license to access and use the Service for its intended purpose.
-            </p>
-            <p className="mt-2">
-              Our open-source components (qontinui Python library,
-              qontinui-runner, qontinui-web, qontinui-cloud-control, and others)
-              are licensed under the GNU Affero General Public License v3.0 or
-              later (AGPL-3.0) and subject to the terms of that license. The UI
-              Bridge (ui-bridge, ui-bridge-auto and ui-bridge-mcp) is an
-              exception: it is licensed under the MIT License.
-            </p>
-
-            <h3 className="text-xl font-semibold mt-4 mb-2">
-              8.2 Your Content
-            </h3>
-            <p>
-              You retain all rights to the automation configurations, projects,
-              and other content you create using the Service (&quot;Your
-              Content&quot;). By uploading Your Content, you grant us a limited
-              license to store, process, and display it solely for the purpose
-              of providing the Service to you.
-            </p>
-            <p className="mt-2">
-              You represent and warrant that you own or have the necessary
-              rights to Your Content and that it does not violate any
-              third-party rights or laws.
-            </p>
-          </section>
-
-          <section>
-            <h2 className="text-2xl font-semibold mb-4">9. Data and Privacy</h2>
-            <p>
-              Your use of the Service is governed by our Privacy Policy, which
-              is incorporated into these Terms by reference. Please review our
-              Privacy Policy at qontinui.com/privacy to understand how we
-              collect, use, and protect your data.
-            </p>
-            <p className="mt-2">
-              The desktop runner (qontinui-runner) executes automation locally
-              on your machine. We do not collect or have access to the content
-              you automate, screenshots you capture, or applications you
-              interact with using the local runner.
-            </p>
-          </section>
-
-          <section>
-            <h2 className="text-2xl font-semibold mb-4">
-              10. Service Availability
-            </h2>
-            <p>
-              We strive to provide reliable service, but we do not guarantee
-              that the Service will be available at all times or without
-              interruption. We may modify, suspend, or discontinue any part of
-              the Service at any time with or without notice.
-            </p>
-            <p className="mt-2">
-              We are not responsible for any loss or damage resulting from
-              service downtime, maintenance, technical issues, or your inability
-              to access third-party applications.
-            </p>
-          </section>
-
-          <section>
-            <h2 className="text-2xl font-semibold mb-4">
-              11. Third-Party Services and Applications
-            </h2>
-            <p>
-              Qontinui enables you to interact with third-party applications,
-              games, and services.{" "}
-              <strong>
-                We are not affiliated with, endorsed by, or responsible for any
-                third-party services you choose to automate.
-              </strong>
-            </p>
-            <p className="mt-2">You acknowledge that:</p>
-            <ul className="list-disc pl-6 space-y-2 mt-2">
-              <li>
-                Your use of third-party applications is governed by their own
-                terms of service
-              </li>
-              <li>
-                We are not responsible for changes to third-party applications
-                that affect Qontinui&apos;s functionality
-              </li>
-              <li>
-                We are not liable for any consequences resulting from your
-                automation of third-party applications
-              </li>
-              <li>
-                Third parties may take action against you for violating their
-                terms, including but not limited to account suspension or legal
-                action
-              </li>
-            </ul>
-          </section>
-
-          <section>
-            <h2 className="text-2xl font-semibold mb-4">
-              12. Disclaimer of Warranties
-            </h2>
-            <p>
-              THE SERVICE IS PROVIDED &quot;AS IS&quot; AND &quot;AS
-              AVAILABLE&quot; WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR
-              IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF
-              MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND
-              NON-INFRINGEMENT.
-            </p>
-            <p className="mt-2">
-              We specifically disclaim any warranties that:
-            </p>
-            <ul className="list-disc pl-6 space-y-2 mt-2">
-              <li>
-                The Service will function with any specific third-party
-                application
-              </li>
-              <li>
-                Your use of the Service will not result in third-party account
-                bans or suspensions
-              </li>
-              <li>
-                Automation created with the Service will avoid detection by
-                anti-cheat systems
-              </li>
-              <li>Your use will comply with third-party terms of service</li>
-              <li>
-                The Service will be uninterrupted, error-free, secure, or free
-                of viruses
-              </li>
-            </ul>
-            <p className="mt-4">
-              <strong>YOU USE THE SERVICE ENTIRELY AT YOUR OWN RISK.</strong>
-            </p>
-          </section>
-
-          <section>
-            <h2 className="text-2xl font-semibold mb-4">
-              13. Limitation of Liability
-            </h2>
-            <p>
-              TO THE MAXIMUM EXTENT PERMITTED BY LAW, QONTINUI SHALL NOT BE
-              LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR
-              PUNITIVE DAMAGES, INCLUDING BUT NOT LIMITED TO:
-            </p>
-            <ul className="list-disc pl-6 space-y-2 mt-2">
-              <li>Loss of profits, data, or use</li>
-              <li>Account bans or suspensions by third parties</li>
-              <li>Legal action taken against you by third parties</li>
-              <li>Damage to your reputation</li>
-              <li>
-                Any other damages arising out of or related to your use of the
-                Service
-              </li>
-            </ul>
-            <p className="mt-4">
-              OUR TOTAL LIABILITY TO YOU FOR ANY CLAIMS ARISING FROM THESE TERMS
-              OR YOUR USE OF THE SERVICE SHALL NOT EXCEED THE AMOUNT YOU PAID US
-              IN THE 12 MONTHS PRECEDING THE CLAIM, OR $100 USD, WHICHEVER IS
-              GREATER.
-            </p>
-            <p className="mt-2">
-              Some jurisdictions do not allow the exclusion or limitation of
-              certain warranties or liabilities, so the above limitations may
-              not apply to you.
-            </p>
-          </section>
-
-          <section>
-            <h2 className="text-2xl font-semibold mb-4">14. Indemnification</h2>
-            <p>
-              You agree to indemnify, defend, and hold harmless Qontinui, its
-              affiliates, and their respective officers, directors, employees,
-              and agents from any claims, liabilities, damages, losses, or
-              expenses (including reasonable attorneys&apos; fees) arising out
-              of or related to:
-            </p>
-            <ul className="list-disc pl-6 space-y-2 mt-2">
-              <li>Your use of the Service</li>
-              <li>
-                Your violation of these Terms or our Acceptable Use Policy
-              </li>
-              <li>Your violation of any third-party terms of service</li>
-              <li>Your violation of any rights of another party</li>
-              <li>Your Content</li>
-              <li>Any automation you create or execute using the Service</li>
-              <li>
-                Any legal action taken against you by third parties related to
-                your use of the Service
-              </li>
-            </ul>
-          </section>
-
-          <section>
-            <h2 className="text-2xl font-semibold mb-4">15. Termination</h2>
-            <p>
-              We may terminate or suspend your account and access to the Service
-              immediately, without prior notice or liability, for any reason,
-              including if you breach these Terms or our Acceptable Use Policy,
-              or if we receive legal demands from third parties related to your
-              use of the Service.
-            </p>
-            <p className="mt-2">
-              Upon termination, your right to use the Service will cease
-              immediately. We may delete your account and Your Content within 30
-              days of termination, except where we are required to retain it for
-              legal purposes.
-            </p>
-            <p className="mt-2">
-              You may terminate your account at any time by contacting us or
-              through your account settings.
-            </p>
-          </section>
-
-          <section>
-            <h2 className="text-2xl font-semibold mb-4">
-              16. Governing Law and Disputes
-            </h2>
-            <p>
-              These Terms are governed by the laws of the United States and the
-              State of [Your State - Update This], without regard to conflicts
-              of law provisions.
-            </p>
-            <p className="mt-2">
-              Any disputes arising from these Terms or your use of the Service
-              shall be resolved through binding arbitration in accordance with
-              the rules of the American Arbitration Association, except that
-              either party may seek injunctive relief in court for intellectual
-              property disputes or violations of these Terms.
-            </p>
-            <p className="mt-2">
-              <strong>Class Action Waiver:</strong> You agree that any
-              arbitration or proceeding shall be limited to the dispute between
-              you and Qontinui individually. You waive any right to participate
-              in any class action, class arbitration, or other representative
-              proceeding.
-            </p>
-          </section>
-
-          <section>
-            <h2 className="text-2xl font-semibold mb-4">
-              17. Changes to Terms
-            </h2>
-            <p>
-              We reserve the right to modify these Terms at any time. We will
-              notify you of material changes by posting the updated Terms on our
-              website and updating the &quot;Last updated&quot; date. For
-              significant changes, we may also send email notification.
-            </p>
-            <p className="mt-2">
-              Your continued use of the Service after changes take effect
-              constitutes acceptance of the modified Terms. If you do not agree
-              to the changes, you must stop using the Service and cancel your
-              account.
-            </p>
-          </section>
-
-          <section>
-            <h2 className="text-2xl font-semibold mb-4">18. Severability</h2>
-            <p>
-              If any provision of these Terms is found to be invalid or
-              unenforceable, that provision will be limited or eliminated to the
-              minimum extent necessary, and the remaining provisions will remain
-              in full force and effect.
-            </p>
-          </section>
-
-          <section>
-            <h2 className="text-2xl font-semibold mb-4">
-              19. Entire Agreement
-            </h2>
-            <p>
-              These Terms, together with our Privacy Policy and Acceptable Use
-              Policy, constitute the entire agreement between you and Qontinui
-              regarding your use of the Service and supersede all prior
-              agreements and understandings.
-            </p>
-          </section>
-
-          <section>
-            <h2 className="text-2xl font-semibold mb-4">20. Export Control</h2>
-            <p>
-              The Service may be subject to export control laws. You agree to
-              comply with all applicable export and re-export control laws and
-              regulations, including the U.S. Export Administration Regulations.
-              You represent that you are not located in a country subject to
-              U.S. government embargo or designated as a &quot;terrorist
-              supporting&quot; country, and that you are not on any U.S.
-              government list of prohibited or restricted parties.
-            </p>
-          </section>
-
-          <section>
-            <h2 className="text-2xl font-semibold mb-4">
-              21. Contact Information
-            </h2>
-            <p>
-              If you have questions or concerns about these Terms, please
-              contact us at:
-            </p>
-            <p className="mt-2">
-              <strong>Qontinui</strong>
-              <br />
-              Email: jspinak@alum.mit.edu
-              <br />
-              Website: qontinui.com
-            </p>
-          </section>
-
-          <section className="mt-8 p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
-            <h3 className="text-lg font-semibold mb-2">
-              ⚠️ Important Reminders
-            </h3>
-            <ul className="list-disc pl-6 space-y-2 text-sm">
-              <li>
-                <strong>Read Third-Party Terms:</strong> Always read and comply
-                with the Terms of Service of any application you automate.
-              </li>
-              <li>
-                <strong>Automation = Risk:</strong> Automation may violate terms
-                of service and result in account bans. Use at your own risk.
-              </li>
-              <li>
-                <strong>We Don&apos;t Provide Circumvention:</strong> Qontinui
-                does not include anti-cheat bypass tools. You are responsible
-                for any methods you develop.
-              </li>
-              <li>
-                <strong>Recommended Use:</strong> Single-player games, your own
-                applications, testing/QA, educational purposes, and productivity
-                automation are lower-risk use cases.
-              </li>
-              <li>
-                <strong>You Are Responsible:</strong> You accept all legal and
-                practical consequences of your automation activities.
-              </li>
-            </ul>
-          </section>
+          {CLAUSES.map(({ title, body }, i) => (
+            <section key={title}>
+              <h2 className="text-2xl font-semibold mb-4">
+                {i + 1}. {title}
+              </h2>
+              <div className="space-y-3">{body}</div>
+            </section>
+          ))}
         </div>
       </div>
     </div>
