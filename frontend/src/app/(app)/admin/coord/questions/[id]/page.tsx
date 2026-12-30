@@ -147,8 +147,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { Markdown } from "@/components/markdown/Markdown";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -658,9 +657,9 @@ export default function CoordQuestionDetailPage() {
               data-testid="coord-question-context"
             >
               <div className="prose prose-sm max-w-none dark:prose-invert">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                <Markdown>
                   {shown.context}
-                </ReactMarkdown>
+                </Markdown>
               </div>
             </CollapsiblePanel>
           )}

@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useCallback } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { Markdown } from "@/components/markdown/Markdown";
 import { Bot, User, ArrowDown } from "lucide-react";
 import type { AiMessage } from "@/hooks/useChatWebSocket";
 
@@ -76,9 +75,7 @@ export function ChatMessageArea({
           </div>
           <div className="max-w-[85%] rounded-lg px-4 py-3 bg-surface-raised/30 border border-border-subtle/30">
             <div className="prose prose-invert prose-sm max-w-none">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                {streamingContent}
-              </ReactMarkdown>
+              <Markdown>{streamingContent}</Markdown>
             </div>
             <span className="inline-block w-2 h-4 bg-purple-400 animate-pulse ml-0.5" />
           </div>
@@ -138,9 +135,7 @@ function MessageBubble({ message }: { message: AiMessage }) {
       </div>
       <div className="max-w-[85%] rounded-lg px-4 py-3 bg-surface-raised/30 border border-border-subtle/30">
         <div className="prose prose-invert prose-sm max-w-none [&_pre]:bg-black/30 [&_pre]:rounded-md [&_pre]:p-3 [&_pre]:overflow-x-auto [&_code]:text-purple-300 [&_code]:text-xs [&_a]:text-brand-primary">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>
-            {message.content}
-          </ReactMarkdown>
+          <Markdown>{message.content}</Markdown>
         </div>
       </div>
     </div>

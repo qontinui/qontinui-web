@@ -131,6 +131,10 @@ npm install @types/prismjs --save-dev
 
 ## Enhanced Implementation
 
+> The examples below predate `@/components/markdown/Markdown`. ESLint refuses a
+> direct `react-markdown` import: render with `<Markdown>`, which decides which
+> images may load, and give it these `components`.
+
 To upgrade the components with full markdown rendering, replace the simplified preview/rendering sections:
 
 ### DocumentationEditor - Enhanced Preview

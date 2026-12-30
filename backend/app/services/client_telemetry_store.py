@@ -78,7 +78,12 @@ INCIDENT_KINDS: tuple[str, ...] = get_args(IncidentKind)
 STORED_KINDS: tuple[str, ...] = get_args(StoredKind)
 
 #: The kinds whose ``request_host`` the window's ``hosts`` list reports.
-HOST_KINDS: tuple[str, ...] = ("cors_failure", "fetch_failure")
+HOST_KINDS: tuple[str, ...] = ("cors_failure", "csp_violation", "fetch_failure")
+
+#: The ``failure_class`` of a violation of a report-only policy. Nothing was
+#: blocked, so it is a measurement and not an incident, whatever its kind; the
+#: host it names is still listed in the window's ``hosts``.
+REPORT_ONLY = "report_only"
 
 #: The most entries the window's ``hosts`` list holds FOR EACH of
 #: :data:`HOST_KINDS`, so a flood of one kind cannot push the other's hosts out.
@@ -229,14 +234,17 @@ def _sql_literals(values: tuple[str, ...]) -> str:
 
 
 _NOT_INCIDENT = _sql_literals((PAGE_VIEW, WEB_VITAL))
+_IS_INCIDENT = (
+    f"kind NOT IN ({_NOT_INCIDENT}) "
+    f"AND failure_class <> {_sql_literals((REPORT_ONLY,))}"
+)
 
 # ONE statement, so ONE snapshot. Under READ COMMITTED each statement sees what
 # was committed when it began, so a window read as several statements could
 # count a page load in ``kinds`` that its scalars had missed, when an ingest
 # transaction committed between them. ``w`` is the window's rows; a CTE that is
 # referenced more than once is materialized, so it is read once. Each list comes
-# back as JSON text and is decoded by :func:`read_window`. ``kind NOT IN
-# (page_view, web_vital)`` is "an incident".
+# back as JSON text and is decoded by :func:`read_window`.
 _WINDOW_SQL = f"""
     WITH bounds AS (
         SELECT date_trunc('minute', now()) - make_interval(mins => :minutes)
@@ -245,7 +253,7 @@ _WINDOW_SQL = f"""
     ),
     w AS (
         SELECT t.session_hash, t.kind, t.route_template, t.request_host,
-               t.vital_name, t.vital_rating, t.event_count, t.weight
+               t.failure_class, t.vital_name, t.vital_rating, t.event_count, t.weight
           FROM {TABLE} AS t
           JOIN bounds
             ON t.bucket_start >= bounds.window_start
@@ -274,7 +282,7 @@ _WINDOW_SQL = f"""
            (SELECT coalesce(sum(weight), 0) FROM w WHERE kind = '{PAGE_VIEW}')
                AS page_view_weight,
            (SELECT count(DISTINCT session_hash) FROM w
-             WHERE kind NOT IN ({_NOT_INCIDENT})) AS error_sessions,
+             WHERE {_IS_INCIDENT}) AS error_sessions,
            (SELECT count(DISTINCT session_hash) FROM w
              WHERE kind = '{PAGE_VIEW}' AND route_template = :auth_callback_route)
                AS auth_callback_page_loads,
@@ -285,7 +293,7 @@ _WINDOW_SQL = f"""
               FROM (SELECT kind, sum(event_count) AS events,
                            count(DISTINCT session_hash) AS sessions
                       FROM w
-                     WHERE kind NOT IN ({_NOT_INCIDENT})
+                     WHERE {_IS_INCIDENT}
                      GROUP BY kind) AS k) AS kinds,
            (SELECT coalesce(json_agg(h ORDER BY h.kind, h.request_host), '[]')::text
               FROM (SELECT kind, request_host, events, sessions
