@@ -575,13 +575,24 @@ describe("round-2 review — R8 for watchers and domains, honest red headline", 
     expect(phrase).not.toMatch(/_/);
   });
 
-  // coord serves `fresh: null` when only switched-off watchers keep a plane
-  // from `true`: neither "not fresh" (nothing failed) nor "fresh" (nobody is
+  // `fresh: null` with switched-off watchers: neither "not fresh" (nothing failed) nor "fresh" (nobody is
   // looking).
   it.each([
     [
       "one off, the rest fresh",
       null,
+      ["declared_off", "fresh", "fresh"],
+      "1 of 3 watchers switched off in this deployment; the rest are fresh",
+    ],
+    [
+      "all but one off",
+      null,
+      ["declared_off", "declared_off", "fresh"],
+      "2 of 3 watchers switched off in this deployment; the other is fresh",
+    ],
+    [
+      "one off on a plane called fresh",
+      true,
       ["declared_off", "fresh", "fresh"],
       "1 of 3 watchers switched off in this deployment; the rest are fresh",
     ],
@@ -601,7 +612,7 @@ describe("round-2 review — R8 for watchers and domains, honest red headline", 
       "one off, one stale",
       false,
       ["declared_off", "stale"],
-      "1 of 2 watchers not fresh — stale; 1 switched off in this deployment",
+      "1 of 2 watchers not fresh — stale (and 1 switched off in this deployment)",
     ],
   ])(
     "words switched-off watchers apart from the not-fresh ones (%s)",

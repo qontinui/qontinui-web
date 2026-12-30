@@ -1091,7 +1091,7 @@ function parseDegradationList(raw: unknown): DegradationView[] | null {
 
 export interface WatcherView {
   name: string;
-  /** `fresh` | `stale` | `unknown` — coord's verdict. */
+  /** `fresh` | `stale` | `unknown` | `declared_off` — coord's verdict. */
   state: string;
   asOf: string | null;
   reason: string | null;
@@ -1099,7 +1099,10 @@ export interface WatcherView {
 
 export interface PlaneView {
   plane: string;
-  /** Every watcher feeding the plane is fresh; null = not stated. */
+  /**
+   * Every watcher feeding the plane is fresh; null = not stated, or nothing
+   * but switched-off watchers (`declared_off`) keeps it from `true`.
+   */
   fresh: boolean | null;
   watchers: WatcherView[];
   detectionBoundSecs: number | null;
@@ -1164,7 +1167,6 @@ const WATCHER_REASON_WORDS: Readonly<Record<string, string>> = {
 const WATCHER_STATE_WORDS: Readonly<Record<string, string>> = {
   stale: "stale",
   fresh: "fresh",
-  declared_off: "switched off in this deployment",
 };
 
 /**
@@ -1211,8 +1213,9 @@ export function watcherReasonWords(
  * taken — no watcher is involved, so none is named as missing or stale.
  *
  * A watcher this deployment switches off is counted apart from the ones that
- * should be running and are not fresh: coord serves `fresh: null` when only
- * switched-off watchers stand between the plane and `true`.
+ * should be running and are not fresh. Plan
+ * `2026-12-27-coord-cloud-service-plane-reports-retired-resources-as-current`
+ * has coord serve `fresh: null` when only those keep the plane from `true`.
  */
 export function planeFreshnessPhrase(p: PlaneView): string {
   if (p.watchers.length === 0) {
@@ -1220,13 +1223,12 @@ export function planeFreshnessPhrase(p: PlaneView): string {
     if (p.fresh === false) return "no watcher; its reading could not be taken";
     return "no watcher; freshness not stated";
   }
-  if (p.fresh === true) {
-    return p.watchers.length === 1
-      ? "its watcher is fresh"
-      : "every watcher fresh";
-  }
   const total = p.watchers.length;
   const off = p.watchers.filter((w) => w.state === "declared_off").length;
+  // A switched-off watcher is never called fresh, whatever `fresh` says.
+  if (p.fresh === true && off === 0) {
+    return total === 1 ? "its watcher is fresh" : "every watcher fresh";
+  }
   const notFresh = p.watchers.filter(
     (w) => w.state !== "fresh" && w.state !== "declared_off"
   );
@@ -1234,7 +1236,8 @@ export function planeFreshnessPhrase(p: PlaneView): string {
     if (off === 0) return "freshness not stated";
     const words = watcherReasonWords("declared_off");
     if (off < total) {
-      return `${off} of ${total} watchers ${words}; the rest are fresh`;
+      const rest = total - off === 1 ? "the other is" : "the rest are";
+      return `${off} of ${total} watchers ${words}; ${rest} fresh`;
     }
     return total === 1
       ? `its watcher is ${words}`
@@ -1245,7 +1248,7 @@ export function planeFreshnessPhrase(p: PlaneView): string {
   ];
   const noun = total === 1 ? "watcher" : "watchers";
   const offClause =
-    off > 0 ? `; ${off} ${watcherReasonWords("declared_off")}` : "";
+    off > 0 ? ` (and ${off} ${watcherReasonWords("declared_off")})` : "";
   return `${notFresh.length} of ${total} ${noun} not fresh — ${reasons.join("; ")}${offClause}`;
 }
 

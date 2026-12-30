@@ -1,6 +1,8 @@
 /**
- * What coord serves for a plane whose watchers a deployment switched off
- * reaches the page in words: parsed from the wire, rendered by the section.
+ * A plane with switched-off watchers reaches the page in words: parsed from
+ * the wire shape of plan
+ * `2026-12-27-coord-cloud-service-plane-reports-retired-resources-as-current`,
+ * rendered by the section.
  */
 
 import { cleanup, render, screen } from "@testing-library/react";
@@ -27,24 +29,13 @@ it("says a plane's watchers are switched off in this deployment", () => {
               name: "infra_health_observer",
               state: "declared_off",
               reason: "declared_off",
-              declared_by: "QONTINUI_COORD_INFRA_HEALTH_OBSERVER_ENABLED",
             },
             {
               name: "release_observer",
               state: "declared_off",
               reason: "declared_off",
-              declared_by: "QONTINUI_COORD_RELEASE_OBSERVER_ENABLED",
             },
-          ],
-          unwatched_by_declaration: [
-            {
-              watcher: "infra_health_observer",
-              flag: "QONTINUI_COORD_INFRA_HEALTH_OBSERVER_ENABLED",
-            },
-            {
-              watcher: "release_observer",
-              flag: "QONTINUI_COORD_RELEASE_OBSERVER_ENABLED",
-            },
+            { name: "github_ratelimit_watcher", state: "fresh" },
           ],
         },
       },
@@ -56,6 +47,6 @@ it("says a plane's watchers are switched off in this deployment", () => {
   const section = screen.getByTestId("coord-home.degrading");
   const plane = section.querySelector('[data-plane="cloud_service"]');
   expect(plane?.textContent).toMatch(
-    /: all 2 watchers switched off in this deployment$/
+    /: 2 of 3 watchers switched off in this deployment; the other is fresh$/
   );
 });
