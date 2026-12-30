@@ -46,15 +46,6 @@
 "test_schrs_01_schema_read_surfaces_migration.py" = 1
 
 [strict.sql_walkers]
-"test_ci_measure_01_dispatch_measurement_migration.py" = 2
-"test_cinode_02_required_capabilities_migration.py" = 1
-"test_cinode_04_runner_requires_windows_migration.py" = 1
-"test_cinode_05_dispatch_model_access_and_ledger_migration.py" = 1
-"test_coord_ci_job_observations_01_migration.py" = 1
-"test_coord_ci_job_observations_02_migration.py" = 1
-"test_coord_ci_pool_baselines_01_migration.py" = 1
-"test_coord_ci_runner_probes_02_migration.py" = 1
-"test_coord_ci_runner_quarantines_01_migration.py" = 1
 "test_coord_claude_acct_usage_03_migration.py" = 1
 "test_coord_computers_01_migration.py" = 1
 "test_coord_displaced_pr_rows_01_migration.py" = 1

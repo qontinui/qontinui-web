@@ -31,8 +31,10 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     ephemeral_database,
+    executed_sql,
     index_exists,
     run_alembic,
+    statement_shape,
     table_exists,
 )
 from tests._index_revision import assert_revision_wiring
@@ -88,18 +90,6 @@ def _function(tree: ast.Module, name: str) -> ast.FunctionDef:
     raise AssertionError(f"{_REVISION_FILENAME} has no top-level def {name}()")
 
 
-def _sql_literals(fn: ast.FunctionDef) -> list[str]:
-    """Every string constant inside ``fn`` except its own docstring."""
-    doc = ast.get_docstring(fn, clean=False)
-    return [
-        node.value
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value != doc
-    ]
-
-
 # ---------------------------------------------------------------------------
 # structural (always run)
 # ---------------------------------------------------------------------------
@@ -123,7 +113,7 @@ _INDEX_OBJECT_RE = re.compile(
 
 
 def test_upgrade_creates_exactly_the_two_indexes_idempotently() -> None:
-    literals = _sql_literals(_function(_tree(), "upgrade"))
+    literals = statement_shape(_function(_tree(), "upgrade"))
     created: list[tuple[str, str]] = []
     for sql in literals:
         assert not re.search(r"\b(DROP|ALTER|CREATE\s+TABLE|COMMENT)\b", sql, re.I), (
@@ -141,7 +131,7 @@ def test_upgrade_creates_exactly_the_two_indexes_idempotently() -> None:
 
 
 def test_downgrade_drops_exactly_the_two_indexes() -> None:
-    literals = _sql_literals(_function(_tree(), "downgrade"))
+    literals = statement_shape(_function(_tree(), "downgrade"))
     dropped: list[str] = []
     for sql in literals:
         assert not re.search(r"\b(CREATE|ALTER|COMMENT|TABLE)\b", sql, re.I), (
@@ -249,7 +239,7 @@ def test_up_down_up_leaves_no_residue_and_spares_the_01_objects() -> None:
         # run a second time against the already-indexed table must not raise.
         # (A second `alembic upgrade <rev>` would execute nothing, since
         # alembic_version already names the revision.)
-        for sql in _sql_literals(_function(_tree(), "upgrade")):
+        for sql in executed_sql(_revision_path()):
             with engine.begin() as conn:
                 conn.execute(text(sql))
         for index in _INDEXES:

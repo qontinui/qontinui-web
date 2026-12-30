@@ -51,8 +51,10 @@ from tests._alembic_harness import (
     column_info,
     comment_body_from_source,
     ephemeral_database,
+    executed_sql,
     run_alembic,
     scalar,
+    statement_shape,
     table_exists,
 )
 from tests._index_revision import assert_revision_wiring
@@ -106,18 +108,6 @@ def _function(tree: ast.Module, name: str) -> ast.FunctionDef:
     raise AssertionError(f"{_REVISION_FILENAME} has no top-level def {name}()")
 
 
-def _sql_literals(fn: ast.FunctionDef) -> list[str]:
-    """Every string constant inside ``fn`` except its own docstring."""
-    doc = ast.get_docstring(fn, clean=False)
-    return [
-        node.value
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value != doc
-    ]
-
-
 # ---------------------------------------------------------------------------
 # 1. chain wiring
 # ---------------------------------------------------------------------------
@@ -139,7 +129,7 @@ def test_docstring_header_matches_the_identifiers() -> None:
 
 
 def test_upgrade_adds_and_comments_exactly_the_one_column() -> None:
-    literals = _sql_literals(_function(_tree(), "upgrade"))
+    literals = statement_shape(_function(_tree(), "upgrade"))
     up = "\n".join(literals)
     # The comment body is prose, so the vocabulary fences read the DDL only.
     ddl = "\n".join(s for s in literals if not re.match(r"\s*COMMENT\b", s, re.I))
@@ -174,7 +164,7 @@ def test_upgrade_adds_and_comments_exactly_the_one_column() -> None:
 
 
 def test_downgrade_drops_exactly_the_one_column() -> None:
-    down = "\n".join(_sql_literals(_function(_tree(), "downgrade")))
+    down = "\n".join(statement_shape(_function(_tree(), "downgrade")))
     assert re.search(
         rf"ALTER\s+TABLE\s+{re.escape(_QUALIFIED)}\s+"
         rf"DROP\s+COLUMN\s+IF\s+EXISTS\s+{_COLUMN}\s*$",
@@ -315,7 +305,7 @@ def test_up_down_up_leaves_no_residue_and_spares_the_table() -> None:
 
         # IF NOT EXISTS is exercised for real: the module's own upgrade() SQL
         # run a second time against the already-altered table must not raise.
-        for sql in _sql_literals(_function(_tree(), "upgrade")):
+        for sql in executed_sql(_revision_path()):
             with engine.begin() as conn:
                 conn.execute(text(sql))
         assert column_info(engine, _TABLE, _COLUMN) == ("text", "YES", None)

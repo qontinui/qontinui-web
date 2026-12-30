@@ -52,6 +52,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     run_alembic,
     scalar,
+    statement_shape,
 )
 from tests._index_revision import assert_revision_wiring
 
@@ -103,23 +104,6 @@ def _function(name: str) -> ast.FunctionDef:
         if isinstance(node, ast.FunctionDef) and node.name == name:
             return node
     raise AssertionError(f"{_REVISION_FILENAME} has no top-level {name}()")
-
-
-def _sql_literals(name: str) -> list[str]:
-    """Every string constant inside ``name()`` except its own docstring."""
-    fn = _function(name)
-    doc = ast.get_docstring(fn, clean=False)
-    return [
-        node.value
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value != doc
-    ]
-
-
-def _normalized(sql: str) -> str:
-    return re.sub(r"\s+", " ", sql).strip()
 
 
 # ---------------------------------------------------------------------------
@@ -174,8 +158,8 @@ def test_both_directions_are_static_op_execute_on_canonical_repos() -> None:
 
 def test_upgrade_adds_the_column_in_the_classifier_admitted_shape() -> None:
     adds = [
-        _normalized(sql)
-        for sql in _sql_literals("upgrade")
+        sql
+        for sql in statement_shape(_function("upgrade"))
         if "ADD COLUMN" in sql.upper()
     ]
     assert len(adds) == 1, adds
@@ -191,7 +175,7 @@ def test_upgrade_avoids_every_shape_the_coord_classifier_rejects() -> None:
     ``NOT NULL`` is checked outside the CHECK's parentheses only: inside them
     it is the ``IS NOT NULL`` conjunct, which the classifier keeps in one word.
     """
-    statements = [_normalized(sql) for sql in _sql_literals("upgrade")]
+    statements = statement_shape(_function("upgrade"))
     assert len(statements) == 2, statements
     for sql in statements:
         upper = sql.upper()
@@ -203,7 +187,7 @@ def test_upgrade_avoids_every_shape_the_coord_classifier_rejects() -> None:
 
 
 def test_the_check_pins_an_array_of_strings() -> None:
-    upgrade_sql = "\n".join(_sql_literals("upgrade"))
+    upgrade_sql = "\n".join(statement_shape(_function("upgrade")))
     assert _CONSTRAINT in upgrade_sql
     # The column has no NOT NULL (classifier shape), and a CHECK passes on NULL
     # unless it says otherwise.
@@ -215,11 +199,11 @@ def test_the_check_pins_an_array_of_strings() -> None:
 
 
 def test_downgrade_removes_exactly_the_constraint_and_the_column() -> None:
-    down = [_normalized(sql) for sql in _sql_literals("downgrade")]
-    assert down == [
+    down = statement_shape(_function("downgrade"))
+    assert down == (
         f"ALTER TABLE coord.{_TABLE} DROP CONSTRAINT IF EXISTS {_CONSTRAINT}",
         f"ALTER TABLE coord.{_TABLE} DROP COLUMN IF EXISTS {_COLUMN}",
-    ]
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -230,7 +214,7 @@ def test_downgrade_removes_exactly_the_constraint_and_the_column() -> None:
 def test_this_revision_seeds_nothing() -> None:
     """The runner seed is DML, which the classifier rejects: it lives in
     ``cinode_04_runner_requires_windows`` behind an audited override."""
-    upgrade_sql = "\n".join(_sql_literals("upgrade")).upper()
+    upgrade_sql = "\n".join(statement_shape(_function("upgrade"))).upper()
     assert "UPDATE " not in upgrade_sql
     assert "'[\"OS:WINDOWS\"]'" not in upgrade_sql
 

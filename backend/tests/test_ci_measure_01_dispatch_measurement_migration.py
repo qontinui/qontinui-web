@@ -45,9 +45,11 @@ from tests._alembic_harness import (
     column_info,
     constraint_state,
     ephemeral_database,
+    executed_sql,
     load_revision_module,
     run_alembic,
     scalar,
+    statement_shape,
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -89,56 +91,25 @@ def _revision_source() -> str:
     return _revision_path().read_text(encoding="utf-8")
 
 
-def _raw_literals(name: str, path: Path | None = None) -> list[str]:
-    """Every string constant inside ``name()`` except its own docstring, verbatim."""
-    source = (path or _revision_path()).read_text(encoding="utf-8")
-    tree = ast.parse(source)
-    fn = next(
-        node
-        for node in tree.body
-        if isinstance(node, ast.FunctionDef) and node.name == name
-    )
-    doc = ast.get_docstring(fn, clean=False)
-    return [
-        node.value
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value != doc
-    ]
-
-
 def _comment_text(name: str, target: str, path: Path | None = None) -> str:
     """The un-normalized text between the first and last quote of the
     ``<target> IS '...'`` literal in ``name()`` — whitespace inside it kept."""
     literal = next(
         s
-        for s in _raw_literals(name, path)
+        for s in executed_sql(path or _revision_path(), function=name)
         if re.sub(r"\s+", " ", s).strip().startswith(f"{target} IS ")
     )
     return literal[literal.index("'") + 1 : literal.rindex("'")]
 
 
-def _sql_literals(name: str, path: Path | None = None) -> list[str]:
-    """Every string constant inside ``name()`` except its own docstring."""
-    source = (path or _revision_path()).read_text(encoding="utf-8")
-    tree = ast.parse(source)
-    fn = next(
-        node
-        for node in tree.body
-        if isinstance(node, ast.FunctionDef) and node.name == name
-    )
-    doc = ast.get_docstring(fn, clean=False)
-    return [
-        re.sub(r"\s+", " ", node.value).strip()
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value != doc
-    ]
+def _function(name: str) -> ast.FunctionDef:
+    for node in ast.parse(_revision_source()).body:
+        if isinstance(node, ast.FunctionDef) and node.name == name:
+            return node
+    raise AssertionError(f"{_REVISION_FILENAME} has no top-level {name}()")
 
 
-def _comment_on(sql: list[str], target: str) -> str:
+def _comment_on(sql: tuple[str, ...], target: str) -> str:
     return next(s for s in sql if s.startswith(f"{target} IS "))
 
 
@@ -171,7 +142,7 @@ def test_the_drop_guard_reads_the_upgrade_path_as_dropping_nothing() -> None:
 
 
 def test_upgrade_is_static_literals_with_an_inline_check() -> None:
-    sql = _sql_literals("upgrade")
+    sql = statement_shape(_function("upgrade"))
     assert sql[0] == "SET LOCAL lock_timeout = '3s'"
     assert sql[1] == (
         "ALTER TABLE coord.ci_dispatches "
@@ -194,7 +165,7 @@ def test_upgrade_is_static_literals_with_an_inline_check() -> None:
 
 
 def test_upgrade_comments_name_all_three_lanes() -> None:
-    sql = _sql_literals("upgrade")
+    sql = statement_shape(_function("upgrade"))
     check_name = _comment_on(sql, "COMMENT ON COLUMN coord.run_outcomes.check_name")
     for lane in _LANES:
         assert lane in check_name
@@ -204,7 +175,7 @@ def test_upgrade_comments_name_all_three_lanes() -> None:
 
 def test_downgrade_restores_run_outcomes_01_text_and_drops_the_column() -> None:
     run_outcomes_01 = _versions() / "run_outcomes_01_coord_run_outcomes.py"
-    down = _sql_literals("downgrade")
+    down = statement_shape(_function("downgrade"))
     # Byte for byte: the comment text is compared un-normalized.
     for target in (
         "COMMENT ON TABLE coord.run_outcomes",
@@ -218,11 +189,11 @@ def test_downgrade_restores_run_outcomes_01_text_and_drops_the_column() -> None:
     assert _comment_text("upgrade", table).startswith(
         _comment_text("upgrade", table, run_outcomes_01)
     )
-    assert down[-3:] == [
+    assert down[-3:] == (
         "SET LOCAL lock_timeout = '3s'",
         "ALTER TABLE coord.ci_dispatches DROP COLUMN IF EXISTS measurement",
         "SET LOCAL lock_timeout = DEFAULT",
-    ]
+    )
 
 
 # ---------------------------------------------------------------------------
