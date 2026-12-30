@@ -10,7 +10,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_async_db, get_current_active_user_async
-from app.middleware.rate_limit import user_limiter
+from app.middleware.rate_limit import get_peer_ip_identifier, user_limiter
 from app.models.push_device import PushDevice
 from app.models.user import User
 from app.schemas.push_device import (
@@ -134,21 +134,21 @@ async def list_push_devices(
 
 
 async def _deactivate_push_device(
-    db: AsyncSession, user: User, push_token: str, via: Literal["path", "body"]
+    db: AsyncSession,
+    push_token: str,
+    via: Literal["path", "body"],
+    owner: User | None = None,
 ) -> dict[str, str]:
-    """Deactivate ``user``'s registration of ``push_token``, if there is one.
+    """Deactivate the registration of ``push_token``, if there is one.
 
-    The answer is the same either way, so it does not tell a caller whether a
-    token is registered to somebody else. The log line names no part of the
-    token.
+    With ``owner``, only that user's registration. The answer is the same
+    whether or not a row matched, so it does not tell a caller whether a token
+    is registered. The log line names the row's user and no part of the token.
     """
-    result = await db.execute(
-        select(PushDevice).where(
-            PushDevice.push_token == push_token,
-            PushDevice.user_id == user.id,
-        )
-    )
-    device = result.scalar_one_or_none()
+    query = select(PushDevice).where(PushDevice.push_token == push_token)
+    if owner is not None:
+        query = query.where(PushDevice.user_id == owner.id)
+    device = (await db.execute(query)).scalar_one_or_none()
 
     # A repeat keeps the time of the first one.
     if device and device.is_active:
@@ -158,7 +158,7 @@ async def _deactivate_push_device(
 
     logger.info(
         "push_device_deactivated",
-        user_id=user.id,
+        user_id=device.user_id if device else None,
         matched=device is not None,
         via=via,
     )
@@ -169,34 +169,28 @@ async def _deactivate_push_device(
 @router.post(
     "/unregister-push",
     status_code=status.HTTP_200_OK,
-    responses={
-        200: {"description": "Push device deactivated"},
-        401: {
-            "description": "Not authenticated",
-            "content": {
-                "application/json": {"example": {"detail": "Not authenticated"}}
-            },
-        },
-    },
+    responses={200: {"description": "Push device deactivated"}},
 )
-@user_limiter.limit("20 per minute")
+@user_limiter.limit("20 per minute", key_func=get_peer_ip_identifier)
 async def unregister_push_device(
     *,
     request: Request,
     response: Response,
     db: AsyncSession = Depends(get_async_db),
     device_in: PushDeviceUnregister,
-    current_user: User = Depends(get_current_active_user_async),
 ) -> Any:
     """
-    Deactivate a push notification token of the authenticated user.
+    Deactivate a push notification token, whoever registered it.
+
+    Holding the token is the authority, so no user credential is needed and one
+    that is sent is ignored: a phone must be able to finish a sign-out after its
+    session is gone. A holder can already send notifications to the phone, and
+    the app registers again at its next signed-in start.
 
     Mobile clients call this on logout. The token travels in the body, so no
     proxy or access log records it. An unknown token answers 200 too.
     """
-    return await _deactivate_push_device(
-        db, current_user, device_in.push_token, via="body"
-    )
+    return await _deactivate_push_device(db, device_in.push_token, via="body")
 
 
 @router.delete(
@@ -228,4 +222,4 @@ async def unregister_push_device_by_path(
     Deprecated: the token reaches every log that records a URL. Use
     ``POST /unregister-push``. Kept for app builds that predate it.
     """
-    return await _deactivate_push_device(db, current_user, push_token, via="path")
+    return await _deactivate_push_device(db, push_token, via="path", owner=current_user)
