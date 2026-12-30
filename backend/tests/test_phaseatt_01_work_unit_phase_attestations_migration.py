@@ -69,12 +69,14 @@ from tests._alembic_harness import (
     can_connect,
     column_comment,
     comment_body_from_source,
+    declared_parent_revision_id,
     ephemeral_database,
     index_exists,
     load_revision_module,
     primary_key,
     run_alembic,
     scalar,
+    statement_shape,
     table_exists,
 )
 
@@ -151,14 +153,9 @@ def _revision_module():
     return load_revision_module(_revision_path(), f"_test_{_REVISION_ID}")
 
 
-def _declared_parent() -> str:
-    """The parent this revision currently names — READ, never pinned."""
-    parent = _revision_module().down_revision
-    assert isinstance(parent, str) and parent, (
-        f"down_revision is {parent!r}; this revision takes exactly one parent, "
-        "named as a plain string (a tuple would make it a merge revision)"
-    )
-    return parent
+def _parent_revision_id() -> str:
+    """The parent this revision currently names: read, never pinned."""
+    return declared_parent_revision_id(_revision_source(), _REVISION_FILENAME)
 
 
 def _tree() -> ast.Module:
@@ -196,18 +193,6 @@ def _check_bodies(sql: str) -> list[str]:
     return bodies
 
 
-def _sql_literals(fn: ast.FunctionDef) -> list[str]:
-    """Every string constant inside ``fn`` except its own docstring."""
-    doc = ast.get_docstring(fn, clean=False)
-    return [
-        node.value
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value != doc
-    ]
-
-
 # ---------------------------------------------------------------------------
 # 1. chain wiring — well-formed, NOT pinned
 # ---------------------------------------------------------------------------
@@ -228,7 +213,7 @@ def test_the_declared_parent_is_exactly_one_real_sibling() -> None:
     or onto an id two files declare — both of which break
     ``alembic upgrade head`` in ways the head counter cannot see.
     """
-    parent = _declared_parent()
+    parent = _parent_revision_id()
     versions_dir = backend_root() / "alembic" / "versions"
     pattern = re.compile(
         rf'^revision(?:: str)?\s*=\s*["\']{re.escape(parent)}["\']', re.M
@@ -249,7 +234,7 @@ def test_docstring_header_agrees_with_the_declared_parent() -> None:
     """Catches a half-done re-point: the token moved, the header did not."""
     source = _revision_source()
     assert re.search(rf"^Revision ID: {re.escape(_REVISION_ID)}$", source, re.M)
-    parent = _declared_parent()
+    parent = _parent_revision_id()
     assert re.search(rf"^Revises: {re.escape(parent)}$", source, re.M), (
         f"the docstring's `Revises:` line does not name {parent!r}; a re-point "
         "edits the down_revision token AND that line (and nothing in this test)"
@@ -277,7 +262,7 @@ _OWNED = (f"{_SCHEMA}.{_TABLE}", f"{_SCHEMA}.work_units")
 def test_every_ddl_object_is_coord_qualified() -> None:
     tree = _tree()
     for fn_name in ("upgrade", "downgrade"):
-        for sql in _sql_literals(_function(tree, fn_name)):
+        for sql in statement_shape(_function(tree, fn_name)):
             for obj in _TABLE_OBJECT_RE.findall(sql):
                 assert obj.startswith(_OWNED), (
                     f"{fn_name}(): object {obj!r} is not one of {_OWNED}"
@@ -292,9 +277,9 @@ def test_every_ddl_object_is_coord_qualified() -> None:
 
 def test_every_drop_is_inside_downgrade() -> None:
     tree = _tree()
-    up = "\n".join(_sql_literals(_function(tree, "upgrade")))
+    up = "\n".join(statement_shape(_function(tree, "upgrade")))
     assert not re.search(r"\bDROP\b", up, re.I), "upgrade() must not DROP anything"
-    down = "\n".join(_sql_literals(_function(tree, "downgrade")))
+    down = "\n".join(statement_shape(_function(tree, "downgrade")))
     assert re.search(rf"DROP\s+TABLE\s+IF\s+EXISTS\s+{_SCHEMA}\.{_TABLE}\b", down, re.I)
     for index in (_DEDUPE_INDEX, _UNIT_INDEX):
         assert re.search(
@@ -334,7 +319,7 @@ def test_both_directions_are_static_op_execute_with_no_bind() -> None:
 
 
 def test_upgrade_ddl_is_idempotent_and_the_dedupe_key_is_the_identity() -> None:
-    up = "\n".join(_sql_literals(_function(_tree(), "upgrade")))
+    up = "\n".join(statement_shape(_function(_tree(), "upgrade")))
     assert re.search(r"CREATE\s+SCHEMA\s+IF\s+NOT\s+EXISTS\s+coord\b", up, re.I)
     assert re.search(
         rf"CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+{_SCHEMA}\.{_TABLE}\b", up, re.I
@@ -701,7 +686,7 @@ def test_comments_land_as_the_source_writes_them() -> None:
 
 @_needs_pg
 def test_upgrade_is_idempotent() -> None:
-    parent = _declared_parent()
+    parent = _parent_revision_id()
     with ephemeral_database(admin_database_url(), "phaseatt01_idem") as (
         engine,
         db_url,
@@ -724,7 +709,7 @@ def test_upgrade_is_idempotent() -> None:
 
 @_needs_pg
 def test_up_down_up_leaves_no_residue() -> None:
-    parent = _declared_parent()
+    parent = _parent_revision_id()
     with ephemeral_database(admin_database_url(), "phaseatt01_rt") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         unit = _seed_work_unit(engine, "phaseatt-roundtrip")

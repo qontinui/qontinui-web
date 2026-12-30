@@ -45,6 +45,7 @@ from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
+    declared_parent_revision_id,
     ephemeral_database,
     index_exists,
     load_revision_module,
@@ -97,20 +98,19 @@ def _revision_path() -> Path:
     return backend_root() / "alembic" / "versions" / _REVISION_FILENAME
 
 
-def _declared_parent() -> str:
-    """The parent this revision currently names — READ, never pinned."""
-    module = load_revision_module(_revision_path(), f"_test_{_REVISION_ID}")
-    assert module.revision == _REVISION_ID
-    parent = module.down_revision
-    assert isinstance(parent, str) and parent, (
-        f"down_revision is {parent!r}; this revision takes exactly one parent, "
-        "named as a plain string (a tuple would make it a merge revision)"
-    )
-    return parent
+def _revision_source() -> str:
+    return _revision_path().read_text(encoding="utf-8")
+
+
+def _parent_revision_id() -> str:
+    """The parent this revision currently names: read, never pinned."""
+    return declared_parent_revision_id(_revision_source(), _REVISION_FILENAME)
 
 
 def test_the_revision_takes_exactly_one_parent() -> None:
-    _declared_parent()
+    module = load_revision_module(_revision_path(), f"_test_{_REVISION_ID}")
+    assert module.revision == _REVISION_ID
+    _parent_revision_id()
 
 
 def test_the_chain_has_one_head_and_this_revision_is_on_it() -> None:
@@ -131,7 +131,7 @@ def test_the_chain_has_one_head_and_this_revision_is_on_it() -> None:
     )
     revision = script.get_revision(_REVISION_ID)
     assert revision is not None
-    assert revision.down_revision == _declared_parent()
+    assert revision.down_revision == _parent_revision_id()
 
 
 # ---------------------------------------------------------------------------
@@ -377,7 +377,7 @@ def test_defaults_and_the_cascade_back_to_the_verdict() -> None:
 
 @_needs_pg
 def test_up_down_up_leaves_no_residue() -> None:
-    parent = _declared_parent()
+    parent = _parent_revision_id()
     with ephemeral_database(admin_database_url(), "wuverif02_rt") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         assert table_exists(engine, _SCHEMA, _TABLE)
@@ -420,7 +420,7 @@ def _check_names(engine: Engine) -> set[str]:
 
 @_needs_pg
 def test_re_executing_upgrade_over_an_applied_schema_is_a_no_op() -> None:
-    parent = _declared_parent()
+    parent = _parent_revision_id()
     with ephemeral_database(admin_database_url(), "wuverif02_rerun") as (
         engine,
         db_url,

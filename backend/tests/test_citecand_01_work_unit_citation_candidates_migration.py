@@ -43,16 +43,20 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from tests._alembic_harness import (
+    ENTER_AUTOCOMMIT,
+    LEAVE_AUTOCOMMIT,
     admin_database_url,
     backend_root,
     can_connect,
     column_comment,
     comment_body_from_source,
+    declared_parent_revision_id,
     ephemeral_database,
     index_exists,
     load_revision_module,
     run_alembic,
     scalar,
+    statement_shape,
     table_constraints,
     table_exists,
 )
@@ -123,13 +127,9 @@ def _revision_module():
     return load_revision_module(_revision_path(), f"_test_{_REVISION_ID}")
 
 
-def _declared_parent() -> str:
-    """The parent this revision currently names — READ, never pinned."""
-    parent = _revision_module().down_revision
-    assert isinstance(parent, str) and parent, (
-        f"down_revision is {parent!r}; this revision takes exactly one parent"
-    )
-    return parent
+def _parent_revision_id() -> str:
+    """The parent this revision currently names: read, never pinned."""
+    return declared_parent_revision_id(_revision_source(), _REVISION_FILENAME)
 
 
 def _tree() -> ast.Module:
@@ -143,29 +143,8 @@ def _function(tree: ast.Module, name: str) -> ast.FunctionDef:
     raise AssertionError(f"{_REVISION_FILENAME} has no top-level {name}()")
 
 
-def _sql_literals(fn: ast.FunctionDef) -> list[str]:
-    """Every string constant inside ``fn`` except its own docstring."""
-    doc = ast.get_docstring(fn, clean=False)
-    return [
-        node.value
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value != doc
-    ]
-
-
-def _string_constants(node: ast.AST) -> list[str]:
-    """Every string constant anywhere under ``node``."""
-    return [
-        n.value
-        for n in ast.walk(node)
-        if isinstance(n, ast.Constant) and isinstance(n.value, str)
-    ]
-
-
 def _upgrade_sql() -> str:
-    return "\n".join(_sql_literals(_function(_tree(), "upgrade")))
+    return "\n".join(statement_shape(_function(_tree(), "upgrade")))
 
 
 # ---------------------------------------------------------------------------
@@ -181,7 +160,7 @@ def test_revision_id_is_wired() -> None:
 
 
 def test_the_declared_parent_is_exactly_one_real_sibling() -> None:
-    parent = _declared_parent()
+    parent = _parent_revision_id()
     versions_dir = backend_root() / "alembic" / "versions"
     pattern = re.compile(
         rf'^revision(?:: str)?\s*=\s*["\']{re.escape(parent)}["\']', re.M
@@ -201,7 +180,7 @@ def test_the_declared_parent_is_exactly_one_real_sibling() -> None:
 def test_docstring_header_agrees_with_the_declared_parent() -> None:
     source = _revision_source()
     assert re.search(rf"^Revision ID: {re.escape(_REVISION_ID)}$", source, re.M)
-    parent = _declared_parent()
+    parent = _parent_revision_id()
     assert re.search(rf"^Revises: {re.escape(parent)}$", source, re.M), (
         f"the docstring's `Revises:` line does not name {parent!r}"
     )
@@ -239,7 +218,7 @@ _OWNED = (f"{_SCHEMA}.{_TABLE}", f"{_SCHEMA}.work_units")
 def test_every_ddl_object_is_coord_qualified() -> None:
     tree = _tree()
     for fn_name in ("upgrade", "downgrade"):
-        for sql in _sql_literals(_function(tree, fn_name)):
+        for sql in statement_shape(_function(tree, fn_name)):
             for obj in _TABLE_OBJECT_RE.findall(sql):
                 assert obj.startswith(_OWNED), (
                     f"{fn_name}(): object {obj!r} is not one of {_OWNED}"
@@ -254,7 +233,7 @@ def test_every_ddl_object_is_coord_qualified() -> None:
 
 def test_every_drop_is_inside_downgrade() -> None:
     assert not re.search(r"\bDROP\b", _upgrade_sql(), re.I), "upgrade() must not DROP"
-    down = "\n".join(_sql_literals(_function(_tree(), "downgrade")))
+    down = "\n".join(statement_shape(_function(_tree(), "downgrade")))
     assert re.search(rf"DROP\s+TABLE\s+IF\s+EXISTS\s+{_SCHEMA}\.{_TABLE}\b", down, re.I)
     for index in (_OPEN_INDEX, _TENANT_INDEX):
         assert re.search(
@@ -328,18 +307,16 @@ def test_every_index_build_is_concurrent_inside_the_last_autocommit_block() -> N
     blocks = [n for n in body if _is_autocommit_with(n)]
     assert len(blocks) == 1, "upgrade() must hold exactly one autocommit_block()"
     assert body[-1] is blocks[0], "the autocommit_block() must be upgrade()'s last"
-    inside = _string_constants(blocks[0])
-    outside = "\n".join(
-        lit for n in body if n is not blocks[0] for lit in _string_constants(n)
-    )
+    shape = statement_shape(up)
+    enter, leave = shape.index(ENTER_AUTOCOMMIT), shape.index(LEAVE_AUTOCOMMIT)
+    outside, inside = "\n".join(shape[:enter]), shape[enter + 1 : leave]
     assert not re.search(r"\bCREATE\s+(?:UNIQUE\s+)?INDEX\b", outside, re.I), (
         "an index build outside the autocommit_block() is a non-concurrent build"
     )
-    # One op.execute literal per build, so each literal is one statement.
     builds = [
-        lit.strip()
-        for lit in inside
-        if re.search(r"\bCREATE\s+(?:UNIQUE\s+)?INDEX\b", lit, re.I)
+        sql
+        for sql in inside
+        if re.search(r"\bCREATE\s+(?:UNIQUE\s+)?INDEX\b", sql, re.I)
     ]
     assert len(builds) == 2, builds
     for build in builds:
@@ -616,7 +593,7 @@ def test_the_cascade_back_to_the_work_unit_and_the_comments() -> None:
 
 @_needs_pg
 def test_upgrade_is_idempotent() -> None:
-    parent = _declared_parent()
+    parent = _parent_revision_id()
     with ephemeral_database(admin_database_url(), "citecand01_idem") as (
         engine,
         db_url,
@@ -636,7 +613,7 @@ def test_upgrade_is_idempotent() -> None:
 
 @_needs_pg
 def test_up_down_up_leaves_no_residue() -> None:
-    parent = _declared_parent()
+    parent = _parent_revision_id()
     with ephemeral_database(admin_database_url(), "citecand01_rt") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         unit = _seed_work_unit(engine, "citecand-roundtrip")

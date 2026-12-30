@@ -34,11 +34,13 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     comment_body_from_source,
+    declared_parent_revision_id,
     ephemeral_database,
     load_revision_module,
     primary_key,
     run_alembic,
     scalar,
+    statement_shape,
     table_exists,
 )
 
@@ -86,12 +88,9 @@ def _revision_source() -> str:
     return _revision_path().read_text(encoding="utf-8")
 
 
-def _declared_parent() -> str:
-    parent = load_revision_module(
-        _revision_path(), f"_test_{_REVISION_ID}"
-    ).down_revision
-    assert isinstance(parent, str) and parent, f"down_revision is {parent!r}"
-    return parent
+def _parent_revision_id() -> str:
+    """The parent this revision currently names: read, never pinned."""
+    return declared_parent_revision_id(_revision_source(), _REVISION_FILENAME)
 
 
 def _function(name: str) -> ast.FunctionDef:
@@ -100,17 +99,6 @@ def _function(name: str) -> ast.FunctionDef:
         if isinstance(node, ast.FunctionDef) and node.name == name:
             return node
     raise AssertionError(f"{_REVISION_FILENAME} has no top-level {name}()")
-
-
-def _sql_literals(fn: ast.FunctionDef) -> list[str]:
-    doc = ast.get_docstring(fn, clean=False)
-    return [
-        node.value
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value != doc
-    ]
 
 
 # ---------------------------------------------------------------------------
@@ -126,7 +114,7 @@ def test_revision_id_is_wired() -> None:
 
 
 def test_the_declared_parent_is_exactly_one_real_sibling() -> None:
-    parent = _declared_parent()
+    parent = _parent_revision_id()
     pattern = re.compile(
         rf'^revision(?:: str)?\s*=\s*["\']{re.escape(parent)}["\']', re.M
     )
@@ -142,12 +130,12 @@ def test_the_declared_parent_is_exactly_one_real_sibling() -> None:
 def test_docstring_header_agrees_with_the_declared_parent() -> None:
     source = _revision_source()
     assert re.search(rf"^Revision ID: {re.escape(_REVISION_ID)}$", source, re.M)
-    assert re.search(rf"^Revises: {re.escape(_declared_parent())}$", source, re.M)
+    assert re.search(rf"^Revises: {re.escape(_parent_revision_id())}$", source, re.M)
 
 
 def test_ddl_is_coord_qualified_idempotent_and_drops_only_in_downgrade() -> None:
-    up = "\n".join(_sql_literals(_function("upgrade")))
-    down = "\n".join(_sql_literals(_function("downgrade")))
+    up = "\n".join(statement_shape(_function("upgrade")))
+    down = "\n".join(statement_shape(_function("downgrade")))
     assert not re.search(r"\bDROP\b", up, re.I)
     assert re.search(
         rf"CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+{_SCHEMA}\.{_TABLE}\b", up, re.I
@@ -309,7 +297,7 @@ def test_table_comment_lands_as_the_source_writes_it() -> None:
 
 @_needs_pg
 def test_upgrade_is_idempotent_and_up_down_up_leaves_no_residue() -> None:
-    parent = _declared_parent()
+    parent = _parent_revision_id()
     with ephemeral_database(admin_database_url(), "cmtland01_rt") as (
         engine,
         db_url,

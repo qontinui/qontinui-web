@@ -37,31 +37,20 @@
 [strict.parent_readers]
 "test_ci_read_token_01_migration.py" = 2
 "test_ci_read_token_02_migration.py" = 2
-"test_cihost_01_ci_host_agent_fleet_migration.py" = 1
-"test_citecand_01_work_unit_citation_candidates_migration.py" = 1
-"test_cmtland_01_commit_land_proofs_migration.py" = 1
 "test_credprobe_01_migration.py" = 1
 "test_devcred_01_migration.py" = 1
 "test_gate_arming_01_migration.py" = 1
-"test_mdroles_01_machine_dispatch_roles_migration.py" = 1
 "test_merge_capture_01_migration.py" = 2
 "test_merge_lane_ledger_01_migration.py" = 2
-"test_phaseatt_01_work_unit_phase_attestations_migration.py" = 1
 "test_ptbe_01_primary_tree_branch_events_migration.py" = 1
 "test_remote_create_01_migration.py" = 1
 "test_schrs_01_schema_read_surfaces_migration.py" = 1
-"test_wuverif_01_tenant_verification_settings_migration.py" = 1
-"test_wuverif_01_work_unit_verifications_migration.py" = 1
-"test_wuverif_02_verification_judge_cases_migration.py" = 1
 
 [strict.sql_walkers]
 "test_ci_measure_01_dispatch_measurement_migration.py" = 2
-"test_cihost_01_ci_host_agent_fleet_migration.py" = 1
 "test_cinode_02_required_capabilities_migration.py" = 1
 "test_cinode_04_runner_requires_windows_migration.py" = 1
 "test_cinode_05_dispatch_model_access_and_ledger_migration.py" = 1
-"test_citecand_01_work_unit_citation_candidates_migration.py" = 2
-"test_cmtland_01_commit_land_proofs_migration.py" = 1
 "test_coord_ci_job_observations_01_migration.py" = 1
 "test_coord_ci_job_observations_02_migration.py" = 1
 "test_coord_ci_pool_baselines_01_migration.py" = 1
@@ -89,8 +78,6 @@
 "test_fpl_01_fleet_placement_plans_migration.py" = 1
 "test_fpl_02_fleet_machine_hourly_migration.py" = 1
 "test_leader_worker_runs_01_migration.py" = 1
-"test_mdroles_01_machine_dispatch_roles_migration.py" = 1
-"test_phaseatt_01_work_unit_phase_attestations_migration.py" = 1
 "test_prbody_citation_01_migration.py" = 1
 "test_ptbe_01_primary_tree_branch_events_migration.py" = 1
 "test_run_outcomes_01_migration.py" = 1

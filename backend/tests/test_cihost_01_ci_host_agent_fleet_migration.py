@@ -35,11 +35,13 @@ from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
+    declared_parent_revision_id,
     declared_parent_revision_ids,
     ephemeral_database,
     load_revision_module,
     run_alembic,
     scalar,
+    statement_shape,
     table_exists,
 )
 
@@ -145,12 +147,9 @@ def _revision_source() -> str:
     return _revision_path().read_text(encoding="utf-8")
 
 
-def _declared_parent() -> str:
-    parent = load_revision_module(
-        _revision_path(), f"_test_{_REVISION_ID}"
-    ).down_revision
-    assert isinstance(parent, str) and parent, f"down_revision is {parent!r}"
-    return parent
+def _parent_revision_id() -> str:
+    """The parent this revision currently names: read, never pinned."""
+    return declared_parent_revision_id(_revision_source(), _REVISION_FILENAME)
 
 
 def _function(name: str) -> ast.FunctionDef:
@@ -159,17 +158,6 @@ def _function(name: str) -> ast.FunctionDef:
         if isinstance(node, ast.FunctionDef) and node.name == name:
             return node
     raise AssertionError(f"{_REVISION_FILENAME} has no top-level {name}()")
-
-
-def _sql_literals(fn: ast.FunctionDef) -> list[str]:
-    doc = ast.get_docstring(fn, clean=False)
-    return [
-        node.value
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value != doc
-    ]
 
 
 # ---------------------------------------------------------------------------
@@ -185,7 +173,7 @@ def test_revision_id_is_wired() -> None:
 
 
 def test_the_declared_parent_is_exactly_one_real_sibling() -> None:
-    parent = _declared_parent()
+    parent = _parent_revision_id()
     pattern = re.compile(
         rf'^revision(?:: str)?\s*=\s*["\']{re.escape(parent)}["\']', re.M
     )
@@ -200,7 +188,7 @@ def test_the_declared_parent_is_exactly_one_real_sibling() -> None:
 
 def test_exactly_one_revision_declares_this_parent() -> None:
     """No sibling fork: this revision is the ONLY child of its parent."""
-    parent = _declared_parent()
+    parent = _parent_revision_id()
     # Every file's parents read through the head gate's own parser, so a
     # wrapped assignment or a merge tuple naming ``parent`` counts as a child.
     children = [
@@ -214,12 +202,12 @@ def test_exactly_one_revision_declares_this_parent() -> None:
 def test_docstring_header_agrees_with_the_declared_parent() -> None:
     source = _revision_source()
     assert re.search(rf"^Revision ID: {re.escape(_REVISION_ID)}$", source, re.M)
-    assert re.search(rf"^Revises: {re.escape(_declared_parent())}$", source, re.M)
+    assert re.search(rf"^Revises: {re.escape(_parent_revision_id())}$", source, re.M)
 
 
 def test_ddl_is_coord_qualified_idempotent_and_drops_only_in_downgrade() -> None:
-    up = "\n".join(_sql_literals(_function("upgrade")))
-    down = "\n".join(_sql_literals(_function("downgrade")))
+    up = "\n".join(statement_shape(_function("upgrade")))
+    down = "\n".join(statement_shape(_function("downgrade")))
     assert not re.search(r"\bDROP\b", up, re.I)
     for table in _TABLES:
         assert re.search(
@@ -243,8 +231,8 @@ def test_ddl_is_coord_qualified_idempotent_and_drops_only_in_downgrade() -> None
 
 
 def test_the_reserved_word_window_is_not_a_bare_column() -> None:
-    up = "\n".join(_sql_literals(_function("upgrade")))
-    assert not re.search(r"^\s*window\s", up, re.I | re.M)
+    up = "\n".join(statement_shape(_function("upgrade")))
+    assert not re.search(r"[(,]\s*window\s", up, re.I)
     assert "availability_window" in up
 
 
@@ -575,7 +563,7 @@ def test_labels_are_lower_case_charset_bound_and_non_empty() -> None:
 
 @_needs_pg
 def test_upgrade_is_idempotent_and_up_down_up_leaves_no_residue() -> None:
-    parent = _declared_parent()
+    parent = _parent_revision_id()
     with ephemeral_database(admin_database_url(), "cihost01_rt") as (
         engine,
         db_url,

@@ -39,6 +39,7 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     column_info,
+    declared_parent_revision_id,
     ephemeral_database,
     load_revision_module,
     run_alembic,
@@ -73,14 +74,14 @@ _needs_pg = pytest.mark.skipif(
 )
 
 
-def _declared_parent() -> str:
-    """The parent this revision currently names — READ, never pinned."""
+def _parent_revision_id() -> str:
+    """The parent this revision currently names: read, never pinned."""
     path: Path = backend_root() / "alembic" / "versions" / _REVISION_FILENAME
     module = load_revision_module(path, f"_test_{_REVISION_ID}_settings")
     assert module.revision == _REVISION_ID
-    parent = module.down_revision
-    assert isinstance(parent, str) and parent, f"down_revision is {parent!r}"
-    return parent
+    return declared_parent_revision_id(
+        path.read_text(encoding="utf-8"), _REVISION_FILENAME
+    )
 
 
 def _assert_present(engine: Engine) -> None:
@@ -145,7 +146,7 @@ def _refused_by(
 
 @_needs_pg
 def test_an_existing_tenant_starts_in_shadow_and_the_checks_hold() -> None:
-    parent = _declared_parent()
+    parent = _parent_revision_id()
     with ephemeral_database(admin_database_url(), "wuverif01_set_chk") as (
         engine,
         db_url,
@@ -190,7 +191,7 @@ def test_an_existing_tenant_starts_in_shadow_and_the_checks_hold() -> None:
 
 @_needs_pg
 def test_up_down_up_leaves_no_residue_and_keeps_the_settings_row() -> None:
-    parent = _declared_parent()
+    parent = _parent_revision_id()
     with ephemeral_database(admin_database_url(), "wuverif01_set_rt") as (
         engine,
         db_url,
@@ -227,7 +228,7 @@ def test_up_down_up_leaves_no_residue_and_keeps_the_settings_row() -> None:
 
 @_needs_pg
 def test_re_executing_upgrade_over_an_applied_schema_is_a_no_op() -> None:
-    parent = _declared_parent()
+    parent = _parent_revision_id()
     with ephemeral_database(admin_database_url(), "wuverif01_set_rerun") as (
         engine,
         db_url,
