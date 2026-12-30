@@ -2,7 +2,7 @@
 
 Browser uploads pass Cloudflare, which refuses a request over 100 MB, so a
 larger cap here promises an upload that cannot arrive. The frontend's own server
-passes just over that much (``frontend/src/app/proxy-limits.config.test.ts``).
+passes more than that (``frontend/config/proxy-body-limit.mjs``).
 This suite reads source text; nothing is imported.
 """
 
