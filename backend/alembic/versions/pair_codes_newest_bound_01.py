@@ -19,7 +19,7 @@ the build is short and blocks almost no writes, and a build that fails rolls
 back whole instead of leaving an INVALID index behind.
 
 Revision ID: pair_codes_newest_bound_01
-Revises: uw_definition_columns_01
+Revises: mdroles_02
 Create Date: 2026-12-30
 """
 
@@ -28,7 +28,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "pair_codes_newest_bound_01"
-down_revision: str | Sequence[str] | None = "uw_definition_columns_01"
+down_revision: str | Sequence[str] | None = "mdroles_02"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
