@@ -1,8 +1,8 @@
 {
  "schema": "lane-resolution-packet/1",
  "signed": [
-  "",
-  ""
+  "code-reviewer subagent of session 53a71143-6be6-42e2-a964-c2357c8a03f7",
+  "code-reviewer"
  ],
  "repo": "qontinui/qontinui-web",
  "onto": "dabc7f65c290b963d208805ebb6e32ae6b11d038",
@@ -145,7 +145,7 @@
    "resolved": "4e8e1c7d10f966ced1cbe4b717921adeeb9cfd9d"
   }
  ],
- "tools_commit": "unknown",
+ "tools_commit": "f8c7e433cdde7e70a6a832ca9e3c24b10b64db56",
  "markers": [],
  "generated": {},
  "read_beside": {},
@@ -156,100 +156,18 @@
    "kind": "conflict",
    "stem": "2026-12-28-web-key-cache-survives-coord-outage",
    "path": "backend/tests/test_refusal_ratchet.py",
-   "released_commit": "01c3fe69cff4d9bcc8f29d49a2896fbb44379808",
-   "resolved_commit": "44a2c1e6887ee2f988f574ec337151fb8d75492b",
-   "line": 102,
-   "above": "#: ``endpoints/task_runs.py`` became the two in ``_owned_task_run_id``, and four\n#: new bare refusals came in (``endpoints/error_monitor.py`` 1 and the\n#: ``services/task_run`` modules 3). A de-duplication, not a conversion.\n",
-   "below": "\nAPP_DIR = Path(__file__).resolve().parent.parent / \"app\"\n\n",
-   "before": "BASELINE = 726\n",
-   "landed": "#: 725 (from 726), plan 2026-12-26-unified-workflow-service-followups Phases\n#: 1-3: the five by-id 404s of ``endpoints/unified_workflows.py`` became the\n#: one in ``services/unified_workflow_service.py``, and three new 422s came in\n#: (that module 1, ``services/workflow_definition.py`` 2). A de-duplication,\n#: not a conversion.\nBASELINE = 725\n",
-   "lane": "#: Lowered again for the marketplace request fix: the f-string refusal of\n#: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``\n#: gained one. This count does not read them. That is NOT a conversion: those\n#: refusals are still free text.\nBASELINE = 725\n",
-   "resolved": "#: 725 (from 726), plan 2026-12-26-unified-workflow-service-followups Phases\n#: 1-3: the five by-id 404s of ``endpoints/unified_workflows.py`` became the\n#: one in ``services/unified_workflow_service.py``, and three new 422s came in\n#: (that module 1, ``services/workflow_definition.py`` 2). A de-duplication,\n#: not a conversion.\n#: Lowered again for the marketplace request fix: the f-string refusal of\n#: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``\n#: gained one. This count does not read them. That is NOT a conversion: those\n#: refusals are still free text.\nBASELINE = 724\n",
-   "other_side": [
-    {
-     "commit": "9e1c4d4caa8be33db50db920cd854729b9cbcd5e",
-     "subject": "test: lower the bare-refusal baseline to 725",
-     "pull_request": null,
-     "plans": [
-      "2026-12-26-unified-workflow-service-followups"
-     ],
-     "side": "landed"
-    }
-   ]
+   "commit": "44a2c1e6887ee2f988f574ec337151fb8d75492b",
+   "state": "accepted",
+   "test": "backend/tests/test_refusal_ratchet.py::test_bare_refusal_count_matches_baseline"
   },
   {
    "id": "2186463fadd2db21",
    "kind": "conflict",
    "stem": "2026-12-29-cognito-signing-keys-have-a-maximum-age",
    "path": "backend/tests/test_refusal_ratchet.py",
-   "released_commit": "fa70325d899d7f35951b98f14c3711fe956574cf",
-   "resolved_commit": "4a9e2faee1e9aa653d7fa77a0d0ae4fecc24e186",
-   "line": 111,
-   "above": "#: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``\n#: gained one. This count does not read them. That is NOT a conversion: those\n#: refusals are still free text.\n",
-   "below": "\nAPP_DIR = Path(__file__).resolve().parent.parent / \"app\"\n\n",
-   "before": "BASELINE = 725\n",
-   "landed": "BASELINE = 724\n",
-   "lane": "#: Lowered for the unreadable Cognito key set on the identity-link route, which now\n#: answers a typed, retryable refusal.\nBASELINE = 724\n",
-   "resolved": "#: Lowered for the unreadable Cognito key set on the identity-link route, which now\n#: answers a typed, retryable refusal.\nBASELINE = 723\n",
-   "other_side": [
-    {
-     "commit": "44a2c1e6887ee2f988f574ec337151fb8d75492b",
-     "subject": "chore: lane regen refusal ratchet",
-     "pull_request": null,
-     "plans": [
-      "2026-12-28-web-key-cache-survives-coord-outage"
-     ],
-     "side": "earlier commit of this batch"
-    }
-   ]
+   "commit": "4a9e2faee1e9aa653d7fa77a0d0ae4fecc24e186",
+   "state": "accepted",
+   "test": "backend/tests/test_refusal_ratchet.py::test_bare_refusal_count_matches_baseline"
   }
- ],
- "hints": {
-  "missing_lines": [
-   {
-    "file": "backend/tests/test_refusal_ratchet.py",
-    "side": "original",
-    "line": "BASELINE = 724",
-    "need": 1,
-    "have": 0
-   },
-   {
-    "file": "backend/tests/test_refusal_ratchet.py",
-    "side": "main",
-    "line": "BASELINE = 725",
-    "need": 1,
-    "have": 0
-   },
-   {
-    "file": "backend/tests/test_refusal_ratchet.py",
-    "side": "successor",
-    "line": "BASELINE = 723",
-    "why": "glue: a line neither side wrote"
-   }
-  ],
-  "test_guard": {
-   "state": "read",
-   "why": "",
-   "hits": [
-    {
-     "shape": 1,
-     "path": "backend/tests/test_refusal_ratchet.py",
-     "key": "line:<top-level>:BASELINE = 724",
-     "detail": "line added by #1 missing from test <top-level>: BASELINE = 724"
-    },
-    {
-     "shape": 2,
-     "path": "backend/tests/test_refusal_ratchet.py",
-     "key": "line:<top-level>:BASELINE = 725",
-     "detail": "base line missing or changed in test <top-level>: BASELINE = 725"
-    },
-    {
-     "shape": 2,
-     "path": "backend/tests/test_refusal_ratchet.py",
-     "key": "added:<top-level>:BASELINE = 723",
-     "detail": "line no source wrote, and not an assertion, in <top-level>: BASELINE = 723"
-    }
-   ]
-  }
- }
+ ]
 }

@@ -1,23 +1,23 @@
 {
  "schema": "lane-resolution-answers/1",
- "reviewer": "",
- "arm": "",
+ "reviewer": "code-reviewer subagent of session 53a71143-6be6-42e2-a964-c2357c8a03f7",
+ "arm": "code-reviewer",
  "answers": {
   "22dc52991d8de60d": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "Lower the exact count of bare refusals by one, from 726 to 725, because the by-id workflow routes now share one 404 in the service, and record why the floor moved.",
+   "lane_needs": "Lower the same count by one more because the marketplace fix turned the f-string refusal of create_package into detail=str(e), which this count does not read, and record that this is not a conversion.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_refusal_ratchet.py::test_bare_refusal_count_matches_baseline"
   },
   "2186463fadd2db21": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "Keep the floor that the earlier commit of this batch set, 724 after the workflow and the marketplace changes, together with its two explanations.",
+   "lane_needs": "Lower the count by one because the identity-link route now answers an unreadable Cognito key set through refusal_error with a retryable 503, and record why the floor moved.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_refusal_ratchet.py::test_bare_refusal_count_matches_baseline"
   }
  }
 }
