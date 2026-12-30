@@ -172,13 +172,14 @@ class TestWhoMayCall:
 
 
 class TestWhatIsForwarded:
+    @pytest.mark.parametrize("accepted", [True, False])
     def test_the_callers_bearer_and_the_choice_alone(
-        self, member: TestClient, coord: Coord
+        self, member: TestClient, coord: Coord, accepted: bool
     ) -> None:
         coord.answer = httpx.Response(200, json=WRITTEN)
         member.put(
             f"{URL}/{TENANT}?operator_id={uuid4()}",
-            json={"accepted": False},
+            json={"accepted": accepted},
             headers={
                 "X-Qontinui-Active-Tenant": OTHER_TENANT,
                 "X-Qontinui-User-Id": str(uuid4()),
@@ -188,7 +189,7 @@ class TestWhatIsForwarded:
         assert str(sent.url) == f"{COORD_URL}/{TENANT}"
         assert sent.headers["authorization"] == BEARER
         assert not [h for h in sent.headers if h.startswith("x-qontinui")]
-        assert json.loads(sent.content) == {"accepted": False}
+        assert json.loads(sent.content) == {"accepted": accepted}
 
     @pytest.mark.parametrize(
         "body",
