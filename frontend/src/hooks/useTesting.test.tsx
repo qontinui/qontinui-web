@@ -4,6 +4,7 @@
  */
 
 import {
+  focusManager,
   onlineManager,
   QueryClient,
   QueryClientProvider,
@@ -30,6 +31,7 @@ vi.mock("sonner", () => ({ toast }));
 import {
   useExportDeficiencies,
   useExportTestRun,
+  useTestRun,
   useTestRunComparison,
   useTestRunDeficiencies,
   useTestRunOverview,
@@ -230,6 +232,130 @@ describe("the parts of one run", () => {
       expect(result.current.map(({ data }) => data)).toEqual(["run a", "run a"])
     );
     expect(service.getTestRunOverview).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("following a run", () => {
+  const run = (status: string, steps = 1, deficiencies = 0) => ({
+    status,
+    total_transitions: steps,
+    successful_transitions: steps,
+    deficiencies_found: deficiencies,
+  });
+  const wait = (seconds: number) =>
+    act(() => vi.advanceTimersByTimeAsync(seconds * 1000));
+  const follow = async (id = "a") => {
+    const hook = renderHook((runId: string) => useTestRun(runId), {
+      initialProps: id,
+      wrapper: wrapper(),
+    });
+    await wait(1);
+    return hook;
+  };
+  const times = () => [
+    service.getTestRunOverview.mock.calls.length,
+    service.getTestRunSteps.mock.calls.length,
+    service.getTestRunDeficiencies.mock.calls.length,
+  ];
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    service.getTestRunSteps.mockResolvedValue("steps");
+    service.getTestRunDeficiencies.mockResolvedValue("deficiencies");
+  });
+  afterEach(() => {
+    focusManager.setFocused(undefined);
+    vi.useRealTimers();
+  });
+
+  it.each(["running", "paused", "pending"])(
+    "reads one that is %s every ten seconds, and its lists once",
+    async (status) => {
+      service.getTestRunOverview.mockResolvedValue(run(status));
+      await follow();
+      expect(times()).toEqual([1, 1, 1]);
+
+      await wait(30);
+
+      expect(times()).toEqual([4, 1, 1]);
+    }
+  );
+
+  it.each(["completed", "failed", "timeout", "cancelled"])(
+    "reads one that is %s once",
+    async (status) => {
+      service.getTestRunOverview.mockResolvedValue(run(status));
+      await follow();
+      await wait(60);
+
+      expect(times()).toEqual([1, 1, 1]);
+    }
+  );
+
+  it.each([
+    ["a step more", run("running", 2)],
+    ["a deficiency more", run("running", 1, 1)],
+    ["another status", run("paused")],
+  ])("reads its lists again once for %s", async (_what, next) => {
+    service.getTestRunOverview
+      .mockResolvedValueOnce(run("running"))
+      .mockResolvedValue(next);
+    await follow();
+
+    await wait(30);
+
+    expect(times()).toEqual([4, 2, 2]);
+  });
+
+  it("reads its lists once more after its end, and then nothing", async () => {
+    service.getTestRunOverview
+      .mockResolvedValueOnce(run("running"))
+      .mockResolvedValue(run("completed", 2));
+    await follow();
+
+    await wait(60);
+
+    expect(times()).toEqual([2, 2, 2]);
+  });
+
+  it("waits for a slow list, and then reads what came meanwhile", async () => {
+    const slow = answerLater();
+    service.getTestRunSteps.mockReturnValueOnce(slow.promise);
+    service.getTestRunOverview
+      .mockResolvedValueOnce(run("running"))
+      .mockResolvedValue(run("completed", 2));
+    await follow();
+    await wait(15);
+    expect(times()).toEqual([2, 1, 2]);
+
+    await act(async () => slow.arrive("first steps"));
+    await wait(1);
+
+    expect(times()).toEqual([2, 2, 2]);
+  });
+
+  it("does not read the lists of another run twice", async () => {
+    service.getTestRunOverview.mockImplementation(async (id: string) =>
+      run("completed", id === "a" ? 1 : 5)
+    );
+    const { rerender } = await follow("a");
+
+    rerender("b");
+    await wait(5);
+
+    expect(service.getTestRunSteps.mock.calls).toEqual([["a"], ["b"]]);
+  });
+
+  it("asks again for every part that failed, and for no other", async () => {
+    service.getTestRunOverview.mockRejectedValueOnce(down);
+    service.getTestRunOverview.mockResolvedValue(run("completed"));
+    service.getTestRunSteps.mockRejectedValueOnce(down);
+    const { result } = await follow();
+
+    act(() => result.current.run.retry());
+    await wait(1);
+
+    expect(times()).toEqual([2, 2, 1]);
   });
 });
 

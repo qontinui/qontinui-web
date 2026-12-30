@@ -14,6 +14,7 @@ import {
   RUN_ID,
 } from "@/test/executionApiFixture";
 
+import { describeGoingRun } from "@/test/goingRunCases";
 import { NO_STATE } from "@/components/testing/utils";
 
 const address = vi.hoisted(() => ({ projectId: "project-1", runId: "" }));
@@ -126,6 +127,8 @@ beforeEach(() => {
   browser.projects = { data: [{ id: "project-1" }], error: null };
   browser.selectedProject = "project-1";
 });
+
+describeGoingRun(() => openPage());
 
 it("shows every step and deficiency of a run longer than one page of the API", async () => {
   // The API gives at most 500 steps and 100 deficiencies at a time.

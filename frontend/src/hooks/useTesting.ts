@@ -4,9 +4,10 @@
  * Provides automatic caching, refetching, and optimistic updates for testing data.
  */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   hashKey,
+  useIsFetching,
   useQuery,
   useMutation,
   useQueryClient,
@@ -14,6 +15,7 @@ import {
 } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { describeFailure } from "@/components/overview/LoadFailure";
+import { isGoing } from "@/components/testing/utils";
 import { useQueryRead, type QueryRead } from "@/hooks/use-query-read";
 import type { AutomationSummary } from "@/services/automation-overview";
 import {
@@ -26,6 +28,7 @@ import type {
   ListedTestRun,
   PaginatedResponse,
   TestRunFilters,
+  TestRunOverview,
 } from "@/services/testing-service";
 
 // Query keys for organizing cache
@@ -70,8 +73,11 @@ function useRunRead<T>(
   queryKey: QueryKey,
   read: () => Promise<T>,
   enabled: boolean,
-  /** After how many milliseconds a page that is looked at reads again. */
-  readAgainAfter?: (data: T | undefined) => number
+  /**
+   * After how many milliseconds a page that is looked at reads again. `false`
+   * leaves it to a window that gets the focus and to a connection that returns.
+   */
+  readAgainAfter?: (data: T | undefined) => number | false
 ): QueryRead<T> {
   const query = useQuery<T>({
     queryKey,
@@ -180,15 +186,23 @@ export function useOpenDeficiencyCount(projectId: string, interval: number) {
   );
 }
 
+/** How often a page reads a run that has not ended. */
+const WHILE_THE_RUN_IS_GOING = 10_000;
+
+const runInterval = (run?: TestRunOverview) =>
+  run && isGoing(run.status) ? WHILE_THE_RUN_IS_GOING : false;
+
 /**
- * Hook to read what a test run says about itself: name, status, times, counts
+ * Hook to read what a test run says about itself: name, status, times, counts.
+ * `isLive` follows a run that has not ended while the page is looked at.
  */
-export function useTestRunOverview(id: string) {
+export function useTestRunOverview(id: string, isLive = false) {
   return useRunRead(
     "useTestRunOverview",
     testingKeys.runDetail(id),
     () => testingService.getTestRunOverview(id),
-    !!id
+    !!id,
+    isLive ? runInterval : undefined
   );
 }
 
@@ -214,6 +228,58 @@ export function useTestRunDeficiencies(id: string) {
     () => testingService.getTestRunDeficiencies(id),
     !!id
   );
+}
+
+/**
+ * Reads a list of a run again when the run says something else than before:
+ * its status, or one of its counts. A read that is on its way may have begun
+ * before that, so it is waited for and does not count.
+ */
+function useListOfChangingRun(listKey: QueryKey, run?: TestRunOverview) {
+  const queryClient = useQueryClient();
+  const isReading = useIsFetching({ queryKey: listKey, exact: true }) > 0;
+  const list = hashKey(listKey);
+  const says = run && [
+    run.status,
+    run.total_transitions,
+    run.successful_transitions,
+    run.deficiencies_found,
+  ];
+  const now = says?.join();
+  const readFor = useRef<{ list: string; run: string } | null>(null);
+
+  useEffect(() => {
+    if (now === undefined) return;
+    // The first read of a list begins together with that of its run.
+    if (readFor.current?.list !== list) readFor.current = { list, run: now };
+    if (readFor.current.run === now || isReading) return;
+    readFor.current = { list, run: now };
+    void queryClient.refetchQueries({
+      predicate: ({ queryHash }) => queryHash === list,
+    });
+  }, [queryClient, list, now, isReading]);
+}
+
+/**
+ * Hook for the page of one run: the run, its steps and its deficiencies, each
+ * read apart. A run that has not ended is followed until its end; its lists
+ * are read again only when there is something new.
+ */
+export function useTestRun(id: string) {
+  const run = useTestRunOverview(id, true);
+  const steps = useTestRunSteps(id);
+  const deficiencies = useTestRunDeficiencies(id);
+  useListOfChangingRun(testingKeys.runSteps(id), run.data);
+  useListOfChangingRun(testingKeys.runDeficiencies(id), run.data);
+
+  // What keeps the run from being read mostly keeps its lists as well, so one
+  // press reads again whatever is missing.
+  const retry = () => {
+    for (const read of [run, steps, deficiencies]) {
+      if (read.failure) read.retry();
+    }
+  };
+  return { run: { ...run, retry }, steps, deficiencies };
 }
 
 /**
