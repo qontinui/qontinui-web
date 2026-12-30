@@ -6,3 +6,4 @@
 2026-12-30T11:03:00Z	open	2						d5a24481b64a82d368cd22565cf6874402d95003	base=main
 2026-12-30T11:04:47Z	acquire	2	2026-12-30-repair-web-shard-durations					d5a24481b64a82d368cd22565cf6874402d95003	session=2d767b0e-f86a-432e-a44b-94ac6c53dfd6 device=c79a07d5 worktree=D:/qontinui-root/agent-worktrees/01a2c3a6-2448-7380-a214-38d19b2863af/qontinui-web
 2026-12-30T11:17:59Z	release	2	2026-12-30-repair-web-shard-durations	d5a24481b64a82d368cd22565cf6874402d95003	eb4313199a6dd92e12fa3411d120dacd94bcede7	review-arm:51d39e01-453a-4a7f-a1a7-0447d24080d5@98ca416d7bc6c9de3d52eb61f3ef070950768929	Tests  3556 passed (3556)	eb4313199a6dd92e12fa3411d120dacd94bcede7	commits=1
+2026-12-30T11:25:29Z	acquire	2	2026-12-30-repair-web-pr-2833					eb4313199a6dd92e12fa3411d120dacd94bcede7	session=2d767b0e-f86a-432e-a44b-94ac6c53dfd6 device=c79a07d5 worktree=D:/qontinui-root/agent-worktrees/01a2c3a6-2448-7380-a214-38d19b2863af/qontinui-web
