@@ -12,7 +12,7 @@ The RAG migration system provides automatic backward compatibility for RAG confi
 
 ## Architecture
 
-The system follows the same architecture as the workflow config migration system:
+The files are:
 
 ```
 rag-config-migration/
@@ -329,17 +329,6 @@ expect(result.success).toBe(true);
 expect(result.config.version).toBe("1.1.0");
 expect(result.requiresReembedding).toBe(false);
 ```
-
-## Comparison with Workflow Config Migration
-
-| Feature              | Workflow Migration | RAG Migration             |
-| -------------------- | ------------------ | ------------------------- |
-| Version tracking     | ✅                 | ✅                        |
-| BFS path finding     | ✅                 | ✅                        |
-| Validation           | ✅                 | ✅                        |
-| Caching              | ✅                 | ✅                        |
-| Re-embedding flag    | ❌                 | ✅                        |
-| Reference validation | States/Transitions | Elements/States/Workflows |
 
 ## Related Files
 
