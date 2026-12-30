@@ -1,4 +1,3 @@
-import React from "react";
 import type { TemplateCardProps } from "../TemplateBrowser.types";
 import { WorkflowPreview } from "./WorkflowPreview";
 

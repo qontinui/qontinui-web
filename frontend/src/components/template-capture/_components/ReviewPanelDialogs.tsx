@@ -1,4 +1,3 @@
-import React from "react";
 import { BoundaryAdjustmentEditor } from "../BoundaryAdjustmentEditor";
 import { ImportToStateMachineDialog } from "../ImportToStateMachineDialog";
 import { GenerateStateMachineDialog } from "../GenerateStateMachineDialog";

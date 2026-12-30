@@ -4,7 +4,6 @@
  * Checkbox list for filtering workflows by complexity level.
  */
 
-import React from "react";
 import { BarChart3 } from "lucide-react";
 import { Label } from "../../ui/label";
 import { Checkbox } from "../../ui/checkbox";

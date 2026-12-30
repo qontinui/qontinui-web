@@ -13,7 +13,7 @@
  * - Pan and zoom controls
  */
 
-import React, { useRef } from "react";
+import { useRef } from "react";
 import type { State } from "@/contexts/automation-context/types";
 import { useImageLoader } from "./_hooks/useImageLoader";
 import { useCanvasViewport } from "@/components/common/_hooks/useCanvasViewport";

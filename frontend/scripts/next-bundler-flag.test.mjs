@@ -14,6 +14,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 const FRONTEND = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -59,6 +60,18 @@ describe("the config files Next.js 16 reads", () => {
 
   it("tsconfig.json sets jsx to react-jsx, the value Next.js 16 requires", () => {
     expect(readJson("tsconfig.json").compilerOptions.jsx).toBe("react-jsx");
+  });
+
+  // `jsx: preserve` here would hide every `import React` that only JSX uses.
+  it("tsconfig.typecheck.json sets no jsx of its own, so type-check uses react-jsx too", () => {
+    const { config, error } = ts.readConfigFile(
+      join(FRONTEND, "tsconfig.typecheck.json"),
+      ts.sys.readFile
+    );
+    expect(error).toBeUndefined();
+    // Positive control: this is the type-check config.
+    expect(config.compilerOptions).toHaveProperty("paths");
+    expect(config.compilerOptions).not.toHaveProperty("jsx");
   });
 
   it("next.config.mjs has no eslint key", async () => {

@@ -1,4 +1,3 @@
-import React from "react";
 import type { LibraryItem } from "../../types";
 
 interface MetadataInfoProps {

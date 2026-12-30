@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { useTooltipPosition } from "./_hooks/use-tooltip-position";
 import { TooltipProps } from "./tooltip-types";
 

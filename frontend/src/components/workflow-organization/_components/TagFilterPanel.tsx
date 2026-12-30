@@ -4,7 +4,6 @@
  * Checkbox list for filtering workflows by tags with AND/OR toggle.
  */
 
-import React from "react";
 import { Tag } from "lucide-react";
 import { Button } from "../../ui/button";
 import { Label } from "../../ui/label";

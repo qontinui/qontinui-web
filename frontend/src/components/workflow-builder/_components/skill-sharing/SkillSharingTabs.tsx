@@ -1,4 +1,3 @@
-import React from "react";
 import type { SkillSharingTabsProps, SkillSharingTab } from "./types";
 
 const TABS: { key: SkillSharingTab; label: string }[] = [

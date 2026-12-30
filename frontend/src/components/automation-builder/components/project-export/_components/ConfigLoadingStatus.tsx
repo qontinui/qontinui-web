@@ -1,4 +1,3 @@
-import React from "react";
 import { Upload, AlertCircle } from "lucide-react";
 
 interface ConfigLoadingStatusProps {

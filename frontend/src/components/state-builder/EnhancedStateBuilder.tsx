@@ -12,7 +12,6 @@
 
 "use client";
 
-import React from "react";
 import { Plus, GitBranch } from "lucide-react";
 import { useAutomation } from "@/contexts/automation-context";
 import { Button } from "@/components/ui/button";

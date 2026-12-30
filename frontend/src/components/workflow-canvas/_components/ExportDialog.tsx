@@ -1,4 +1,3 @@
-import React from "react";
 import { Workflow } from "../../../lib/action-schema/action-types";
 import { ExportFormat } from "../../../services/canvas-export";
 import { useExportDialog } from "../_hooks/use-export-dialog";

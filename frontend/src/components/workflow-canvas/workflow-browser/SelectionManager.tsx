@@ -5,7 +5,6 @@
  * bulk actions, quick filter buttons, and sort/group dropdowns.
  */
 
-import React from "react";
 import { Download, FolderPlus, Trash2 } from "lucide-react";
 import { Button } from "../../ui/button";
 import { DestructiveButton } from "../../ui/destructive-button";

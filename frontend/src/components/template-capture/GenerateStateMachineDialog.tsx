@@ -1,4 +1,3 @@
-import React from "react";
 import { Loader2, GitBranch } from "lucide-react";
 import {
   Dialog,

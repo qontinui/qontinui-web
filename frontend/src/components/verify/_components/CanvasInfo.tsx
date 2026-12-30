@@ -1,5 +1,3 @@
-import React from "react";
-
 interface CanvasInfoProps {
   stateName: string;
   width: number;

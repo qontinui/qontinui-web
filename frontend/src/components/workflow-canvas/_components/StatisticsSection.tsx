@@ -1,4 +1,3 @@
-import React from "react";
 import type { LayoutPreviewResult } from "@/services/layout-service";
 import {
   formatStatistics,

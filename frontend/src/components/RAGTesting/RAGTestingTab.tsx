@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback } from "react";
+import { useCallback } from "react";
 import { ScreenshotPicker } from "@/components/common/ScreenshotPicker";
 import { useAutomation } from "@/contexts/automation-context";
 import {

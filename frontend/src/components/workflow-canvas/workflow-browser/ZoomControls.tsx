@@ -5,7 +5,6 @@
  * and a dropdown to toggle column visibility in list view.
  */
 
-import React from "react";
 import {
   Grid,
   List,

@@ -20,7 +20,7 @@
  * - Monitor filter (all monitors vs only monitors with elements)
  */
 
-import React, { useState } from "react";
+import { useState } from "react";
 import { useMonitorCanvas } from "./useMonitorCanvas";
 import { MonitorFilter } from "./MonitorFilter";
 import { cn } from "@/lib/utils";

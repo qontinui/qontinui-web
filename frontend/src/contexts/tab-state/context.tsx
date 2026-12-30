@@ -7,7 +7,7 @@
  * Delegates storage to storage.ts and uses types from types.ts.
  */
 
-import React, {
+import {
   createContext,
   useContext,
   useState,

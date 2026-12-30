@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect } from "react";
+import { useEffect } from "react";
 import type { Monitor } from "@/lib/schemas/geometry";
 import { useTransitionAnimation } from "./TransitionAnimationController";
 import { useMonitorCanvas } from "./useMonitorCanvas";
