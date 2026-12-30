@@ -7994,8 +7994,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get action reliability stats
-         * @description Get reliability statistics for actions to identify flaky tests.
+         * List the steps that fail
+         * @description List the steps that failed in the last ended runs of their automation, those that failed in the last run first.
          */
         get: operations["api_v1_execution_analytics_reliability_get"];
         put?: never;
@@ -8079,7 +8079,7 @@ export interface paths {
         };
         /**
          * List execution runs
-         * @description List execution runs with optional filtering.
+         * @description List execution runs with optional filtering, each with what was counted in its steps and issues.
          */
         get: operations["api_v1_execution_runs_get"];
         put?: never;
@@ -8103,7 +8103,7 @@ export interface paths {
         };
         /**
          * List unique workflows from execution runs
-         * @description Get unique workflows with run counts.
+         * @description Get unique workflows with run counts and how their last runs ended.
          */
         get: operations["api_v1_execution_runs_workflows_get"];
         put?: never;
@@ -28420,61 +28420,6 @@ export interface components {
             ref: string;
         };
         /**
-         * ActionReliabilityStats
-         * @description Reliability statistics for an action type.
-         */
-        ActionReliabilityStats: {
-            /**
-             * Action Name
-             * @description Action name
-             */
-            action_name: string;
-            /** @description Action type */
-            action_type: components["schemas"]["ActionType"];
-            /**
-             * Avg Duration Ms
-             * @description Average duration
-             */
-            avg_duration_ms: number;
-            /**
-             * Common Errors
-             * @description Common error types
-             */
-            common_errors?: {
-                [key: string]: unknown;
-            }[];
-            /**
-             * Failed Executions
-             * @description Failed
-             */
-            failed_executions: number;
-            /**
-             * P50 Duration Ms
-             * @description Median duration
-             */
-            p50_duration_ms: number;
-            /**
-             * P95 Duration Ms
-             * @description 95th percentile duration
-             */
-            p95_duration_ms: number;
-            /**
-             * Success Rate
-             * @description Success rate %
-             */
-            success_rate: number;
-            /**
-             * Successful Executions
-             * @description Successful
-             */
-            successful_executions: number;
-            /**
-             * Total Executions
-             * @description Total executions
-             */
-            total_executions: number;
-        };
-        /**
          * ActionStatus
          * @description Status of an action execution.
          * @enum {string}
@@ -28503,6 +28448,26 @@ export interface components {
             user_email?: string | null;
             /** User Id */
             user_id: string;
+        };
+        /**
+         * ActiveRun
+         * @description A run that has not ended.
+         */
+        ActiveRun: {
+            /**
+             * Id
+             * Format: uuid
+             * @description Execution run ID
+             */
+            id: string;
+            /**
+             * Started At
+             * Format: date-time
+             * @description Start time (UTC)
+             */
+            started_at: string;
+            /** @description Current status */
+            status: components["schemas"]["RunStatus"];
         };
         /**
          * AdminAgentRegistryResponse
@@ -30240,6 +30205,45 @@ export interface components {
         AutomationStreamingToggle: {
             /** Enabled */
             enabled: boolean;
+        };
+        /**
+         * AutomationSummary
+         * @description An automation and how its last runs ended.
+         *
+         *     The last three fields leave out debug, recording and simulated runs. The runs
+         *     that name no automation are one entry without an ID and a name.
+         */
+        AutomationSummary: {
+            /** @description The newest run that is still going */
+            active_run: components["schemas"]["ActiveRun"] | null;
+            /** @description The newest run that has ended */
+            last_ended_run: components["schemas"]["ExecutionRunSummary"] | null;
+            /**
+             * Last Run At
+             * Format: date-time
+             * @description Start of the newest run (UTC)
+             */
+            last_run_at: string;
+            /**
+             * Recent Runs
+             * @description Up to ten runs that have ended, newest first
+             */
+            recent_runs: components["schemas"]["EndedRun"][];
+            /**
+             * Run Count
+             * @description Number of all runs
+             */
+            run_count: number;
+            /**
+             * Workflow Id
+             * @description Workflow ID, if one was recorded
+             */
+            workflow_id: string | null;
+            /**
+             * Workflow Name
+             * @description Name in the newest run
+             */
+            workflow_name: string | null;
         };
         /**
          * BackgroundRemovalConfig
@@ -37944,6 +37948,36 @@ export interface components {
             success: boolean;
         };
         /**
+         * EndedRun
+         * @description A run that has ended, as one of the last runs of an automation.
+         */
+        EndedRun: {
+            /**
+             * Ended At
+             * @description End time (UTC)
+             */
+            ended_at: string | null;
+            /**
+             * Failed Steps
+             * @description Number of steps that failed
+             */
+            failed_steps: number;
+            /**
+             * Id
+             * Format: uuid
+             * @description Execution run ID
+             */
+            id: string;
+            /**
+             * Started At
+             * Format: date-time
+             * @description Start time (UTC)
+             */
+            started_at: string;
+            /** @description How the run ended */
+            status: components["schemas"]["RunStatus"];
+        };
+        /**
          * EnrollRequest
          * @description Agent enroll request — consumes a one-time enrollment code.
          *
@@ -39179,19 +39213,6 @@ export interface components {
             workflow_metadata?: components["schemas"]["ExecutionWorkflowMetadata"] | null;
         };
         /**
-         * ExecutionRunListResponse
-         * @description Paginated list of execution runs.
-         */
-        ExecutionRunListResponse: {
-            /** @description Pagination info */
-            pagination: components["schemas"]["qontinui_schemas__api__execution__Pagination"];
-            /**
-             * Runs
-             * @description List of runs
-             */
-            runs: components["schemas"]["ExecutionRunResponse"][];
-        };
-        /**
          * ExecutionRunResponse
          * @description Response for execution run creation/retrieval.
          */
@@ -39243,6 +39264,91 @@ export interface components {
             status: components["schemas"]["RunStatus"];
             /** @description Workflow info */
             workflow_metadata?: components["schemas"]["ExecutionWorkflowMetadata"] | null;
+        };
+        /**
+         * ExecutionRunSummary
+         * @description An execution run in a list, with what was counted in its records.
+         */
+        ExecutionRunSummary: {
+            /**
+             * Created At
+             * Format: date-time
+             * @description Record creation time (UTC)
+             */
+            created_at: string;
+            /**
+             * Duration Seconds
+             * @description Duration in seconds
+             */
+            duration_seconds?: number | null;
+            /**
+             * Ended At
+             * @description End time (UTC)
+             */
+            ended_at?: string | null;
+            /**
+             * Error Message
+             * @description Why the run stopped, as reported when it ended
+             */
+            error_message: string | null;
+            /**
+             * Execution Mode
+             * @description The recorded execution mode; mock and screenshot are simulated
+             */
+            execution_mode: string | null;
+            /** @description The first step that failed */
+            first_failed_step: components["schemas"]["FailedStep"] | null;
+            /**
+             * Id
+             * Format: uuid
+             * @description Execution run ID
+             */
+            id: string;
+            /**
+             * Issue Count
+             * @description Issues reported for the run
+             */
+            issue_count: number;
+            /**
+             * Project Id
+             * Format: uuid
+             * @description Project ID
+             */
+            project_id: string;
+            /**
+             * Run Name
+             * @description Name of the run
+             */
+            run_name: string;
+            /** @description Type of execution run */
+            run_type: components["schemas"]["RunType"];
+            /** @description Runner environment info */
+            runner_metadata: components["schemas"]["RunnerMetadata"];
+            /**
+             * Started At
+             * Format: date-time
+             * @description Start time (UTC)
+             */
+            started_at: string;
+            /** @description Current status */
+            status: components["schemas"]["RunStatus"];
+            /** @description How its steps ended */
+            steps: components["schemas"]["RunStepCounts"];
+            /** @description Workflow info */
+            workflow_metadata?: components["schemas"]["ExecutionWorkflowMetadata"] | null;
+        };
+        /**
+         * ExecutionRunSummaryListResponse
+         * @description A page of execution runs.
+         */
+        ExecutionRunSummaryListResponse: {
+            /** @description Pagination info */
+            pagination: components["schemas"]["qontinui_schemas__api__execution__Pagination"];
+            /**
+             * Runs
+             * @description List of runs
+             */
+            runs: components["schemas"]["ExecutionRunSummary"][];
         };
         /**
          * ExecutionScreenshotResponse
@@ -40147,6 +40253,75 @@ export interface components {
             } | null;
             /** Status */
             status?: string | null;
+        };
+        /**
+         * FailedStep
+         * @description The first step of a run that failed.
+         */
+        FailedStep: {
+            /**
+             * Error Message
+             * @description Why it failed, if recorded
+             */
+            error_message: string | null;
+            /**
+             * Name
+             * @description Name of the step
+             */
+            name: string;
+            /**
+             * Number
+             * @description Position in the run, counted from 1
+             */
+            number: number;
+            /**
+             * Type
+             * @description Type of the step
+             */
+            type: string;
+        };
+        /**
+         * FailingStep
+         * @description A step that failed in the last ended runs of its automation.
+         */
+        FailingStep: {
+            /**
+             * Action Name
+             * @description Name of the step
+             */
+            action_name: string;
+            /**
+             * Action Type
+             * @description Type of the step
+             */
+            action_type: string;
+            /**
+             * Failed In Last Run
+             * @description Whether it failed in the last ended run
+             */
+            failed_in_last_run: boolean;
+            /** @description The last time it failed */
+            last_failure: components["schemas"]["LastFailure"];
+            /**
+             * Runs Failed
+             * @description Runs in which the step failed
+             */
+            runs_failed: number;
+            /**
+             * Runs Tried
+             * @description Runs in which the step was tried
+             */
+            runs_tried: number;
+            /**
+             * Workflow Id
+             * @description Workflow ID, if one was recorded
+             */
+            workflow_id: string | null;
+            /**
+             * Workflow Name
+             * @description Name in the newest run
+             */
+            workflow_name: string;
         };
         /**
          * FeedbackResponse
@@ -43427,6 +43602,34 @@ export interface components {
          * @enum {string}
          */
         LabelKind: "class" | "false_finish";
+        /**
+         * LastFailure
+         * @description The last time a step failed.
+         */
+        LastFailure: {
+            /**
+             * Error Message
+             * @description Why it failed, if recorded
+             */
+            error_message: string | null;
+            /**
+             * Run Id
+             * Format: uuid
+             * @description The run it failed in
+             */
+            run_id: string;
+            /**
+             * Started At
+             * Format: date-time
+             * @description Start of that run (UTC)
+             */
+            started_at: string;
+            /**
+             * Step Number
+             * @description Position in the run, counted from 1
+             */
+            step_number: number;
+        };
         /**
          * LaterReportNotice
          * @description D7: a later report exists without readable rows, so this verdict may be
@@ -52016,6 +52219,32 @@ export interface components {
          * @enum {string}
          */
         RunStatus: "pending" | "running" | "completed" | "failed" | "timeout" | "cancelled" | "paused";
+        /**
+         * RunStepCounts
+         * @description How the steps of a run ended. The last three add up to the total.
+         */
+        RunStepCounts: {
+            /**
+             * Failed
+             * @description Steps that failed, timed out or broke off
+             */
+            failed: number;
+            /**
+             * Skipped
+             * @description Steps that were skipped or have not begun
+             */
+            skipped: number;
+            /**
+             * Succeeded
+             * @description Steps that succeeded
+             */
+            succeeded: number;
+            /**
+             * Total
+             * @description Steps recorded for the run
+             */
+            total: number;
+        };
         /**
          * RunType
          * @description Type of execution run.
@@ -75432,11 +75661,11 @@ export interface operations {
             query: {
                 /** @description Project ID */
                 project_id: string;
-                /** @description Filter by run type */
-                run_type?: components["schemas"]["RunType"] | null;
-                /** @description Number of days to analyze */
-                days?: number;
-                /** @description Number of actions to return */
+                /** @description Filter by workflow ID */
+                workflow_id?: string | null;
+                /** @description Ended runs of each automation to look at */
+                runs?: number;
+                /** @description Number of steps to return */
                 limit?: number;
             };
             header?: never;
@@ -75451,7 +75680,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ActionReliabilityStats"][];
+                    "application/json": components["schemas"]["FailingStep"][];
                 };
             };
             /** @description Validation Error */
@@ -75520,6 +75749,8 @@ export interface operations {
                 type?: components["schemas"]["IssueType"] | null;
                 /** @description Filter by detection source */
                 source?: components["schemas"]["qontinui_schemas__api__execution__IssueSource"] | null;
+                /** @description Find this text in the title, description or state name */
+                search?: string | null;
                 /** @description Pagination offset */
                 offset?: number;
                 /** @description Pagination limit */
@@ -75626,6 +75857,8 @@ export interface operations {
                 run_type?: components["schemas"]["RunType"] | null;
                 /** @description Filter by status */
                 status?: components["schemas"]["RunStatus"] | null;
+                /** @description Filter by workflow ID from workflow_metadata */
+                workflow_id?: string | null;
                 /** @description Filter by workflow name from workflow_metadata */
                 workflow_name?: string | null;
                 /** @description Filter by start date (from) */
@@ -75649,7 +75882,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ExecutionRunListResponse"];
+                    "application/json": components["schemas"]["ExecutionRunSummaryListResponse"];
                 };
             };
             /** @description Validation Error */
@@ -75714,9 +75947,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["AutomationSummary"][];
                 };
             };
             /** @description Validation Error */

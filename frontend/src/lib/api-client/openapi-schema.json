@@ -823,77 +823,6 @@
         "title": "ActionRead",
         "type": "object"
       },
-      "ActionReliabilityStats": {
-        "description": "Reliability statistics for an action type.",
-        "properties": {
-          "action_name": {
-            "description": "Action name",
-            "title": "Action Name",
-            "type": "string"
-          },
-          "action_type": {
-            "$ref": "#/components/schemas/ActionType",
-            "description": "Action type"
-          },
-          "avg_duration_ms": {
-            "description": "Average duration",
-            "title": "Avg Duration Ms",
-            "type": "integer"
-          },
-          "common_errors": {
-            "description": "Common error types",
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "title": "Common Errors",
-            "type": "array"
-          },
-          "failed_executions": {
-            "description": "Failed",
-            "title": "Failed Executions",
-            "type": "integer"
-          },
-          "p50_duration_ms": {
-            "description": "Median duration",
-            "title": "P50 Duration Ms",
-            "type": "integer"
-          },
-          "p95_duration_ms": {
-            "description": "95th percentile duration",
-            "title": "P95 Duration Ms",
-            "type": "integer"
-          },
-          "success_rate": {
-            "description": "Success rate %",
-            "title": "Success Rate",
-            "type": "number"
-          },
-          "successful_executions": {
-            "description": "Successful",
-            "title": "Successful Executions",
-            "type": "integer"
-          },
-          "total_executions": {
-            "description": "Total executions",
-            "title": "Total Executions",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "action_name",
-          "action_type",
-          "total_executions",
-          "successful_executions",
-          "failed_executions",
-          "success_rate",
-          "avg_duration_ms",
-          "p50_duration_ms",
-          "p95_duration_ms"
-        ],
-        "title": "ActionReliabilityStats",
-        "type": "object"
-      },
       "ActionStatus": {
         "description": "Status of an action execution.",
         "enum": [
@@ -983,6 +912,34 @@
           "expires_at"
         ],
         "title": "ActiveLockInfo",
+        "type": "object"
+      },
+      "ActiveRun": {
+        "description": "A run that has not ended.",
+        "properties": {
+          "id": {
+            "description": "Execution run ID",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "started_at": {
+            "description": "Start time (UTC)",
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatus",
+            "description": "Current status"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "started_at"
+        ],
+        "title": "ActiveRun",
         "type": "object"
       },
       "AdminAgentRegistryResponse": {
@@ -4588,6 +4545,87 @@
           "enabled"
         ],
         "title": "AutomationStreamingToggle",
+        "type": "object"
+      },
+      "AutomationSummary": {
+        "description": "An automation and how its last runs ended.\n\nThe last three fields leave out debug, recording and simulated runs. The runs\nthat name no automation are one entry without an ID and a name.",
+        "properties": {
+          "active_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActiveRun"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest run that is still going"
+          },
+          "last_ended_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExecutionRunSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest run that has ended"
+          },
+          "last_run_at": {
+            "description": "Start of the newest run (UTC)",
+            "format": "date-time",
+            "title": "Last Run At",
+            "type": "string"
+          },
+          "recent_runs": {
+            "description": "Up to ten runs that have ended, newest first",
+            "items": {
+              "$ref": "#/components/schemas/EndedRun"
+            },
+            "title": "Recent Runs",
+            "type": "array"
+          },
+          "run_count": {
+            "description": "Number of all runs",
+            "title": "Run Count",
+            "type": "integer"
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Workflow ID, if one was recorded",
+            "title": "Workflow Id"
+          },
+          "workflow_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name in the newest run",
+            "title": "Workflow Name"
+          }
+        },
+        "required": [
+          "workflow_id",
+          "workflow_name",
+          "run_count",
+          "last_run_at",
+          "last_ended_run",
+          "recent_runs",
+          "active_run"
+        ],
+        "title": "AutomationSummary",
         "type": "object"
       },
       "BackgroundRemovalConfig": {
@@ -22400,6 +22438,54 @@
         "title": "EmbeddingResultsResponse",
         "type": "object"
       },
+      "EndedRun": {
+        "description": "A run that has ended, as one of the last runs of an automation.",
+        "properties": {
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "End time (UTC)",
+            "title": "Ended At"
+          },
+          "failed_steps": {
+            "description": "Number of steps that failed",
+            "title": "Failed Steps",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Execution run ID",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "started_at": {
+            "description": "Start time (UTC)",
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatus",
+            "description": "How the run ended"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "started_at",
+          "ended_at",
+          "failed_steps"
+        ],
+        "title": "EndedRun",
+        "type": "object"
+      },
       "EnrollRequest": {
         "description": "Agent enroll request \u2014 consumes a one-time enrollment code.\n\n``machine_id`` is optional and, when supplied, must match the machine\nthe enrollment code belongs to (a sanity binding the agent can assert).\n``hostname`` lets the agent report/refresh its hostname at enroll time.\n``coord_device_id`` is the agent's device id in coord's registry\n(``coord.devices.device_id``) \u2014 persisted as the P3 devenv\u2194coord\nbridge when supplied.",
         "properties": {
@@ -25165,29 +25251,6 @@
         "title": "ExecutionRunDetailWithReason",
         "type": "object"
       },
-      "ExecutionRunListResponse": {
-        "description": "Paginated list of execution runs.",
-        "properties": {
-          "pagination": {
-            "$ref": "#/components/schemas/qontinui_schemas__api__execution__Pagination",
-            "description": "Pagination info"
-          },
-          "runs": {
-            "description": "List of runs",
-            "items": {
-              "$ref": "#/components/schemas/ExecutionRunResponse"
-            },
-            "title": "Runs",
-            "type": "array"
-          }
-        },
-        "required": [
-          "runs",
-          "pagination"
-        ],
-        "title": "ExecutionRunListResponse",
-        "type": "object"
-      },
       "ExecutionRunResponse": {
         "description": "Response for execution run creation/retrieval.",
         "properties": {
@@ -25280,6 +25343,172 @@
           "created_at"
         ],
         "title": "ExecutionRunResponse",
+        "type": "object"
+      },
+      "ExecutionRunSummary": {
+        "description": "An execution run in a list, with what was counted in its records.",
+        "properties": {
+          "created_at": {
+            "description": "Record creation time (UTC)",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Duration in seconds",
+            "title": "Duration Seconds"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "End time (UTC)",
+            "title": "Ended At"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the run stopped, as reported when it ended",
+            "title": "Error Message"
+          },
+          "execution_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The recorded execution mode; mock and screenshot are simulated",
+            "title": "Execution Mode"
+          },
+          "first_failed_step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FailedStep"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first step that failed"
+          },
+          "id": {
+            "description": "Execution run ID",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "issue_count": {
+            "description": "Issues reported for the run",
+            "title": "Issue Count",
+            "type": "integer"
+          },
+          "project_id": {
+            "description": "Project ID",
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "run_name": {
+            "description": "Name of the run",
+            "title": "Run Name",
+            "type": "string"
+          },
+          "run_type": {
+            "$ref": "#/components/schemas/RunType",
+            "description": "Type of execution run"
+          },
+          "runner_metadata": {
+            "$ref": "#/components/schemas/RunnerMetadata",
+            "description": "Runner environment info"
+          },
+          "started_at": {
+            "description": "Start time (UTC)",
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatus",
+            "description": "Current status"
+          },
+          "steps": {
+            "$ref": "#/components/schemas/RunStepCounts",
+            "description": "How its steps ended"
+          },
+          "workflow_metadata": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExecutionWorkflowMetadata"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Workflow info"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "run_type",
+          "run_name",
+          "status",
+          "started_at",
+          "runner_metadata",
+          "created_at",
+          "steps",
+          "issue_count",
+          "error_message",
+          "first_failed_step",
+          "execution_mode"
+        ],
+        "title": "ExecutionRunSummary",
+        "type": "object"
+      },
+      "ExecutionRunSummaryListResponse": {
+        "description": "A page of execution runs.",
+        "properties": {
+          "pagination": {
+            "$ref": "#/components/schemas/qontinui_schemas__api__execution__Pagination",
+            "description": "Pagination info"
+          },
+          "runs": {
+            "description": "List of runs",
+            "items": {
+              "$ref": "#/components/schemas/ExecutionRunSummary"
+            },
+            "title": "Runs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "runs",
+          "pagination"
+        ],
+        "title": "ExecutionRunSummaryListResponse",
         "type": "object"
       },
       "ExecutionScreenshotResponse": {
@@ -27045,6 +27274,109 @@
           }
         },
         "title": "ExtractionSessionUpdate",
+        "type": "object"
+      },
+      "FailedStep": {
+        "description": "The first step of a run that failed.",
+        "properties": {
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it failed, if recorded",
+            "title": "Error Message"
+          },
+          "name": {
+            "description": "Name of the step",
+            "title": "Name",
+            "type": "string"
+          },
+          "number": {
+            "description": "Position in the run, counted from 1",
+            "title": "Number",
+            "type": "integer"
+          },
+          "type": {
+            "description": "Type of the step",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "name",
+          "type",
+          "error_message"
+        ],
+        "title": "FailedStep",
+        "type": "object"
+      },
+      "FailingStep": {
+        "description": "A step that failed in the last ended runs of its automation.",
+        "properties": {
+          "action_name": {
+            "description": "Name of the step",
+            "title": "Action Name",
+            "type": "string"
+          },
+          "action_type": {
+            "description": "Type of the step",
+            "title": "Action Type",
+            "type": "string"
+          },
+          "failed_in_last_run": {
+            "description": "Whether it failed in the last ended run",
+            "title": "Failed In Last Run",
+            "type": "boolean"
+          },
+          "last_failure": {
+            "$ref": "#/components/schemas/LastFailure",
+            "description": "The last time it failed"
+          },
+          "runs_failed": {
+            "description": "Runs in which the step failed",
+            "title": "Runs Failed",
+            "type": "integer"
+          },
+          "runs_tried": {
+            "description": "Runs in which the step was tried",
+            "title": "Runs Tried",
+            "type": "integer"
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Workflow ID, if one was recorded",
+            "title": "Workflow Id"
+          },
+          "workflow_name": {
+            "description": "Name in the newest run",
+            "title": "Workflow Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow_id",
+          "workflow_name",
+          "action_name",
+          "action_type",
+          "runs_tried",
+          "runs_failed",
+          "failed_in_last_run",
+          "last_failure"
+        ],
+        "title": "FailingStep",
         "type": "object"
       },
       "FeedbackResponse": {
@@ -33899,6 +34231,48 @@
         ],
         "title": "LabelKind",
         "type": "string"
+      },
+      "LastFailure": {
+        "description": "The last time a step failed.",
+        "properties": {
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it failed, if recorded",
+            "title": "Error Message"
+          },
+          "run_id": {
+            "description": "The run it failed in",
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "started_at": {
+            "description": "Start of that run (UTC)",
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "step_number": {
+            "description": "Position in the run, counted from 1",
+            "title": "Step Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run_id",
+          "started_at",
+          "step_number",
+          "error_message"
+        ],
+        "title": "LastFailure",
+        "type": "object"
       },
       "LaterReportNotice": {
         "description": "D7: a later report exists without readable rows, so this verdict may be\nout of date.",
@@ -53753,6 +54127,39 @@
         ],
         "title": "RunStatus",
         "type": "string"
+      },
+      "RunStepCounts": {
+        "description": "How the steps of a run ended. The last three add up to the total.",
+        "properties": {
+          "failed": {
+            "description": "Steps that failed, timed out or broke off",
+            "title": "Failed",
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "Steps that were skipped or have not begun",
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "succeeded": {
+            "description": "Steps that succeeded",
+            "title": "Succeeded",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Steps recorded for the run",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "succeeded",
+          "failed",
+          "skipped"
+        ],
+        "title": "RunStepCounts",
+        "type": "object"
       },
       "RunType": {
         "description": "Type of execution run.",
@@ -102338,7 +102745,7 @@
     },
     "/api/v1/execution/analytics/reliability": {
       "get": {
-        "description": "Get reliability statistics for actions to identify flaky tests.",
+        "description": "List the steps that failed in the last ended runs of their automation, those that failed in the last run first.",
         "operationId": "api_v1_execution_analytics_reliability_get",
         "parameters": [
           {
@@ -102354,45 +102761,45 @@
             }
           },
           {
-            "description": "Filter by run type",
+            "description": "Filter by workflow ID",
             "in": "query",
-            "name": "run_type",
+            "name": "workflow_id",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "$ref": "#/components/schemas/RunType"
+                  "type": "string"
                 },
                 {
                   "type": "null"
                 }
               ],
-              "description": "Filter by run type",
-              "title": "Run Type"
+              "description": "Filter by workflow ID",
+              "title": "Workflow Id"
             }
           },
           {
-            "description": "Number of days to analyze",
+            "description": "Ended runs of each automation to look at",
             "in": "query",
-            "name": "days",
+            "name": "runs",
             "required": false,
             "schema": {
-              "default": 30,
-              "description": "Number of days to analyze",
-              "maximum": 90,
+              "default": 10,
+              "description": "Ended runs of each automation to look at",
+              "maximum": 50,
               "minimum": 1,
-              "title": "Days",
+              "title": "Runs",
               "type": "integer"
             }
           },
           {
-            "description": "Number of actions to return",
+            "description": "Number of steps to return",
             "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
-              "default": 20,
-              "description": "Number of actions to return",
+              "default": 50,
+              "description": "Number of steps to return",
               "maximum": 100,
               "minimum": 1,
               "title": "Limit",
@@ -102406,9 +102813,9 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/ActionReliabilityStats"
+                    "$ref": "#/components/schemas/FailingStep"
                   },
-                  "title": "Response Get Reliability Stats Api V1 Execution Analytics Reliability Get",
+                  "title": "Response List Failing Steps Api V1 Execution Analytics Reliability Get",
                   "type": "array"
                 }
               }
@@ -102431,7 +102838,7 @@
             "CookieOrBearerScheme": []
           }
         ],
-        "summary": "Get action reliability stats",
+        "summary": "List the steps that fail",
         "tags": [
           "execution"
         ]
@@ -102658,6 +103065,25 @@
             }
           },
           {
+            "description": "Find this text in the title, description or state name",
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Find this text in the title, description or state name",
+              "title": "Search"
+            }
+          },
+          {
             "description": "Pagination offset",
             "in": "query",
             "name": "offset",
@@ -102826,7 +103252,7 @@
     },
     "/api/v1/execution/runs": {
       "get": {
-        "description": "List execution runs with optional filtering.",
+        "description": "List execution runs with optional filtering, each with what was counted in its steps and issues.",
         "operationId": "api_v1_execution_runs_get",
         "parameters": [
           {
@@ -102882,6 +103308,24 @@
               ],
               "description": "Filter by status",
               "title": "Status"
+            }
+          },
+          {
+            "description": "Filter by workflow ID from workflow_metadata",
+            "in": "query",
+            "name": "workflow_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by workflow ID from workflow_metadata",
+              "title": "Workflow Id"
             }
           },
           {
@@ -102973,7 +103417,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ExecutionRunListResponse"
+                  "$ref": "#/components/schemas/ExecutionRunSummaryListResponse"
                 }
               }
             },
@@ -103048,7 +103492,7 @@
     },
     "/api/v1/execution/runs/workflows": {
       "get": {
-        "description": "Get unique workflows with run counts.",
+        "description": "Get unique workflows with run counts and how their last runs ended.",
         "operationId": "api_v1_execution_runs_workflows_get",
         "parameters": [
           {
@@ -103070,8 +103514,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/AutomationSummary"
                   },
                   "title": "Response List Workflows Api V1 Execution Runs Workflows Get",
                   "type": "array"

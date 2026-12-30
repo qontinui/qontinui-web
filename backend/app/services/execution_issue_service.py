@@ -272,6 +272,7 @@ class ExecutionIssueService:
         status_filter: IssueStatus | None = None,
         issue_type: IssueType | None = None,
         source: IssueSource | None = None,
+        search: str | None = None,
         offset: int = 0,
         limit: int = 50,
     ) -> ExecutionIssueListResponse:
@@ -286,6 +287,7 @@ class ExecutionIssueService:
             status_filter: Optional filter by status
             issue_type: Optional filter by type
             source: Optional filter by source
+            search: Optional text to find in the title, description or state name
             offset: Pagination offset
             limit: Pagination limit
 
@@ -307,6 +309,7 @@ class ExecutionIssueService:
             status=model_status,
             issue_type=model_type,
             source=model_source,
+            search=search,
             offset=offset,
             limit=limit,
         )
