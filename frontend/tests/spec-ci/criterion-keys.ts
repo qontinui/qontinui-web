@@ -4,9 +4,8 @@
  * `@qontinui/ui-bridge-auto` ignores a query key it does not know, so a
  * misspelt key does not fail: the query just gets wider. Fifteen committed
  * criteria spelled `text_contains`, which the matcher reads as `textContains`.
- * Where that was the only key, the query was empty and matched the first
- * registered element; beside a `role` it matched the first element of that
- * role. Either way the check passed on any page with such an element (plan
+ * Beside an `id` the text went unchecked, beside a `role` the query matched the
+ * first element of that role, and alone it matched the first element (plan
  * 2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail,
  * Phase 4).
  */
@@ -98,6 +97,14 @@ function unreadKey(at: string, key: string): string {
   return `${at}: the matcher does not read "${key}"${spelling ? ` (use "${spelling}")` : ""}`;
 }
 
+/**
+ * An empty map or string, which every element satisfies: `textContains: ""` is
+ * in any text, and `attributes: {}` asks for nothing.
+ */
+function isEmptyValue(value: unknown): boolean {
+  return value === "" || (isObject(value) && Object.keys(value).length === 0);
+}
+
 /** A query on a bare DOM element: `parent`, `ancestor` or `hasChild`. */
 function checkRawQuery(query: unknown, at: string, problems: string[]): void {
   if (!isObject(query)) {
@@ -107,6 +114,9 @@ function checkRawQuery(query: unknown, at: string, problems: string[]): void {
   const keys = Object.keys(query);
   if (keys.length === 0) problems.push(`${at}: empty, so it matches anything`);
   for (const key of keys) {
+    if (isEmptyValue(query[key])) {
+      problems.push(`${at}: "${key}" is empty, so it excludes nothing`);
+    }
     if (!(RAW_ELEMENT_KEYS as readonly string[]).includes(key)) {
       problems.push(
         queryKind(key) === null
@@ -117,11 +127,16 @@ function checkRawQuery(query: unknown, at: string, problems: string[]): void {
   }
 }
 
-/** Every problem with one element query, each naming where it is. */
+/**
+ * Every problem with one element query, each naming where it is. `near` is read
+ * only at the top of a query that picks an element, never inside `and`, `or` or
+ * `not` nor in a query tested per element (`excludedElements`): `readsNear`.
+ */
 export function checkQuery(
   query: unknown,
   at: string,
-  problems: string[] = []
+  problems: string[] = [],
+  readsNear = true
 ): string[] {
   if (!isObject(query)) {
     problems.push(`${at}: not an element query`);
@@ -147,15 +162,22 @@ export function checkQuery(
     }
     filters++;
     const inner = `${at}.${key}`;
-    if (key === "parent" || key === "ancestor" || key === "hasChild") {
+    const isQuery = ["parent", "ancestor", "hasChild", "not"].includes(key);
+    if (!isQuery && isEmptyValue(value)) {
+      problems.push(`${at}: "${key}" is empty, so it excludes nothing`);
+    } else if (key === "near" && !readsNear) {
+      problems.push(`${at}: the matcher does not read "near" here`);
+    } else if (key === "parent" || key === "ancestor" || key === "hasChild") {
       checkRawQuery(value, inner, problems);
     } else if (key === "not") {
-      checkQuery(value, inner, problems);
+      checkQuery(value, inner, problems, false);
     } else if (key === "and" || key === "or") {
       if (!Array.isArray(value) || value.length === 0) {
         problems.push(`${inner}: not a list of element queries`);
       } else {
-        value.forEach((q, i) => checkQuery(q, `${inner}[${i}]`, problems));
+        value.forEach((q, i) =>
+          checkQuery(q, `${inner}[${i}]`, problems, false)
+        );
       }
     } else if (key === "near") {
       checkQuery(
@@ -173,6 +195,30 @@ export function checkQuery(
   return problems;
 }
 
+/** What `waitAfter` types the runtime knows; those that watch an element. */
+const WAIT_TYPES = ["idle", "time", "element", "vanish", "change", "stable"];
+const ELEMENT_WAITS = ["element", "vanish", "change", "stable"];
+
+/**
+ * A wait of an unknown type is dropped, and one that watches an element but
+ * names none returns at once: either way the transition passes unchecked.
+ */
+function checkWait(wait: unknown, at: string, problems: string[]): void {
+  if (wait === undefined) return;
+  const type = isObject(wait) ? wait.type : undefined;
+  if (!isObject(wait) || !WAIT_TYPES.includes(type as string)) {
+    problems.push(`${at}: the runtime has no wait of type "${String(type)}"`);
+    return;
+  }
+  if (wait.query !== undefined) {
+    checkQuery(wait.query, `${at}.query`, problems);
+  } else if (ELEMENT_WAITS.includes(type as string)) {
+    problems.push(
+      `${at}: a "${String(type)}" wait with no query waits for nothing`
+    );
+  }
+}
+
 function list(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
@@ -183,8 +229,8 @@ function named(value: unknown, i: number): string {
 
 /**
  * Every element query in `doc` the run hands the matcher, checked: assertion
- * criteria, `excludedElements`, action targets, `waitAfter` queries and explicit
- * settle anchors. Empty when the matcher reads all of them.
+ * criteria, `excludedElements`, `conditions`, action targets, `waitAfter` and
+ * explicit settle anchors. Empty when the matcher reads all of them.
  */
 export function specQueryProblems(doc: unknown): string[] {
   const problems: string[] = [];
@@ -202,7 +248,14 @@ export function specQueryProblems(doc: unknown): string[] {
       );
     });
     list(state.excludedElements).forEach((query, i) =>
-      checkQuery(query, `${at} excludedElements[${i}]`, problems)
+      checkQuery(query, `${at} excludedElements[${i}]`, problems, false)
+    );
+    list(state.conditions).forEach((condition, i) =>
+      checkQuery(
+        isObject(condition) ? condition.element : undefined,
+        `${at} conditions[${i}].element`,
+        problems
+      )
     );
   });
   list(doc.transitions).forEach((transition, t) => {
@@ -211,10 +264,7 @@ export function specQueryProblems(doc: unknown): string[] {
     list(transition.actions).forEach((action, i) => {
       if (!isObject(action)) return;
       checkQuery(action.target, `${at} actions[${i}].target`, problems);
-      const wait = action.waitAfter;
-      if (isObject(wait) && wait.query !== undefined) {
-        checkQuery(wait.query, `${at} actions[${i}].waitAfter.query`, problems);
-      }
+      checkWait(action.waitAfter, `${at} actions[${i}].waitAfter`, problems);
     });
   });
   const metadata = isObject(doc.metadata) ? doc.metadata : {};

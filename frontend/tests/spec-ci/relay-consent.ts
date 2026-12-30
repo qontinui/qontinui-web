@@ -59,14 +59,33 @@ export function withRegistration(heartbeat: string | null): string | null {
   });
 }
 
+/**
+ * Did a page answer this snapshot request just now? With no live answer the
+ * relay serves its last cached snapshot, still `success: true`, and says so in
+ * `_meta`.
+ */
+export function isLiveAnswer(ok: boolean, body: unknown): boolean {
+  const answer = body as {
+    success?: unknown;
+    _meta?: { fallback?: unknown };
+    data?: { _meta?: { fallback?: unknown } };
+  } | null;
+  return (
+    ok &&
+    answer?.success === true &&
+    answer._meta?.fallback !== true &&
+    answer.data?._meta?.fallback !== true
+  );
+}
+
 /** What one look at the relay from inside the page found. */
 export interface RelayReading {
   /** This tab's own id, or null when the bridge has not set one. */
   tabId: string | null;
   /** The id of the tab the relay sends commands to, or null when it has none. */
   primaryTabId: string | null;
-  /** Whether a command sent through the relay came back answered by a page. */
-  answered: boolean;
+  /** The relay's answer to a snapshot request, or null when none was sent. */
+  snapshot: { ok: boolean; body: unknown } | null;
 }
 
 /** Why the relay cannot drive this tab yet, or null when it can. */
@@ -77,7 +96,10 @@ export function relayGap(reading: RelayReading): string | null {
   }
   // The tab id outlives a navigation, so the listing alone can be the last
   // document's.
-  if (!reading.answered) return "the tab is listed but does not answer";
+  const { snapshot } = reading;
+  if (snapshot === null || !isLiveAnswer(snapshot.ok, snapshot.body)) {
+    return "the tab is listed but does not answer";
+  }
   return null;
 }
 
@@ -115,15 +137,18 @@ export async function readRelayInPage(): Promise<RelayReading> {
     (await listed.json())?.data?.tabs ?? [];
   const primaryTabId = tabs.find((t) => t.isPrimary)?.tabId ?? null;
   if (primaryTabId === null || primaryTabId !== tabId) {
-    return { tabId, primaryTabId, answered: false };
+    return { tabId, primaryTabId, snapshot: null };
   }
   const snapshot = await fetch("/api/ui-bridge/control/snapshot", {
     credentials: "include",
   });
-  const body = await snapshot.json();
+  const { success, _meta, data } = await snapshot.json();
   return {
     tabId,
     primaryTabId,
-    answered: snapshot.ok && body?.success !== false,
+    snapshot: {
+      ok: snapshot.ok,
+      body: { success, _meta, data: { _meta: data?._meta } },
+    },
   };
 }
