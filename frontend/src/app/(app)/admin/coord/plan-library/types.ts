@@ -228,7 +228,8 @@ export interface ReplacedEdgeClaim {
 export interface WorkArtifactEdge {
   id: string;
   from_id: string;
-  to_id: string;
+  /** `null` for an open `spawned_followup`: nothing owns the work yet. */
+  to_id: string | null;
   relation: string;
   note: string | null;
   created_by: string | null;

@@ -387,6 +387,22 @@ describe("ArtifactDetailPanel — a corrected edge says so", () => {
                 corrected_by: null,
                 corrected_reason: null,
               },
+              {
+                relation: "depends_on",
+                to_id: "art-9",
+                note: null,
+                corrected_at: "2026-08-10T12:00:00Z",
+                corrected_by: "agent-7",
+                corrected_reason: "wrong target",
+              },
+              {
+                relation: "authored_plan",
+                to_id: "art-2",
+                note: null,
+                corrected_at: null,
+                corrected_by: null,
+                corrected_reason: null,
+              },
             ],
           },
         ],
@@ -399,7 +415,40 @@ describe("ArtifactDetailPanel — a corrected edge says so", () => {
     expect(correction).toHaveTextContent(
       "Before: supersedes → no artifact — the earlier note"
     );
+    expect(correction).toHaveTextContent(
+      new Date("2026-08-11T00:00:00Z").toLocaleString()
+    );
+    expect(correction).toHaveTextContent(
+      "Before: depends_on → another artifact (itself a correction"
+    );
+    expect(correction).toHaveTextContent("by agent-7: wrong target)");
+    expect(correction).toHaveTextContent(
+      "Before: authored_plan → the same target"
+    );
     expect(screen.queryByTestId("edge-correction-plain")).toBeNull();
+  });
+
+  it("an open follow-up says it has no artifact, not an empty link", async () => {
+    renderDialog(
+      detail({
+        edges: [
+          {
+            ...edge,
+            id: "open",
+            to_id: null,
+            relation: "spawned_followup",
+            note: "surfaced work",
+            peer_kind: null,
+            peer_slug: null,
+            peer_title: null,
+          },
+        ],
+      })
+    );
+
+    const outgoing = await screen.findByTestId("edges-outgoing");
+    expect(outgoing).toHaveTextContent("No artifact yet");
+    expect(screen.queryByTestId("edge-peer-open")).toBeNull();
   });
 });
 
