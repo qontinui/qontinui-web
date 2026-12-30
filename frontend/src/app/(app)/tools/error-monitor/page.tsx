@@ -9,7 +9,6 @@ import {
   useRunnerHealth,
   useErrorMonitorEntries,
   useRunnerApi,
-  useDispatchRunnerApi,
   useRunnerPoll,
   useRunnerTarget,
 } from "@/lib/runner-api";
@@ -32,9 +31,7 @@ import {
   Filter,
   RefreshCw,
   ShieldAlert,
-  Wrench,
   FileText,
-  X,
 } from "lucide-react";
 
 // ============================================================================
@@ -66,9 +63,6 @@ const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
 
 export default function ErrorMonitorPage() {
   const runnerApi = useRunnerApi();
-  // Calls that START work go to the new-work target (explicit choice or
-  // coord's resolved pick); a refused call carries coord's outcome.
-  const { api: workApi, refusal: workRefusal } = useDispatchRunnerApi();
   const target = useRunnerTarget();
   const discoveredSpec = useDiscoveredSpec("error-monitor");
   usePageSpecs(
@@ -92,8 +86,6 @@ export default function ErrorMonitorPage() {
   const [showFilters, setShowFilters] = useState(false);
   const [acknowledgingId, setAcknowledgingId] = useState<number | null>(null);
   const [resolvingId, setResolvingId] = useState<number | null>(null);
-  const [fixLoading, setFixLoading] = useState(false);
-  const [fixError, setFixError] = useState<string | null>(null);
   const [_lastRefresh, setLastRefresh] = useState(new Date());
 
   // Auto-refresh. The cadence is re-evaluated every tick (never faster than
@@ -131,21 +123,6 @@ export default function ErrorMonitorPage() {
       // silent
     } finally {
       setResolvingId(null);
-    }
-  };
-
-  const handleFixErrors = async () => {
-    setFixLoading(true);
-    setFixError(null);
-    try {
-      await workApi.generateFixWorkflow();
-      refetch();
-    } catch (err) {
-      setFixError(
-        err instanceof Error ? err.message : "Failed to generate fix workflow"
-      );
-    } finally {
-      setFixLoading(false);
     }
   };
 
@@ -233,42 +210,6 @@ export default function ErrorMonitorPage() {
           )}
         </div>
         <div className="flex items-center gap-2">
-          {/* Fix Errors Button */}
-          {counts.unresolved > 0 && workRefusal && (
-            <span
-              className="max-w-[16rem] truncate text-xs text-text-muted"
-              title={workRefusal}
-              data-testid="fix-errors-refusal"
-            >
-              {workRefusal}
-            </span>
-          )}
-          {counts.unresolved > 0 && (
-            <Button
-              onClick={handleFixErrors}
-              disabled={fixLoading || workRefusal !== null}
-              title={workRefusal ?? undefined}
-              className={`font-semibold ${
-                counts.critical > 0
-                  ? "bg-red-600 hover:bg-red-700 text-white"
-                  : counts.error > 0
-                    ? "bg-amber-600 hover:bg-amber-700 text-white"
-                    : "bg-muted text-muted-foreground"
-              }`}
-            >
-              {fixLoading ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                  Generating Fix...
-                </>
-              ) : (
-                <>
-                  <Wrench className="w-4 h-4 mr-2" />
-                  Fix Errors ({counts.unresolved})
-                </>
-              )}
-            </Button>
-          )}
           <Button
             variant="ghost"
             size="sm"
@@ -287,24 +228,6 @@ export default function ErrorMonitorPage() {
       <main className="flex-1 overflow-y-auto p-6 max-w-5xl mx-auto space-y-6 w-full">
         {isOffline && (
           <RunnerPartialState message="Runner offline — this tool requires the runner for execution" />
-        )}
-
-        {/* Fix error */}
-        {fixError && (
-          <div className="flex items-center justify-between text-red-400 bg-red-950/20 border border-red-500/30 rounded-lg p-3">
-            <div className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4" />
-              <p className="text-sm">{fixError}</p>
-            </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-6 w-6 text-red-400"
-              onClick={() => setFixError(null)}
-            >
-              <X className="w-3.5 h-3.5" />
-            </Button>
-          </div>
         )}
 
         {/* Summary Cards */}
