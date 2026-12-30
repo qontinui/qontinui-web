@@ -1,25 +1,32 @@
 # Testing Dashboard
 
-A comprehensive testing dashboard for viewing historical test results, coverage trends, reliability metrics, and deficiency management in the Qontinui platform.
+Which of a project's automations need someone and why, every run they made, and the deficiencies they found.
 
 ## Directory Structure
 
 ```
 frontend/src/
 ├── app/(app)/testing/
-│   ├── page.tsx                    # Main testing dashboard
+│   ├── page.tsx                    # The dashboard: TestingDashboard
 │   ├── runs/
-│   │   ├── page.tsx                # All test runs list
+│   │   ├── page.tsx                # All runs: TestRunsList
 │   │   └── [id]/
 │   │       └── page.tsx            # Individual test run details
 │   └── deficiencies/
 │       └── page.tsx                # Deficiency management page
 ├── components/testing/
 │   ├── index.ts                    # Component exports
-│   ├── TestRunsList.tsx            # Paginated table of test runs
+│   ├── TestingDashboard.tsx        # The dashboard of both sets of pages
+│   ├── AutomationsOverview.tsx     # Which automations need someone, and why
+│   ├── RunMarks.tsx                # An automation's last ten runs as marks
+│   ├── FailingSteps.tsx            # The steps that fail, how often, with which error
+│   ├── TestRunsList.tsx            # Every run of a project, with filters
+│   ├── PagedList.tsx               # A list read page by page: filters, buttons, failures
+│   ├── paths.ts                    # The addresses of the two sets of pages
+│   ├── utils.tsx                   # How a run and an automation are judged
 │   ├── TestRunDetails.tsx          # Detailed view of a test run
 │   ├── RunOutcome.tsx              # How the steps ended, and why the run broke
-│   ├── RunStatusBadge.tsx          # The status a run reported
+│   ├── RunStatusBadge.tsx          # The status a run reported, coloured by runVerdict
 │   ├── RunLoadFailure.tsx          # Why a part of a run cannot be shown
 │   ├── ExportRunButton.tsx         # Saves a run as a file
 │   ├── StepMark.tsx                # The mark of one step's outcome
@@ -32,20 +39,27 @@ frontend/src/
 │   └── useTesting.ts               # React Query hooks for testing data
 └── services/
     ├── fetch-all-pages.ts          # Reads a paginated list to its end
+    ├── automation-overview.ts      # Automations and failing steps
     ├── test-run-steps.ts           # What the outcome of a step means
     └── testing-service.ts          # API service for testing endpoints
 ```
 
 ## Features
 
-### 1. Test Runs Dashboard
+### 1. Dashboard
 
-- **Paginated List**: View all test runs, newest first, filtered by status
-- **Status Indicators**: The status each run reported; "Completed" says that a run ended, not that it passed
-- **Start and Duration**: When each run started and how long it took
-- **Export Functionality**: Export a test run as JSON
+- **One sentence**: "2 of 7 automations need you.", with those that have not run for longer than usual
+- **One row for each automation**: how its last run ended and why, and its last ten runs as marks
+- **Steps that fail**: in how many of the last ten runs, when last, and with which error
+- **Left open**: reads itself again every 30 seconds while a run is going, otherwise every five minutes
 
-The API sends no counts and no coverage with a list of runs. They are on the page of the run.
+A run did its job when it ended as completed and none of its steps failed. `runVerdict`, `isLate` and `isUnused` in `components/testing/utils.tsx` hold the rules.
+
+### All runs
+
+- Every run of every type, newest first, with its status, "1 failed of 12" and the reason
+- Filters for automation, type and status
+- Export of each run as JSON
 
 ### 2. Test Run Details
 
@@ -56,22 +70,7 @@ The API sends no counts and no coverage with a list of runs. They are on the pag
 - **Error Messages**: The error of each failed step, or why the run stopped
 - **Failed Reads**: What could not be read and why, with a button to read it again
 
-### 3. Coverage Trends
-
-- **Line Chart**: Interactive chart showing coverage over time
-- **Multiple Metrics**: Coverage %, states covered, test run count
-- **Date Range Filtering**: View trends for specific periods
-- **Summary Statistics**: Average coverage, total runs, latest coverage
-
-### 4. Reliability Statistics
-
-- **Overall Success Rate**: Aggregate success metrics
-- **Most Reliable Transitions**: Top performing transitions
-- **Least Reliable Transitions**: Problematic transitions needing attention
-- **State Reliability**: Per-state success rates and visit counts
-- **Average Transition Time**: Performance metrics
-
-### 5. State Graph Visualization
+### 3. State Graph Visualization
 
 - **Interactive Graph**: Visual representation of state transitions
 - **Color-Coded Nodes**: Success rates indicated by color
@@ -80,7 +79,7 @@ The API sends no counts and no coverage with a list of runs. They are on the pag
 - **MiniMap**: Navigate large graphs easily
 - **Statistics**: Total states, transitions, and average success rate
 
-### 6. Deficiency Management
+### 4. Deficiency Management
 
 - **Filterable List**: Filter by severity, status, and search
 - **Status Updates**: Update deficiency status (open, in progress, resolved, won't fix)
@@ -91,21 +90,23 @@ The API sends no counts and no coverage with a list of runs. They are on the pag
 
 ## Components
 
+### TestingDashboard
+
+**Props:**
+
+- `projectId: string | null` - The project
+- `paths: TestingPaths` - `globalPaths` or `projectPaths` of `paths.ts`
+
 ### TestRunsList
 
 **Props:**
 
-- `projectId?: string` - Filter by project
-- `workflowId?: string` - Filter by workflow
+- `projectId: string` - The project; another one starts the list anew
+- `runHref: (runId: string) => string` - The page of a run
 
-**Features:**
+### PagedList
 
-- Columns: status, workflow, started, duration
-- Newest run first
-- Pagination (10 items per page)
-- Status filtering (all, completed, failed, running)
-- Export individual runs
-- Click to view details
+What a list does with its rows when another page is read, a read fails or a page is empty. The caller keeps the filters and the page, and hands over a read with `last`, as `useTestRuns` returns it.
 
 ### TestRunDetails
 
@@ -151,36 +152,6 @@ The API sends no counts and no coverage with a list of runs. They are on the pag
 - Reproduction steps
 - Error messages
 
-### CoverageTrendChart
-
-**Props:**
-
-- `projectId: string` - Project to show trends for
-- `startDate?: string` - Start date filter
-- `endDate?: string` - End date filter
-
-**Features:**
-
-- Multi-line chart (coverage, states, runs)
-- Interactive tooltips
-- Date range filtering
-- Summary statistics
-
-### ReliabilityStats
-
-**Props:**
-
-- `projectId: string` - Project to show stats for
-- `workflowId?: string` - Optional workflow filter
-
-**Features:**
-
-- Overall success rate
-- Top 5 most reliable transitions
-- Top 5 least reliable transitions
-- State reliability table
-- Average transition times
-
 ### StateGraphVisualization
 
 **Props:**
@@ -202,9 +173,21 @@ The API sends no counts and no coverage with a list of runs. They are on the pag
 
 All hooks use `@tanstack/react-query` for caching and state management:
 
-### useTestRuns(filters?: TestRunFilters)
+### useTestRuns(filters)
 
-Fetch paginated list of test runs with optional filters.
+Read one page of the runs of a project. `last` is the answer of the last read that worked, also of another page or filter.
+
+### useAutomations(projectId, isLive?)
+
+Read the automations of a project and how their last runs ended.
+
+### useFailingSteps(projectId, interval)
+
+Read the steps that failed in the last ten runs of their automation.
+
+### useOpenDeficiencyCount(projectId, interval)
+
+Count the open deficiencies of a project.
 
 ### useTestRunOverview(id: string)
 
@@ -230,14 +213,6 @@ Fetch paginated list of deficiencies with optional filters.
 
 Mutation hook to update deficiency status and details.
 
-### useCoverageTrends(projectId, startDate?, endDate?, enabled?)
-
-Fetch coverage trends over time for a project.
-
-### useReliabilityStats(projectId, workflowId?, enabled?)
-
-Fetch reliability statistics for a project/workflow.
-
 ### useStateGraph(projectId, workflowId, enabled?)
 
 Fetch state graph data for visualization.
@@ -259,6 +234,8 @@ store; no `/api/v1/testing/*` route backs it:
 
 - `GET /api/v1/execution/runs` - List test runs (with filters), at most 100
   to a request
+- `GET /api/v1/execution/runs/workflows` - The automations, with how their last
+  runs ended
 - `GET /api/v1/execution/runs/:id` - Get a test run: its counts are in `stats`,
   its coverage in `coverage`
 - `GET /api/v1/execution/runs/:id/actions` - Get its steps, at most 500 to a
@@ -279,8 +256,7 @@ ends.
 
 ### Analytics
 
-- `GET /api/v1/execution/analytics/trends` - Get coverage trends
-- `GET /api/v1/execution/analytics/reliability` - Get reliability statistics
+- `GET /api/v1/execution/analytics/reliability` - The steps that fail
 - The state graph is built client-side from recent runs' actions (`getStateGraph`)
 
 ## Styling
@@ -311,7 +287,6 @@ Query parameters:
 
 - `?project=:id` - Filter by project
 - `?run=:id` - Filter by test run
-- `?workflow=:id` - Filter by workflow
 
 The page of a run needs none of them: the run says which project it belongs to.
 
@@ -320,7 +295,6 @@ The page of a run needs none of them: the run says which project it belongs to.
 - `@tanstack/react-query` - Data fetching and caching
 - `@xyflow/react` - State graph visualization
 - `dagre` - Graph layout algorithm
-- `recharts` - Coverage trend charts
 - `date-fns` - Date formatting
 - `lucide-react` - Icons
 - `sonner` - Toast notifications
@@ -328,20 +302,17 @@ The page of a run needs none of them: the run says which project it belongs to.
 ## Usage Example
 
 ```tsx
-import {
-  TestRunsList,
-  CoverageTrendChart,
-  ReliabilityStats,
-} from "@/components/testing";
+import { TestRunsList } from "@/components/testing";
 
 function MyTestingPage() {
   const projectId = "project-123";
 
   return (
     <div>
-      <TestRunsList projectId={projectId} />
-      <CoverageTrendChart projectId={projectId} />
-      <ReliabilityStats projectId={projectId} />
+      <TestRunsList
+        projectId={projectId}
+        runHref={(id) => `/testing/runs/${id}`}
+      />
     </div>
   );
 }
@@ -352,8 +323,6 @@ function MyTestingPage() {
 - Real-time test run updates via WebSockets
 - Deficiency assignment to team members
 - Comments/discussion on deficiencies
-- Test run comparison
-- Trend analysis and predictions
 - Automated deficiency categorization
 - Integration with issue tracking systems
 - PDF report generation
