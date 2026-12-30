@@ -8,12 +8,15 @@
 import {
   deviceNames,
   deviceStanding,
+  hasConnected,
   joinNames,
+  refusalText,
   workspaceName,
 } from "@/lib/account-workspaces";
-import type {
-  AccountWorkspace,
-  AccountWorkspaceWrite,
+import {
+  accountWorkspacesErrorCode,
+  type AccountWorkspace,
+  type AccountWorkspaceWrite,
 } from "@/lib/api/operations/accountWorkspaces";
 
 export interface NoticeText {
@@ -98,16 +101,33 @@ export function acceptedNotice(name: string, reread: Reread): NoticeText {
       };
 }
 
+/** Tokens already handed out outlive the withdraw. */
+export const ACCESS_ENDS =
+  "Access already given to a computer can take up to 4 hours to end.";
+
+/** `w` is the workspace as the dialog last showed it. */
 export function withdrawnNotice(
   w: AccountWorkspace,
   write: AccountWorkspaceWrite
 ): NoticeText {
   const name = workspaceName(w);
-  const gone = deviceNames(w, write.unbound_device_ids);
+  // Coord names only the computers whose own link it removed. One that was
+  // connected through its home alone is cut off all the same.
+  const cut = w.devices
+    .filter((d) => d.connected)
+    .map((d) => d.device_id)
+    .filter((id) => !write.still_home_device_ids.includes(id));
+  const gone = deviceNames(w, [
+    ...new Set([...write.unbound_device_ids, ...cut]),
+  ]);
   const stays = deviceNames(w, write.still_home_device_ids);
-  const text = [`${name} can no longer use your computers.`];
+  const text = [`${name} is no longer allowed to use your computers.`];
   if (gone.length > 0) text.push(`Disconnected: ${joinNames(gone)}.`);
-  else if (stays.length === 0) text.push("None of them was connected.");
+  if (gone.length === 0 && stays.length === 0) {
+    text.push("None of them was connected.");
+  } else {
+    text.push(ACCESS_ENDS);
+  }
   if (stays.length === 0) return { tone: "success", text: text.join(" ") };
   text.push(
     `Still listed in ${name}: ${joinNames(stays)}, because it is the only workspace ${
@@ -119,13 +139,26 @@ export function withdrawnNotice(
   return { tone: "warning", text: text.join(" ") };
 }
 
+/** A choice that certainly changed nothing. */
+export function refusedNotice(accepted: boolean, err: unknown): NoticeText {
+  // Refused to a former member only when there is nothing left to stop.
+  return !accepted &&
+    accountWorkspacesErrorCode(err) === "tenant_membership_required"
+    ? {
+        tone: "success",
+        text: "There was nothing left to stop. You are no longer a member of this workspace, and it is not connected to your computers.",
+      }
+    : { tone: "failure", text: refusalText(err) };
+}
+
 /**
  * Whether the list shows the choice in effect.
  *
  * A withdraw is recognised by what it does. The state alone cannot say: a
  * workspace never accepted has no yes to take back, and reads the same after.
  * One the user is no longer a member of is listed only while there is something
- * left to stop, so for a withdraw its absence is the answer.
+ * left to stop, so for a withdraw its absence is the answer. A yes that expired
+ * is still on record until it is taken back.
  */
 export function showsChoice(
   accepted: boolean,
@@ -136,7 +169,8 @@ export function showsChoice(
   return (
     row.state !== "live" &&
     row.state !== "membership_ended" &&
-    !row.devices.some((d) => d.connected)
+    (row.accepted_at === null || row.withdrawn_at !== null) &&
+    !hasConnected(row)
   );
 }
 

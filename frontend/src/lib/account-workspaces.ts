@@ -44,6 +44,11 @@ export function needsAnswer(w: AccountWorkspace): boolean {
   return w.state === "awaiting_acceptance" || w.state === "lapsed";
 }
 
+/** Whether the workspace can reach any of the user's computers right now. */
+export function hasConnected(w: AccountWorkspace): boolean {
+  return w.devices.some((d) => d.connected);
+}
+
 /** Those waiting for an answer first, then those that may be in use, then the rest. */
 export function sortWorkspaces(
   workspaces: readonly AccountWorkspace[]

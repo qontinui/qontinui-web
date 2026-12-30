@@ -593,7 +593,9 @@ describe("while a choice is under way", () => {
       fireEvent.click(await confirmButton(accepted ? undefined : "Stop using"));
       expect(dialog).toHaveAttribute("data-state", "closed");
       expect(dialog.textContent).toBe(text);
-      await screen.findByText(accepted ? /now allowed/ : /no longer use/);
+      await screen.findByText(
+        accepted ? /now allowed/ : /no longer allowed to use/
+      );
       expect(dialog).toBeInTheDocument();
       expect(dialog.textContent).toBe(text);
     }
@@ -896,11 +898,37 @@ describe("a choice whose answer was lost", () => {
     expect(await screen.findByText(/not saved so far/)).toBeInTheDocument();
   });
 
-  it("a withdraw is not called saved while a computer is still connected", async () => {
-    // No yes was ever given here, so the state reads the same before and after.
-    const handConnected = workspace({
-      devices: [device("studio", { bound: true })],
+  it("a withdraw is not called saved while an expired yes is on record", async () => {
+    const lapsed = {
+      state: "lapsed",
+      accepted_at: "2026-12-01T10:00:00Z",
+      devices: [device("studio")],
+    };
+    script({
+      reads: [
+        listing(
+          workspace({
+            ...lapsed,
+            devices: [device("studio", { connected: true })],
+          })
+        ),
+        listing(workspace(lapsed)),
+      ],
+      writes: [new TypeError("Failed to fetch")],
     });
+    show();
+    await withdraw();
+    await waitFor(() => expect(gets()).toBe(2));
+    await pass(7_100);
+    expect(await screen.findByText(/not saved so far/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["bound there", { bound: true }],
+    ["homed there", { connected: true }],
+  ])("a withdraw is not called saved while one is %s", async (_l, over) => {
+    // No yes was ever given here, so the state reads the same before and after.
+    const handConnected = workspace({ devices: [device("studio", over)] });
     script({
       reads: [listing(handConnected)],
       writes: [new TypeError("Failed to fetch")],
@@ -950,7 +978,9 @@ describe("withdrawing", () => {
     show();
     await withdraw();
     expect(
-      await screen.findByText(/Disconnected: studio and laptop\.$/)
+      await screen.findByText(
+        /Disconnected: studio and laptop\. Access already given .* 4 hours/
+      )
     ).toBeInTheDocument();
     expect(JSON.parse(puts()[0]![1].body)).toEqual({ accepted: false });
     expect(await screen.findByText("Not in use")).toBeInTheDocument();
@@ -971,7 +1001,7 @@ describe("withdrawing", () => {
     await withdraw();
     const said = await screen.findByText(/Still listed in Acme Ops: studio/);
     expect(said.textContent).toContain(
-      "Disconnected: studio and 1 other computer."
+      "Disconnected: studio, laptop and 1 other computer."
     );
     expect(container.textContent).not.toMatch(ANY_UUID);
   });
@@ -991,6 +1021,45 @@ describe("withdrawing", () => {
     await withdraw();
     const said = await screen.findByText(/Still listed in Acme Ops: studio/);
     expect(said.textContent).not.toContain("None of them was connected");
+  });
+
+  it("names a computer that was connected through its home alone", async () => {
+    const homed = workspace({
+      devices: [device("studio", { connected: true }), device("spare")],
+    });
+    script({
+      reads: [listing(homed), listing(workspace())],
+      writes: [
+        written({ state: "awaiting_acceptance", unbound_device_ids: [] }),
+      ],
+    });
+    show();
+    await withdraw();
+    expect(
+      await screen.findByText(/Disconnected: studio\. /)
+    ).toBeInTheDocument();
+  });
+
+  it("says a former member had nothing left to stop", async () => {
+    script({
+      reads: [listing(ENDED), listing()],
+      writes: [json({ error: "tenant_membership_required" }, 403)],
+    });
+    show();
+    await withdraw();
+    expect(
+      await screen.findByText(/There was nothing left to stop/)
+    ).toBeInTheDocument();
+  });
+
+  it("the dialog follows a membership that ends while it is open", async () => {
+    script({ reads: [listing(LIVE), listing(ENDED)] });
+    const { client } = show();
+    fireEvent.click(await stopButton());
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("You stay a member");
+    await readAgain(client);
+    expect(dialog.textContent).toContain("You are no longer a member");
   });
 
   it("a refused withdraw says nothing changed and stays in use", async () => {
@@ -1034,4 +1103,80 @@ describe("a workspace the user is no longer a member of", () => {
     );
     expect(await stopButton()).toBeEnabled();
   });
+});
+
+describe("a computer connected without a yes in effect", () => {
+  // Homed there, not bound: `connected` alone must be enough.
+  const devices = [device("studio", { connected: true })];
+
+  it.each([
+    ["awaiting_acceptance", "Waiting for you", /already connected to/],
+    ["lapsed", "Waiting for you", /already connected to/],
+    ["withdrawn", "Off, but connected", /connected to at least one .* again/],
+    ["membership_start_unknown", "Needs a role", /still connected to/],
+    ["something_new", "Unknown", /can't tell/],
+  ])("%s says so and can be stopped", async (state, badge, text) => {
+    script({ reads: [listing(workspace({ state, devices }))] });
+    show();
+    const row = await card();
+    expect(within(row).getByText(badge)).toBeInTheDocument();
+    expect(row.textContent).toMatch(text);
+    expect(await stopButton()).toBeEnabled();
+  });
+
+  it("with no role, the dialog does not promise a way back", async () => {
+    script({
+      reads: [
+        listing(workspace({ state: "membership_start_unknown", devices })),
+      ],
+    });
+    show();
+    fireEvent.click(await stopButton());
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("administrators gives you one");
+    expect(dialog.textContent).not.toContain("at any time");
+  });
+
+  it("is not watched for a connection it already has", async () => {
+    const live = workspace({
+      state: "live",
+      devices: [device("studio", { connected: true, bindable: true })],
+    });
+    script({
+      reads: [listing(workspace()), listing(live)],
+      writes: [
+        json({
+          tenant_id: ACME,
+          state: "live",
+          unbound_device_ids: [],
+          still_home_device_ids: [],
+        }),
+      ],
+    });
+    show();
+    await accept();
+    await screen.findByText(/now allowed/);
+    const before = gets();
+    await pass(31_000);
+    expect(gets()).toBe(before);
+  });
+});
+
+describe("a list this page cannot trust", () => {
+  it.each(["connected", "paired", "bound"])(
+    "a computer without `%s` is unknown, not disconnected",
+    async (field) => {
+      const { [field]: _left, ...rest } = device("studio") as unknown as Record<
+        string,
+        unknown
+      >;
+      script({
+        reads: [json({ tenants: [{ ...workspace(), devices: [rest] }] })],
+      });
+      show();
+      expect(
+        await screen.findByText("We can't show your workspaces right now")
+      ).toBeInTheDocument();
+    }
+  );
 });

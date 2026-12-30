@@ -72,6 +72,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+function isTextOrNull(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
 function isDevice(value: unknown): value is AccountWorkspaceDevice {
   return (
     isRecord(value) &&
@@ -94,6 +98,8 @@ function isWorkspace(value: unknown): value is AccountWorkspace {
     typeof value.slug === "string" &&
     (value.display_name === null || typeof value.display_name === "string") &&
     typeof value.state === "string" &&
+    isTextOrNull(value.accepted_at) &&
+    isTextOrNull(value.withdrawn_at) &&
     Array.isArray(value.devices) &&
     value.devices.every(isDevice)
   );

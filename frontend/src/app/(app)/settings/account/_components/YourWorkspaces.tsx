@@ -38,9 +38,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAccountWorkspaces } from "@/hooks/useAccountWorkspaces";
 import {
   deviceStanding,
+  hasConnected,
   needsAnswer,
   readFailureText,
-  refusalText,
   sortWorkspaces,
   workspaceLabel,
   workspaceName,
@@ -55,9 +55,11 @@ import {
 } from "@/lib/api/operations/accountWorkspaces";
 import { AcceptWorkspaceDialog } from "./AcceptWorkspaceDialog";
 import {
+  ACCESS_ENDS,
   acceptedNotice,
   lostAnswerNotice,
   noticeIsCurrent,
+  refusedNotice,
   showsChoice,
   withdrawnNotice,
   workspaceBasis,
@@ -193,7 +195,7 @@ export function YourWorkspaces() {
       !write && !refused && reread.read && showsChoice(accepted, reread.row);
     if (accepted && foundSaved) watchForConnections();
     let said: NoticeText;
-    if (refused) said = { tone: "failure", text: refusalText(refused) };
+    if (refused) said = refusedNotice(accepted, refused);
     else if (!write) said = lostAnswerNotice(accepted, reread);
     else if (accepted) said = acceptedNotice(workspaceName(w), reread);
     else said = withdrawnNotice(w, write);
@@ -210,22 +212,23 @@ export function YourWorkspaces() {
     setLanding({ tenantId: id });
   };
 
-  // The computers as last read while the dialog is open, then as it closed.
-  const askedDevices =
-    (
-      (asking?.open && rowOf(data, asking.workspace.tenant_id)) ||
-      asking?.workspace
-    )?.devices ?? [];
+  // Its state and computers as last read while the dialog is open, then as it
+  // closed. The name stays the one that was asked about.
+  const askedNow =
+    (asking?.open && rowOf(data, asking.workspace.tenant_id)) ||
+    asking?.workspace;
+  const asked = asking &&
+    askedNow && {
+      ...asking.workspace,
+      state: askedNow.state,
+      devices: askedNow.devices,
+    };
   const closeDialog = (confirmed: boolean) => {
-    if (!asking?.open) return;
-    const { workspace, accepted } = asking;
-    setAsking({
-      open: false,
-      accepted,
-      workspace: { ...workspace, devices: askedDevices },
-    });
-    setLanding({ tenantId: workspace.tenant_id });
-    if (confirmed) void choose(workspace, accepted);
+    if (!asking?.open || !asked) return;
+    const { accepted } = asking;
+    setAsking({ open: false, accepted, workspace: asked });
+    setLanding({ tenantId: asked.tenant_id });
+    if (confirmed) void choose(asked, accepted);
   };
 
   const workspaces = data ? sortWorkspaces(data) : [];
@@ -243,8 +246,8 @@ export function YourWorkspaces() {
     (id) => !rowOf(data, id) && currentNotice(id)
   );
 
-  const askedLabel = asking ? workspaceLabel(asking.workspace) : "";
-  const leaving = askedDevices.filter((d) => d.connected);
+  const askedLabel = asked ? workspaceLabel(asked) : "";
+  const leaving = asked?.devices.filter((d) => d.connected) ?? [];
 
   return (
     <section
@@ -393,9 +396,11 @@ export function YourWorkspaces() {
           </span>
         }
         description={
-          asking?.workspace.state === "membership_ended"
+          asked?.state === "membership_ended"
             ? "It will not be able to use any of your computers. You are no longer a member, so you can only turn this back on if you are added again."
-            : "It will not be able to use any of your computers, including ones you add later. You stay a member, and you can turn this back on at any time."
+            : asked?.state === "membership_start_unknown"
+              ? "It will not be able to use any of your computers. You have no role in it, so you can only turn this back on once one of its administrators gives you one."
+              : "It will not be able to use any of your computers, including ones you add later. You stay a member, and you can turn this back on at any time."
         }
         confirmLabel="Stop using"
         onConfirm={() => closeDialog(true)}
@@ -413,9 +418,7 @@ export function YourWorkspaces() {
                 <li key={d.device_id}>{d.name}</li>
               ))}
             </ul>
-            <p className="text-muted-foreground">
-              Access already given to a computer can take up to 4 hours to end.
-            </p>
+            <p className="text-muted-foreground">{ACCESS_ENDS}</p>
           </>
         ) : (
           <p>None of your computers is connected to it right now.</p>
@@ -431,7 +434,11 @@ function StateBadge({ workspace: w }: { workspace: AccountWorkspace }) {
     case "live":
       return <Badge variant="success">In use</Badge>;
     case "withdrawn":
-      return <Badge variant="secondary">Not in use</Badge>;
+      return hasConnected(w) ? (
+        <Badge variant="warning">Off, but connected</Badge>
+      ) : (
+        <Badge variant="secondary">Not in use</Badge>
+      );
     case "membership_start_unknown":
       return <Badge variant="warning">Needs a role</Badge>;
     case "membership_ended":
@@ -444,24 +451,33 @@ function StateBadge({ workspace: w }: { workspace: AccountWorkspace }) {
 /** The one line saying where this workspace stands and what a yes does. */
 function explanation(w: AccountWorkspace): ReactNode {
   const name = workspaceName(w);
+  const already = hasConnected(w)
+    ? "It is already connected to at least one of your computers. "
+    : "";
   switch (w.state) {
     case "awaiting_acceptance":
-      return `You were added to this workspace. Accepting lets its team see all your computers, now and later, and run work on them. Accept only if you trust ${name}.`;
+      return `You were added to this workspace. ${already}Accepting lets its team see all your computers, now and later, and run work on them. Accept only if you trust ${name}.`;
     case "lapsed":
       // Only a yes given on this page or on a computer was the user's own.
       return `${
         w.accepted_via === "web" || w.accepted_via === "runner"
           ? "You accepted this before"
           : "This was turned on for you before"
-      }, but your role in the workspace has changed since. Accepting lets its team see all your computers, now and later, and run work on them.`;
+      }, but your role in the workspace has changed since. ${already}Accepting lets its team see all your computers, now and later, and run work on them.`;
     case "live":
       return null;
     case "withdrawn":
-      return "You turned this off for all your computers.";
+      // Connecting a computer by hand does not turn the workspace back on.
+      return hasConnected(w)
+        ? "You turned this off, but it is connected to at least one of your computers again. Stop using it to disconnect them."
+        : "You turned this off for all your computers.";
     case "membership_start_unknown":
+      if (hasConnected(w)) {
+        return "You have no role in this workspace, but it is still connected to at least one of your computers. Stop using it to disconnect them, or ask one of its administrators to give you a role.";
+      }
       return "You have no role in this workspace, so it cannot be turned on for your computers. Ask one of its administrators to give you a role, then come back here.";
     case "membership_ended":
-      return w.devices.some((d) => d.connected)
+      return hasConnected(w)
         ? "You are no longer a member of this workspace, but it is still connected to your computers. Stop using it to disconnect them."
         : "You are no longer a member of this workspace, but your earlier permission is still on record. Stop using it to take that back.";
     default:
@@ -492,9 +508,7 @@ function WorkspaceCard({
   // A computer can be connected without a yes here (someone connected it by
   // hand), so what is connected can always be disconnected.
   const canWithdraw =
-    w.state === "live" ||
-    w.state === "membership_ended" ||
-    w.devices.some((d) => d.connected);
+    w.state === "live" || w.state === "membership_ended" || hasConnected(w);
 
   return (
     <li
