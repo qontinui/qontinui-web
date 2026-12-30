@@ -47,6 +47,12 @@ failure, `summary.transitionPassRate` is passed / attempted, and the run lists t
 failures in its log, in a workflow warning and in the step summary
 (`transition-accounting.ts`).
 
+An action reaches the page through the UI Bridge relay, which a production build
+attaches only for a user who opted in to the co-pilot. The harness gives that
+consent in its own browser, only while a signed-in spec with transitions runs,
+and waits for the relay to attach; a relay that never does is a spec error naming
+it (`relay-consent.ts`).
+
 A spec whose element queries hold a key the matcher does not read (a misspelt
 `text_contains` for `textContains`) is a spec error naming the key and where it
 is: the matcher ignores such a key, which only widens the query
