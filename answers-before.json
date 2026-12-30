@@ -1,0 +1,111 @@
+{
+ "schema": "lane-resolution-answers/1",
+ "reviewer": "code-reviewer-subagent-of-7a498160-dc82-4a1d-84d0-6879367d5250",
+ "arm": "code-reviewer",
+ "answers": {
+  "8fba3cc4249eeb83": {
+   "verdict": "accept",
+   "landed_needs": "Thumbnails are made by png_thumbnail, which took away this module's use of Image.Resampling.",
+   "lane_needs": "Uploads are opened by open_upload, which took away this module's use of Image.open.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "none: with both uses gone the import is unused, which a linter reports (ruff F401) and no test does; HEAD has no other use of Image in the module"
+  },
+  "841aa3450b98b644": {
+   "verdict": "accept",
+   "landed_needs": "The execution thumbnail is made by png_thumbnail, so modes Pillow cannot shrink still get one.",
+   "lane_needs": "The uploaded bytes are opened by open_upload, so an over-limit image is refused before it is decoded.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_upload_image_decode.py::test_a_full_size_deep_execution_screenshot_gets_a_thumbnail (seen failing with png_thumbnail taken out) and backend/tests/test_image_decode_guard.py::test_only_the_guard_and_the_sniffer_open_images"
+  },
+  "5a00b8a88b974b59": {
+   "verdict": "accept",
+   "landed_needs": "Thumbnails are made by png_thumbnail, which took away this module's use of Image.Resampling.",
+   "lane_needs": "Uploads are opened by open_upload, which took away this module's use of Image.open.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "none: with both uses gone the import is unused, which a linter reports (ruff F401) and no test does; HEAD has no other use of Image in the module"
+  },
+  "982398d62aef92e0": {
+   "verdict": "accept",
+   "landed_needs": "save_png converts every mode PNG cannot hold through png_ready, not only I.",
+   "lane_needs": "Only the docstring changed: it no longer says that an uploaded 32-bit TIFF reaches this function, as TIFF is refused now.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_upload_image_decode.py::test_a_mode_png_cannot_store_is_converted and backend/tests/test_upload_image_decode.py::test_save_png_clips_a_32_bit_image_to_16_bits; the docstring has no test"
+  },
+  "30db962d9d853bb8": {
+   "verdict": "accept",
+   "landed_needs": "ImageCms is imported for the ICC profile tests.",
+   "lane_needs": "FastAPI, HTTPException and TestClient are imported for the over-limit route tests.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_upload_image_decode.py::test_an_rgb_image_keeps_its_profile and backend/tests/test_upload_image_decode.py::test_over_limit_project_image_is_refused"
+  },
+  "702e66df11d88f5e": {
+   "verdict": "accept",
+   "landed_needs": "png_thumbnail is imported for the thumbnail tests.",
+   "lane_needs": "permission_utils, process_uploaded_image and the helpers of the guard and sniffer tests are imported for the over-limit tests.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_upload_image_decode.py::test_every_pillow_mode_gets_a_thumbnail and backend/tests/test_upload_image_decode.py::test_over_limit_project_image_is_refused"
+  },
+  "da7dade9948bb15b": {
+   "verdict": "accept",
+   "landed_needs": "The execution upload becomes a helper that several tests call with their own content.",
+   "lane_needs": "The test uploads a 16-bit PNG in place of the 32-bit TIFF that is refused now; it stands below the helpers and calls this one.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_upload_image_decode.py::test_a_16_bit_execution_screenshot_gets_a_thumbnail"
+  },
+  "8e62578ffadd5564": {
+   "verdict": "accept",
+   "landed_needs": "The helper takes width, height and content from its caller.",
+   "lane_needs": "The upload is deep_pixels() at 5x1, which the 16-bit test now passes to the helper.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_upload_image_decode.py::test_a_16_bit_execution_screenshot_gets_a_thumbnail"
+  },
+  "2f6512ad146345bd": {
+   "verdict": "accept",
+   "landed_needs": "The helper asserts that a thumbnail was made and returns its key.",
+   "lane_needs": "The stored thumbnail holds DEEP_VALUES, which the 16-bit test now asserts on the returned key.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_upload_image_decode.py::test_a_16_bit_execution_screenshot_gets_a_thumbnail"
+  },
+  "0b2908c74a2aa93a": {
+   "verdict": "accept",
+   "landed_needs": "The capture upload becomes a helper that several tests call with their own content.",
+   "lane_needs": "The test uploads a 16-bit PNG in place of the 32-bit TIFF that is refused now; it stands below the helpers and calls this one.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_upload_image_decode.py::test_a_16_bit_capture_screenshot_gets_a_thumbnail"
+  },
+  "9b3d2eeded930010": {
+   "verdict": "accept",
+   "landed_needs": "The helper uploads the content its caller gives.",
+   "lane_needs": "The upload is a PNG named shot.png, as TIFF is refused now.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_upload_image_decode.py::test_a_16_bit_capture_screenshot_gets_a_thumbnail"
+  },
+  "3877eb670129e5fd": {
+   "verdict": "accept",
+   "landed_needs": "The helper returns the key, and a test for each service checks the thumbnail of a deep image through it.",
+   "lane_needs": "Those tests use a 16-bit PNG and expect DEEP_VALUES, because a 32-bit TIFF upload is refused; the clipping of mode I is tested on save_png directly.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_upload_image_decode.py::test_a_16_bit_execution_screenshot_gets_a_thumbnail, backend/tests/test_upload_image_decode.py::test_a_16_bit_capture_screenshot_gets_a_thumbnail and backend/tests/test_upload_image_decode.py::test_save_png_clips_a_32_bit_image_to_16_bits"
+  },
+  "c468a530e6b6c401": {
+   "verdict": "accept",
+   "landed_needs": "Every mode is saved and shrunk right: conversions, ICC profile, PA palette, and full-size images of more than 8 bits through both services.",
+   "lane_needs": "Every upload path refuses an over-limit image with the right answer and stores nothing; tests may not upload TIFF.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_upload_image_decode.py::test_a_full_size_deep_execution_screenshot_gets_a_thumbnail, backend/tests/test_upload_image_decode.py::test_a_full_size_deep_capture_screenshot_gets_a_thumbnail, backend/tests/test_upload_image_decode.py::test_a_large_palette_image_with_alpha_keeps_its_colours and backend/tests/test_upload_image_decode.py::test_over_limit_capture_screenshot_is_refused"
+  }
+ }
+}

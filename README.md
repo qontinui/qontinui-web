@@ -21,16 +21,16 @@ Checks from qontinui-claude-config `unknown`.
 
 | # | Id | Kind | Plan | Place | Answer |
 |---|---|---|---|---|---|
-| [1](items/001-8fba3cc4249eeb83.md) | `8fba3cc4249eeb83` | outside | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/app/services/execution_screenshot_service.py`:13 | open: no answer |
-| [2](items/002-841aa3450b98b644.md) | `841aa3450b98b644` | conflict | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/app/services/execution_screenshot_service.py`:138 | open: no answer |
-| [3](items/003-5a00b8a88b974b59.md) | `5a00b8a88b974b59` | outside | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/app/services/screenshot_storage_service.py`:14 | open: no answer |
-| [4](items/004-982398d62aef92e0.md) | `982398d62aef92e0` | conflict | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/app/utils/png_save.py`:66 | open: no answer |
-| [5](items/005-30db962d9d853bb8.md) | `30db962d9d853bb8` | conflict | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/tests/test_upload_image_decode.py`:27 | open: no answer |
-| [6](items/006-702e66df11d88f5e.md) | `702e66df11d88f5e` | conflict | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/tests/test_upload_image_decode.py`:60 | open: no answer |
-| [7](items/007-da7dade9948bb15b.md) | `da7dade9948bb15b` | conflict | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/tests/test_upload_image_decode.py`:233 | open: no answer |
-| [8](items/008-8e62578ffadd5564.md) | `8e62578ffadd5564` | conflict | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/tests/test_upload_image_decode.py`:246 | open: no answer |
-| [9](items/009-2f6512ad146345bd.md) | `2f6512ad146345bd` | conflict | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/tests/test_upload_image_decode.py`:250 | open: no answer |
-| [10](items/010-0b2908c74a2aa93a.md) | `0b2908c74a2aa93a` | conflict | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/tests/test_upload_image_decode.py`:254 | open: no answer |
-| [11](items/011-9b3d2eeded930010.md) | `9b3d2eeded930010` | conflict | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/tests/test_upload_image_decode.py`:266 | open: no answer |
-| [12](items/012-3877eb670129e5fd.md) | `3877eb670129e5fd` | conflict | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/tests/test_upload_image_decode.py`:268 | open: no answer |
-| [13](items/013-c468a530e6b6c401.md) | `c468a530e6b6c401` | conflict | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/tests/test_upload_image_decode.py`:302 | open: no answer |
+| [1](items/001-8fba3cc4249eeb83.md) | `8fba3cc4249eeb83` | outside | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/app/services/execution_screenshot_service.py`:13 | accepted |
+| [2](items/002-841aa3450b98b644.md) | `841aa3450b98b644` | conflict | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/app/services/execution_screenshot_service.py`:138 | accepted |
+| [3](items/003-5a00b8a88b974b59.md) | `5a00b8a88b974b59` | outside | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/app/services/screenshot_storage_service.py`:14 | accepted |
+| [4](items/004-982398d62aef92e0.md) | `982398d62aef92e0` | conflict | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/app/utils/png_save.py`:66 | accepted |
+| [5](items/005-30db962d9d853bb8.md) | `30db962d9d853bb8` | conflict | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/tests/test_upload_image_decode.py`:27 | accepted |
+| [6](items/006-702e66df11d88f5e.md) | `702e66df11d88f5e` | conflict | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/tests/test_upload_image_decode.py`:60 | accepted |
+| [7](items/007-da7dade9948bb15b.md) | `da7dade9948bb15b` | conflict | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/tests/test_upload_image_decode.py`:233 | accepted |
+| [8](items/008-8e62578ffadd5564.md) | `8e62578ffadd5564` | conflict | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/tests/test_upload_image_decode.py`:246 | accepted |
+| [9](items/009-2f6512ad146345bd.md) | `2f6512ad146345bd` | conflict | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/tests/test_upload_image_decode.py`:250 | accepted |
+| [10](items/010-0b2908c74a2aa93a.md) | `0b2908c74a2aa93a` | conflict | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/tests/test_upload_image_decode.py`:254 | accepted |
+| [11](items/011-9b3d2eeded930010.md) | `9b3d2eeded930010` | conflict | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/tests/test_upload_image_decode.py`:266 | accepted |
+| [12](items/012-3877eb670129e5fd.md) | `3877eb670129e5fd` | conflict | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/tests/test_upload_image_decode.py`:268 | accepted |
+| [13](items/013-c468a530e6b6c401.md) | `c468a530e6b6c401` | conflict | `2026-12-26-cap-image-pixels-before-pillow-decodes-uploads` | `backend/tests/test_upload_image_decode.py`:302 | accepted |
