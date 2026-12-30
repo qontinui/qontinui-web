@@ -9,7 +9,7 @@ from typing import Any
 from uuid import UUID
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.execution_issue import (
@@ -91,6 +91,7 @@ class ExecutionIssueRepository:
         status: ExecutionIssueStatus | None = None,
         issue_type: ExecutionIssueType | None = None,
         source: ExecutionIssueSource | None = None,
+        search: str | None = None,
         offset: int = 0,
         limit: int = 50,
     ) -> tuple[list[ExecutionIssue], int]:
@@ -105,6 +106,8 @@ class ExecutionIssueRepository:
             status: Optional filter by status
             issue_type: Optional filter by issue type
             source: Optional filter by detection source
+            search: Optional text to find in the title, description or state
+                name, without regard to case
             offset: Pagination offset
             limit: Pagination limit
 
@@ -125,6 +128,14 @@ class ExecutionIssueRepository:
             query = query.where(ExecutionIssue.issue_type == issue_type)
         if source:
             query = query.where(ExecutionIssue.source == source)
+        if search:
+            query = query.where(
+                or_(
+                    ExecutionIssue.title.icontains(search, autoescape=True),
+                    ExecutionIssue.description.icontains(search, autoescape=True),
+                    ExecutionIssue.state_name.icontains(search, autoescape=True),
+                )
+            )
 
         # Get total count
         count_query = select(func.count()).select_from(query.subquery())

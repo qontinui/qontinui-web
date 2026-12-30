@@ -18,7 +18,6 @@ from qontinui_schemas.api.execution import (
     ActionExecutionBatchResponse,
     ActionExecutionListResponse,
     ActionExecutionResponse,
-    ActionReliabilityStats,
     ActionStatus,
     ActionType,
     CostTrendDataPoint,
@@ -27,7 +26,6 @@ from qontinui_schemas.api.execution import (
     ExecutionRunComplete,
     ExecutionRunCompleteResponse,
     ExecutionRunCreate,
-    ExecutionRunListResponse,
     ExecutionRunResponse,
     ExecutionStats,
     ExecutionTrendDataPoint,
@@ -51,8 +49,19 @@ from app.models.action_execution import (
 )
 from app.models.execution_run import ExecutionRun, ExecutionRunStatus, ExecutionRunType
 from app.repositories.action_execution import ActionExecutionRepository
-from app.repositories.execution_run import ExecutionRunRepository
-from app.schemas.execution import ExecutionRunDetailWithReason
+from app.repositories.execution_run import ExecutionRunRepository, RunCounts
+from app.schemas.execution import (
+    ActiveRun,
+    AutomationSummary,
+    EndedRun,
+    ExecutionRunDetailWithReason,
+    ExecutionRunSummary,
+    ExecutionRunSummaryListResponse,
+    FailedStep,
+    FailingStep,
+    LastFailure,
+    RunStepCounts,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -124,6 +133,24 @@ def _map_action_status_to_model(action_status: ActionStatus) -> ActionExecutionS
 # =============================================================================
 
 
+def _workflow_metadata(
+    stored: dict[str, Any] | None,
+) -> ExecutionWorkflowMetadata | None:
+    """
+    Convert stored workflow metadata to its schema.
+
+    The schema wants an ID and a name. A stored run can lack one, and it must not
+    take the whole list it is in with it.
+    """
+    if not stored:
+        return None
+    known = {
+        "workflow_id": stored.get("workflow_id") or "",
+        "workflow_name": stored.get("workflow_name") or "",
+    }
+    return ExecutionWorkflowMetadata(**{**stored, **known})
+
+
 def model_to_run_response(run: ExecutionRun) -> ExecutionRunResponse:
     """Convert ExecutionRun model to ExecutionRunResponse schema."""
     return ExecutionRunResponse(
@@ -150,12 +177,27 @@ def model_to_run_response(run: ExecutionRun) -> ExecutionRunResponse:
                 python_version=None,
             )
         ),
-        workflow_metadata=(
-            ExecutionWorkflowMetadata(**run.workflow_metadata)
-            if run.workflow_metadata
-            else None
-        ),
+        workflow_metadata=_workflow_metadata(run.workflow_metadata),
         created_at=run.created_at,
+    )
+
+
+def model_to_run_summary(run: ExecutionRun, counts: RunCounts) -> ExecutionRunSummary:
+    """Convert ExecutionRun model and its counts to ExecutionRunSummary schema."""
+    failed = counts.first_failed_step
+    mode = (run.configuration or {}).get("execution_mode")
+    return ExecutionRunSummary(
+        **dict(model_to_run_response(run)),
+        steps=RunStepCounts(
+            total=counts.steps,
+            succeeded=counts.succeeded,
+            failed=counts.failed,
+            skipped=counts.untried,
+        ),
+        issue_count=counts.issues,
+        error_message=run.error_message,
+        first_failed_step=FailedStep(**failed._asdict()) if failed else None,
+        execution_mode=str(mode) if mode else None,
     )
 
 
@@ -320,7 +362,7 @@ class ExecutionRunService:
         end_date: date | None = None,
         offset: int = 0,
         limit: int = 50,
-    ) -> ExecutionRunListResponse:
+    ) -> ExecutionRunSummaryListResponse:
         """
         List execution runs with optional filtering.
 
@@ -337,7 +379,7 @@ class ExecutionRunService:
             limit: Pagination limit
 
         Returns:
-            ExecutionRunListResponse with runs and pagination
+            ExecutionRunSummaryListResponse with runs and pagination
         """
         runs, total = await self.run_repo.list_runs(
             db,
@@ -352,8 +394,10 @@ class ExecutionRunService:
             limit=limit,
         )
 
-        return ExecutionRunListResponse(
-            runs=[model_to_run_response(r) for r in runs],
+        counts = await self.run_repo.count_for_runs(db, [r.id for r in runs])
+
+        return ExecutionRunSummaryListResponse(
+            runs=[model_to_run_summary(r, counts[r.id]) for r in runs],
             pagination=Pagination(
                 total=total,
                 limit=limit,
@@ -407,11 +451,7 @@ class ExecutionRunService:
                     python_version=None,
                 )
             ),
-            workflow_metadata=(
-                ExecutionWorkflowMetadata(**run.workflow_metadata)
-                if run.workflow_metadata
-                else None
-            ),
+            workflow_metadata=_workflow_metadata(run.workflow_metadata),
             created_at=run.created_at,
             description=run.description,
             configuration=run.configuration or {},
@@ -556,18 +596,72 @@ class ExecutionRunService:
         self,
         db: AsyncSession,
         project_id: UUID,
-    ) -> list[dict[str, Any]]:
+    ) -> list[AutomationSummary]:
         """
-        Get unique workflows from execution runs for a project.
+        List the automations of a project and how their last runs ended.
 
         Args:
             db: Database session
             project_id: Project ID to filter by
 
         Returns:
-            List of workflow dicts with run counts
+            One AutomationSummary for each automation, the last used first
         """
-        return await self.run_repo.list_unique_workflows(db, project_id)
+        automations = await self.run_repo.list_automations(db, project_id)
+        recent = await self.run_repo.list_recent_runs(db, project_id)
+
+        ended: dict[str | None, list[Any]] = {}
+        active: dict[str | None, Any] = {}
+        for run in recent:
+            if run.ended:
+                ended.setdefault(run.automation, []).append(run)
+            else:
+                active[run.automation] = run
+
+        failed_steps = await self.run_repo.count_failed_steps(
+            db, [run.id for runs in ended.values() for run in runs]
+        )
+        last_ids = [runs[0].id for runs in ended.values()]
+        last_runs = await self.run_repo.get_by_ids(db, last_ids)
+        counts = await self.run_repo.count_for_runs(db, last_ids)
+
+        summaries = []
+        for automation in automations:
+            runs = ended.get(automation.automation, [])
+            going = active.get(automation.automation)
+            # Missing when the run was deleted between two of the statements.
+            last = last_runs.get(runs[0].id) if runs else None
+            summaries.append(
+                AutomationSummary(
+                    workflow_id=automation.workflow_id,
+                    workflow_name=automation.workflow_name,
+                    run_count=automation.run_count,
+                    last_run_at=automation.last_run_at,
+                    last_ended_run=(
+                        model_to_run_summary(last, counts[last.id]) if last else None
+                    ),
+                    recent_runs=[
+                        EndedRun(
+                            id=run.id,
+                            status=RunStatus(run.status),
+                            started_at=run.started_at,
+                            ended_at=run.ended_at,
+                            failed_steps=failed_steps.get(run.id, 0),
+                        )
+                        for run in runs
+                    ],
+                    active_run=(
+                        ActiveRun(
+                            id=going.id,
+                            status=RunStatus(going.status),
+                            started_at=going.started_at,
+                        )
+                        if going
+                        else None
+                    ),
+                )
+            )
+        return summaries
 
     async def report_actions(
         self,
@@ -746,58 +840,48 @@ class ExecutionRunService:
             overall_stats=overall_stats,
         )
 
-    async def get_reliability_stats(
+    async def list_failing_steps(
         self,
         db: AsyncSession,
         project_id: UUID,
-        run_type: RunType | None = None,
-        days: int = 30,
-        limit: int = 20,
-    ) -> list[ActionReliabilityStats]:
+        workflow_id: str | None,
+        runs: int,
+        limit: int,
+    ) -> list[FailingStep]:
         """
-        Get action reliability statistics.
+        List the steps that failed in the last ended runs of their automation.
 
         Args:
             db: Database session
             project_id: Project ID to filter by
-            run_type: Optional filter by run type
-            days: Number of days to analyze
-            limit: Maximum number of actions to return
+            workflow_id: Optional filter by workflow ID
+            runs: How many ended runs of each automation to look at
+            limit: Maximum number of steps to return
 
         Returns:
-            List of ActionReliabilityStats
+            List of FailingStep, those that failed in the last run first
         """
-        stats_raw = await self.run_repo.get_reliability_stats(
-            db,
-            project_id=project_id,
-            run_type=_map_run_type_to_model(run_type) if run_type else None,
-            days=days,
-            limit=limit,
+        rows = await self.run_repo.list_failing_steps(
+            db, project_id, workflow_id=workflow_id, runs=runs, limit=limit
         )
-
-        result_list: list[ActionReliabilityStats] = []
-        for stat in stats_raw:
-            action_type_value = stat["action_type"]
-            result_list.append(
-                ActionReliabilityStats(
-                    action_name=stat["action_name"],
-                    action_type=(
-                        ActionType(action_type_value)
-                        if action_type_value
-                        else ActionType.CUSTOM
-                    ),
-                    total_executions=stat["total_executions"],
-                    successful_executions=stat["successful_executions"],
-                    failed_executions=stat["failed_executions"],
-                    success_rate=stat["success_rate"],
-                    avg_duration_ms=stat["avg_duration_ms"],
-                    p50_duration_ms=stat["p50_duration_ms"],
-                    p95_duration_ms=stat["p95_duration_ms"],
-                    common_errors=stat["common_errors"],
-                )
+        return [
+            FailingStep(
+                workflow_id=row.workflow_id,
+                workflow_name=row.workflow_name,
+                action_name=row.action_name,
+                action_type=row.action_type,
+                runs_tried=row.runs_tried,
+                runs_failed=row.runs_failed,
+                failed_in_last_run=row.failed_in_last_run,
+                last_failure=LastFailure(
+                    run_id=row.run_id,
+                    started_at=row.started_at,
+                    step_number=row.step_number,
+                    error_message=row.error_message,
+                ),
             )
-
-        return result_list
+            for row in rows
+        ]
 
     @staticmethod
     def _extract_llm_metrics(action: ActionExecution) -> dict[str, Any] | None:

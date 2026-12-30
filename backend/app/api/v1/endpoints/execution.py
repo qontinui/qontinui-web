@@ -6,7 +6,7 @@ This module provides REST API endpoints for the unified execution system:
 - Action Executions: Report and query action execution data
 - Screenshots: Upload and query execution screenshots
 - Issues: Report and manage execution issues
-- Analytics: Execution trends and reliability statistics
+- Analytics: Execution trends and the steps that fail
 
 Used by:
 - qontinui-runner: Reporting execution data
@@ -14,7 +14,6 @@ Used by:
 """
 
 from datetime import date, datetime
-from typing import Any
 from uuid import UUID
 
 import structlog
@@ -25,7 +24,6 @@ from qontinui_schemas.api.execution import (
     ActionExecutionBatch,
     ActionExecutionBatchResponse,
     ActionExecutionListResponse,
-    ActionReliabilityStats,
     ActionStatus,
     ActionType,
     CostTrendResponse,
@@ -38,7 +36,6 @@ from qontinui_schemas.api.execution import (
     ExecutionRunComplete,
     ExecutionRunCompleteResponse,
     ExecutionRunCreate,
-    ExecutionRunListResponse,
     ExecutionRunResponse,
     ExecutionScreenshotResponse,
     ExecutionTrendResponse,
@@ -70,7 +67,12 @@ from app.repositories.deps import (
     get_execution_screenshot_repository,
     get_execution_tree_event_repository,
 )
-from app.schemas.execution import ExecutionRunDetailWithReason
+from app.schemas.execution import (
+    AutomationSummary,
+    ExecutionRunDetailWithReason,
+    ExecutionRunSummaryListResponse,
+    FailingStep,
+)
 from app.services.execution_issue_service import ExecutionIssueService
 from app.services.execution_run_service import ExecutionRunService
 from app.services.execution_screenshot_service import (
@@ -151,9 +153,12 @@ async def create_run(
 
 @router.get(
     "/runs",
-    response_model=ExecutionRunListResponse,
+    response_model=ExecutionRunSummaryListResponse,
     summary="List execution runs",
-    description="List execution runs with optional filtering.",
+    description=(
+        "List execution runs with optional filtering, each with what was counted in "
+        "its steps and issues."
+    ),
 )
 async def list_runs(
     project_id: UUID | None = Query(None, description="Filter by project ID"),
@@ -174,7 +179,7 @@ async def list_runs(
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(current_active_user),
     service: ExecutionRunService = Depends(get_run_service),
-) -> ExecutionRunListResponse:
+) -> ExecutionRunSummaryListResponse:
     """List execution runs with filtering."""
     result = await service.list_runs(
         db,
@@ -199,16 +204,16 @@ async def list_runs(
 
 @router.get(
     "/runs/workflows",
-    response_model=list[dict[str, Any]],
+    response_model=list[AutomationSummary],
     summary="List unique workflows from execution runs",
-    description="Get unique workflows with run counts.",
+    description="Get unique workflows with run counts and how their last runs ended.",
 )
 async def list_workflows(
     project_id: UUID = Query(..., description="Project ID to filter by"),
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(current_active_user),
     service: ExecutionRunService = Depends(get_run_service),
-) -> list[dict[str, Any]]:
+) -> list[AutomationSummary]:
     """List unique workflows from execution runs."""
     workflows = await service.list_workflows(db, project_id)
     logger.info(
@@ -576,6 +581,11 @@ async def list_all_issues(
         None, alias="type", description="Filter by type"
     ),
     source: IssueSource | None = Query(None, description="Filter by detection source"),
+    search: str | None = Query(
+        None,
+        max_length=200,
+        description="Find this text in the title, description or state name",
+    ),
     offset: int = Query(0, ge=0, description="Pagination offset"),
     limit: int = Query(50, ge=1, le=100, description="Pagination limit"),
     db: AsyncSession = Depends(get_async_db),
@@ -591,6 +601,7 @@ async def list_all_issues(
         status_filter=status_filter,
         issue_type=issue_type,
         source=source,
+        search=search,
         offset=offset,
         limit=limit,
     )
@@ -682,26 +693,27 @@ async def get_execution_trends(
 
 @router.get(
     "/analytics/reliability",
-    response_model=list[ActionReliabilityStats],
-    summary="Get action reliability stats",
-    description="Get reliability statistics for actions to identify flaky tests.",
+    response_model=list[FailingStep],
+    summary="List the steps that fail",
+    description=(
+        "List the steps that failed in the last ended runs of their automation, "
+        "those that failed in the last run first."
+    ),
 )
-async def get_reliability_stats(
+async def list_failing_steps(
     project_id: UUID = Query(..., description="Project ID"),
-    run_type: RunType | None = Query(None, description="Filter by run type"),
-    days: int = Query(30, ge=1, le=90, description="Number of days to analyze"),
-    limit: int = Query(20, ge=1, le=100, description="Number of actions to return"),
+    workflow_id: str | None = Query(None, description="Filter by workflow ID"),
+    runs: int = Query(
+        10, ge=1, le=50, description="Ended runs of each automation to look at"
+    ),
+    limit: int = Query(50, ge=1, le=100, description="Number of steps to return"),
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(current_active_user),
     service: ExecutionRunService = Depends(get_run_service),
-) -> list[ActionReliabilityStats]:
-    """Get action reliability statistics."""
-    return await service.get_reliability_stats(
-        db,
-        project_id=project_id,
-        run_type=run_type,
-        days=days,
-        limit=limit,
+) -> list[FailingStep]:
+    """List the steps that fail."""
+    return await service.list_failing_steps(
+        db, project_id, workflow_id=workflow_id, runs=runs, limit=limit
     )
 
 

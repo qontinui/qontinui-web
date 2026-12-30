@@ -446,7 +446,7 @@ async def test_the_tree_of_a_run_holds_every_step(
 async def test_a_run_is_counted_without_loading_its_rows(
     client: httpx.AsyncClient, session_factory: SessionFactory, run_id: str
 ) -> None:
-    """A step that ended as ``error`` or ``pending`` is in the total alone."""
+    """An ``error`` counts as failed, a ``pending`` step as skipped."""
     statuses = ["success", "failed", "timeout", "error", "skipped", "pending"]
     await report_steps(client, run_id, (statuses * 84)[:501])
     now = datetime.now(UTC)
@@ -500,8 +500,8 @@ async def test_a_run_is_counted_without_loading_its_rows(
     counted = {
         "total_actions": 501,
         "successful_actions": 84,
-        "failed_actions": 84,
-        "skipped_actions": 83,
+        "failed_actions": 251,
+        "skipped_actions": 166,
         "timeout_actions": 84,
         "total_screenshots": 2,
         "total_issues": 3,
