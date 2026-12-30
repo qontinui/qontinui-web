@@ -72,6 +72,7 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     ephemeral_database,
+    executed_sql,
     run_alembic,
     scalar,
     table_constraints,
@@ -129,25 +130,6 @@ def _revision_source() -> str:
     return _revision_path().read_text(encoding="utf-8")
 
 
-def _function(name: str) -> ast.FunctionDef:
-    tree = ast.parse(_revision_source(), filename=str(_revision_path()))
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef) and node.name == name:
-            return node
-    raise AssertionError(f"{_REVISION_FILENAME} has no top-level {name}()")
-
-
-def _sql_literals(fn: ast.FunctionDef) -> list[str]:
-    doc = ast.get_docstring(fn, clean=False)
-    return [
-        node.value
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value != doc
-    ]
-
-
 # ---------------------------------------------------------------------------
 # 1. chain wiring
 # ---------------------------------------------------------------------------
@@ -191,7 +173,7 @@ def test_only_op_execute_and_get_context_are_called_on_op() -> None:
 
 def test_every_ddl_object_is_coord_qualified() -> None:
     for fn in ("upgrade", "downgrade"):
-        for sql in _sql_literals(_function(fn)):
+        for sql in executed_sql(_revision_path(), function=fn):
             for obj in re.findall(
                 r"(?:CREATE\s+(?:UNIQUE\s+)?INDEX(?:\s+IF\s+NOT\s+EXISTS)?\s+\w+\s+ON"
                 r"|CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?"
@@ -207,7 +189,7 @@ def test_every_ddl_object_is_coord_qualified() -> None:
 
 
 def test_every_drop_is_inside_downgrade() -> None:
-    up = "\n".join(_sql_literals(_function("upgrade")))
+    up = "\n".join(executed_sql(_revision_path()))
     assert not re.search(r"\bDROP\b", up, re.I), "upgrade() must not DROP anything"
 
 
@@ -292,7 +274,7 @@ def test_downgrade_neutralises_the_function_before_any_trigger_drop() -> None:
 
 
 def test_truncate_branch_clears_full_pass_before_deleting() -> None:
-    up = "\n".join(_sql_literals(_function("upgrade")))
+    up = "\n".join(executed_sql(_revision_path()))
     branch = up[up.index("IF TG_OP = 'TRUNCATE' THEN") : up.index("ELSIF TG_OP")]
     update = branch.index("UPDATE coord.policy_outcome_counts_seed_state")
     assert update < branch.index("DELETE FROM coord.policy_outcome_counts;")
@@ -300,7 +282,7 @@ def test_truncate_branch_clears_full_pass_before_deleting() -> None:
 
 
 def test_trigger_creation_never_drops_a_trigger() -> None:
-    up = "\n".join(_sql_literals(_function("upgrade")))
+    up = "\n".join(executed_sql(_revision_path()))
     creates = re.findall(r"CREATE\s+(OR\s+REPLACE\s+)?TRIGGER", up, re.I)
     assert len(creates) == 4
     assert all(creates), "every trigger create must be CREATE OR REPLACE"

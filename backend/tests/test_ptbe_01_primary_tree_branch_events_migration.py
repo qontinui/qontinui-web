@@ -158,11 +158,13 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     column_info,
+    declared_parent_revision_id,
     ephemeral_database,
+    executed_sql,
     index_exists,
-    load_revision_module,
     run_alembic,
     scalar,
+    statement_shape,
     table_exists,
 )
 from tests._index_revision import assert_revision_wiring
@@ -229,14 +231,9 @@ def _revision_source() -> str:
     return _revision_path().read_text(encoding="utf-8")
 
 
-def _revision_module():
-    return load_revision_module(_revision_path(), f"_test_{_REVISION_ID}")
-
-
 def _parent_revision_id() -> str:
-    parent = _revision_module().down_revision
-    assert isinstance(parent, str) and parent, "down_revision must name ONE parent"
-    return parent
+    """The parent this revision currently names: read, never pinned."""
+    return declared_parent_revision_id(_revision_source(), _REVISION_FILENAME)
 
 
 def _module_tree() -> ast.Module:
@@ -278,25 +275,13 @@ def _docstring_node_ids(tree: ast.Module) -> set[int]:
     }
 
 
-def _sql_literals(fn: ast.FunctionDef, tree: ast.Module) -> list[str]:
-    """Every non-docstring string constant inside ``fn`` — i.e. its SQL."""
-    docstrings = _docstring_node_ids(tree)
-    return [
-        node.value
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and id(node) not in docstrings
-    ]
-
-
 # ---------------------------------------------------------------------------
 # 1. chain wiring, and the docstring agreeing with it
 # ---------------------------------------------------------------------------
 
 
 def test_revision_ids_are_wired_and_the_parent_is_a_real_sibling() -> None:
-    assert_revision_wiring(_revision_path(), _REVISION_ID, None)
+    assert_revision_wiring(_revision_path(), _REVISION_ID, None, gate_parser=True)
 
 
 def test_docstring_header_matches_the_identifiers() -> None:
@@ -323,7 +308,7 @@ def test_upgrade_is_three_op_execute_calls_and_every_object_is_coord_qualified()
         f"It now calls: {calls}"
     )
 
-    sql = "\n".join(_sql_literals(upgrade, tree))
+    sql = "\n".join(statement_shape(upgrade))
     assert re.search(
         rf"CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+{_SCHEMA}\.{_TABLE}\b", sql, re.I
     ), (
@@ -349,7 +334,7 @@ def test_every_drop_is_inside_downgrade() -> None:
     tree = _module_tree()
     downgrade = _function(tree, "downgrade")
 
-    dropped = "\n".join(_sql_literals(downgrade, tree))
+    dropped = "\n".join(statement_shape(downgrade))
     assert re.search(
         rf"DROP\s+TABLE\s+IF\s+EXISTS\s+{_SCHEMA}\.{_TABLE}\b", dropped, re.I
     )
@@ -408,7 +393,7 @@ def test_the_upgrade_path_writes_no_check_constraint() -> None:
     from being storable without a migration in another repo.
     """
     tree = _module_tree()
-    sql = "\n".join(_sql_literals(_function(tree, "upgrade"), tree))
+    sql = "\n".join(statement_shape(_function(tree, "upgrade")))
     # `CHECK (` rather than a bare `CHECK`, so the word may still appear in an
     # explanatory SQL comment.
     assert not re.search(r"\bCHECK\s*\(", sql, re.I), (
@@ -436,9 +421,7 @@ def _quoted_values_documented_for(column: str) -> set[str]:
     compares by set equality, and no prose line in either block yields the
     expected set.
     """
-    tree = _module_tree()
-    sql = "\n".join(_sql_literals(_function(tree, "upgrade"), tree))
-    lines = sql.split("\n")
+    lines = "\n".join(executed_sql(_revision_path())).split("\n")
     declaration = [
         i for i, line in enumerate(lines) if re.match(rf"\s*{column}\s+\w", line)
     ]
@@ -499,7 +482,7 @@ def test_terminal_outcome_documents_exactly_the_two_variants() -> None:
 
 def test_the_forbidden_terminal_vocabulary_is_absent_from_the_ddl() -> None:
     tree = _module_tree()
-    sql = "\n".join(_sql_literals(_function(tree, "upgrade"), tree))
+    sql = "\n".join(statement_shape(_function(tree, "upgrade")))
     for forbidden in _FORBIDDEN_VOCABULARY:
         assert forbidden not in sql, (
             f"{forbidden!r} in the DDL: a merged-vs-closed split mislabels every "

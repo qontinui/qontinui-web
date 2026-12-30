@@ -30,6 +30,7 @@ import ast
 import re
 from pathlib import Path
 
+from tests._alembic_harness import statement_shape
 from tests._index_revision import assert_revision_wiring
 
 _REVISION_ID = "coord_prepaid_balances_01"
@@ -56,18 +57,6 @@ def _function(name: str) -> ast.FunctionDef:
         if isinstance(node, ast.FunctionDef) and node.name == name:
             return node
     raise AssertionError(f"{name}() not found in {_FILENAME}")
-
-
-def _sql_literals(fn: ast.FunctionDef) -> list[str]:
-    """Every string constant inside `fn`, minus its own docstring."""
-    doc = ast.get_docstring(fn)
-    out = []
-    for node in ast.walk(fn):
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            if doc is not None and node.value == doc:
-                continue
-            out.append(node.value)
-    return out
 
 
 # ---------------------------------------------------------------------------
@@ -114,7 +103,7 @@ def test_every_ddl_object_is_coord_qualified() -> None:
     # `ON` clause. So for CREATE INDEX the object to check is the ON target.
     # `coord_claude_acct_usage_01` does exactly the same thing.
     for fn_name in ("upgrade", "downgrade"):
-        for sql in _sql_literals(_function(fn_name)):
+        for sql in statement_shape(_function(fn_name)):
             for obj in re.findall(
                 r"(?:CREATE TABLE|DROP TABLE|ALTER TABLE)"
                 r"(?:\s+IF\s+(?:NOT\s+)?EXISTS)?\s+([A-Za-z_.\"]+)",
@@ -141,9 +130,9 @@ def test_every_ddl_object_is_coord_qualified() -> None:
 
 
 def test_every_drop_is_inside_downgrade() -> None:
-    up = "\n".join(_sql_literals(_function("upgrade")))
+    up = "\n".join(statement_shape(_function("upgrade")))
     assert not re.search(r"\bDROP\b", up, re.I), "upgrade() must not DROP anything"
-    down = "\n".join(_sql_literals(_function("downgrade")))
+    down = "\n".join(statement_shape(_function("downgrade")))
     assert re.search(r"DROP TABLE IF EXISTS coord\.prepaid_balances", down, re.I)
 
 
@@ -153,10 +142,10 @@ def test_every_drop_is_inside_downgrade() -> None:
 
 
 def test_upgrade_and_downgrade_are_idempotent_by_construction() -> None:
-    up = "\n".join(_sql_literals(_function("upgrade")))
+    up = "\n".join(statement_shape(_function("upgrade")))
     assert re.search(r"CREATE TABLE IF NOT EXISTS", up, re.I)
     assert re.search(r"CREATE INDEX IF NOT EXISTS", up, re.I)
-    down = "\n".join(_sql_literals(_function("downgrade")))
+    down = "\n".join(statement_shape(_function("downgrade")))
     assert re.search(r"DROP TABLE IF EXISTS", down, re.I)
 
 
@@ -203,9 +192,9 @@ def test_offline_safe_no_bind_in_either_direction() -> None:
 
 
 def test_identity_is_tenant_device_provider() -> None:
-    up = "\n".join(_sql_literals(_function("upgrade")))
+    up = "\n".join(statement_shape(_function("upgrade")))
     m = re.search(
-        r"CONSTRAINT\s+uq_prepaid_balances_identity\s*\n?\s*UNIQUE\s*\(([^)]*)\)",
+        r"CONSTRAINT\s+uq_prepaid_balances_identity\s+UNIQUE\s*\(([^)]*)\)",
         up,
         re.I,
     )
@@ -220,9 +209,9 @@ def test_money_columns_are_bigint_micros_and_nullable() -> None:
     # A NOT NULL or a DEFAULT on any of these destroys that distinction, which
     # is the defect this table exists to avoid inheriting from
     # coord.claude_account_usage.weekly_utilization.
-    up = "\n".join(_sql_literals(_function("upgrade")))
+    up = "\n".join(statement_shape(_function("upgrade")))
     for col in ("balance_micros", "granted_micros", "topped_up_micros"):
-        m = re.search(rf"^\s*{col}\s+([^,\n]+)", up, re.I | re.M)
+        m = re.search(rf"[(,]\s*{col}\s+([^,\n]+)", up, re.I)
         assert m, f"{col} missing"
         decl = m.group(1).strip().rstrip(",")
         assert decl.upper().startswith("BIGINT"), f"{col} is {decl!r}, want BIGINT"
@@ -231,17 +220,17 @@ def test_money_columns_are_bigint_micros_and_nullable() -> None:
 
 
 def test_scoping_columns_are_not_null_and_updated_at_defaults() -> None:
-    up = "\n".join(_sql_literals(_function("upgrade")))
+    up = "\n".join(statement_shape(_function("upgrade")))
     for col in ("tenant_id", "device_id", "provider"):
-        m = re.search(rf"^\s*{col}\s+([^,\n]+)", up, re.I | re.M)
+        m = re.search(rf"[(,]\s*{col}\s+([^,\n]+)", up, re.I)
         assert m and "NOT NULL" in m.group(1).upper(), f"{col} must be NOT NULL"
-    m = re.search(r"^\s*updated_at\s+([^,\n]+)", up, re.I | re.M)
+    m = re.search(r"[(,]\s*updated_at\s+([^,\n]+)", up, re.I)
     assert m and "NOT NULL" in m.group(1).upper()
     assert "DEFAULT NOW()" in m.group(1).upper()
 
 
 def test_tenant_scoped_freshness_index_exists() -> None:
-    up = "\n".join(_sql_literals(_function("upgrade")))
+    up = "\n".join(statement_shape(_function("upgrade")))
     assert re.search(
         r"CREATE INDEX IF NOT EXISTS\s+ix_prepaid_balances_tenant_updated\s+"
         r"ON coord\.prepaid_balances\s*\(tenant_id,\s*updated_at DESC\)",

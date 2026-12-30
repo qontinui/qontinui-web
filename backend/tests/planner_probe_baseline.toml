@@ -42,7 +42,6 @@
 "test_gate_arming_01_migration.py" = 1
 "test_merge_capture_01_migration.py" = 2
 "test_merge_lane_ledger_01_migration.py" = 2
-"test_ptbe_01_primary_tree_branch_events_migration.py" = 1
 "test_remote_create_01_migration.py" = 1
 "test_schrs_01_schema_read_surfaces_migration.py" = 1
 
@@ -54,7 +53,6 @@
 "test_coord_ci_job_observations_01_migration.py" = 1
 "test_coord_ci_job_observations_02_migration.py" = 1
 "test_coord_ci_pool_baselines_01_migration.py" = 1
-"test_coord_ci_pool_observations_01_migration.py" = 1
 "test_coord_ci_runner_probes_02_migration.py" = 1
 "test_coord_ci_runner_quarantines_01_migration.py" = 1
 "test_coord_claude_acct_usage_03_migration.py" = 1
@@ -62,24 +60,20 @@
 "test_coord_displaced_pr_rows_01_migration.py" = 1
 "test_coord_dp_write_auth_daily_01_migration.py" = 1
 "test_coord_maintenance_windows_01_migration.py" = 1
-"test_coord_policy_outcome_counts_01_migration.py" = 1
 "test_coord_policy_outcome_counts_02_migration.py" = 1
 "test_coord_pr_holds_01_migration.py" = 1
 "test_coord_pr_holds_02_safety_loosening_migration.py" = 1
 "test_coord_pr_holds_03_idle_parked_migration.py" = 1
-"test_coord_prepaid_balances_01_migration.py" = 1
 "test_coord_proposal_family_comments_01_migration.py" = 1
 "test_coord_specchain_01_invalidated_reason_migration.py" = 1
 "test_coord_test_importance_01_migration.py" = 1
 "test_coord_test_result_runs_01_migration.py" = 1
 "test_coord_test_results_heads_01_migration.py" = 1
-"test_coord_wt_cargo_lock_01_migration.py" = 1
 "test_devenv_11_ci_node_dispatch_verdict_migration.py" = 1
 "test_fpl_01_fleet_placement_plans_migration.py" = 1
 "test_fpl_02_fleet_machine_hourly_migration.py" = 1
 "test_leader_worker_runs_01_migration.py" = 1
 "test_prbody_citation_01_migration.py" = 1
-"test_ptbe_01_primary_tree_branch_events_migration.py" = 1
 "test_run_outcomes_01_migration.py" = 1
 "test_tdunbind_01_tenant_device_unbinds_migration.py" = 1
 "test_twin_10_served_bundle_target_columns_migration.py" = 1

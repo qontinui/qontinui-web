@@ -272,7 +272,7 @@ _SQL_RATCHET = _Ratchet(
     ("sql_walkers",),
     ("in_flight",),
     "Read the statements with tests/_alembic_harness.py's statement_shape(fn), "
-    "or their exact text with upgrade_execute_calls(path, function=...).",
+    "or their exact text with executed_sql(path, function=...).",
 )
 _RATCHETS = {
     "probe-sites": _PROBE_RATCHET,

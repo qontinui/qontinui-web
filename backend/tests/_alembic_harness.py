@@ -976,6 +976,21 @@ def upgrade_execute_calls(
     return calls
 
 
+def executed_sql(path: Path, *, function: str = "upgrade") -> list[str]:
+    """The SQL of every ``op.execute(...)`` in ``function``, verbatim.
+
+    For a test that reads line structure, runs the SQL again, or reads a revision
+    [`statement_shape`] refuses (a ``try`` or an ``if``). It sees no other
+    statement, so a test that can use ``statement_shape`` should.
+    """
+    sqls = [call.sql for call in upgrade_execute_calls(path, function=function)]
+    literals = [sql for sql in sqls if sql is not None]
+    assert len(literals) == len(sqls), (
+        f"{path.name}: an op.execute in {function}() is not one string literal"
+    )
+    return literals
+
+
 # ---------------------------------------------------------------------------
 # Recorded-SQL helpers for revisions written as static ``op.execute`` DDL.
 #

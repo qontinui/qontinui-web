@@ -40,6 +40,8 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from tests._alembic_harness import (
+    ENTER_AUTOCOMMIT,
+    LEAVE_AUTOCOMMIT,
     admin_database_url,
     backend_root,
     can_connect,
@@ -49,6 +51,7 @@ from tests._alembic_harness import (
     index_exists,
     run_alembic,
     scalar,
+    statement_shape,
     table_exists,
 )
 from tests._index_revision import assert_revision_wiring
@@ -118,18 +121,6 @@ def _function(name: str) -> ast.FunctionDef:
     raise AssertionError(f"{_REVISION_FILENAME} has no top-level {name}()")
 
 
-def _sql_literals(fn: ast.FunctionDef) -> list[str]:
-    """Every string constant inside ``fn`` except its own docstring."""
-    doc = ast.get_docstring(fn, clean=False)
-    return [
-        node.value
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value != doc
-    ]
-
-
 # ---------------------------------------------------------------------------
 # 1-3. no database
 # ---------------------------------------------------------------------------
@@ -146,11 +137,16 @@ def test_docstring_header_matches_the_identifiers() -> None:
 
 
 def test_every_statement_is_coord_qualified_and_drops_live_in_downgrade() -> None:
-    upgrade_sql = _sql_literals(_function("upgrade"))
-    downgrade_sql = _sql_literals(_function("downgrade"))
-    assert len(upgrade_sql) == 3 and len(downgrade_sql) == 2
-    for sql in upgrade_sql:
-        assert _QUALIFIED in sql, sql
+    create, comment, enter, index, leave = statement_shape(_function("upgrade"))
+    downgrade_sql = statement_shape(_function("downgrade"))
+    assert len(downgrade_sql) == 2
+    assert create.startswith(f"CREATE TABLE IF NOT EXISTS {_QUALIFIED} (")
+    assert comment.startswith(f"COMMENT ON TABLE {_QUALIFIED} IS")
+    assert (enter, leave) == (ENTER_AUTOCOMMIT, LEAVE_AUTOCOMMIT)
+    assert index.startswith(
+        f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {_INDEX} ON {_QUALIFIED} ("
+    )
+    for sql in (create, comment, index):
         assert "DROP" not in sql.upper(), sql
     for sql in downgrade_sql:
         assert sql.startswith("DROP ") and " coord." in sql, sql
@@ -201,7 +197,7 @@ def test_no_sql_body_carries_a_bind_parameter_spelling() -> None:
     """``op.execute`` wraps a string in ``text()``, which reads ``:word`` as a
     bind parameter and fails the upgrade for want of a value."""
     for fn_name in ("upgrade", "downgrade"):
-        for sql in _sql_literals(_function(fn_name)):
+        for sql in statement_shape(_function(fn_name)):
             hits = re.findall(r"(?<![:\w]):[A-Za-z_]\w*", sql)
             assert not hits, f"{fn_name}(): bind-parameter spelling {hits} in SQL"
 
