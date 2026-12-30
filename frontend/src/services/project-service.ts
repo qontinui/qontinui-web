@@ -1,8 +1,5 @@
 import { HttpClient } from "./http-client";
 import { ApiConfig } from "./api-config";
-import { createLogger } from "@/lib/logger";
-
-const log = createLogger("ProjectService");
 import type {
   Project,
   ProjectCreate,
@@ -22,25 +19,7 @@ export class ProjectService {
   }
 
   async getProjects(): Promise<Project[]> {
-    const url = `${this.apiUrl}/api/v1/projects`;
-    log.debug("Fetching projects from:", url);
-
-    const response = await this.httpClient.fetch(url);
-
-    log.debug("Response:", { status: response.status, ok: response.ok });
-
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      console.error("[ProjectService] Failed to get projects:", {
-        status: response.status,
-        statusText: response.statusText,
-        errorData,
-      });
-      throw new Error(`Failed to get projects: ${response.statusText}`);
-    }
-    const projects = await response.json();
-    log.debug("Projects received:", projects?.length || 0);
-    return projects;
+    return this.httpClient.get<Project[]>("/api/v1/projects");
   }
 
   async getProject(id: string): Promise<Project> {

@@ -1,8 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useAutomation } from "@/contexts/automation-context";
+import { useActiveProjectId } from "@/hooks/use-active-project-id";
 import {
   useProjects,
   useCreateProject,
@@ -44,10 +45,8 @@ export default function VisualAutomationDashboard() {
     setProjectName,
   } = useAutomation();
   const router = useRouter();
-  const searchParams = useSearchParams();
 
-  const selectedProjectId =
-    searchParams.get("project") ?? contextProjectId ?? null;
+  const selectedProjectId = useActiveProjectId();
   const { data: apiProjects = [], isLoading: projectsLoading } = useProjects();
   const createProject = useCreateProject();
   const deleteProject = useDeleteProject();

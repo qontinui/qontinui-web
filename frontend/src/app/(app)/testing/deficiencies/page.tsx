@@ -7,12 +7,13 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { DeficiencyList } from "@/components/testing/DeficiencyList";
 import { RequireProject } from "@/components/require-project";
+import { useActiveProjectId, withProject } from "@/hooks/use-active-project-id";
 import { ArrowLeft } from "lucide-react";
 
 function DeficienciesPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const projectId = searchParams.get("project");
+  const projectId = useActiveProjectId();
   const testRunId = searchParams.get("run");
 
   return (
@@ -23,7 +24,7 @@ function DeficienciesPageContent() {
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => router.push("/testing")}
+              onClick={() => router.push(withProject("/testing", projectId))}
               data-testid="testing-page-deficiencies-back-btn"
             >
               <ArrowLeft className="w-4 h-4 mr-1" />

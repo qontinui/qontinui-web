@@ -4,7 +4,7 @@ export const dynamic = "force-dynamic";
 
 import { useState, useEffect, useMemo, useCallback, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { useProject } from "@/hooks/automation/useProject";
+import { useActiveProjectId } from "@/hooks/use-active-project-id";
 import { useExecutionWorkflows, useExecutionRuns } from "@/hooks/useExecution";
 import { RequireProject } from "@/components/require-project";
 import { ExecutionHistoryView } from "@/components/execution/ExecutionHistoryView";
@@ -82,11 +82,8 @@ function getStatusIcon(status: string) {
 
 function ExecutionHistoryPageContent() {
   const searchParams = useSearchParams();
-  const { projectId: storeProjectId } = useProject();
 
-  // URL params - use URL project param with fallback to store
-  const urlProjectId = searchParams.get("project");
-  const projectId = urlProjectId || storeProjectId;
+  const projectId = useActiveProjectId();
   const runIdParam = searchParams.get("runId");
   const workflowParam = searchParams.get("workflow");
 

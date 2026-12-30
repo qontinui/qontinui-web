@@ -8,7 +8,6 @@
 "use client";
 
 import React, { useState, useMemo, Suspense } from "react";
-import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { DestructiveButton } from "@/components/ui/destructive-button";
 import { Input } from "@/components/ui/input";
@@ -33,6 +32,7 @@ import {
 import { VariableTable } from "@/components/variables/VariableTable";
 import { VariableEditorDialog } from "@/components/variables/VariableEditorDialog";
 import { RequireProject } from "@/components/require-project";
+import { useActiveProjectId } from "@/hooks/use-active-project-id";
 import { useGlobalVariables } from "@/hooks/useGlobalVariables";
 import { useVariablesBridge } from "@/stores/page-state";
 import {
@@ -53,8 +53,7 @@ import type {
 } from "@/types/variables";
 
 function VariablesPageContent() {
-  const searchParams = useSearchParams();
-  const projectId = searchParams.get("project");
+  const projectId = useActiveProjectId();
 
   // Page state (persisted)
   const {

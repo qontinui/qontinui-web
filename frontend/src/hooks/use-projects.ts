@@ -66,6 +66,11 @@ export function useProjects() {
     },
     // Keep previous data while fetching new data (prevents loading flicker)
     placeholderData: (previousData) => previousData,
+    // Without a connection the read fails, so that a page can say so. By
+    // default it would wait in silence, and run when the connection is back;
+    // the second option keeps the latter.
+    networkMode: "always",
+    refetchOnReconnect: true,
   });
 }
 

@@ -3,7 +3,7 @@
 export const dynamic = "force-dynamic";
 
 import { useState, Suspense } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { TestRunsList } from "@/components/testing/TestRunsList";
 import nextDynamic from "next/dynamic";
@@ -17,12 +17,12 @@ const CoverageTrendChart = nextDynamic(
 );
 import { ReliabilityStats } from "@/components/testing/ReliabilityStats";
 import { RequireProject } from "@/components/require-project";
+import { useActiveProjectId, withProject } from "@/hooks/use-active-project-id";
 import { BarChart3, FileText, TrendingUp, PlayCircle } from "lucide-react";
 
 function TestingDashboardContent() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const projectId = searchParams.get("project");
+  const projectId = useActiveProjectId();
 
   const [selectedView, setSelectedView] = useState<
     "overview" | "trends" | "reliability"
@@ -39,7 +39,9 @@ function TestingDashboardContent() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => router.push("/testing/runs")}
+              onClick={() =>
+                router.push(withProject("/testing/runs", projectId))
+              }
               data-testid="testing-page-all-runs-btn"
             >
               <FileText className="w-4 h-4 mr-2" />
@@ -48,7 +50,9 @@ function TestingDashboardContent() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => router.push("/testing/deficiencies")}
+              onClick={() =>
+                router.push(withProject("/testing/deficiencies", projectId))
+              }
               data-testid="testing-page-deficiencies-btn"
             >
               <BarChart3 className="w-4 h-4 mr-2" />

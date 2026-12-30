@@ -1,6 +1,7 @@
 import { useCallback } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useAutomation } from "@/contexts/automation-context";
+import { useActiveProjectId } from "@/hooks/use-active-project-id";
 import { useProjects, useCreateProject } from "@/hooks/use-projects";
 import { getProjectLoader } from "@/lib/project";
 import { toast } from "sonner";
@@ -10,7 +11,7 @@ const logger = createLogger("UnifiedSidebar");
 
 export function useSidebarProjects(propProjectId?: string | null) {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  const activeProjectId = useActiveProjectId();
   const {
     projectId: contextProjectId,
     setProjectId: setContextProjectId,
@@ -19,8 +20,7 @@ export function useSidebarProjects(propProjectId?: string | null) {
   const { data: projects = [], isLoading: projectsLoading } = useProjects();
   const createProject = useCreateProject();
 
-  const projectId =
-    propProjectId ?? searchParams?.get("project") ?? contextProjectId ?? null;
+  const projectId = propProjectId ?? activeProjectId;
 
   const currentProject = projects.find((p) => p.id === projectId) ?? null;
 

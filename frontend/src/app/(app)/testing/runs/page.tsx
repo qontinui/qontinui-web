@@ -3,16 +3,16 @@
 export const dynamic = "force-dynamic";
 
 import { Suspense } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { TestRunsList } from "@/components/testing/TestRunsList";
 import { RequireProject } from "@/components/require-project";
+import { useActiveProjectId, withProject } from "@/hooks/use-active-project-id";
 import { ArrowLeft } from "lucide-react";
 
 function TestRunsPageContent() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const projectId = searchParams.get("project");
+  const projectId = useActiveProjectId();
 
   return (
     <RequireProject pageName="Test Runs">
@@ -22,7 +22,7 @@ function TestRunsPageContent() {
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => router.push("/testing")}
+              onClick={() => router.push(withProject("/testing", projectId))}
               data-testid="testing-page-runs-back-btn"
             >
               <ArrowLeft className="w-4 h-4 mr-1" />

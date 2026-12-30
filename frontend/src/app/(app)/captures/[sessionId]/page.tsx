@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, useEffect, useCallback, Suspense } from "react";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useAutomation } from "@/contexts/automation-context";
+import { useParams, useRouter } from "next/navigation";
+import { useActiveProjectId, withProject } from "@/hooks/use-active-project-id";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -29,12 +29,9 @@ import {
 function CaptureViewerPageContent() {
   const params = useParams();
   const router = useRouter();
-  const searchParams = useSearchParams();
   const sessionId = params.sessionId as string;
 
-  const { projectId: contextProjectId } = useAutomation();
-  const urlProjectId = searchParams?.get("project") ?? null;
-  const projectId = contextProjectId || urlProjectId;
+  const projectId = useActiveProjectId();
 
   const [session, setSession] = useState<CaptureSession | null>(null);
   const [events, setEvents] = useState<InputEvent[]>([]);
@@ -154,7 +151,9 @@ function CaptureViewerPageContent() {
           <p className="text-muted-foreground mb-4">
             The capture session could not be loaded.
           </p>
-          <Button onClick={() => router.push("/captures")}>
+          <Button
+            onClick={() => router.push(withProject("/captures", projectId))}
+          >
             Back to Captures
           </Button>
         </div>

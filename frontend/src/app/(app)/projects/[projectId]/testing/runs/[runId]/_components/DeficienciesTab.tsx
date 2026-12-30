@@ -10,12 +10,12 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { CheckCircle2, AlertTriangle } from "lucide-react";
-import type { RunRead } from "@/hooks/useTesting";
+import type { QueryRead } from "@/hooks/use-query-read";
 import type { Deficiency } from "@/services/testing-service";
 import { LoadedList } from "./LoadedList";
 
 interface DeficienciesTabProps {
-  deficiencies: RunRead<Deficiency[]>;
+  deficiencies: QueryRead<Deficiency[]>;
 }
 
 export function DeficienciesTab({ deficiencies }: DeficienciesTabProps) {

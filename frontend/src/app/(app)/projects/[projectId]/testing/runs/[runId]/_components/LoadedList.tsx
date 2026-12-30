@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import { RunLoadFailure } from "@/components/testing/RunLoadFailure";
-import type { RunRead } from "@/hooks/useTesting";
+import type { QueryRead } from "@/hooks/use-query-read";
 
 interface LoadedListProps<T> {
   what: "the steps" | "the deficiencies";
-  read: RunRead<T>;
+  read: QueryRead<T>;
   children: (data: T) => ReactNode;
 }
 
