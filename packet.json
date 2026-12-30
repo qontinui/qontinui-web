@@ -898,9 +898,154 @@
    }
   ],
   "test_guard": {
-   "state": "unknown",
-   "why": "guard_test_weakening.py is not there",
-   "hits": []
+   "state": "read",
+   "why": "",
+   "hits": [
+    {
+     "shape": 1,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "line:<top-level>:\"cause\",",
+     "detail": "line added by #1 missing from test <top-level>: \"cause\","
+    },
+    {
+     "shape": 1,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "line:<top-level>:(\"fails_at\", \"may_have_been_sent\"),",
+     "detail": "line added by #1 missing from test <top-level>: (\"fails_at\", \"may_have_been_sent\"),"
+    },
+    {
+     "shape": 1,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "line:<top-level>:@pytest.mark.parametrize(",
+     "detail": "line added by #1 missing from test <top-level>: @pytest.mark.parametrize("
+    },
+    {
+     "shape": 1,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "line:<top-level>:[(\"subscribe\", False), (\"publish\", True), (\"get_message\", True)],",
+     "detail": "line added by #1 missing from test <top-level>: [(\"subscribe\", False), (\"publish\", True), (\"get_message\", True)],"
+    },
+    {
+     "shape": 1,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "line:<top-level>:[RedisConnectionError(\"Too many connections\"), OSError(\"connection reset\")],",
+     "detail": "line added by #1 missing from test <top-level>: [RedisConnectionError(\"Too many connections\"), OSError(\"connection reset\")],"
+    },
+    {
+     "shape": 1,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "line:<top-level>:ids=[\"redis-error\", \"os-error\"],",
+     "detail": "line added by #1 missing from test <top-level>: ids=[\"redis-error\", \"os-error\"],"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:(\"fails_at\", \"may_have_been_sent\", \"cause\"),",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: (\"fails_at\", \"may_have_been_sent\", \"cause\"),"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:(\"get_message\", True, OSError(\"connection reset\")),",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: (\"get_message\", True, OSError(\"connection reset\")),"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:(\"get_message\", True, RedisError(\"unexpected reply\")),",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: (\"get_message\", True, RedisError(\"unexpected reply\")),"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:(\"publish\", True, OSError(\"connection reset\")),",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: (\"publish\", True, OSError(\"connection reset\")),"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:(\"publish\", True, RedisConnectionError(\"Too many connections\")),",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: (\"publish\", True, RedisConnectionError(\"Too many connections\")),"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:(\"subscribe\", False, OSError(\"connection reset\")),",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: (\"subscribe\", False, OSError(\"connection reset\")),"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:(\"subscribe\", False, RedisConnectionError(\"Too many connections\")),",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: (\"subscribe\", False, RedisConnectionError(\"Too many connections\")),"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:) -> None:",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: ) -> None:"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:RunnerResponseLostError,",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: RunnerResponseLostError,"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:async def test_a_connection_lost_during_the_wait_is_a_lost_response(",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: async def test_a_connection_lost_during_the_wait_is_a_lost_response("
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "added:<top-level>:monkeypatch: pytest.MonkeyPatch,",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: monkeypatch: pytest.MonkeyPatch,"
+    },
+    {
+     "shape": 4,
+     "path": "backend/tests/services/runner/test_dispatch_and_wait.py",
+     "key": "threshold:('timeout_s=#,', 8):(1.0,)",
+     "detail": "timeout/threshold no source wrote: timeout_s=#, [occurrence 9] = (1.0,)"
+    },
+    {
+     "shape": 1,
+     "path": "backend/tests/test_refusal_ratchet.py",
+     "key": "line:<top-level>:BASELINE = 720",
+     "detail": "line added by #1 missing from test <top-level>: BASELINE = 720"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/test_refusal_ratchet.py",
+     "key": "line:<top-level>:BASELINE = 725",
+     "detail": "base line missing or changed in test <top-level>: BASELINE = 725"
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/test_refusal_ratchet.py",
+     "key": "added:<top-level>:BASELINE = 719",
+     "detail": "line no source wrote, and not an assertion, in <top-level>: BASELINE = 719"
+    },
+    {
+     "shape": 1,
+     "path": "frontend/src/app/(app)/digital-twin/_lib/twin-aspects.test.ts",
+     "key": "line:counts live probes answering, averages their coverage and names the oldest reading:/3 of 30 parts probed live/",
+     "detail": "line added by #1 missing from test counts live probes answering, averages their coverage and names the oldest reading: /3 of 30 parts probed live/"
+    },
+    {
+     "shape": 2,
+     "path": "frontend/src/app/(app)/digital-twin/_lib/twin-aspects.test.ts",
+     "key": "line:counts live probes answering, averages their coverage and names the oldest reading:/3 of 28 parts probed live/",
+     "detail": "base line missing or changed in test counts live probes answering, averages their coverage and names the oldest reading: /3 of 28 parts probed live/"
+    },
+    {
+     "shape": 2,
+     "path": "frontend/src/app/(app)/digital-twin/_lib/twin-aspects.test.ts",
+     "key": "added:counts live probes answering, averages their coverage and names the oldest reading:/3 of 29 parts probed live/",
+     "detail": "line no source wrote, and not an assertion, in counts live probes answering, averages their coverage and names the oldest reading: /3 of 29 parts probed live/"
+    }
+   ]
   }
  }
 }
