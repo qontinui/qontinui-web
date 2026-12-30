@@ -28352,7 +28352,7 @@ export interface components {
         };
         /**
          * AccountWorkspace
-         * @description One workspace the caller is a member of.
+         * @description One workspace that is, or may still be, connected to the caller.
          */
         AccountWorkspace: {
             /** Accepted At */
@@ -28417,6 +28417,8 @@ export interface components {
             bindable: boolean;
             /** Bound */
             bound: boolean;
+            /** Connected */
+            connected: boolean;
             /**
              * Device Id
              * Format: uuid
@@ -28424,12 +28426,14 @@ export interface components {
             device_id: string;
             /** Name */
             name: string;
+            /** Paired */
+            paired: boolean;
             /** Unbound Reason */
             unbound_reason: string | null;
         };
         /**
          * AccountWorkspacesResponse
-         * @description Every workspace the caller is a member of.
+         * @description The caller's workspaces, and those they left that are not cut off yet.
          */
         AccountWorkspacesResponse: {
             /** Tenants */

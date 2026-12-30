@@ -59,7 +59,10 @@ function device(
   return {
     device_id: `id-${name}`,
     name,
+    paired: true,
     bound: false,
+    // A bound computer is always connected; a homed one can be on its own.
+    connected: over.bound ?? false,
     unbound_reason: null,
     bindable: false,
     autobind: "account",
@@ -88,6 +91,12 @@ const LIVE = workspace({
     device("laptop", { bound: true, bindable: true }),
     device("spare", { bindable: true }),
   ],
+});
+
+/** The user was removed, and one computer can still be reached. */
+const ENDED = workspace({
+  state: "membership_ended",
+  devices: [device("studio", { connected: true }), device("spare")],
 });
 
 type Scripted = Response | Error | Promise<Response>;
@@ -267,6 +276,9 @@ describe("the list", () => {
 describe("each computer", () => {
   it.each([
     [{ bound: true, bindable: true }, "Connected"],
+    [{ connected: true, bindable: true }, "Connected"],
+    [{ paired: false }, "Not signed in to your account"],
+    [{ paired: false, bound: true }, "Connected"],
     [{ bindable: true }, "Allowed, not connected yet"],
     [
       { bindable: true, autobind: "off" },
@@ -856,6 +868,34 @@ describe("a choice whose answer was lost", () => {
     expect(screen.queryByText(/cannot tell whether/)).toBeNull();
   });
 
+  it("a withdraw is saved once the workspace has left the list", async () => {
+    // It is listed until nothing of the user's is connected or allowed.
+    script({
+      reads: [listing(ENDED), listing()],
+      writes: [new TypeError("Failed to fetch")],
+    });
+    show();
+    await withdraw();
+    expect(
+      await screen.findByText(
+        /^Acme Ops \(acme\): .*no longer connected to your computers\.$/
+      )
+    ).toBeInTheDocument();
+    expect(gets()).toBe(2);
+  });
+
+  it("a withdraw is not called saved while an ended workspace is listed", async () => {
+    script({
+      reads: [listing({ ...ENDED, devices: [device("studio")] })],
+      writes: [new TypeError("Failed to fetch")],
+    });
+    show();
+    await withdraw();
+    await waitFor(() => expect(gets()).toBe(2));
+    await pass(7_100);
+    expect(await screen.findByText(/not saved so far/)).toBeInTheDocument();
+  });
+
   it("a withdraw is not called saved while a computer is still connected", async () => {
     // No yes was ever given here, so the state reads the same before and after.
     const handConnected = workspace({
@@ -936,6 +976,23 @@ describe("withdrawing", () => {
     expect(container.textContent).not.toMatch(ANY_UUID);
   });
 
+  it("does not say none was connected when one is still listed there", async () => {
+    script({
+      reads: [listing(ENDED), listing()],
+      writes: [
+        written({
+          state: "membership_ended",
+          unbound_device_ids: [],
+          still_home_device_ids: ["id-studio"],
+        }),
+      ],
+    });
+    show();
+    await withdraw();
+    const said = await screen.findByText(/Still listed in Acme Ops: studio/);
+    expect(said.textContent).not.toContain("None of them was connected");
+  });
+
   it("a refused withdraw says nothing changed and stays in use", async () => {
     script({
       reads: [listing(LIVE)],
@@ -947,5 +1004,34 @@ describe("withdrawing", () => {
       await screen.findByText(/^Nothing was changed\./)
     ).toBeInTheDocument();
     expect(screen.getByText("In use")).toBeInTheDocument();
+  });
+});
+
+describe("a workspace the user is no longer a member of", () => {
+  it("can be stopped, never accepted, and says what is still connected", async () => {
+    script({ reads: [listing(ENDED)] });
+    show();
+    const row = await card();
+    expect(within(row).getByText("No longer a member")).toBeInTheDocument();
+    expect(row.textContent).toContain("still connected to your computers");
+    expect(within(row).getAllByRole("button")).toHaveLength(1);
+
+    fireEvent.click(await stopButton());
+    const dialog = await screen.findByRole("alertdialog");
+    expect(
+      within(dialog)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent)
+    ).toEqual(["studio"]);
+    expect(dialog.textContent).not.toContain("You stay a member");
+  });
+
+  it("can take back a permission with no computer connected", async () => {
+    script({ reads: [listing({ ...ENDED, devices: [] })] });
+    show();
+    expect((await card()).textContent).toContain(
+      "your earlier permission is still on record"
+    );
+    expect(await stopButton()).toBeEnabled();
   });
 });

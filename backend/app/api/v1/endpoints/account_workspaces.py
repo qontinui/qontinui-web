@@ -101,7 +101,12 @@ class AccountWorkspaceDevice(BaseModel):
 
     device_id: UUID
     name: str
+    #: Signed in to the caller's account now. A computer that once was stays
+    #: listed, because the workspace may still reach it.
+    paired: bool
     bound: bool
+    #: The workspace can reach it: bound there, or homed there and not cut off.
+    connected: bool
     #: ``operator_unbind`` | ``owner_declined`` | ``owner_withdrew``, or null.
     #: A plain string so a reason a newer coord adds is shown, not refused.
     unbound_reason: str | None
@@ -111,13 +116,14 @@ class AccountWorkspaceDevice(BaseModel):
 
 
 class AccountWorkspace(BaseModel):
-    """One workspace the caller is a member of."""
+    """One workspace that is, or may still be, connected to the caller."""
 
     tenant_id: UUID
     slug: str
     display_name: str | None
     #: ``live`` | ``awaiting_acceptance`` | ``withdrawn`` | ``lapsed`` |
-    #: ``membership_start_unknown``.
+    #: ``membership_start_unknown`` | ``membership_ended`` (no longer a member,
+    #: listed until the caller withdraws and nothing is connected).
     state: str
     accepted_at: datetime | None
     accepted_via: str | None
@@ -126,7 +132,7 @@ class AccountWorkspace(BaseModel):
 
 
 class AccountWorkspacesResponse(BaseModel):
-    """Every workspace the caller is a member of."""
+    """The caller's workspaces, and those they left that are not cut off yet."""
 
     tenants: list[AccountWorkspace]
 

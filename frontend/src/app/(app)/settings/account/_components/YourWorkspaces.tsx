@@ -244,7 +244,7 @@ export function YourWorkspaces() {
   );
 
   const askedLabel = asking ? workspaceLabel(asking.workspace) : "";
-  const leaving = askedDevices.filter((d) => d.bound);
+  const leaving = askedDevices.filter((d) => d.connected);
 
   return (
     <section
@@ -392,7 +392,11 @@ export function YourWorkspaces() {
             Stop using {askedLabel} on your computers?
           </span>
         }
-        description="It will not be able to use any of your computers, including ones you add later. You stay a member, and you can turn this back on at any time."
+        description={
+          asking?.workspace.state === "membership_ended"
+            ? "It will not be able to use any of your computers. You are no longer a member, so you can only turn this back on if you are added again."
+            : "It will not be able to use any of your computers, including ones you add later. You stay a member, and you can turn this back on at any time."
+        }
         confirmLabel="Stop using"
         onConfirm={() => closeDialog(true)}
         testId="account-workspace-withdraw"
@@ -430,6 +434,8 @@ function StateBadge({ workspace: w }: { workspace: AccountWorkspace }) {
       return <Badge variant="secondary">Not in use</Badge>;
     case "membership_start_unknown":
       return <Badge variant="warning">Needs a role</Badge>;
+    case "membership_ended":
+      return <Badge variant="warning">No longer a member</Badge>;
     default:
       return <Badge variant="outline">Unknown</Badge>;
   }
@@ -454,6 +460,10 @@ function explanation(w: AccountWorkspace): ReactNode {
       return "You turned this off for all your computers.";
     case "membership_start_unknown":
       return "You have no role in this workspace, so it cannot be turned on for your computers. Ask one of its administrators to give you a role, then come back here.";
+    case "membership_ended":
+      return w.devices.some((d) => d.connected)
+        ? "You are no longer a member of this workspace, but it is still connected to your computers. Stop using it to disconnect them."
+        : "You are no longer a member of this workspace, but your earlier permission is still on record. Stop using it to take that back.";
     default:
       return "We can't tell whether this workspace can use your computers. Reload the page to check again.";
   }
@@ -481,7 +491,10 @@ function WorkspaceCard({
   const canAccept = needsAnswer(w) || w.state === "withdrawn";
   // A computer can be connected without a yes here (someone connected it by
   // hand), so what is connected can always be disconnected.
-  const canWithdraw = w.state === "live" || w.devices.some((d) => d.bound);
+  const canWithdraw =
+    w.state === "live" ||
+    w.state === "membership_ended" ||
+    w.devices.some((d) => d.connected);
 
   return (
     <li

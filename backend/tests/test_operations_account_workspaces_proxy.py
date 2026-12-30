@@ -59,7 +59,9 @@ LISTING: dict[str, Any] = {
                 {
                     "device_id": DEVICE,
                     "name": "studio",
+                    "paired": True,
                     "bound": False,
+                    "connected": False,
                     "unbound_reason": "owner_declined",
                     "bindable": False,
                     "autobind": "account",

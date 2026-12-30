@@ -421,7 +421,7 @@
         "type": "object"
       },
       "AccountWorkspace": {
-        "description": "One workspace the caller is a member of.",
+        "description": "One workspace that is, or may still be, connected to the caller.",
         "properties": {
           "accepted_at": {
             "anyOf": [
@@ -609,6 +609,10 @@
             "title": "Bound",
             "type": "boolean"
           },
+          "connected": {
+            "title": "Connected",
+            "type": "boolean"
+          },
           "device_id": {
             "format": "uuid",
             "title": "Device Id",
@@ -617,6 +621,10 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "paired": {
+            "title": "Paired",
+            "type": "boolean"
           },
           "unbound_reason": {
             "anyOf": [
@@ -633,7 +641,9 @@
         "required": [
           "device_id",
           "name",
+          "paired",
           "bound",
+          "connected",
           "unbound_reason",
           "bindable",
           "autobind"
@@ -642,7 +652,7 @@
         "type": "object"
       },
       "AccountWorkspacesResponse": {
-        "description": "Every workspace the caller is a member of.",
+        "description": "The caller's workspaces, and those they left that are not cut off yet.",
         "properties": {
           "tenants": {
             "items": {

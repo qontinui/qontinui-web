@@ -18,7 +18,11 @@ import { OPERATIONS_BASE, readJson } from "./base";
 export interface AccountWorkspaceDevice {
   device_id: string;
   name: string;
+  /** Signed in to the caller's account now; one that once was stays listed. */
+  paired: boolean;
   bound: boolean;
+  /** The workspace can reach it: bound, or homed there and not cut off. */
+  connected: boolean;
   unbound_reason:
     | "operator_unbind"
     | "owner_declined"
@@ -37,6 +41,8 @@ export type AccountWorkspaceState =
   | "withdrawn"
   | "lapsed"
   | "membership_start_unknown"
+  /** No longer a member; listed until withdrawn with nothing connected. */
+  | "membership_ended"
   | (string & {});
 
 export interface AccountWorkspace {
@@ -71,7 +77,9 @@ function isDevice(value: unknown): value is AccountWorkspaceDevice {
     isRecord(value) &&
     typeof value.device_id === "string" &&
     typeof value.name === "string" &&
+    typeof value.paired === "boolean" &&
     typeof value.bound === "boolean" &&
+    typeof value.connected === "boolean" &&
     (value.unbound_reason === null ||
       typeof value.unbound_reason === "string") &&
     typeof value.bindable === "boolean" &&

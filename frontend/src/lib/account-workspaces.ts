@@ -44,12 +44,16 @@ export function needsAnswer(w: AccountWorkspace): boolean {
   return w.state === "awaiting_acceptance" || w.state === "lapsed";
 }
 
-/** Those waiting for an answer first, then those in use, then the rest. */
+/** Those waiting for an answer first, then those that may be in use, then the rest. */
 export function sortWorkspaces(
   workspaces: readonly AccountWorkspace[]
 ): AccountWorkspace[] {
   const rank = (w: AccountWorkspace) =>
-    needsAnswer(w) ? 0 : w.state === "live" ? 1 : 2;
+    needsAnswer(w)
+      ? 0
+      : w.state === "live" || w.state === "membership_ended"
+        ? 1
+        : 2;
   return [...workspaces].sort(
     (a, b) =>
       rank(a) - rank(b) || workspaceName(a).localeCompare(workspaceName(b))
@@ -65,7 +69,7 @@ export function allowedNotConnected(
   d: AccountWorkspaceDevice
 ): boolean {
   return (
-    w.state === "live" && !d.bound && d.bindable && d.autobind === "account"
+    w.state === "live" && !d.connected && d.bindable && d.autobind === "account"
   );
 }
 
@@ -96,7 +100,7 @@ export function deviceStanding(
   w: AccountWorkspace,
   d: AccountWorkspaceDevice
 ): DeviceStanding {
-  if (d.bound) return { kind: "connected", text: "Connected" };
+  if (d.connected) return { kind: "connected", text: "Connected" };
   if (d.unbound_reason !== null) {
     const known = UNBOUND_REASONS[d.unbound_reason];
     return known
@@ -106,6 +110,13 @@ export function deviceStanding(
           text: "Disconnected, reason unknown",
           reason: "reason unknown",
         };
+  }
+  if (!d.paired) {
+    return {
+      kind: "off",
+      text: "Not signed in to your account",
+      reason: "not signed in to your account",
+    };
   }
   if (d.autobind === "off") {
     return {

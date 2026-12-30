@@ -105,12 +105,9 @@ export function withdrawnNotice(
   const name = workspaceName(w);
   const gone = deviceNames(w, write.unbound_device_ids);
   const stays = deviceNames(w, write.still_home_device_ids);
-  const text = [
-    `${name} can no longer use your computers.`,
-    gone.length > 0
-      ? `Disconnected: ${joinNames(gone)}.`
-      : "None of them was connected.",
-  ];
+  const text = [`${name} can no longer use your computers.`];
+  if (gone.length > 0) text.push(`Disconnected: ${joinNames(gone)}.`);
+  else if (stays.length === 0) text.push("None of them was connected.");
   if (stays.length === 0) return { tone: "success", text: text.join(" ") };
   text.push(
     `Still listed in ${name}: ${joinNames(stays)}, because it is the only workspace ${
@@ -127,15 +124,20 @@ export function withdrawnNotice(
  *
  * A withdraw is recognised by what it does. The state alone cannot say: a
  * workspace never accepted has no yes to take back, and reads the same after.
+ * One the user is no longer a member of is listed only while there is something
+ * left to stop, so for a withdraw its absence is the answer.
  */
 export function showsChoice(
   accepted: boolean,
   row: AccountWorkspace | undefined
 ): boolean {
-  if (!row) return false;
-  return accepted
-    ? row.state === "live"
-    : row.state !== "live" && !row.devices.some((d) => d.bound);
+  if (accepted) return row?.state === "live";
+  if (!row) return true;
+  return (
+    row.state !== "live" &&
+    row.state !== "membership_ended" &&
+    !row.devices.some((d) => d.connected)
+  );
 }
 
 /** What later reads show about a write whose answer never arrived. */
@@ -148,6 +150,12 @@ export function lostAnswerNotice(
     return {
       tone: "warning",
       text: `${lost}, so we cannot tell whether your choice was saved. Refresh the list before you try again.`,
+    };
+  }
+  if (!reread.row && !accepted) {
+    return {
+      tone: "success",
+      text: `${lost}, so we checked again: this workspace is no longer connected to your computers.`,
     };
   }
   if (!reread.row) {
