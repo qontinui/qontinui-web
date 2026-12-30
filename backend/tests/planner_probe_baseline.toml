@@ -1,0 +1,124 @@
+# What test_planner_probe_convention.py allows. Its docstring explains the tables.
+#
+# Plan: 2026-12-03-web-migration-tests-share-one-planner-probe-module.
+
+[strict.phase5]
+"test_agent_questions_alert_id_idx_01_migration.py" = 2
+"test_cirscope_02_devices_ci_runner_scope_index_migration.py" = 2
+"test_coord_alerts_claim_01_migration.py" = 2
+"test_coord_alerts_dropmachineidx_01_migration.py" = 2
+"test_coord_alerts_firstseen_01_migration.py" = 2
+"test_coord_alerts_pagedidx_01_migration.py" = 2
+"test_coord_alerts_resolvedidx_01_migration.py" = 2
+"test_coord_retention_idx_01_migration.py" = 3
+"test_coord_sessev_interact_idx_01_migration.py" = 2
+"test_coord_sessions_fleet_idx_01_migration.py" = 2
+"test_coord_subprojects_04_same_anchor_indexes_migration.py" = 1
+"test_coord_subprojects_06_rehome_undo_indexes_migration.py" = 1
+"test_coord_test_results_idx_01_migration.py" = 2
+"test_coord_wu_list_order_01_migration.py" = 2
+"test_findings_dossier_idx_01_expression_indexes_migration.py" = 2
+"test_findings_keyset_01_created_keyset_index_migration.py" = 2
+"test_findings_triage_01_triage_stamp_migration.py" = 2
+"test_fleet_res_tel_06_device_sampled_index_migration.py" = 2
+"test_gatecorr_02_replacement_gate_index_migration.py" = 2
+"test_leader_worker_runs_01_migration.py" = 2
+"test_oplog_age_idx_01_migration.py" = 2
+"test_plan_library_13_search_tsv_and_slug_trgm_migration.py" = 2
+"test_route_serving_method_idx_01_migration.py" = 3
+
+[strict.phase6]
+"test_cfo_02_agent_logs_continuation_deferred_load_index_migration.py" = 3
+"test_cinode_03_dispatch_pr_head_base_sha_migration.py" = 4
+"test_coord_alerts_flakeidx_01_migration.py" = 3
+"test_coord_ci_job_observations_01_migration.py" = 2
+"test_coord_forecast_scored_idx_01_migration.py" = 7
+"test_coord_iops_idx_01_migration.py" = 18
+"test_coord_iops_idx_02_migration.py" = 4
+"test_coord_obs_idx_01_migration.py" = 3
+"test_coord_test_results_heads_01_migration.py" = 2
+"test_coord_workunits_05_status_history_lookup_migration.py" = 6
+"test_lacap_01_launch_capacity_columns_migration.py" = 2
+"test_pr_fix_ctx_head_sha_01_migration.py" = 7
+"test_run_outcomes_01_migration.py" = 2
+"test_session_artifacts_model.py" = 2
+"test_spawnprec_01_agent_logs_spawn_precedence_index_migration.py" = 2
+"test_warm_swept_01_migration.py" = 2
+
+[strict.phase8]
+"test_cinode_02_required_capabilities_migration.py" = 1
+"test_cinode_03_dispatch_pr_head_base_sha_migration.py" = 1
+"test_coord_ci_job_observations_01_migration.py" = 1
+"test_coord_ci_job_observations_02_migration.py" = 1
+"test_coord_ci_pool_baselines_01_migration.py" = 1
+"test_coord_ci_pool_observations_01_migration.py" = 1
+"test_coord_ci_runner_probes_02_migration.py" = 1
+"test_coord_ci_runner_quarantines_01_migration.py" = 1
+"test_coord_displaced_pr_rows_01_migration.py" = 1
+"test_coord_dp_write_auth_daily_01_migration.py" = 1
+"test_coord_fleet_focus_01_migration.py" = 1
+"test_coord_maint_agent_req_01_migration.py" = 1
+"test_coord_maintenance_windows_01_migration.py" = 1
+"test_coord_policy_outcome_counts_01_migration.py" = 1
+"test_coord_policy_outcome_counts_02_migration.py" = 1
+"test_coord_pr_holds_01_migration.py" = 1
+"test_coord_pr_holds_02_safety_loosening_migration.py" = 1
+"test_coord_pr_holds_03_idle_parked_migration.py" = 1
+"test_coord_prepaid_balances_01_migration.py" = 1
+"test_coord_proposal_family_comments_01_migration.py" = 1
+"test_coord_specchain_01_invalidated_reason_migration.py" = 1
+"test_coord_subprojects_01_migration.py" = 1
+"test_coord_test_importance_01_migration.py" = 1
+"test_coord_test_result_runs_01_migration.py" = 1
+"test_coord_test_results_heads_01_migration.py" = 1
+"test_coord_topics_01_migration.py" = 1
+"test_coord_wt_cargo_lock_01_migration.py" = 1
+"test_coordprio_01_queued_at_priority_tier_migration.py" = 1
+"test_fpl_01_fleet_placement_plans_migration.py" = 1
+"test_leader_worker_runs_01_migration.py" = 1
+"test_prbody_citation_01_migration.py" = 1
+"test_ptbe_01_primary_tree_branch_events_migration.py" = 1
+"test_remote_create_01_migration.py" = 1
+"test_run_outcomes_01_migration.py" = 1
+"test_saved_session_lists_01_migration.py" = 1
+"test_schrs_01_schema_read_surfaces_migration.py" = 1
+"test_twin_10_served_bundle_target_columns_migration.py" = 1
+"test_wtcensus_split_01_migration.py" = 1
+
+[strict.phase8_other_names]
+"test_agent_action_exceptions_01_create_migration.py" = 1
+"test_agent_launch_01_agent_launch_dispatches_migration.py" = 1
+"test_agent_registry_02_admin_ceiling_migration.py" = 1
+"test_coord_agent_sessions_context_01_migration.py" = 1
+"test_coord_agent_sessions_identity_01_migration.py" = 1
+"test_coord_agent_sessions_work_unit_context_01_migration.py" = 1
+"test_coord_claude_acct_usage_03_migration.py" = 1
+"test_coord_conditions_02_honest_runs_migration.py" = 1
+"test_coord_conditions_04_kinds_and_builds_migration.py" = 1
+"test_coord_pr_state_observed_at_01_migration.py" = 1
+"test_coord_repo_branches_touched_files_authoritative_01_migration.py" = 1
+"test_coord_session_liveness_01_migration.py" = 1
+"test_coord_spawn_launch_01_migration.py" = 1
+"test_coord_subprojects_05_note_events_migration.py" = 1
+"test_coord_wt_volume_inodes_01_migration.py" = 1
+"test_coord_wt_volume_read_only_01_migration.py" = 1
+"test_fpl_02_fleet_machine_hourly_migration.py" = 1
+"test_fpl_02b_fleet_machine_hourly_tenant_key_migration.py" = 1
+"test_pressure_stops_01_resource_pressure_stop_events_migration.py" = 1
+"test_replident_01_migration.py" = 1
+"test_tdunbind_01_tenant_device_unbinds_migration.py" = 1
+"test_twin_11_seed_qontinui_production_url_migration.py" = 1
+
+[in_flight]
+"test_acctconsent_01_account_tenant_consents_migration.py" = ["main 11b696fc0"]
+"test_bizclient_01_coord_schema.py" = ["#2867", "#2868"]
+"test_claims_audit_nonhb_01_partial_idx_migration.py" = ["main 2d87cc394"]
+"test_coord_ci_runs_head_sha_idx_02_migration.py" = ["#2189"]
+"test_devices_ws_runner_instances.py" = ["#2885"]
+"test_oplog_keyset_01_observed_keyset_indexes_migration.py" = ["#1800"]
+"test_pair_codes_newest_bound_01_migration.py" = ["#2874"]
+"test_project_proposals_01_migration.py" = ["#2834", "#2855", "#2882"]
+"test_propagation_lag_ledger_01_create_migration.py" = ["main 3e4eefaf4"]
+
+[allowed]
+"test_project_proposals.py" = "On #2834, #2855 and #2882: it turns enable_indexscan off in the app's own session, and explains nothing."
