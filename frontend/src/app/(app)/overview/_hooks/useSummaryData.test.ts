@@ -15,7 +15,10 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import {
+  renderHook,
+  waitFor,
+} from "@/components/overview/__fixtures__/renderInTeamView";
 
 const httpFetch = vi.fn();
 vi.mock("@/services/service-factory", () => ({

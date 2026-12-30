@@ -9,9 +9,14 @@
  */
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { listResource } from "@/components/overview/editing/api";
 import { useCanEdit } from "@/components/overview/editing/permissions";
+import {
+  useOverviewBasePath,
+  useOverviewPin,
+  usePinnedState,
+} from "@/components/overview/view-context";
 import {
   ESTIMATES,
   pickBaseline,
@@ -25,8 +30,8 @@ type Baseline =
   | { state: "error" }
   | { state: "ready"; estimate: EstimateRecord | null };
 
-export function editorHref(pageId: string): string {
-  return `/overview/team/edit?from_document=${encodeURIComponent(pageId)}`;
+export function editorHref(pageId: string, basePath: string): string {
+  return `${basePath}/team/edit?from_document=${encodeURIComponent(pageId)}`;
 }
 
 export function EstimateSource({
@@ -41,13 +46,17 @@ export function EstimateSource({
   uiBridgeId: string;
 }) {
   const canEdit = useCanEdit("estimates");
-  const [baseline, setBaseline] = useState<Baseline>({ state: "loading" });
+  const pin = useOverviewPin();
+  const basePath = useOverviewBasePath();
+  const [baseline, setBaseline] = usePinnedState<Baseline>(pin, {
+    state: "loading",
+  });
 
   useEffect(() => {
     if (hold) return;
     let live = true;
     setBaseline({ state: "loading" });
-    listResource<EstimateRecord>(ESTIMATES).then(
+    listResource<EstimateRecord>(ESTIMATES, undefined, { pin }).then(
       (listed) =>
         live &&
         setBaseline({
@@ -59,7 +68,7 @@ export function EstimateSource({
     return () => {
       live = false;
     };
-  }, [hold, reloadKey]);
+  }, [hold, reloadKey, pin, setBaseline]);
 
   const isSource =
     baseline.state === "ready" && baseline.estimate?.source_page_id === page.id;
@@ -96,7 +105,7 @@ export function EstimateSource({
           This document is the source of the project&rsquo;s estimate, &ldquo;
           {baseline.estimate.name}&rdquo;.{" "}
           <Link
-            href="/overview/team"
+            href={`${basePath}/team`}
             className="text-primary underline-offset-4 hover:underline"
           >
             See it on the Team page
@@ -111,7 +120,7 @@ export function EstimateSource({
               : "It has no mermaid gantt chart, so its schedule is entered in the estimate by hand."}
           </p>
           <Link
-            href={editorHref(page.id)}
+            href={editorHref(page.id, basePath)}
             className="inline-flex min-h-9 items-center rounded-md border border-border px-3 text-sm text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             data-ui-bridge-id={`${uiBridgeId}.use`}
           >

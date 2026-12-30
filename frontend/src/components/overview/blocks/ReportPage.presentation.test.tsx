@@ -32,6 +32,8 @@ import {
   findPresentationViolations,
   renderInPresentationMode,
 } from "@/test/presentation";
+import { TEAM_VIEW } from "@/components/overview/__fixtures__/renderInTeamView";
+import { OverviewViewProvider } from "@/components/overview/view-context";
 import { ReportProvider } from "./ReportContext";
 import { InPageBody, atAddress, fence } from "./__fixtures__/render";
 import {
@@ -66,9 +68,11 @@ const SCOPE = {
 
 function renderReportPage() {
   return renderInPresentationMode(
-    <ReportProvider views={[reportView()]}>
-      <InPageBody body={REPORT_BODY} />
-    </ReportProvider>,
+    <OverviewViewProvider view={TEAM_VIEW}>
+      <ReportProvider views={[reportView()]}>
+        <InPageBody body={REPORT_BODY} />
+      </ReportProvider>
+    </OverviewViewProvider>,
     { scope: SCOPE }
   );
 }

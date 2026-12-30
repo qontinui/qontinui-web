@@ -17,6 +17,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { LoadFailure } from "@/components/overview/LoadFailure";
 import { ChangeLogPanel } from "@/components/overview/editing/ChangeLogPanel";
+import { useOverviewHref } from "@/components/overview/view-context";
 import type { IntentEntry } from "../_lib/intent";
 import {
   metricAnchor,
@@ -44,6 +45,7 @@ export function MetricSummaryList({
     to: number
   ) => Promise<string | null>;
 }) {
+  const objectivesHref = useOverviewHref("/objectives");
   const rows = summaryMetricRows(entries, status);
   const shown = rows.map((r) => r.entry);
   // The void METRIC documents this list actually left out — never a void
@@ -130,7 +132,7 @@ export function MetricSummaryList({
               )}
               <div className="flex flex-wrap items-center gap-x-3">
                 <Link
-                  href={`/overview/objectives#${metricAnchor(entry.name)}`}
+                  href={`${objectivesHref}#${metricAnchor(entry.name)}`}
                   className={linkButton}
                   data-ui-bridge-id={`overview.summary.${docId}.open`}
                 >

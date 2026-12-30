@@ -49,6 +49,7 @@ import {
 import {
   OVERVIEW_ROOT,
   OVERVIEW_SECTIONS,
+  sectionHref,
 } from "@/components/overview/sections";
 
 // =============================================================================
@@ -136,11 +137,11 @@ export const devNavItems: NavItem[] = [
       label: section.label,
       description: section.description,
       icon: React.createElement(section.icon, { className: "size-5" }),
-      route: section.route,
+      route: sectionHref(section, OVERVIEW_ROOT),
       color: OVERVIEW_COLOR,
       // Summary's route prefixes every sibling's, so only the others keep
       // their highlight on detail routes.
-      matchPrefix: section.route !== OVERVIEW_ROOT,
+      matchPrefix: section.route !== "",
       group: OVERVIEW_GROUP,
     })
   ),

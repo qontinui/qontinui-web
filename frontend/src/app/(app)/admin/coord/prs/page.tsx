@@ -54,6 +54,7 @@ import {
   type HealthBadge,
   type HealthStripLevel,
 } from "@/components/console";
+import { ROWS_TICK_MS, UpdatedAgo, useClock } from "../_shared/agoClock";
 import { derivePrsHealthCounts, prsHealthHeadline } from "./prStatus";
 
 // Auto-refresh cadence — matches the gates dashboard.
@@ -75,19 +76,6 @@ const MERGED_LOOKBACK_HOURS = 24;
 
 type PrTab = "open" | "merged";
 
-function relativeAgoLabel(at: number | null, now: number): string {
-  if (at === null) return "";
-  const secs = Math.max(0, Math.round((now - at) / 1000));
-  if (secs < 5) return "updated just now";
-  if (secs < 60) return `updated ${secs}s ago`;
-  const mins = Math.floor(secs / 60);
-  const rem = secs % 60;
-  if (mins < 60)
-    return rem ? `updated ${mins}m ${rem}s ago` : `updated ${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  return `updated ${hrs}h ${mins % 60}m ago`;
-}
-
 export default function CoordPrsPage() {
   const [tab, setTab] = useState<PrTab>("open");
   const [data, setData] = useState<PrListResponse | null>(null);
@@ -101,10 +89,11 @@ export default function CoordPrsPage() {
   const [coordError, setCoordError] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
 
-  // Wall-clock of the last successful load, and a 1s ticker that drives the
-  // "updated Xs ago" label without re-fetching.
+  // Wall-clock of the last successful load; `UpdatedAgo` ticks its label.
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
-  const [now, setNow] = useState<number>(() => Date.now());
+  // The rows read their own relative times as they render, so the page redraws
+  // them on this slow tick. A 1 s clock here would redraw them every second.
+  useClock(ROWS_TICK_MS);
 
   // Guards against overlapping fetches (a slow request + a fired interval).
   const inFlight = useRef(false);
@@ -184,12 +173,6 @@ export default function CoordPrsPage() {
     }, intervalMs);
     return () => clearInterval(id);
   }, [autoRefresh, coordError, load]);
-
-  // 1s ticker for the relative "updated Xs ago" stamp.
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
 
   // ---- The coord-outage banner split ----
   // Both banners share one gate: coord is degraded AND we are not mid-load.
@@ -314,8 +297,14 @@ export default function CoordPrsPage() {
         >
           <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin" />
           <span>
-            coord is currently unavailable ({coordError}) — showing last data (
-            {relativeAgoLabel(updatedAt, now)}). Retries automatically.
+            coord is currently unavailable ({coordError}) — showing last data
+            {updatedAt !== null && (
+              <>
+                {" ("}
+                <UpdatedAgo at={updatedAt} />)
+              </>
+            )}
+            . Retries automatically.
           </span>
         </div>
       )}
@@ -365,7 +354,7 @@ export default function CoordPrsPage() {
                 className="text-xs text-muted-foreground tabular-nums"
                 data-testid="prs-updated-ago"
               >
-                {relativeAgoLabel(updatedAt, now)}
+                <UpdatedAgo at={updatedAt} />
               </span>
             )}
             {recalibratingCount > 0 && (

@@ -23,6 +23,7 @@ import {
   isRefusal,
   uploadFile,
 } from "@/components/overview/editing/api";
+import { useOverviewPin } from "@/components/overview/view-context";
 import type { ListState } from "@/components/overview/editing/useResource";
 import { formatRelativeTime } from "@/lib/time-utils";
 import { cn } from "@/lib/utils";
@@ -83,6 +84,7 @@ export function FilesPanel({
   emptyText: string;
   uiBridgeId: string;
 }) {
+  const pin = useOverviewPin();
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [uploads, setUploads] = useState<UploadRow[]>([]);
@@ -124,7 +126,7 @@ export function FilesPanel({
     }
     setRow({ id, name, state: "uploading" });
     try {
-      await uploadFile<FileRecord>(file, id, pageId);
+      await uploadFile<FileRecord>(file, id, pageId, { pin });
       setRow({ id, name, state: "done" });
       return true;
     } catch (err) {
@@ -172,7 +174,7 @@ export function FilesPanel({
     setRowError(null);
     setDownloading(file.id);
     try {
-      saveBlob(await fetchFileBlob(file.id), file.filename);
+      saveBlob(await fetchFileBlob(file.id, { pin }), file.filename);
     } catch (err) {
       setRowError({
         id: file.id,
@@ -186,7 +188,7 @@ export function FilesPanel({
   const remove = async (file: FileRecord) => {
     setRowError(null);
     try {
-      await deleteFile<FileRecord>(file.id, file.version);
+      await deleteFile<FileRecord>(file.id, file.version, { pin });
       setConfirming(null);
       focusAfterRender(panel);
       onChanged();

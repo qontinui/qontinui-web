@@ -2,7 +2,7 @@
 
 /** Name a new document or wiki page; it opens once created. */
 
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -10,6 +10,7 @@ import {
   describeWriteFailure,
   isRefusal,
 } from "@/components/overview/editing/api";
+import { useOverviewPin } from "@/components/overview/view-context";
 import { slugify } from "@/components/overview/wiki-links";
 import type { PageKind, PageRecord } from "../_lib/pages";
 
@@ -38,6 +39,7 @@ export function NewPageForm({
   onCancel?: () => void;
   uiBridgeId: string;
 }) {
+  const pin = useOverviewPin();
   const [title, setTitle] = useState(initialTitle);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,6 +48,13 @@ export function NewPageForm({
   // the page that attempt may have made; replaced after a refusal, which made
   // nothing. A different title is a different page, so it gets a new key too.
   const key = useRef<{ value: string; title: string } | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const inputId = useId();
   const errorId = useId();
 
@@ -65,8 +74,12 @@ export function NewPageForm({
       const page = await createResource<PageRecord>(
         "pages",
         { kind, title: trimmed, body_md: "" },
-        key.current.value
+        key.current.value,
+        { pin }
       );
+      // A customer who has left, for another project perhaps, stays where they
+      // are: opening the page would take them back to the project it is in.
+      if (pin && !mounted.current) return;
       onCreated(page);
     } catch (err) {
       setError(describeWriteFailure(err));

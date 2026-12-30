@@ -4,8 +4,13 @@
  *  source, named and linked. */
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { ResourceError, getResource } from "@/components/overview/editing/api";
+import {
+  useOverviewHref,
+  useOverviewPin,
+  usePinnedState,
+} from "@/components/overview/view-context";
 import type { PageRecord } from "../_lib/pages";
 
 type State =
@@ -22,12 +27,16 @@ export function SourceDocumentLine({
   pageId: string;
   uiBridgeId: string;
 }) {
-  const [doc, setDoc] = useState<State>({ state: "loading" });
+  const pin = useOverviewPin();
+  const documentHref = useOverviewHref(
+    `/documents/${encodeURIComponent(pageId)}`
+  );
+  const [doc, setDoc] = usePinnedState<State>(pin, { state: "loading" });
 
   useEffect(() => {
     let live = true;
     setDoc({ state: "loading" });
-    getResource<PageRecord>("pages", pageId).then(
+    getResource<PageRecord>("pages", pageId, { pin }).then(
       ({ item }) => live && setDoc({ state: "ready", title: item.title }),
       (err: unknown) =>
         live &&
@@ -40,7 +49,7 @@ export function SourceDocumentLine({
     return () => {
       live = false;
     };
-  }, [pageId]);
+  }, [pageId, pin, setDoc]);
 
   if (doc.state === "loading") return null;
   return (
@@ -49,7 +58,7 @@ export function SourceDocumentLine({
         <>
           Built from{" "}
           <Link
-            href={`/overview/documents/${encodeURIComponent(pageId)}`}
+            href={documentHref}
             className="text-primary underline-offset-4 hover:underline"
           >
             {doc.title}

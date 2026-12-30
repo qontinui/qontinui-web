@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect } from "react";
 import {
   ResourceError,
   getResource,
@@ -10,6 +10,10 @@ import {
   describeWriteFailure,
 } from "@/components/overview/editing/api";
 import type { SaveResult } from "@/components/overview/editing/useResource";
+import {
+  useOverviewPin,
+  usePinnedState,
+} from "@/components/overview/view-context";
 import { slugify } from "@/components/overview/wiki-links";
 import { PAGE_LIST_LIMIT, type PageKind, type PageRecord } from "../_lib/pages";
 
@@ -32,7 +36,10 @@ export function usePage(
   target: { id: string } | { kind: PageKind; slug: string },
   { hold, reloadKey }: { hold: boolean; reloadKey: unknown }
 ) {
-  const [state, setState] = useState<PageState>({ state: "loading" });
+  const pin = useOverviewPin();
+  const [state, setState] = usePinnedState<PageState>(pin, {
+    state: "loading",
+  });
   const key =
     "id" in target ? `id:${target.id}` : `${target.kind}:${target.slug}`;
 
@@ -50,16 +57,17 @@ export function usePage(
         // hand-typed `Getting Started` still finds `getting-started`.
         const wanted = slugify(target.slug);
         if (!wanted) return { state: "missing" };
-        const found = await listResource<PageRecord>("pages", {
-          kind: target.kind,
-          slug: wanted,
-        });
+        const found = await listResource<PageRecord>(
+          "pages",
+          { kind: target.kind, slug: wanted },
+          { pin }
+        );
         const match = found.items.find((p) => p.slug === wanted);
         if (!match) return { state: "missing" };
         id = match.id;
       }
       try {
-        const { item } = await getResource<PageRecord>("pages", id);
+        const { item } = await getResource<PageRecord>("pages", id, { pin });
         return { state: "ready", page: item };
       } catch (err) {
         if (err instanceof ResourceError && err.status === 404) {
@@ -77,12 +85,15 @@ export function usePage(
     };
     // `key` stands for `target`, which is usually a fresh literal.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, hold, reloadKey]);
+  }, [key, hold, reloadKey, pin, setState]);
 
   /** Show this copy of the page (a save's, a restore's, or theirs). */
-  const replace = useCallback((page: PageRecord) => {
-    setState({ state: "ready", page });
-  }, []);
+  const replace = useCallback(
+    (page: PageRecord) => {
+      setState({ state: "ready", page });
+    },
+    [setState]
+  );
 
   /** Write fields of the page. A conflict shows THEIR copy and hands it back. */
   const save = useCallback(
@@ -96,7 +107,8 @@ export function usePage(
           "pages",
           page.id,
           patch,
-          version
+          version,
+          { pin }
         );
         replace(saved);
         return { ok: true, item: saved };
@@ -109,7 +121,7 @@ export function usePage(
         return { ok: false, error: describeWriteFailure(err) };
       }
     },
-    [replace]
+    [replace, pin]
   );
 
   return { state, replace, save };
@@ -127,12 +139,16 @@ export function useWikiSlugs({
   hold: boolean;
   reloadKey: unknown;
 }): ReadonlySet<string> | null {
-  const [slugs, setSlugs] = useState<ReadonlySet<string> | null>(null);
+  const pin = useOverviewPin();
+  const [slugs, setSlugs] = usePinnedState<ReadonlySet<string> | null>(
+    pin,
+    null
+  );
   useEffect(() => {
     if (hold) return;
     let live = true;
     setSlugs(null);
-    listResource<PageRecord>("pages", { kind: "wiki" }).then(
+    listResource<PageRecord>("pages", { kind: "wiki" }, { pin }).then(
       (list) =>
         live &&
         // A full page may be cut short, and a page past the cut would be
@@ -147,6 +163,6 @@ export function useWikiSlugs({
     return () => {
       live = false;
     };
-  }, [hold, reloadKey]);
+  }, [hold, reloadKey, pin, setSlugs]);
   return slugs;
 }

@@ -9,7 +9,11 @@
  * runs only when something imports its module.
  */
 
-import { act, render, screen } from "@testing-library/react";
+import {
+  act,
+  render,
+  screen,
+} from "@/components/overview/__fixtures__/renderInTeamView";
 import { describe, expect, it, vi } from "vitest";
 
 const loaded = vi.hoisted(() => new Set<string>());

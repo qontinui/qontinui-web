@@ -13,6 +13,7 @@ import type {
   ListState,
   SaveResult,
 } from "@/components/overview/editing/useResource";
+import { useOverviewBasePath } from "@/components/overview/view-context";
 import {
   PAGE_LIST_LIMIT,
   documentMeta,
@@ -77,6 +78,7 @@ export function RelatedDocuments({
   documents: PageRecord[] | null;
   uiBridgeId: string;
 }) {
+  const basePath = useOverviewBasePath();
   if (page.related.length === 0) return null;
   const bySlug = new Map((documents ?? []).map((d) => [d.slug, d]));
   return (
@@ -89,7 +91,7 @@ export function RelatedDocuments({
             {i > 0 && ", "}
             {doc ? (
               <Link
-                href={pageHref(doc)}
+                href={pageHref(doc, basePath)}
                 className="text-primary underline-offset-4 hover:underline"
               >
                 {doc.title}

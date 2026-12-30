@@ -10,8 +10,12 @@
  * failed read is never an empty list.
  */
 
+import { pinned } from "@/services/http-client";
 import { httpClient } from "@/services/service-factory";
-import { OVERVIEW_API } from "@/components/overview/editing/api";
+import {
+  OVERVIEW_API,
+  type RequestOptions,
+} from "@/components/overview/editing/api";
 
 export const SCHEDULE_PATH = `${OVERVIEW_API}/schedule`;
 
@@ -202,6 +206,8 @@ export function isScheduleEnvelope(body: unknown): body is ScheduleEnvelope {
   );
 }
 
-export function fetchSchedule(): Promise<ScheduleEnvelope> {
-  return httpClient.get<ScheduleEnvelope>(SCHEDULE_PATH);
+export function fetchSchedule({
+  pin,
+}: RequestOptions = {}): Promise<ScheduleEnvelope> {
+  return httpClient.get<ScheduleEnvelope>(SCHEDULE_PATH, pinned(pin));
 }

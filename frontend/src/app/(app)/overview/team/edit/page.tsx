@@ -88,9 +88,8 @@ import {
   type MergeNote,
 } from "./_lib/draft";
 import { useSourceDocument, type SourceDocument } from "./_lib/source";
+import { useOverviewHref } from "@/components/overview/view-context";
 import { statusAfterEdit, type Status } from "./_lib/status";
-
-const TEAM_ROUTE = "/overview/team";
 
 const PURPOSES: {
   value: EstimatePurposeOption;
@@ -140,6 +139,9 @@ function SourceBanner({
   linked: boolean;
   creating: boolean;
 }) {
+  const documentHref = useOverviewHref(
+    `/documents/${encodeURIComponent(source.id)}`
+  );
   return (
     <section
       role="note"
@@ -149,7 +151,7 @@ function SourceBanner({
       <p className="text-foreground">
         Building the estimate from &ldquo;
         <Link
-          href={`/overview/documents/${encodeURIComponent(source.id)}`}
+          href={documentHref}
           className="text-primary underline-offset-4 hover:underline"
         >
           {source.title}
@@ -488,6 +490,7 @@ function EstimateEditor({
    *  against their definition inside it. */
   updateSchema: Parameters<typeof schemaDefinition>[0];
 }) {
+  const teamHref = useOverviewHref("/team");
   const key = useMemo(
     () => draftKey(projectId, ESTIMATES, record.id, viewerId),
     [projectId, record.id, viewerId]
@@ -961,7 +964,7 @@ function EstimateEditor({
           {busy ? "Saving…" : "Save the estimate"}
         </button>
         <Link
-          href={TEAM_ROUTE}
+          href={teamHref}
           className="inline-flex min-h-9 items-center rounded-md text-sm text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           data-ui-bridge-id="overview.estimate-editor.back"
         >
@@ -1104,9 +1107,11 @@ function EstimateEditorPage() {
   // The served permission for THIS project, never `isCoordAdmin` (a union
   // across every project the viewer belongs to). Until it has answered the
   // page waits rather than guessing either way.
+  const teamHref = useOverviewHref("/team");
   const catalog = useOverviewCatalog();
   const descriptor = useResourceDescriptor(ESTIMATES);
-  const { projectId, hold, tenantsError, viewerId } = useOverviewProject();
+  const { projectId, hold, tenantsError, unresolved, viewerId } =
+    useOverviewProject();
   const estimates = useResourceList<EstimateRecord>(ESTIMATES, {
     hold,
     reloadKey: projectId,
@@ -1141,7 +1146,7 @@ function EstimateEditorPage() {
         data-ui-bridge-id="overview.estimate-editor.page"
       >
         <LoadFailure
-          what="the list of projects"
+          what={unresolved}
           message={tenantsError}
           uiBridgeId="overview.estimate-editor.tenants.error"
         />
@@ -1197,7 +1202,7 @@ function EstimateEditorPage() {
             may change it is set by this project&rsquo;s administrators.
           </p>
           <Link
-            href={TEAM_ROUTE}
+            href={teamHref}
             className="mt-4 inline-flex min-h-9 items-center rounded-md text-sm text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             data-ui-bridge-id="overview.estimate-editor.forbidden.back"
           >
