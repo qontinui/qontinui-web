@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, useEffect, Suspense } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import { useAutomation } from "@/contexts/automation-context";
+import { useRouter } from "next/navigation";
+import { useActiveProjectId } from "@/hooks/use-active-project-id";
 import { Button } from "@/components/ui/button";
 import { DestructiveButton } from "@/components/ui/destructive-button";
 import {
@@ -48,12 +48,7 @@ import { formatDistanceToNow } from "date-fns";
 
 function RecordingListPageContent() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const { projectId: contextProjectId } = useAutomation();
-
-  // Get project ID from context or URL (same logic as RequireProject)
-  const urlProjectId = searchParams?.get("project") ?? null;
-  const projectId = contextProjectId || urlProjectId;
+  const projectId = useActiveProjectId();
 
   const [recordings, setRecordings] = useState<Recording[]>([]);
   const [loading, setLoading] = useState(true);

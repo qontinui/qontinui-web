@@ -12,7 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { StepMark } from "@/components/testing/StepMark";
-import type { RunRead } from "@/hooks/useTesting";
+import type { QueryRead } from "@/hooks/use-query-read";
 import { cn } from "@/lib/utils";
 import { stepOutcome } from "@/services/test-run-steps";
 import type {
@@ -23,7 +23,7 @@ import { format } from "date-fns";
 import { LoadedList } from "./LoadedList";
 
 interface TimelineTabProps {
-  steps: RunRead<TestRunSteps>;
+  steps: QueryRead<TestRunSteps>;
 }
 
 export function TimelineTab({ steps }: TimelineTabProps) {

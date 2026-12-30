@@ -2,8 +2,8 @@
 
 export const dynamic = "force-dynamic";
 
-import { useEffect, useState, Suspense } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useState, Suspense } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -14,6 +14,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { RequireProject } from "@/components/require-project";
+import { useActiveProjectId, withProject } from "@/hooks/use-active-project-id";
 import {
   CheckCircle2,
   XCircle,
@@ -32,10 +33,8 @@ import type {
   TaskRunStatus,
 } from "@/types/task-runs";
 
-function AITasksPageContent() {
+function AITasksPageContent({ projectId }: { projectId: string | null }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const projectId = searchParams.get("project");
 
   const [filters, setFilters] = useState<TaskRunFilters>({
     projectId: projectId || undefined,
@@ -46,12 +45,6 @@ function AITasksPageContent() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
 
   const { data, isLoading, error, refetch } = useBackendTaskRuns(filters);
-
-  useEffect(() => {
-    if (projectId) {
-      setFilters((prev) => ({ ...prev, project_id: projectId }));
-    }
-  }, [projectId]);
 
   const handlePageChange = (direction: "next" | "prev") => {
     const currentOffset = filters.offset || 0;
@@ -210,7 +203,7 @@ function AITasksPageContent() {
                         className="hover:bg-muted/30 transition-colors cursor-pointer"
                         onClick={() =>
                           router.push(
-                            `/ai-tasks/${task.id}${projectId ? `?project=${projectId}` : ""}`
+                            withProject(`/ai-tasks/${task.id}`, projectId)
                           )
                         }
                       >
@@ -291,10 +284,16 @@ function AITasksPageContent() {
   );
 }
 
+/** Another project starts at its first page, without filters. */
+function AITasksOfActiveProject() {
+  const projectId = useActiveProjectId();
+  return <AITasksPageContent key={projectId} projectId={projectId} />;
+}
+
 export default function AITasksPage() {
   return (
     <Suspense fallback={null}>
-      <AITasksPageContent />
+      <AITasksOfActiveProject />
     </Suspense>
   );
 }

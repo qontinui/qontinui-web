@@ -1,152 +1,77 @@
 "use client";
 
-import { Suspense } from "react";
-import { useProjects } from "@/hooks/use-projects";
-import { useAutomation } from "@/contexts/automation-context";
+import { Suspense, useRef, useState, type ReactNode, type Ref } from "react";
+import {
+  FolderOpen,
+  Loader2,
+  MousePointerClick,
+  Plus,
+  type LucideIcon,
+} from "lucide-react";
+import Link from "next/link";
+
+import { LoadFailureWithRetry } from "@/components/overview/LoadFailureWithRetry";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { FolderOpen, Plus, Loader2, MousePointerClick } from "lucide-react";
-import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useAutomation } from "@/contexts/automation-context";
+import { useActiveProjectId } from "@/hooks/use-active-project-id";
+import { useProjects } from "@/hooks/use-projects";
+import { useQueryRead } from "@/hooks/use-query-read";
 
 interface RequireProjectProps {
-  children: React.ReactNode;
+  children: ReactNode;
   /** Page name to show in the message (e.g., "Workflows", "States") */
   pageName?: string;
 }
 
-/**
- * Wrapper component that shows appropriate messages when:
- * 1. User has no projects - shows "create first project" message
- * 2. User has projects but none selected - shows "select a project" message
- * 3. User has a project selected (via context or URL param) - renders the children
- * 4. User has imported local data (states exist without projectId) - renders the children
- *
- * Styled to match the dashboard's empty state design.
- */
-function RequireProjectContent({
+/** What stands in place of the page, styled as the dashboard's empty state. */
+function NoProject({
+  icon: Icon,
+  heading,
+  headingRef,
+  action,
   children,
-  pageName = "this page",
-}: RequireProjectProps) {
-  const { data: projects, isLoading, error } = useProjects();
-  const { projectId, states } = useAutomation();
-  const searchParams = useSearchParams();
-
-  // Check for project ID in URL (used when navigating from dashboard)
-  // searchParams can be null during SSR, so handle that case
-  const urlProjectId = searchParams?.get("project") ?? null;
-
-  // Check if there's locally imported data (states exist without a backend project ID)
-  // This happens when a user imports a config file
-  const hasLocalImportedData = states && states.length > 0;
-
-  // Consider project selected if either context has it, URL has it, or local data was imported
-  const hasProjectSelected = Boolean(
-    projectId || urlProjectId || hasLocalImportedData
+}: {
+  icon: LucideIcon;
+  heading: string;
+  headingRef: Ref<HTMLHeadingElement>;
+  action: { icon: LucideIcon; label: string };
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex items-center justify-center min-h-[400px] p-4">
+      <Card className="bg-surface-raised/30 border-border-subtle/50 border-dashed backdrop-blur-sm max-w-md">
+        <CardContent className="p-12 text-center">
+          <div className="w-16 h-16 bg-brand-primary/10 rounded-full flex items-center justify-center mx-auto mb-4">
+            <Icon className="w-8 h-8 text-brand-primary" />
+          </div>
+          <h4
+            ref={headingRef}
+            className="text-xl font-semibold mb-2 text-text-muted"
+          >
+            {heading}
+          </h4>
+          <p className="text-text-muted mb-6">{children}</p>
+          <Button
+            asChild
+            className="bg-brand-primary hover:bg-brand-primary/80 text-black font-medium"
+          >
+            <Link href="/build/workflows">
+              <action.icon className="w-4 h-4 mr-2" />
+              {action.label}
+            </Link>
+          </Button>
+        </CardContent>
+      </Card>
+    </div>
   );
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <Loader2 className="h-8 w-8 animate-spin text-brand-primary" />
-      </div>
-    );
-  }
-
-  if (error) {
-    // If there&apos;s an error (including auth errors), treat it as "no projects"
-    // This handles the case where the user isn&apos;t logged in or their session expired
-    return (
-      <div className="flex items-center justify-center min-h-[400px] p-4">
-        <Card className="bg-surface-raised/30 border-border-subtle/50 border-dashed backdrop-blur-sm max-w-md">
-          <CardContent className="p-12 text-center">
-            <div className="w-16 h-16 bg-brand-primary/10 rounded-full flex items-center justify-center mx-auto mb-4">
-              <FolderOpen className="w-8 h-8 text-brand-primary" />
-            </div>
-            <h4 className="text-xl font-semibold mb-2 text-text-muted">
-              No projects yet
-            </h4>
-            <p className="text-text-muted mb-6">
-              Create your first project to access {pageName}
-            </p>
-            <Button
-              asChild
-              className="bg-brand-primary hover:bg-brand-primary/80 text-black font-medium"
-            >
-              <Link href="/build/workflows">
-                <Plus className="w-4 h-4 mr-2" />
-                Create First Project
-              </Link>
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
-  // No projects exist - show "create first project" message
-  if (!projects || projects.length === 0) {
-    return (
-      <div className="flex items-center justify-center min-h-[400px] p-4">
-        <Card className="bg-surface-raised/30 border-border-subtle/50 border-dashed backdrop-blur-sm max-w-md">
-          <CardContent className="p-12 text-center">
-            <div className="w-16 h-16 bg-brand-primary/10 rounded-full flex items-center justify-center mx-auto mb-4">
-              <FolderOpen className="w-8 h-8 text-brand-primary" />
-            </div>
-            <h4 className="text-xl font-semibold mb-2 text-text-muted">
-              No projects yet
-            </h4>
-            <p className="text-text-muted mb-6">
-              Create your first project to access {pageName}
-            </p>
-            <Button
-              asChild
-              className="bg-brand-primary hover:bg-brand-primary/80 text-black font-medium"
-            >
-              <Link href="/build/workflows">
-                <Plus className="w-4 h-4 mr-2" />
-                Create First Project
-              </Link>
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
-  // Projects exist but none selected - show "select a project" message
-  if (!hasProjectSelected) {
-    return (
-      <div className="flex items-center justify-center min-h-[400px] p-4">
-        <Card className="bg-surface-raised/30 border-border-subtle/50 border-dashed backdrop-blur-sm max-w-md">
-          <CardContent className="p-12 text-center">
-            <div className="w-16 h-16 bg-brand-primary/10 rounded-full flex items-center justify-center mx-auto mb-4">
-              <MousePointerClick className="w-8 h-8 text-brand-primary" />
-            </div>
-            <h4 className="text-xl font-semibold mb-2 text-text-muted">
-              No project selected
-            </h4>
-            <p className="text-text-muted mb-6">
-              Select or create a project from the dashboard to access {pageName}
-            </p>
-            <Button
-              asChild
-              className="bg-brand-primary hover:bg-brand-primary/80 text-black font-medium"
-            >
-              <Link href="/build/workflows">
-                <FolderOpen className="w-4 h-4 mr-2" />
-                Go to Dashboard
-              </Link>
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
-  return <>{children}</>;
 }
 
+/**
+ * Shows the page when a project is known: from the address, chosen before, or
+ * as imported data. Otherwise it says why there is none: the projects could
+ * not be read, there are none, or none is selected.
+ */
 export function RequireProject({
   children,
   pageName = "this page",
@@ -157,5 +82,83 @@ export function RequireProject({
         {children}
       </RequireProjectContent>
     </Suspense>
+  );
+}
+
+function RequireProjectContent({
+  children,
+  pageName,
+}: Required<RequireProjectProps>) {
+  const read = useQueryRead(useProjects());
+  const activeProjectId = useActiveProjectId();
+  const { states } = useAutomation();
+  // A config file can be imported without a project in the backend.
+  const isProjectKnown = activeProjectId !== null || states?.length > 0;
+
+  /** The start of what the gate shows: its heading, or that of the page. */
+  const startRef = useRef<HTMLHeadingElement & HTMLSpanElement>(null);
+
+  // A list that was never read is not an empty one. It keeps the reader out
+  // only where no project is known: a page reports its own failures.
+  const failure =
+    read.data === undefined && !isProjectKnown ? read.failure : null;
+  const [hasFailed, setHasFailed] = useState(false);
+  if (failure !== null && !hasFailed) setHasFailed(true);
+
+  if (read.isLoading) {
+    return (
+      <div className="flex items-center justify-center min-h-[400px]">
+        <Loader2 className="h-8 w-8 animate-spin text-brand-primary" />
+      </div>
+    );
+  }
+
+  if (read.data?.length === 0) {
+    return (
+      <NoProject
+        icon={FolderOpen}
+        heading="No projects yet"
+        headingRef={startRef}
+        action={{ icon: Plus, label: "Create First Project" }}
+      >
+        Create your first project to access {pageName}
+      </NoProject>
+    );
+  }
+
+  if (failure !== null) {
+    return (
+      <LoadFailureWithRetry
+        what="your projects"
+        read={{ ...read, failure }}
+        focusAfterwards={startRef}
+        forbidden="Your account isn't allowed to see the list of projects."
+        className="mx-auto flex min-h-[400px] max-w-md flex-col items-start justify-center p-4"
+      />
+    );
+  }
+
+  if (!isProjectKnown) {
+    return (
+      <NoProject
+        icon={MousePointerClick}
+        heading="No project selected"
+        headingRef={startRef}
+        action={{ icon: FolderOpen, label: "Go to Dashboard" }}
+      >
+        Select or create a project from the dashboard to access {pageName}
+      </NoProject>
+    );
+  }
+
+  return (
+    <>
+      {hasFailed && (
+        <span ref={startRef} tabIndex={-1} className="sr-only">
+          {pageName}
+        </span>
+      )}
+      {children}
+    </>
   );
 }

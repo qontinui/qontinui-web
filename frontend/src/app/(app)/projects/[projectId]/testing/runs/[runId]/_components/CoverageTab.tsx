@@ -14,13 +14,13 @@ import {
   STATE_EXPLANATION,
   STATE_LIST_EXPLANATION,
 } from "@/components/testing/utils";
-import type { RunRead } from "@/hooks/useTesting";
+import type { QueryRead } from "@/hooks/use-query-read";
 import type { TestRunOverview, TestRunSteps } from "@/services/testing-service";
 import { LoadedList } from "./LoadedList";
 
 interface CoverageTabProps {
   run: TestRunOverview;
-  steps: RunRead<TestRunSteps>;
+  steps: QueryRead<TestRunSteps>;
 }
 
 export function CoverageTab({ run, steps }: CoverageTabProps) {

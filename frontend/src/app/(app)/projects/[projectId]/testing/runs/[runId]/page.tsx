@@ -10,8 +10,8 @@ import {
   useTestRunDeficiencies,
   useTestRunOverview,
   useTestRunSteps,
-  type RunRead,
 } from "@/hooks/useTesting";
+import type { QueryRead } from "@/hooks/use-query-read";
 import type {
   Deficiency,
   TestRunOverview,
@@ -84,8 +84,8 @@ export default function TestRunDetailPage() {
 
 interface RunDetailsProps {
   run: TestRunOverview;
-  steps: RunRead<TestRunSteps>;
-  deficiencies: RunRead<Deficiency[]>;
+  steps: QueryRead<TestRunSteps>;
+  deficiencies: QueryRead<Deficiency[]>;
 }
 
 function RunDetails({ run, steps, deficiencies }: RunDetailsProps) {

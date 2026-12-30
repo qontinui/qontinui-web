@@ -4,7 +4,6 @@
  * Provides automatic caching, refetching, and optimistic updates for testing data.
  */
 
-import { useState } from "react";
 import {
   hashKey,
   useQuery,
@@ -14,6 +13,7 @@ import {
 } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { describeFailure } from "@/components/overview/LoadFailure";
+import { useQueryRead, type QueryRead } from "@/hooks/use-query-read";
 import { testingService } from "@/services/service-factory";
 import type {
   Deficiency,
@@ -72,27 +72,12 @@ export function useTestRuns(filters?: TestRunFilters) {
   });
 }
 
-/**
- * One read of a run page. What was read stays when a later read fails, and a
- * failure stays until the next read has ended.
- */
-export interface RunRead<T> {
-  data: T | undefined;
-  /** Why the last read failed. */
-  failure: Error | null;
-  /** The first read runs: there is neither data nor a failure to show. */
-  isLoading: boolean;
-  /** The last read failed, and the next one runs. */
-  isRetrying: boolean;
-  retry: () => void;
-}
-
 function useRunRead<T>(
   hook: string,
   queryKey: QueryKey,
   read: () => Promise<T>,
   enabled: boolean
-): RunRead<T> {
+): QueryRead<T> {
   const query = useQuery({
     queryKey,
     queryFn: async () => {
@@ -111,24 +96,8 @@ function useRunRead<T>(
     refetchOnReconnect: true,
   });
 
-  // React Query forgets the error of a query without data as soon as the next
-  // read starts, so the failure of the last read that ended is kept here.
-  const key = hashKey(queryKey);
-  const [last, setLast] = useState<{ key: string; failure: Error | null }>({
-    key,
-    failure: null,
-  });
-  const kept = last.key === key ? last.failure : null;
-  const failure = query.isPending ? kept : query.error;
-  if (last.key !== key || last.failure !== failure) setLast({ key, failure });
-
-  return {
-    data: query.data,
-    failure,
-    isLoading: enabled && query.data === undefined && failure === null,
-    isRetrying: failure !== null && query.fetchStatus !== "idle",
-    retry: () => void query.refetch(),
-  };
+  const result = useQueryRead(query, hashKey(queryKey));
+  return { ...result, isLoading: enabled && result.isLoading };
 }
 
 /**
