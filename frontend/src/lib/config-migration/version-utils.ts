@@ -1,13 +1,11 @@
 /**
- * Version Utilities for Config Migration
- *
- * Semantic versioning comparison and validation utilities
+ * The version of an exported configuration, and comparison of semantic versions.
  */
 
 /**
- * Special version strings for legacy format migrations
+ * The version the exporter stamps on a configuration. It matches export-schema.ts.
  */
-export const LEGACY_RAG_VERSION = "0.0.0-legacy-rag";
+export const CURRENT_VERSION = "2.12.0";
 
 /**
  * Parse semantic version string into components
@@ -15,11 +13,6 @@ export const LEGACY_RAG_VERSION = "0.0.0-legacy-rag";
 export function parseVersion(
   version: string
 ): { major: number; minor: number; patch: number } | null {
-  // Handle special legacy version
-  if (version === LEGACY_RAG_VERSION) {
-    return { major: 0, minor: 0, patch: 0 };
-  }
-
   const match = version.match(/^(\d+)\.(\d+)\.(\d+)$/);
   if (!match) return null;
 
@@ -31,13 +24,9 @@ export function parseVersion(
 }
 
 /**
- * Check if version string is valid semantic version (X.Y.Z) or a known special version
+ * Check if version string is valid semantic version (X.Y.Z)
  */
 export function isValidVersion(version: string): boolean {
-  // Accept the special legacy RAG version
-  if (version === LEGACY_RAG_VERSION) {
-    return true;
-  }
   return /^\d+\.\d+\.\d+$/.test(version);
 }
 
