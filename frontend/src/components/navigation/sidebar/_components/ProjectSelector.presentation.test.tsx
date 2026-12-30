@@ -121,6 +121,8 @@ describe("ProjectSelector in the operator view", () => {
     renderIn(false, <ProjectSelector isCollapsed={false} />);
     const trigger = screen.getByRole("combobox");
     expect(trigger).toHaveTextContent(fx.ACTIVE);
+    // 32 px, like the New project button beside it; the default size is 36.
+    expect(trigger).toHaveAttribute("data-size", "sm");
     expect(screen.getByTestId("coord-project-new")).toBeInTheDocument();
   });
 

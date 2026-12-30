@@ -146,7 +146,8 @@ export function ProjectSelector({ isCollapsed }: ProjectSelectorProps) {
     >
       <Select value={activeTenantId ?? undefined} onValueChange={onSwitch}>
         <SelectTrigger
-          className="h-8 min-w-0 flex-1 text-xs bg-surface-raised/50 border-border-default"
+          size="sm"
+          className="min-w-0 flex-1 text-xs bg-surface-raised/50 border-border-default"
           data-ui-bridge-id="coord.tenant-switcher-trigger"
           aria-label="Active project"
         >
