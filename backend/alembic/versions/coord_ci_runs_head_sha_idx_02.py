@@ -1,7 +1,7 @@
 """coord.ci_runs — repair an INVALID ix_ci_runs_repo_head_sha left by a failed build
 
 Revision ID: coord_ci_runs_head_sha_idx_02
-Revises: release_dl_01
+Revises: outcome_review_01_registrations
 Create Date: 2026-12-18
 
 Why a new revision
@@ -47,7 +47,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coord_ci_runs_head_sha_idx_02"
-down_revision: str | Sequence[str] | None = "release_dl_01"
+down_revision: str | Sequence[str] | None = "outcome_review_01_registrations"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
