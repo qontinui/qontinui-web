@@ -27,7 +27,7 @@ from tests._alembic_harness import (
 )
 
 _REVISION_ID = "overview_11_no_anthropic_connector"
-_PARENT_REVISION_ID = "release_dl_01"
+_PARENT_REVISION_ID = "outcome_review_01_registrations"
 _REVISION_FILENAME = "overview_11_no_anthropic_connector.py"
 
 
