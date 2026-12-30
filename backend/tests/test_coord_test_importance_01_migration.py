@@ -67,6 +67,7 @@ from tests._alembic_harness import (
     index_exists,
     run_alembic,
     scalar,
+    statement_shape,
     table_constraints,
     table_exists,
     table_indexes,
@@ -382,19 +383,6 @@ def _function(name: str) -> ast.FunctionDef:
     raise AssertionError(f"{_REVISION_FILENAME} has no top-level {name}()")
 
 
-def _sql_literals(name: str) -> list[str]:
-    """Every string constant inside the function ``name`` except its docstring."""
-    fn = _function(name)
-    doc = ast.get_docstring(fn, clean=False)
-    return [
-        node.value
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value != doc
-    ]
-
-
 # ---------------------------------------------------------------------------
 # 1. chain wiring
 # ---------------------------------------------------------------------------
@@ -430,7 +418,7 @@ _OWNED_TABLES = {f"{_SCHEMA}.{table}" for table in _TABLES}
 
 def test_every_ddl_object_is_one_of_the_five_coord_tables() -> None:
     for fn_name in ("upgrade", "downgrade"):
-        for sql in _sql_literals(fn_name):
+        for sql in statement_shape(_function(fn_name)):
             for obj in _TABLE_STATEMENT_RE.findall(sql):
                 assert obj in _OWNED_TABLES, (
                     f"{fn_name}(): table object {obj!r} is not one of {sorted(_OWNED_TABLES)}"
@@ -446,7 +434,7 @@ def test_every_ddl_object_is_one_of_the_five_coord_tables() -> None:
                     f"{fn_name}(): index {index} is built on {target!r}"
                 )
                 assert index in _ALL_INDEX_NAMES, f"unexpected index {index}"
-    up = "\n".join(_sql_literals("upgrade"))
+    up = "\n".join(statement_shape(_function("upgrade")))
     for table in _TABLES:
         assert re.search(
             rf"CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+coord\.{table}\s*\(", up
@@ -454,12 +442,12 @@ def test_every_ddl_object_is_one_of_the_five_coord_tables() -> None:
 
 
 def test_every_drop_is_in_downgrade_which_drops_all_five() -> None:
-    up = "\n".join(_sql_literals("upgrade"))
+    up = "\n".join(statement_shape(_function("upgrade")))
     assert not re.search(r"\bDROP\b", up, re.I), "upgrade() must not DROP anything"
     drops = sorted(
         re.findall(
             r"DROP\s+TABLE\s+IF\s+EXISTS\s+([\w.]+)",
-            "\n".join(_sql_literals("downgrade")),
+            "\n".join(statement_shape(_function("downgrade"))),
         )
     )
     assert drops == sorted(_OWNED_TABLES), f"downgrade() drops {drops}"
@@ -542,7 +530,7 @@ def test_unique_indexes_in_the_transaction_plain_ones_concurrently() -> None:
 
 
 def test_only_the_four_named_checks_and_no_fk_or_trigger() -> None:
-    up = "\n".join(_sql_literals("upgrade"))
+    up = "\n".join(statement_shape(_function("upgrade")))
     assert sorted(re.findall(r"CONSTRAINT\s+(\w+)\s+CHECK\b", up)) == list(_CHECK_NAMES)
     assert len(re.findall(r"\bCHECK\s*\(", up)) == len(_CHECK_NAMES), (
         "a vocabulary column carries no CHECK: the Rust enum owns the closed set"

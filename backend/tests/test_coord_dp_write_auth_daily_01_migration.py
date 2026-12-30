@@ -55,6 +55,7 @@ from tests._alembic_harness import (
     primary_key,
     run_alembic,
     scalar,
+    statement_shape,
     table_exists,
 )
 from tests._index_revision import assert_revision_wiring
@@ -133,18 +134,6 @@ def _function(tree: ast.Module, name: str) -> ast.FunctionDef:
     raise AssertionError(f"{_REVISION_FILENAME} has no top-level {name}()")
 
 
-def _sql_literals(fn: ast.FunctionDef) -> list[str]:
-    """Every string constant inside ``fn`` except its own docstring."""
-    doc = ast.get_docstring(fn, clean=False)
-    return [
-        node.value
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value != doc
-    ]
-
-
 # ---------------------------------------------------------------------------
 # 1. chain wiring
 # ---------------------------------------------------------------------------
@@ -175,7 +164,7 @@ def test_every_ddl_object_is_coord_qualified() -> None:
     tree = _tree()
     seen = 0
     for fn_name in ("upgrade", "downgrade"):
-        for sql in _sql_literals(_function(tree, fn_name)):
+        for sql in statement_shape(_function(tree, fn_name)):
             for obj in _TABLE_OBJECT_RE.findall(sql):
                 seen += 1
                 assert obj == _QUALIFIED or obj.startswith(f"{_QUALIFIED}."), (
@@ -186,9 +175,9 @@ def test_every_ddl_object_is_coord_qualified() -> None:
 
 def test_the_only_drop_is_inside_downgrade() -> None:
     tree = _tree()
-    up = "\n".join(_sql_literals(_function(tree, "upgrade")))
+    up = "\n".join(statement_shape(_function(tree, "upgrade")))
     assert not re.search(r"\bDROP\b", up, re.I), "upgrade() must not DROP anything"
-    down = "\n".join(_sql_literals(_function(tree, "downgrade")))
+    down = "\n".join(statement_shape(_function(tree, "downgrade")))
     assert re.search(rf"DROP\s+TABLE\s+IF\s+EXISTS\s+{_QUALIFIED}\b", down, re.I)
 
 
@@ -229,7 +218,7 @@ def test_no_sql_body_carries_a_bind_parameter_spelling() -> None:
     parameter 'id'" (measured while authoring this revision)."""
     tree = _tree()
     for fn_name in ("upgrade", "downgrade"):
-        for sql in _sql_literals(_function(tree, fn_name)):
+        for sql in statement_shape(_function(tree, fn_name)):
             hits = re.findall(r"(?<![:\w]):[A-Za-z_]\w*", sql)
             assert not hits, f"{fn_name}(): bind-parameter spelling {hits} in SQL"
 
@@ -237,7 +226,7 @@ def test_no_sql_body_carries_a_bind_parameter_spelling() -> None:
 def test_upgrade_is_one_plain_idempotent_create_table_keyed_on_the_five_columns() -> (
     None
 ):
-    up = "\n".join(_sql_literals(_function(_tree(), "upgrade")))
+    up = "\n".join(statement_shape(_function(_tree(), "upgrade")))
     assert len(re.findall(r"CREATE\s+TABLE", up, re.I)) == 1
     assert re.search(rf"CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+{_QUALIFIED}\b", up)
     assert re.search(
@@ -250,7 +239,7 @@ def test_upgrade_is_one_plain_idempotent_create_table_keyed_on_the_five_columns(
     assert not re.search(r"\bCHECK\s*\(", up, re.I), "vocabulary columns carry no CHECK"
     assert not re.search(r"\bREFERENCES\b", up, re.I), "the counter takes no FK"
     # Statement-leading only: the comment bodies legitimately say INSERT/UPDATE.
-    for sql in _sql_literals(_function(_tree(), "upgrade")):
+    for sql in statement_shape(_function(_tree(), "upgrade")):
         assert re.match(r"\s*(?:CREATE\s+TABLE|COMMENT\s+ON)\b", sql, re.I), (
             f"upgrade() runs a statement that is neither the table nor a comment: {sql[:80]!r}"
         )

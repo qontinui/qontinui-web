@@ -49,6 +49,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     run_alembic,
     scalar,
+    statement_shape,
     table_exists,
 )
 from tests._index_revision import assert_revision_wiring
@@ -125,25 +126,13 @@ def _function(tree: ast.Module, name: str) -> ast.FunctionDef:
     raise AssertionError(f"{_REVISION_FILENAME} has no top-level {name}()")
 
 
-def _sql_literals(fn: ast.FunctionDef) -> list[str]:
-    """Every string constant inside ``fn`` except its own docstring."""
-    doc = ast.get_docstring(fn, clean=False)
-    return [
-        node.value
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value != doc
-    ]
-
-
 _COMMENT_TARGET = re.compile(r"COMMENT\s+ON\s+TABLE\s+([A-Za-z_.\"]+)\s+IS", re.I)
 
 
 def _comment_targets(fn_name: str) -> list[str]:
     return [
         target
-        for sql in _sql_literals(_function(_tree(), fn_name))
+        for sql in statement_shape(_function(_tree(), fn_name))
         for target in _COMMENT_TARGET.findall(sql)
     ]
 
@@ -180,15 +169,14 @@ def test_every_commented_object_is_a_coord_family_table() -> None:
 def test_the_revision_is_comment_only() -> None:
     tree = _tree()
     for fn_name in ("upgrade", "downgrade"):
-        for sql in _sql_literals(_function(tree, fn_name)):
-            stripped = sql.strip()
-            assert re.match(r"COMMENT\s+ON\s+TABLE\b", stripped, re.I), (
-                f"{fn_name}(): non-comment SQL {stripped[:60]!r}"
+        for sql in statement_shape(_function(tree, fn_name)):
+            assert re.match(r"COMMENT\s+ON\s+TABLE\b", sql, re.I), (
+                f"{fn_name}(): non-comment SQL {sql[:60]!r}"
             )
-            assert not re.search(r"\bDROP\b", stripped, re.I)
+            assert not re.search(r"\bDROP\b", sql, re.I)
             # One statement per literal: a ';' outside a quoted comment body
             # would smuggle a second statement past the prefix check above.
-            unquoted = re.sub(r"'(?:[^']|'')*'", "''", stripped)
+            unquoted = re.sub(r"'(?:[^']|'')*'", "''", sql)
             assert ";" not in unquoted, f"{fn_name}(): multi-statement SQL"
 
 
@@ -234,7 +222,7 @@ def test_each_family_table_is_commented_once_and_cleared_once() -> None:
     expected = sorted(f"{_SCHEMA}.{t}" for t in _FAMILY_TABLES)
     assert sorted(_comment_targets("upgrade")) == expected
     assert sorted(_comment_targets("downgrade")) == expected
-    down = "\n".join(_sql_literals(_function(_tree(), "downgrade")))
+    down = "\n".join(statement_shape(_function(_tree(), "downgrade")))
     assert len(re.findall(r"\bIS\s+NULL\b", down, re.I)) == len(_FAMILY_TABLES)
 
 

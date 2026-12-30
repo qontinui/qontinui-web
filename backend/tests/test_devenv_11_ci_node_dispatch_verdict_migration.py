@@ -44,6 +44,7 @@ from tests._alembic_harness import (
     load_revision_module,
     run_alembic,
     scalar,
+    statement_shape,
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -94,22 +95,11 @@ def _revision_source() -> str:
     return _revision_path().read_text(encoding="utf-8")
 
 
-def _sql_literals(name: str) -> list[str]:
-    """Every string constant inside ``name()`` except its own docstring."""
-    tree = ast.parse(_revision_source())
-    fn = next(
-        node
-        for node in tree.body
-        if isinstance(node, ast.FunctionDef) and node.name == name
-    )
-    doc = ast.get_docstring(fn, clean=False)
-    return [
-        re.sub(r"\s+", " ", node.value).strip()
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value != doc
-    ]
+def _function(name: str) -> ast.FunctionDef:
+    for node in ast.parse(_revision_source()).body:
+        if isinstance(node, ast.FunctionDef) and node.name == name:
+            return node
+    raise AssertionError(f"{_REVISION_FILENAME} has no top-level {name}()")
 
 
 # ---------------------------------------------------------------------------
@@ -141,7 +131,7 @@ def test_the_drop_guard_reads_the_upgrade_path_as_dropping_nothing() -> None:
 
 
 def test_upgrade_is_static_literals_on_devenv_machines() -> None:
-    sql = _sql_literals("upgrade")
+    sql = statement_shape(_function("upgrade"))
     assert sql[0] == "SET LOCAL lock_timeout = '3s'"
     assert sql[2] == "SET LOCAL lock_timeout = DEFAULT"
     assert sql[1] == (
@@ -164,14 +154,14 @@ def test_upgrade_is_static_literals_on_devenv_machines() -> None:
 
 
 def test_downgrade_drops_exactly_the_three_columns() -> None:
-    assert _sql_literals("downgrade") == [
+    assert statement_shape(_function("downgrade")) == (
         "SET LOCAL lock_timeout = '3s'",
         "ALTER TABLE devenv.machines "
         "DROP COLUMN IF EXISTS ci_node_dispatch_detail, "
         "DROP COLUMN IF EXISTS ci_node_dispatch_error, "
         "DROP COLUMN IF EXISTS ci_node_dispatch_status",
         "SET LOCAL lock_timeout = DEFAULT",
-    ]
+    )
 
 
 # ---------------------------------------------------------------------------

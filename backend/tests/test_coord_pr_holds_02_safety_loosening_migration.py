@@ -47,6 +47,7 @@ from tests._alembic_harness import (
     ephemeral_database,
     run_alembic,
     scalar,
+    statement_shape,
 )
 from tests._index_revision import assert_revision_wiring
 
@@ -99,18 +100,6 @@ def _function(tree: ast.Module, name: str) -> ast.FunctionDef:
     raise AssertionError(f"{_REVISION_FILENAME} has no top-level {name}()")
 
 
-def _sql_literals(fn: ast.FunctionDef) -> list[str]:
-    """Every string constant inside ``fn`` except its own docstring."""
-    doc = ast.get_docstring(fn, clean=False)
-    return [
-        node.value
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value != doc
-    ]
-
-
 def _check_kinds(sql: str) -> tuple[str, ...]:
     match = re.search(r"CHECK\s*\(\s*kind\s+IN\s*\(([^)]*)\)\s*\)", sql, re.I)
     assert match, f"no kind CHECK in {sql!r}"
@@ -158,7 +147,7 @@ def test_both_directions_are_static_op_execute_with_no_bind() -> None:
 def test_every_ddl_object_is_coord_pr_holds() -> None:
     tree = _tree()
     for fn_name in ("upgrade", "downgrade"):
-        for sql in _sql_literals(_function(tree, fn_name)):
+        for sql in statement_shape(_function(tree, fn_name)):
             for obj in re.findall(
                 r"(?:ALTER\s+TABLE|COMMENT\s+ON\s+COLUMN|FROM)\s+([A-Za-z_.\"]+)",
                 sql,
@@ -170,7 +159,7 @@ def test_every_ddl_object_is_coord_pr_holds() -> None:
 
 
 def test_upgrade_drops_only_the_constraint_it_recreates() -> None:
-    up = "\n".join(_sql_literals(_function(_tree(), "upgrade")))
+    up = "\n".join(statement_shape(_function(_tree(), "upgrade")))
     drops = re.findall(r"\bDROP\b[^\n]*", up, re.I)
     assert drops == ["DROP CONSTRAINT IF EXISTS pr_holds_kind_check"], drops
     assert re.search(r"ADD\s+CONSTRAINT\s+pr_holds_kind_check\b", up)
@@ -190,8 +179,8 @@ def test_the_drop_guard_reads_the_upgrade_path_as_dropping_nothing() -> None:
 
 def test_upgrade_writes_the_six_kinds_and_downgrade_restores_the_five() -> None:
     tree = _tree()
-    up = "\n".join(_sql_literals(_function(tree, "upgrade")))
-    down = "\n".join(_sql_literals(_function(tree, "downgrade")))
+    up = "\n".join(statement_shape(_function(tree, "upgrade")))
+    down = "\n".join(statement_shape(_function(tree, "downgrade")))
     assert _check_kinds(up) == _NEW_KINDS
     assert _check_kinds(down) == _OLD_KINDS
 
@@ -204,7 +193,7 @@ def test_the_old_kind_set_is_the_one_coord_pr_holds_01_created() -> None:
 
 
 def test_downgrade_guards_before_it_narrows() -> None:
-    literals = _sql_literals(_function(_tree(), "downgrade"))
+    literals = statement_shape(_function(_tree(), "downgrade"))
     guard_at = next(i for i, s in enumerate(literals) if "RAISE EXCEPTION" in s)
     narrow_at = next(i for i, s in enumerate(literals) if "ADD CONSTRAINT" in s)
     assert guard_at < narrow_at

@@ -48,19 +48,10 @@
 [strict.sql_walkers]
 "test_coord_claude_acct_usage_03_migration.py" = 1
 "test_coord_computers_01_migration.py" = 1
-"test_coord_displaced_pr_rows_01_migration.py" = 1
-"test_coord_dp_write_auth_daily_01_migration.py" = 1
-"test_coord_maintenance_windows_01_migration.py" = 1
 "test_coord_policy_outcome_counts_02_migration.py" = 1
-"test_coord_pr_holds_01_migration.py" = 1
-"test_coord_pr_holds_02_safety_loosening_migration.py" = 1
-"test_coord_pr_holds_03_idle_parked_migration.py" = 1
-"test_coord_proposal_family_comments_01_migration.py" = 1
 "test_coord_specchain_01_invalidated_reason_migration.py" = 1
-"test_coord_test_importance_01_migration.py" = 1
 "test_coord_test_result_runs_01_migration.py" = 1
 "test_coord_test_results_heads_01_migration.py" = 1
-"test_devenv_11_ci_node_dispatch_verdict_migration.py" = 1
 "test_fpl_01_fleet_placement_plans_migration.py" = 1
 "test_fpl_02_fleet_machine_hourly_migration.py" = 1
 "test_leader_worker_runs_01_migration.py" = 1
