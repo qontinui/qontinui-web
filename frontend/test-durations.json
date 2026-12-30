@@ -948,7 +948,6 @@
   "src/services/auth/token-validator.test.ts": 0.006,
   "src/services/backend-api.test.ts": 0.008,
   "src/services/code-package-service.test.ts": 0.056,
-  "src/services/collaboration/conflict-resolution.test.ts": 0.023,
   "src/services/devenv-api.canonical.test.ts": 0.01,
   "src/services/devenv-api.errors.test.ts": 0.01,
   "src/services/http-client.test.ts": 1.134,
