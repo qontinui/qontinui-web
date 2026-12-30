@@ -137,18 +137,22 @@ async def _deactivate_push_device(
     db: AsyncSession,
     push_token: str,
     via: Literal["path", "body"],
-    owner: User | None = None,
+    *,
+    owner: User | None,
 ) -> dict[str, str]:
     """Deactivate the registration of ``push_token``, if there is one.
 
-    With ``owner``, only that user's registration. The answer is the same
-    whether or not a row matched, so it does not tell a caller whether a token
-    is registered. The log line names the row's user and no part of the token.
+    With ``owner``, only that user's registration; ``None`` means anybody's.
+    The answer is the same whether or not a row matched, so it does not tell a
+    caller whether a token is registered. The log line names the row's user,
+    or ``owner`` when none matched, and no part of the token.
     """
     query = select(PushDevice).where(PushDevice.push_token == push_token)
     if owner is not None:
         query = query.where(PushDevice.user_id == owner.id)
-    device = (await db.execute(query)).scalar_one_or_none()
+    # Locked, so a registration that arrives after this read is applied after it.
+    device = (await db.execute(query.with_for_update())).scalar_one_or_none()
+    user_id = device.user_id if device else owner.id if owner else None
 
     # A repeat keeps the time of the first one.
     if device and device.is_active:
@@ -158,7 +162,7 @@ async def _deactivate_push_device(
 
     logger.info(
         "push_device_deactivated",
-        user_id=device.user_id if device else None,
+        user_id=user_id,
         matched=device is not None,
         via=via,
     )
@@ -190,7 +194,9 @@ async def unregister_push_device(
     Mobile clients call this on logout. The token travels in the body, so no
     proxy or access log records it. An unknown token answers 200 too.
     """
-    return await _deactivate_push_device(db, device_in.push_token, via="body")
+    return await _deactivate_push_device(
+        db, device_in.push_token, via="body", owner=None
+    )
 
 
 @router.delete(

@@ -3,16 +3,19 @@
 A token in the URL reaches every log that records a request line, on this side
 of the deployment and in front of it. ``POST /devices/unregister-push`` takes it
 in the body and no user credential: holding the token is the authority, so a
-phone can finish a sign-out after its session is gone. The ``DELETE`` keeps working until no active registration comes
-from a build that predates the ``POST``, which is what ``client_build`` counts.
+phone can finish a sign-out after its session is gone. The ``DELETE`` keeps
+working until no active registration comes from a build that predates the
+``POST``, which is what ``client_build`` counts.
 """
 
 from __future__ import annotations
 
+import asyncio
 import io
 import logging
 import re
 from collections.abc import AsyncIterator, Iterator
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -20,7 +23,7 @@ import httpx
 import pytest
 import pytest_asyncio
 import structlog
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.api.deps import get_async_db, get_current_active_user_async
@@ -209,6 +212,8 @@ async def test_the_path_leaves_another_users_token_active(
     assert answers[0].json() == answers[1].json()
     assert (await _row(maker, theirs)).is_active is True
     assert _deactivations(logged) == [("false", "path"), ("false", "path")]
+    assert logged.getvalue().count(str(users[0].id)) >= 2
+    assert str(users[1].id) not in logged.getvalue()
 
 
 @pytest.mark.asyncio
@@ -225,17 +230,39 @@ async def test_a_token_too_long_to_be_stored_is_refused_without_being_repeated(
     assert token[:20] not in logged.getvalue()
 
 
-@pytest.mark.parametrize(
-    "headers",
-    [{}, {"Authorization": "Bearer junk"}, {"Cookie": "access_token=junk"}],
-    ids=["none", "junk-bearer", "junk-cookie"],
-)
 @pytest.mark.asyncio
 async def test_a_token_holder_with_no_session_deactivates_its_row(
     anonymous: httpx.AsyncClient,
     maker: async_sessionmaker[AsyncSession],
     users: list[User],
     logged: io.StringIO,
+) -> None:
+    token = _token()
+    await _add(maker, users[0], token)
+    got = await anonymous.post(
+        "/api/v1/devices/unregister-push", json={"push_token": token}
+    )
+    assert (got.status_code, got.json()) == (
+        200,
+        {"message": "Push device deactivated"},
+    )
+    assert (await _row(maker, token)).is_active is False
+    assert _deactivations(logged) == [("true", "body")]
+    # The line names the row's user, the only one there is to name.
+    assert str(users[0].id) in logged.getvalue()
+    assert token[:20] not in logged.getvalue()
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [{"Authorization": "Bearer junk"}, {"Cookie": "access_token=junk"}],
+    ids=["bearer", "cookie"],
+)
+@pytest.mark.asyncio
+async def test_a_credential_sent_with_the_token_is_ignored(
+    anonymous: httpx.AsyncClient,
+    maker: async_sessionmaker[AsyncSession],
+    users: list[User],
     headers: dict[str, str],
 ) -> None:
     token = _token()
@@ -248,10 +275,45 @@ async def test_a_token_holder_with_no_session_deactivates_its_row(
         {"message": "Push device deactivated"},
     )
     assert (await _row(maker, token)).is_active is False
-    assert _deactivations(logged) == [("true", "body")]
-    # The line names the row's user, the only one there is to name.
-    assert str(users[0].id) in logged.getvalue()
-    assert token[:20] not in logged.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_it_waits_for_a_change_in_flight_and_reads_the_result(
+    anonymous: httpx.AsyncClient,
+    maker: async_sessionmaker[AsyncSession],
+    users: list[User],
+) -> None:
+    """Without the row lock it reads the row as it was before the change."""
+    token = _token()
+    await _add(maker, users[0], token)
+    earlier = datetime(2026, 1, 1, tzinfo=UTC)
+    async with maker() as db:
+        await db.execute(
+            update(PushDevice)
+            .where(PushDevice.push_token == token)
+            .values(is_active=False, updated_at=earlier)
+        )
+        call = asyncio.create_task(
+            anonymous.post(
+                "/api/v1/devices/unregister-push", json={"push_token": token}
+            )
+        )
+        done, _ = await asyncio.wait({call}, timeout=2)
+        assert not done
+        await db.commit()
+    assert (await call).status_code == 200
+    # Already inactive, so its time is the first deactivation's.
+    assert (await _row(maker, token)).updated_at == earlier
+
+
+@pytest.mark.asyncio
+async def test_a_token_the_column_cannot_hold_is_refused(
+    anonymous: httpx.AsyncClient,
+) -> None:
+    got = await anonymous.post(
+        "/api/v1/devices/unregister-push", json={"push_token": "Expo\x00Token"}
+    )
+    assert got.status_code == 422
 
 
 @pytest.mark.asyncio
