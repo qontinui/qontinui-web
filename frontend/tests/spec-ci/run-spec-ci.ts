@@ -94,6 +94,15 @@ import {
   type SettleRecord,
 } from "./settle-anchors";
 import { specQueryProblems } from "./criterion-keys";
+import {
+  needsRelay,
+  PREFERENCE_KEY,
+  readRelayInPage,
+  RELAY_WAIT_MS,
+  SESSION_CONSENT,
+  waitForRelay,
+  withRegistration,
+} from "./relay-consent";
 import { isRunnableSpecDoc } from "./spec-doc";
 import {
   failedTransitionsWarning,
@@ -1241,6 +1250,20 @@ async function evaluateSpecOnPage(
       hook.outcome
     );
     result.settle.push({ attempt: 0, ...settle });
+    // A transition's action goes through the UI Bridge relay to this tab. When
+    // the relay cannot drive it, say that once instead of failing every action.
+    if (needsRelay(spec.doc)) {
+      const gap = await waitForRelay({
+        read: () => page.evaluate(readRelayInPage),
+        sleep: (ms) => page.waitForTimeout(ms),
+        now: () => Date.now(),
+      });
+      if (gap !== null) {
+        result.error = `UI Bridge relay not attached to the page after ${RELAY_WAIT_MS}ms, so no transition can run: ${gap}`;
+        result.durationMs = Date.now() - started;
+        return result;
+      }
+    }
     result.navigatedOk =
       page.url().includes(route.split("?")[0].replace(baseUrl, "")) || true;
 
@@ -1700,6 +1723,8 @@ async function main(): Promise<number> {
       /* localStorage unavailable — prefs intercept below still forces serverMode */
     }
   };
+  // On only while a signed-in spec with transitions runs (relay-consent.ts).
+  let relayConsent = false;
   const prefsIntercept = async (route: import("@playwright/test").Route) => {
     if (route.request().method() !== "GET") return route.continue();
     let body: Record<string, unknown> = {};
@@ -1714,6 +1739,7 @@ async function main(): Promise<number> {
       /* network error — fall through with {} */
     }
     body.product_mode = productMode;
+    if (relayConsent) body[PREFERENCE_KEY] = true;
     return route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -1777,7 +1803,19 @@ async function main(): Promise<number> {
       /* localStorage unavailable */
     }
   });
+  // Opens nothing without the preference above, which most specs never get.
+  await context.addInitScript(({ key, value }) => {
+    try {
+      window.sessionStorage.setItem(key, value);
+    } catch {
+      /* sessionStorage unavailable: the relay wait reports it */
+    }
+  }, SESSION_CONSENT);
   await context.route("**/users/me/preferences", prefsIntercept);
+  await context.route("**/api/ui-bridge/heartbeat", (route) => {
+    const postData = withRegistration(route.request().postData());
+    return route.continue(postData === null ? {} : { postData });
+  });
   await context.route("**/operations/ci-status", ciStatusStub);
   await context.route("**/ws-token", wsTokenStub);
   process.stderr.write(`[spec-ci] product mode forced to "${productMode}"\n`);
@@ -1974,6 +2012,7 @@ async function main(): Promise<number> {
     // the in-page transition walk is opaque to the outer listeners.
     captureCtx.specId = spec.id;
     captureCtx.transitionId = "initial-load";
+    relayConsent = !unauth && needsRelay(spec.doc);
     const during = `spec ${spec.id}`;
     // Per-spec route stubs: apply on the appropriate context before eval,
     // tear down after. The unauth lane handles its own stubs inside
@@ -2349,6 +2388,7 @@ async function main(): Promise<number> {
     a.navigatedOk ? "ok" : a.sessionLost ? "SESSION-LOST" : "NAV-FAIL";
 
   const firstPass: CrawlAttempt[] = [];
+  relayConsent = false; // The crawl renders for a user who never opted in.
   for (const route of unspecRoutes) {
     // Skip dynamic routes for now — they would need fixture parameter injection
     // and the resulting 404-heavy crawl adds noise without signal.
