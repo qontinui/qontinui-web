@@ -14,7 +14,6 @@ export const recordingStateMachineTutorial: Tutorial = {
   title: "Record Interactions to Build State Machines",
   description:
     "Learn how the recording system captures your interactions with a UI Bridge-connected app and automatically discovers states, transitions, and generates replayable playbooks — no manual configuration needed.",
-  duration: "10 minutes",
   estimatedTime: 10,
   difficulty: "intermediate",
   mode: "contextual",

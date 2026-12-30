@@ -14,7 +14,6 @@ export const deferredFeedbackTutorial: Tutorial = {
   title: "Deferred Feedback: Reviewing Autonomous Decisions",
   description:
     "Understand how Qontinui records decisions during autonomous workflow execution and how you can review, approve, or reject them — even after the run completes.",
-  duration: "8 minutes",
   estimatedTime: 8,
   difficulty: "intermediate",
   mode: "contextual",

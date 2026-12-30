@@ -16,7 +16,6 @@ export const testTutorial: Tutorial = {
   title: "Tutorial System Test",
   description:
     "A test tutorial to verify the tutorial system is working correctly.",
-  duration: "1 minute",
   estimatedTime: 1,
   difficulty: "beginner",
   mode: "contextual",
@@ -78,7 +77,6 @@ export const eventDrivenTestTutorial: Tutorial = {
   title: "Event-Driven Tutorial Test",
   description:
     "Tests event-driven step progression with wait conditions and timeouts.",
-  duration: "2 minutes",
   estimatedTime: 2,
   difficulty: "intermediate",
   mode: "contextual",
