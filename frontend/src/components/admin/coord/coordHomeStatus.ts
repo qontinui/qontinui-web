@@ -1148,6 +1148,8 @@ function parsePlanes(raw: unknown): PlaneView[] | null {
  *   "never reported".
  * - `last_success_older_than_3x_interval` — the freshest clean success is
  *   older than three times the watcher's effective interval.
+ * - `declared_off` — this deployment's own settings switch the watcher off, so
+ *   nobody is looking. Neither a fault nor a clean reading.
  */
 const WATCHER_REASON_WORDS: Readonly<Record<string, string>> = {
   no_successful_tick: "no successful run on record",
@@ -1155,12 +1157,14 @@ const WATCHER_REASON_WORDS: Readonly<Record<string, string>> = {
   heartbeat_read_failed: "status could not be read",
   no_declared_interval: "no expected interval declared",
   no_heartbeat_row: "no heartbeat on record",
+  declared_off: "switched off in this deployment",
 };
 
 /** Coord's watcher states, in plain words, for when no reason is given. */
 const WATCHER_STATE_WORDS: Readonly<Record<string, string>> = {
   stale: "stale",
   fresh: "fresh",
+  declared_off: "switched off in this deployment",
 };
 
 /**
@@ -1205,6 +1209,10 @@ export function watcherReasonWords(
  * evidence: coord's `fresh` is whether the fleet roster was read with its
  * resource dimension scraped. Not fresh there is a reading that could not be
  * taken — no watcher is involved, so none is named as missing or stale.
+ *
+ * A watcher this deployment switches off is counted apart from the ones that
+ * should be running and are not fresh: coord serves `fresh: null` when only
+ * switched-off watchers stand between the plane and `true`.
  */
 export function planeFreshnessPhrase(p: PlaneView): string {
   if (p.watchers.length === 0) {
@@ -1217,13 +1225,28 @@ export function planeFreshnessPhrase(p: PlaneView): string {
       ? "its watcher is fresh"
       : "every watcher fresh";
   }
-  const notFresh = p.watchers.filter((w) => w.state !== "fresh");
-  if (notFresh.length === 0) return "freshness not stated";
+  const total = p.watchers.length;
+  const off = p.watchers.filter((w) => w.state === "declared_off").length;
+  const notFresh = p.watchers.filter(
+    (w) => w.state !== "fresh" && w.state !== "declared_off"
+  );
+  if (notFresh.length === 0) {
+    if (off === 0) return "freshness not stated";
+    const words = watcherReasonWords("declared_off");
+    if (off < total) {
+      return `${off} of ${total} watchers ${words}; the rest are fresh`;
+    }
+    return total === 1
+      ? `its watcher is ${words}`
+      : `all ${total} watchers ${words}`;
+  }
   const reasons = [
     ...new Set(notFresh.map((w) => watcherReasonWords(w.reason, w.state))),
   ];
-  const noun = p.watchers.length === 1 ? "watcher" : "watchers";
-  return `${notFresh.length} of ${p.watchers.length} ${noun} not fresh — ${reasons.join("; ")}`;
+  const noun = total === 1 ? "watcher" : "watchers";
+  const offClause =
+    off > 0 ? `; ${off} ${watcherReasonWords("declared_off")}` : "";
+  return `${notFresh.length} of ${total} ${noun} not fresh — ${reasons.join("; ")}${offClause}`;
 }
 
 /** The raw watcher names behind a plane, for a `title` only. */

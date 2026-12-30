@@ -547,6 +547,7 @@ describe("round-2 review — R8 for watchers and domains, honest red headline", 
     ["heartbeat_read_failed", "status could not be read"],
     ["no_declared_interval", "no expected interval declared"],
     ["no_heartbeat_row", "no heartbeat on record"],
+    ["declared_off", "switched off in this deployment"],
     ["something_new", "state unknown"],
     [null, "state unknown"],
   ])("words watcher reason %p as %p", (token, words) => {
@@ -573,6 +574,53 @@ describe("round-2 review — R8 for watchers and domains, honest red headline", 
     );
     expect(phrase).not.toMatch(/_/);
   });
+
+  // coord serves `fresh: null` when only switched-off watchers keep a plane
+  // from `true`: neither "not fresh" (nothing failed) nor "fresh" (nobody is
+  // looking).
+  it.each([
+    [
+      "one off, the rest fresh",
+      null,
+      ["declared_off", "fresh", "fresh"],
+      "1 of 3 watchers switched off in this deployment; the rest are fresh",
+    ],
+    [
+      "every watcher off",
+      null,
+      ["declared_off", "declared_off"],
+      "all 2 watchers switched off in this deployment",
+    ],
+    [
+      "the only watcher off",
+      null,
+      ["declared_off"],
+      "its watcher is switched off in this deployment",
+    ],
+    [
+      "one off, one stale",
+      false,
+      ["declared_off", "stale"],
+      "1 of 2 watchers not fresh — stale; 1 switched off in this deployment",
+    ],
+  ])(
+    "words switched-off watchers apart from the not-fresh ones (%s)",
+    (_case, fresh, states, words) => {
+      expect(
+        planeFreshnessPhrase({
+          plane: "cloud_service",
+          fresh,
+          watchers: states.map((state, i) => ({
+            name: `watcher_${i}`,
+            state,
+            asOf: null,
+            reason: state === "declared_off" ? "declared_off" : null,
+          })),
+          detectionBoundSecs: null,
+        })
+      ).toBe(words);
+    }
+  );
 
   it("labels known decision domains and spaces unknown ones", () => {
     expect(decisionDomainLabel("repo_pull")).toBe("pulling a repository");
