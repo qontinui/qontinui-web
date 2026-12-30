@@ -1,13 +1,13 @@
 /**
- * Version Utilities for Config Migration
+ * Configuration format version and semantic version utilities
  *
  * Semantic versioning comparison and validation utilities
  */
 
 /**
- * Special version strings for legacy format migrations
+ * Version of the configuration format the web app writes
  */
-export const LEGACY_RAG_VERSION = "0.0.0-legacy-rag";
+export const CURRENT_VERSION = "2.12.0";
 
 /**
  * Parse semantic version string into components
@@ -15,11 +15,6 @@ export const LEGACY_RAG_VERSION = "0.0.0-legacy-rag";
 export function parseVersion(
   version: string
 ): { major: number; minor: number; patch: number } | null {
-  // Handle special legacy version
-  if (version === LEGACY_RAG_VERSION) {
-    return { major: 0, minor: 0, patch: 0 };
-  }
-
   const match = version.match(/^(\d+)\.(\d+)\.(\d+)$/);
   if (!match) return null;
 
@@ -31,13 +26,9 @@ export function parseVersion(
 }
 
 /**
- * Check if version string is valid semantic version (X.Y.Z) or a known special version
+ * Check if version string is valid semantic version (X.Y.Z)
  */
 export function isValidVersion(version: string): boolean {
-  // Accept the special legacy RAG version
-  if (version === LEGACY_RAG_VERSION) {
-    return true;
-  }
   return /^\d+\.\d+\.\d+$/.test(version);
 }
 
@@ -66,25 +57,4 @@ export function compareVersions(a: string, b: string): number {
 
   // Compare patch version
   return parsedA.patch - parsedB.patch;
-}
-
-/**
- * Check if version A is less than version B
- */
-export function isVersionLessThan(a: string, b: string): boolean {
-  return compareVersions(a, b) < 0;
-}
-
-/**
- * Check if version A is greater than version B
- */
-export function isVersionGreaterThan(a: string, b: string): boolean {
-  return compareVersions(a, b) > 0;
-}
-
-/**
- * Check if version A equals version B
- */
-export function isVersionEqual(a: string, b: string): boolean {
-  return compareVersions(a, b) === 0;
 }
