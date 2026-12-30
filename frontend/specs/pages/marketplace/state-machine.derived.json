@@ -69,7 +69,7 @@
           "category": "element-presence",
           "severity": "critical",
           "assertionType": "exists",
-          "target": { "type": "search", "criteria": { "role": "tab", "text_contains": "All Packages" }, "label": "All Packages tab" },
+          "target": { "type": "search", "criteria": { "role": "tab", "textContains": "All Packages" }, "label": "All Packages tab" },
           "source": "ai-generated",
           "reviewed": false,
           "enabled": true
@@ -80,7 +80,7 @@
           "category": "element-presence",
           "severity": "critical",
           "assertionType": "exists",
-          "target": { "type": "search", "criteria": { "role": "tab", "text_contains": "Installed" }, "label": "Installed tab" },
+          "target": { "type": "search", "criteria": { "role": "tab", "textContains": "Installed" }, "label": "Installed tab" },
           "source": "ai-generated",
           "reviewed": false,
           "enabled": true
@@ -101,10 +101,10 @@
       "actions": [
         {
           "type": "click",
-          "target": { "role": "tab", "text_contains": "Installed" },
+          "target": { "role": "tab", "textContains": "Installed" },
           "waitAfter": {
             "type": "element",
-            "query": { "role": "tab", "text_contains": "Installed", "attributes": { "aria-selected": "true" } },
+            "query": { "role": "tab", "textContains": "Installed", "attributes": { "aria-selected": "true" } },
             "timeout": 8000
           }
         }
