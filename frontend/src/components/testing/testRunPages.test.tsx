@@ -55,6 +55,7 @@ vi.mock("@/components/testing/CoverageSummaryCard", () => ({
   CoverageSummaryCard: panel("Coverage card"),
 }));
 
+import { describeGoingRun } from "@/test/goingRunCases";
 import QaRunPage from "@/app/(app)/qa-dashboard/runs/[id]/page";
 import TestingRunPage from "@/app/(app)/testing/runs/[id]/page";
 
@@ -79,6 +80,8 @@ describe.each([
   ],
 ])("%s", (_address, Page, runs, panels) => {
   const header = () => within(screen.getByRole("banner"));
+
+  describeGoingRun(() => renderWithQueries(<Page />));
 
   it("shows the run in a browser that remembers no project", async () => {
     api.record();

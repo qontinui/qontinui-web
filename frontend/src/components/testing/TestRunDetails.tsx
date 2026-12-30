@@ -1,11 +1,7 @@
 "use client";
 
 import { useRef, type ReactNode, type Ref } from "react";
-import {
-  useTestRunDeficiencies,
-  useTestRunOverview,
-  useTestRunSteps,
-} from "@/hooks/useTesting";
+import { useTestRun } from "@/hooks/useTesting";
 import type { QueryRead } from "@/hooks/use-query-read";
 import { countStepOutcomes } from "@/services/test-run-steps";
 import type {
@@ -31,6 +27,7 @@ import { RunLoadFailure } from "./RunLoadFailure";
 import { RunOutcome } from "./RunOutcome";
 import { RunStatusBadge } from "./RunStatusBadge";
 import { StepMark } from "./StepMark";
+import { StillGoing } from "./StillGoing";
 import {
   formatCoverage,
   formatRunDuration,
@@ -49,9 +46,7 @@ interface TestRunDetailsProps {
  * run stands as soon as it is read, and stays when one of its lists fails.
  */
 export function TestRunDetails({ runId }: TestRunDetailsProps) {
-  const run = useTestRunOverview(runId);
-  const steps = useTestRunSteps(runId);
-  const deficiencies = useTestRunDeficiencies(runId);
+  const { run, steps, deficiencies } = useTestRun(runId);
   const nameRef = useRef<HTMLDivElement>(null);
 
   if (run.isLoading) {
@@ -66,20 +61,12 @@ export function TestRunDetails({ runId }: TestRunDetailsProps) {
     );
   }
 
-  // One press reads all that failed: without a run, the page has no other
-  // button for its lists.
-  const retry = () => {
-    for (const read of [run, steps, deficiencies]) {
-      if (read.failure) read.retry();
-    }
-  };
-
   return (
     <div className="space-y-6">
       <RunLoadFailure
         what="this run"
         runIds={[runId]}
-        read={{ ...run, retry }}
+        read={run}
         focusAfterwards={nameRef}
       />
 
@@ -87,6 +74,7 @@ export function TestRunDetails({ runId }: TestRunDetailsProps) {
         <>
           <RunSummary
             run={run.data}
+            readAt={run.readAt}
             steps={steps.data?.transitions}
             nameRef={nameRef}
           />
@@ -141,10 +129,12 @@ export function TestRunDetails({ runId }: TestRunDetailsProps) {
 
 function RunSummary({
   run,
+  readAt,
   steps,
   nameRef,
 }: {
   run: TestRunOverview;
+  readAt: number | null;
   steps?: TransitionResult[];
   nameRef: Ref<HTMLDivElement>;
 }) {
@@ -161,12 +151,15 @@ function RunSummary({
               {format(new Date(run.start_time), "MMM dd, yyyy HH:mm")}
             </div>
           </div>
-          <RunStatusBadge
-            verdict={runVerdict({
-              ...run,
-              failed_steps: steps ? countStepOutcomes(steps).failed : null,
-            })}
-          />
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <RunStatusBadge
+              verdict={runVerdict({
+                ...run,
+                failed_steps: steps ? countStepOutcomes(steps).failed : null,
+              })}
+            />
+            <StillGoing run={run} readAt={readAt} />
+          </div>
         </div>
       </CardHeader>
       <CardContent>

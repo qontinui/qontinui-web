@@ -11,6 +11,7 @@ import {
 import { Clock } from "lucide-react";
 import { RunOutcome } from "@/components/testing/RunOutcome";
 import { RunStatusBadge } from "@/components/testing/RunStatusBadge";
+import { StillGoing } from "@/components/testing/StillGoing";
 import { formatRunDuration, runVerdict } from "@/components/testing/utils";
 import { cn } from "@/lib/utils";
 import { countStepOutcomes } from "@/services/test-run-steps";
@@ -22,12 +23,19 @@ import { format } from "date-fns";
 
 interface RunSummaryCardProps {
   run: TestRunOverview;
+  /** When the run was read. */
+  readAt: number | null;
   nameRef: Ref<HTMLDivElement>;
   /** Left out until they are read. */
   steps?: TransitionResult[];
 }
 
-export function RunSummaryCard({ run, steps, nameRef }: RunSummaryCardProps) {
+export function RunSummaryCard({
+  run,
+  readAt,
+  steps,
+  nameRef,
+}: RunSummaryCardProps) {
   return (
     <Card className="bg-muted border-border">
       <CardHeader>
@@ -41,12 +49,15 @@ export function RunSummaryCard({ run, steps, nameRef }: RunSummaryCardProps) {
               {format(new Date(run.start_time), "MMM dd, yyyy HH:mm:ss")}
             </CardDescription>
           </div>
-          <RunStatusBadge
-            verdict={runVerdict({
-              ...run,
-              failed_steps: steps ? countStepOutcomes(steps).failed : null,
-            })}
-          />
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <RunStatusBadge
+              verdict={runVerdict({
+                ...run,
+                failed_steps: steps ? countStepOutcomes(steps).failed : null,
+              })}
+            />
+            <StillGoing run={run} readAt={readAt} />
+          </div>
         </div>
       </CardHeader>
       <CardContent>

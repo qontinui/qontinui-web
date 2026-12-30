@@ -55,6 +55,10 @@ export const RUN_TYPE_WORDS: Record<RunType, string> = {
   debug: "Trial run",
 };
 
+/** A run that has not ended is not judged, and its page follows it. */
+export const isGoing = (status: TestRunStatus) =>
+  status === "running" || status === "paused" || status === "pending";
+
 /** Nothing was done on the real application. */
 export const isSimulated = (execution_mode: string | null | undefined) =>
   execution_mode === "mock" || execution_mode === "screenshot";
@@ -95,8 +99,7 @@ export function runVerdict({
   const hasFailed =
     status === "failed" || status === "timeout" || (failed_steps ?? 0) > 0;
   const kind = (): RunVerdict["kind"] => {
-    if (status === "running" || status === "paused" || status === "pending")
-      return "going";
+    if (isGoing(status)) return "going";
     if (
       run_type === "debug" ||
       run_type === "recording" ||

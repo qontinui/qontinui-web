@@ -7,11 +7,7 @@ import { useParams } from "next/navigation";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ExportRunButton } from "@/components/testing/ExportRunButton";
 import { RunLoadFailure } from "@/components/testing/RunLoadFailure";
-import {
-  useTestRunDeficiencies,
-  useTestRunOverview,
-  useTestRunSteps,
-} from "@/hooks/useTesting";
+import { useTestRun } from "@/hooks/useTesting";
 import type { QueryRead } from "@/hooks/use-query-read";
 import type {
   Deficiency,
@@ -33,18 +29,8 @@ export default function TestRunDetailPage() {
     runId: string;
   }>();
 
-  const run = useTestRunOverview(runId);
-  const steps = useTestRunSteps(runId);
-  const deficiencies = useTestRunDeficiencies(runId);
+  const { run, steps, deficiencies } = useTestRun(runId);
   const nameRef = useRef<HTMLDivElement>(null);
-
-  // What keeps the run from being read mostly keeps its lists as well, so one
-  // press reads again whatever is missing.
-  const retry = () => {
-    for (const read of [run, steps, deficiencies]) {
-      if (read.failure) read.retry();
-    }
-  };
 
   return (
     <div className="h-[calc(100vh-44px)] flex flex-col bg-background overflow-hidden">
@@ -69,12 +55,13 @@ export default function TestRunDetailPage() {
             what="this run"
             runIds={[runId]}
             runsHref={`/projects/${projectId}/testing/runs`}
-            read={{ ...run, retry }}
+            read={run}
             focusAfterwards={nameRef}
           />
           {run.data && (
             <RunDetails
               run={run.data}
+              readAt={run.readAt}
               steps={steps}
               deficiencies={deficiencies}
               nameRef={nameRef}
@@ -88,16 +75,24 @@ export default function TestRunDetailPage() {
 
 interface RunDetailsProps {
   run: TestRunOverview;
+  readAt: number | null;
   steps: QueryRead<TestRunSteps>;
   deficiencies: QueryRead<Deficiency[]>;
   nameRef: Ref<HTMLDivElement>;
 }
 
-function RunDetails({ run, steps, deficiencies, nameRef }: RunDetailsProps) {
+function RunDetails({
+  run,
+  readAt,
+  steps,
+  deficiencies,
+  nameRef,
+}: RunDetailsProps) {
   return (
     <>
       <RunSummaryCard
         run={run}
+        readAt={readAt}
         steps={steps.data?.transitions}
         nameRef={nameRef}
       />
