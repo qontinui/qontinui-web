@@ -2,7 +2,7 @@
  * E2E tests for global Testing pages (non-project-scoped)
  *
  * Pages covered:
- * - /testing (main testing dashboard with view selector)
+ * - /testing (how the automations of a project did)
  * - /testing/runs (all test runs list)
  * - /testing/runs/[id] (individual run detail)
  * - /testing/deficiencies (deficiency tracking)
@@ -26,24 +26,6 @@ const TESTING_URL = `/testing?project=${TEST_PROJECT_ID}`;
 const TESTING_RUNS_URL = `/testing/runs?project=${TEST_PROJECT_ID}`;
 const TESTING_DEFICIENCIES_URL = `/testing/deficiencies?project=${TEST_PROJECT_ID}`;
 
-/** Replaces the old `waitForTimeout(500)` after a view-selector click. */
-const VIEW_SWITCH_TIMEOUT = 5000;
-
-/**
- * The view selector is a row of plain buttons; the selected one carries
- * `bg-primary` (page.tsx). Bounded wait for that, tolerated — the test only
- * asserts that switching does not error.
- */
-async function waitForSelectedView(
-  page: import("@playwright/test").Page,
-  key: string
-): Promise<void> {
-  await page
-    .locator(`[data-testid="testing-page-${key}-tab"].bg-primary`)
-    .waitFor({ state: "visible", timeout: VIEW_SWITCH_TIMEOUT })
-    .catch(() => null);
-}
-
 test.describe("Testing Dashboard - Main Page", () => {
   test("should load without errors and display heading", async ({ page }) => {
     await page.goto(TESTING_URL);
@@ -57,70 +39,30 @@ test.describe("Testing Dashboard - Main Page", () => {
     const pageContent = await page.content();
     expect(pageContent).not.toContain("Internal Server Error");
 
-    await expect(page.locator("h1")).toContainText("Testing Dashboard");
+    await expect(page.locator("h1")).toContainText("Your automations");
   });
 
-  test("should display view selector with 3 tabs", async ({ page }) => {
+  test("should say how the automations did, and since when", async ({
+    page,
+  }) => {
     await page.goto(TESTING_URL);
     await page.waitForLoadState("domcontentloaded");
 
-    // The view selector has 3 buttons: Test Runs, Coverage Trends, Reliability
-    const viewSelector = page.locator(
-      '[data-testid="testing-page-view-selector"]'
+    // The first sentence follows from the runs of the project; with every
+    // one of them stands when they were read.
+    await expect(page.locator("main h2").first()).toContainText(
+      /automation|has not run|have not run/
     );
-    await expect(viewSelector).toBeVisible();
-
-    await expect(
-      page.locator('[data-testid="testing-page-overview-tab"]')
-    ).toBeVisible();
-    await expect(
-      page.locator('[data-testid="testing-page-trends-tab"]')
-    ).toBeVisible();
-    await expect(
-      page.locator('[data-testid="testing-page-reliability-tab"]')
-    ).toBeVisible();
+    await expect(page.getByText(/^Last read at \d\d:\d\d\.$/)).toBeVisible();
   });
 
-  test("should have navigation buttons to sub-pages", async ({ page }) => {
+  test("should lead to all runs of the project", async ({ page }) => {
     await page.goto(TESTING_URL);
     await page.waitForLoadState("domcontentloaded");
 
-    // All Runs button
     await expect(
       page.locator('[data-testid="testing-page-all-runs-btn"]')
-    ).toBeVisible();
-
-    // Deficiencies button
-    await expect(
-      page.locator('[data-testid="testing-page-deficiencies-btn"]')
-    ).toBeVisible();
-  });
-
-  test("should display welcome section content", async ({ page }) => {
-    await page.goto(TESTING_URL);
-    await page.waitForLoadState("domcontentloaded");
-
-    await expect(
-      page.getByText("View historical test results, coverage trends").first()
-    ).toBeVisible();
-  });
-
-  test("should switch views when clicking selector tabs", async ({ page }) => {
-    await page.goto(TESTING_URL);
-    await page.waitForLoadState("domcontentloaded");
-
-    // Click Coverage Trends tab — with a project selected the chart
-    // mounts (it may fetch data, but that's not what we're asserting).
-    await page.locator('[data-testid="testing-page-trends-tab"]').click();
-    await waitForSelectedView(page, "trends");
-
-    // Click Reliability tab
-    await page.locator('[data-testid="testing-page-reliability-tab"]').click();
-    await waitForSelectedView(page, "reliability");
-
-    // Click back to Test Runs tab
-    await page.locator('[data-testid="testing-page-overview-tab"]').click();
-    await waitForSelectedView(page, "overview");
+    ).toHaveAttribute("href", TESTING_RUNS_URL);
   });
 });
 
@@ -137,19 +79,21 @@ test.describe("Testing - Runs Page", () => {
     const pageContent = await page.content();
     expect(pageContent).not.toContain("Internal Server Error");
 
-    await expect(page.locator("h1")).toContainText("All Test Runs");
+    await expect(page.locator("h1")).toContainText("All runs");
   });
 
-  test("should display back button and description", async ({ page }) => {
+  test("should display back button and the filters of the list", async ({
+    page,
+  }) => {
     await page.goto(TESTING_RUNS_URL);
     await page.waitForLoadState("domcontentloaded");
 
     const backBtn = page.locator('[data-testid="testing-page-runs-back-btn"]');
     await expect(backBtn).toBeVisible();
 
-    await expect(
-      page.getByText("View all historical test runs").first()
-    ).toBeVisible();
+    for (const name of ["Automation", "Type", "Status"]) {
+      await expect(page.getByRole("combobox", { name })).toBeVisible();
+    }
   });
 });
 

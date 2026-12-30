@@ -3,6 +3,7 @@
  *
  * Pages covered:
  * - /projects/[projectId]/testing (project testing dashboard)
+ * - /projects/[projectId]/testing/runs (all runs of the project)
  * - /projects/[projectId]/testing/coverage (project coverage analysis)
  * - /projects/[projectId]/testing/deficiencies (project deficiency tracking)
  * - /projects/[projectId]/testing/integration (integration testing hub)
@@ -27,56 +28,37 @@ test.describe("Project Testing Dashboard", () => {
     const pageContent = await page.content();
     expect(pageContent).not.toContain("Internal Server Error");
 
-    await expect(page.locator("h1")).toContainText("Testing Dashboard");
+    await expect(page.locator("h1")).toContainText("Your automations");
   });
 
-  test("should display 3-view selector buttons", async ({ page }) => {
+  test("should lead to all runs of the project", async ({ page }) => {
     await page.goto(`/projects/${TEST_PROJECT_ID}/testing`);
     await page.waitForLoadState("domcontentloaded");
 
-    // View selector buttons: Test Runs, Coverage Trends, Reliability
-    await expect(
-      page.getByRole("button", { name: /Test Runs/i }).first()
-    ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: /Coverage Trends/i })
-    ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: /Reliability/i })
-    ).toBeVisible();
+    await expect(page.getByRole("link", { name: "All runs" })).toHaveAttribute(
+      "href",
+      `/projects/${TEST_PROJECT_ID}/testing/runs`
+    );
   });
+});
 
-  test("should have navigation links to sub-pages", async ({ page }) => {
-    await page.goto(`/projects/${TEST_PROJECT_ID}/testing`);
+test.describe("Project Testing - Runs Page", () => {
+  test("should have its filters and lead to the integration tests", async ({
+    page,
+  }) => {
+    await page.goto(`/projects/${TEST_PROJECT_ID}/testing/runs`);
     await page.waitForLoadState("domcontentloaded");
 
-    // Coverage button in header
+    await expect(page.locator("h1")).toContainText("All runs");
+    for (const name of ["Automation", "Type", "Status"]) {
+      await expect(page.getByRole("combobox", { name })).toBeVisible();
+    }
     await expect(
-      page.getByRole("button", { name: /Coverage/i }).first()
-    ).toBeVisible();
-
-    // Deficiencies button in header
-    await expect(
-      page.getByRole("button", { name: /Deficiencies/i }).first()
-    ).toBeVisible();
-
-    // Integration Tests button in header
-    await expect(
-      page.getByRole("button", { name: /Integration Tests/i })
-    ).toBeVisible();
-  });
-
-  test("should display welcome section text", async ({ page }) => {
-    await page.goto(`/projects/${TEST_PROJECT_ID}/testing`);
-    await page.waitForLoadState("domcontentloaded");
-
-    await expect(
-      page
-        .getByText(
-          "View historical test results, coverage trends, and deficiency reports"
-        )
-        .first()
-    ).toBeVisible();
+      page.getByRole("link", { name: "Integration Tests" })
+    ).toHaveAttribute(
+      "href",
+      `/projects/${TEST_PROJECT_ID}/testing/integration`
+    );
   });
 });
 
