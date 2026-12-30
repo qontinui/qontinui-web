@@ -7,6 +7,8 @@ import type { UseQueryResult } from "@tanstack/react-query";
  */
 export interface QueryRead<T> {
   data: T | undefined;
+  /** When the data were read, in milliseconds. */
+  readAt: number | null;
   /** Why the last read failed. */
   failure: Error | null;
   /** The first read runs: there is neither data nor a failure to show. */
@@ -37,6 +39,7 @@ export function useQueryRead<T>(
 
   return {
     data: query.data,
+    readAt: query.data === undefined ? null : query.dataUpdatedAt,
     failure,
     isLoading: query.data === undefined && failure === null,
     isRetrying: failure !== null && query.fetchStatus !== "idle",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Card,
   CardContent,
@@ -27,16 +27,17 @@ interface TimelineTabProps {
 }
 
 export function TimelineTab({ steps }: TimelineTabProps) {
+  const titleRef = useRef<HTMLDivElement>(null);
   return (
     <Card className="bg-muted border-border">
       <CardHeader>
-        <CardTitle>Execution Timeline</CardTitle>
+        <CardTitle ref={titleRef}>Execution Timeline</CardTitle>
         <CardDescription>
           All steps of this run, in the order they were recorded
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <LoadedList what="the steps" read={steps}>
+        <LoadedList what="the steps" read={steps} titleRef={titleRef}>
           {({ transitions }) =>
             transitions.length === 0 ? (
               <p className="text-center py-12 text-muted-foreground">

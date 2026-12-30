@@ -4,6 +4,7 @@
  * Provides automatic caching, refetching, and optimistic updates for testing data.
  */
 
+import { useState } from "react";
 import {
   hashKey,
   useQuery,
@@ -14,11 +15,17 @@ import {
 import { toast } from "sonner";
 import { describeFailure } from "@/components/overview/LoadFailure";
 import { useQueryRead, type QueryRead } from "@/hooks/use-query-read";
-import { testingService } from "@/services/service-factory";
+import type { AutomationSummary } from "@/services/automation-overview";
+import {
+  automationOverviewService,
+  testingService,
+} from "@/services/service-factory";
 import type {
   Deficiency,
-  TestRunFilters,
   DeficiencyFilters,
+  ListedTestRun,
+  PaginatedResponse,
+  TestRunFilters,
 } from "@/services/testing-service";
 
 // Query keys for organizing cache
@@ -36,6 +43,12 @@ export const testingKeys = {
   deficiencies: () => [...testingKeys.all, "deficiencies"] as const,
   deficienciesList: (filters?: DeficiencyFilters) =>
     [...testingKeys.deficiencies(), "list", { filters }] as const,
+  openDeficiencyCount: (projectId: string) =>
+    [...testingKeys.deficiencies(), "open-count", projectId] as const,
+  automations: (projectId: string) =>
+    [...testingKeys.all, "automations", projectId] as const,
+  failingSteps: (projectId: string) =>
+    [...testingKeys.all, "failing-steps", projectId] as const,
   coverageTrends: (projectId: string, startDate?: string, endDate?: string) =>
     [
       ...testingKeys.all,
@@ -52,33 +65,15 @@ export const testingKeys = {
     [...testingKeys.all, "state-graph", { projectId, workflowId }] as const,
 };
 
-/**
- * Hook to fetch test runs with optional filters
- */
-export function useTestRuns(filters?: TestRunFilters) {
-  return useQuery({
-    queryKey: testingKeys.runsList(filters),
-    queryFn: async () => {
-      try {
-        return await testingService.getTestRuns(filters);
-      } catch (error) {
-        console.error("[useTestRuns] Error fetching test runs:", error);
-        throw error;
-      }
-    },
-    enabled: !!filters?.project_id, // Only fetch when project_id is provided
-    placeholderData: (previousData) => previousData,
-    staleTime: 30000, // Consider data stale after 30 seconds
-  });
-}
-
 function useRunRead<T>(
   hook: string,
   queryKey: QueryKey,
   read: () => Promise<T>,
-  enabled: boolean
+  enabled: boolean,
+  /** After how many milliseconds a page that is looked at reads again. */
+  readAgainAfter?: (data: T | undefined) => number
 ): QueryRead<T> {
-  const query = useQuery({
+  const query = useQuery<T>({
     queryKey,
     queryFn: async () => {
       try {
@@ -94,10 +89,95 @@ function useRunRead<T>(
     // the second option keeps the latter.
     networkMode: "always",
     refetchOnReconnect: true,
+    // Not in a hidden window: that is the default of React Query.
+    refetchInterval:
+      readAgainAfter && ((read) => readAgainAfter(read.state.data)),
   });
 
   const result = useQueryRead(query, hashKey(queryKey));
   return { ...result, isLoading: enabled && result.isLoading };
+}
+
+/** One page of a list, and what the list shows while another one is read. */
+export interface PageRead<T> extends QueryRead<PaginatedResponse<T>> {
+  /** The answer of the last read that worked, also of another page or filter. */
+  last: PaginatedResponse<T> | undefined;
+}
+
+/** A list that takes other filters keeps what it has until the next answer. */
+function usePageRead<T>(read: QueryRead<PaginatedResponse<T>>): PageRead<T> {
+  const [last, setLast] = useState(read.data);
+  if (read.data !== undefined && read.data !== last) setLast(read.data);
+  return { ...read, last: read.data ?? last };
+}
+
+/**
+ * Hook to read one page of the runs of a project. The caller starts anew for
+ * another project (`key`), otherwise `last` is still that of the old one.
+ */
+export function useTestRuns(
+  filters: TestRunFilters & { project_id: string }
+): PageRead<ListedTestRun> {
+  return usePageRead(
+    useRunRead(
+      "useTestRuns",
+      testingKeys.runsList(filters),
+      () => testingService.getTestRuns(filters),
+      true
+    )
+  );
+}
+
+/** How often a page that is left open reads the overview again. */
+const WHILE_A_RUN_IS_GOING = 30_000;
+const OTHERWISE = 5 * 60_000;
+
+export const overviewInterval = (automations?: AutomationSummary[]) =>
+  automations?.some(({ active_run }) => active_run !== null)
+    ? WHILE_A_RUN_IS_GOING
+    : OTHERWISE;
+
+/**
+ * Hook to read the automations of a project and how their last runs ended.
+ * `isLive` keeps them up to date while the page is looked at.
+ */
+export function useAutomations(projectId: string, isLive = false) {
+  return useRunRead(
+    "useAutomations",
+    testingKeys.automations(projectId),
+    () => automationOverviewService.getAutomations(projectId),
+    true,
+    isLive ? overviewInterval : undefined
+  );
+}
+
+/** Hook to read the steps that failed in the last runs of their automation */
+export function useFailingSteps(projectId: string, interval: number) {
+  return useRunRead(
+    "useFailingSteps",
+    testingKeys.failingSteps(projectId),
+    () => automationOverviewService.getFailingSteps(projectId),
+    true,
+    () => interval
+  );
+}
+
+/** Hook to count the deficiencies that nobody has dealt with yet */
+export function useOpenDeficiencyCount(projectId: string, interval: number) {
+  return useRunRead(
+    "useOpenDeficiencyCount",
+    testingKeys.openDeficiencyCount(projectId),
+    async () => {
+      const { total } = await testingService.getDeficiencies({
+        project_id: projectId,
+        status: "open",
+        page_size: 1,
+      });
+      return total;
+    },
+    true,
+    () => interval
+  );
 }
 
 /**

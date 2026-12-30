@@ -13,6 +13,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
 
 import type { components } from "@/lib/api-client/generated-types";
+import { AutomationOverviewService } from "@/services/automation-overview";
 import {
   NO_CONNECTION_MESSAGE,
   REQUEST_TIMEOUT_MESSAGE,
@@ -23,6 +24,9 @@ import { TestingService } from "@/services/testing-service";
 type Run = components["schemas"]["ExecutionRunDetailWithReason"];
 type Step = components["schemas"]["ActionExecutionResponse"];
 type Issue = components["schemas"]["ExecutionIssueResponse"];
+type ListedRun = components["schemas"]["ExecutionRunSummary"];
+type Automation = components["schemas"]["AutomationSummary"];
+type FailingStep = components["schemas"]["FailingStep"];
 
 /** What a test says of a run. The counts follow from its rows if left out. */
 type RunFields = Partial<Omit<Run, "stats">> & {
@@ -53,6 +57,8 @@ export const FAILED_READS: [reason: number | string, cause: string][] = [
 ];
 
 const RUNS = "/api/v1/execution/runs";
+const AUTOMATIONS = "/api/v1/execution/runs/workflows";
+const FAILING_STEPS = "/api/v1/execution/analytics/reliability";
 const ISSUES = "/api/v1/execution/issues";
 const RECORDED_AT = "2026-12-29T08:00:00Z";
 
@@ -80,6 +86,40 @@ function page(url: URL, list: keyof typeof LARGEST_PAGE, rows: unknown[]) {
   };
 }
 
+/** The statuses that the API counts as failed. */
+const FAILED: Step["status"][] = ["failed", "timeout", "error"];
+
+/** A run as the list serves it: with its counts, and without its coverage. */
+function listed(run: Run, steps: Step[], issues: Issue[]): ListedRun {
+  const failed = steps.filter((step) => FAILED.includes(step.status));
+  const succeeded = steps.filter((step) => step.status === "success");
+  const [first] = failed;
+  const mode = run.configuration?.execution_mode;
+  const row = { ...run } as Partial<Run>;
+  delete row.coverage;
+  delete row.stats;
+  return {
+    ...(row as Omit<Run, "coverage" | "stats">),
+    steps: {
+      total: steps.length,
+      succeeded: succeeded.length,
+      failed: failed.length,
+      skipped: steps.length - succeeded.length - failed.length,
+    },
+    issue_count: issues.length,
+    error_message: run.error_message ?? null,
+    first_failed_step: first
+      ? {
+          number: steps.indexOf(first) + 1,
+          name: first.action_name,
+          type: first.action_type,
+          error_message: first.error_message ?? null,
+        }
+      : null,
+    execution_mode: typeof mode === "string" ? mode : null,
+  };
+}
+
 class FakeExecutionApi {
   /** The address of every request, oldest first. */
   requests: URL[] = [];
@@ -88,6 +128,9 @@ class FakeExecutionApi {
    * the HTTP client throws when no answer came. `undefined` answers it.
    */
   failsWith: (path: string) => number | string | undefined = () => undefined;
+  /** What the API says of the automations and of the steps that fail. */
+  automations: Automation[] = [];
+  failingSteps: FailingStep[] = [];
   /** What the answer to the request for a path waits for. */
   waitsFor: (path: string) => Promise<void> | undefined = () => undefined;
 
@@ -101,6 +144,8 @@ class FakeExecutionApi {
     this.failsWith = () => undefined;
     this.waitsFor = () => undefined;
     this.recorded.clear();
+    this.automations = [];
+    this.failingSteps = [];
   }
 
   /** Records a run, oldest step first. What a test leaves out is filled in. */
@@ -110,8 +155,9 @@ class FakeExecutionApi {
     issues: Partial<Issue>[] = []
   ) {
     const id = fields.id ?? RUN_ID;
-    const ended = (status: Step["status"]) =>
-      steps.filter((step) => (step.status ?? "success") === status).length;
+    const ended = (...statuses: Step["status"][]) =>
+      steps.filter((step) => statuses.includes(step.status ?? "success"))
+        .length;
     const run: Run = {
       id,
       project_id: "project-1",
@@ -140,9 +186,9 @@ class FakeExecutionApi {
       stats: {
         total_actions: steps.length,
         successful_actions: ended("success"),
-        failed_actions: ended("failed"),
+        failed_actions: ended(...FAILED),
         timeout_actions: ended("timeout"),
-        skipped_actions: ended("skipped"),
+        skipped_actions: ended("skipped", "pending"),
         total_issues: issues.length,
         total_screenshots: 0,
         unique_actions_executed: 0,
@@ -200,26 +246,32 @@ class FakeExecutionApi {
   }
 
   private answer(url: URL): unknown {
-    const project = url.searchParams.get("project_id");
-    const recorded = [...this.recorded.values()].filter(
-      ({ run }) => project === null || run.project_id === project
+    const asked = (field: string, value: string | undefined) =>
+      (url.searchParams.get(field) ?? value) === value;
+    const recorded = [...this.recorded.values()].filter(({ run }) =>
+      asked("project_id", run.project_id)
     );
+    if (url.pathname === AUTOMATIONS) return this.automations;
+    if (url.pathname === FAILING_STEPS) return this.failingSteps;
     if (url.pathname === RUNS) {
-      const runs = recorded.map(({ run }) => {
-        const listed: Partial<Run> = { ...run };
-        // The list serves no coverage, no counts and no reason.
-        delete listed.coverage;
-        delete listed.stats;
-        delete listed.error_message;
-        return listed;
-      });
+      const runs = recorded
+        .filter(
+          ({ run }) =>
+            asked("status", run.status) &&
+            asked("run_type", run.run_type) &&
+            asked("workflow_id", run.workflow_metadata?.workflow_id) &&
+            asked("workflow_name", run.workflow_metadata?.workflow_name)
+        )
+        .map(({ run, steps, issues }) => listed(run, steps, issues));
       return page(url, "runs", runs);
     }
     if (url.pathname === ISSUES) {
       return page(
         url,
         "issues",
-        recorded.flatMap(({ issues }) => issues)
+        recorded
+          .flatMap(({ issues }) => issues)
+          .filter((issue) => asked("status", issue.status))
       );
     }
 
@@ -237,8 +289,11 @@ class FakeExecutionApi {
 
 export const api = new FakeExecutionApi();
 
-/** The real service, over the stand-in. */
+/** The real services, over the stand-in. */
 export const testingService = new TestingService(api as unknown as HttpClient);
+export const automationOverviewService = new AutomationOverviewService(
+  api as unknown as HttpClient
+);
 
 /** Renders with a query client of its own, which reads each thing once. */
 export function renderWithQueries(ui: ReactElement) {

@@ -51,3 +51,28 @@ it("offers each run by its name and its start, and compares the two chosen", asy
 
   expect(onCompare).toHaveBeenCalledExactlyOnceWith(RUN_ID, OTHER_RUN_ID);
 });
+
+it("says when the runs could not be read, and offers them after a try that worked", async () => {
+  api.record({ run_name: "Order a book" });
+  api.record({ id: OTHER_RUN_ID, run_name: "Order a lamp" });
+  api.failsWith = () => 500;
+  renderWithQueries(
+    <ComparisonSelector
+      projectId="project-1"
+      comparedRun1Id={null}
+      comparedRun2Id={null}
+      onCompare={vi.fn()}
+    />
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Couldn’t load the runs."
+  );
+
+  api.failsWith = () => undefined;
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+  expect(
+    await screen.findByRole("button", { name: "Compare with Previous" })
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});

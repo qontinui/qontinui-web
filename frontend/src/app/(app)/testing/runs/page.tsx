@@ -5,7 +5,9 @@ export const dynamic = "force-dynamic";
 import { Suspense } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { globalPaths } from "@/components/testing/paths";
 import { TestRunsList } from "@/components/testing/TestRunsList";
+import { CHOOSE_PROJECT } from "@/components/testing/utils";
 import { RequireProject } from "@/components/require-project";
 import { useActiveProjectId, withProject } from "@/hooks/use-active-project-id";
 import { ArrowLeft } from "lucide-react";
@@ -28,20 +30,21 @@ function TestRunsPageContent() {
               <ArrowLeft className="w-4 h-4 mr-1" />
               Back
             </Button>
-            <h1 className="text-lg font-semibold text-foreground">
-              All Test Runs
-            </h1>
+            <h1 className="text-lg font-semibold text-foreground">All runs</h1>
           </div>
         </header>
 
         <main className="flex-1 overflow-y-auto p-6">
-          <div className="mb-6">
-            <p className="text-sm text-muted-foreground">
-              View all historical test runs for this project
+          {projectId === null ? (
+            <p className="p-12 text-center text-muted-foreground">
+              {CHOOSE_PROJECT}
             </p>
-          </div>
-
-          <TestRunsList projectId={projectId || undefined} />
+          ) : (
+            <TestRunsList
+              projectId={projectId}
+              runHref={globalPaths(projectId).run}
+            />
+          )}
         </main>
       </div>
     </RequireProject>

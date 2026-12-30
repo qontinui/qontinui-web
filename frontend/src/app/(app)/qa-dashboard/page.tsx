@@ -6,6 +6,7 @@ import { useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { TestRunsList } from "@/components/testing/TestRunsList";
+import { CHOOSE_PROJECT } from "@/components/testing/utils";
 import nextDynamic from "next/dynamic";
 
 const CoverageTrendChart = nextDynamic(
@@ -92,8 +93,17 @@ function QADashboardContent() {
             ))}
           </div>
 
-          {selectedView === "overview" && (
-            <TestRunsList projectId={projectId || undefined} />
+          {selectedView === "overview" && projectId && (
+            <TestRunsList
+              projectId={projectId}
+              runHref={(id) => `/qa-dashboard/runs/${id}`}
+            />
+          )}
+
+          {selectedView === "overview" && !projectId && (
+            <p className="p-12 text-center text-muted-foreground">
+              {CHOOSE_PROJECT}
+            </p>
           )}
 
           {selectedView === "trends" && projectId && (

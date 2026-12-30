@@ -2,140 +2,26 @@
 
 export const dynamic = "force-dynamic";
 
-import { useState, Suspense } from "react";
-import { useRouter } from "next/navigation";
-import { Button } from "@/components/ui/button";
-import { TestRunsList } from "@/components/testing/TestRunsList";
-import nextDynamic from "next/dynamic";
+import { Suspense } from "react";
 
-const CoverageTrendChart = nextDynamic(
-  () =>
-    import("@/components/testing/CoverageTrendChart").then((m) => ({
-      default: m.CoverageTrendChart,
-    })),
-  { ssr: false }
-);
-import { ReliabilityStats } from "@/components/testing/ReliabilityStats";
 import { RequireProject } from "@/components/require-project";
-import { useActiveProjectId, withProject } from "@/hooks/use-active-project-id";
-import { BarChart3, FileText, TrendingUp, PlayCircle } from "lucide-react";
+import { globalPaths } from "@/components/testing/paths";
+import { TestingDashboard } from "@/components/testing/TestingDashboard";
+import { useActiveProjectId } from "@/hooks/use-active-project-id";
 
-function TestingDashboardContent() {
-  const router = useRouter();
+function TestingPageContent() {
   const projectId = useActiveProjectId();
-
-  const [selectedView, setSelectedView] = useState<
-    "overview" | "trends" | "reliability"
-  >("overview");
-
   return (
     <RequireProject pageName="Test Runs">
-      <div className="h-[calc(100vh-44px)] flex flex-col bg-background overflow-hidden">
-        <header className="flex items-center justify-between px-6 py-3 border-b border-border shrink-0">
-          <h1 className="text-lg font-semibold text-foreground">
-            Testing Dashboard
-          </h1>
-          <div className="flex items-center gap-3">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                router.push(withProject("/testing/runs", projectId))
-              }
-              data-testid="testing-page-all-runs-btn"
-            >
-              <FileText className="w-4 h-4 mr-2" />
-              All Runs
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                router.push(withProject("/testing/deficiencies", projectId))
-              }
-              data-testid="testing-page-deficiencies-btn"
-            >
-              <BarChart3 className="w-4 h-4 mr-2" />
-              Deficiencies
-            </Button>
-          </div>
-        </header>
-
-        <main className="flex-1 overflow-y-auto p-6">
-          <div className="mb-6">
-            <p className="text-sm text-muted-foreground">
-              View historical test results, coverage trends, and deficiency
-              reports
-            </p>
-          </div>
-
-          <div
-            className="flex items-center gap-2 mb-6"
-            data-testid="testing-page-view-selector"
-          >
-            {(
-              [
-                { key: "overview", label: "Test Runs", icon: PlayCircle },
-                { key: "trends", label: "Coverage Trends", icon: TrendingUp },
-                { key: "reliability", label: "Reliability", icon: BarChart3 },
-              ] as const
-            ).map(({ key, label, icon: Icon }) => (
-              <button
-                key={key}
-                onClick={() => setSelectedView(key)}
-                className={`px-3 py-1.5 text-sm rounded-md flex items-center gap-2 ${
-                  selectedView === key
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-                data-testid={`testing-page-${key}-tab`}
-              >
-                <Icon className="w-4 h-4" />
-                {label}
-              </button>
-            ))}
-          </div>
-
-          {selectedView === "overview" && (
-            <TestRunsList projectId={projectId || undefined} />
-          )}
-
-          {selectedView === "trends" && projectId && (
-            <CoverageTrendChart projectId={projectId} />
-          )}
-
-          {selectedView === "trends" && !projectId && (
-            <div
-              className="p-12 text-center text-muted-foreground"
-              data-content-role="status"
-            >
-              Please select a project from the dashboard to view coverage trends
-            </div>
-          )}
-
-          {selectedView === "reliability" && projectId && (
-            <ReliabilityStats projectId={projectId} />
-          )}
-
-          {selectedView === "reliability" && !projectId && (
-            <div
-              className="p-12 text-center text-muted-foreground"
-              data-content-role="status"
-            >
-              Please select a project from the dashboard to view reliability
-              statistics
-            </div>
-          )}
-        </main>
-      </div>
+      <TestingDashboard projectId={projectId} paths={globalPaths(projectId)} />
     </RequireProject>
   );
 }
 
-export default function TestingDashboard() {
+export default function TestingPage() {
   return (
     <Suspense fallback={null}>
-      <TestingDashboardContent />
+      <TestingPageContent />
     </Suspense>
   );
 }

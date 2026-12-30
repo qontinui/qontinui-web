@@ -64,6 +64,7 @@ function ComparePageContent() {
         </p>
 
         <ComparisonSelector
+          key={projectIdParam}
           projectId={projectIdParam}
           comparedRun1Id={run1Id}
           comparedRun2Id={run2Id}

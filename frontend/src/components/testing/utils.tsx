@@ -1,5 +1,8 @@
 import React from "react";
+import { format, isSameDay, isSameYear } from "date-fns";
 import { MousePointer2, Keyboard, Move, Eye, AlertCircle } from "lucide-react";
+import type { components } from "@/lib/api-client/generated-types";
+import type { TestRunStatus } from "@/services/testing-service";
 import type {
   ExecutionStep,
   ActionStep,
@@ -27,6 +30,178 @@ export function formatRunDuration(seconds: number | null): string {
   if (seconds === null) return "not finished";
   if (seconds < 0) return "unknown";
   return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}
+
+/** Said in place of a page's runs while no project is known. */
+export const CHOOSE_PROJECT = "Choose a project to see its runs.";
+
+export type RunType = components["schemas"]["RunType"];
+
+export const RUN_STATUS_WORDS: Record<TestRunStatus, string> = {
+  completed: "Completed",
+  failed: "Failed",
+  timeout: "Timed out",
+  cancelled: "Cancelled",
+  running: "Running",
+  paused: "Paused",
+  pending: "Pending",
+};
+
+export const RUN_TYPE_WORDS: Record<RunType, string> = {
+  live_automation: "Automation",
+  qa_test: "QA test",
+  integration_test: "Integration test",
+  recording: "Recording",
+  debug: "Trial run",
+};
+
+/** Nothing was done on the real application. */
+export const isSimulated = (execution_mode: string | null | undefined) =>
+  execution_mode === "mock" || execution_mode === "screenshot";
+
+/** What the API or its steps say of a run. */
+export interface RunFacts {
+  status: TestRunStatus;
+  /** Null while nobody has counted them. */
+  failed_steps: number | null;
+  run_type?: RunType;
+  execution_mode?: string | null;
+}
+
+export interface RunVerdict {
+  status: TestRunStatus;
+  /**
+   * - `done`: the run did its job. It ended as completed, and no step failed.
+   * - `not_done`, `cancelled`: it ended in any other way, so it did not.
+   * - `going`: it has not ended.
+   * - `not_judged`: a trial run, a recording or a simulated run.
+   * - `unknown`: it completed, and its failed steps are not counted yet.
+   */
+  kind: "done" | "not_done" | "cancelled" | "going" | "not_judged" | "unknown";
+  /** The run or one of its steps failed, whether or not it is judged. */
+  hasFailed: boolean;
+}
+
+/**
+ * Whether a run did its job. Every page that judges a run asks here, so no two
+ * of them can say different things about it.
+ */
+export function runVerdict({
+  status,
+  failed_steps,
+  run_type,
+  execution_mode,
+}: RunFacts): RunVerdict {
+  const hasFailed =
+    status === "failed" || status === "timeout" || (failed_steps ?? 0) > 0;
+  const kind = (): RunVerdict["kind"] => {
+    if (status === "running" || status === "paused" || status === "pending")
+      return "going";
+    if (
+      run_type === "debug" ||
+      run_type === "recording" ||
+      isSimulated(execution_mode)
+    )
+      return "not_judged";
+    if (status === "cancelled") return "cancelled";
+    if (hasFailed) return "not_done";
+    return failed_steps === null ? "unknown" : "done";
+  };
+  return { status, kind: kind(), hasFailed };
+}
+
+/** "1 failed of 12" */
+export function formatStepCount(steps: {
+  total: number;
+  failed: number;
+}): string {
+  return steps.total === 0
+    ? "no steps"
+    : `${steps.failed} failed of ${steps.total}`;
+}
+
+/** "28 Dec 22:10", with the year when it is another one. */
+export function formatRunTime(
+  time: string | number | Date,
+  now: number = Date.now()
+): string {
+  const date = new Date(time);
+  return format(
+    date,
+    isSameYear(date, now) ? "d MMM HH:mm" : "d MMM yyyy HH:mm"
+  );
+}
+
+/** "09:12", with the date when it is another day. */
+export function formatSince(
+  time: string | number | Date,
+  now: number = Date.now()
+): string {
+  return isSameDay(new Date(time), now)
+    ? format(new Date(time), "HH:mm")
+    : formatRunTime(time, now);
+}
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+/** With fewer runs nobody can say what is usual. */
+const FEWEST_RUNS = 5;
+
+/**
+ * The usual pause between the starts of an automation's last runs (newest
+ * first): their median. A longer one that began on the weekday of the last run
+ * takes its place, so an automation that rests at the weekend is not missed on
+ * Sunday. Null when there are too few runs to tell.
+ */
+export function usualPause(starts: number[]): number | null {
+  const [last] = starts;
+  if (last === undefined || starts.length < FEWEST_RUNS) return null;
+  const pauses = starts
+    .slice(1)
+    .map((start, index) => ({ start, length: starts[index]! - start }));
+  const lengths = pauses.map(({ length }) => length).sort((a, b) => a - b);
+  const middle = (lengths.length - 1) / 2;
+  const median =
+    (lengths[Math.floor(middle)]! + lengths[Math.ceil(middle)]!) / 2;
+  // Weekdays are those of the reader.
+  const weekday = new Date(last).getDay();
+  return Math.max(
+    median,
+    ...pauses
+      .filter(({ start }) => new Date(start).getDay() === weekday)
+      .map(({ length }) => length)
+  );
+}
+
+/** Whether an automation has not run for longer than usual. */
+export function isLate(starts: number[], now: number): boolean {
+  const usual = usualPause(starts);
+  if (usual === null) return false;
+  const silence = now - starts[0]!;
+  return silence > DAY && silence > usual * 1.1 && silence >= usual + 2 * HOUR;
+}
+
+/** Whether an automation was given up: it would ask for someone for ever. */
+export function isUnused(
+  lastRunAt: number,
+  starts: number[],
+  now: number
+): boolean {
+  const silence = now - lastRunAt;
+  return silence > 30 * DAY && silence > 3 * (usualPause(starts) ?? 0);
+}
+
+/** "every day", "every 5 hours" */
+export function describePause(pause: number): string {
+  const every = (count: number, unit: string) =>
+    count === 1 ? `every ${unit}` : `every ${count} ${unit}s`;
+  const days = Math.round(pause / DAY);
+  if (days === 7) return "every week";
+  if (pause >= 20 * HOUR) return every(days, "day");
+  const hours = Math.round(pause / HOUR);
+  if (hours >= 1) return every(hours, "hour");
+  return every(Math.max(1, Math.round(pause / 60_000)), "minute");
 }
 
 /** Stands at the head of a coverage list: what its numbers count. */

@@ -1,5 +1,6 @@
 "use client";
 
+import type { Ref } from "react";
 import {
   Card,
   CardContent,
@@ -10,8 +11,9 @@ import {
 import { Clock } from "lucide-react";
 import { RunOutcome } from "@/components/testing/RunOutcome";
 import { RunStatusBadge } from "@/components/testing/RunStatusBadge";
-import { formatRunDuration } from "@/components/testing/utils";
+import { formatRunDuration, runVerdict } from "@/components/testing/utils";
 import { cn } from "@/lib/utils";
+import { countStepOutcomes } from "@/services/test-run-steps";
 import type {
   TestRunOverview,
   TransitionResult,
@@ -20,23 +22,31 @@ import { format } from "date-fns";
 
 interface RunSummaryCardProps {
   run: TestRunOverview;
+  nameRef: Ref<HTMLDivElement>;
   /** Left out until they are read. */
   steps?: TransitionResult[];
 }
 
-export function RunSummaryCard({ run, steps }: RunSummaryCardProps) {
+export function RunSummaryCard({ run, steps, nameRef }: RunSummaryCardProps) {
   return (
     <Card className="bg-muted border-border">
       <CardHeader>
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0 break-words">
-            <CardTitle className="text-2xl mb-2">{run.workflow_name}</CardTitle>
+            <CardTitle ref={nameRef} className="text-2xl mb-2">
+              {run.workflow_name}
+            </CardTitle>
             <CardDescription className="text-muted-foreground">
               Run ID: {run.id} &bull; Started{" "}
               {format(new Date(run.start_time), "MMM dd, yyyy HH:mm:ss")}
             </CardDescription>
           </div>
-          <RunStatusBadge status={run.status} steps={steps} />
+          <RunStatusBadge
+            verdict={runVerdict({
+              ...run,
+              failed_steps: steps ? countStepOutcomes(steps).failed : null,
+            })}
+          />
         </div>
       </CardHeader>
       <CardContent>

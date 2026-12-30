@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { formatCoverage, formatRunDuration } from "./utils";
+import {
+  describePause,
+  formatCoverage,
+  formatRunDuration,
+  formatRunTime,
+  formatSince,
+  isLate,
+  isUnused,
+  runVerdict,
+} from "./utils";
 
 describe("the coverage of a run", () => {
   it("is a percentage and a share of the states when the total was recorded", () => {
@@ -58,5 +67,181 @@ describe("the duration of a run", () => {
     [-62, "unknown"],
   ])("reads %s seconds as %s", (seconds, text) => {
     expect(formatRunDuration(seconds)).toBe(text);
+  });
+});
+
+const ENDED_BADLY = ["failed", "timeout", "cancelled"] as const;
+const GOING = ["running", "paused", "pending"] as const;
+
+describe("the verdict on a run", () => {
+  it("is that it did its job when it completed and no step failed", () => {
+    expect(runVerdict({ status: "completed", failed_steps: 0 })).toEqual({
+      status: "completed",
+      kind: "done",
+      hasFailed: false,
+    });
+  });
+
+  it("is that it did not when it completed and a step failed", () => {
+    expect(runVerdict({ status: "completed", failed_steps: 1 })).toEqual({
+      status: "completed",
+      kind: "not_done",
+      hasFailed: true,
+    });
+  });
+
+  it.each(ENDED_BADLY)("is never that %s did its job", (status) => {
+    for (const failed_steps of [0, 1, null]) {
+      expect(runVerdict({ status, failed_steps }).kind).toBe(
+        status === "cancelled" ? "cancelled" : "not_done"
+      );
+    }
+  });
+
+  it.each(GOING)("waits for the end of a run that is %s", (status) => {
+    expect(runVerdict({ status, failed_steps: 0 })).toMatchObject({
+      kind: "going",
+      hasFailed: false,
+    });
+    expect(runVerdict({ status, failed_steps: 2 })).toMatchObject({
+      kind: "going",
+      hasFailed: true,
+    });
+  });
+
+  it("is open while nobody has counted the failed steps", () => {
+    expect(runVerdict({ status: "completed", failed_steps: null }).kind).toBe(
+      "unknown"
+    );
+  });
+
+  it.each([
+    { run_type: "debug" },
+    { run_type: "recording" },
+    { run_type: "live_automation", execution_mode: "mock" },
+    { run_type: "qa_test", execution_mode: "screenshot" },
+  ] as const)("is not given for %o", (facts) => {
+    expect(
+      runVerdict({ status: "failed", failed_steps: 1, ...facts }).kind
+    ).toBe("not_judged");
+  });
+
+  it.each(["live_automation", "qa_test", "integration_test"] as const)(
+    "is given for the type %s",
+    (run_type) => {
+      const facts = { status: "completed", failed_steps: 0, run_type } as const;
+      expect(runVerdict({ ...facts, execution_mode: null }).kind).toBe("done");
+      expect(runVerdict({ ...facts, execution_mode: "real" }).kind).toBe(
+        "done"
+      );
+    }
+  );
+});
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+/** Local times, because weekdays are those of the reader. */
+const at = (day: number, hour = 23) => new Date(2026, 11, day, hour).getTime();
+/** The starts of ten runs that began every `pause`, the last one first. */
+const every = (pause: number, last: number, runs = 10) =>
+  Array.from({ length: runs }, (_, index) => last - index * pause);
+
+describe("an automation that has not run for longer than usual", () => {
+  const nightly = every(DAY, at(15));
+
+  it("is a nightly one that skipped last night", () => {
+    expect(isLate(nightly, at(15) + 33 * HOUR)).toBe(true);
+  });
+
+  it("is not a nightly one an hour after its time", () => {
+    expect(isLate(nightly, at(15) + 25 * HOUR)).toBe(false);
+  });
+
+  describe("that runs from Monday to Friday", () => {
+    // 18 December 2026 is a Friday.
+    const workdays = [18, 17, 16, 15, 14, 11, 10, 9, 8, 7].map((d) => at(d));
+
+    it.each([
+      ["Saturday", at(19, 23)],
+      ["Sunday", at(20, 23)],
+      ["Monday evening", at(21, 22)],
+    ])("is not late on %s", (_day, now) => {
+      expect(isLate(workdays, now)).toBe(false);
+    });
+
+    it("is late on Tuesday morning when Monday night was missed", () => {
+      expect(isLate(workdays, at(22, 8))).toBe(true);
+    });
+  });
+
+  it("is a weekly one, one day late", () => {
+    const weekly = every(7 * DAY, at(18));
+    expect(isLate(weekly, at(18) + 7 * DAY + 12 * HOUR)).toBe(false);
+    expect(isLate(weekly, at(18) + 8 * DAY)).toBe(true);
+  });
+
+  it("is not an hourly one that was silent for five hours", () => {
+    expect(isLate(every(HOUR, at(15)), at(15) + 5 * HOUR)).toBe(false);
+  });
+
+  it("is an hourly one that was silent for more than a day", () => {
+    expect(isLate(every(HOUR, at(15)), at(15) + 25 * HOUR)).toBe(true);
+  });
+
+  it("is not known from four runs", () => {
+    expect(isLate(every(DAY, at(15), 4), at(15) + 9 * DAY)).toBe(false);
+    expect(isLate(every(DAY, at(15), 5), at(15) + 9 * DAY)).toBe(true);
+  });
+});
+
+describe("an automation that is not used any more", () => {
+  const last = at(1);
+  const weekly = every(7 * DAY, last);
+  const biweekly = every(14 * DAY, last);
+
+  it("has not run for more than 30 days", () => {
+    expect(isUnused(last, weekly, last + 30 * DAY)).toBe(false);
+    expect(isUnused(last, weekly, last + 30 * DAY + HOUR)).toBe(true);
+  });
+
+  it("has let three of its usual pauses pass", () => {
+    expect(isUnused(last, biweekly, last + 42 * DAY)).toBe(false);
+    expect(isUnused(last, biweekly, last + 42 * DAY + HOUR)).toBe(true);
+  });
+
+  it("is judged by the 30 days alone when it ran too seldom to tell", () => {
+    expect(isUnused(last, [last], last + 31 * DAY)).toBe(true);
+  });
+});
+
+it.each([
+  [10 * 60_000, "every 10 minutes"],
+  [HOUR, "every hour"],
+  [5 * HOUR, "every 5 hours"],
+  [DAY, "every day"],
+  [3 * DAY, "every 3 days"],
+  [7 * DAY, "every week"],
+])("calls a pause of %s ms %s", (pause, text) => {
+  expect(describePause(pause)).toBe(text);
+});
+
+describe("the time of a run", () => {
+  const now = new Date(2026, 11, 30, 9).getTime();
+
+  it("has a year only when it is another one", () => {
+    expect(formatRunTime(new Date(2026, 11, 28, 22, 10), now)).toBe(
+      "28 Dec 22:10"
+    );
+    expect(formatRunTime(new Date(2025, 11, 28, 22, 10), now)).toBe(
+      "28 Dec 2025 22:10"
+    );
+  });
+
+  it("has a date only when it is another day", () => {
+    expect(formatSince(new Date(2026, 11, 30, 8, 12), now)).toBe("08:12");
+    expect(formatSince(new Date(2026, 11, 28, 9, 12), now)).toBe(
+      "28 Dec 09:12"
+    );
   });
 });
