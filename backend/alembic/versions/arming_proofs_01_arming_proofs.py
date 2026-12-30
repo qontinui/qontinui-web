@@ -1,7 +1,7 @@
 """coord.arming_proofs and coord.arming_proof_results - what each arming proof found
 
 Revision ID: arming_proofs_01
-Revises: push_devices_client_build_01
+Revises: plan_library_14_edge_correction
 Create Date: 2026-12-27
 
 Phase 1 of plan
@@ -88,7 +88,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "arming_proofs_01"
-down_revision: str | Sequence[str] | None = "push_devices_client_build_01"
+down_revision: str | Sequence[str] | None = "plan_library_14_edge_correction"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
