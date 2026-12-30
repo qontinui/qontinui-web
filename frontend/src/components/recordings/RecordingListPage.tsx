@@ -72,7 +72,7 @@ function RecordingListPageContent() {
       const response = await recordingService.listRecordings(
         projectId || undefined,
         statusFilter !== "all" ? statusFilter : undefined,
-        page,
+        (page - 1) * pageSize,
         pageSize
       );
       setRecordings(response.recordings);

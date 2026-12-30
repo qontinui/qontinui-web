@@ -23,7 +23,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.deps import current_active_user, get_async_db
-from app.api.v1.endpoints import recording_pipeline
+from app.api.v1.endpoints import projects, recording_pipeline
 from app.crud.user import delete_user
 from app.db.base import Base
 from app.main import app
@@ -429,6 +429,20 @@ async def test_deleting_a_project_deletes_its_recordings_and_their_files(
         [{"Key": "two"}],
     ]
     assert not await _count(session_factory, Recording, Recording.project_id, project)
+
+
+@pytest.mark.asyncio
+async def test_a_project_that_cannot_be_deleted_keeps_its_recordings_files(
+    client: httpx.AsyncClient, project: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _upload(client, project)
+    bucket = _fake_bucket(monkeypatch)
+    monkeypatch.setattr(projects, "delete_project", AsyncMock(return_value=False))
+
+    refused = await client.delete(f"/api/v1/projects/{project}")
+
+    assert refused.status_code == 500, refused.text
+    bucket.delete_objects.assert_not_called()
 
 
 @pytest.mark.asyncio
