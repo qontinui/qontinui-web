@@ -43,9 +43,6 @@
 ["app/api/v1/endpoints/automation_ws.py".dev_ports]
 "localhost:8000" = 1
 
-["app/api/v1/endpoints/collaboration_ws.py".dev_ports]
-"localhost:8000" = 1
-
 ["app/api/v1/endpoints/devices.py".machine_path]
 "D:/qontinui-root" = 1
 

@@ -75,8 +75,7 @@ Your current implementation is excellent and ready to support enterprise collabo
    - Projects can be org-owned or user-owned
    - Share entire project with org (all members access)
 
-4. Collaborate in real-time
-   - Live presence indicators
+4. Collaborate
    - Comments and reviews
    - Resource locking
    - Activity tracking
@@ -660,7 +659,6 @@ Team Tier ($X/month)
 ├── Unlimited organizations
 ├── Up to 10 team members
 ├── Unlimited project sharing
-├── Real-time collaboration
 ├── Comments & reviews
 └── Activity tracking
 
@@ -749,7 +747,6 @@ Enterprise Tier (Custom)
 ✅ Both individual and org sharing
 ✅ Time-limited access
 ✅ Secure invitation system
-✅ Real-time collaboration support
 
 **No major changes needed.** Just implement the missing pieces (personal org creation, permission service, migrations) and you're ready to launch.
 
