@@ -51,6 +51,7 @@ from app.api.deps import (
     get_current_active_user_async,
     get_current_superuser_async,
 )
+from app.core.error_codes import get_default_error_code
 from app.jobs.render_log_retention import (
     delete_render_logs_older_than_retention,
     get_image_storage_path,
@@ -129,16 +130,24 @@ class _ContentLengthCappedRoute(APIRoute):
             if declared is None or declared < 0:
                 return JSONResponse(
                     status_code=status.HTTP_411_LENGTH_REQUIRED,
-                    content={"detail": "Content-Length is required"},
+                    content={
+                        "error": get_default_error_code(
+                            status.HTTP_411_LENGTH_REQUIRED
+                        ).value,
+                        "detail": "Content-Length is required",
+                    },
                 )
             if declared > MAX_RENDER_IMAGE_BYTES + MULTIPART_OVERHEAD_BYTES:
                 return JSONResponse(
                     status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                     content={
+                        "error": get_default_error_code(
+                            status.HTTP_413_CONTENT_TOO_LARGE
+                        ).value,
                         "detail": (
                             "Request body too large; the image maximum is "
                             f"{MAX_RENDER_IMAGE_BYTES} bytes"
-                        )
+                        ),
                     },
                 )
             return await handler(request)
