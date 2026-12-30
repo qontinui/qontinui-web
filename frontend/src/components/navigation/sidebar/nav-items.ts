@@ -705,7 +705,7 @@ export const devNavItems: NavItem[] = [
         label: "Compare",
         description: "Compare test results",
         icon: React.createElement(GitBranch, { className: "size-4" }),
-        route: "/qa-dashboard/compare",
+        route: "/testing/compare",
         color: "#F59E0B",
         productMode: "visual",
       },

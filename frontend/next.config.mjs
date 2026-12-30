@@ -301,6 +301,22 @@ const nextConfig = {
         destination: '/admin/coord/machine-maintenance',
         permanent: true,
       },
+      // Plan 2026-12-29-testing-page-panels-show-what-their-labels-say Phase 4:
+      // the comparison of two runs moved to /testing/compare, where the project
+      // is `project`, as on every page there. Next appends the old query too,
+      // and the page ignores the leftover `project_id`. The entry with the
+      // parameter must come before the bare one.
+      {
+        source: '/qa-dashboard/compare',
+        has: [{ type: 'query', key: 'project_id', value: '(?<project>.+)' }],
+        destination: '/testing/compare?project=:project',
+        permanent: true,
+      },
+      {
+        source: '/qa-dashboard/compare',
+        destination: '/testing/compare',
+        permanent: true,
+      },
       // Plan 2026-08-26-sessions-console-consolidation Phase 3: the six
       // session surfaces collapse onto `/sessions`. These four 308s are the
       // ONLY compatibility this phase ships — the retired pages are deleted,

@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { plural } from "./utils";
 import { countStepOutcomes, firstFailedStep } from "@/services/test-run-steps";
 import type {
   ListedTestRun,
@@ -15,7 +16,7 @@ import type {
 /** A run that ended like this owes the reader a reason. */
 const STOPPED: TestRunStatus[] = ["failed", "timeout", "cancelled"];
 
-const NO_REASON = "No reason was recorded.";
+export const NO_REASON = "No reason was recorded.";
 
 /** What is shown of a long error until the reader opens it. */
 const FIRST_LINES = 3;
@@ -29,9 +30,6 @@ const FEWEST_CHARACTERS_IN_ROW = 60;
 
 const shorten = (text: string, length: number) =>
   text.length > length ? `${text.slice(0, length).trimEnd()}…` : text;
-
-const plural = (count: number, one: string, many = `${one}s`) =>
-  `${count} ${count === 1 ? one : many}`;
 
 const nameOf = (step: TransitionResult) =>
   `${step.action_name} (${step.action_type})`;

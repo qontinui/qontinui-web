@@ -113,6 +113,10 @@ export function runVerdict({
   return { status, kind: kind(), hasFailed };
 }
 
+/** "1 step", "2 steps" */
+export const plural = (count: number, one: string, many = `${one}s`) =>
+  `${count} ${count === 1 ? one : many}`;
+
 /** "1 failed of 12" */
 export function formatStepCount(steps: {
   total: number;

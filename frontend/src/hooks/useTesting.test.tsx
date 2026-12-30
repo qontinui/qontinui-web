@@ -19,7 +19,7 @@ const service = vi.hoisted(() => ({
   getTestRunOverview: vi.fn(),
   getTestRunSteps: vi.fn(),
   getTestRunDeficiencies: vi.fn(),
-  compareTestRuns: vi.fn(),
+  getRunWithSteps: vi.fn(),
   exportTestRun: vi.fn(),
   exportDeficiencies: vi.fn(),
 }));
@@ -360,6 +360,12 @@ describe("following a run", () => {
 });
 
 describe("comparing two runs", () => {
+  const run = (id: string) => ({
+    id,
+    workflow_id: "flow-1",
+    start_time: `2026-12-2${id === "a" ? 7 : 8}T08:00:00Z`,
+    transitions: [],
+  });
   const compare = () =>
     renderHook(
       ({ run1, run2 }: { run1: string; run2: string }) =>
@@ -368,25 +374,28 @@ describe("comparing two runs", () => {
     );
 
   it("is loading, without the pair before, when another pair is chosen", async () => {
-    service.compareTestRuns
-      .mockResolvedValueOnce("a and b")
-      .mockReturnValue(answerLater().promise);
+    service.getRunWithSteps.mockImplementation(async (id: string) => run(id));
     const { result, rerender } = compare();
-    await waitFor(() => expect(result.current.data).toBe("a and b"));
+    await waitFor(() =>
+      expect(result.current.data).toMatchObject({
+        earlier: { id: "a" },
+        later: { id: "b" },
+      })
+    );
 
+    service.getRunWithSteps.mockReturnValue(answerLater().promise);
     rerender({ run1: "a", run2: "c" });
 
-    expect(service.compareTestRuns).toHaveBeenLastCalledWith("a", "c");
+    expect(service.getRunWithSteps).toHaveBeenLastCalledWith("c");
     expect(result.current).toMatchObject({ data: undefined, isLoading: true });
   });
 
   it("keeps the failure while the pair is read again", async () => {
-    service.compareTestRuns
-      .mockRejectedValueOnce(down)
-      .mockReturnValue(answerLater().promise);
+    service.getRunWithSteps.mockRejectedValue(down);
     const { result } = compare();
     await waitFor(() => expect(result.current.failure).toBe(down));
 
+    service.getRunWithSteps.mockReturnValue(answerLater().promise);
     act(() => result.current.retry());
 
     await waitFor(() => expect(result.current.isRetrying).toBe(true));
@@ -398,7 +407,7 @@ describe("comparing two runs", () => {
       wrapper: wrapper(),
     });
 
-    expect(service.compareTestRuns).not.toHaveBeenCalled();
+    expect(service.getRunWithSteps).not.toHaveBeenCalled();
     expect(result.current.isLoading).toBe(false);
   });
 });

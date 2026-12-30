@@ -18,6 +18,7 @@ import { describeFailure } from "@/components/overview/LoadFailure";
 import { isGoing } from "@/components/testing/utils";
 import { useQueryRead, type QueryRead } from "@/hooks/use-query-read";
 import type { AutomationSummary } from "@/services/automation-overview";
+import { compareRuns } from "@/services/run-comparison";
 import {
   automationOverviewService,
   testingService,
@@ -283,14 +284,20 @@ export function useTestRun(id: string) {
 }
 
 /**
- * Hook to compare two test runs. Its data is always that of the two runs asked
- * for: another pair starts with none.
+ * Hook to read two test runs with all of their steps, and to compare them. Its
+ * data is always that of the two runs asked for: another pair starts with none.
  */
 export function useTestRunComparison(run1Id: string, run2Id: string) {
   return useRunRead(
     "useTestRunComparison",
     testingKeys.runComparison(run1Id, run2Id),
-    () => testingService.compareTestRuns(run1Id, run2Id),
+    async () =>
+      compareRuns(
+        ...(await Promise.all([
+          testingService.getRunWithSteps(run1Id),
+          testingService.getRunWithSteps(run2Id),
+        ]))
+      ),
     !!run1Id && !!run2Id
   );
 }

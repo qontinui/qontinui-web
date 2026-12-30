@@ -1,0 +1,163 @@
+"use client";
+
+export const dynamic = "force-dynamic";
+
+import { Suspense } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
+
+import {
+  automationKey,
+  ComparisonSelector,
+  lastTwoRuns,
+  type ComparisonChoice,
+} from "@/components/testing/ComparisonSelector";
+import { comparisonPath, globalPaths } from "@/components/testing/paths";
+import { TestRunComparison } from "@/components/testing/TestRunComparison";
+import { CHOOSE_PROJECT } from "@/components/testing/utils";
+import { RequireProject } from "@/components/require-project";
+import { Button } from "@/components/ui/button";
+import { useActiveProjectId } from "@/hooks/use-active-project-id";
+import { useAutomations, useTestRunComparison } from "@/hooks/useTesting";
+
+/**
+ * With two runs in the address the page is not inside `RequireProject`: the
+ * runs say which project and which automation they belong to. Without them it
+ * offers the runs of the project that is chosen.
+ */
+function ComparePageContent() {
+  const params = useSearchParams();
+  const run1 = params.get("run1");
+  const run2 = params.get("run2");
+  const inAddress = { automation: params.get("automation"), run1, run2 };
+
+  return run1 && run2 ? (
+    <TwoRuns
+      {...inAddress}
+      run1={run1}
+      run2={run2}
+      projectId={params.get("project")}
+    />
+  ) : (
+    <RequireProject pageName="Compare runs">
+      <ChooseRuns {...inAddress} />
+    </RequireProject>
+  );
+}
+
+function TwoRuns({
+  projectId,
+  automation,
+  run1,
+  run2,
+}: {
+  projectId: string | null;
+  automation: string | null;
+  run1: string;
+  run2: string;
+}) {
+  const { data } = useTestRunComparison(run1, run2);
+  if (!data) {
+    // Until the runs are read, the address is all that is known.
+    return <Page projectId={projectId} choice={{ automation, run1, run2 }} />;
+  }
+  const { earlier, later, steps } = data;
+  return (
+    <Page
+      projectId={later.project_id}
+      choice={{
+        automation: steps && automationKey(later),
+        run1: earlier.id,
+        run2: later.id,
+      }}
+    />
+  );
+}
+
+function ChooseRuns({ automation, run1, run2 }: ComparisonChoice) {
+  const projectId = useActiveProjectId();
+  return projectId === null ? (
+    <Page projectId={null} choice={{ automation, run1, run2 }} />
+  ) : (
+    <RunsOfProject
+      projectId={projectId}
+      automation={automation}
+      run1={run1}
+      run2={run2}
+    />
+  );
+}
+
+function RunsOfProject({
+  projectId,
+  automation,
+  run1,
+  run2,
+}: ComparisonChoice & { projectId: string }) {
+  const automations = useAutomations(projectId);
+  const chosen = automations.data?.find(
+    (one) => automation !== null && automationKey(one) === automation
+  );
+  const runs = run1 || run2 ? { run1, run2 } : lastTwoRuns(chosen);
+  return <Page projectId={projectId} choice={{ automation, ...runs }} />;
+}
+
+function Page({
+  projectId,
+  choice,
+}: {
+  projectId: string | null;
+  choice: ComparisonChoice;
+}) {
+  const router = useRouter();
+  const { automation, run1, run2 } = choice;
+
+  return (
+    <div className="h-[calc(100vh-44px)] flex flex-col bg-background overflow-hidden">
+      <header className="flex items-center justify-between px-6 py-3 border-b border-border shrink-0">
+        <h1 className="text-lg font-semibold text-foreground">Compare runs</h1>
+        <Button
+          onClick={() => router.push(globalPaths(projectId).runs)}
+          variant="outline"
+          size="sm"
+          data-testid="testing-page-compare-back-btn"
+        >
+          <ArrowLeft className="w-4 h-4 mr-2" />
+          Back to the runs
+        </Button>
+      </header>
+
+      <main className="flex-1 overflow-y-auto p-6 space-y-6">
+        {projectId && (
+          <ComparisonSelector
+            key={projectId}
+            projectId={projectId}
+            choice={choice}
+            onChoose={(chosen) =>
+              router.push(comparisonPath({ project: projectId, ...chosen }))
+            }
+          />
+        )}
+        {run1 && run2 ? (
+          <TestRunComparison run1Id={run1} run2Id={run2} />
+        ) : (
+          <p className="p-12 text-center text-muted-foreground">
+            {projectId === null
+              ? CHOOSE_PROJECT
+              : automation === null
+                ? "Choose an automation to compare two of its runs."
+                : "Two runs are needed for a comparison."}
+          </p>
+        )}
+      </main>
+    </div>
+  );
+}
+
+export default function ComparePage() {
+  return (
+    <Suspense fallback={null}>
+      <ComparePageContent />
+    </Suspense>
+  );
+}

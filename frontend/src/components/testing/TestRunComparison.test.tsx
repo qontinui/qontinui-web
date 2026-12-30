@@ -1,6 +1,6 @@
 /**
- * Two test runs side by side, from the API's answers to the screen: only what
- * the two runs recorded, and never the numbers of a pair chosen before.
+ * Two test runs side by side, from the API's answers to the screen: what the
+ * later one broke, and never anything of a pair chosen before.
  */
 
 import { act, screen, within } from "@testing-library/react";
@@ -24,117 +24,138 @@ import { TestRunComparison } from "./TestRunComparison";
 
 const THIRD_RUN_ID = "3c2b1a09-8f7e-4d6c-8b5a-0f1e2d3c4b5a";
 
-const coverage = (coverage_percentage: number, states_total = 10) => ({
-  coverage_percentage,
-  states_covered: 8,
-  states_total,
-  transitions_covered: 0,
-  transitions_total: 0,
-});
-
 type RecordedRun = Parameters<typeof api.record>[0];
+type Steps = Parameters<typeof api.record>[1];
 
-/** Records the two runs and compares them. */
-function compare(first: RecordedRun = {}, second: RecordedRun = {}) {
-  const steps = [{}, {}];
-  api.record({ run_name: "Order a book", ...first }, steps);
-  api.record({ id: OTHER_RUN_ID, run_name: "Order a lamp", ...second }, steps);
+/** Records two runs with these steps and compares them. */
+function compare(
+  earlier: Steps = [{}],
+  later: Steps = [{}],
+  said: RecordedRun = {}
+) {
+  api.record({ run_name: "Order a book" }, earlier);
+  api.record(
+    {
+      id: OTHER_RUN_ID,
+      run_name: "Order a lamp",
+      started_at: "2026-12-30T08:00:00Z",
+      ...said,
+    },
+    later
+  );
   return showPair();
 }
 
 const showPair = (second = OTHER_RUN_ID) =>
   renderWithQueries(<TestRunComparison run1Id={RUN_ID} run2Id={second} />);
 
-/** The column of one of the two runs. */
-const column = (label: "Baseline Run" | "Comparison Run") =>
-  within(screen.getByText(label).parentElement!.parentElement!);
+const head = (label: "The earlier run" | "The later run") =>
+  within(screen.getByRole("region", { name: label }));
+const list = (name: string) => screen.queryByRole("list", { name });
+
+const failed = (action_name: string, error_message: string | null = null) => ({
+  action_name,
+  error_message,
+  status: "failed" as const,
+});
 
 beforeEach(() => api.reset());
 
 describe("two runs that were read", () => {
-  it("stand with the status that was reported for each", async () => {
-    compare({ status: "timeout" }, { status: "cancelled" });
-    await screen.findByText("Order a book");
+  it("stand with their status, and with the count of their failed steps", async () => {
+    compare([{}, { status: "error" }], [{}], { status: "cancelled" });
+    await screen.findByText("Order a lamp");
 
-    expect(column("Baseline Run").getByText("Timed out")).toBeInTheDocument();
-    expect(column("Comparison Run").getByText("Cancelled")).toBeInTheDocument();
-  });
-
-  it("show that a completed run has a failed step", async () => {
-    api.record({ run_name: "Order a book" }, [{}, { status: "error" }]);
-    api.record({ id: OTHER_RUN_ID, run_name: "Order a lamp" }, [{}]);
-    showPair();
-    await screen.findByText("Order a book");
-
-    expect(column("Baseline Run").getByText("Completed").className).toMatch(
-      /red/
+    const earlier = head("The earlier run");
+    expect(earlier.getByText("Completed").className).toMatch(/red/);
+    expect(earlier.getByText("1 failed of 2")).toBeInTheDocument();
+    expect(earlier.getByRole("link")).toHaveAttribute(
+      "href",
+      `/testing/runs/${RUN_ID}`
     );
-    expect(
-      column("Comparison Run").getByText("Completed").className
-    ).not.toMatch(/red|green/);
+    const later = head("The later run");
+    expect(later.getByText("Cancelled")).toBeInTheDocument();
+    expect(later.getByText("0 failed of 1")).toBeInTheDocument();
   });
 
-  it("differ where both have a number", async () => {
+  it("list what broke, what still fails and what was repaired, in this order", async () => {
     compare(
-      { coverage: coverage(80), duration_seconds: 65 },
-      { coverage: coverage(85), duration_seconds: 100 }
+      [
+        { action_name: "Pay" },
+        failed("Print", "Old"),
+        failed("Log in", "Wrong key"),
+      ],
+      [
+        failed("Pay", "No button"),
+        failed("Print", "New"),
+        { action_name: "Log in" },
+        failed("Ship"),
+      ]
     );
-    await screen.findByText("Order a book");
+    await screen.findByText("Order a lamp");
 
-    expect(column("Baseline Run").getByText("80.0%")).toBeInTheDocument();
-    expect(column("Baseline Run").getByText("1m 5s")).toBeInTheDocument();
-    expect(column("Comparison Run").getByText("85.0%")).toBeInTheDocument();
-    expect(column("Comparison Run").getByText("(+5.0%)")).toBeInTheDocument();
-    expect(column("Comparison Run").getByText("1m 40s")).toBeInTheDocument();
-    expect(column("Comparison Run").getByText("(+35s)")).toBeInTheDocument();
-    expect(screen.getByText("+5.00%")).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("list").map((one) => one.getAttribute("aria-label"))
+    ).toEqual(["Broke", "Still fails", "Repaired"]);
+    const [pay, ship] = within(list("Broke")!).getAllByRole("listitem");
+    expect(pay).toHaveTextContent("Pay (click)");
+    expect(pay).toHaveTextContent("No button");
+    expect(pay).not.toHaveTextContent("New in the later run");
+    expect(ship).toHaveTextContent("New in the later run");
+    expect(ship).toHaveTextContent("No reason was recorded.");
+    expect(list("Still fails")).toHaveTextContent("New");
+    expect(list("Still fails")).not.toHaveTextContent("Old");
+    expect(list("Repaired")).toHaveTextContent(
+      "In the earlier run it failed with: Wrong key"
+    );
   });
 
   it.each([
-    ["first", null, coverage(80)],
-    ["second", coverage(80), null],
-    // The runner does not know the total and sends 0.
-    ["second, which sent a total of 0", coverage(80), coverage(0, 0)],
-  ])(
-    "do not differ in coverage without a total in the %s",
-    async (_which, first, second) => {
-      compare({ coverage: first }, { coverage: second });
-      await screen.findByText("Order a book");
+    [
+      {},
+      "The later run did not reach 2 steps. The first of them is “Pay (click)”.",
+    ],
+    [
+      { status: "running" } as const,
+      "The later run has not reached 2 steps yet. The first of them is “Pay (click)”.",
+    ],
+  ])("say where the later run ended: %j", async (said, sentence) => {
+    compare(
+      [
+        { action_name: "Open" },
+        { action_name: "Pay" },
+        { action_name: "Leave" },
+      ],
+      [{ action_name: "Open" }],
+      said
+    );
 
-      expect(screen.getByText("80.0%")).toBeInTheDocument();
-      expect(
-        screen.getByText(/^States visited: \d \(total not recorded\)$/)
-      ).toBeInTheDocument();
-      expect(screen.queryByText("0.0%")).not.toBeInTheDocument();
-      expect(screen.queryByText(/^\([+-]?\d+\.\d%\)$/)).not.toBeInTheDocument();
-      expect(screen.queryByText("Coverage %")).not.toBeInTheDocument();
-    }
-  );
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Nothing broke among the steps that the later run reached."
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Nothing broke.")).not.toBeInTheDocument();
+  });
 
-  it.each([
-    ["first", null, 65],
-    ["second", 65, null],
-  ])(
-    "do not differ in duration while the %s is not finished",
-    async (_which, first, second) => {
-      compare({ duration_seconds: first }, { duration_seconds: second });
-      await screen.findByText("Order a book");
+  it("say that nothing broke, or that there is nothing to compare", async () => {
+    const { unmount } = compare();
+    expect(await screen.findByText("Nothing broke.")).toBeInTheDocument();
+    unmount();
 
-      expect(screen.getByText("not finished")).toBeInTheDocument();
-      expect(screen.getByText("1m 5s")).toBeInTheDocument();
-      expect(screen.queryByText("0m 0s")).not.toBeInTheDocument();
-      expect(screen.queryByText(/^\([+-]?\d+s\)$/)).not.toBeInTheDocument();
-    }
-  );
+    compare([], []);
+    expect(
+      await screen.findByText("Neither of the two runs recorded a step.")
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Nothing broke.")).not.toBeInTheDocument();
+  });
 
-  it("have no pass rate without a step", async () => {
-    api.record({ run_name: "Order a book" });
-    api.record({ id: OTHER_RUN_ID, run_name: "Order a lamp" }, [{}]);
-    showPair();
-    await screen.findByText("Order a book");
+  it("do not need their deficiencies", async () => {
+    api.failsWith = (path) => (path.endsWith("/issues") ? 500 : undefined);
+    compare();
 
-    expect(column("Baseline Run").getByText("no steps")).toBeInTheDocument();
-    expect(column("Comparison Run").getByText("100.0%")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing broke.")).toBeInTheDocument();
   });
 });
 
@@ -178,14 +199,13 @@ describe("two runs that cannot be shown", () => {
     api.failsWith = () => undefined;
     await userEvent.click(tryAgain);
 
-    expect(await screen.findByText("Order a book")).toBeInTheDocument();
-    expect(screen.getByText("Order a lamp")).toBeInTheDocument();
+    expect(await screen.findByText("Order a lamp")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("stay under the notice when the next reading fails", async () => {
     const { client } = compare();
-    await screen.findByText("Order a book");
+    await screen.findByText("Order a lamp");
 
     api.failsWith = () => 500;
     await act(() => client.refetchQueries());
@@ -193,7 +213,6 @@ describe("two runs that cannot be shown", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Couldn’t load one of the two runs."
     );
-    expect(screen.getByText("Order a book")).toBeInTheDocument();
     expect(screen.getByText("Order a lamp")).toBeInTheDocument();
   });
 });
@@ -202,7 +221,11 @@ describe("another pair, chosen while one is on the page", () => {
   it("is loading, without the numbers of the pair before", async () => {
     const { rerender } = compare();
     await screen.findByText("Order a lamp");
-    api.record({ id: THIRD_RUN_ID, run_name: "Order a chair" });
+    api.record({
+      id: THIRD_RUN_ID,
+      run_name: "Order a chair",
+      started_at: "2026-12-31T08:00:00Z",
+    });
     let answer = () => {};
     const answered = new Promise<void>((resolve) => (answer = resolve));
     api.waitsFor = () => answered;

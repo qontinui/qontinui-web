@@ -121,6 +121,10 @@ export interface TestRunDetail
   deficiencies: Deficiency[];
 }
 
+export interface RunWithSteps extends TestRunOverview {
+  transitions: TransitionResult[];
+}
+
 export interface TransitionResult {
   id: string;
   test_run_id: string;
@@ -258,36 +262,6 @@ export interface PaginatedResponse<T> {
   total_pages: number;
 }
 
-export interface TransitionComparison {
-  from_state: string;
-  to_state: string;
-  status: "passed" | "failed" | "new" | "fixed";
-  run1_success: boolean;
-  run2_success: boolean;
-  run1_error?: string | null;
-  run2_error?: string | null;
-  error?: string | null;
-}
-
-export interface CoverageDiff {
-  /** Null unless both runs have a percentage. */
-  percentage_change: number | null;
-  states_gained: number;
-  transitions_gained: number;
-}
-
-export interface DeficienciesDiff {
-  new_count: number;
-  resolved_count: number;
-}
-
-export interface ExecutionTimeDiff {
-  /** Null unless both runs have a duration that can be right. */
-  seconds_change: number | null;
-  /** Null, too, when the first run took no time. */
-  percentage_change: number | null;
-}
-
 export interface DiffRegion {
   x: number;
   y: number;
@@ -295,35 +269,6 @@ export interface DiffRegion {
   height: number;
   change_percentage: number;
   pixel_count?: number;
-}
-
-export interface TestRunComparisonData {
-  run1: TestRunDetail;
-  run2: TestRunDetail;
-  comparison: {
-    coverage_diff: CoverageDiff;
-    deficiencies_diff: DeficienciesDiff;
-    execution_time_diff: ExecutionTimeDiff;
-    regressions: TransitionComparison[];
-    fixed: TransitionComparison[];
-    new_failures: TransitionComparison[];
-    unchanged_count: number;
-  };
-}
-
-/**
- * A run's start and end come from two clocks. When they disagree the duration
- * can be negative, and then nothing can be worked out from it.
- */
-const possibleDuration = ({ duration_seconds }: TestRunOverview) =>
-  duration_seconds !== null && duration_seconds >= 0 ? duration_seconds : null;
-
-/** No difference where one of the two has no number. */
-function difference(
-  before: number | null,
-  after: number | null
-): number | null {
-  return before === null || after === null ? null : after - before;
 }
 
 /**
@@ -416,8 +361,8 @@ export class TestingService {
   }
 
   /**
-   * Fetch a single test run with every step and every deficiency, for readers
-   * that need all of it, such as export and compare. It fails when a part fails.
+   * Fetch a single test run with every step and every deficiency, for a file
+   * that holds all of it. It fails when a part fails.
    */
   async getTestRun(id: string): Promise<TestRunDetail> {
     const run = await this.getTestRunOverview(id);
@@ -435,6 +380,17 @@ export class TestingService {
       deficiencies,
       state_coverage,
     };
+  }
+
+  /**
+   * Fetch a test run with every step, for a reader that needs both or neither
+   */
+  async getRunWithSteps(id: string): Promise<RunWithSteps> {
+    const [run, { transitions }] = await Promise.all([
+      this.getTestRunOverview(id),
+      this.getTestRunSteps(id),
+    ]);
+    return { ...run, transitions };
   }
 
   /**
@@ -1047,113 +1003,5 @@ export class TestingService {
       const csv = headers.join(",") + "\n" + rows.join("\n");
       return new Blob([csv], { type: "text/csv" });
     }
-  }
-
-  /**
-   * Compare two test runs
-   * Note: Comparison endpoint needs to be implemented in execution API.
-   * For now, fetches both runs and computes comparison client-side.
-   */
-  async compareTestRuns(
-    run1Id: string,
-    run2Id: string
-  ): Promise<TestRunComparisonData> {
-    // Fetch both runs
-    const [run1, run2] = await Promise.all([
-      this.getTestRun(run1Id),
-      this.getTestRun(run2Id),
-    ]);
-
-    // Build transition comparison
-    const run1Transitions = new Map(
-      run1.transitions.map((t) => [`${t.from_state}->${t.to_state}`, t])
-    );
-    const run2Transitions = new Map(
-      run2.transitions.map((t) => [`${t.from_state}->${t.to_state}`, t])
-    );
-
-    const regressions: TransitionComparison[] = [];
-    const fixed: TransitionComparison[] = [];
-    const newFailures: TransitionComparison[] = [];
-
-    for (const [key, t1] of run1Transitions) {
-      const t2 = run2Transitions.get(key);
-      if (t2) {
-        if (stepOutcome(t1) === "succeeded" && isFailedStep(t2)) {
-          regressions.push({
-            from_state: t1.from_state,
-            to_state: t1.to_state,
-            status: "failed",
-            run1_success: true,
-            run2_success: false,
-            run2_error: t2.error_message,
-          });
-        } else if (isFailedStep(t1) && stepOutcome(t2) === "succeeded") {
-          fixed.push({
-            from_state: t1.from_state,
-            to_state: t1.to_state,
-            status: "fixed",
-            run1_success: false,
-            run2_success: true,
-            run1_error: t1.error_message,
-          });
-        }
-      } else if (isFailedStep(t1)) {
-        // Was in run1 but not run2, failed in run1
-        newFailures.push({
-          from_state: t1.from_state,
-          to_state: t1.to_state,
-          status: "new",
-          run1_success: false,
-          run2_success: false,
-          run1_error: t1.error_message,
-        });
-      }
-    }
-
-    const seconds_change = difference(
-      possibleDuration(run1),
-      possibleDuration(run2)
-    );
-
-    return {
-      run1,
-      run2,
-      comparison: {
-        coverage_diff: {
-          percentage_change: difference(
-            run1.coverage_percentage,
-            run2.coverage_percentage
-          ),
-          states_gained: run2.states_covered - run1.states_covered,
-          transitions_gained: run2.total_transitions - run1.total_transitions,
-        },
-        deficiencies_diff: {
-          new_count: Math.max(
-            0,
-            run2.deficiencies_found - run1.deficiencies_found
-          ),
-          resolved_count: Math.max(
-            0,
-            run1.deficiencies_found - run2.deficiencies_found
-          ),
-        },
-        execution_time_diff: {
-          seconds_change,
-          percentage_change:
-            seconds_change !== null && run1.duration_seconds
-              ? (seconds_change / run1.duration_seconds) * 100
-              : null,
-        },
-        regressions,
-        fixed,
-        new_failures: newFailures,
-        unchanged_count: run1.transitions.filter((t) => {
-          const key = `${t.from_state}->${t.to_state}`;
-          const t2 = run2Transitions.get(key);
-          return t2 && stepOutcome(t) === stepOutcome(t2);
-        }).length,
-      },
-    };
   }
 }
