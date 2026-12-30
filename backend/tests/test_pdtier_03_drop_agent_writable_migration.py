@@ -41,9 +41,6 @@ exactly like a green run in the summary line.
 from __future__ import annotations
 
 import importlib.util
-import os
-import subprocess
-import sys
 import uuid
 from types import ModuleType
 
@@ -218,35 +215,14 @@ def _upgrade_to(db_url: str, revision: str):
 
 
 def _upgrade_expecting_failure(db_url: str, revision: str):
-    """Run `alembic upgrade` WITHOUT the harness's success assertion.
+    """Run `alembic upgrade` that MUST refuse (``expect_success=False``).
 
-    ``run_alembic`` asserts ``returncode == 0`` internally, so it can only ever
-    express "this migration succeeds". The Class C test needs the opposite — a
-    refusal is the passing outcome — and routing it through the harness turns a
-    correct refusal into a harness ``AssertionError`` that reads exactly like a
-    broken migration.
-
-    Same invocation as the harness otherwise, including ``sys.executable`` (the
-    child must be the interpreter running the tests, not whatever ``python`` the
-    OS finds first) and passing the URL both ways.
+    For the Class C tests only: there a refusal is the passing outcome, and
+    ``run_alembic`` asserts the non-zero exit. An upgrade that has to succeed
+    goes through ``_upgrade_to``.
     """
-    env = os.environ.copy()
-    env["DATABASE_URL"] = db_url
-    return subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "alembic",
-            "-x",
-            f"db_url={db_url}",
-            "upgrade",
-            revision,
-        ],
-        cwd=str(backend_root()),
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
+    return run_alembic(
+        backend_root(), db_url, "upgrade", revision, expect_success=False
     )
 
 
@@ -462,12 +438,9 @@ def test_allow_with_notification_is_never_a_conflict_under_either_boolean():
             engine, tenant, "awn-true", legacy=True, tier="allow_with_notification"
         )
 
-        proc = _upgrade_expecting_failure(url, _REVISION_ID)
-        assert proc.returncode == 0, (
-            "upgrade REFUSED on allow_with_notification — that tier is "
-            "compatible with either boolean and must never be Class C\n"
-            f"{proc.stdout}\n{proc.stderr}"
-        )
+        # A refusal here means the revision counts allow_with_notification as
+        # Class C, which it must never do: that tier fits either boolean.
+        _assert_ok(_upgrade_to(url, _REVISION_ID), f"upgrade {_REVISION_ID}")
 
         # Both survive with the three-state value intact, on both tables.
         assert _tier_of(engine, awn_false) == (
