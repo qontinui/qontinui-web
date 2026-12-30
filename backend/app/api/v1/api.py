@@ -91,6 +91,7 @@ from app.api.v1.endpoints import (
     phase_results,
     plan_library,
     plan_library_followups,
+    plan_library_projections,
     plan_library_scan_roots,
     presentation,
     project_files,
@@ -313,6 +314,11 @@ api_router.include_router(
 # Pinned through this router by ``tests/test_plan_library_followups.py``.
 api_router.include_router(
     plan_library_followups.router, prefix="/plan-library", tags=["plan-library"]
+)
+# Projection provenance (``GET /projections``) — the same ordering rule. Pinned
+# through this router by ``tests/test_plan_library_projections.py``.
+api_router.include_router(
+    plan_library_projections.router, prefix="/plan-library", tags=["plan-library"]
 )
 api_router.include_router(
     plan_library.router, prefix="/plan-library", tags=["plan-library"]
