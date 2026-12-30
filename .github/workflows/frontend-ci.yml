@@ -722,6 +722,15 @@ jobs:
           tools: docker
           python-version: ''
 
+      # The CI pool's docker has no buildx plugin, and the Dockerfile's secret
+      # mount needs BuildKit. `driver: docker` builds in the job's own daemon, so
+      # no builder container is created and `--load` has nothing to copy.
+      - name: Set up buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: v0.39.1
+          driver: docker
+
       - name: Build the image
         run: |
           set -euo pipefail
