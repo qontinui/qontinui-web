@@ -38,7 +38,13 @@ import {
   type BrowserContext,
   type Page,
 } from "@playwright/test";
-import { readdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import {
+  appendFileSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+  existsSync,
+} from "node:fs";
 import { resolve, join } from "node:path";
 import {
   createSinkAttribution,
@@ -88,6 +94,18 @@ import {
   type SettleRecord,
 } from "./settle-anchors";
 import { isRunnableSpecDoc } from "./spec-doc";
+import {
+  failedTransitionsWarning,
+  gateVerdict,
+  legacyTransitionPassRate,
+  recordTransition,
+  summarizeTransitions,
+  transitionPassRate,
+  transitionsMarkdown,
+  type TransitionOutcome,
+  type TransitionResult,
+  type TransitionSummary,
+} from "./transition-accounting";
 import { applyCrawlWaivers, isGloballyWaivedServerUrl } from "./crawl-baseline";
 import {
   classifyNavError,
@@ -814,15 +832,6 @@ interface AssertionResult {
   reason: string | null;
 }
 
-interface TransitionResult {
-  id: string;
-  effect: string | null;
-  executed: boolean;
-  passed: boolean;
-  durationMs: number;
-  error: string | null;
-}
-
 interface SpecResult {
   specId: string;
   route: string;
@@ -1344,14 +1353,7 @@ async function evaluateSpecOnPage(
                 : "no_match";
 
           // Walk transitions.
-          const transitionsOut: Array<{
-            id: string;
-            effect: string | null;
-            executed: boolean;
-            passed: boolean;
-            durationMs: number;
-            error: string | null;
-          }> = [];
+          const transitionsOut: TransitionOutcome[] = [];
           const rawTransitions =
             (irDoc as { transitions?: { effect?: string }[] }).transitions ??
             [];
@@ -1368,10 +1370,10 @@ async function evaluateSpecOnPage(
               transitionsOut.push({
                 id: t.id,
                 effect,
-                executed: false,
-                passed: false,
+                skipped: "destructive",
+                thrown: null,
+                missingActivate: [],
                 durationMs: 0,
-                error: "skipped: destructive",
               });
               continue;
             }
@@ -1379,10 +1381,10 @@ async function evaluateSpecOnPage(
               transitionsOut.push({
                 id: t.id,
                 effect,
-                executed: false,
-                passed: false,
+                skipped: "write",
+                thrown: null,
+                missingActivate: [],
                 durationMs: 0,
-                error: "skipped: write",
               });
               continue;
             }
@@ -1398,18 +1400,13 @@ async function evaluateSpecOnPage(
             const missingActivate = t.activateStates.filter(
               (s: string) => !active.has(s)
             );
-            const passed = err === null && missingActivate.length === 0;
             transitionsOut.push({
               id: t.id,
               effect,
-              executed: err === null,
-              passed,
+              skipped: null,
+              thrown: err,
+              missingActivate,
               durationMs: Math.round(performance.now() - start),
-              error:
-                err ??
-                (missingActivate.length > 0
-                  ? `missing: ${missingActivate.join(",")}`
-                  : null),
             });
           }
           detector.dispose();
@@ -1435,7 +1432,7 @@ async function evaluateSpecOnPage(
           matchRate: number;
           matchOutcome: SpecResult["matchOutcome"];
           assertions: AssertionResult[];
-          transitions: TransitionResult[];
+          transitions: TransitionOutcome[];
         }
       | { ok: false; error: string };
 
@@ -1493,15 +1490,8 @@ async function evaluateSpecOnPage(
       result.matchRate = evalResult.matchRate;
       result.matchOutcome = evalResult.matchOutcome;
       result.assertions = evalResult.assertions;
-      result.transitions = evalResult.transitions;
-      const executedTransitions = evalResult.transitions.filter(
-        (t) => t.executed
-      );
-      result.transitionPassRate =
-        executedTransitions.length === 0
-          ? 1.0 // Vacuously true: nothing to fail.
-          : executedTransitions.filter((t) => t.passed).length /
-            executedTransitions.length;
+      result.transitions = evalResult.transitions.map(recordTransition);
+      result.transitionPassRate = transitionPassRate(result.transitions);
     } else {
       result.error = evalResult.error;
     }
@@ -1605,7 +1595,15 @@ interface FullReport {
     error: number;
     minMatchRate: number;
     meanMatchRate: number;
+    /** Passed over attempted transitions, corpus-wide (1.0 = none failed). */
     transitionPassRate: number;
+    /** The attempted-transition count and every failure, by spec. */
+    transitions: TransitionSummary;
+    /**
+     * Mean per-spec rate with thrown transitions left out: the rate the gate
+     * reads until gateVerdict gates on `transitions.failed`.
+     */
+    legacyTransitionPassRate: number;
     /** Run-level console-error invariant: total critical hits + per-spec breakdown. */
     consoleErrors: { total: number; bySpec: Record<string, number> };
     /** Run-level same-origin HTTP-500 invariant: total hits + per-spec breakdown. */
@@ -2461,10 +2459,12 @@ async function main(): Promise<number> {
     valid.length === 0
       ? 0
       : valid.reduce((s, r) => s + r.matchRate, 0) / valid.length;
-  const transitionPassRate =
+  const transitions = summarizeTransitions(results);
+  const legacyMeanTransitionPassRate =
     valid.length === 0
       ? 0
-      : valid.reduce((s, r) => s + r.transitionPassRate, 0) / valid.length;
+      : valid.reduce((s, r) => s + legacyTransitionPassRate(r.transitions), 0) /
+        valid.length;
 
   // Run-level console-error invariant rollup.
   const consoleErrorBySpec: Record<string, number> = {};
@@ -2581,7 +2581,11 @@ async function main(): Promise<number> {
       error: errorCount,
       minMatchRate: valid.length === 0 ? 0 : minMatchRate,
       meanMatchRate,
-      transitionPassRate,
+      transitionPassRate: transitionPassRate(
+        results.flatMap((r) => r.transitions)
+      ),
+      transitions,
+      legacyTransitionPassRate: legacyMeanTransitionPassRate,
       consoleErrors: { total: consoleErrorTotal, bySpec: consoleErrorBySpec },
       serverErrors: { total: serverErrorTotal, bySpec: serverErrorBySpec },
       apiAssertionPassRate,
@@ -2591,29 +2595,33 @@ async function main(): Promise<number> {
   };
 
   // CI gate verdict — see the clause-by-clause rationale at the `return` below.
-  // Computed here (before the report is written) so it can be persisted as
+  // gateVerdict is called here (before the report is written) so it can be persisted as
   // `report.passed`, the single source of truth the exit code also uses.
-  const consoleClean = report.summary.consoleErrors.total === 0;
-  const serverClean = report.summary.serverErrors.total === 0;
-  const apiContractClean = report.summary.apiAssertionPassRate >= 0.999;
-  const crawlClean = crawlGatingFindings === 0;
   const rendererStable = rendererCrashes.length <= MAX_RENDERER_CRASHES;
-  const passed =
-    errorCount === 0 &&
-    report.summary.minMatchRate >= 0.8 &&
-    report.summary.transitionPassRate >= 0.999 &&
-    consoleClean &&
-    serverClean &&
-    apiContractClean &&
-    crawlClean &&
-    rendererStable &&
-    attributionOk;
+  const passed = gateVerdict(report, { attributionOk, rendererStable });
   report.passed = passed;
 
   writeFileSync(args.output, JSON.stringify(report, null, 2), "utf-8");
   process.stderr.write(
     `[spec-ci] wrote ${args.output}: ${fullMatch} full, ${partialMatch} partial, ${noMatch} no_match, ${errorCount} error · min ${report.summary.minMatchRate.toFixed(2)} · mean ${report.summary.meanMatchRate.toFixed(2)} · transitionPassRate ${report.summary.transitionPassRate.toFixed(2)} · consoleErrors ${report.summary.consoleErrors.total} · serverErrors ${report.summary.serverErrors.total} · apiAssertionPassRate ${report.summary.apiAssertionPassRate.toFixed(2)} · crawl ${crawlResults.length} routes, ${crawlConsoleTotal}/${crawlServerTotal} raw console/server, ${crawlGatingFindings} GATING (${crawlUnwaivedConsole} console + ${crawlUnwaivedServer} server + ${crawlHealthFails} health${crawlSessionLost ? ` + SESSION-LOST(${crawlSessionLostRoutes} routes)` : ""}), passRate ${crawlPassRate.toFixed(2)}\n`
   );
+  // Every attempted transition that failed, in the log, as a workflow warning
+  // (GitHub reads workflow commands on stdout) and in the step summary, which
+  // GitHub gives every step a file for. They do not gate yet (gateVerdict).
+  for (const f of transitions.failed) {
+    process.stderr.write(
+      `[spec-ci] TRANSITION-FAILED ${f.specId} ${f.id}: ${f.error}\n`
+    );
+  }
+  const transitionsWarning = failedTransitionsWarning(transitions);
+  if (transitionsWarning) process.stdout.write(transitionsWarning);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(
+      process.env.GITHUB_STEP_SUMMARY,
+      transitionsMarkdown(transitions),
+      "utf-8"
+    );
+  }
   // The settle's run-end summary (see settleUntilPresent): one line per run
   // that evaluated specs, so the log shows the settle ran and what it cost.
   // waits = seen + timed_out + skipped_no_hook, one per evaluateSpec that
@@ -2682,7 +2690,8 @@ async function main(): Promise<number> {
   }
 
   // CI gate: fail iff (a) any spec errored, or (b) min match rate < 0.8,
-  // or (c) transition pass rate < 1.0 across the corpus, or (d) any spec
+  // or (c) legacy transition pass rate < 1.0 across the corpus (see
+  // gateVerdict: a thrown transition is reported, not gated), or (d) any spec
   // produced a critical browser console error (the run-level invariant that
   // subsumes the retired ui-bridge-graph-editor "no console errors" smoke
   // test), or (e) any spec produced a same-origin HTTP-5xx response (the
