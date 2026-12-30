@@ -161,18 +161,6 @@ describe("the links carry the project on", () => {
 
   it.each([
     [
-      "/testing",
-      "All Runs",
-      "/testing/runs?project=linked",
-      () => <TestingPage />,
-    ],
-    [
-      "/testing",
-      "Deficiencies",
-      "/testing/deficiencies?project=linked",
-      () => <TestingPage />,
-    ],
-    [
       "/testing/runs",
       "Back",
       "/testing?project=linked",
@@ -190,6 +178,19 @@ describe("the links carry the project on", () => {
     await userEvent.click(screen.getByRole("button", { name }));
 
     expect(push).toHaveBeenCalledExactlyOnceWith(address);
+  });
+
+  it.each([
+    ["All runs", "/testing/runs?project=linked"],
+    ["1 open deficiency", "/testing/deficiencies?project=linked"],
+  ])("from /testing with %s to %s", async (name, address) => {
+    api.record({ project_id: "linked" }, [], [{}]);
+    renderWithQueries(<TestingPage />);
+
+    expect(await screen.findByRole("link", { name })).toHaveAttribute(
+      "href",
+      address
+    );
   });
 
   // The page of a capture saves pictures into the project it is opened with.

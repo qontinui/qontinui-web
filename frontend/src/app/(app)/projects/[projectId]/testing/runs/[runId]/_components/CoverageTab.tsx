@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import {
   Card,
   CardContent,
@@ -24,6 +25,7 @@ interface CoverageTabProps {
 }
 
 export function CoverageTab({ run, steps }: CoverageTabProps) {
+  const titleRef = useRef<HTMLDivElement>(null);
   // A run without a record of its own leaves the counting to its steps.
   const states_covered = run.states_covered ?? steps.data?.states_visited;
   const coverage =
@@ -34,7 +36,7 @@ export function CoverageTab({ run, steps }: CoverageTabProps) {
   return (
     <Card className="bg-muted border-border">
       <CardHeader>
-        <CardTitle>State Coverage Summary</CardTitle>
+        <CardTitle ref={titleRef}>State Coverage Summary</CardTitle>
         {coverage && (
           <p className="flex items-baseline gap-3 text-sm">
             {coverage.percentage && (
@@ -49,7 +51,7 @@ export function CoverageTab({ run, steps }: CoverageTabProps) {
         <CardDescription>{STATE_LIST_EXPLANATION}</CardDescription>
       </CardHeader>
       <CardContent>
-        <LoadedList what="the steps" read={steps}>
+        <LoadedList what="the steps" read={steps} titleRef={titleRef}>
           {({ state_coverage }) => (
             <ScrollArea className="h-[600px] pr-4">
               <ul aria-label="States" className="space-y-3">

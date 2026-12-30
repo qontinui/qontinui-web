@@ -131,8 +131,8 @@ const coverage = (
   transitions_total: 0,
 });
 
-/** The list serves a run without its coverage, its counts and its reason. */
-const listed = ({ run }: RecordedRun): ListedRun => ({
+/** The list serves a run with what was counted, and without its coverage. */
+const listed = ({ run, steps, issues }: RecordedRun): ListedRun => ({
   id: run.id,
   project_id: run.project_id,
   run_type: run.run_type,
@@ -144,6 +144,16 @@ const listed = ({ run }: RecordedRun): ListedRun => ({
   runner_metadata: run.runner_metadata,
   workflow_metadata: run.workflow_metadata,
   created_at: run.created_at,
+  steps: {
+    total: steps.length,
+    succeeded: steps.length,
+    failed: 0,
+    skipped: 0,
+  },
+  issue_count: issues.length,
+  error_message: run.error_message ?? null,
+  first_failed_step: null,
+  execution_mode: null,
 });
 
 /** Answers `get` as the execution API does behind the real HTTP client. */
@@ -216,14 +226,14 @@ class FakeExecutionApi {
     }
     if (list === "actions") return this.page(url, "actions", found.steps);
     if (list === "issues") return this.page(url, "issues", found.issues);
-    const ended = (status: Step["status"]) =>
-      found.steps.filter((row) => row.status === status).length;
+    const ended = (...statuses: Step["status"][]) =>
+      found.steps.filter((row) => statuses.includes(row.status)).length;
     return {
       ...found.run,
       stats: {
         total_actions: found.steps.length,
         successful_actions: ended("success"),
-        failed_actions: ended("failed"),
+        failed_actions: ended("failed", "timeout", "error"),
         total_issues: found.issues.length,
       },
     };
@@ -857,7 +867,7 @@ describe("a run as a CSV file", () => {
 });
 
 describe("the list of runs", () => {
-  it("holds what the API lists, and no count it does not send", async () => {
+  it("holds what the API lists, with what it counted", async () => {
     const { service } = serviceOver(
       recordedRun(
         { steps: 3, issues: 1 },
@@ -865,6 +875,8 @@ describe("the list of runs", () => {
           status: "running",
           ended_at: null,
           duration_seconds: null,
+          run_type: "live_automation",
+          error_message: "Waiting for the login",
           workflow_metadata: {
             workflow_id: "flow-1",
             workflow_name: "Checkout",
@@ -881,13 +893,19 @@ describe("the list of runs", () => {
       {
         id: "run-1",
         project_id: PROJECT_ID,
+        run_type: "live_automation",
         workflow_id: "flow-1",
         workflow_name: "Checkout",
         status: "running",
         start_time: RECORDED_AT,
         end_time: null,
         duration_seconds: null,
+        error_message: "Waiting for the login",
         created_at: RECORDED_AT,
+        steps: { total: 3, succeeded: 3, failed: 0, skipped: 0 },
+        issue_count: 1,
+        first_failed_step: null,
+        execution_mode: null,
       },
     ]);
   });

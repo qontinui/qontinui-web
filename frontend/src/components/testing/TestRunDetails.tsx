@@ -1,11 +1,13 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useRef, type ReactNode, type Ref } from "react";
 import {
   useTestRunDeficiencies,
   useTestRunOverview,
   useTestRunSteps,
 } from "@/hooks/useTesting";
+import type { QueryRead } from "@/hooks/use-query-read";
+import { countStepOutcomes } from "@/services/test-run-steps";
 import type {
   Deficiency,
   StateCoverage,
@@ -33,6 +35,7 @@ import {
   formatCoverage,
   formatRunDuration,
   NO_STATE,
+  runVerdict,
   STATE_EXPLANATION,
   STATE_LIST_EXPLANATION,
 } from "./utils";
@@ -49,6 +52,7 @@ export function TestRunDetails({ runId }: TestRunDetailsProps) {
   const run = useTestRunOverview(runId);
   const steps = useTestRunSteps(runId);
   const deficiencies = useTestRunDeficiencies(runId);
+  const nameRef = useRef<HTMLDivElement>(null);
 
   if (run.isLoading) {
     return (
@@ -76,11 +80,16 @@ export function TestRunDetails({ runId }: TestRunDetailsProps) {
         what="this run"
         runIds={[runId]}
         read={{ ...run, retry }}
+        focusAfterwards={nameRef}
       />
 
       {run.data && (
         <>
-          <RunSummary run={run.data} steps={steps.data?.transitions} />
+          <RunSummary
+            run={run.data}
+            steps={steps.data?.transitions}
+            nameRef={nameRef}
+          />
 
           <Tabs defaultValue="transitions" className="w-full">
             <TabsList className="bg-surface-raised/50 border border-border-subtle/50">
@@ -90,36 +99,37 @@ export function TestRunDetails({ runId }: TestRunDetailsProps) {
             </TabsList>
 
             <TabsContent value="transitions">
-              <Panel title="Transition Results">
-                <RunLoadFailure what="the steps" read={steps} />
-                {steps.isLoading && <Loading />}
-                {steps.data && <StepList steps={steps.data.transitions} />}
+              <Panel title="Transition Results" what="the steps" read={steps}>
+                {({ transitions }) => <StepList steps={transitions} />}
               </Panel>
             </TabsContent>
 
             <TabsContent value="coverage">
-              <Panel title="State Coverage" description={STATE_EXPLANATION}>
-                <CoverageHead run={run.data} steps={steps.data} />
-                <RunLoadFailure what="the steps" read={steps} />
-                {steps.isLoading && <Loading />}
-                {steps.data && (
+              <Panel
+                title="State Coverage"
+                description={STATE_EXPLANATION}
+                head={<CoverageHead run={run.data} steps={steps.data} />}
+                what="the steps"
+                read={steps}
+              >
+                {({ state_coverage }) => (
                   <>
                     <p className="text-sm text-text-muted">
                       {STATE_LIST_EXPLANATION}
                     </p>
-                    <StateList states={steps.data.state_coverage} />
+                    <StateList states={state_coverage} />
                   </>
                 )}
               </Panel>
             </TabsContent>
 
             <TabsContent value="deficiencies">
-              <Panel title="Deficiencies Found">
-                <RunLoadFailure what="the deficiencies" read={deficiencies} />
-                {deficiencies.isLoading && <Loading />}
-                {deficiencies.data && (
-                  <DeficiencyRows deficiencies={deficiencies.data} />
-                )}
+              <Panel
+                title="Deficiencies Found"
+                what="the deficiencies"
+                read={deficiencies}
+              >
+                {(found) => <DeficiencyRows deficiencies={found} />}
               </Panel>
             </TabsContent>
           </Tabs>
@@ -132,22 +142,31 @@ export function TestRunDetails({ runId }: TestRunDetailsProps) {
 function RunSummary({
   run,
   steps,
+  nameRef,
 }: {
   run: TestRunOverview;
   steps?: TransitionResult[];
+  nameRef: Ref<HTMLDivElement>;
 }) {
   return (
     <Card className="bg-surface-raised/50 border-border-subtle/50">
       <CardHeader>
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0 break-words">
-            <CardTitle className="text-2xl mb-2">{run.workflow_name}</CardTitle>
+            <CardTitle ref={nameRef} className="text-2xl mb-2">
+              {run.workflow_name}
+            </CardTitle>
             <div className="text-sm text-text-muted">
               Run ID: {run.id} • Started{" "}
               {format(new Date(run.start_time), "MMM dd, yyyy HH:mm")}
             </div>
           </div>
-          <RunStatusBadge status={run.status} steps={steps} />
+          <RunStatusBadge
+            verdict={runVerdict({
+              ...run,
+              failed_steps: steps ? countStepOutcomes(steps).failed : null,
+            })}
+          />
         </div>
       </CardHeader>
       <CardContent>
@@ -176,31 +195,41 @@ function RunSummary({
   );
 }
 
-function Panel({
+/** One list of the run, or why it is not there. */
+function Panel<T>({
   title,
   description,
+  head,
+  what,
+  read,
   children,
 }: {
   title: string;
   description?: string;
-  children: ReactNode;
+  /** Stands above the list, also when the list cannot be read. */
+  head?: ReactNode;
+  what: "the steps" | "the deficiencies";
+  read: QueryRead<T>;
+  children: (data: T) => ReactNode;
 }) {
+  const titleRef = useRef<HTMLDivElement>(null);
   return (
     <Card className="bg-surface-raised/50 border-border-subtle/50">
       <CardHeader>
-        <CardTitle>{title}</CardTitle>
+        <CardTitle ref={titleRef}>{title}</CardTitle>
         {description && <CardDescription>{description}</CardDescription>}
       </CardHeader>
-      <CardContent className="space-y-4">{children}</CardContent>
+      <CardContent className="space-y-4">
+        {head}
+        <RunLoadFailure what={what} read={read} focusAfterwards={titleRef} />
+        {read.isLoading && (
+          <div role="status" className="text-center py-12 text-text-muted">
+            Loading…
+          </div>
+        )}
+        {read.data !== undefined && children(read.data)}
+      </CardContent>
     </Card>
-  );
-}
-
-function Loading() {
-  return (
-    <div role="status" className="text-center py-12 text-text-muted">
-      Loading…
-    </div>
   );
 }
 

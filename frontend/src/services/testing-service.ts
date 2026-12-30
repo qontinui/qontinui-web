@@ -5,7 +5,7 @@ import { fetchAllPages } from "./fetch-all-pages";
 import { HttpClient } from "./http-client";
 import { isFailedStep, stepOutcome } from "./test-run-steps";
 
-type ListedRun = components["schemas"]["ExecutionRunResponse"];
+type ListedRun = components["schemas"]["ExecutionRunSummary"];
 type RunDetail = components["schemas"]["ExecutionRunDetailWithReason"];
 type RecordedAction = components["schemas"]["ActionExecutionResponse"];
 
@@ -64,10 +64,11 @@ interface ExecutionIssueBackend {
   updated_at: string;
 }
 
-/** A run as a list holds it. The API sends no count and no coverage with it. */
+/** What a list of runs and a run's own answer have in common. */
 export interface TestRun {
   id: string;
   project_id: string;
+  run_type: components["schemas"]["RunType"];
   workflow_id: string;
   workflow_name: string;
   /** As it was reported. "completed" says that the run ended, not how. */
@@ -75,13 +76,22 @@ export interface TestRun {
   start_time: string;
   end_time: string | null;
   duration_seconds: number | null;
+  /** Why the run stopped, or null when it recorded no reason. */
+  error_message: string | null;
   created_at: string;
 }
 
+/** A run as a list holds it, with what the API counted in its records. */
+export interface ListedTestRun
+  extends
+    TestRun,
+    Pick<
+      ListedRun,
+      "steps" | "issue_count" | "first_failed_step" | "execution_mode"
+    > {}
+
 /** The run's own answer: everything but its steps and its deficiencies. */
 export interface TestRunOverview extends TestRun {
-  /** Why the run stopped, or null when it recorded no reason. */
-  error_message: string | null;
   total_transitions: number;
   successful_transitions: number;
   deficiencies_found: number;
@@ -217,13 +227,15 @@ export interface GraphEdge {
 export interface TestRunFilters {
   project_id?: string;
   workflow_id?: string;
+  /** For the runs of an automation that recorded no id. */
+  workflow_name?: string;
+  /** Every type when left out. */
+  run_type?: TestRun["run_type"];
   status?: TestRun["status"];
   start_date?: string;
   end_date?: string;
   page?: number;
   page_size?: number;
-  sort_by?: "created_at" | "duration_seconds";
-  sort_order?: "asc" | "desc";
 }
 
 export interface DeficiencyFilters {
@@ -326,7 +338,7 @@ export class TestingService {
    */
   async getTestRuns(
     filters?: TestRunFilters
-  ): Promise<PaginatedResponse<TestRun>> {
+  ): Promise<PaginatedResponse<ListedTestRun>> {
     const params = new URLSearchParams();
 
     if (filters) {
@@ -334,6 +346,9 @@ export class TestingService {
       if (filters.project_id) params.append("project_id", filters.project_id);
       if (filters.workflow_id)
         params.append("workflow_id", filters.workflow_id);
+      if (filters.workflow_name)
+        params.append("workflow_name", filters.workflow_name);
+      if (filters.run_type) params.append("run_type", filters.run_type);
       if (filters.status) params.append("status", filters.status);
       if (filters.start_date) params.append("start_date", filters.start_date);
       if (filters.end_date) params.append("end_date", filters.end_date);
@@ -341,10 +356,9 @@ export class TestingService {
         const limit = filters.page_size || 20;
         params.append("limit", String(limit));
         params.append("offset", String((filters.page - 1) * limit));
+      } else if (filters.page_size) {
+        params.append("limit", String(filters.page_size));
       }
-      if (filters.page_size) params.append("limit", String(filters.page_size));
-      // Add run_type filter for qa_test to get test runs specifically
-      params.append("run_type", "qa_test");
     }
 
     const queryString = params.toString();
@@ -368,7 +382,13 @@ export class TestingService {
     const total_pages = Math.ceil(response.pagination.total / limit);
 
     return {
-      items: response.runs.map((run) => this.toTestRun(run)),
+      items: response.runs.map((run) => ({
+        ...this.toTestRun(run),
+        steps: run.steps,
+        issue_count: run.issue_count,
+        first_failed_step: run.first_failed_step,
+        execution_mode: run.execution_mode,
+      })),
       total: response.pagination.total,
       page,
       page_size: limit,
@@ -383,12 +403,14 @@ export class TestingService {
     return {
       id: run.id,
       project_id: run.project_id,
+      run_type: run.run_type,
       workflow_id: run.workflow_metadata?.workflow_id ?? "",
       workflow_name: run.workflow_metadata?.workflow_name || run.run_name,
       status: run.status,
       start_time: run.started_at,
       end_time: run.ended_at ?? null,
       duration_seconds: run.duration_seconds ?? null,
+      error_message: run.error_message || null,
       created_at: run.created_at,
     };
   }
@@ -429,7 +451,6 @@ export class TestingService {
 
     return {
       ...this.toTestRun(run),
-      error_message: run.error_message || null,
       total_transitions: stats.total_actions,
       successful_transitions: stats.successful_actions,
       deficiencies_found: stats.total_issues,
@@ -604,8 +625,9 @@ export class TestingService {
         const limit = filters.page_size || 20;
         params.append("limit", String(limit));
         params.append("offset", String((filters.page - 1) * limit));
+      } else if (filters.page_size) {
+        params.append("limit", String(filters.page_size));
       }
-      if (filters.page_size) params.append("limit", String(filters.page_size));
     }
 
     const queryString = params.toString();

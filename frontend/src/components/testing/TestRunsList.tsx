@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { useTestRuns } from "@/hooks/useTesting";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+
+import { Badge } from "@/components/ui/badge";
 import {
   Select,
   SelectContent,
@@ -19,185 +20,242 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ChevronLeft, ChevronRight } from "lucide-react";
-import { format } from "date-fns";
-import { useRouter } from "next/navigation";
-import type { TestRunFilters } from "@/services/testing-service";
+import { useAutomations, useTestRuns } from "@/hooks/useTesting";
+import type { ListedTestRun, TestRunFilters } from "@/services/testing-service";
+
 import { ExportRunButton } from "./ExportRunButton";
+import { PagedList } from "./PagedList";
+import { Explanation, listedReason } from "./RunOutcome";
 import { RunStatusBadge } from "./RunStatusBadge";
-import { formatRunDuration } from "./utils";
+import {
+  formatRunDuration,
+  formatRunTime,
+  formatStepCount,
+  isSimulated,
+  RUN_STATUS_WORDS,
+  RUN_TYPE_WORDS,
+  runVerdict,
+} from "./utils";
+
+const RUNS_PER_PAGE = 10;
 
 interface TestRunsListProps {
-  projectId?: string;
-  workflowId?: string;
+  projectId: string;
+  /** The page of a run, in the set of pages that this list belongs to. */
+  runHref: (runId: string) => string;
 }
 
-export function TestRunsList({ projectId, workflowId }: TestRunsListProps) {
-  const router = useRouter();
-  const [filters, setFilters] = useState<TestRunFilters>({
+/** Every run of a project, newest first. */
+export function TestRunsList(props: TestRunsListProps) {
+  // Another project starts anew: no row, no filter and no page of the old one.
+  return <RunsOfProject key={props.projectId} {...props} />;
+}
+
+interface OfferedAutomation {
+  value: string;
+  name: string;
+  /** What the API is asked for. */
+  asks: Pick<TestRunFilters, "workflow_id" | "workflow_name">;
+}
+
+const NO_FILTER = { automation: "all", type: "all", status: "all" };
+
+function RunsOfProject({ projectId, runHref }: TestRunsListProps) {
+  const [filters, setFilters] = useState(NO_FILTER);
+  const [page, setPage] = useState(1);
+
+  const automations = useAutomations(projectId);
+  const offered = (automations.data ?? []).flatMap<OfferedAutomation>(
+    (automation) => {
+      const { workflow_id, workflow_name } = automation;
+      const name = workflow_name || workflow_id;
+      // The API has no filter for the runs that name no automation.
+      if (!name) return [];
+      return workflow_id
+        ? [{ value: `id:${workflow_id}`, name, asks: { workflow_id } }]
+        : [{ value: `name:${name}`, name, asks: { workflow_name: name } }];
+    }
+  );
+
+  const read = useTestRuns({
     project_id: projectId,
-    workflow_id: workflowId,
-    page: 1,
-    page_size: 10,
-    sort_by: "created_at",
-    sort_order: "desc",
+    ...offered.find(({ value }) => value === filters.automation)?.asks,
+    ...(filters.type !== "all" && {
+      run_type: filters.type as TestRunFilters["run_type"],
+    }),
+    ...(filters.status !== "all" && {
+      status: filters.status as TestRunFilters["status"],
+    }),
+    page,
+    page_size: RUNS_PER_PAGE,
   });
 
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-
-  const { data, isLoading, error } = useTestRuns(filters);
-
-  const handlePageChange = (newPage: number) => {
-    setFilters((prev) => ({ ...prev, page: newPage }));
+  const choose = (changed: Partial<typeof NO_FILTER>) => {
+    setFilters({ ...filters, ...changed });
+    setPage(1);
   };
-
-  const handleStatusFilterChange = (value: string) => {
-    setStatusFilter(value);
-    setFilters((prev) => ({
-      ...prev,
-      status:
-        value === "all"
-          ? undefined
-          : (value as "running" | "completed" | "failed"),
-      page: 1,
-    }));
-  };
-
-  if (isLoading) {
-    return (
-      <Card className="bg-surface-raised/50 border-border-subtle/50">
-        <CardContent className="p-12 text-center">
-          <div className="text-text-muted">Loading test runs...</div>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  if (error) {
-    return (
-      <Card className="bg-surface-raised/50 border-border-subtle/50">
-        <CardContent className="p-12 text-center">
-          <div className="text-red-400">
-            Error loading test runs: {error.message}
-          </div>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  const runs = data?.items || [];
-  const totalPages = data?.total_pages || 1;
-  const currentPage = data?.page || 1;
 
   return (
-    <Card className="bg-surface-raised/50 border-border-subtle/50">
-      <CardHeader>
-        <div className="flex items-center justify-between">
-          <CardTitle className="text-xl">Test Runs</CardTitle>
-          <div className="flex items-center gap-2">
-            <Select
-              value={statusFilter}
-              onValueChange={handleStatusFilterChange}
-            >
-              <SelectTrigger className="w-[150px] bg-surface-canvas/50 border-border-default">
-                <SelectValue placeholder="Filter by status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Status</SelectItem>
-                <SelectItem value="completed">Completed</SelectItem>
-                <SelectItem value="failed">Failed</SelectItem>
-                <SelectItem value="running">Running</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+    <PagedList
+      title="Runs"
+      what="the runs"
+      read={read}
+      page={page}
+      onPageChange={setPage}
+      isFiltered={Object.values(filters).some((value) => value !== "all")}
+      onClear={() => choose(NO_FILTER)}
+      nothingFits="No run fits these filters."
+      nothing="No automation has run in this project yet."
+      filters={
+        <div className="flex flex-wrap gap-3">
+          <Filter
+            name="Automation"
+            all="All automations"
+            value={filters.automation}
+            onChange={(automation) => choose({ automation })}
+            options={offered.map(({ value, name }) => [value, name])}
+            note={
+              automations.data
+                ? undefined
+                : automations.failure
+                  ? "Couldn't load the automations."
+                  : "Loading…"
+            }
+          />
+          <Filter
+            name="Type"
+            all="All types"
+            value={filters.type}
+            onChange={(type) => choose({ type })}
+            options={Object.entries(RUN_TYPE_WORDS)}
+          />
+          <Filter
+            name="Status"
+            all="All statuses"
+            value={filters.status}
+            onChange={(status) => choose({ status })}
+            options={Object.entries(RUN_STATUS_WORDS)}
+          />
         </div>
-      </CardHeader>
-      <CardContent>
-        {runs.length === 0 ? (
-          <div className="text-center py-12 text-text-muted">
-            No test runs found. Run your first test to see results here.
-          </div>
-        ) : (
-          <>
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow className="border-border-subtle/50">
-                    <TableHead>Status</TableHead>
-                    <TableHead>Workflow</TableHead>
-                    <TableHead>Started</TableHead>
-                    <TableHead>Duration</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {runs.map((run) => (
-                    <TableRow
-                      key={run.id}
-                      className="border-border-subtle/50 hover:bg-surface-raised/30 cursor-pointer"
-                      onClick={() => router.push(`/testing/runs/${run.id}`)}
-                    >
-                      <TableCell>
-                        <RunStatusBadge status={run.status} />
-                      </TableCell>
-                      <TableCell>
-                        <div className="font-medium">{run.workflow_name}</div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="text-sm text-text-muted">
-                          {format(
-                            new Date(run.start_time),
-                            "MMM dd, yyyy HH:mm"
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="text-sm">
-                          {formatRunDuration(run.duration_seconds)}
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <ExportRunButton runId={run.id} iconOnly />
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+      }
+    >
+      {(runs) => (
+        <Table>
+          <TableHeader>
+            <TableRow className="border-border-subtle/50">
+              <TableHead>Status</TableHead>
+              <TableHead>Automation</TableHead>
+              <TableHead>Started</TableHead>
+              <TableHead>Duration</TableHead>
+              <TableHead className="w-1/2">Steps</TableHead>
+              <TableHead>
+                <span className="sr-only">Export</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {runs.map((run) => (
+              <RunRow key={run.id} run={run} href={runHref(run.id)} />
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </PagedList>
+  );
+}
 
-            {/* Pagination */}
-            {totalPages > 1 && (
-              <div className="flex items-center justify-between mt-6">
-                <div className="text-sm text-text-muted">
-                  Page {currentPage} of {totalPages}
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handlePageChange(currentPage - 1)}
-                    disabled={currentPage === 1}
-                    className="border-border-default hover:border-brand-primary hover:text-brand-primary"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                    Previous
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handlePageChange(currentPage + 1)}
-                    disabled={currentPage === totalPages}
-                    className="border-border-default hover:border-brand-primary hover:text-brand-primary"
-                  >
-                    Next
-                    <ChevronRight className="w-4 h-4" />
-                  </Button>
-                </div>
-              </div>
-            )}
-          </>
+interface FilterProps {
+  name: string;
+  /** The choice that filters nothing. */
+  all: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: [value: string, text: string][];
+  /** Why there are no options. */
+  note?: string;
+}
+
+function Filter({ name, all, value, onChange, options, note }: FilterProps) {
+  return (
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger
+        aria-label={name}
+        className="w-[220px] bg-surface-canvas/50 border-border-default"
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent className="max-w-[min(40rem,90vw)]">
+        <SelectItem value="all">{all}</SelectItem>
+        {options.map(([option, text]) => (
+          <SelectItem key={option} value={option}>
+            {text}
+          </SelectItem>
+        ))}
+        {note && (
+          <SelectItem value="note" disabled>
+            {note}
+          </SelectItem>
         )}
-      </CardContent>
-    </Card>
+      </SelectContent>
+    </Select>
+  );
+}
+
+function RunRow({ run, href }: { run: ListedTestRun; href: string }) {
+  const router = useRouter();
+  const reason = listedReason(run);
+  const started = formatRunTime(run.start_time);
+
+  return (
+    <TableRow
+      className="border-border-subtle/50 hover:bg-surface-raised/30 cursor-pointer align-top"
+      // For the mouse. The keyboard has the link.
+      onClick={(event) => {
+        if (!(event.target as Element).closest("a, button")) router.push(href);
+      }}
+    >
+      <TableCell>
+        <RunStatusBadge
+          verdict={runVerdict({ ...run, failed_steps: run.steps.failed })}
+        />
+      </TableCell>
+      <TableCell className="min-w-48 max-w-96 whitespace-normal break-words">
+        <Link
+          href={href}
+          className="font-medium underline-offset-4 hover:underline"
+        >
+          {run.workflow_name}
+        </Link>
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-text-muted">
+          <span>{RUN_TYPE_WORDS[run.run_type]}</span>
+          {isSimulated(run.execution_mode) && (
+            <Badge variant="outline">Simulated</Badge>
+          )}
+        </div>
+      </TableCell>
+      <TableCell className="text-sm text-text-muted">{started}</TableCell>
+      <TableCell className="text-sm">
+        {formatRunDuration(run.duration_seconds)}
+      </TableCell>
+      <TableCell className="whitespace-normal text-sm">
+        <div className="flex flex-wrap gap-x-4">
+          <span>{formatStepCount(run.steps)}</span>
+          {run.issue_count > 0 && (
+            <span>
+              {run.issue_count === 1
+                ? "1 deficiency"
+                : `${run.issue_count} deficiencies`}
+            </span>
+          )}
+        </div>
+        {reason && <Explanation key={reason.reason} inRow {...reason} />}
+      </TableCell>
+      <TableCell className="text-right">
+        <ExportRunButton
+          runId={run.id}
+          runLabel={`${run.workflow_name}, ${started}`}
+        />
+      </TableCell>
+    </TableRow>
   );
 }

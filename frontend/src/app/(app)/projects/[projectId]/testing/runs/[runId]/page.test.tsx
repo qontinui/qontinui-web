@@ -200,7 +200,7 @@ describe("a run that cannot be shown", () => {
     );
     expect(
       screen.getByRole("link", { name: "Back to the runs" })
-    ).toHaveAttribute("href", "/projects/project-1/testing");
+    ).toHaveAttribute("href", "/projects/project-1/testing/runs");
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     expect(screen.queryByRole("tab")).not.toBeInTheDocument();
   });
@@ -230,7 +230,7 @@ describe("a run that cannot be shown", () => {
 
     expect(
       await screen.findByRole("button", { name: "Trying again…" })
-    ).toBeDisabled();
+    ).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("alert")).toBeVisible();
 
     await letGo();

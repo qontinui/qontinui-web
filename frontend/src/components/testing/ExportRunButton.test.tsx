@@ -101,17 +101,23 @@ describe("in a list of runs", () => {
     const file = fileLater();
     renderPage(
       <>
-        <ExportRunButton runId="run-1" iconOnly />
-        <ExportRunButton runId="run-2" iconOnly />
+        <ExportRunButton runId="run-1" runLabel="Order import, 28 Dec 22:10" />
+        <ExportRunButton runId="run-2" runLabel="Invoices, 28 Dec 23:00" />
       </>
     );
 
     await userEvent.click(
-      screen.getAllByRole("button", { name: "Export" })[0]!
+      screen.getByRole("button", { name: "Export Order import, 28 Dec 22:10" })
     );
 
-    expect(screen.getByRole("button", { name: "Exporting…" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
+    expect(
+      screen.getByRole("button", {
+        name: "Exporting… Order import, 28 Dec 22:10",
+      })
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Export Invoices, 28 Dec 23:00" })
+    ).toBeEnabled();
     await file.ready();
   });
 
@@ -120,14 +126,18 @@ describe("in a list of runs", () => {
     const openRun = vi.fn();
     renderPage(
       <div onClick={openRun}>
-        <ExportRunButton runId="run-1" iconOnly />
+        <ExportRunButton runId="run-1" runLabel="Order import, 28 Dec 22:10" />
       </div>
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "Export" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Export Order import, 28 Dec 22:10" })
+    );
     // The browser hands a click on a button that is off to what is behind it.
     await userEvent.click(
-      screen.getByRole("button", { name: "Exporting…" }).parentElement!
+      screen.getByRole("button", {
+        name: "Exporting… Order import, 28 Dec 22:10",
+      }).parentElement!
     );
 
     expect(openRun).not.toHaveBeenCalled();

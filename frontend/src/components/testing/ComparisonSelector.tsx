@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { LoadFailureWithRetry } from "@/components/overview/LoadFailureWithRetry";
 import { useTestRuns } from "@/hooks/useTesting";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -40,12 +41,9 @@ export function ComparisonSelector({
     setRun2Id(comparedRun2Id);
   }, [comparedRun1Id, comparedRun2Id]);
 
-  const { data: runsData } = useTestRuns({
-    project_id: projectId,
-    page_size: RUNS_OFFERED,
-    sort_by: "created_at",
-    sort_order: "desc",
-  });
+  const read = useTestRuns({ project_id: projectId, page_size: RUNS_OFFERED });
+  const runsData = read.data;
+  const titleRef = useRef<HTMLDivElement>(null);
 
   const runs = runsData?.items || [];
   const offered = (id: string | null) =>
@@ -89,12 +87,17 @@ export function ComparisonSelector({
   return (
     <Card className="bg-surface-raised/50 border-border-subtle/50">
       <CardHeader>
-        <CardTitle className="text-xl flex items-center gap-2">
+        <CardTitle ref={titleRef} className="text-xl flex items-center gap-2">
           <GitCompare className="w-5 h-5" />
           Compare Test Runs
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
+        <LoadFailureWithRetry
+          what="the runs"
+          read={read}
+          focusAfterwards={titleRef}
+        />
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-2">
             <p className="text-sm text-text-muted">Baseline Run</p>

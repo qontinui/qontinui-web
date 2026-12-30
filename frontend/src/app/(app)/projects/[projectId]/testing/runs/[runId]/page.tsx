@@ -2,6 +2,7 @@
 
 export const dynamic = "force-dynamic";
 
+import { useRef, type Ref } from "react";
 import { useParams } from "next/navigation";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ExportRunButton } from "@/components/testing/ExportRunButton";
@@ -35,6 +36,7 @@ export default function TestRunDetailPage() {
   const run = useTestRunOverview(runId);
   const steps = useTestRunSteps(runId);
   const deficiencies = useTestRunDeficiencies(runId);
+  const nameRef = useRef<HTMLDivElement>(null);
 
   // What keeps the run from being read mostly keeps its lists as well, so one
   // press reads again whatever is missing.
@@ -66,14 +68,16 @@ export default function TestRunDetailPage() {
           <RunLoadFailure
             what="this run"
             runIds={[runId]}
-            runsHref={`/projects/${projectId}/testing`}
+            runsHref={`/projects/${projectId}/testing/runs`}
             read={{ ...run, retry }}
+            focusAfterwards={nameRef}
           />
           {run.data && (
             <RunDetails
               run={run.data}
               steps={steps}
               deficiencies={deficiencies}
+              nameRef={nameRef}
             />
           )}
         </div>
@@ -86,12 +90,17 @@ interface RunDetailsProps {
   run: TestRunOverview;
   steps: QueryRead<TestRunSteps>;
   deficiencies: QueryRead<Deficiency[]>;
+  nameRef: Ref<HTMLDivElement>;
 }
 
-function RunDetails({ run, steps, deficiencies }: RunDetailsProps) {
+function RunDetails({ run, steps, deficiencies, nameRef }: RunDetailsProps) {
   return (
     <>
-      <RunSummaryCard run={run} steps={steps.data?.transitions} />
+      <RunSummaryCard
+        run={run}
+        steps={steps.data?.transitions}
+        nameRef={nameRef}
+      />
 
       <Tabs defaultValue="timeline" className="w-full">
         <TabsList>

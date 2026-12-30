@@ -2,10 +2,14 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import type { RecordedStep } from "@/services/test-run-steps";
+import {
+  countStepOutcomes,
+  type RecordedStep,
+} from "@/services/test-run-steps";
 import type { TestRunStatus } from "@/services/testing-service";
 
 import { RunStatusBadge } from "./RunStatusBadge";
+import { runVerdict } from "./utils";
 
 const step = (fields: Partial<RecordedStep> = {}): RecordedStep => ({
   status: "success",
@@ -16,7 +20,14 @@ const step = (fields: Partial<RecordedStep> = {}): RecordedStep => ({
 });
 
 const renderBadge = (status: TestRunStatus, steps?: RecordedStep[]) =>
-  render(<RunStatusBadge status={status} steps={steps} />);
+  render(
+    <RunStatusBadge
+      verdict={runVerdict({
+        status,
+        failed_steps: steps ? countStepOutcomes(steps).failed : null,
+      })}
+    />
+  );
 
 const WORDS = {
   completed: "Completed",

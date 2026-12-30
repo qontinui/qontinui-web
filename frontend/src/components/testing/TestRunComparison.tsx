@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef, type Ref } from "react";
 import { useTestRunComparison } from "@/hooks/useTesting";
 import type {
   TestRunComparisonData,
@@ -19,7 +20,7 @@ import {
 import { format } from "date-fns";
 import { RunLoadFailure } from "./RunLoadFailure";
 import { RunStatusBadge } from "./RunStatusBadge";
-import { formatCoverage, formatRunDuration } from "./utils";
+import { formatCoverage, formatRunDuration, runVerdict } from "./utils";
 
 interface TestRunComparisonProps {
   run1Id: string;
@@ -34,6 +35,7 @@ const getCoverageColor = (change: number) => {
 
 export function TestRunComparison({ run1Id, run2Id }: TestRunComparisonProps) {
   const comparison = useTestRunComparison(run1Id, run2Id);
+  const titleRef = useRef<HTMLDivElement>(null);
 
   if (comparison.isLoading) {
     return (
@@ -53,19 +55,29 @@ export function TestRunComparison({ run1Id, run2Id }: TestRunComparisonProps) {
         what="one of the two runs"
         runIds={[run1Id, run2Id]}
         read={comparison}
+        focusAfterwards={titleRef}
       />
-      {comparison.data && <Comparison {...comparison.data} />}
+      {comparison.data && (
+        <Comparison {...comparison.data} titleRef={titleRef} />
+      )}
     </div>
   );
 }
 
-function Comparison({ run1, run2, comparison: comp }: TestRunComparisonData) {
+function Comparison({
+  run1,
+  run2,
+  comparison: comp,
+  titleRef,
+}: TestRunComparisonData & { titleRef: Ref<HTMLDivElement> }) {
   return (
     <>
       {/* Summary Comparison Card */}
       <Card className="bg-surface-raised/50 border-border-subtle/50">
         <CardHeader>
-          <CardTitle className="text-xl">Test Run Summary</CardTitle>
+          <CardTitle ref={titleRef} className="text-xl">
+            Test Run Summary
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -306,7 +318,12 @@ function RunColumn({
         <div className="text-sm text-text-muted mb-1">{label}</div>
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium text-lg">{run.workflow_name}</span>
-          <RunStatusBadge status={run.status} steps={run.transitions} />
+          <RunStatusBadge
+            verdict={runVerdict({
+              ...run,
+              failed_steps: run.failed_transitions,
+            })}
+          />
         </div>
         <div className="text-xs text-text-muted">
           {format(new Date(run.start_time), "MMM dd, yyyy HH:mm")}

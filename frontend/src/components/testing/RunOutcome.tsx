@@ -3,8 +3,10 @@
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { countStepOutcomes, firstFailedStep } from "@/services/test-run-steps";
 import type {
+  ListedTestRun,
   TestRunOverview,
   TestRunStatus,
   TransitionResult,
@@ -18,6 +20,15 @@ const NO_REASON = "No reason was recorded.";
 /** What is shown of a long error until the reader opens it. */
 const FIRST_LINES = 3;
 const FIRST_CHARACTERS = 300;
+
+/** The same for a row of a list, where the sentence shares the two lines. */
+const FIRST_LINES_IN_ROW = 2;
+const FIRST_CHARACTERS_IN_ROW = 160;
+/** So much of the reason is always there, however long the step's name is. */
+const FEWEST_CHARACTERS_IN_ROW = 60;
+
+const shorten = (text: string, length: number) =>
+  text.length > length ? `${text.slice(0, length).trimEnd()}…` : text;
 
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
@@ -80,29 +91,75 @@ function explain(run: TestRunOverview, steps: TransitionResult[]): Reason[] {
   return [ownReason(run, `${text} `) ?? { text, reason: NO_REASON }];
 }
 
+/**
+ * Why a run in a list did not do its job, or `null` when nothing went wrong.
+ * What stopped a cancelled run says more than a step that failed before.
+ */
+export function listedReason(
+  run: Pick<
+    ListedTestRun,
+    "status" | "steps" | "error_message" | "first_failed_step"
+  >
+): Reason | null {
+  const own = run.error_message?.trim();
+  const failed = run.first_failed_step;
+  if (failed && !(run.status === "cancelled" && own)) {
+    const text = `First failed step: ${failed.number} of ${run.steps.total}, ${failed.name} (${failed.type})`;
+    const reason = failed.error_message?.trim();
+    if (reason) return { text: `${text}:`, reason };
+    return own
+      ? { text: `${text}. The run stopped with:`, reason: own }
+      : { text: `${text}.`, reason: NO_REASON };
+  }
+  if (own) return { text: "", reason: own };
+  return STOPPED.includes(run.status) ? { text: "", reason: NO_REASON } : null;
+}
+
 /** A sentence and its reason. A long reason shows its beginning until opened. */
-function Explanation({ text, reason }: Reason) {
+export function Explanation({
+  text,
+  reason,
+  inRow = false,
+}: Reason & {
+  /** At most two lines, with the button beside them. */
+  inRow?: boolean;
+}) {
   const [isOpen, setIsOpen] = useState(false);
+  const shortText = inRow ? shorten(text, 100) : text;
   const beginning = reason
     .split("\n")
-    .slice(0, FIRST_LINES)
+    .slice(0, inRow ? FIRST_LINES_IN_ROW : FIRST_LINES)
     .join("\n")
-    .slice(0, FIRST_CHARACTERS);
-  const isLong = beginning !== reason;
+    .slice(
+      0,
+      inRow
+        ? Math.max(
+            FEWEST_CHARACTERS_IN_ROW,
+            FIRST_CHARACTERS_IN_ROW - shortText.length
+          )
+        : FIRST_CHARACTERS
+    );
+  const isLong = beginning !== reason || shortText !== text;
+  const isCut = beginning !== reason && !isOpen;
 
   return (
-    <div>
-      <p>
-        {text}{" "}
+    <div className={cn(inRow && "flex items-start gap-3")}>
+      <p
+        className={cn(
+          inRow && "min-w-0 break-words",
+          inRow && isLong && !isOpen && "line-clamp-2"
+        )}
+      >
+        {isOpen ? text : shortText}{" "}
         <span className="whitespace-pre-wrap break-words">
-          {isLong && !isOpen ? `${beginning.trimEnd()}…` : reason}
+          {isCut ? `${beginning.trimEnd()}…` : reason}
         </span>
       </p>
       {isLong && (
         <Button
           variant="link"
           size="sm"
-          className="px-0"
+          className={cn("px-0", inRow && "h-6 shrink-0")}
           aria-expanded={isOpen}
           onClick={() => setIsOpen(!isOpen)}
         >

@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { TestRunsList } from "@/components/testing/TestRunsList";
+import { CHOOSE_PROJECT } from "@/components/testing/utils";
 import { RequireProject } from "@/components/require-project";
 import { ArrowLeft } from "lucide-react";
 
@@ -41,7 +42,16 @@ function TestRunsPageContent() {
             </p>
           </div>
 
-          <TestRunsList projectId={projectId || undefined} />
+          {projectId ? (
+            <TestRunsList
+              projectId={projectId}
+              runHref={(id) => `/qa-dashboard/runs/${id}`}
+            />
+          ) : (
+            <p className="p-12 text-center text-muted-foreground">
+              {CHOOSE_PROJECT}
+            </p>
+          )}
         </main>
       </div>
     </RequireProject>

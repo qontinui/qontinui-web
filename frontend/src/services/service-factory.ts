@@ -15,6 +15,7 @@ import { ProjectCollaborationService } from "./collaboration/project-collaborati
 import { LockService } from "./collaboration/lock-service";
 import { CommentService } from "./collaboration/comment-service";
 import { ActivityService } from "./collaboration/activity-service";
+import { AutomationOverviewService } from "./automation-overview";
 import { TestingService } from "./testing-service";
 import { RecordingService } from "./recording-service";
 import { CaptureService } from "./capture-service";
@@ -45,7 +46,7 @@ function cloudOnlySlot<T extends object>(slotName: string): T {
         return () => {
           throw new Error(
             `${slotName} is only available in the cloud-control deployment ` +
-              `(slot '${slotName}' has no registered service)`,
+              `(slot '${slotName}' has no registered service)`
           );
         };
       }
@@ -79,6 +80,7 @@ export class ServiceFactory {
   public readonly commentService: CommentService;
   public readonly activityService: ActivityService;
   public readonly testingService: TestingService;
+  public readonly automationOverviewService: AutomationOverviewService;
   public readonly recordingService: RecordingService;
   public readonly captureService: CaptureService;
   public readonly codePackageService: CodePackageService;
@@ -138,6 +140,9 @@ export class ServiceFactory {
 
     // Initialize testing service
     this.testingService = new TestingService(this.httpClient);
+    this.automationOverviewService = new AutomationOverviewService(
+      this.httpClient
+    );
 
     // Initialize recording service
     this.recordingService = new RecordingService(this.httpClient);
@@ -217,6 +222,7 @@ export const lockService = factory.lockService;
 export const commentService = factory.commentService;
 export const activityService = factory.activityService;
 export const testingService = factory.testingService;
+export const automationOverviewService = factory.automationOverviewService;
 export const recordingService = factory.recordingService;
 export const captureService = factory.captureService;
 export const codePackageService = factory.codePackageService;

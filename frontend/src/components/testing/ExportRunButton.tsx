@@ -7,18 +7,19 @@ import { useExportTestRun } from "@/hooks/useTesting";
 
 interface ExportRunButtonProps {
   runId: string;
-  /** The picture alone, for the row of a list. */
-  iconOnly?: boolean;
+  /**
+   * For the row of a list: which run it is, as "Order import, 28 Dec 22:10".
+   * The button then is the picture alone, and this is in its name.
+   */
+  runLabel?: string;
 }
 
 /**
  * Saves the whole run as a JSON file. The hook reports a failure in a toast.
  */
-export function ExportRunButton({
-  runId,
-  iconOnly = false,
-}: ExportRunButtonProps) {
+export function ExportRunButton({ runId, runLabel }: ExportRunButtonProps) {
   const exportTestRun = useExportTestRun();
+  const iconOnly = runLabel !== undefined;
   const label = exportTestRun.isPending ? "Exporting…" : "Export";
 
   return (
@@ -29,7 +30,7 @@ export function ExportRunButton({
         variant={iconOnly ? "ghost" : "outline"}
         size="sm"
         className={iconOnly ? "hover:text-brand-primary" : undefined}
-        aria-label={iconOnly ? label : undefined}
+        aria-label={iconOnly ? `${label} ${runLabel}` : undefined}
         disabled={exportTestRun.isPending}
         onClick={() => exportTestRun.mutate({ id: runId, format: "json" })}
       >

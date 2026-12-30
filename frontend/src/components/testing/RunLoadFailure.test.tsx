@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createRef, useRef } from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -25,6 +26,9 @@ const refused = (status: number, id = RUN_ID) =>
     `GET /api/v1/execution/runs/${id} failed: ${status} - {"error":"REFUSED"}`
   );
 
+/** Where the focus goes is tried with a page, below. */
+const nowhere = createRef<HTMLElement>();
+
 const failedRead = (failure: Error | null, isRetrying = false) => ({
   failure,
   isRetrying,
@@ -46,6 +50,7 @@ describe("a run that was not found", () => {
       <RunLoadFailure
         what="this run"
         runIds={[runId]}
+        focusAfterwards={nowhere}
         read={failedRead(failure)}
       />
     );
@@ -64,6 +69,7 @@ describe("a run that was not found", () => {
         what="this run"
         runIds={[RUN_ID]}
         runsHref="/projects/project-1/testing"
+        focusAfterwards={nowhere}
         read={failedRead(refused(404))}
       />
     );
@@ -81,6 +87,7 @@ describe("a run that was not found", () => {
       <RunLoadFailure
         what="one of the two runs"
         runIds={[RUN_ID, other]}
+        focusAfterwards={nowhere}
         read={failedRead(failure)}
       />
     );
@@ -119,6 +126,7 @@ describe("a run that could not be loaded", () => {
       <RunLoadFailure
         what="this run"
         runIds={[RUN_ID]}
+        focusAfterwards={nowhere}
         read={failedRead(failure)}
       />
     );
@@ -136,6 +144,7 @@ describe("a run that could not be loaded", () => {
       <RunLoadFailure
         what="one of the two runs"
         runIds={[RUN_ID, RUN_ID]}
+        focusAfterwards={nowhere}
         read={failedRead(refused(500))}
       />
     );
@@ -150,7 +159,13 @@ describe("a list that could not be loaded", () => {
   it.each(["the steps", "the deficiencies"] as const)(
     "says so for %s, also where the API answers 404",
     (what) => {
-      render(<RunLoadFailure what={what} read={failedRead(refused(404))} />);
+      render(
+        <RunLoadFailure
+          what={what}
+          focusAfterwards={nowhere}
+          read={failedRead(refused(404))}
+        />
+      );
 
       // Not an alert: the run stands on the page, and two lists may fail.
       expect(screen.getByRole("status")).toHaveTextContent(
@@ -167,7 +182,14 @@ describe("a list that could not be loaded", () => {
 describe("trying again", () => {
   it("reads once for each press", async () => {
     const read = failedRead(refused(500));
-    render(<RunLoadFailure what="this run" runIds={[RUN_ID]} read={read} />);
+    render(
+      <RunLoadFailure
+        what="this run"
+        runIds={[RUN_ID]}
+        focusAfterwards={nowhere}
+        read={read}
+      />
+    );
 
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 
@@ -176,24 +198,37 @@ describe("trying again", () => {
 
   it("cannot be pressed while the read runs, and the cause stays", async () => {
     const read = failedRead(refused(500), true);
-    render(<RunLoadFailure what="this run" runIds={[RUN_ID]} read={read} />);
+    render(
+      <RunLoadFailure
+        what="this run"
+        runIds={[RUN_ID]}
+        focusAfterwards={nowhere}
+        read={read}
+      />
+    );
 
     const button = screen.getByRole("button", { name: "Trying again…" });
-    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-disabled", "true");
     await userEvent.click(button);
 
     expect(read.retry).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent(/isn't responding/);
   });
 
-  it("does not send a page back to Loading…, and ends with the run", async () => {
+  it("does not send a page back to Loading…, and ends at the name of the run", async () => {
     function RunPage() {
       const run = useTestRunOverview(RUN_ID);
+      const nameRef = useRef<HTMLHeadingElement>(null);
       if (run.isLoading) return <p>Loading…</p>;
       return (
         <>
-          <RunLoadFailure what="this run" runIds={[RUN_ID]} read={run} />
-          {run.data && <h1>{run.data.workflow_name}</h1>}
+          <RunLoadFailure
+            what="this run"
+            runIds={[RUN_ID]}
+            read={run}
+            focusAfterwards={nameRef}
+          />
+          {run.data && <h1 ref={nameRef}>{run.data.workflow_name}</h1>}
         </>
       );
     }
@@ -217,7 +252,7 @@ describe("trying again", () => {
 
     expect(
       await screen.findByRole("button", { name: "Trying again…" })
-    ).toBeDisabled();
+    ).toHaveFocus();
     expect(screen.getByRole("alert")).toHaveTextContent(/isn't responding/);
     expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
 
@@ -225,14 +260,18 @@ describe("trying again", () => {
 
     expect(
       await screen.findByRole("heading", { name: "Order a book" })
-    ).toBeInTheDocument();
+    ).toHaveFocus();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
 
 it("shows nothing while there is no failure", () => {
   const { container } = render(
-    <RunLoadFailure what="the steps" read={failedRead(null)} />
+    <RunLoadFailure
+      what="the steps"
+      focusAfterwards={nowhere}
+      read={failedRead(null)}
+    />
   );
 
   expect(container).toBeEmptyDOMElement();

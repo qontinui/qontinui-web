@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import {
   Card,
   CardContent,
@@ -19,14 +20,19 @@ interface DeficienciesTabProps {
 }
 
 export function DeficienciesTab({ deficiencies }: DeficienciesTabProps) {
+  const titleRef = useRef<HTMLDivElement>(null);
   return (
     <Card className="bg-muted border-border">
       <CardHeader>
-        <CardTitle>Deficiencies Found</CardTitle>
+        <CardTitle ref={titleRef}>Deficiencies Found</CardTitle>
         <CardDescription>Deficiencies found in this run</CardDescription>
       </CardHeader>
       <CardContent>
-        <LoadedList what="the deficiencies" read={deficiencies}>
+        <LoadedList
+          what="the deficiencies"
+          read={deficiencies}
+          titleRef={titleRef}
+        >
           {(found) => (
             <ScrollArea className="h-[600px] pr-4">
               {found.length === 0 ? (

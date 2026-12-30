@@ -1,13 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { RefreshCw } from "lucide-react";
+import type { RefObject } from "react";
 
 import { httpStatusOf } from "@/components/admin/coord/httpStatus";
 import { UUID_RE } from "@/components/admin/coord/spawnModel";
-import { LoadFailure } from "@/components/overview/LoadFailure";
+import { LoadFailureWithRetry } from "@/components/overview/LoadFailureWithRetry";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import type { QueryRead } from "@/hooks/use-query-read";
 
 /** Said of a run only: a list of a run that exists cannot be missing. */
 const NOT_FOUND = {
@@ -17,11 +17,9 @@ const NOT_FOUND = {
 
 type RunLoadFailureProps = {
   /** A read as the hooks in `useTesting` return it. */
-  read: {
-    failure: Error | null;
-    isRetrying: boolean;
-    retry: () => void;
-  };
+  read: Pick<QueryRead<unknown>, "failure" | "isRetrying" | "retry">;
+  /** The heading of the run or list, which takes the focus once it is read. */
+  focusAfterwards: RefObject<HTMLElement | null>;
 } & (
   | {
       what: keyof typeof NOT_FOUND;
@@ -39,7 +37,7 @@ type RunLoadFailureProps = {
  * stays on screen when a later read fails.
  */
 export function RunLoadFailure(props: RunLoadFailureProps) {
-  const { failure, isRetrying, retry } = props.read;
+  const { failure } = props.read;
   if (failure === null) return null;
 
   if (
@@ -63,24 +61,11 @@ export function RunLoadFailure(props: RunLoadFailureProps) {
   }
 
   return (
-    <div>
-      <LoadFailure
-        what={props.what}
-        message={failure.message}
-        announce={"runIds" in props}
-      />
-      <Button
-        variant="outline"
-        size="sm"
-        className="mt-3"
-        onClick={retry}
-        disabled={isRetrying}
-      >
-        <RefreshCw
-          className={cn("w-4 h-4 mr-2", isRetrying && "animate-spin")}
-        />
-        {isRetrying ? "Trying again…" : "Try again"}
-      </Button>
-    </div>
+    <LoadFailureWithRetry
+      what={props.what}
+      read={props.read}
+      focusAfterwards={props.focusAfterwards}
+      announce={"runIds" in props}
+    />
   );
 }
