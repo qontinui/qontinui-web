@@ -131,9 +131,10 @@ jobs:
     # check 3 = ~65. A timeout or cancel does not stop deploy.sh (it runs on
     # as root and rolls back by itself); the last step names its logs.
     timeout-minutes: 75
-    # Gated (`?`): the qontinui-prod-deploy runner is registered by qontinui-stack.
-    # coord-pools: ?[self-hosted, qontinui-prod-deploy]
-    runs-on: [self-hosted, qontinui-prod-deploy]
+    # The qontinui-prod-deploy runner on Nilan (registered by qontinui-stack)
+    # carries every size class it has the memory for; this build declares ram-4g.
+    # coord-pools: [self-hosted, qontinui-prod-deploy, ram-4g]
+    runs-on: [self-hosted, qontinui-prod-deploy, ram-4g]
     environment: production
     permissions:
       # actions/checkout only; no OIDC, this path holds no cloud credential.
