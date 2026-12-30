@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAutomation } from "@/contexts/automation-context";
 import { useActiveProjectId } from "@/hooks/use-active-project-id";
@@ -10,6 +10,8 @@ import {
   useDeleteProject,
   useUpdateProject,
 } from "@/hooks/use-projects";
+import { useQueryRead } from "@/hooks/use-query-read";
+import { LoadFailureWithRetry } from "@/components/overview/LoadFailureWithRetry";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -47,7 +49,9 @@ export default function VisualAutomationDashboard() {
   const router = useRouter();
 
   const selectedProjectId = useActiveProjectId();
-  const { data: apiProjects = [], isLoading: projectsLoading } = useProjects();
+  const projectsRead = useQueryRead(useProjects());
+  // Not read is not empty: without a list the page says nothing about it.
+  const apiProjects = projectsRead.data;
   const createProject = useCreateProject();
   const deleteProject = useDeleteProject();
   const updateProject = useUpdateProject();
@@ -56,9 +60,11 @@ export default function VisualAutomationDashboard() {
   const [projectToDelete, setProjectToDelete] = useState<Project | null>(null);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
 
+  const listHeadingRef = useRef<HTMLHeadingElement>(null);
+
   const projects = useMemo(
     () =>
-      apiProjects.map(
+      (apiProjects ?? []).map(
         (p: {
           id: string;
           name: string;
@@ -219,13 +225,15 @@ export default function VisualAutomationDashboard() {
           </div>
         </div>
         <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 px-3 py-1.5 bg-surface-raised/50 border border-border-subtle/50 rounded-lg">
-            <FolderOpen className="w-4 h-4 text-brand-primary" />
-            <span className="text-sm text-text-muted">Projects</span>
-            <span className="text-sm font-semibold text-brand-primary">
-              {projects.length}
-            </span>
-          </div>
+          {apiProjects !== undefined && (
+            <div className="flex items-center gap-2 px-3 py-1.5 bg-surface-raised/50 border border-border-subtle/50 rounded-lg">
+              <FolderOpen className="w-4 h-4 text-brand-primary" />
+              <span className="text-sm text-text-muted">Projects</span>
+              <span className="text-sm font-semibold text-brand-primary">
+                {projects.length}
+              </span>
+            </div>
+          )}
           {projects.length > 0 && (
             <div className="flex items-center gap-2 px-3 py-1.5 bg-surface-raised/50 border border-border-subtle/50 rounded-lg">
               <Clock className="w-4 h-4 text-brand-secondary" />
@@ -282,7 +290,9 @@ export default function VisualAutomationDashboard() {
 
           {/* Projects Header */}
           <div className="flex items-center justify-between mb-4">
-            <h3 className="text-lg font-semibold">Your Projects</h3>
+            <h3 ref={listHeadingRef} className="text-lg font-semibold">
+              Your Projects
+            </h3>
             <Button
               onClick={() => setShowCreateDialog(true)}
               className="bg-brand-primary hover:bg-brand-primary/80 text-black font-medium"
@@ -292,12 +302,20 @@ export default function VisualAutomationDashboard() {
             </Button>
           </div>
 
+          <LoadFailureWithRetry
+            what="your projects"
+            read={projectsRead}
+            focusAfterwards={listHeadingRef}
+            forbidden="Your account isn't allowed to see the list of projects."
+            className="mb-6"
+          />
+
           {/* Projects Grid */}
-          {projectsLoading ? (
+          {projectsRead.isLoading ? (
             <div className="text-center py-12 text-text-muted">
               Loading projects...
             </div>
-          ) : projects.length === 0 ? (
+          ) : apiProjects === undefined ? null : projects.length === 0 ? (
             <Card className="bg-surface-raised/30 border-border-subtle/50 border-dashed">
               <CardContent className="p-12 text-center">
                 <div className="w-16 h-16 bg-brand-primary/10 rounded-full flex items-center justify-center mx-auto mb-4">
