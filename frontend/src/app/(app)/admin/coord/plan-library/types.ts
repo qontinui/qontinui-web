@@ -212,6 +212,19 @@ export interface WorkArtifactVersion {
   created_at: string;
 }
 
+/**
+ * A claim a correction replaced. The `corrected_*` fields name the correction
+ * that had made THAT claim, so all are null on the claim first recorded.
+ */
+export interface ReplacedEdgeClaim {
+  relation: string;
+  to_id: string | null;
+  note: string | null;
+  corrected_at: string | null;
+  corrected_by: string | null;
+  corrected_reason: string | null;
+}
+
 export interface WorkArtifactEdge {
   id: string;
   from_id: string;
@@ -225,6 +238,16 @@ export interface WorkArtifactEdge {
   peer_kind: string | null;
   peer_slug: string | null;
   peer_title: string | null;
+  /**
+   * `"corrected"` once `PUT /plan-library/edges/{id}` replaced the claim in
+   * place; null for an edge as first recorded. The `corrected_*` fields are the
+   * LATEST correction, `corrected_replaced` every earlier claim, oldest first.
+   */
+  source?: "corrected" | null;
+  corrected_at?: string | null;
+  corrected_by?: string | null;
+  corrected_reason?: string | null;
+  corrected_replaced?: ReplacedEdgeClaim[] | null;
 }
 
 export interface WorkArtifactDetail extends WorkArtifactSummary {

@@ -250,6 +250,33 @@ function CoordLinkBlock({ coord }: { coord: CandidateCoordLink }) {
   );
 }
 
+/**
+ * That an edge's claim was rewritten, by whom and why, and what it said before.
+ * Printed on the page: without it a corrected edge reads as first recorded.
+ */
+function EdgeCorrection({ edge }: { edge: WorkArtifactEdge }) {
+  if (edge.source !== "corrected") return null;
+  return (
+    <div
+      className="w-full break-words pl-2 text-muted-foreground"
+      data-testid={`edge-correction-${edge.id}`}
+    >
+      <p>
+        Corrected
+        {edge.corrected_at && ` ${formatWhen(edge.corrected_at)}`}
+        {edge.corrected_by && ` by ${edge.corrected_by}`}
+        {edge.corrected_reason && `: ${edge.corrected_reason}`}
+      </p>
+      {edge.corrected_replaced?.map((claim, index) => (
+        <p key={index}>
+          Before: {claim.relation} → {claim.to_id ?? "no artifact"}
+          {claim.note && ` — ${claim.note}`}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 /** Provenance edges, split by direction — both are rendered, always. */
 function EdgeList({
   edges,
@@ -307,6 +334,7 @@ function EdgeList({
                     — {edge.note}
                   </span>
                 )}
+                <EdgeCorrection edge={edge} />
               </li>
             );
           })}

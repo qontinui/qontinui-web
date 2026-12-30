@@ -352,6 +352,57 @@ describe("ArtifactDetailPanel — provenance renders BOTH directions", () => {
   });
 });
 
+describe("ArtifactDetailPanel — a corrected edge says so", () => {
+  const edge = {
+    from_id: "art-1",
+    to_id: "art-2",
+    relation: "depends_on",
+    note: null,
+    created_by: "agent",
+    created_at: "2026-08-10T00:00:00Z",
+    direction: "outgoing" as const,
+    peer_kind: "plan",
+    peer_slug: "the-plan",
+    peer_title: "The plan",
+  };
+
+  it("prints the latest reason and the claim it replaced", async () => {
+    renderDialog(
+      detail({
+        edges: [
+          { ...edge, id: "plain" },
+          {
+            ...edge,
+            id: "fixed",
+            source: "corrected",
+            corrected_at: "2026-08-11T00:00:00Z",
+            corrected_by: "operator@example.com",
+            corrected_reason: "it was never a replacement",
+            corrected_replaced: [
+              {
+                relation: "supersedes",
+                to_id: null,
+                note: "the earlier note",
+                corrected_at: null,
+                corrected_by: null,
+                corrected_reason: null,
+              },
+            ],
+          },
+        ],
+      })
+    );
+
+    const correction = await screen.findByTestId("edge-correction-fixed");
+    expect(correction).toHaveTextContent("by operator@example.com");
+    expect(correction).toHaveTextContent("it was never a replacement");
+    expect(correction).toHaveTextContent(
+      "Before: supersedes → no artifact — the earlier note"
+    );
+    expect(screen.queryByTestId("edge-correction-plain")).toBeNull();
+  });
+});
+
 describe("ArtifactDetailPanel — the kind lock is visible", () => {
   it("says a guessed kind is unlocked and a corrected one is locked", async () => {
     const { unmount } = renderDialog(detail({ kind_locked: false }));
