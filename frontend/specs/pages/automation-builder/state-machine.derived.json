@@ -78,7 +78,7 @@
           "assertionType": "exists",
           "target": {
             "type": "search",
-            "criteria": { "role": "heading", "text_contains": "No Workflow Selected" },
+            "criteria": { "role": "heading", "textContains": "No Workflow Selected" },
             "label": "No Workflow Selected by role+text"
           },
           "source": "ai-generated",
