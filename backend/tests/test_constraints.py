@@ -254,6 +254,36 @@ def test_a_runner_refusal_of_the_request_is_relayed_in_its_words(
     )
 
 
+@pytest.mark.parametrize(
+    ("runner_status", "label"),
+    [
+        (405, "METHOD_NOT_ALLOWED"),
+        (413, "PAYLOAD_TOO_LARGE"),
+        (415, "UNSUPPORTED_MEDIA_TYPE"),
+        # No label of its own: the 4xx class fallback.
+        (412, "CLIENT_ERROR"),
+    ],
+)
+def test_a_relayed_runner_4xx_keeps_a_client_error_label(
+    admin_client: TestClient, runner: StandInRunner, runner_status: int, label: str
+) -> None:
+    runner.script(
+        "POST",
+        "/constraints/config",
+        Scripted(runner_status, "the runner said no", content_type="text/plain"),
+    )
+
+    response = admin_client.post(f"{PREFIX}/config", json={"toml": "[c]\nk = 1\n"})
+
+    assert response.status_code == runner_status, response.text
+    assert response.json()["error"] == label
+    assert _refusal(response) == (
+        "invalid_request",
+        "constraints_runner_refused",
+        "fix_request",
+    )
+
+
 @pytest.mark.parametrize("runner_status", [500, 401, 403, 407])
 def test_a_runner_failure_or_credential_refusal_is_a_502(
     admin_client: TestClient, runner: StandInRunner, runner_status: int
