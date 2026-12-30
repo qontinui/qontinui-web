@@ -11,7 +11,7 @@
  * - Groups states by initial/normal
  */
 
-import React, { useState, useMemo } from "react";
+import { useState, useMemo } from "react";
 import type { State } from "@/contexts/automation-context/types";
 import {
   Card,

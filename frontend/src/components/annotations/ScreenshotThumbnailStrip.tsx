@@ -11,7 +11,7 @@
  * - Current screenshot indicator
  */
 
-import React, { useRef } from "react";
+import { useRef } from "react";
 import { Plus, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ThumbnailCard } from "./ThumbnailCard";

@@ -17,7 +17,7 @@
 
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useReactFlow } from "@xyflow/react";
 import { ZOOM_CONFIG } from "./canvas-config";
 

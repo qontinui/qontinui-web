@@ -12,7 +12,6 @@
  * - Before/After preview for each fix
  */
 
-import React from "react";
 import { useLayoutSuggestions } from "./_hooks/use-layout-suggestions";
 import { IssueCard } from "./_components/IssueCard";
 import { SuggestionsHeader } from "./_components/SuggestionsHeader";

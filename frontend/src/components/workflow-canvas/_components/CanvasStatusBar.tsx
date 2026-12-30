@@ -4,7 +4,6 @@
 
 "use client";
 
-import React from "react";
 import { Panel } from "@xyflow/react";
 import { CanvasNode } from "../canvas-types";
 

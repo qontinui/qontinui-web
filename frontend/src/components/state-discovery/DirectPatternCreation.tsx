@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { Badge } from "@/components/ui/badge";
 import { Sparkles } from "lucide-react";
 import { useDirectPatternScreenshots } from "./_hooks/useDirectPatternScreenshots";

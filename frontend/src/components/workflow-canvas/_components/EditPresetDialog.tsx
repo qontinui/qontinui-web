@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { LayoutStyle } from "@/lib/workflow-layout/auto-layout";
 import type { LayoutOptions } from "@/services/layout-service";
 import type { LayoutPreset } from "../PresetManagerDialog";

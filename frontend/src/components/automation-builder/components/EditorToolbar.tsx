@@ -8,7 +8,6 @@
  * Adapts its appearance and actions based on the current mode and item type.
  */
 
-import React from "react";
 import { Button } from "@/components/ui/button";
 import { DestructiveButton } from "@/components/ui/destructive-button";
 import {

@@ -1,4 +1,3 @@
-import React from "react";
 import { LayoutStyle } from "@/lib/workflow-layout/auto-layout";
 import type { LayoutStyleInfo } from "../auto-layout-types";
 

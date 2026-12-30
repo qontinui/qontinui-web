@@ -17,7 +17,7 @@
  * `OrganizationSwitcher` slot is also stubbed (returns `null`) so the
  * single-tenant experience is uncluttered.
  */
-import React, { createContext, useContext, ReactNode } from "react";
+import { createContext, useContext, ReactNode } from "react";
 import type { Organization } from "@/types/collaboration";
 
 interface OrganizationContextValue {

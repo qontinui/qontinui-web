@@ -1,4 +1,3 @@
-import React from "react";
 import type { TestRunSummary } from "@/lib/runner-client";
 
 interface TestRunsListProps {

@@ -1,4 +1,4 @@
-import React, { useRef } from "react";
+import { useRef } from "react";
 import { useCanvasViewport } from "./_hooks/useCanvasViewport";
 import { useCanvasRenderer } from "./_hooks/useCanvasRenderer";
 import { useBoxInteraction } from "./_hooks/useBoxInteraction";

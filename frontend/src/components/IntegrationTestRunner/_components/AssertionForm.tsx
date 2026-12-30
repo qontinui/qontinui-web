@@ -1,4 +1,3 @@
-import React from "react";
 import type { NewAssertion } from "../types";
 
 interface AssertionFormProps {

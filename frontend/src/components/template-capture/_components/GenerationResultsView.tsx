@@ -1,4 +1,3 @@
-import React from "react";
 import { Check, AlertCircle, Layers } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";

@@ -6,7 +6,7 @@
  * Matches the interface style of SequentialEditor for consistency.
  */
 
-import React, { useCallback, useState } from "react";
+import { useCallback, useState } from "react";
 import { ReactFlowProvider } from "@xyflow/react";
 import { createLogger } from "@/lib/logger";
 import { WorkflowCanvas, type EdgeInfo } from "@/components/workflow-canvas";

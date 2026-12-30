@@ -1,4 +1,3 @@
-import React from "react";
 import type { MockMode } from "@/lib/runner-client";
 
 interface MockModeControlProps {

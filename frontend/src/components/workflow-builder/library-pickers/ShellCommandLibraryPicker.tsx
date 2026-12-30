@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { LibraryPickerBase } from "./LibraryPickerBase";
 import { useShellCommands } from "@/lib/runner-api";
 

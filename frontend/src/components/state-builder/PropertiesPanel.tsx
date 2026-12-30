@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { Plus, Trash2, ImageIcon, Settings } from "lucide-react";
 import type { State, Pattern } from "@/contexts/automation-context";
 import { Button } from "@/components/ui/button";

@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { ReactFlowProvider } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { NetworkIcon } from "lucide-react";

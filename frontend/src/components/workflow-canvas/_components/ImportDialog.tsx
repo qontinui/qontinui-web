@@ -1,4 +1,3 @@
-import React from "react";
 import { Workflow } from "../../../lib/action-schema/action-types";
 import { useImportDialog, ImportMethod } from "../_hooks/use-import-dialog";
 

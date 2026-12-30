@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { GitBranch, Info } from "lucide-react";
 import {
   Card,

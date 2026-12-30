@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { useSlotComponent } from "@/lib/extension-slots";
 import type { SubscriptionBadgeProps } from "@/lib/cloud-component-slots";
 import { ErrorBoundary } from "@/components/error-boundary";

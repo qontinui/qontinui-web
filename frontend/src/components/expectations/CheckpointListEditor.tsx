@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import { useState } from "react";
 import { useExpandableSet } from "@/hooks/useExpandableSet";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";

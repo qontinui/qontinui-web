@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { DestructiveButton } from "@/components/ui/destructive-button";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";

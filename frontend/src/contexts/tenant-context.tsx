@@ -29,7 +29,7 @@
  * running session.
  */
 
-import React, {
+import {
   createContext,
   useCallback,
   useContext,

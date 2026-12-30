@@ -2,7 +2,6 @@
  * IssueCard - Displays a single layout issue with severity, details, and actions.
  */
 
-import React from "react";
 import type { LayoutIssue } from "./LayoutSuggestionsTypes";
 
 interface IssueCardProps {
