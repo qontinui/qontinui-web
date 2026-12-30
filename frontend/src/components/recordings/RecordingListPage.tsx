@@ -75,6 +75,12 @@ function RecordingListPageContent() {
         (page - 1) * pageSize,
         pageSize
       );
+      // A new filter or a delete can leave the page past the last one.
+      const lastPage = Math.max(1, Math.ceil(response.total / pageSize));
+      if (page > lastPage) {
+        setPage(lastPage);
+        return;
+      }
       setRecordings(response.recordings);
       setTotal(response.total);
     } catch (error: unknown) {
