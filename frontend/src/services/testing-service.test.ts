@@ -9,7 +9,7 @@
  * Under Node because the exports return a `Blob`, and jsdom's has no `text()`.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { loadSnapshotPaths } from "@/lib/api/route-walker";
 import type { components } from "@/lib/api-client/generated-types";
@@ -937,6 +937,46 @@ describe("deficiencies across runs", () => {
       expect(await file.text()).toContain(`\nissue-1,${cell},high,`);
     }
   );
+
+  it("asks for what the filters and the search say", async () => {
+    const { api, service } = serviceOver(recordedRun({ issues: 1 }));
+
+    await service.getDeficiencies({ search: "a & b", status: "open" });
+    await service.exportDeficiencies({ search: "a & b" }, "csv");
+
+    expect(api.requests.map((url) => url.searchParams.get("search"))).toEqual([
+      "a & b",
+      "a & b",
+    ]);
+    expect(api.requests[0]!.searchParams.get("status")).toBe("open");
+  });
+
+  it("reads the steps to reproduce of one deficiency", async () => {
+    const get = vi.fn(async () =>
+      issue(1, { reproduction_steps: ["Open the cart"] })
+    );
+    const service = new TestingService({ get } as unknown as HttpClient);
+
+    const deficiency = await service.getDeficiency("issue-1");
+
+    expect(get).toHaveBeenCalledExactlyOnceWith(
+      "/api/v1/execution/issues/issue-1"
+    );
+    expect(deficiency.reproduction_steps).toEqual(["Open the cart"]);
+  });
+
+  it("exports nothing that was never recorded", async () => {
+    const { service } = serviceOver(recordedRun({ issues: 1 }));
+
+    const file = await service.exportDeficiencies({}, "json");
+
+    // The list of issues does not say how to reproduce them.
+    const [exported] = JSON.parse(await file.text());
+    expect(Object.keys(exported)).not.toEqual(
+      expect.arrayContaining(["reproduction_steps"])
+    );
+    expect(Object.keys(exported).join()).not.toMatch(/_behavior/);
+  });
 
   it("lists one page for the screen", async () => {
     const recorded = recordedRun({ issues: 101 });

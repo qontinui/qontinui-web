@@ -23,7 +23,8 @@ import { TestingService } from "@/services/testing-service";
 
 type Run = components["schemas"]["ExecutionRunDetailWithReason"];
 type Step = components["schemas"]["ActionExecutionResponse"];
-type Issue = components["schemas"]["ExecutionIssueResponse"];
+type Issue = components["schemas"]["ExecutionIssueDetail"];
+type ListedIssue = components["schemas"]["ExecutionIssueResponse"];
 type ListedRun = components["schemas"]["ExecutionRunSummary"];
 type Automation = components["schemas"]["AutomationSummary"];
 type FailingStep = components["schemas"]["FailingStep"];
@@ -88,6 +89,23 @@ function page(url: URL, list: keyof typeof LARGEST_PAGE, rows: unknown[]) {
 
 /** The statuses that the API counts as failed. */
 const FAILED: Step["status"][] = ["failed", "timeout", "error"];
+
+/** What only the answer for one issue has: a list leaves it out. */
+const ISSUE_DETAILS = [
+  "action_sequence_number",
+  "assigned_to",
+  "error_details",
+  "metadata",
+  "reproduction_steps",
+  "resolution_notes",
+  "screenshots",
+] as const;
+
+function listedIssue(issue: Issue): ListedIssue {
+  const row = { ...issue };
+  for (const field of ISSUE_DETAILS) delete row[field];
+  return row;
+}
 
 /** A run as the list serves it: with its counts, and without its coverage. */
 function listed(run: Run, steps: Step[], issues: Issue[]): ListedRun {
@@ -229,6 +247,8 @@ class FakeExecutionApi {
         screenshot_count: 0,
         created_at: RECORDED_AT,
         updated_at: RECORDED_AT,
+        reproduction_steps: [],
+        error_details: {},
         ...issue,
       })),
     });
@@ -243,6 +263,23 @@ class FakeExecutionApi {
     if (typeof reason === "string") throw new Error(reason);
     if (reason !== undefined) throw refusal(url, reason);
     return this.answer(url);
+  }
+
+  /** Changes an issue: the only record that the pages change. */
+  async put(address: string, change: Partial<Issue>): Promise<unknown> {
+    const url = new URL(address, "https://api.test");
+    const reason = this.failsWith(url.pathname);
+    if (reason !== undefined) throw refusal(url, Number(reason));
+    return listedIssue(Object.assign(this.issue(url), change));
+  }
+
+  private issue(url: URL): Issue {
+    const id = url.pathname.slice(`${ISSUES}/`.length);
+    const found = [...this.recorded.values()]
+      .flatMap(({ issues }) => issues)
+      .find((issue) => issue.id === id);
+    if (!found) throw refusal(url, 404);
+    return found;
   }
 
   private answer(url: URL): unknown {
@@ -266,14 +303,26 @@ class FakeExecutionApi {
       return page(url, "runs", runs);
     }
     if (url.pathname === ISSUES) {
+      const search = (url.searchParams.get("search") ?? "").toLowerCase();
+      if (search.length > 200) throw refusal(url, 422);
       return page(
         url,
         "issues",
         recorded
           .flatMap(({ issues }) => issues)
-          .filter((issue) => asked("status", issue.status))
+          .filter(
+            (issue) =>
+              asked("run_id", issue.run_id) &&
+              asked("status", issue.status) &&
+              asked("severity", issue.severity) &&
+              [issue.title, issue.description, issue.state_name].some((text) =>
+                text?.toLowerCase().includes(search)
+              )
+          )
+          .map(listedIssue)
       );
     }
+    if (url.pathname.startsWith(`${ISSUES}/`)) return this.issue(url);
 
     const [id = "", list] = url.pathname.slice(`${RUNS}/`.length).split("/");
     if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) {
@@ -282,7 +331,8 @@ class FakeExecutionApi {
     const found = this.recorded.get(id);
     if (!found) throw refusal(url, 404);
     if (list === "actions") return page(url, "actions", found.steps);
-    if (list === "issues") return page(url, "issues", found.issues);
+    if (list === "issues")
+      return page(url, "issues", found.issues.map(listedIssue));
     return found.run;
   }
 }

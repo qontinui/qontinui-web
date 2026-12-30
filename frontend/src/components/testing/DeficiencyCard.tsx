@@ -1,8 +1,17 @@
 "use client";
 
-import { useState } from "react";
-import { useUpdateDeficiency } from "@/hooks/useTesting";
+import { useRef, useState } from "react";
+import { format } from "date-fns";
+import { AlertTriangle, ChevronDown, ChevronUp } from "lucide-react";
+import { toast } from "sonner";
+
+import { LoadFailureWithRetry } from "@/components/overview/LoadFailureWithRetry";
 import { Badge } from "@/components/ui/badge";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import {
   Select,
   SelectContent,
@@ -10,15 +19,40 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useDeficiency, useUpdateDeficiency } from "@/hooks/useTesting";
+import { cn } from "@/lib/utils";
+import type {
+  Deficiency,
+  DeficiencySeverity,
+  DeficiencyStatus,
+} from "@/services/testing-service";
+
 import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
-import { AlertTriangle, ChevronDown, ChevronUp } from "lucide-react";
-import { format } from "date-fns";
-import { toast } from "sonner";
-import type { Deficiency } from "@/services/testing-service";
+  DEFICIENCY_SEVERITY_WORDS,
+  DEFICIENCY_STATUS_WORDS,
+} from "./deficiency-words";
+
+const PLAIN = "bg-surface-raised/20 text-text-muted border-border-default/30";
+const SEVERITY_COLORS: Record<DeficiencySeverity, string> = {
+  critical: "bg-red-500/20 text-red-400 border-red-500/30",
+  high: "bg-orange-500/20 text-orange-400 border-orange-500/30",
+  medium: "bg-yellow-500/20 text-yellow-400 border-yellow-500/30",
+  low: "bg-blue-500/20 text-blue-400 border-blue-500/30",
+  info: PLAIN,
+};
+const STATUS_COLORS: Record<DeficiencyStatus, string> = {
+  open: "bg-red-500/20 text-red-400 border-red-500/30",
+  in_progress: "bg-blue-500/20 text-blue-400 border-blue-500/30",
+  resolved: "bg-green-500/20 text-green-400 border-green-500/30",
+  wont_fix: PLAIN,
+};
+const ICON_COLORS: Record<DeficiencySeverity, string> = {
+  critical: "text-red-400",
+  high: "text-red-400",
+  medium: "text-yellow-400",
+  low: "text-blue-400",
+  info: "text-blue-400",
+};
 
 interface DeficiencyCardProps {
   deficiency: Deficiency;
@@ -26,9 +60,73 @@ interface DeficiencyCardProps {
 
 export function DeficiencyCard({ deficiency }: DeficiencyCardProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const { severity, status, title } = deficiency;
+  const Chevron = isOpen ? ChevronUp : ChevronDown;
+
+  return (
+    <Collapsible open={isOpen} onOpenChange={setIsOpen}>
+      <div className="rounded-lg bg-surface-canvas/50 border border-border-subtle/30 hover:border-border-default/50 transition-colors">
+        <div
+          className="flex items-start gap-4 p-4 cursor-pointer"
+          // For the mouse. The keyboard has the title.
+          onClick={(event) => {
+            if (!(event.target as Element).closest("button"))
+              setIsOpen(!isOpen);
+          }}
+        >
+          <AlertTriangle
+            className={cn("mt-1 w-5 h-5 shrink-0", ICON_COLORS[severity])}
+          />
+          <div className="flex-1 min-w-0">
+            <div className="flex items-start justify-between gap-4 mb-2">
+              <h3 className="min-w-0 font-medium text-lg">
+                <CollapsibleTrigger className="rounded-sm break-words text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  {title}
+                </CollapsibleTrigger>
+              </h3>
+              <div className="flex items-center gap-2 shrink-0">
+                <Badge className={SEVERITY_COLORS[severity]}>
+                  {DEFICIENCY_SEVERITY_WORDS[severity]}
+                </Badge>
+                <Badge className={STATUS_COLORS[status]}>
+                  {DEFICIENCY_STATUS_WORDS[status]}
+                </Badge>
+                <Chevron className="w-4 h-4 text-text-muted" />
+              </div>
+            </div>
+            <p className="text-sm text-text-muted mb-2">
+              {deficiency.description}
+            </p>
+            <div className="flex items-center gap-4 text-xs text-text-muted">
+              {deficiency.state_name && (
+                <span>State: {deficiency.state_name}</span>
+              )}
+              <span>
+                Created:{" "}
+                {format(new Date(deficiency.created_at), "MMM dd, yyyy")}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <CollapsibleContent>
+          <div className="border-t border-border-subtle/30 p-4 space-y-4">
+            <StatusChoice deficiency={deficiency} />
+            <StepsToReproduce id={deficiency.id} />
+            <div className="border-t border-border-subtle/30 pt-2 text-right text-xs text-text-muted">
+              ID: {deficiency.id}
+            </div>
+          </div>
+        </CollapsibleContent>
+      </div>
+    </Collapsible>
+  );
+}
+
+function StatusChoice({ deficiency }: DeficiencyCardProps) {
   const updateDeficiency = useUpdateDeficiency();
 
-  const handleStatusChange = async (newStatus: Deficiency["status"]) => {
+  const handleStatusChange = async (newStatus: DeficiencyStatus) => {
     try {
       await updateDeficiency.mutateAsync({
         id: deficiency.id,
@@ -41,182 +139,62 @@ export function DeficiencyCard({ deficiency }: DeficiencyCardProps) {
     }
   };
 
-  const getSeverityColor = (severity: string) => {
-    switch (severity) {
-      case "critical":
-        return "bg-red-500/20 text-red-400 border-red-500/30";
-      case "high":
-        return "bg-orange-500/20 text-orange-400 border-orange-500/30";
-      case "medium":
-        return "bg-yellow-500/20 text-yellow-400 border-yellow-500/30";
-      case "low":
-        return "bg-blue-500/20 text-blue-400 border-blue-500/30";
-      default:
-        return "bg-surface-raised/20 text-text-muted border-border-default/30";
-    }
-  };
+  return (
+    <div className="flex items-center gap-4">
+      <p className="text-sm text-text-muted">Update Status:</p>
+      <Select
+        value={deficiency.status}
+        onValueChange={(value) => handleStatusChange(value as DeficiencyStatus)}
+      >
+        <SelectTrigger
+          aria-label={`Status of ${deficiency.title}`}
+          className="w-[180px] bg-surface-raised border-border-default"
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {Object.entries(DEFICIENCY_STATUS_WORDS).map(([value, word]) => (
+            <SelectItem key={value} value={value}>
+              {word}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case "open":
-        return "bg-red-500/20 text-red-400 border-red-500/30";
-      case "in_progress":
-        return "bg-blue-500/20 text-blue-400 border-blue-500/30";
-      case "resolved":
-        return "bg-green-500/20 text-green-400 border-green-500/30";
-      case "wont_fix":
-        return "bg-surface-raised/20 text-text-muted border-border-default/30";
-      default:
-        return "bg-surface-raised/20 text-text-muted border-border-default/30";
-    }
-  };
+/** Read when the card opens: a list of deficiencies leaves them out. */
+function StepsToReproduce({ id }: { id: string }) {
+  const read = useDeficiency(id);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const steps = read.data?.reproduction_steps;
 
   return (
-    <Collapsible open={isOpen} onOpenChange={setIsOpen}>
-      <div className="rounded-lg bg-surface-canvas/50 border border-border-subtle/30 hover:border-border-default/50 transition-colors">
-        {/* Header */}
-        <CollapsibleTrigger asChild>
-          <div className="flex items-start gap-4 p-4 cursor-pointer">
-            <div className="flex-shrink-0 mt-1">
-              <AlertTriangle
-                className={`w-5 h-5 ${
-                  deficiency.severity === "critical" ||
-                  deficiency.severity === "high"
-                    ? "text-red-400"
-                    : deficiency.severity === "medium"
-                      ? "text-yellow-400"
-                      : "text-blue-400"
-                }`}
-              />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-start justify-between gap-4 mb-2">
-                <h3 className="font-medium text-lg">{deficiency.title}</h3>
-                <div className="flex items-center gap-2 flex-shrink-0">
-                  <Badge className={getSeverityColor(deficiency.severity)}>
-                    {deficiency.severity}
-                  </Badge>
-                  <Badge className={getStatusColor(deficiency.status)}>
-                    {deficiency.status.replace("_", " ")}
-                  </Badge>
-                  {isOpen ? (
-                    <ChevronUp className="w-4 h-4 text-text-muted" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-text-muted" />
-                  )}
-                </div>
-              </div>
-              <p className="text-sm text-text-muted mb-2">
-                {deficiency.description}
-              </p>
-              <div className="flex items-center gap-4 text-xs text-text-muted">
-                {deficiency.state_name && (
-                  <span>State: {deficiency.state_name}</span>
-                )}
-                {deficiency.transition_from && deficiency.transition_to && (
-                  <span>
-                    Transition: {deficiency.transition_from} →{" "}
-                    {deficiency.transition_to}
-                  </span>
-                )}
-                <span>
-                  Created:{" "}
-                  {format(new Date(deficiency.created_at), "MMM dd, yyyy")}
-                </span>
-              </div>
-            </div>
-          </div>
-        </CollapsibleTrigger>
-
-        {/* Expanded Content */}
-        <CollapsibleContent>
-          <div className="border-t border-border-subtle/30 p-4 space-y-4">
-            {/* Status Update */}
-            <div className="flex items-center gap-4">
-              <p className="text-sm text-text-muted">Update Status:</p>
-              <Select
-                value={deficiency.status}
-                onValueChange={(value) =>
-                  handleStatusChange(value as Deficiency["status"])
-                }
-              >
-                <SelectTrigger className="w-[180px] bg-surface-raised border-border-default">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="open">Open</SelectItem>
-                  <SelectItem value="in_progress">In Progress</SelectItem>
-                  <SelectItem value="resolved">Resolved</SelectItem>
-                  <SelectItem value="wont_fix">Won&apos;t Fix</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* Expected vs Actual */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <h4 className="text-sm font-medium text-text-muted">
-                  Expected Behavior
-                </h4>
-                <div className="p-3 bg-green-500/10 border border-green-500/30 rounded text-sm">
-                  {deficiency.expected_behavior}
-                </div>
-              </div>
-              <div className="space-y-2">
-                <h4 className="text-sm font-medium text-text-muted">
-                  Actual Behavior
-                </h4>
-                <div className="p-3 bg-red-500/10 border border-red-500/30 rounded text-sm">
-                  {deficiency.actual_behavior}
-                </div>
-              </div>
-            </div>
-
-            {/* Reproduction Steps */}
-            {deficiency.reproduction_steps &&
-              deficiency.reproduction_steps.length > 0 && (
-                <div className="space-y-2">
-                  <h4 className="text-sm font-medium text-text-muted">
-                    Reproduction Steps
-                  </h4>
-                  <ol className="list-decimal list-inside space-y-1 text-sm text-text-muted">
-                    {deficiency.reproduction_steps.map((step, index) => (
-                      <li key={index}>{step}</li>
-                    ))}
-                  </ol>
-                </div>
-              )}
-
-            {/* Error Message */}
-            {deficiency.error_message && (
-              <div className="space-y-2">
-                <h4 className="text-sm font-medium text-text-muted">
-                  Error Message
-                </h4>
-                <div className="p-3 bg-red-500/10 border border-red-500/30 rounded text-sm font-mono text-red-400">
-                  {deficiency.error_message}
-                </div>
-              </div>
-            )}
-
-            {/* Additional Info */}
-            <div className="flex items-center justify-between text-xs text-text-muted pt-2 border-t border-border-subtle/30">
-              <div className="flex items-center gap-4">
-                {deficiency.assigned_to && (
-                  <span>Assigned to: {deficiency.assigned_to}</span>
-                )}
-                {deficiency.resolved_at && (
-                  <span>
-                    Resolved:{" "}
-                    {format(new Date(deficiency.resolved_at), "MMM dd, yyyy")}
-                  </span>
-                )}
-              </div>
-              <div>ID: {deficiency.id}</div>
-            </div>
-          </div>
-        </CollapsibleContent>
-      </div>
-    </Collapsible>
+    <div className="space-y-2">
+      <h4 ref={headingRef} className="text-sm font-medium text-text-muted">
+        Steps to reproduce
+      </h4>
+      <LoadFailureWithRetry
+        what="the steps to reproduce"
+        read={read}
+        focusAfterwards={headingRef}
+      />
+      {read.isLoading && (
+        <p role="status" className="text-sm text-text-muted">
+          Loading…
+        </p>
+      )}
+      {steps?.length === 0 && (
+        <p className="text-sm">No steps to reproduce were recorded.</p>
+      )}
+      {steps && steps.length > 0 && (
+        <ol className="list-decimal list-inside space-y-1 text-sm">
+          {steps.map((step, index) => (
+            <li key={index}>{step}</li>
+          ))}
+        </ol>
+      )}
+    </div>
   );
 }

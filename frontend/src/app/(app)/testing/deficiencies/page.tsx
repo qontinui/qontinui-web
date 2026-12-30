@@ -37,17 +37,19 @@ function DeficienciesPageContent() {
         </header>
 
         <main className="flex-1 overflow-y-auto p-6">
-          <div className="mb-6">
-            <p className="text-sm text-muted-foreground">
-              Track and manage deficiencies found during testing across all
-              projects
-            </p>
-          </div>
-
-          <DeficiencyList
-            projectId={projectId || undefined}
-            testRunId={testRunId || undefined}
-          />
+          {projectId === null ? (
+            <p>Choose a project to see its deficiencies.</p>
+          ) : (
+            <>
+              <p className="mb-6 text-sm text-muted-foreground">
+                Deficiencies of this project.
+              </p>
+              <DeficiencyList
+                projectId={projectId}
+                testRunId={testRunId || undefined}
+              />
+            </>
+          )}
         </main>
       </div>
     </RequireProject>

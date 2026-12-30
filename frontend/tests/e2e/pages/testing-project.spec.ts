@@ -135,16 +135,9 @@ test.describe("Project Testing - Deficiencies Page", () => {
     await page.goto(`/projects/${TEST_PROJECT_ID}/testing/deficiencies`);
     await page.waitForLoadState("domcontentloaded");
 
-    // Without a real backend, DeficiencyList stays in its loading state and the
-    // "Deficiencies" CardTitle never renders; the page-level description and
-    // loading indicator are the stable signals that the deficiencies UI mounted.
+    await expect(page.getByText("Deficiencies of this project.")).toBeVisible();
     await expect(
-      page
-        .getByText("Track and manage deficiencies found during testing")
-        .first()
-    ).toBeVisible();
-    await expect(
-      page.getByText("Loading deficiencies...").first()
+      page.getByRole("heading", { name: "Deficiencies", exact: true })
     ).toBeVisible();
   });
 
