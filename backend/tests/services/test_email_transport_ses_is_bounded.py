@@ -176,7 +176,7 @@ class TestTheSendDoesNotBlockTheEventLoop:
 
     @pytest.mark.asyncio
     async def test_it_calls_send_email_and_never_send_raw_email(self):
-        """The web task role is granted ``ses:SendEmail`` only. A raw-MIME
+        """The web IAM user is granted ``ses:SendEmail`` only. A raw-MIME
         path would be refused at IAM, so this pins the API actually used."""
         service = EmailTransportService()
         service.ses_client = MagicMock()

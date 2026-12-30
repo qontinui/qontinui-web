@@ -200,7 +200,8 @@ describe("MergeTrain.tsx is presentation-only", () => {
   // CI run (~900 test files sharing one runner) that I/O alone exceeded the
   // global 20s testTimeout (qontinui-web#2322, run 44850300403: the only red
   // in 18,184 tests). So the scan stops as soon as every export is found, and
-  // the test carries its own bound sized for a whole-tree read.
+  // the test carries its own bound, sized for a whole-tree read and above the
+  // local default.
   it(
     "exports nothing that no one renders",
     () => {

@@ -186,7 +186,7 @@ class Pull:
 class FetchContext:
     tenant_id: UUID
     #: The vault's value for this tenant+connector (``{}`` for an arm that
-    #: needs none, like the AWS task role). Never logged.
+    #: needs none, like the AWS ``task_role`` arm). Never logged.
     credential: dict[str, Any]
     #: The vendor's NON-secret ``connector_config``.
     config: dict[str, Any]

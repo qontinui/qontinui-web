@@ -105,7 +105,7 @@ describe("createTenant retry policy", () => {
     );
     // 429 does NOT use the exponential backoff: `handleRateLimitRetry` waits
     // `Retry-After` or a 60s default, so a regression here costs ~4 minutes.
-    // Advanced past that so a failure is a COUNT, not a 20s test timeout.
+    // Advanced past that so a failure is a COUNT, not a test timeout.
     await vi.advanceTimersByTimeAsync(300_000);
     await pending;
     expect(counter.calls()).toBe(1);

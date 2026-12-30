@@ -211,7 +211,7 @@ class EmailTransportService:
             # route already uses for the equally-synchronous Cognito calls
             # (`asyncio.to_thread(cognito_admin.resolve_identity_for_email, …)`).
             #
-            # `send_email` is the SES action the web task role is granted;
+            # `send_email` is the SES action the web IAM user is granted;
             # `SendRawEmail` is not, so this must never become `send_raw_email`.
             response = await asyncio.to_thread(
                 self.ses_client.send_email,  # type: ignore[union-attr]

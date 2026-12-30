@@ -153,7 +153,7 @@ class MemberAddedNoticeComposer(BaseEmailComposer):
             of treating the send as having happened.
 
         The shared ``EmailTransportService`` is the only path used, and not
-        merely for tidiness: the web task role is granted ``ses:SendEmail``
+        merely for tidiness: the web IAM user is granted ``ses:SendEmail``
         (what ``_send_via_ses_api`` calls) and not ``ses:SendRawEmail``, so a
         second, hand-rolled raw-MIME sender would be refused at IAM.
         """
