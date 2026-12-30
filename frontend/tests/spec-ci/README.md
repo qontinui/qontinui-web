@@ -29,7 +29,8 @@ npx tsx tests/spec-ci/run-spec-ci.ts \
 
 - a spec errored,
 - `minMatchRate < 0.8`,
-- `transitionPassRate < 0.999`,
+- `legacyTransitionPassRate < 0.999` (a transition that threw is reported but
+  does not gate yet; see below),
 - **any spec produced a critical browser console error** (the run-level
   console-error invariant, below),
 - **any spec produced a same-origin HTTP-5xx** (the server-error invariant,
@@ -39,6 +40,12 @@ npx tsx tests/spec-ci/run-spec-ci.ts \
   route — a critical console error, a same-origin HTTP-5xx, or a hard
   page-health failure — after the per-route baseline waivers
   (`crawl-baseline.ts`) are subtracted (see below).
+
+A transition the harness runs counts as attempted whether it passes, throws or
+misses an `activateStates` entry. `summary.transitions` holds the count and every
+failure, `summary.transitionPassRate` is passed / attempted, and the run lists the
+failures in its log, in a workflow warning and in the step summary
+(`transition-accounting.ts`).
 
 ## Console-error invariant
 
