@@ -5130,25 +5130,6 @@
       "version": 1
     },
     {
-      "logicalName": "fix-errors-button",
-      "selectors": [
-        {
-          "strategy": "search",
-          "value": {
-            "role": "button",
-            "textContent": "Fix Errors"
-          },
-          "priority": 0,
-          "confidence": 0.8
-        }
-      ],
-      "metadata": {
-        "component": "ErrorMonitor",
-        "description": "Fix Errors button is disabled when there are no unresolved error items"
-      },
-      "version": 1
-    },
-    {
       "logicalName": "unresolved-error-items",
       "selectors": [
         {
@@ -5162,7 +5143,7 @@
       ],
       "metadata": {
         "component": "ErrorMonitor",
-        "description": "Fix Errors button is disabled when there are no unresolved error items"
+        "description": "The number of unresolved errors is shown"
       },
       "version": 1
     },

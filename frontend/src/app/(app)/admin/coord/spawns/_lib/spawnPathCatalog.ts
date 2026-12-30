@@ -148,6 +148,35 @@ export const SERVED_PATH_WORDS: Readonly<Record<string, ServedPathWords>> = {
       "Sends the steward that owns a paged condition to make one pass before a person is paged.",
     enforcedBy: "coord",
   },
+  runner_error_triage: {
+    label: "Investigate runner errors",
+    summary:
+      "Starts a session that finds out why the runner app logged an error of its own, and ends it with a fix or an explanation.",
+    enforcedBy: "coord",
+  },
+  crew_task: {
+    label: "Crew task",
+    summary:
+      "Runs one task from a crew's board when no running member of the crew takes it.",
+    enforcedBy: "coord",
+  },
+  crew_review: {
+    label: "Crew review",
+    summary:
+      "Reviews a crew's finished task when no other running member of the crew can.",
+    enforcedBy: "coord",
+  },
+  crew_shepherd: {
+    label: "Crew pull requests",
+    summary:
+      "Takes care of a crew's pull requests that need attention and have nobody working on them.",
+    enforcedBy: "coord",
+  },
+  crew_distill: {
+    label: "Crew closing notes",
+    summary: "Keeps what a crew learned when the crew closes.",
+    enforcedBy: "coord",
+  },
   operator_spawn: {
     label: "Console launches",
     summary: "Sessions a person starts from the console's launch page.",

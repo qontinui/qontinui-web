@@ -210,14 +210,6 @@ export function createRunnerApi(target: RunnerTarget) {
         target,
         `/error-monitor/summary${taskRunId ? `?task_run_id=${taskRunId}` : ""}`
       ),
-    generateFixWorkflow: (taskRunId?: string, maxIterations?: number) =>
-      runnerFetch<unknown>(target, "/error-monitor/fix-workflow", {
-        method: "POST",
-        body: JSON.stringify({
-          task_run_id: taskRunId ?? null,
-          max_iterations: maxIterations ?? null,
-        }),
-      }),
 
     // Checks CRUD
     getChecks: () => runnerFetch<Check[]>(target, "/checks"),

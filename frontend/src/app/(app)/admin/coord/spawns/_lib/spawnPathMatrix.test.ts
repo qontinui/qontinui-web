@@ -141,16 +141,16 @@ describe("rows come from what coord serves", () => {
 
   it("counts the rows by kind: automatic, launched by a person, class switches, each machine's own", () => {
     const m = deriveSpawnPathMatrix(inputs());
-    // 10 automatic contract kinds + the post-merge follow-up; the console's
+    // 14 automatic contract kinds + the post-merge follow-up; the console's
     // launcher; the two seeded classes; the three runner paths.
     expect(m.counts).toEqual({
-      automatic: 11,
+      automatic: 15,
       person: 1,
       classes: 2,
       runner: 3,
     });
     expect(rowOf(m, "operator_spawn").startedByPerson).toBe(true);
-    expect(rowOf(m, "next_step_dispatch").startedByPerson).toBe(false);
+    expect(rowOf(m, "pr_fix_dispatch").startedByPerson).toBe(false);
   });
 
   it("gives a served standing kind this build has never heard of its own row, named by its token", () => {
@@ -264,7 +264,6 @@ describe("rows come from what coord serves", () => {
   it("orders the plan's paths first, the class switches after, the runner paths last", () => {
     const keys = deriveSpawnPathMatrix(inputs()).rows.map((r) => r.key);
     expect(keys.slice(0, 9)).toEqual([
-      "next_step_dispatch",
       "pr_fix_dispatch",
       "red_main_fix_dispatch",
       "admission_stall_fix_dispatch",
@@ -273,6 +272,7 @@ describe("rows come from what coord serves", () => {
       "post_merge_followup",
       "unit_continuation",
       "condition_autodispatch",
+      "operator_page_remediation",
     ]);
     expect(keys.slice(-3)).toEqual([
       "runner_stewards",
@@ -289,13 +289,13 @@ describe("a registry row reads the tenant default coord enforces", () => {
   const prefOff = () =>
     ok(
       effectiveBody({
-        next_step_dispatch: { enabled: false, source: "user_pref" },
+        pr_fix_dispatch: { enabled: false, source: "user_pref" },
       }).agents
     );
 
   it("shows the tenant default as the path's state, and the operator's own preference only beside it", () => {
     const m = deriveSpawnPathMatrix(inputs({ effective: prefOff() }));
-    const gate = gateOf(m, "next_step_dispatch", "registry:next_step_dispatch");
+    const gate = gateOf(m, "pr_fix_dispatch", "registry:pr_fix_dispatch");
     // Coord folds the defaults only: the tenant default (on) is enforced.
     expect(gate.effective.state).toBe("on");
     expect(gate.effective.text).toBe("On");
@@ -304,7 +304,7 @@ describe("a registry row reads the tenant default coord enforces", () => {
     expect(gate.preference?.title).toContain("does not switch this path");
     expect(gate.write).toEqual({
       door: "registry",
-      agentName: "next_step_dispatch",
+      agentName: "pr_fix_dispatch",
       current: true,
     });
   });
@@ -313,7 +313,7 @@ describe("a registry row reads the tenant default coord enforces", () => {
     const m = deriveSpawnPathMatrix(
       inputs({ effective: prefOff(), presenting: true })
     );
-    const gate = gateOf(m, "next_step_dispatch", "registry:next_step_dispatch");
+    const gate = gateOf(m, "pr_fix_dispatch", "registry:pr_fix_dispatch");
     expect(gate.effective.text).toBe("On");
     expect(gate.effective.title).toBe("Switched on for the whole project.");
     expect(gate.preference).toBeUndefined();
@@ -347,7 +347,7 @@ describe("a registry row reads the tenant default coord enforces", () => {
   it("falls back to the member's fold row only where it carries the default, when the raw rows did not answer", () => {
     const effective = effectiveBody({
       merge_shepherd: { enabled: false, source: "default" },
-      next_step_dispatch: { enabled: false, source: "user_pref" },
+      pr_fix_dispatch: { enabled: false, source: "user_pref" },
     });
     const m = deriveSpawnPathMatrix(
       inputs({
@@ -363,7 +363,7 @@ describe("a registry row reads the tenant default coord enforces", () => {
     // The default was not read from the raw rows: no switch is offered.
     expect(shepherd.write).toBeNull();
     // A preference row is not the default: UNKNOWN, saying so.
-    const next = gateOf(m, "next_step_dispatch", "registry:next_step_dispatch");
+    const next = gateOf(m, "pr_fix_dispatch", "registry:pr_fix_dispatch");
     expect(next.effective.state).toBe("unknown");
     expect(next.effective.title).toContain("HTTP 403");
     expect(next.effective.title).toContain("not the value coord enforces");
@@ -648,12 +648,10 @@ describe("each switch carries coord's own value", () => {
   it("reads a flag coord did not report as UNKNOWN, not off", () => {
     const m = deriveSpawnPathMatrix(
       inputs({
-        nextStep: ok(
-          nextStepBody({ next_step: { master_flag_enabled: null } })
-        ),
+        nextStep: ok(nextStepBody({ pr_fix: { master_flag_enabled: null } })),
       })
     );
-    const flag = gateOf(m, "next_step_dispatch", "flag:next_step");
+    const flag = gateOf(m, "pr_fix_dispatch", "flag:pr_fix");
     expect(flag.effective.state).toBe("unknown");
     expect(flag.effective.title).toContain("unknown, not off");
   });
@@ -1224,7 +1222,7 @@ describe("after a write, the read-back", () => {
     const m = deriveSpawnPathMatrix(
       inputs({
         nextStep: ok(
-          nextStepBody({ next_step: { autonomy_level: "guidance_only" } })
+          nextStepBody({ pr_fix: { autonomy_level: "guidance_only" } })
         ),
         mergeSettings: mergeSettingsRead(
           mergeSettingsBody(
@@ -1233,17 +1231,13 @@ describe("after a write, the read-back", () => {
           )
         ),
         writes: {
-          "autonomy:next_step": write({ asked: "auto_decide" }),
+          "autonomy:pr_fix": write({ asked: "auto_decide" }),
           "dial:auto_fix_pr": write({ asked: "off" }),
           "knob:auto_fix_red_main": write({ asked: "off" }),
         },
       })
     );
-    const autonomy = gateOf(
-      m,
-      "next_step_dispatch",
-      "autonomy:next_step"
-    ).effective;
+    const autonomy = gateOf(m, "pr_fix_dispatch", "autonomy:pr_fix").effective;
     expect(autonomy.readBack).toEqual({
       asked: "auto_decide",
       askedText: "Auto",
@@ -1345,7 +1339,7 @@ describe("presentation mode", () => {
         presenting: true,
         effective: ok(
           effectiveBody({
-            next_step_dispatch: { enabled: false, source: "user_pref" },
+            pr_fix_dispatch: { enabled: false, source: "user_pref" },
           }).agents
         ),
         nextStep: failed(
