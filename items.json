@@ -1,8 +1,8 @@
 {
  "schema": "lane-resolution-packet/1",
  "signed": [
-  "",
-  ""
+  "code-reviewer subagent of session bb6fa6d0-7f50-4bbb-841d-d71cd2e612d7",
+  "code-reviewer"
  ],
  "repo": "qontinui/qontinui-web",
  "onto": "60d681afcc7b4e6b9e8c2ab11dd225ac2abb6d0a",
@@ -220,7 +220,7 @@
    "resolved": "18352b3b461ae5f009b5979c6b2cbf08d76b8029"
   }
  ],
- "tools_commit": "unknown",
+ "tools_commit": "7c612442ddbed6c9c4e081082d6e7904114ace6f",
  "markers": [],
  "generated": {},
  "read_beside": {},
@@ -231,177 +231,36 @@
    "kind": "conflict",
    "stem": "2026-12-27-twin-map-row-for-real-user-observation",
    "path": "frontend/src/app/(app)/digital-twin/_components/CoverageMatrix.test.tsx",
-   "released_commit": "ec4a503af926dfde5a804f2d11d96b149ce161d0",
-   "resolved_commit": "0a834ff24f7d2f921280b0453dca9b217f508ef4",
-   "line": 331,
-   "above": "    it(\"is said beside the count while presenting\", () => {\n      present();\n      expect(live()).toHaveTextContent(\n",
-   "below": "      );\n    });\n\n",
-   "before": "        \"live observers responding (this tenant); 53 of 71 sub-spaces have no live probe here\"\n",
-   "landed": "        \"parts asked live gave a reading; 53 of 71 parts are not read live here\"\n",
-   "lane": "        \"live observers responding (this tenant); 54 of 72 sub-spaces have no live probe here\"\n",
-   "resolved": "        \"parts asked live gave a reading; 54 of 72 parts are not read live here\"\n",
-   "other_side": [
-    {
-     "commit": "d7bf7b1cb5ab4ea44ceadc50365d423c623af515",
-     "subject": "feat: say the digital twin page in plain words while presenting",
-     "pull_request": null,
-     "plans": [
-      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
-     ],
-     "side": "landed"
-    },
-    {
-     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
-     "subject": "fix: status words say what was read, not that a part is live",
-     "pull_request": null,
-     "plans": [
-      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
-     ],
-     "side": "landed"
-    }
-   ]
+   "commit": "0a834ff24f7d2f921280b0453dca9b217f508ef4",
+   "state": "accepted",
+   "test": "frontend/src/app/(app)/digital-twin/_components/CoverageMatrix.test.tsx::is said beside the count while presenting"
   },
   {
    "id": "09d893e02aadd39e",
    "kind": "outside",
    "stem": "2026-12-27-twin-map-row-for-real-user-observation",
    "path": "frontend/src/app/(app)/digital-twin/_lib/words/parts.ts",
-   "released_commit": "ec4a503af926dfde5a804f2d11d96b149ce161d0",
-   "resolved_commit": "0a834ff24f7d2f921280b0453dca9b217f508ef4",
-   "line": 273,
-   "above": "    sentence:\n      \"Whether finished work held up when it was checked again independently.\",\n  },\n",
-   "below": "  process_log: {\n    name: \"Event history\",\n    sentence:\n",
-   "before": "",
-   "landed": "",
-   "lane": "",
-   "resolved": "  observer_calibration: {\n    name: \"Accuracy of checks\",\n    sentence:\n      \"At least how often a change that passed its checks still failed for the people who use it.\",\n  },\n",
-   "other_side": [
-    {
-     "commit": "60d681afcc7b4e6b9e8c2ab11dd225ac2abb6d0a",
-     "subject": "feat(digital-twin): say the performance budgets part in plain words",
-     "pull_request": null,
-     "plans": [],
-     "side": "landed"
-    },
-    {
-     "commit": "cac732de25bb1630b223ffa238dbfec037cbaefd",
-     "subject": "fix: status words say what was read, not that a part is live",
-     "pull_request": null,
-     "plans": [
-      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
-     ],
-     "side": "landed"
-    },
-    {
-     "commit": "a87f4dba361fb7a3ecc990d9d551bc75f62ff18f",
-     "subject": "feat: give the digital twin page a typed vocabulary per view",
-     "pull_request": null,
-     "plans": [
-      "2026-12-24-digital-twin-presented-wording-and-catalogue-names"
-     ],
-     "side": "landed"
-    }
-   ]
+   "commit": "0a834ff24f7d2f921280b0453dca9b217f508ef4",
+   "state": "accepted",
+   "test": "frontend/src/app/(app)/digital-twin/page.presented-words.test.tsx::/digital-twin while presenting holds no internal word > on the Completeness tab"
   },
   {
    "id": "3d695fead491ce4a",
    "kind": "conflict",
    "stem": "2026-12-27-followup-qontinui-web-written-claims-twin-map-row",
    "path": "frontend/src/app/(app)/digital-twin/_components/CoverageMatrix.test.tsx",
-   "released_commit": "ceeb8620805a1b42448ad27acdd7102373a2b411",
-   "resolved_commit": "653193836e896868aab330acef96e62adcca8acb",
-   "line": 331,
-   "above": "    it(\"is said beside the count while presenting\", () => {\n      present();\n      expect(live()).toHaveTextContent(\n",
-   "below": "      );\n    });\n\n",
-   "before": "        \"live observers responding (this tenant); 54 of 72 sub-spaces have no live probe here\"\n",
-   "landed": "        \"parts asked live gave a reading; 54 of 72 parts are not read live here\"\n",
-   "lane": "        \"live observers responding (this tenant); 55 of 73 sub-spaces have no live probe here\"\n",
-   "resolved": "        \"parts asked live gave a reading; 55 of 73 parts are not read live here\"\n",
-   "other_side": [
-    {
-     "commit": "0a834ff24f7d2f921280b0453dca9b217f508ef4",
-     "subject": "feat(digital-twin): add the real-user observation row to the Twin map",
-     "pull_request": null,
-     "plans": [
-      "2026-12-27-twin-map-row-for-real-user-observation"
-     ],
-     "side": "earlier commit of this batch"
-    }
-   ]
+   "commit": "653193836e896868aab330acef96e62adcca8acb",
+   "state": "accepted",
+   "test": "frontend/src/app/(app)/digital-twin/_components/CoverageMatrix.test.tsx::is said beside the count while presenting"
   },
   {
    "id": "eef552e4a063c8f5",
    "kind": "conflict",
    "stem": "2026-12-27-twin-map-row-for-published-parity",
    "path": "frontend/src/app/(app)/digital-twin/_components/CoverageMatrix.test.tsx",
-   "released_commit": "1f679c396492a6bfc7769525d41511db537fc605",
-   "resolved_commit": "0fe86d59c2bbbc4fd2c672e2515bb442df5aa729",
-   "line": 331,
-   "above": "    it(\"is said beside the count while presenting\", () => {\n      present();\n      expect(live()).toHaveTextContent(\n",
-   "below": "      );\n    });\n\n",
-   "before": "        \"live observers responding (this tenant); 55 of 73 sub-spaces have no live probe here\"\n",
-   "landed": "        \"parts asked live gave a reading; 55 of 73 parts are not read live here\"\n",
-   "lane": "        \"live observers responding (this tenant); 56 of 74 sub-spaces have no live probe here\"\n",
-   "resolved": "        \"parts asked live gave a reading; 56 of 74 parts are not read live here\"\n",
-   "other_side": [
-    {
-     "commit": "653193836e896868aab330acef96e62adcca8acb",
-     "subject": "feat: add the written claims row to the Twin map",
-     "pull_request": null,
-     "plans": [
-      "2026-12-27-followup-qontinui-web-written-claims-twin-map-row"
-     ],
-     "side": "earlier commit of this batch"
-    }
-   ]
+   "commit": "0fe86d59c2bbbc4fd2c672e2515bb442df5aa729",
+   "state": "accepted",
+   "test": "frontend/src/app/(app)/digital-twin/_components/CoverageMatrix.test.tsx::is said beside the count while presenting"
   }
- ],
- "hints": {
-  "missing_lines": [
-   {
-    "file": "frontend/src/app/(app)/digital-twin/_components/CoverageMatrix.test.tsx",
-    "side": "original",
-    "line": "        \"live observers responding (this tenant); 56 of 74 sub-spaces have no live probe here\"",
-    "need": 1,
-    "have": 0
-   },
-   {
-    "file": "frontend/src/app/(app)/digital-twin/_components/CoverageMatrix.test.tsx",
-    "side": "main",
-    "line": "        \"parts asked live gave a reading; 53 of 71 parts are not read live here\"",
-    "need": 1,
-    "have": 0
-   },
-   {
-    "file": "frontend/src/app/(app)/digital-twin/_components/CoverageMatrix.test.tsx",
-    "side": "successor",
-    "line": "        \"parts asked live gave a reading; 56 of 74 parts are not read live here\"",
-    "why": "glue: a line neither side wrote"
-   }
-  ],
-  "test_guard": {
-   "state": "read",
-   "why": "",
-   "hits": [
-    {
-     "shape": 1,
-     "path": "frontend/src/app/(app)/digital-twin/_components/CoverageMatrix.test.tsx",
-     "key": "line:is said beside the count while presenting:\"live observers responding (this tenant); 56 of 74 sub-spaces have no live probe here\"",
-     "detail": "line added by #1 missing from test is said beside the count while presenting: \"live observers responding (this tenant); 56 of 74 sub-spaces have no live probe here\""
-    },
-    {
-     "shape": 2,
-     "path": "frontend/src/app/(app)/digital-twin/_components/CoverageMatrix.test.tsx",
-     "key": "line:is said beside the count while presenting:\"parts asked live gave a reading; 53 of 71 parts are not read live here\"",
-     "detail": "base line missing or changed in test is said beside the count while presenting: \"parts asked live gave a reading; 53 of 71 parts are not read live here\""
-    },
-    {
-     "shape": 2,
-     "path": "frontend/src/app/(app)/digital-twin/_components/CoverageMatrix.test.tsx",
-     "key": "added:is said beside the count while presenting:\"parts asked live gave a reading; 56 of 74 parts are not read live here\"",
-     "detail": "line no source wrote, and not an assertion, in is said beside the count while presenting: \"parts asked live gave a reading; 56 of 74 parts are not read live here\""
-    }
-   ]
-  }
- }
+ ]
 }

@@ -1,39 +1,39 @@
 {
  "schema": "lane-resolution-answers/1",
- "reviewer": "",
- "arm": "",
+ "reviewer": "code-reviewer subagent of session bb6fa6d0-7f50-4bbb-841d-d71cd2e612d7",
+ "arm": "code-reviewer",
  "answers": {
   "e5125b0cc7baa168": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The presented view says the count in plain words that state what was read, not that a part is live: 'parts asked live gave a reading; N of M parts are not read live here' (d7bf7b1cb, final words by cac732de2).",
+   "lane_needs": "The count moves by one, from 53 of 71 to 54 of 72, because ec4a503af adds the planned observer_calibration row, which is not read live.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "frontend/src/app/(app)/digital-twin/_components/CoverageMatrix.test.tsx::is said beside the count while presenting"
   },
   "09d893e02aadd39e": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "While presenting, no internal word may be on screen: the guard page.presented-words.test.tsx (d7bf7b1cb) looks for 'observer', and a part without an entry in PRESENTED_PARTS (a87f4dba3) is shown by its id in words, here 'observer calibration'.",
+   "lane_needs": "ec4a503af adds the planned observer_calibration row to the Twin map, which must stay on the page and say at least how often changes that passed their checks still failed for real users.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "frontend/src/app/(app)/digital-twin/page.presented-words.test.tsx::/digital-twin while presenting holds no internal word > on the Completeness tab"
   },
   "3d695fead491ce4a": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The presented view says the count in plain words that state what was read, not that a part is live: 'parts asked live gave a reading; N of M parts are not read live here' (d7bf7b1cb, final words by cac732de2); 0a834ff24 carries these words into this place.",
+   "lane_needs": "The count moves by one, from 54 of 72 to 55 of 73, because ceeb86208 adds the planned written_claims row, which is not read live.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "frontend/src/app/(app)/digital-twin/_components/CoverageMatrix.test.tsx::is said beside the count while presenting"
   },
   "eef552e4a063c8f5": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The presented view says the count in plain words that state what was read, not that a part is live: 'parts asked live gave a reading; N of M parts are not read live here' (d7bf7b1cb, final words by cac732de2); 653193836 carries these words into this place.",
+   "lane_needs": "The count moves by one, from 55 of 73 to 56 of 74, because 1f679c396 adds the planned published_parity row, which is not read live.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "frontend/src/app/(app)/digital-twin/_components/CoverageMatrix.test.tsx::is said beside the count while presenting"
   }
  }
 }
