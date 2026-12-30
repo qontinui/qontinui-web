@@ -133,16 +133,22 @@ function State({ data }: { data: StateNode["data"] }) {
 
 function Way({ source, target, data, markerEnd, ...ends }: EdgeProps<WayEdge>) {
   const { sourceX, sourceY, targetX, targetY } = ends;
-  // An arrow back to its own state goes round above it.
-  const top = sourceY - 90;
-  const [path, labelX, labelY] =
+  // An arrow back to its own state goes round above it, and one to a state
+  // further left goes round below, clear of the arrow that led from there.
+  const bend =
     source === target
-      ? [
-          `M ${sourceX} ${sourceY} C ${sourceX + 60} ${top}, ${targetX - 60} ${top}, ${targetX} ${targetY}`,
+      ? sourceY - 90
+      : targetX < sourceX
+        ? Math.max(sourceY, targetY) + 160
+        : null;
+  const [path, labelX, labelY] =
+    bend === null
+      ? getBezierPath(ends)
+      : [
+          `M ${sourceX} ${sourceY} C ${sourceX + 60} ${bend}, ${targetX - 60} ${bend}, ${targetX} ${targetY}`,
           (sourceX + targetX) / 2,
-          sourceY - 67,
-        ]
-      : getBezierPath(ends);
+          (sourceY + 6 * bend + targetY) / 8,
+        ];
   return (
     <>
       <BaseEdge
