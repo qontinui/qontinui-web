@@ -20,6 +20,9 @@ export interface StageTabProps {
   index: number;
   isActive: boolean;
   stepCount: number;
+  /** Says which model settings the stage has of its own; sets the mark when given. */
+  modelsTitle?: string;
+  buttonRef?: React.Ref<HTMLButtonElement>;
   onSelect: () => void;
   onRename: (name: string) => void;
   onRemove: () => void;
@@ -36,6 +39,8 @@ export function StageTab({
   index,
   isActive,
   stepCount,
+  modelsTitle,
+  buttonRef,
   onSelect,
   onRename,
   onRemove,
@@ -46,6 +51,7 @@ export function StageTab({
     <Popover>
       <PopoverTrigger asChild>
         <button
+          ref={buttonRef}
           className={`
             flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium
             transition-colors shrink-0
@@ -56,6 +62,7 @@ export function StageTab({
             }
           `}
           onClick={onSelect}
+          title={modelsTitle}
         >
           <span className="text-[10px] text-zinc-500">{index + 1}.</span>
           <span className="max-w-[120px] truncate">{name}</span>
@@ -65,6 +72,9 @@ export function StageTab({
           >
             {stepCount}
           </Badge>
+          {modelsTitle && (
+            <span className="size-1.5 rounded-full bg-purple-400" />
+          )}
         </button>
       </PopoverTrigger>
       <PopoverContent
@@ -126,6 +136,7 @@ function StageTabMenu({
             size="sm"
             className="h-6 px-1.5 text-xs flex-1"
             onClick={onMoveUp}
+            aria-label="Move stage earlier"
           >
             <ChevronUp className="size-3" />
           </Button>
@@ -136,6 +147,7 @@ function StageTabMenu({
             size="sm"
             className="h-6 px-1.5 text-xs flex-1"
             onClick={onMoveDown}
+            aria-label="Move stage later"
           >
             <ChevronDown className="size-3" />
           </Button>
@@ -145,6 +157,7 @@ function StageTabMenu({
           size="sm"
           className="h-6 px-1.5 text-xs text-red-400 hover:text-red-300 flex-1"
           onClick={onRemove}
+          aria-label="Remove stage"
         >
           <Trash2 className="size-3" />
         </Button>

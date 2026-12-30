@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -10,7 +11,6 @@ import { ConstraintOverridesEditor } from "./ConstraintOverridesEditor";
 import type { CustomSettingDef } from "@qontinui/workflow-utils";
 import {
   MODELS_BY_PROVIDER,
-  PROVIDER_OPTIONS,
   MODEL_OVERRIDE_PHASES,
   MODEL_PRESETS,
   detectPreset,
@@ -22,7 +22,13 @@ import type {
   LogSourceSelection,
   ModelOverrides,
 } from "@/types/unified-workflow";
-import { applyPhaseOverride, hasPhaseOverrides } from "../../phaseOverrides";
+import {
+  applyPhaseOverride,
+  applyPreset,
+  hasPhaseOverrides,
+  replaceProviderAndModel,
+} from "../../phaseOverrides";
+import { PhaseOverrideRows, ResetOverridesButton } from "../PhaseOverrideRows";
 import type { SettingRenderProps } from "./types";
 
 function NameInput({ workflow, updateWorkflow }: SettingRenderProps) {
@@ -341,11 +347,14 @@ function ResolvedModelPreview({ workflow }: SettingRenderProps) {
   );
 }
 
+const ALL_PHASES = MODEL_OVERRIDE_PHASES.map((phase) => phase.key);
+
 function PerPhaseModelSelect({ workflow, updateWorkflow }: SettingRenderProps) {
   const overrides: ModelOverrides =
     (workflow.modelOverrides as ModelOverrides) ?? {};
   const hasOverrides = hasPhaseOverrides(overrides);
   const currentPreset = detectPreset(overrides);
+  const presetSelect = useRef<HTMLSelectElement>(null);
 
   const updatePhaseOverride = (
     phaseKey: string,
@@ -358,11 +367,13 @@ function PerPhaseModelSelect({ workflow, updateWorkflow }: SettingRenderProps) {
     });
   };
 
-  const applyPreset = (presetId: string) => {
+  const choosePreset = (presetId: string) => {
     if (presetId === "custom") return;
     const preset = MODEL_PRESETS.find((p) => p.id === presetId);
     if (preset) {
-      updateWorkflow({ modelOverrides: preset.overrides });
+      updateWorkflow({
+        modelOverrides: applyPreset(overrides, preset.overrides),
+      });
     }
   };
 
@@ -384,8 +395,10 @@ function PerPhaseModelSelect({ workflow, updateWorkflow }: SettingRenderProps) {
         <div className="mt-2 space-y-2">
           <div className="flex items-center gap-2">
             <select
+              ref={presetSelect}
+              aria-label="Preset"
               value={currentPreset}
-              onChange={(e) => applyPreset(e.target.value)}
+              onChange={(e) => choosePreset(e.target.value)}
               className="flex-1 h-7 px-2 rounded bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] focus:outline-none focus:ring-1 focus:ring-zinc-600"
             >
               <option value="custom">Custom</option>
@@ -415,7 +428,13 @@ function PerPhaseModelSelect({ workflow, updateWorkflow }: SettingRenderProps) {
                     if (stored) {
                       const parsed = JSON.parse(stored);
                       if (parsed && typeof parsed === "object") {
-                        updateWorkflow({ modelOverrides: parsed });
+                        updateWorkflow({
+                          modelOverrides: replaceProviderAndModel(
+                            overrides,
+                            parsed,
+                            Object.keys(parsed)
+                          ),
+                        });
                       }
                     }
                   } catch {
@@ -423,19 +442,19 @@ function PerPhaseModelSelect({ workflow, updateWorkflow }: SettingRenderProps) {
                   }
                 }}
                 className="h-7 px-2 text-[11px] text-zinc-400 hover:text-blue-400 border border-zinc-700 rounded hover:border-blue-500/30 transition-colors"
-                title="Copy model overrides from the last AI generation run"
+                title="Set provider and model for the phases of the last AI generation run. Other phases stay as they are."
               >
                 From Generation
               </button>
             )}
             {hasOverrides && (
-              <button
-                type="button"
-                onClick={() => updateWorkflow({ modelOverrides: {} })}
+              <ResetOverridesButton
+                overrides={overrides}
+                phaseKeys={ALL_PHASES}
+                onReset={() => updateWorkflow({ modelOverrides: {} })}
+                nextFocus={presetSelect}
                 className="h-7 px-2 text-[11px] text-zinc-400 hover:text-red-400 border border-zinc-700 rounded hover:border-red-500/30 transition-colors"
-              >
-                Reset
-              </button>
+              />
             )}
           </div>
 
@@ -443,52 +462,13 @@ function PerPhaseModelSelect({ workflow, updateWorkflow }: SettingRenderProps) {
             Override provider/model per phase. Empty = inherit from
             workflow-level.
           </p>
-          {MODEL_OVERRIDE_PHASES.map((phase) => {
-            const cfg = overrides[phase.key as keyof ModelOverrides];
-            const provider = cfg?.provider ?? "";
-            const model = cfg?.model ?? "";
-            return (
-              <div key={phase.key} className="flex items-center gap-2">
-                <span
-                  className="text-[11px] text-zinc-400 w-24 flex-shrink-0 truncate"
-                  title={phase.label}
-                >
-                  {phase.label}
-                </span>
-                <select
-                  className="flex-1 h-7 px-2 rounded bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] focus:outline-none focus:ring-1 focus:ring-zinc-600"
-                  value={provider}
-                  onChange={(e) => {
-                    updatePhaseOverride(phase.key, "provider", e.target.value);
-                  }}
-                >
-                  <option value="">Inherit</option>
-                  {PROVIDER_OPTIONS.filter((p) => p.value !== "").map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-                {provider && MODELS_BY_PROVIDER[provider] ? (
-                  <select
-                    className="flex-1 h-7 px-2 rounded bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] focus:outline-none focus:ring-1 focus:ring-zinc-600"
-                    value={model}
-                    onChange={(e) =>
-                      updatePhaseOverride(phase.key, "model", e.target.value)
-                    }
-                  >
-                    {MODELS_BY_PROVIDER[provider]!.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <div className="flex-1" />
-                )}
-              </div>
-            );
-          })}
+          <PhaseOverrideRows
+            key={workflow.id}
+            overrides={overrides}
+            phaseKeys={ALL_PHASES}
+            size="regular"
+            onChange={updatePhaseOverride}
+          />
         </div>
       </CollapsibleContent>
     </Collapsible>

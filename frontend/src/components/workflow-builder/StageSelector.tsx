@@ -1,10 +1,17 @@
 "use client";
 
-import { Plus, Trash2, Layers } from "lucide-react";
+import { useRef, useState } from "react";
+import { Plus, Layers } from "lucide-react";
+import { AlertDialog, AlertDialogContent } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { useWorkflowBuilder } from "./WorkflowBuilderContext";
+import {
+  RemoveStageQuestion,
+  TurnOffStagesQuestion,
+} from "./_components/StageConfirmDialog";
 import { StageTab } from "./_components/StageTab";
 import { StageSettings } from "./_components/StageSettings";
+import { countSteps, describeStageModels } from "./stageSettings";
 
 /**
  * StageSelector -- renders a stage tab bar when the workflow has stages.
@@ -25,6 +32,15 @@ export function StageSelector() {
     updateWorkflow,
   } = useWorkflowBuilder();
 
+  /** What the dialog asks about: all stages, or one by id. */
+  const [asking, setAsking] = useState<
+    { action: "turn-off" } | { action: "remove"; stageId: string } | null
+  >(null);
+  // Where the focus goes when the dialog closes. The control that opened it may be gone.
+  const enableButton = useRef<HTMLButtonElement>(null);
+  const turnOffButton = useRef<HTMLButtonElement>(null);
+  const activeTab = useRef<HTMLButtonElement>(null);
+
   const stages = state.workflow.stages;
   const hasStages = stages && stages.length > 0;
 
@@ -32,6 +48,7 @@ export function StageSelector() {
     return (
       <div className="flex items-center gap-2 px-3 py-1.5 border-b border-zinc-800">
         <Button
+          ref={enableButton}
           variant="ghost"
           size="sm"
           className="h-7 text-xs text-zinc-400 hover:text-zinc-200"
@@ -44,6 +61,12 @@ export function StageSelector() {
     );
   }
 
+  const removeIndex =
+    asking?.action === "remove"
+      ? stages.findIndex((stage) => stage.id === asking.stageId)
+      : -1;
+  const stageToRemove = stages[removeIndex];
+
   return (
     <div className="border-b border-zinc-800">
       {/* Stage tabs */}
@@ -54,15 +77,12 @@ export function StageSelector() {
             name={stage.name}
             index={index}
             isActive={currentStageIndex === index}
-            stepCount={
-              (stage.setupSteps?.length ?? 0) +
-              (stage.verificationSteps?.length ?? 0) +
-              (stage.agenticSteps?.length ?? 0) +
-              (stage.completionSteps?.length ?? 0)
-            }
+            buttonRef={currentStageIndex === index ? activeTab : undefined}
+            stepCount={countSteps(stage)}
+            modelsTitle={describeStageModels(stage, state.workflow)}
             onSelect={() => selectStage(index)}
             onRename={(name) => updateStage(index, { name })}
-            onRemove={() => removeStage(index)}
+            onRemove={() => setAsking({ action: "remove", stageId: stage.id })}
             onMoveUp={index > 0 ? () => moveStage(index, "up") : undefined}
             onMoveDown={
               index < stages.length - 1
@@ -77,6 +97,7 @@ export function StageSelector() {
           size="sm"
           className="h-7 px-2 text-xs text-zinc-400 hover:text-zinc-200 shrink-0"
           onClick={() => addStage(`Stage ${stages.length + 1}`)}
+          aria-label="Add stage"
         >
           <Plus className="size-3" />
         </Button>
@@ -94,13 +115,13 @@ export function StageSelector() {
             />
           </label>
           <Button
+            ref={turnOffButton}
             variant="ghost"
             size="sm"
             className="h-6 px-1.5 text-[10px] text-zinc-500 hover:text-red-400"
-            onClick={disableStages}
-            title="Disable multi-stage (keeps Stage 1 steps)"
+            onClick={() => setAsking({ action: "turn-off" })}
           >
-            <Trash2 className="size-3" />
+            Turn off Multi-Stage
           </Button>
         </div>
       </div>
@@ -111,6 +132,39 @@ export function StageSelector() {
           stage={currentStage}
           onUpdate={(updates) => updateStage(currentStageIndex, updates)}
         />
+      )}
+
+      {/* Unmounted when closed, so no other question shows while it fades out. */}
+      {(asking?.action === "turn-off" || stageToRemove) && (
+        <AlertDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setAsking(null);
+          }}
+        >
+          <AlertDialogContent
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              const target = stageToRemove ? activeTab : turnOffButton;
+              (target.current ?? enableButton.current)?.focus();
+            }}
+          >
+            {stageToRemove ? (
+              <RemoveStageQuestion
+                workflow={state.workflow}
+                stage={stageToRemove}
+                isOnlyStage={stages.length === 1}
+                onConfirm={() => removeStage(removeIndex)}
+              />
+            ) : (
+              <TurnOffStagesQuestion
+                workflow={state.workflow}
+                stages={stages}
+                onConfirm={disableStages}
+              />
+            )}
+          </AlertDialogContent>
+        </AlertDialog>
       )}
     </div>
   );

@@ -1,17 +1,21 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Settings2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import type { ModelOverrides } from "@/types/unified-workflow";
 import {
   PROVIDER_OPTIONS,
   MODELS_BY_PROVIDER,
-  MODEL_OVERRIDE_PHASES,
   MODEL_PRESETS,
   detectPreset,
 } from "@qontinui/workflow-utils";
 import { useStagePhaseOverrides } from "../_hooks/useStagePhaseOverrides";
+import { applyPreset } from "../phaseOverrides";
+import { PhaseOverrideRows, ResetOverridesButton } from "./PhaseOverrideRows";
+
+/** The phases a stage always lists. */
+const STAGE_PHASES = ["setup", "agentic", "completion", "verification"];
 
 // ---------------------------------------------------------------------------
 // Props
@@ -21,6 +25,7 @@ export interface StageSettingsProps {
   // Accept the WorkflowStage shape (nullable provider/model/max_iterations)
   // directly so the caller doesn't need to re-map.
   stage: {
+    id?: string;
     description?: string;
     /** `null` = unlimited; a positive value caps the verification-agentic loop. */
     maxIterations?: number | null;
@@ -68,6 +73,7 @@ export function StageSettings({ stage, onUpdate }: StageSettingsProps) {
         <div className="mt-1.5 space-y-2">
           <StageBasicFields stage={stage} onUpdate={onUpdate} />
           <StagePhaseOverridesPanel
+            stageId={stage.id}
             stageOverrides={stageOverrides}
             hasPhaseOverrides={hasPhaseOverrides}
             onUpdate={onUpdate}
@@ -174,17 +180,20 @@ function StageBasicFields({
 // ---------------------------------------------------------------------------
 
 function StagePhaseOverridesPanel({
+  stageId,
   stageOverrides,
   hasPhaseOverrides,
   onUpdate,
 }: {
+  stageId: string | undefined;
   stageOverrides: ModelOverrides;
   hasPhaseOverrides: boolean;
   onUpdate: (updates: Record<string, unknown>) => void;
 }) {
   const [overridesExpanded, setOverridesExpanded] = useState(false);
+  const presetSelect = useRef<HTMLSelectElement>(null);
 
-  const { updatePhaseOverride } = useStagePhaseOverrides(
+  const { setOverrides, updatePhaseOverride } = useStagePhaseOverrides(
     stageOverrides,
     onUpdate
   );
@@ -212,6 +221,8 @@ function StagePhaseOverridesPanel({
           </p>
           <div className="flex items-center gap-1.5">
             <select
+              ref={presetSelect}
+              aria-label="Preset"
               value={detectPreset(stageOverrides)}
               onChange={(e) => {
                 if (e.target.value === "custom") return;
@@ -219,12 +230,7 @@ function StagePhaseOverridesPanel({
                   (p) => p.id === e.target.value
                 );
                 if (preset)
-                  onUpdate({
-                    modelOverrides:
-                      Object.keys(preset.overrides).length > 0
-                        ? preset.overrides
-                        : undefined,
-                  });
+                  setOverrides(applyPreset(stageOverrides, preset.overrides));
               }}
               className="flex-1 h-6 px-1.5 text-[10px] bg-zinc-800 border border-zinc-700 rounded text-zinc-200 focus:outline-none focus:ring-1 focus:ring-zinc-600"
             >
@@ -236,63 +242,22 @@ function StagePhaseOverridesPanel({
               ))}
             </select>
             {hasPhaseOverrides && (
-              <button
-                type="button"
-                onClick={() => onUpdate({ modelOverrides: undefined })}
+              <ResetOverridesButton
+                overrides={stageOverrides}
+                phaseKeys={STAGE_PHASES}
+                onReset={() => setOverrides({})}
+                nextFocus={presetSelect}
                 className="h-6 px-1.5 text-[10px] text-zinc-400 hover:text-red-400 border border-zinc-700 rounded"
-              >
-                Reset
-              </button>
+              />
             )}
           </div>
-          {MODEL_OVERRIDE_PHASES.filter((p) =>
-            ["setup", "agentic", "completion", "verification"].includes(p.key)
-          ).map((phase) => {
-            const cfg = stageOverrides[phase.key as keyof ModelOverrides];
-            const provider = cfg?.provider ?? "";
-            const model = cfg?.model ?? "";
-            return (
-              <div key={phase.key} className="flex items-center gap-1.5">
-                <span
-                  className="text-[10px] text-zinc-500 w-20 flex-shrink-0 truncate"
-                  title={phase.label}
-                >
-                  {phase.label}
-                </span>
-                <select
-                  value={provider}
-                  onChange={(e) => {
-                    updatePhaseOverride(phase.key, "provider", e.target.value);
-                  }}
-                  className="flex-1 h-6 px-1.5 text-[10px] bg-zinc-800 border border-zinc-700 rounded text-zinc-200 focus:outline-none focus:ring-1 focus:ring-zinc-600"
-                >
-                  <option value="">Inherit</option>
-                  {PROVIDER_OPTIONS.filter((p) => p.value !== "").map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-                {provider && MODELS_BY_PROVIDER[provider] ? (
-                  <select
-                    value={model}
-                    onChange={(e) =>
-                      updatePhaseOverride(phase.key, "model", e.target.value)
-                    }
-                    className="flex-1 h-6 px-1.5 text-[10px] bg-zinc-800 border border-zinc-700 rounded text-zinc-200 focus:outline-none focus:ring-1 focus:ring-zinc-600"
-                  >
-                    {MODELS_BY_PROVIDER[provider]!.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <div className="flex-1" />
-                )}
-              </div>
-            );
-          })}
+          <PhaseOverrideRows
+            key={stageId}
+            overrides={stageOverrides}
+            phaseKeys={STAGE_PHASES}
+            size="compact"
+            onChange={updatePhaseOverride}
+          />
         </div>
       )}
     </div>

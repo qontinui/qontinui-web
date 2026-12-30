@@ -2,10 +2,7 @@ import { useCallback, useMemo } from "react";
 import type { ModelOverrides } from "@/types/unified-workflow";
 import { applyPhaseOverride, hasPhaseOverrides } from "../phaseOverrides";
 
-/**
- * Manages per-phase model override state for a stage.
- * Encapsulates the logic for detecting, updating, and resetting phase-level overrides.
- */
+/** Reads and writes a stage's per-phase model overrides. An empty map is not sent. */
 export function useStagePhaseOverrides(
   stageOverridesRaw: ModelOverrides | undefined,
   onUpdate: (updates: Record<string, unknown>) => void
@@ -15,29 +12,25 @@ export function useStagePhaseOverrides(
     [stageOverridesRaw]
   );
 
-  const hasOverrides = useMemo(
-    () => hasPhaseOverrides(stageOverrides),
-    [stageOverrides]
-  );
-
-  const updatePhaseOverride = useCallback(
-    (phaseKey: string, field: "provider" | "model", value: string) => {
-      const next = applyPhaseOverride(stageOverrides, phaseKey, field, value);
+  const setOverrides = useCallback(
+    (next: ModelOverrides) => {
       onUpdate({
         modelOverrides: Object.keys(next).length > 0 ? next : undefined,
       });
     },
-    [stageOverrides, onUpdate]
+    [onUpdate]
   );
 
-  const resetOverrides = useCallback(() => {
-    onUpdate({ modelOverrides: undefined });
-  }, [onUpdate]);
+  const updatePhaseOverride = useCallback(
+    (phaseKey: string, field: "provider" | "model", value: string) =>
+      setOverrides(applyPhaseOverride(stageOverrides, phaseKey, field, value)),
+    [stageOverrides, setOverrides]
+  );
 
   return {
     stageOverrides,
-    hasPhaseOverrides: hasOverrides,
+    hasPhaseOverrides: hasPhaseOverrides(stageOverrides),
+    setOverrides,
     updatePhaseOverride,
-    resetOverrides,
   };
 }

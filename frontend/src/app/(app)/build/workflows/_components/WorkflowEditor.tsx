@@ -9,6 +9,7 @@ import { FlowControlPanel } from "@/components/workflow-builder/FlowControlPanel
 import { ConstraintsPanel } from "@/components/workflow-builder/constraints";
 import { ExecutionStatusPanel } from "@/components/workflow-builder/ExecutionStatusPanel";
 import { StageSelector } from "@/components/workflow-builder/StageSelector";
+import { overriddenPhases, phaseLabel } from "@/components/workflow-builder/phaseOverrides";
 import { AddStateStepsModal } from "@/components/workflow-builder/AddStateStepsModal";
 import { CurlImportDialog } from "@/components/workflow-builder/CurlImportDialog";
 import { GenerateFromStatesModal } from "@/components/workflow-builder/GenerateFromStatesModal";
@@ -54,6 +55,7 @@ export function WorkflowEditor({
 }) {
   const { state, addStep, saveWorkflow, exportWorkflow, importWorkflow, setWorkflow, updateWorkflow, hasUnsavedChanges, getActiveSteps } =
     useWorkflowBuilder();
+  const overridden = overriddenPhases(state.workflow.modelOverrides);
   const router = useRouter();
   const runnerTarget = useRunnerTarget();
   // Run is an execution affordance — gate it on runner connectivity. Save /
@@ -391,9 +393,16 @@ export function WorkflowEditor({
               setShowSettings(!showSettings);
               if (!showSettings) setShowConstraints(false);
             }}
-            title="Workflow settings"
+            title={
+              overridden.length > 0
+                ? `Workflow settings. Model overrides: ${overridden.map(phaseLabel).join(", ")}`
+                : "Workflow settings"
+            }
           >
             <Settings2 className="size-4" />
+            {overridden.length > 0 && (
+              <span className="size-1.5 rounded-full bg-purple-400" />
+            )}
           </Button>
         </div>
       </div>

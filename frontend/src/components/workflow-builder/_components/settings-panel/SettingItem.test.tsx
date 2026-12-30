@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import {
+  MODEL_PRESETS,
   PROVIDER_OPTIONS,
   WORKFLOW_SETTINGS_CONFIG,
 } from "@qontinui/workflow-utils";
@@ -89,4 +90,62 @@ describe("SettingItem", () => {
       expect(update.mock.calls).toEqual([[{ modelOverrides: {} }]]);
     }
   );
+
+  function renderPhases(modelOverrides: UnifiedWorkflow["modelOverrides"]) {
+    const update = renderSetting("model_overrides", { modelOverrides });
+    fireEvent.click(screen.getByText("Per-Phase Model Selection"));
+    return update;
+  }
+
+  it("shows a phase that has only a temperature and asks before a reset", () => {
+    const update = renderPhases({ agentic: { temperature: 0.2 } });
+    expect(screen.getByText("Also set: temperature 0.2")).toBeTruthy();
+    expect(screen.getAllByText("Custom").map((e) => e.tagName)).toContain(
+      "SPAN"
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(update).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Reset overrides" }));
+    expect(update.mock.calls).toEqual([[{ modelOverrides: {} }]]);
+  });
+
+  it("names the models of the Smart Routing preset", () => {
+    renderPhases(MODEL_PRESETS.find((p) => p.id === "smart")!.overrides);
+    expect(screen.getAllByText("Smart (auto-route by complexity)").length).toBe(
+      3
+    );
+    expect(document.body.textContent).not.toContain("__smart__");
+  });
+
+  it("keeps the temperature when a preset is chosen", () => {
+    const preset = MODEL_PRESETS[0]!;
+    const update = renderPhases({ agentic: { temperature: 0.2 } });
+    fireEvent.change(screen.getAllByRole("combobox")[0]!, {
+      target: { value: preset.id },
+    });
+    expect(update).toHaveBeenLastCalledWith({
+      modelOverrides: {
+        ...preset.overrides,
+        agentic: { ...preset.overrides.agentic, temperature: 0.2 },
+      },
+    });
+  });
+
+  it("copies only the phases of the last generation run", () => {
+    const investigation = { provider: "openai_api", model: "gpt-4o" };
+    const agentic = { provider: "claude_cli" };
+    localStorage.setItem(
+      "last-generation-model-overrides",
+      JSON.stringify({ investigation })
+    );
+    try {
+      const update = renderPhases({ agentic });
+      fireEvent.click(screen.getByRole("button", { name: "From Generation" }));
+      expect(update.mock.calls).toEqual([
+        [{ modelOverrides: { agentic, investigation } }],
+      ]);
+    } finally {
+      localStorage.removeItem("last-generation-model-overrides");
+    }
+  });
 });
