@@ -84,6 +84,7 @@ import {
   type SettleCriterion,
   type SettleRecord,
 } from "./settle-anchors";
+import { specQueryProblems } from "./criterion-keys";
 import { isRunnableSpecDoc } from "./spec-doc";
 import {
   failedTransitionsWarning,
@@ -1185,6 +1186,15 @@ async function evaluateSpec(
     error: null,
     durationMs: 0,
   };
+
+  // The matcher ignores a query key it does not know, so a misspelt one widens
+  // the query and its check passes on any page. Refuse the spec instead.
+  const queryProblems = specQueryProblems(spec.doc);
+  if (queryProblems.length > 0) {
+    result.error = `element queries the matcher does not fully read: ${queryProblems.join("; ")}`;
+    result.durationMs = Date.now() - started;
+    return result;
+  }
 
   try {
     // Reset the persisted project SELECTION before navigating so each spec is
