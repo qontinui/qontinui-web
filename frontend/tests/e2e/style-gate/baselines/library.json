@@ -1,82 +1,10 @@
 {
   "element_bboxes": {
-    "true": {
-      "x": 255,
-      "y": -1,
-      "w": 1,
-      "h": 1
-    },
-    "button-sessions-19": {
-      "x": 8,
-      "y": 1011,
-      "w": 239,
-      "h": 32
-    },
-    "button-pipeline-12": {
-      "x": 8,
-      "y": 640,
-      "w": 239,
-      "h": 32
-    },
-    "button-tour-17": {
-      "x": 8,
-      "y": 810,
-      "w": 239,
-      "h": 32
-    },
-    "button-merge": {
-      "x": 8,
-      "y": 878,
-      "w": 239,
-      "h": 32
-    },
-    "button-runners-23": {
-      "x": 8,
-      "y": 1178,
-      "w": 239,
-      "h": 32
-    },
-    "button-work": {
-      "x": 8,
-      "y": 844,
-      "w": 239,
-      "h": 32
-    },
-    "button-agent-registry-28": {
-      "x": 8,
-      "y": 1413,
-      "w": 239,
-      "h": 32
-    },
-    "heading-3-checks": {
-      "x": 1008,
-      "y": 119,
-      "w": 55,
+    "heading-3-shell-commands": {
+      "x": 349,
+      "y": 270,
+      "w": 131,
       "h": 20
-    },
-    "button-tenant-policy-29": {
-      "x": 8,
-      "y": 1447,
-      "w": 239,
-      "h": 32
-    },
-    "coord.tenant-switcher-new": {
-      "x": 211,
-      "y": 53,
-      "w": 36,
-      "h": 32
-    },
-    "button-timeline-2": {
-      "x": 8,
-      "y": 238,
-      "w": 239,
-      "h": 32
-    },
-    "link-checks-0-verification-checks-a-2": {
-      "x": 939,
-      "y": 77,
-      "w": 317,
-      "h": 139
     },
     "heading-3-playwright-tests": {
       "x": 349,
@@ -84,201 +12,9 @@
       "w": 130,
       "h": 20
     },
-    "button-pull-requests-13": {
+    "button-dev-ops": {
       "x": 8,
-      "y": 674,
-      "w": 239,
-      "h": 32
-    },
-    "button-claims-22": {
-      "x": 8,
-      "y": 1113,
-      "w": 239,
-      "h": 32
-    },
-    "button-model-costs-31": {
-      "x": 8,
-      "y": 1546,
-      "w": 239,
-      "h": 32
-    },
-    "content-paragraph-reusable-prompt-snip-0": {
-      "x": 1008,
-      "y": 294,
-      "w": 203,
-      "h": 32
-    },
-    "button-gates-14": {
-      "x": 8,
-      "y": 708,
-      "w": 239,
-      "h": 32
-    },
-    "button-design-references-30": {
-      "x": 8,
-      "y": 1512,
-      "w": 239,
-      "h": 32
-    },
-    "button-download-runner-26": {
-      "x": 8,
-      "y": 1314,
-      "w": 239,
-      "h": 32
-    },
-    "img-qontinui-2": {
-      "x": 8,
-      "y": 8,
-      "w": 24,
-      "h": 28
-    },
-    "button-costs-3": {
-      "x": 8,
-      "y": 272,
-      "w": 239,
-      "h": 32
-    },
-    "radix-_r_8_": {
-      "x": 8,
-      "y": 712,
-      "w": 239,
-      "h": 44
-    },
-    "coord.tenant-switcher-trigger": {
-      "x": 8,
-      "y": 51,
-      "w": 199,
-      "h": 36
-    },
-    "link-shell-commands-0-reusable-shel-3": {
-      "x": 280,
-      "y": 228,
-      "w": 317,
-      "h": 139
-    },
-    "button-environments-24": {
-      "x": 8,
-      "y": 1246,
-      "w": 239,
-      "h": 32
-    },
-    "button-objectives-1": {
-      "x": 8,
-      "y": 204,
-      "w": 239,
-      "h": 32
-    },
-    "content-paragraph-ai-context-documents-0": {
-      "x": 678,
-      "y": 294,
-      "w": 204,
-      "h": 32
-    },
-    "button-diagrams-6": {
-      "x": 8,
-      "y": 374,
-      "w": 239,
-      "h": 32
-    },
-    "button-action-items-16": {
-      "x": 8,
-      "y": 776,
-      "w": 239,
-      "h": 32
-    },
-    "button-session-repository-20": {
-      "x": 8,
-      "y": 1045,
-      "w": 239,
-      "h": 32
-    },
-    "button-settings": {
-      "x": 8,
-      "y": 1611,
-      "w": 239,
-      "h": 32
-    },
-    "button-digital-twin-25": {
-      "x": 8,
-      "y": 1280,
-      "w": 239,
-      "h": 32
-    },
-    "button-team-4": {
-      "x": 8,
-      "y": 306,
-      "w": 239,
-      "h": 32
-    },
-    "heading-1-step-library": {
-      "x": 280,
-      "y": 12,
-      "w": 125,
-      "h": 28
-    },
-    "heading-3-prompt-snippets": {
-      "x": 1008,
-      "y": 270,
-      "w": 132,
-      "h": 20
-    },
-    "shell.runner-status": {
-      "x": 8,
-      "y": 760,
-      "w": 203,
-      "h": 32
-    },
-    "button-generator-eval-dev-10": {
-      "x": 8,
-      "y": 541,
-      "w": 239,
-      "h": 32
-    },
-    "heading-3-shell-commands": {
-      "x": 349,
-      "y": 270,
-      "w": 131,
-      "h": 20
-    },
-    "heading-3-contexts": {
-      "x": 678,
-      "y": 270,
-      "w": 70,
-      "h": 20
-    },
-    "button-documents-7": {
-      "x": 8,
-      "y": 408,
-      "w": 239,
-      "h": 32
-    },
-    "button-summary-0": {
-      "x": 8,
-      "y": 170,
-      "w": 239,
-      "h": 32
-    },
-    "button-help-32": {
-      "x": 8,
-      "y": 1645,
-      "w": 239,
-      "h": 32
-    },
-    "button-home-11": {
-      "x": 8,
-      "y": 606,
-      "w": 239,
-      "h": 32
-    },
-    "button-125-mb": {
-      "x": 8,
-      "y": 766,
-      "w": 60,
-      "h": 26
-    },
-    "button-slides-9": {
-      "x": 8,
-      "y": 476,
+      "y": 1208,
       "w": 239,
       "h": 32
     },
@@ -288,99 +24,15 @@
       "w": 203,
       "h": 32
     },
-    "button-search-k": {
-      "x": 8,
-      "y": 102,
-      "w": 239,
-      "h": 32
-    },
-    "coord.tenant-switcher": {
-      "x": 8,
-      "y": 51,
-      "w": 239,
-      "h": 36
-    },
-    "link-contexts-0-ai-context-document-4": {
-      "x": 609,
-      "y": 228,
-      "w": 318,
-      "h": 139
-    },
-    "link-prompt-snippets-0-reusable-pro-5": {
-      "x": 939,
-      "y": 228,
-      "w": 317,
-      "h": 139
-    },
-    "span-loading-runners": {
-      "x": 16,
-      "y": 772,
-      "w": 8,
-      "h": 8
-    },
-    "button-intent": {
-      "x": 8,
-      "y": 912,
-      "w": 239,
-      "h": 32
-    },
-    "link-tests-0-automated-tests-includ-1": {
-      "x": 609,
-      "y": 77,
-      "w": 318,
-      "h": 139
-    },
-    "button-dev-ops": {
-      "x": 8,
-      "y": 1212,
-      "w": 239,
-      "h": 32
-    },
-    "button-members-27": {
-      "x": 8,
-      "y": 1379,
-      "w": 239,
-      "h": 32
-    },
-    "link-playwright-tests-0-playwright--0": {
-      "x": 280,
-      "y": 77,
-      "w": 317,
-      "h": 139
-    },
-    "shell.sidebar-collapse-toggle": {
-      "x": 215,
-      "y": 760,
-      "w": 32,
-      "h": 32
-    },
-    "co-pilot-active-state": {
-      "x": 255,
-      "y": -1,
-      "w": 1,
-      "h": 1
-    },
     "button-risks-decisions-5": {
       "x": 8,
-      "y": 340,
+      "y": 336,
       "w": 239,
       "h": 32
     },
-    "button-commits-21": {
+    "button-slides-9": {
       "x": 8,
-      "y": 1079,
-      "w": 239,
-      "h": 32
-    },
-    "heading-3-tests": {
-      "x": 678,
-      "y": 119,
-      "w": 41,
-      "h": 20
-    },
-    "button-notifications-15": {
-      "x": 8,
-      "y": 742,
+      "y": 472,
       "w": 239,
       "h": 32
     },
@@ -390,36 +42,384 @@
       "w": 203,
       "h": 32
     },
-    "content-paragraph-automated-tests-incl-0": {
-      "x": 678,
-      "y": 143,
-      "w": 204,
-      "h": 32
-    },
-    "button-wiki-8": {
-      "x": 8,
-      "y": 442,
-      "w": 239,
-      "h": 32
-    },
-    "button-regression-tests-18": {
-      "x": 8,
-      "y": 946,
-      "w": 239,
-      "h": 32
-    },
     "content-paragraph-verification-checks-0": {
       "x": 1008,
       "y": 143,
       "w": 203,
       "h": 32
     },
+    "link-shell-commands-0-reusable-shel-3": {
+      "x": 280,
+      "y": 228,
+      "w": 317,
+      "h": 139
+    },
+    "button-tenant-policy-29": {
+      "x": 8,
+      "y": 1443,
+      "w": 239,
+      "h": 32
+    },
+    "heading-3-checks": {
+      "x": 1008,
+      "y": 119,
+      "w": 55,
+      "h": 20
+    },
+    "button-diagrams-6": {
+      "x": 8,
+      "y": 370,
+      "w": 239,
+      "h": 32
+    },
+    "button-action-items-16": {
+      "x": 8,
+      "y": 772,
+      "w": 239,
+      "h": 32
+    },
+    "button-design-references-30": {
+      "x": 8,
+      "y": 1508,
+      "w": 239,
+      "h": 32
+    },
+    "button-environments-24": {
+      "x": 8,
+      "y": 1242,
+      "w": 239,
+      "h": 32
+    },
+    "coord.tenant-switcher-trigger": {
+      "x": 8,
+      "y": 51,
+      "w": 199,
+      "h": 32
+    },
+    "button-intent": {
+      "x": 8,
+      "y": 908,
+      "w": 239,
+      "h": 32
+    },
+    "radix-_r_e_": {
+      "x": 8,
+      "y": 712,
+      "w": 239,
+      "h": 44
+    },
     "shell.sidebar-footer-status": {
       "x": 8,
       "y": 760,
       "w": 239,
       "h": 32
+    },
+    "content-paragraph-reusable-prompt-snip-0": {
+      "x": 1008,
+      "y": 294,
+      "w": 203,
+      "h": 32
+    },
+    "heading-1-step-library": {
+      "x": 280,
+      "y": 12,
+      "w": 125,
+      "h": 28
+    },
+    "button-objectives-1": {
+      "x": 8,
+      "y": 200,
+      "w": 239,
+      "h": 32
+    },
+    "button-commits-21": {
+      "x": 8,
+      "y": 1075,
+      "w": 239,
+      "h": 32
+    },
+    "button-settings": {
+      "x": 8,
+      "y": 1607,
+      "w": 239,
+      "h": 32
+    },
+    "button-regression-tests-18": {
+      "x": 8,
+      "y": 942,
+      "w": 239,
+      "h": 32
+    },
+    "heading-3-tests": {
+      "x": 678,
+      "y": 119,
+      "w": 41,
+      "h": 20
+    },
+    "coord.tenant-switcher": {
+      "x": 8,
+      "y": 51,
+      "w": 239,
+      "h": 32
+    },
+    "button-sessions-19": {
+      "x": 8,
+      "y": 1007,
+      "w": 239,
+      "h": 32
+    },
+    "button-digital-twin-25": {
+      "x": 8,
+      "y": 1276,
+      "w": 239,
+      "h": 32
+    },
+    "content-paragraph-automated-tests-incl-0": {
+      "x": 678,
+      "y": 143,
+      "w": 204,
+      "h": 32
+    },
+    "button-notifications-15": {
+      "x": 8,
+      "y": 738,
+      "w": 239,
+      "h": 32
+    },
+    "button-home-11": {
+      "x": 8,
+      "y": 602,
+      "w": 239,
+      "h": 32
+    },
+    "button-costs-3": {
+      "x": 8,
+      "y": 268,
+      "w": 239,
+      "h": 32
+    },
+    "true": {
+      "x": 255,
+      "y": -1,
+      "w": 1,
+      "h": 1
+    },
+    "button-session-repository-20": {
+      "x": 8,
+      "y": 1041,
+      "w": 239,
+      "h": 32
+    },
+    "link-tests-0-automated-tests-includ-1": {
+      "x": 609,
+      "y": 77,
+      "w": 318,
+      "h": 139
+    },
+    "link-prompt-snippets-0-reusable-pro-5": {
+      "x": 939,
+      "y": 228,
+      "w": 317,
+      "h": 139
+    },
+    "button-model-costs-31": {
+      "x": 8,
+      "y": 1542,
+      "w": 239,
+      "h": 32
+    },
+    "button-timeline-2": {
+      "x": 8,
+      "y": 234,
+      "w": 239,
+      "h": 32
+    },
+    "button-members-27": {
+      "x": 8,
+      "y": 1375,
+      "w": 239,
+      "h": 32
+    },
+    "link-checks-0-verification-checks-a-2": {
+      "x": 939,
+      "y": 77,
+      "w": 317,
+      "h": 139
+    },
+    "button-gates-14": {
+      "x": 8,
+      "y": 704,
+      "w": 239,
+      "h": 32
+    },
+    "button-search-k": {
+      "x": 8,
+      "y": 98,
+      "w": 239,
+      "h": 32
+    },
+    "img-qontinui-2": {
+      "x": 8,
+      "y": 8,
+      "w": 24,
+      "h": 28
+    },
+    "button-documents-7": {
+      "x": 8,
+      "y": 404,
+      "w": 239,
+      "h": 32
+    },
+    "heading-3-prompt-snippets": {
+      "x": 1008,
+      "y": 270,
+      "w": 132,
+      "h": 20
+    },
+    "button-125-mb": {
+      "x": 8,
+      "y": 766,
+      "w": 60,
+      "h": 26
+    },
+    "button-team-4": {
+      "x": 8,
+      "y": 302,
+      "w": 239,
+      "h": 32
+    },
+    "shell.sidebar-collapse-toggle": {
+      "x": 215,
+      "y": 760,
+      "w": 32,
+      "h": 32
+    },
+    "button-generator-eval-dev-10": {
+      "x": 8,
+      "y": 537,
+      "w": 239,
+      "h": 32
+    },
+    "button-summary-0": {
+      "x": 8,
+      "y": 166,
+      "w": 239,
+      "h": 32
+    },
+    "button-claims-22": {
+      "x": 8,
+      "y": 1109,
+      "w": 239,
+      "h": 32
+    },
+    "button-help-32": {
+      "x": 8,
+      "y": 1641,
+      "w": 239,
+      "h": 32
+    },
+    "co-pilot-active-state": {
+      "x": 255,
+      "y": -1,
+      "w": 1,
+      "h": 1
+    },
+    "link-playwright-tests-0-playwright--0": {
+      "x": 280,
+      "y": 77,
+      "w": 317,
+      "h": 139
+    },
+    "button-tour-17": {
+      "x": 8,
+      "y": 806,
+      "w": 239,
+      "h": 32
+    },
+    "content-paragraph-ai-context-documents-0": {
+      "x": 678,
+      "y": 294,
+      "w": 204,
+      "h": 32
+    },
+    "button-wiki-8": {
+      "x": 8,
+      "y": 438,
+      "w": 239,
+      "h": 32
+    },
+    "heading-3-contexts": {
+      "x": 678,
+      "y": 270,
+      "w": 70,
+      "h": 20
+    },
+    "button-runners-23": {
+      "x": 8,
+      "y": 1174,
+      "w": 239,
+      "h": 32
+    },
+    "coord.tenant-switcher-new": {
+      "x": 211,
+      "y": 51,
+      "w": 36,
+      "h": 32
+    },
+    "button-merge": {
+      "x": 8,
+      "y": 874,
+      "w": 239,
+      "h": 32
+    },
+    "span-loading-runners": {
+      "x": 16,
+      "y": 772,
+      "w": 8,
+      "h": 8
+    },
+    "button-pipeline-12": {
+      "x": 8,
+      "y": 636,
+      "w": 239,
+      "h": 32
+    },
+    "button-download-runner-26": {
+      "x": 8,
+      "y": 1310,
+      "w": 239,
+      "h": 32
+    },
+    "button-work": {
+      "x": 8,
+      "y": 840,
+      "w": 239,
+      "h": 32
+    },
+    "button-agent-registry-28": {
+      "x": 8,
+      "y": 1409,
+      "w": 239,
+      "h": 32
+    },
+    "link-contexts-0-ai-context-document-4": {
+      "x": 609,
+      "y": 228,
+      "w": 318,
+      "h": 139
+    },
+    "button-pull-requests-13": {
+      "x": 8,
+      "y": 670,
+      "w": 239,
+      "h": 32
+    },
+    "shell.runner-status": {
+      "x": 8,
+      "y": 760,
+      "w": 203,
+      "h": 32
     }
   },
-  "snapshot_id": "ubs2_1z_1z_649bd4bd664c32cf_723a48e625e3932d"
+  "snapshot_id": "ubs2_1z_1z_ba6aa254664170d6_094b9b6a53edcce7"
 }
