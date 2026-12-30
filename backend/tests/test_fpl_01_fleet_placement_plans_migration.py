@@ -14,6 +14,7 @@ import ast
 import re
 from pathlib import Path
 
+from tests._alembic_harness import statement_shape
 from tests._index_revision import assert_revision_wiring
 
 _REVISION_ID = "fpl_01"
@@ -56,21 +57,15 @@ def _function(name: str) -> ast.FunctionDef:
 
 
 def _sql(fn_name: str) -> str:
-    fn = _function(fn_name)
-    doc = ast.get_docstring(fn)
-    return "\n".join(
-        node.value
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value != doc
-    )
+    return "\n".join(statement_shape(_function(fn_name)))
 
 
 def _column_decl(col: str) -> str:
-    m = re.search(rf"^\s*{col}\s+([^\n]+)", _sql("upgrade"), re.M)
+    # The table's own statement: an index names columns after a comma too.
+    create = statement_shape(_function("upgrade"))[0]
+    m = re.search(rf"[(,]\s*{col}\s+([^,\n]+)", create)
     assert m, f"column {col} missing from CREATE TABLE"
-    return m.group(1).strip().rstrip(",").upper()
+    return m.group(1).strip().upper()
 
 
 def test_revision_ids_are_wired_and_the_parent_is_a_real_sibling() -> None:

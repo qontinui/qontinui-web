@@ -39,6 +39,7 @@ from tests._alembic_harness import (
     column_info,
     ephemeral_database,
     run_alembic,
+    statement_shape,
 )
 from tests._index_revision import assert_revision_wiring
 
@@ -80,14 +81,7 @@ def _function(name: str) -> ast.FunctionDef:
 
 
 def _sql(fn: ast.FunctionDef) -> str:
-    doc = ast.get_docstring(fn, clean=False)
-    return "\n".join(
-        node.value
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value != doc
-    )
+    return "\n".join(statement_shape(fn))
 
 
 # ---------------------------------------------------------------------------

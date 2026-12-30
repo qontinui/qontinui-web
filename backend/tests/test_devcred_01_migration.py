@@ -22,6 +22,7 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     column_info,
+    declared_parent_revision_id,
     ephemeral_database,
     index_exists,
     load_revision_module,
@@ -38,16 +39,20 @@ _needs_pg = pytest.mark.skipif(
 )
 
 
+def _revision_path() -> Path:
+    return _VERSIONS / f"{_REVISION}.py"
+
+
 def _module():
-    path: Path = _VERSIONS / f"{_REVISION}.py"
-    return load_revision_module(path, f"_test_{_REVISION}")
+    return load_revision_module(_revision_path(), f"_test_{_REVISION}")
 
 
 def test_the_revision_is_wired_to_one_real_parent() -> None:
     module = _module()
     assert module.revision == _REVISION
-    parent = module.down_revision
-    assert isinstance(parent, str) and parent
+    parent = declared_parent_revision_id(
+        _revision_path().read_text(encoding="utf-8"), _revision_path().name
+    )
     assert any(
         f'revision: str = "{parent}"' in p.read_text(encoding="utf-8")
         or f'revision = "{parent}"' in p.read_text(encoding="utf-8")

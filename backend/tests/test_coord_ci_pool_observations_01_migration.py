@@ -50,6 +50,7 @@ from tests._alembic_harness import (
     column_comment,
     comment_body_from_source,
     ephemeral_database,
+    executed_sql,
     primary_key,
     run_alembic,
     scalar,
@@ -181,10 +182,10 @@ def test_no_tenant_or_required_column_is_declared() -> None:
     # The plan resolved both at vet: tenancy scopes through coord.tenant_repos
     # at read time, and required is derived at read time. A column for either
     # would be a second source of truth.
-    shape = statement_shape(_function(_tree(), "upgrade"))
-    [create] = [sql for sql in shape if sql.startswith("CREATE TABLE")]
+    # Verbatim: a column can also follow a SQL comment line.
+    [create] = [s for s in executed_sql(_revision_path()) if "CREATE TABLE" in s]
     assert not re.search(r"\btenant_id\b", create)
-    assert not re.search(r"[(,]\s*required\b", create)
+    assert not re.search(r"(?:^|[(,])\s*required\b", create, re.M)
 
 
 # ---------------------------------------------------------------------------

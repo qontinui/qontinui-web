@@ -66,6 +66,7 @@ from tests._alembic_harness import (
     column_comment,
     column_info,
     comment_body_from_source,
+    declared_parent_revision_id,
     ephemeral_database,
     load_revision_module,
     run_alembic,
@@ -822,8 +823,9 @@ def _assert_absent(engine: Engine) -> None:
 def test_revision_is_wired_to_one_real_parent() -> None:
     module = _module()
     assert module.revision == _REVISION_ID
-    parent = module.down_revision
-    assert isinstance(parent, str) and parent
+    parent = declared_parent_revision_id(
+        _revision_path().read_text(encoding="utf-8"), _REVISION_FILENAME
+    )
     doc = ast.get_docstring(ast.parse(_revision_path().read_text(encoding="utf-8")))
     assert f"Revision ID: {_REVISION_ID}" in (doc or "")
     assert f"Revises: {parent}" in (doc or "")
@@ -879,8 +881,9 @@ def test_downgrade_runs_exactly_the_expected_statements() -> None:
 @_needs_pg
 def test_merge_capture_01_creates_the_stores_and_enforces_the_contract() -> None:
     with ephemeral_database(admin_database_url(), "mcap01") as (engine, url):
-        parent = _module().down_revision
-        assert isinstance(parent, str)
+        parent = declared_parent_revision_id(
+            _revision_path().read_text(encoding="utf-8"), _REVISION_FILENAME
+        )
         run_alembic(backend_root(), url, "upgrade", parent)
         jobs_before = _jobs_shape(engine)
         run_alembic(backend_root(), url, "upgrade", _REVISION_ID)

@@ -28,6 +28,7 @@ from tests._alembic_harness import (
     column_info,
     ephemeral_database,
     run_alembic,
+    statement_shape,
 )
 
 _REVISION_ID = "coord_claude_acct_usage_03"
@@ -68,18 +69,7 @@ def _module_assignment(name: str) -> object:
 
 
 def _sql(fn_name: str) -> str:
-    """Every string constant in the function except its docstring, joined and
-    whitespace-collapsed so the assertions do not depend on line layout."""
-    fn = _function(fn_name)
-    doc = ast.get_docstring(fn)
-    parts = [
-        node.value
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value != doc
-    ]
-    return re.sub(r"\s+", " ", " ".join(parts)).upper()
+    return " ".join(statement_shape(_function(fn_name))).upper()
 
 
 def test_revision_ids_are_wired_to_a_real_parent() -> None:

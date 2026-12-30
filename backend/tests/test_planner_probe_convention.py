@@ -21,7 +21,8 @@ Four counts are taken from the source of every ``tests/**/*.py``:
   ``test_alembic_head_gate.py`` instead.
 * **SQL walkers**: outside the tests themselves, a loop over ``ast.walk(...)``
   that keeps the string constants it meets. It returns the SQL and says nothing
-  of an ``op.alter_column`` or a computed argument beside it.
+  of an ``op.alter_column`` or a computed argument beside it. A reader that
+  looks only at an ``op.execute`` call's arguments is not counted.
 
 ``planner_probe_baseline.toml`` holds what is allowed:
 

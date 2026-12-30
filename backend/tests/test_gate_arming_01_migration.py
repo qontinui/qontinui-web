@@ -33,6 +33,7 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     column_info,
+    declared_parent_revision_id,
     ephemeral_database,
     load_revision_module,
     run_alembic,
@@ -51,9 +52,9 @@ _REVISION_PATH = (
 
 # Read the parent off the revision itself: coord re-points down_revision at
 # land time, so a pinned literal here would go stale on main.
-_PARENT_REVISION_ID = load_revision_module(
-    _REVISION_PATH, "gate_arming_01_parent_probe"
-).down_revision
+_PARENT_REVISION_ID = declared_parent_revision_id(
+    _REVISION_PATH.read_text(encoding="utf-8"), _REVISION_PATH.name
+)
 
 
 def test_revision_source_is_pure_guarded_ddl() -> None:

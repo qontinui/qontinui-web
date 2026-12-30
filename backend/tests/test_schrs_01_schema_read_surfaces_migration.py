@@ -72,6 +72,7 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     column_info,
+    declared_parent_revision_id,
     ephemeral_database,
     load_revision_module,
     run_alembic,
@@ -87,16 +88,14 @@ import check_coord_column_drops as guard  # noqa: E402
 # The parent is NOT pinned here. coord re-points a migration's `down_revision`
 # to the live head at land time, so a literal parent in this file reds on every
 # legitimate re-chain (fleet memory: "coord rebase cannot clear an alembic
-# fork"). The tests below read the parent FROM the revision module and assert
+# fork"). The tests below read the parent FROM the revision source and assert
 # it is coherent (a real sibling revision, never "head") — the single-head
 # property itself is `alembic-heads-pr`'s job.
 _REVISION_ID = "schrs_01"
 
 
 def _parent_revision_id() -> str:
-    parent = _revision_module().down_revision
-    assert isinstance(parent, str) and parent, "down_revision must name ONE parent"
-    return parent
+    return declared_parent_revision_id(_revision_source(), _REVISION_FILENAME)
 
 
 _REVISION_FILENAME = "schrs_01_coord_schema_read_surfaces.py"

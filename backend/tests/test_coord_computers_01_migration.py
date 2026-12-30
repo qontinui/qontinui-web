@@ -37,7 +37,6 @@ test Postgres, skipped when none is reachable.
 
 from __future__ import annotations
 
-import ast
 import re
 import uuid
 from datetime import UTC, datetime
@@ -52,10 +51,12 @@ from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
+    collapsed,
     column_info,
     constraint_state,
     declared_parent_revision_id,
     ephemeral_database,
+    executed_sql,
     index_exists,
     run_alembic,
     table_constraints,
@@ -410,35 +411,10 @@ _EXISTING_TABLE_REF = re.compile(
 
 
 def _function_sql(name: str) -> str:
-    """Every string literal in the named function body (docstring excluded), in order."""
-    source = (backend_root() / "alembic" / "versions" / _REVISION_FILENAME).read_text(
-        encoding="utf-8"
-    )
-    tree = ast.parse(source)
-    func = next(
-        node
-        for node in tree.body
-        if isinstance(node, ast.FunctionDef) and node.name == name
-    )
-    # The docstring is prose, not SQL: leave it out so it can neither satisfy
-    # nor trip the ordering checks.
-    body = func.body
-    if (
-        body
-        and isinstance(body[0], ast.Expr)
-        and isinstance(body[0].value, ast.Constant)
-        and isinstance(body[0].value.value, str)
-    ):
-        body = body[1:]
-    # ast.walk is breadth-first, so order the literals by source position.
-    positioned = sorted(
-        (node.lineno, node.col_offset, node.value)
-        for stmt in body
-        for node in ast.walk(stmt)
-        if isinstance(node, ast.Constant) and isinstance(node.value, str)
-    )
-    assert positioned, f"{name} has no SQL literals"
-    return "\n".join(" ".join(value.split()) for _, _, value in positioned)
+    """Every statement of the named function, in order. Not ``statement_shape``:
+    ``upgrade`` drops an invalid index under an ``if``, which that refuses."""
+    path = backend_root() / "alembic" / "versions" / _REVISION_FILENAME
+    return "\n".join(collapsed(sql) for sql in executed_sql(path, function=name))
 
 
 @pytest.mark.parametrize("direction", ["upgrade", "downgrade"])

@@ -42,30 +42,17 @@ from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
+    declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
 )
 
-# THE GATE'S OWN PARSER, not a private spelling of it. ``_alembic_graph``
-# exists so the head computation has exactly one home (its module docstring
-# says so), and a regex kept here would be free to drift away from the lane
-# that actually blocks. Importing it also buys the three properties a
-# hand-rolled pattern kept getting wrong, about the revision file this test
-# reads — ``plan_library_06_scan_root_slug_census.py``, whose own docstring
-# runs 87 lines and discusses its ``down_revision`` in prose:
-#
-#   1. ``parse_source`` reads from the MASKED text, so nothing inside a
-#      docstring can beat the real assignment — the half column-0 anchoring
-#      alone did NOT close.
-#   2. ``DOWN_RE`` is anchored at column 0, so a trailing ``# ...`` comment
-#      line cannot supply a parent either.
-#   3. ``parent_refs`` returns EVERY literal in the right-hand side, which
-#      is what lets :func:`_parent_revision_id` refuse a merge tuple instead
-#      of silently taking its first element.
+# The head gate's own parser, for the chain scans below: it reads masked text,
+# so no revision's docstring can supply an id.
 _SCRIPTS_CI = backend_root().parent / "scripts" / "ci"
 sys.path.insert(0, str(_SCRIPTS_CI))
 
-from _alembic_graph import parent_refs, parse_source  # noqa: E402
+from _alembic_graph import parse_source  # noqa: E402
 
 _REVISION_ID = "plan_library_06_scan_root_slug_census"
 _REVISION_FILENAME = "plan_library_06_scan_root_slug_census.py"
@@ -108,35 +95,18 @@ def _revision_source() -> str:
 #: re-fork and its author WILL re-point ``down_revision``. A stale pin is worse
 #: than wrong — the downgrade arm below would walk back to the wrong revision
 #: and assert against the wrong "clean" database instead of failing loudly.
-def _parent_revision_id() -> str:
-    """The single revision this one revises, read from its source at runtime."""
-    parsed = parse_source(_revision_source())
-    assert parsed is not None, f"{_REVISION_FILENAME} declares no parseable revision id"
-    # ``parent_refs`` skips a trailing comment. ``DOWN_RE``'s single-line
-    # fallback captures to end of line, so a perfectly ordinary
-    # `down_revision = "x"  # was "y"` would otherwise read as TWO parents and
-    # trip the exactly-one rule below — at import time, taking every test in
-    # this file down as a collection error rather than a named failure.
-    parents = parent_refs(parsed[1])
-    assert len(parents) == 1, (
-        f"{_REVISION_FILENAME} must declare exactly ONE parent so the "
-        f"downgrade arm below has one place to stop; parsed {parents!r} from "
-        f"down_revision. A merge revision (a tuple) needs its own downgrade "
-        f"target chosen deliberately, not the tuple's first element."
-    )
-    return parents[0]
-
-
-_PARENT_REVISION_ID = _parent_revision_id()
+_PARENT_REVISION_ID = declared_parent_revision_id(
+    _revision_source(), _REVISION_FILENAME
+)
 
 
 def test_down_revision_names_a_revision_that_exists_in_the_chain() -> None:
     """The parent is whatever the source says — but it must BE a revision.
 
-    Deliberately not an equality check against a constant: see
-    :func:`_parent_revision_id`. What still has to hold after any re-point is
-    that the named parent is a real revision in this tree, which is the half a
-    typo breaks and a re-point does not.
+    Deliberately not an equality check against a constant: see the comment on
+    ``_PARENT_REVISION_ID``. What still has to hold after any re-point is that
+    the named parent is a real revision in this tree, which is the half a typo
+    breaks and a re-point does not.
     """
     versions = backend_root() / "alembic" / "versions"
     declared = {

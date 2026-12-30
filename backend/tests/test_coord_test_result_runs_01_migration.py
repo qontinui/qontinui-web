@@ -60,6 +60,8 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
+    ENTER_AUTOCOMMIT,
+    LEAVE_AUTOCOMMIT,
     admin_database_url,
     admin_url_or_skip,
     backend_root,
@@ -71,6 +73,7 @@ from tests._alembic_harness import (
     primary_key,
     run_alembic,
     scalar,
+    statement_shape,
     table_exists,
 )
 from tests._index_revision import assert_revision_wiring
@@ -218,23 +221,11 @@ def _revision_source() -> str:
     return _revision_path().read_text(encoding="utf-8")
 
 
-def _function_sql(name: str) -> list[str]:
-    """Every string constant inside the module-level function ``name`` except its docstring."""
+def _statement_shape(name: str) -> tuple[str, ...]:
     tree = ast.parse(_revision_source())
-    fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name)
-    doc = fn.body[0]
-    doc_id = (
-        id(doc.value)
-        if isinstance(doc, ast.Expr) and isinstance(doc.value, ast.Constant)
-        else None
+    return statement_shape(
+        next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name)
     )
-    return [
-        node.value
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and id(node) != doc_id
-    ]
 
 
 # ---------------------------------------------------------------------------
@@ -253,8 +244,10 @@ def test_docstring_header_matches_the_identifiers() -> None:
 
 
 def test_every_statement_is_coord_qualified_and_drops_live_in_downgrade() -> None:
-    upgrade_sql = _function_sql("upgrade")
-    downgrade_sql = _function_sql("downgrade")
+    create, enter, *indexes, leave = _statement_shape("upgrade")
+    assert (enter, leave) == (ENTER_AUTOCOMMIT, LEAVE_AUTOCOMMIT)
+    upgrade_sql = [create, *indexes]
+    downgrade_sql = _statement_shape("downgrade")
     assert len(upgrade_sql) == 4 and len(downgrade_sql) == 4
     for sql in upgrade_sql:
         assert "coord.test_result_runs" in sql, sql
@@ -269,38 +262,20 @@ def test_every_statement_is_coord_qualified_and_drops_live_in_downgrade() -> Non
 
 
 def test_table_in_transaction_indexes_concurrently_and_no_bind_reads() -> None:
-    tree = ast.parse(_revision_source())
-    fn = next(
-        n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "upgrade"
-    )
-    top_level_sql = [
-        node.value
-        for stmt in fn.body
-        if not isinstance(stmt, ast.With)
-        for node in ast.walk(stmt)
-        if isinstance(node, ast.Constant) and isinstance(node.value, str)
-    ]
-    assert any(
-        "CREATE TABLE IF NOT EXISTS coord.test_result_runs" in s for s in top_level_sql
-    )
-    assert not any("CREATE INDEX" in s.upper() for s in top_level_sql), (
-        "coord's migration classifier rejects a non-concurrent CREATE INDEX"
-    )
-    withs = [s for s in fn.body if isinstance(s, ast.With)]
-    assert len(withs) == 1
-    call = withs[0].items[0].context_expr
-    assert isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
-    assert call.func.attr == "autocommit_block"
-    in_block = [
-        node.value
-        for node in ast.walk(withs[0])
-        if isinstance(node, ast.Constant) and isinstance(node.value, str)
-    ]
-    assert len(in_block) == len(_INDEXES)
+    # The table runs inside alembic's transaction, the rest in the autocommit
+    # block: coord's migration classifier admits an index outright only when it
+    # is built CONCURRENTLY there.
+    create, enter, *indexes, leave = _statement_shape("upgrade")
+    assert (enter, leave) == (ENTER_AUTOCOMMIT, LEAVE_AUTOCOMMIT)
+    assert create.startswith("CREATE TABLE IF NOT EXISTS coord.test_result_runs (")
+    assert len(indexes) == len(_INDEXES)
     for name in _INDEXES:
         assert any(
-            f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name}" in s for s in in_block
+            s.startswith(f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON ")
+            for s in indexes
         ), name
+    # No op.get_bind() anywhere: the classifier rejects bind reads.
+    tree = ast.parse(_revision_source())
     attrs = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
     assert "get_bind" not in attrs
 

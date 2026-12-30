@@ -38,6 +38,7 @@ from tests._alembic_harness import (
     declared_parent_revision_id,
     declared_parent_revision_ids,
     ephemeral_database,
+    executed_sql,
     load_revision_module,
     run_alembic,
     scalar,
@@ -231,8 +232,9 @@ def test_ddl_is_coord_qualified_idempotent_and_drops_only_in_downgrade() -> None
 
 
 def test_the_reserved_word_window_is_not_a_bare_column() -> None:
-    up = "\n".join(statement_shape(_function("upgrade")))
-    assert not re.search(r"[(,]\s*window\s", up, re.I)
+    # Verbatim: a column can also follow a SQL comment line.
+    up = "\n".join(executed_sql(_revision_path()))
+    assert not re.search(r"(?:^|[(,])\s*window\s", up, re.I | re.M)
     assert "availability_window" in up
 
 

@@ -28,11 +28,13 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     column_info,
+    declared_parent_revision_id,
     ephemeral_database,
     index_exists,
     load_revision_module,
     run_alembic,
     scalar,
+    statement_shape,
     table_exists,
 )
 
@@ -96,26 +98,15 @@ def _upgrade_sql() -> list[str]:
     fn = next(
         n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "upgrade"
     )
-    out: list[str] = []
-    for node in ast.walk(fn):
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "execute"
-        ):
-            out.extend(
-                a.value
-                for a in node.args
-                if isinstance(a, ast.Constant) and isinstance(a.value, str)
-            )
-    return out
+    return list(statement_shape(fn))
 
 
 def test_revision_is_wired_to_one_real_parent() -> None:
     module = _module()
     assert module.revision == _REVISION_ID
-    parent = module.down_revision
-    assert isinstance(parent, str) and parent
+    parent = declared_parent_revision_id(
+        _revision_path().read_text(encoding="utf-8"), _REVISION_FILENAME
+    )
     doc = ast.get_docstring(ast.parse(_revision_path().read_text(encoding="utf-8")))
     assert f"Revision ID: {_REVISION_ID}" in (doc or "")
     assert f"Revises: {parent}" in (doc or "")
@@ -206,8 +197,9 @@ def test_cap_statement_admits_four_and_ignores_refusals() -> None:
 def test_round_trip_down_and_up() -> None:
     with ephemeral_database(admin_database_url(), "cirt02_rt") as (engine, url):
         run_alembic(backend_root(), url, "upgrade", _REVISION_ID)
-        parent = _module().down_revision
-        assert isinstance(parent, str)
+        parent = declared_parent_revision_id(
+            _revision_path().read_text(encoding="utf-8"), _REVISION_FILENAME
+        )
         run_alembic(backend_root(), url, "downgrade", parent)
         assert not table_exists(engine, _SCHEMA, _TABLE)
         for idx in _INDEXES:

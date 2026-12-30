@@ -34,7 +34,6 @@ the tests at a live instance with ``QONTINUI_TEST_PG=host:port``:
 
 from __future__ import annotations
 
-import ast
 import re
 import threading
 import time
@@ -50,7 +49,9 @@ from tests._alembic_harness import (
     admin_url_or_skip,
     backend_root,
     can_connect,
+    collapsed,
     ephemeral_database,
+    executed_sql,
     run_alembic,
     scalar,
     upgrade_execute_calls,
@@ -118,24 +119,12 @@ def _revision_path(filename: str = _REVISION_FILENAME) -> Path:
 
 def _literals(path: Path, function: str) -> list[str]:
     """The SQL of every execute call in ``function``, whitespace-normalized."""
-    calls = upgrade_execute_calls(path, function=function)
-    assert all(c.sql is not None for c in calls), f"{path.name}: non-literal execute"
-    return [" ".join((c.sql or "").split()) for c in calls]
+    return [collapsed(sql) for sql in executed_sql(path, function=function)]
 
 
 def _body_lines(path: Path, function: str) -> list[str]:
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    fn = next(
-        n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == function
-    )
-    body = next(
-        n.value
-        for n in ast.walk(fn)
-        if isinstance(n, ast.Constant)
-        and isinstance(n.value, str)
-        and "CREATE OR REPLACE FUNCTION" in n.value
-        and "pg_advisory_xact_lock_shared" in n.value
-    )
+    body = _raw_literal(path, function, "CREATE OR REPLACE FUNCTION")
+    assert "pg_advisory_xact_lock_shared" in body
     return [line.strip() for line in body.splitlines() if line.strip()]
 
 
@@ -179,11 +168,7 @@ def test_downgrade_restores_revision_01_exactly() -> None:
 
 def _raw_literal(path: Path, function: str, marker: str) -> str:
     """The one execute literal in ``function`` containing ``marker``, unnormalized."""
-    found = [
-        c.sql
-        for c in upgrade_execute_calls(path, function=function)
-        if c.sql is not None and marker in c.sql
-    ]
+    found = [sql for sql in executed_sql(path, function=function) if marker in sql]
     assert len(found) == 1, f"{path.name} {function}: {len(found)} {marker!r} literals"
     return found[0]
 

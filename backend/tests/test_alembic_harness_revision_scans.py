@@ -83,7 +83,7 @@ def test_statement_shape_refuses_any_other_statement(line: str) -> None:
         statement_shape(fn)
 
 
-def test_executed_sql_is_verbatim_and_refuses_a_computed_argument(
+def test_executed_sql_is_verbatim_and_refuses_what_it_cannot_read(
     tmp_path: Path,
 ) -> None:
     revision = tmp_path / "rev.py"
@@ -95,6 +95,19 @@ def test_executed_sql_is_verbatim_and_refuses_a_computed_argument(
     assert executed_sql(revision) == ["A  1\n  B", "RESET x"]
     with pytest.raises(AssertionError, match="not one string literal"):
         executed_sql(revision, function="downgrade")
+    revision.write_text(
+        "def upgrade():\n    with op.get_context().autocommit_block():\n"
+        '        op.execute("A")\n'
+    )
+    assert executed_sql(revision) == ["A"]
+    for other in (
+        'op.alter_column("t", "c")',
+        'op.get_bind().execute("B")',
+        'op.get_context().bind.execute("B")',
+    ):
+        revision.write_text(f'def upgrade():\n    op.execute("A")\n    {other}\n')
+        with pytest.raises(AssertionError, match="also calls"):
+            executed_sql(revision)
 
 
 @pytest.mark.parametrize(

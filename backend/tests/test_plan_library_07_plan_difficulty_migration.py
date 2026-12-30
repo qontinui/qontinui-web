@@ -33,6 +33,7 @@ from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
+    declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
     table_constraints,
@@ -42,7 +43,7 @@ from tests._alembic_harness import (
 _SCRIPTS_CI = backend_root().parent / "scripts" / "ci"
 sys.path.insert(0, str(_SCRIPTS_CI))
 
-from _alembic_graph import parent_refs, parse_source  # noqa: E402
+from _alembic_graph import parse_source  # noqa: E402
 
 _REVISION_ID = "plan_library_07_plan_difficulty"
 _REVISION_FILENAME = "plan_library_07_plan_difficulty.py"
@@ -71,17 +72,11 @@ def _revision_source() -> str:
     )
 
 
-def _parent_revision_id() -> str:
-    """The single revision this one revises, read from its source at runtime —
-    never pinned, because ``alembic-heads-pr`` re-points open revisions."""
-    parsed = parse_source(_revision_source())
-    assert parsed is not None, f"{_REVISION_FILENAME} declares no parseable revision"
-    parents = parent_refs(parsed[1])
-    assert len(parents) == 1, f"expected ONE parent, parsed {parents!r}"
-    return parents[0]
-
-
-_PARENT_REVISION_ID = _parent_revision_id()
+# Read from the source at runtime, never pinned: ``alembic-heads-pr`` re-points
+# open revisions.
+_PARENT_REVISION_ID = declared_parent_revision_id(
+    _revision_source(), _REVISION_FILENAME
+)
 
 
 def test_down_revision_names_a_revision_that_exists_in_the_chain() -> None:

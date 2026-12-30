@@ -980,9 +980,31 @@ def executed_sql(path: Path, *, function: str = "upgrade") -> list[str]:
     """The SQL of every ``op.execute(...)`` in ``function``, verbatim.
 
     For a test that reads line structure, runs the SQL again, or reads a revision
-    [`statement_shape`] refuses (a ``try`` or an ``if``). It sees no other
-    statement, so a test that can use ``statement_shape`` should.
+    [`statement_shape`] refuses (a ``try`` or an ``if``). Any other ``op.<x>(...)``
+    fails, except the ``with`` line of an autocommit block. A helper call is not
+    seen, so a test that can use ``statement_shape`` should.
     """
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    others: list[str] = []
+
+    def visit(node: ast.AST) -> None:
+        if isinstance(node, ast.withitem) and _is_autocommit_block(node):
+            return
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "op"
+            and node.func.attr != "execute"
+        ):
+            others.append(ast.unparse(node))
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+
+    for fn in tree.body:
+        if isinstance(fn, ast.FunctionDef) and fn.name == function:
+            visit(fn)
+    assert not others, f"{path.name}: {function}() also calls {others}"
     sqls = [call.sql for call in upgrade_execute_calls(path, function=function)]
     literals = [sql for sql in sqls if sql is not None]
     assert len(literals) == len(sqls), (
