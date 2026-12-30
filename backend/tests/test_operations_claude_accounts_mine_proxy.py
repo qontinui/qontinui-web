@@ -358,6 +358,37 @@ class TestGetMyClaudeAccounts:
         assert body["message"] == json.dumps(coord_body, separators=(",", ":"))
         assert _coord_code(resp) == error
 
+    @pytest.mark.parametrize(
+        ("status_code", "web_code"),
+        [
+            (405, "METHOD_NOT_ALLOWED"),
+            (410, "GONE"),
+            (413, "PAYLOAD_TOO_LARGE"),
+            (415, "UNSUPPORTED_MEDIA_TYPE"),
+            # No label of its own: the 4xx class fallback.
+            (412, "CLIENT_ERROR"),
+        ],
+    )
+    def test_a_relayed_coord_4xx_keeps_a_client_error_label(
+        self, client: TestClient, status_code: int, web_code: str
+    ):
+        """A 4xx coord answers is relayed with its status, and web's label for
+        it says the request was refused, not that the server failed."""
+        with _patch_httpx() as MockClient:
+            instance = AsyncMock()
+            _configure_mock_client(MockClient, instance)
+            resp = _get_mine(
+                client,
+                instance,
+                _mock_response(
+                    status_code=status_code, json_data={"error": "coord_said_no"}
+                ),
+            )
+
+        assert resp.status_code == status_code
+        assert resp.json()["error"] == web_code
+        assert _coord_code(resp) == "coord_said_no"
+
     def test_usage_read_failure_surfaces_verbatim(self, client: TestClient):
         coord_body = {
             "accounts": [],
