@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   failedTransitionsWarning,
   gateVerdict,
-  legacyTransitionPassRate,
   recordTransition,
   summarizeTransitions,
   transitionPassRate,
@@ -37,7 +36,6 @@ describe("recordTransition", () => {
     expect(threw).toMatchObject({
       executed: true,
       passed: false,
-      threw: true,
       error: "Timed out",
     });
   });
@@ -46,7 +44,6 @@ describe("recordTransition", () => {
     expect(missed).toMatchObject({
       executed: true,
       passed: false,
-      threw: false,
       error: "missing: a,b",
     });
   });
@@ -59,7 +56,6 @@ describe("recordTransition", () => {
     expect(skipped).toMatchObject({
       executed: false,
       passed: false,
-      threw: false,
       error: "skipped: write",
     });
   });
@@ -74,13 +70,6 @@ describe("transitionPassRate", () => {
   it("reads 1.0 when nothing was attempted", () => {
     expect(transitionPassRate([])).toBe(1);
     expect(transitionPassRate([skipped])).toBe(1);
-  });
-});
-
-describe("legacyTransitionPassRate", () => {
-  it("drops a thrown transition but not one that missed a state", () => {
-    expect(legacyTransitionPassRate([threw])).toBe(1);
-    expect(legacyTransitionPassRate([passed, threw, missed])).toBe(0.5);
   });
 });
 
@@ -139,7 +128,7 @@ describe("gateVerdict", () => {
       summary: {
         error: 0,
         minMatchRate: 1,
-        legacyTransitionPassRate: 1,
+        transitions: { attempted: 0, passed: 0, failed: [] },
         consoleErrors: { total: 0 },
         serverErrors: { total: 0 },
         apiAssertionPassRate: 1,
@@ -153,25 +142,25 @@ describe("gateVerdict", () => {
     expect(gateVerdict(report(), ok)).toBe(true);
   });
 
-  it("still passes a run whose only failure is a thrown transition", () => {
-    const transitions = [passed, threw];
-    expect(transitionPassRate(transitions)).toBeLessThan(1);
-    expect(
-      gateVerdict(
-        report({
-          legacyTransitionPassRate: legacyTransitionPassRate(transitions),
-        }),
-        ok
-      )
-    ).toBe(true);
-  });
-
   it.each([
     ["a spec error", report({ error: 1 }), ok],
     ["a low match rate", report({ minMatchRate: 0.79 }), ok],
     [
+      "a transition that threw",
+      report({
+        transitions: summarizeTransitions([
+          { specId: "a", transitions: [passed, threw] },
+        ]),
+      }),
+      ok,
+    ],
+    [
       "a transition that missed a state",
-      report({ legacyTransitionPassRate: legacyTransitionPassRate([missed]) }),
+      report({
+        transitions: summarizeTransitions([
+          { specId: "a", transitions: [passed, missed] },
+        ]),
+      }),
       ok,
     ],
     ["a console error", report({ consoleErrors: { total: 1 } }), ok],

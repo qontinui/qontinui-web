@@ -29,8 +29,7 @@ npx tsx tests/spec-ci/run-spec-ci.ts \
 
 - a spec errored,
 - `minMatchRate < 0.8`,
-- `legacyTransitionPassRate < 0.999` (a transition that threw is reported but
-  does not gate yet; see below),
+- any transition failed (`summary.transitions.failed` is not empty; below),
 - **any spec produced a critical browser console error** (the run-level
   console-error invariant, below),
 - **any spec produced a same-origin HTTP-5xx** (the server-error invariant,

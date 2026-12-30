@@ -98,7 +98,6 @@ import { isRunnableSpecDoc } from "./spec-doc";
 import {
   failedTransitionsWarning,
   gateVerdict,
-  legacyTransitionPassRate,
   recordTransition,
   summarizeTransitions,
   transitionPassRate,
@@ -1641,11 +1640,6 @@ interface FullReport {
     transitionPassRate: number;
     /** The attempted-transition count and every failure, by spec. */
     transitions: TransitionSummary;
-    /**
-     * Mean per-spec rate with thrown transitions left out: the rate the gate
-     * reads until gateVerdict gates on `transitions.failed`.
-     */
-    legacyTransitionPassRate: number;
     /** Run-level console-error invariant: total critical hits + per-spec breakdown. */
     consoleErrors: { total: number; bySpec: Record<string, number> };
     /** Run-level same-origin HTTP-500 invariant: total hits + per-spec breakdown. */
@@ -2411,11 +2405,6 @@ async function main(): Promise<number> {
       ? 0
       : valid.reduce((s, r) => s + r.matchRate, 0) / valid.length;
   const transitions = summarizeTransitions(results);
-  const legacyMeanTransitionPassRate =
-    valid.length === 0
-      ? 0
-      : valid.reduce((s, r) => s + legacyTransitionPassRate(r.transitions), 0) /
-        valid.length;
 
   // Run-level console-error invariant rollup.
   const consoleErrorBySpec: Record<string, number> = {};
@@ -2536,7 +2525,6 @@ async function main(): Promise<number> {
         results.flatMap((r) => r.transitions)
       ),
       transitions,
-      legacyTransitionPassRate: legacyMeanTransitionPassRate,
       consoleErrors: { total: consoleErrorTotal, bySpec: consoleErrorBySpec },
       serverErrors: { total: serverErrorTotal, bySpec: serverErrorBySpec },
       apiAssertionPassRate,
@@ -2556,7 +2544,7 @@ async function main(): Promise<number> {
   );
   // Every attempted transition that failed, in the log, as a workflow warning
   // (GitHub reads workflow commands on stdout) and in the step summary, which
-  // GitHub gives every step a file for. They do not gate yet (gateVerdict).
+  // GitHub gives every step a file for. Any of them fails the run (gateVerdict).
   for (const f of transitions.failed) {
     process.stderr.write(
       `[spec-ci] TRANSITION-FAILED ${f.specId} ${f.id}: ${f.error}\n`
@@ -2631,8 +2619,7 @@ async function main(): Promise<number> {
   }
 
   // CI gate: fail iff (a) any spec errored, or (b) min match rate < 0.8,
-  // or (c) legacy transition pass rate < 1.0 across the corpus (see
-  // gateVerdict: a thrown transition is reported, not gated), or (d) any spec
+  // or (c) any attempted transition failed, or (d) any spec
   // produced a critical browser console error (the run-level invariant that
   // subsumes the retired ui-bridge-graph-editor "no console errors" smoke
   // test), or (e) any spec produced a same-origin HTTP-5xx response (the

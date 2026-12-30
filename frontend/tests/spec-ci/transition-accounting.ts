@@ -30,8 +30,6 @@ export interface TransitionResult {
   /** True when the harness attempted it, whether or not it threw. */
   executed: boolean;
   passed: boolean;
-  /** True when it was attempted and threw. */
-  threw: boolean;
   durationMs: number;
   error: string | null;
 }
@@ -57,7 +55,6 @@ export function recordTransition(outcome: TransitionOutcome): TransitionResult {
       effect,
       executed: false,
       passed: false,
-      threw: false,
       durationMs,
       error: `skipped: ${skipped}`,
     };
@@ -67,7 +64,6 @@ export function recordTransition(outcome: TransitionOutcome): TransitionResult {
     effect,
     executed: true,
     passed: thrown === null && missingActivate.length === 0,
-    threw: thrown !== null,
     durationMs,
     error:
       thrown ??
@@ -77,25 +73,11 @@ export function recordTransition(outcome: TransitionOutcome): TransitionResult {
   };
 }
 
-function passRate(transitions: TransitionResult[]): number {
-  if (transitions.length === 0) return 1.0; // Nothing was attempted.
-  return transitions.filter((t) => t.passed).length / transitions.length;
-}
-
 /** Passed over attempted; 1.0 only when nothing was attempted. */
 export function transitionPassRate(transitions: TransitionResult[]): number {
-  return passRate(transitions.filter((t) => t.executed));
-}
-
-/**
- * The rate the gate used before attempted transitions were counted: a thrown
- * transition leaves the denominator. It exists only until Phase 3 of the plan
- * named above gates on `summary.transitions.failed` instead.
- */
-export function legacyTransitionPassRate(
-  transitions: TransitionResult[]
-): number {
-  return passRate(transitions.filter((t) => t.executed && !t.threw));
+  const attempted = transitions.filter((t) => t.executed);
+  if (attempted.length === 0) return 1.0;
+  return attempted.filter((t) => t.passed).length / attempted.length;
 }
 
 export function summarizeTransitions(
@@ -175,7 +157,7 @@ export interface GateInput {
   summary: {
     error: number;
     minMatchRate: number;
-    legacyTransitionPassRate: number;
+    transitions: TransitionSummary;
     consoleErrors: { total: number };
     serverErrors: { total: number };
     apiAssertionPassRate: number;
@@ -186,12 +168,8 @@ export interface GateInput {
 
 /**
  * The run verdict: `report.passed` and the exit code. run-spec-ci.ts explains
- * each clause where it returns the exit code.
- *
- * Transitions still gate on the legacy rate, so a run whose transitions throw
- * stays green while the failures it now lists are triaged. Phase 3 of the plan
- * named at the top of this file replaces that clause with
- * `summary.transitions.failed.length === 0` and deletes the legacy rate.
+ * each clause where it returns the exit code. One failed transition fails the
+ * run: the clause counts failures, so no rate can round one away.
  */
 export function gateVerdict(
   report: GateInput,
@@ -201,7 +179,7 @@ export function gateVerdict(
   return (
     summary.error === 0 &&
     summary.minMatchRate >= 0.8 &&
-    summary.legacyTransitionPassRate >= 0.999 &&
+    summary.transitions.failed.length === 0 &&
     summary.consoleErrors.total === 0 &&
     summary.serverErrors.total === 0 &&
     summary.apiAssertionPassRate >= 0.999 &&
