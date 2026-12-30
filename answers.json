@@ -36,12 +36,12 @@
    "test": "none: with the old key every test of this file would still pass, because the formatter would then see no head at all; the guard would only stop covering the sentence about the head"
   },
   "99935c9e105ba255": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "Every part has one plain sentence for a presenting viewer, at most 100 characters long and without an internal term, and that sentence has to fit the row's description when the description changes.",
+   "lane_needs": "The sentence says what the query behind the part reads today, the version ranges that our UI Bridge packages declare on each other, and no longer claims each project's versions and whether an update is safe (that advisory exposure is only modelled stays in the map row for the operator; the presented sentences for queue, cost and metrics leave out what is not served yet too, and the lane's own commit dcc479ba8 withholds plan titles about vulnerabilities while presenting).",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "none: no test compares the sentence with the row's description; `frontend/src/app/(app)/digital-twin/_lib/words/parts.test.ts`: \"deps fits its cell and says nothing internal\" holds only its length, its form and that it has no internal term"
   },
   "523f32e65a86825b": {
    "verdict": "accept",
@@ -84,13 +84,12 @@
    "test": "`frontend/src/app/(app)/digital-twin/_lib/status-presentation.test.ts`: \"says a blind observer may have failed to read its source, not only that it is off\""
   },
   "343fcc87278953dc": {
-   "verdict": "reject",
-   "landed_needs": "The finding for a partial answer comes from the vocabulary of the view.",
-   "lane_needs": "No viewer is told that a coverage below 100% always means that something was not covered, because coord also lowers the coverage of an answer from its cache.",
+   "verdict": "accept",
+   "landed_needs": "The finding for a partial answer comes from the vocabulary of the view, so that a presenting viewer reads plain words.",
+   "lane_needs": "This finding puts a coverage below 100% down to an incomplete or an older reading for both viewers, because coord also lowers the coverage of an answer from its cache (now at words/operator.ts:172 and words/presented.ts:206, and in the status key at words/presented.ts:147).",
    "landed_kept": "yes",
-   "lane_kept": "no",
-   "test": "none: for a presenting viewer the tests hold the uncorrected sentence (frontend/src/test/subspaceDetailMatrixCases.tsx:321, frontend/src/app/(app)/digital-twin/_lib/words/statuses.test.ts:25); the operator's sentence is held by `frontend/src/app/(app)/digital-twin/_lib/status-presentation.test.ts`: \"says coverage below 100% only of a partial whose answer carried one\"",
-   "why": "The landed line was taken whole, and the lane's corrected reason went into the operator's words only (words/operator.ts:172). In the released lane both viewers read the one sentence that stood in this place. A presenting viewer now reads words/presented.ts:206, \"the reading did not cover all of this part\", and the same in the status key (words/presented.ts:147). That is not true of an answer from coord's cache: when the live schema read fails or takes too long, coord serves its last observation again and lowers its coverage from 1.0 to 0.4 (coord origin/main 0437833c2956: crates/coord/src/schema_observer.rs:130 and :1294-1295, crates/coord/src/twin_verdict.rs:147-148, crates/coord/src/mcp/tools.rs:30249-30260), and the web backend files that answer as partial (backend/app/api/v1/endpoints/digital_twin.py:144-145). This is the fault that lane commit 396ac1b2b0e9 names and corrects. If the presented sentence is corrected, the presented finding in item 3cc8c841a20f8ecc has to change with it."
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/status-presentation.test.ts`: \"says coverage below 100% only of a partial whose answer carried one\"; for the presented view `frontend/src/app/(app)/digital-twin/_components/SubspaceDetail.matrix.1.test.tsx`: \"schema \u00b7 probe answered partial \u00b7 own read not made, online \u00b7 presenting\""
   },
   "1dadc06b4077a9cf": {
    "verdict": "accept",
@@ -133,52 +132,52 @@
    "test": "`frontend/src/app/(app)/digital-twin/_lib/status-presentation.test.ts`: \"says coverage below 100% only of a partial whose answer carried one\""
   },
   "2a13e77758f5e334": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "A blind part is explained in plain words, in the status key and in the drawer: the answer does not settle its state, and what may be behind that, with nothing claimed of the part itself.",
+   "lane_needs": "The causes a presenting viewer reads also name a source that was read but could not be judged, as the operator's do.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/words/statuses.test.ts`: \"words \"blind\", and keeps its dot\"; in the drawer `frontend/src/app/(app)/digital-twin/_components/SubspaceDetail.matrix.1.test.tsx`: \"schema \u00b7 probe answered blind \u00b7 own read not made, online \u00b7 presenting\""
   },
   "31c27a53ddd3aebd": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The meaning of the word for partial covers both kinds of it, a reading that did not cover all of the part and one that did not say how much it covered.",
+   "lane_needs": "A coverage below 100% is not always put down to something that was not covered, because coord also lowers the coverage of an answer from its cache.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/words/statuses.test.ts`: \"words \"partial\", and keeps its dot\""
   },
   "fa433144a7329e06": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "A presenting viewer has a plain finding for a partial answer, in one form with a coverage and one without, and it does not say that the part is live.",
+   "lane_needs": "The finding for a coverage below 100% says incomplete or older for a presenting viewer too, because in the released lane both viewers read the one corrected sentence.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_components/SubspaceDetail.matrix.1.test.tsx`: \"schema \u00b7 probe answered partial \u00b7 own read not made, online \u00b7 presenting\""
   },
   "86b6a3f59d0f3121": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The table holds the presented meaning of every status word to the letter, so that no change of a meaning passes unseen.",
+   "lane_needs": "The meaning the table expects of partial allows for an older reading, as the corrected words do.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/words/statuses.test.ts`: \"words \"partial\", and keeps its dot\" (this place is the text it expects)"
   },
   "0438c9f28f609305": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The table holds the presented meaning of every status word to the letter, so that no change of a meaning passes unseen.",
+   "lane_needs": "The meaning the table expects of blind also names a source that could not be judged, as the corrected words do.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/words/statuses.test.ts`: \"words \"blind\", and keeps its dot\" (this place is the text it expects)"
   },
   "631a440113d7f5c9": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The matrix expects to the letter what a presenting viewer reads in the drawer of a blind answer.",
+   "lane_needs": "The text it expects also names a source that could not be judged.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_components/SubspaceDetail.matrix.1.test.tsx`: \"schema \u00b7 probe answered blind \u00b7 own read not made, online \u00b7 presenting\" and \"outbound \u00b7 probe answered blind (no bucket observed) \u00b7 presenting\" (this place is the text they expect)"
   },
   "716f4f6af6317911": {
    "verdict": "accept",
@@ -189,12 +188,12 @@
    "test": "`frontend/src/app/(app)/digital-twin/_components/SubspaceDetail.matrix.1.test.tsx`: \"schema \u00b7 probe answered blind \u00b7 own read not made, online \u00b7 operator\""
   },
   "533a0d01331a0c45": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The case for a partial answer also carries what a presenting viewer reads, the label and the finding.",
+   "lane_needs": "The case expects a coverage below 100% to be called an incomplete or older reading, now in both views.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "`frontend/src/app/(app)/digital-twin/_components/SubspaceDetail.matrix.1.test.tsx`: \"schema \u00b7 probe answered partial \u00b7 own read not made, online \u00b7 operator\" and the same name ending in \"presenting\""
   },
   "9d3ca56cfb6569d1": {
    "verdict": "accept",
@@ -245,12 +244,12 @@
    "test": "`frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts`: \"does not call a sub-space in sync while a part of it was not read\" and \"never calls %s in sync\""
   },
   "a04beca10637f764": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The contract of the vocabulary says when this flag is set, at a coverage of exactly 0, and why the trust in such a reading is not rated.",
+   "lane_needs": "The reason given is what coord's figure means, the lowest coverage among several parts, so that at least one part was not read and not that there is no data at all.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "none: a comment (checked against coord origin/main 0437833c2956, crates/coord/src/mcp/tools.rs:39080 and :50138, and against the comment at _lib/verdict-formatter.ts:228-234)"
   },
   "ec7f79a3db2a80d0": {
    "verdict": "accept",

@@ -1,0 +1,443 @@
+{
+ "schema": "lane-resolution-packet/1",
+ "signed": [
+  "code-reviewer-subagent-run-20261229-packet-84ed8ac1e097 (spawned by session 68a491f2-a97f-48ea-aa8a-80a162a1329c)",
+  "code-reviewer"
+ ],
+ "repo": "qontinui/qontinui-web",
+ "onto": "8005302fd43b7cf76ef0defd1eda9cc5c8be8f63",
+ "head": "9b41524d8ccf1764a81cfeebb18f0ea20e5aabdd",
+ "released_head": "1193de5466c1fd9870a5f74ec252749be7d29dce",
+ "commits": [
+  {
+   "released": "3c5eb600edb62f9a7d9fc19372d6118ad7cc7cd2",
+   "stem": "2026-12-26-a-failed-personal-organization-insert-rolls-back-the-new-cognito-user-but-returns-it",
+   "resolved": "bcfa3f27b30b38cd8ac96558f8d9d5c885bd1291"
+  },
+  {
+   "released": "e17b4bec5aff29c254e685cdb474d5ab17815820",
+   "stem": "2026-12-26-websocket-auth-temporary-failure-close-code-and-hermetic-test-env",
+   "resolved": "d08324407f3afa6e59706853837ed99acfe30988"
+  },
+  {
+   "released": "a86b4886c98a0093bcbc7dede255fd35930bff43",
+   "stem": "2026-12-26-websocket-auth-temporary-failure-close-code-and-hermetic-test-env",
+   "resolved": "5c905b708b79d03c07de12ef6b8562f61c4df7a3"
+  },
+  {
+   "released": "a2d3cc0dc1a3dcb3c6a7b63dec59f77c55685b0f",
+   "stem": "2026-12-26-websocket-auth-temporary-failure-close-code-and-hermetic-test-env",
+   "resolved": "9943466a9e8b4da20e1fa3f666914519dbfd96f1"
+  },
+  {
+   "released": "a5b7f5961733d861142af7d2f0c4b68a2fa9229a",
+   "stem": "2026-12-26-followup-qontinui-web-late-cancel-animation-frame",
+   "resolved": "589375ef57c0bae6c506806a788b9e61b7822cdd"
+  },
+  {
+   "released": "41324dee7d60f4e77418d5ed23cd13e1d69569a2",
+   "stem": "2026-12-27-configured-search-regions-name-the-right-monitor-and-carry-an-id",
+   "resolved": "40cd02c8b6c3d1893e9dd46cbefeff250dac5b3e"
+  },
+  {
+   "released": "6b0d7d526aafc3f69f12e70199dfd636472602a8",
+   "stem": "2026-12-27-presentation-mode-withholds-titles-that-name-an-open-advisory",
+   "resolved": "dcc479ba82b24f71a731823abd0594303508c113"
+  },
+  {
+   "released": "69923b76e4a75b6f75af076adf77003b122ccfc6",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "resolved": "c11d303074218282e9c528442113f48d987f6de9"
+  },
+  {
+   "released": "6833ca42a1ece2a16fc2a948798bc30c8f44fa35",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "resolved": "3e693b434cab9251d2048dd3be27feaffb9af210"
+  },
+  {
+   "released": "396ac1b2b0e91d9d43838675434a03355c0da740",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "resolved": "0ba7ddaf7d9a2efca417b878077577473acce3c6"
+  },
+  {
+   "released": "e65faab2e7faa885c6f60d4f8bdf524b8d03ba52",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "resolved": "ce710ccf542a661517ce46c23f19c4bb2771b915"
+  },
+  {
+   "released": "2608492f8c60d9db1cc235655184368e08accb07",
+   "stem": "2026-12-10-closed-session-warm-output-outlives-its-cold-copy-and-pins-the-tenant-at-quota",
+   "resolved": "b20c337b59f792b2cf4f36bbfd10b51f48533153"
+  },
+  {
+   "released": "763cdebe0c4ce7d4a5f93ba5a3fb7d4e2cdafdd4",
+   "stem": "2026-11-07-the-marketplace-install-and-publish-requests-match-the-api-contract",
+   "resolved": "1c475cc639f75cf6bc2c63193d8a7dfeca2afec2"
+  },
+  {
+   "released": "20ed81cd95781f94bd39b9c36b3255b619d72cc0",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "a23d712e41eed97476c8a76c7945e8832ac764b6"
+  },
+  {
+   "released": "1a5e47acd4a1a90c162d16b774fa2c703304ddf7",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "4fb60b66eeda806014368f8c67bfc2fd1bd3e595"
+  },
+  {
+   "released": "04588bbc1f3deeb4c610e679004d40e91e70a0d8",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "f461fc5985913500897217c796517d94b6657a86"
+  },
+  {
+   "released": "9c800aead5371dcb08cca1b8358c8f2047fb0072",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "8e8cf85d6fcd9f260cfc07ddd685f0b9f0061f1d"
+  },
+  {
+   "released": "83a6958d6032d293b08ce6c14e0afb25c1c532d5",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "5e3775b4118542cd8e7f118e6a35afb3f1cf1007"
+  },
+  {
+   "released": "ccfb1cfac36f83a58fa6b43e58beae22b595399d",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "8b5e4ed88757fdd273d982d5bef5c6c5341dc30b"
+  },
+  {
+   "released": "0feb01c6fa5328bec3a0238f0fbef466e35db88d",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "14caaff4f6754186dd4927352dabb6e033734dde"
+  },
+  {
+   "released": "ac3f413d3c528e284c4e8ee1873cdca84d3aaac9",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "cee0213ff45fda6aa9fee086cf79724c56cbbbfd"
+  },
+  {
+   "released": "681b7c8a91a9fb435e58a9c5add718481929e049",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "cd35513212d15a66a957af6ed4044cc278c6383c"
+  },
+  {
+   "released": "42f423083e98f3995f2ca3eb878212a4c4a96fe7",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "92acdadfa2f53bbcfc8599ed66f744c8cc0df115"
+  },
+  {
+   "released": "77fd28302e35596144dcfc815acbe18ca25e4eb1",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "01c3fe69cff4d9bcc8f29d49a2896fbb44379808"
+  },
+  {
+   "released": "6701e5fac343381076a7e4bf5f482b842256a770",
+   "stem": "2026-12-29-cognito-signing-keys-have-a-maximum-age",
+   "resolved": "fa70325d899d7f35951b98f14c3711fe956574cf"
+  },
+  {
+   "released": "73e311c2a2533ee3a2bcce5688def8cca2a88338",
+   "stem": "2026-12-29-cognito-signing-keys-have-a-maximum-age",
+   "resolved": "28569de234eb096519dd21e596fb6de41b148015"
+  },
+  {
+   "released": "1193de5466c1fd9870a5f74ec252749be7d29dce",
+   "stem": "2026-12-29-cognito-signing-keys-have-a-maximum-age",
+   "resolved": "9b41524d8ccf1764a81cfeebb18f0ea20e5aabdd"
+  }
+ ],
+ "tools_commit": "7c612442ddbed6c9c4e081082d6e7904114ace6f",
+ "markers": [],
+ "generated": {},
+ "read_beside": {},
+ "not_regenerated": [],
+ "items": [
+  {
+   "id": "b40f6ca851e80281",
+   "kind": "conflict",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts",
+   "commit": "c11d303074218282e9c528442113f48d987f6de9",
+   "state": "accepted",
+   "test": "none: the place is itself four blocks of tests; a lost block would only lower the number of tests, and nothing checks that number (all 35 tests of the file ran and passed here)"
+  },
+  {
+   "id": "4b0c5864fe0f2143",
+   "kind": "conflict",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+   "commit": "c11d303074218282e9c528442113f48d987f6de9",
+   "state": "accepted",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts`: \"names the migration head the database is stamped with\" and \"says nothing of the head when coord could not read it\"; for the presented view `frontend/src/app/(app)/digital-twin/page.presented-words.test.tsx`: \"a part's drawer while presenting holds no internal word\", case \"implemented, with a verdict\""
+  },
+  {
+   "id": "5adbfac2b84d77d3",
+   "kind": "conflict",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+   "commit": "c11d303074218282e9c528442113f48d987f6de9",
+   "state": "accepted",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts`: \"names an ecosystem once, however many roots coord read there\" and \"does not call an ecosystem observed that coord could not read\" (both read the operator's words; no test renders this sentence while presenting)"
+  },
+  {
+   "id": "e37fcc1a7cc14c16",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/page.presented-words.test.tsx",
+   "commit": "c11d303074218282e9c528442113f48d987f6de9",
+   "state": "accepted",
+   "test": "none: with the old key every test of this file would still pass, because the formatter would then see no head at all; the guard would only stop covering the sentence about the head"
+  },
+  {
+   "id": "99935c9e105ba255",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/parts.ts",
+   "commit": "3e693b434cab9251d2048dd3be27feaffb9af210",
+   "state": "accepted",
+   "test": "none: no test compares the sentence with the row's description; `frontend/src/app/(app)/digital-twin/_lib/words/parts.test.ts`: \"deps fits its cell and says nothing internal\" holds only its length, its form and that it has no internal term"
+  },
+  {
+   "id": "523f32e65a86825b",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/drawer-status.test.ts",
+   "commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
+   "state": "accepted",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/drawer-status.test.ts`: \"words a current blind answer as the probe's finding, on its own label and dot\""
+  },
+  {
+   "id": "32adc46924f8afd8",
+   "kind": "conflict",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/drawer-status.test.ts",
+   "commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
+   "state": "accepted",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/drawer-status.test.ts`: \"words a current blind answer as the probe's finding, on its own label and dot\""
+  },
+  {
+   "id": "e96d194a7734c8c5",
+   "kind": "conflict",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/drawer-status.ts",
+   "commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
+   "state": "accepted",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/drawer-status.test.ts`: \"words a current blind answer as the probe's finding, on its own label and dot\"; for the presented view `frontend/src/app/(app)/digital-twin/_components/SubspaceDetail.matrix.1.test.tsx`: \"schema \u00b7 probe answered blind \u00b7 own read not made, online \u00b7 presenting\""
+  },
+  {
+   "id": "a8e39d0e79828a63",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/status-presentation.test.ts",
+   "commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
+   "state": "accepted",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/status-presentation.test.ts`: \"says a blind observer may have failed to read its source, not only that it is off\""
+  },
+  {
+   "id": "4e176a2ac9b84872",
+   "kind": "conflict",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/status-presentation.ts",
+   "commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
+   "state": "accepted",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/status-presentation.test.ts`: \"says a blind observer may have failed to read its source, not only that it is off\""
+  },
+  {
+   "id": "343fcc87278953dc",
+   "kind": "conflict",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/status-presentation.ts",
+   "commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
+   "state": "accepted",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/status-presentation.test.ts`: \"says coverage below 100% only of a partial whose answer carried one\"; for the presented view `frontend/src/app/(app)/digital-twin/_components/SubspaceDetail.matrix.1.test.tsx`: \"schema \u00b7 probe answered partial \u00b7 own read not made, online \u00b7 presenting\""
+  },
+  {
+   "id": "1dadc06b4077a9cf",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/operator.ts",
+   "commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
+   "state": "accepted",
+   "test": "none: a comment (checked against _classify in backend/app/api/v1/endpoints/digital_twin.py:126-148)"
+  },
+  {
+   "id": "c086e583a314c5fb",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/operator.ts",
+   "commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
+   "state": "accepted",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/status-presentation.test.ts`: \"says a blind observer may have failed to read its source, not only that it is off\""
+  },
+  {
+   "id": "5fe3a7a638b26575",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/operator.ts",
+   "commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
+   "state": "accepted",
+   "test": "none: a comment"
+  },
+  {
+   "id": "47837d78d16f2e2f",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/operator.ts",
+   "commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
+   "state": "accepted",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/drawer-status.test.ts`: \"words a current blind answer as the probe's finding, on its own label and dot\""
+  },
+  {
+   "id": "ca4bdbbb239141df",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/operator.ts",
+   "commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
+   "state": "accepted",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/status-presentation.test.ts`: \"says coverage below 100% only of a partial whose answer carried one\""
+  },
+  {
+   "id": "2a13e77758f5e334",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/presented.ts",
+   "commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
+   "state": "accepted",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/words/statuses.test.ts`: \"words \"blind\", and keeps its dot\"; in the drawer `frontend/src/app/(app)/digital-twin/_components/SubspaceDetail.matrix.1.test.tsx`: \"schema \u00b7 probe answered blind \u00b7 own read not made, online \u00b7 presenting\""
+  },
+  {
+   "id": "31c27a53ddd3aebd",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/presented.ts",
+   "commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
+   "state": "accepted",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/words/statuses.test.ts`: \"words \"partial\", and keeps its dot\""
+  },
+  {
+   "id": "fa433144a7329e06",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/presented.ts",
+   "commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
+   "state": "accepted",
+   "test": "`frontend/src/app/(app)/digital-twin/_components/SubspaceDetail.matrix.1.test.tsx`: \"schema \u00b7 probe answered partial \u00b7 own read not made, online \u00b7 presenting\""
+  },
+  {
+   "id": "86b6a3f59d0f3121",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/statuses.test.ts",
+   "commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
+   "state": "accepted",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/words/statuses.test.ts`: \"words \"partial\", and keeps its dot\" (this place is the text it expects)"
+  },
+  {
+   "id": "0438c9f28f609305",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/statuses.test.ts",
+   "commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
+   "state": "accepted",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/words/statuses.test.ts`: \"words \"blind\", and keeps its dot\" (this place is the text it expects)"
+  },
+  {
+   "id": "631a440113d7f5c9",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/test/subspaceDetailMatrixCases.tsx",
+   "commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
+   "state": "accepted",
+   "test": "`frontend/src/app/(app)/digital-twin/_components/SubspaceDetail.matrix.1.test.tsx`: \"schema \u00b7 probe answered blind \u00b7 own read not made, online \u00b7 presenting\" and \"outbound \u00b7 probe answered blind (no bucket observed) \u00b7 presenting\" (this place is the text they expect)"
+  },
+  {
+   "id": "716f4f6af6317911",
+   "kind": "conflict",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/test/subspaceDetailMatrixCases.tsx",
+   "commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
+   "state": "accepted",
+   "test": "`frontend/src/app/(app)/digital-twin/_components/SubspaceDetail.matrix.1.test.tsx`: \"schema \u00b7 probe answered blind \u00b7 own read not made, online \u00b7 operator\""
+  },
+  {
+   "id": "533a0d01331a0c45",
+   "kind": "conflict",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/test/subspaceDetailMatrixCases.tsx",
+   "commit": "0ba7ddaf7d9a2efca417b878077577473acce3c6",
+   "state": "accepted",
+   "test": "`frontend/src/app/(app)/digital-twin/_components/SubspaceDetail.matrix.1.test.tsx`: \"schema \u00b7 probe answered partial \u00b7 own read not made, online \u00b7 operator\" and the same name ending in \"presenting\""
+  },
+  {
+   "id": "9d3ca56cfb6569d1",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts",
+   "commit": "ce710ccf542a661517ce46c23f19c4bb2771b915",
+   "state": "accepted",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts`: \"never calls %s in sync\" (this place) and \"does not call a sub-space in sync while a part of it was not read\""
+  },
+  {
+   "id": "c16192112f916536",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+   "commit": "ce710ccf542a661517ce46c23f19c4bb2771b915",
+   "state": "accepted",
+   "test": "none: a comment (both reasons checked in coord origin/main 0437833c2956, crates/coord/src/mcp/tools.rs:39080, :50094, :50122 and :50132-50138)"
+  },
+  {
+   "id": "4ad3ad58da876851",
+   "kind": "conflict",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+   "commit": "ce710ccf542a661517ce46c23f19c4bb2771b915",
+   "state": "accepted",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts`: \"does not call a sub-space in sync while a part of it was not read\" and \"does not put every `unknown` down to a failed read\""
+  },
+  {
+   "id": "342ecbf15a0dc8fd",
+   "kind": "conflict",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.ts",
+   "commit": "ce710ccf542a661517ce46c23f19c4bb2771b915",
+   "state": "accepted",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts`: \"does not call a sub-space in sync while a part of it was not read\" (it expects both, \"Config is unknown \u2014 \u2026\")"
+  },
+  {
+   "id": "1a18f5e787f85a45",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/operator.ts",
+   "commit": "ce710ccf542a661517ce46c23f19c4bb2771b915",
+   "state": "accepted",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts`: \"does not put every `unknown` down to a failed read\""
+  },
+  {
+   "id": "e84f956d8f895f50",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/operator.ts",
+   "commit": "ce710ccf542a661517ce46c23f19c4bb2771b915",
+   "state": "accepted",
+   "test": "`frontend/src/app/(app)/digital-twin/_lib/verdict-formatter.test.ts`: \"does not call a sub-space in sync while a part of it was not read\" and \"never calls %s in sync\""
+  },
+  {
+   "id": "a04beca10637f764",
+   "kind": "outside",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/app/(app)/digital-twin/_lib/words/types.ts",
+   "commit": "ce710ccf542a661517ce46c23f19c4bb2771b915",
+   "state": "accepted",
+   "test": "none: a comment (checked against coord origin/main 0437833c2956, crates/coord/src/mcp/tools.rs:39080 and :50138, and against the comment at _lib/verdict-formatter.ts:228-234)"
+  },
+  {
+   "id": "ec7f79a3db2a80d0",
+   "kind": "conflict",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "path": "frontend/src/test/subspaceDetailMatrixCases.tsx",
+   "commit": "ce710ccf542a661517ce46c23f19c4bb2771b915",
+   "state": "accepted",
+   "test": "`frontend/src/app/(app)/digital-twin/_components/SubspaceDetail.matrix.1.test.tsx`: \"outbound \u00b7 probe answered blind (no bucket observed) \u00b7 operator\" and the same name ending in \"presenting\""
+  }
+ ]
+}
