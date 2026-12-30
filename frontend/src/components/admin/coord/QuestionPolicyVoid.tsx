@@ -300,7 +300,7 @@ export function QuestionPolicyVoid({
           titleAs="h3"
           className="p-3"
           defaultOpen
-          storageKey="coord-question-policy-void-context"
+          storageKey={`coord-question-policy-void-context:${question.question_id}`}
           icon={<BookOpen className="h-3.5 w-3.5" />}
           title="Context: clauses consulted"
           data-testid="coord-question-policy-void-context"
@@ -332,8 +332,9 @@ export function QuestionPolicyVoid({
         </CollapsiblePanel>
       )}
 
-      {/* Outside the panel: its collapsed state persists across visits, and a
-          collapsed panel must not hide that part of the record is unreadable. */}
+      {/* Outside the panel: its collapsed state persists for this question
+          across visits, and a collapsed panel must not hide that part of the
+          record is unreadable. */}
       {policyVoid.kind === "present" &&
         (policyVoid.clausesUnreadable || policyVoid.skippedClauses > 0) && (
           <p

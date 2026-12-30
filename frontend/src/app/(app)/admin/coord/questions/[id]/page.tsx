@@ -685,12 +685,18 @@ export default function CoordQuestionDetailPage() {
 
           {shown.context && (
             /* R7 — supporting material collapses. It opens by default because
-               you usually need it to answer, and the choice persists. */
+               you usually need it to answer. A collapse persists for the
+               question it was made on and for no other: each question's context
+               differs, so hiding one says nothing about the next. Keyed by
+               coord's id, not the route's, which may differ in case. The `key`
+               is prefixed because `QuestionPolicyVoid` below is a sibling keyed
+               by the bare id. */
             <CollapsiblePanel
+              key={`context:${shown.question_id}`}
               titleAs="h2"
               className="p-3"
               defaultOpen
-              storageKey="coord-question-context"
+              storageKey={`coord-question-context:${shown.question_id}`}
               icon={<FileText className="h-3.5 w-3.5" />}
               title="Context"
               data-testid="coord-question-context"

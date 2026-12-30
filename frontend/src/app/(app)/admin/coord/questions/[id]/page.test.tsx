@@ -25,7 +25,13 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { toast } from "sonner";
 
 const get = vi.fn();
@@ -96,6 +102,8 @@ beforeEach(() => {
   get.mockReset();
   post.mockReset();
   push.mockReset();
+  // Panels persist their open state; a collapse must not leak between tests.
+  window.localStorage.clear();
 });
 
 describe("a read that never landed is UNKNOWN, not 'not found'", () => {
@@ -391,6 +399,110 @@ describe("a superseded read cannot paint the previous question under the new id"
     expect(
       screen.queryByTestId("coord-question-response-textarea")
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("a Context collapse stays on the question it was made on", () => {
+  const CONTEXT = "coord-question-context";
+  const VOID_CONTEXT = "coord-question-policy-void-context";
+  const A = {
+    ...QUESTION,
+    question_id: "q-A",
+    question: "Question A",
+    context: "What A's asker already knows",
+    policy_void: {
+      why_policy_cannot_answer: "no clause covers A",
+      clauses_consulted: [{ doc: "escalation-bar", clause: "clause-a" }],
+    },
+  };
+  const B = {
+    ...QUESTION,
+    question_id: "q-B",
+    question: "Question B",
+    context: "What B's asker already knows",
+    policy_void: {
+      why_policy_cannot_answer: "no clause covers B",
+      clauses_consulted: [{ doc: "escalation-bar", clause: "clause-b" }],
+    },
+  };
+
+  /**
+   * Waits for the QUESTION line, then flushes effects. Never wait for a panel's
+   * body: a panel paints open for one frame before it reads its stored "0", so
+   * a `findBy*` on the body passes on a panel that then collapses.
+   */
+  const settled = async (question: string) => {
+    await screen.findByText(question);
+    await act(async () => {});
+  };
+  const toggle = (testId: string) =>
+    fireEvent.click(
+      screen.getByTestId(testId).querySelector("button") as HTMLElement
+    );
+
+  beforeEach(() => {
+    get.mockImplementation(async (url: string) =>
+      url.toLowerCase().includes("q-a") ? A : B
+    );
+    routeId = "q-A";
+  });
+
+  it("opens the next question's context after a collapse on the previous one", async () => {
+    const consoleError = vi.spyOn(console, "error");
+    try {
+      const { rerender } = render(<CoordQuestionDetailPage />);
+      await settled(A.question);
+      toggle(CONTEXT);
+      expect(screen.queryByText(A.context)).not.toBeInTheDocument();
+
+      routeId = "q-B";
+      rerender(<CoordQuestionDetailPage />);
+      await settled(B.question);
+      expect(screen.getByText(B.context)).toBeInTheDocument();
+
+      // And the choice made on A still holds on A.
+      routeId = "q-A";
+      rerender(<CoordQuestionDetailPage />);
+      await settled(A.question);
+      expect(screen.queryByText(A.context)).not.toBeInTheDocument();
+
+      // The panel and `QuestionPolicyVoid` are siblings: their React keys must
+      // differ, or React can leave a stale panel behind.
+      expect(
+        consoleError.mock.calls.filter((c) => String(c[0]).includes("same key"))
+      ).toEqual([]);
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it("stores the collapse under coord's id, whatever case the URL was pasted in", async () => {
+    routeId = "Q-A";
+    render(<CoordQuestionDetailPage />);
+    await settled(A.question);
+    toggle(CONTEXT);
+    expect({ ...window.localStorage }).toEqual({
+      "coord-question-context:q-A": "0",
+    });
+  });
+
+  it("ignores a collapse stored under the old key every question shared", async () => {
+    window.localStorage.setItem("coord-question-context", "0");
+    render(<CoordQuestionDetailPage />);
+    await settled(A.question);
+    expect(screen.getByText(A.context)).toBeInTheDocument();
+  });
+
+  it("opens the next question's consulted clauses after a collapse on the previous one", async () => {
+    const { rerender } = render(<CoordQuestionDetailPage />);
+    await settled(A.question);
+    toggle(VOID_CONTEXT);
+    expect(screen.queryByText(/clause-a/)).not.toBeInTheDocument();
+
+    routeId = "q-B";
+    rerender(<CoordQuestionDetailPage />);
+    await settled(B.question);
+    expect(screen.getByText(/clause-b/)).toBeInTheDocument();
   });
 });
 
@@ -1971,7 +2083,7 @@ describe("the policy void is a second question, answered on the same page", () =
   });
 
   it("keeps the unreadable-clauses note in view when the clause panel is collapsed", async () => {
-    const storageKey = "coord-question-policy-void-context";
+    const storageKey = "coord-question-policy-void-context:q-1";
     try {
       for (const [clauses, note] of [
         [[{ doc: "x" }], "1 consulted clause in this record"],
