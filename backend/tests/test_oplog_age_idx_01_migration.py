@@ -89,6 +89,7 @@ from tests._alembic_harness import (
     run_alembic,
     table_constraints,
 )
+from tests._planner_probe import explain
 
 _REVISION_ID = "oplog_age_idx_01"
 # MUST equal the revision's own `down_revision`: `main`'s single head at the
@@ -196,13 +197,6 @@ def _index_is_valid(engine: Engine, index_name: str) -> bool:
                 {"n": index_name},
             ).scalar()
         )
-
-
-def _plan_for(engine: Engine, sql: str) -> str:
-    """EXPLAIN ``sql`` with sequential scans penalised — see the module docstring."""
-    with engine.connect() as conn:
-        conn.execute(text("SET enable_seqscan = off"))
-        return "\n".join(str(r[0]) for r in conn.execute(text(f"EXPLAIN {sql}")).all())
 
 
 def _relax_value_constraints(engine: Engine, table: str) -> None:
@@ -357,7 +351,7 @@ def test_oplog_age_idx_01_serves_the_retention_batch_subquery() -> None:
             _seed_rows(engine, table, _ROWS_PER_TABLE)
 
         for _new_idx, table, age, _composite in _CASES:
-            plan = _plan_for(engine, _prune_batch_sql(table, age))
+            plan = explain(engine, _prune_batch_sql(table, age), disable=("seqscan",))
             assert "Sort" in plan, (
                 f"coord.{table}: without a leading-{age} index the batch "
                 "subquery must sort — if it does not, some index already "
@@ -394,7 +388,7 @@ def test_oplog_age_idx_01_serves_the_retention_batch_subquery() -> None:
         # with no Sort node.
         # ------------------------------------------------------------------
         for new_idx, table, age, _composite in _CASES:
-            plan = _plan_for(engine, _prune_batch_sql(table, age))
+            plan = explain(engine, _prune_batch_sql(table, age), disable=("seqscan",))
             assert f"Index Scan using {new_idx}" in plan, (
                 f"coord.{table}'s retention batch must ride {new_idx}. This is "
                 "the whole point of the revision. Got:\n" + plan

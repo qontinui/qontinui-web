@@ -64,6 +64,7 @@ from tests._alembic_harness import (
     index_state,
     run_alembic,
 )
+from tests._planner_probe import explain
 
 _REVISION_ID = "coord_subprojects_04_same_anchor_indexes"
 _PARENT_REVISION_ID = "coord_subprojects_03_lineage_vocabulary"
@@ -108,13 +109,6 @@ def test_down_revision_is_the_pinned_parent() -> None:
     """Re-pointing the parent without updating this pin is a fork risk."""
     source = _REVISION_FILE.read_text(encoding="utf-8")
     assert declared_parent_revision_id(source, _REVISION_ID) == _PARENT_REVISION_ID
-
-
-def _plan_for(engine: Engine, sql: str, params: dict[str, object]) -> str:
-    """EXPLAIN ``sql`` with the planner's own costs — no ``enable_*`` overrides."""
-    with engine.connect() as conn:
-        rows = conn.execute(text(f"EXPLAIN {sql}"), params).all()
-    return "\n".join(str(r[0]) for r in rows)
 
 
 def _seed_bulk(
@@ -318,13 +312,13 @@ def test_coord_subprojects_04_indexes_serve_the_same_anchor_arms() -> None:
         assert found_anchor == [anchor_sid]
 
         # 4. Each arm is served by its index.
-        worktree_plan = _plan_for(
+        worktree_plan = explain(
             engine, _WORKTREE_ARM_SQL, {"tenant": tenant, "intents": [_ANCHOR, "x"]}
         )
         assert _INTENT_INDEX in worktree_plan, (
             f"the worktree arm must ride {_INTENT_INDEX}:\n{worktree_plan}"
         )
-        label_plan = _plan_for(
+        label_plan = explain(
             engine, _LABEL_ARM_SQL, {"tenant": tenant, "names": [_ANCHOR, "x"]}
         )
         assert _LABEL_INDEX in label_plan, (

@@ -55,6 +55,7 @@ from tests._alembic_harness import (
     index_exists,
     run_alembic,
 )
+from tests._planner_probe import explain
 
 _REVISION_ID = "agent_questions_alert_id_idx_01"
 _PARENT_REVISION_ID = "coordnotif_03_rename_irreversible_kind"
@@ -90,19 +91,6 @@ def _index_oid(engine: Engine) -> int:
                 text(f"SELECT 'coord.{_INDEX_NAME}'::regclass::oid")
             ).scalar_one()
         )
-
-
-def _plan_for(engine: Engine, sql: str) -> str:
-    """EXPLAIN ``sql`` with sequential scans penalised.
-
-    ``enable_seqscan = off`` leaves the question being asked: which index does
-    the planner choose for this predicate, given every other index on the
-    table? A predicate the partial index does not cover never plans on it.
-    """
-    with engine.connect() as conn:
-        conn.execute(text("SET enable_seqscan = off"))
-        rows = conn.execute(text(f"EXPLAIN {sql}")).all()
-    return "\n".join(str(r[0]) for r in rows)
 
 
 def _question_count(engine: Engine) -> int:
@@ -233,7 +221,7 @@ def test_agent_questions_alert_id_idx_01_indexes_answered_episode_probes() -> No
                AND q.alert_id = {alert_id}
                AND q.responded_at IS NOT NULL
         """
-        plan = _plan_for(engine, answered_probe)
+        plan = explain(engine, answered_probe, disable=("seqscan",))
         assert _INDEX_NAME in plan, f"the answered probe must ride the index:\n{plan}"
 
         correlated = """
@@ -244,7 +232,7 @@ def test_agent_questions_alert_id_idx_01_indexes_answered_episode_probes() -> No
                    SELECT 1 FROM coord.agent_questions q
                     WHERE q.tenant_id = a.tenant_id AND q.alert_id = a.id)
         """
-        plan = _plan_for(engine, correlated)
+        plan = explain(engine, correlated, disable=("seqscan",))
         assert _INDEX_NAME in plan, (
             f"the correlated any-question probe must ride the index:\n{plan}"
         )
@@ -257,7 +245,7 @@ def test_agent_questions_alert_id_idx_01_indexes_answered_episode_probes() -> No
             SELECT 1 FROM coord.agent_questions q
              WHERE q.tenant_id = '{tenant}' AND q.alert_id IS NULL
         """
-        assert _INDEX_NAME not in _plan_for(engine, unlinked), (
+        assert _INDEX_NAME not in explain(engine, unlinked, disable=("seqscan",)), (
             "an `alert_id IS NULL` read must NOT match this partial index"
         )
 

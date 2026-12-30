@@ -56,6 +56,7 @@ from tests._alembic_harness import (
     run_alembic,
     scalar,
 )
+from tests._planner_probe import explain
 
 _REVISION_ID = "coord_alerts_resolvedidx_01"
 _PARENT_REVISION_ID = "coord_alerts_firstseen_01"
@@ -97,19 +98,6 @@ def _index_row(engine: Engine) -> tuple[bool, str | None, str]:
             {"idx": _INDEX_NAME},
         ).one()
     return bool(row[0]), row[1], str(row[2])
-
-
-def _plan_for(engine: Engine, sql: str) -> str:
-    """EXPLAIN ``sql`` with sequential scans penalised.
-
-    The fixture is small, so a seq scan would win on cost regardless.
-    ``enable_seqscan = off`` leaves the question being asked: can the planner
-    put ``resolved_at`` in an index condition for this read at all?
-    """
-    with engine.connect() as conn:
-        conn.execute(text("SET enable_seqscan = off"))
-        rows = conn.execute(text(f"EXPLAIN {sql}")).all()
-    return "\n".join(str(r[0]) for r in rows)
 
 
 def _has_resolved_index_cond(plan: str) -> bool:
@@ -170,7 +158,7 @@ def test_coord_alerts_resolvedidx_01_index_serves_the_resolved_window() -> None:
         assert scalar(engine, _WINDOW_SQL) == _RESOLVED_IN_WINDOW_ROWS
 
         # 1. Sensitivity — at the parent no index keys resolved_at.
-        parent_plan = _plan_for(engine, _WINDOW_SQL)
+        parent_plan = explain(engine, _WINDOW_SQL, disable=("seqscan",))
         assert _INDEX_NAME not in parent_plan, parent_plan
         assert not _has_resolved_index_cond(parent_plan), parent_plan
 
@@ -187,7 +175,7 @@ def test_coord_alerts_resolvedidx_01_index_serves_the_resolved_window() -> None:
 
         # 3. The window read rides it and counts exactly the seed's rows.
         _analyze(engine)
-        plan = _plan_for(engine, _WINDOW_SQL)
+        plan = explain(engine, _WINDOW_SQL, disable=("seqscan",))
         assert _INDEX_NAME in plan, f"the window read must ride the index:\n{plan}"
         assert _has_resolved_index_cond(plan), plan
         assert scalar(engine, _WINDOW_SQL) == _RESOLVED_IN_WINDOW_ROWS
@@ -202,13 +190,13 @@ def test_coord_alerts_resolvedidx_01_index_serves_the_resolved_window() -> None:
             )
             > 0
         ), "VACUUM must have set the map"
-        vm_plan = _plan_for(engine, _WINDOW_SQL)
+        vm_plan = explain(engine, _WINDOW_SQL, disable=("seqscan",))
         assert _INDEX_NAME in vm_plan, vm_plan
         assert _has_resolved_index_cond(vm_plan), vm_plan
         assert scalar(engine, _WINDOW_SQL) == _RESOLVED_IN_WINDOW_ROWS
 
         # 5. The open-alert complement cannot use the partial index.
-        open_plan = _plan_for(engine, _OPEN_SQL)
+        open_plan = explain(engine, _OPEN_SQL, disable=("seqscan",))
         assert _INDEX_NAME not in open_plan, open_plan
 
         # 6. Idempotency — re-running over its own schema is a no-op.

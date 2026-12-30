@@ -3,29 +3,6 @@
 # Plan: 2026-12-03-web-migration-tests-share-one-planner-probe-module.
 
 [strict.phase5]
-"test_agent_questions_alert_id_idx_01_migration.py" = 2
-"test_cirscope_02_devices_ci_runner_scope_index_migration.py" = 2
-"test_coord_alerts_claim_01_migration.py" = 2
-"test_coord_alerts_dropmachineidx_01_migration.py" = 2
-"test_coord_alerts_firstseen_01_migration.py" = 2
-"test_coord_alerts_pagedidx_01_migration.py" = 2
-"test_coord_alerts_resolvedidx_01_migration.py" = 2
-"test_coord_retention_idx_01_migration.py" = 3
-"test_coord_sessev_interact_idx_01_migration.py" = 2
-"test_coord_sessions_fleet_idx_01_migration.py" = 2
-"test_coord_subprojects_04_same_anchor_indexes_migration.py" = 1
-"test_coord_subprojects_06_rehome_undo_indexes_migration.py" = 1
-"test_coord_test_results_idx_01_migration.py" = 2
-"test_coord_wu_list_order_01_migration.py" = 2
-"test_findings_dossier_idx_01_expression_indexes_migration.py" = 2
-"test_findings_keyset_01_created_keyset_index_migration.py" = 2
-"test_findings_triage_01_triage_stamp_migration.py" = 2
-"test_fleet_res_tel_06_device_sampled_index_migration.py" = 2
-"test_gatecorr_02_replacement_gate_index_migration.py" = 2
-"test_leader_worker_runs_01_migration.py" = 2
-"test_oplog_age_idx_01_migration.py" = 2
-"test_plan_library_13_search_tsv_and_slug_trgm_migration.py" = 2
-"test_route_serving_method_idx_01_migration.py" = 3
 
 [strict.phase6]
 "test_cfo_02_agent_logs_continuation_deferred_load_index_migration.py" = 3

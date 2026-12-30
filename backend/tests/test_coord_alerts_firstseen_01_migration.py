@@ -53,6 +53,7 @@ from tests._alembic_harness import (
     index_exists,
     run_alembic,
 )
+from tests._planner_probe import explain
 
 _REVISION_ID = "coord_alerts_firstseen_01"
 _PARENT_REVISION_ID = "coord_alerts_onset_01"
@@ -95,19 +96,6 @@ def _index_row(engine: Engine) -> tuple[bool, str | None, str]:
             {"idx": _INDEX_NAME},
         ).one()
     return bool(row[0]), row[1], str(row[2])
-
-
-def _plan_for(engine: Engine, sql: str) -> str:
-    """EXPLAIN ``sql`` with sequential scans penalised.
-
-    The fixture is small, so a seq scan would win on cost regardless.
-    ``enable_seqscan = off`` leaves the question being asked: can the planner
-    put ``first_seen_at`` in an index condition for this range at all?
-    """
-    with engine.connect() as conn:
-        conn.execute(text("SET enable_seqscan = off"))
-        rows = conn.execute(text(f"EXPLAIN {sql}")).all()
-    return "\n".join(str(r[0]) for r in rows)
 
 
 def _has_first_seen_index_cond(plan: str) -> bool:
@@ -181,7 +169,7 @@ def test_coord_alerts_firstseen_01_index_serves_the_trailing_window() -> None:
 
         # 1. Sensitivity — at the parent the only index path is the
         #    kind-leading one, whose first_seen_at condition bounds nothing.
-        parent_plan = _plan_for(engine, _WINDOW_SQL)
+        parent_plan = explain(engine, _WINDOW_SQL, disable=("seqscan",))
         assert _KIND_INDEX_NAME in parent_plan, parent_plan
         assert _INDEX_NAME not in parent_plan, parent_plan
 
@@ -199,7 +187,7 @@ def test_coord_alerts_firstseen_01_index_serves_the_trailing_window() -> None:
         # 3. The window read rides it, and counts only in-window rows.
         with engine.connect() as conn:
             conn.execute(text("ANALYZE coord.alerts"))
-        plan = _plan_for(engine, _WINDOW_SQL)
+        plan = explain(engine, _WINDOW_SQL, disable=("seqscan",))
         assert _INDEX_NAME in plan, f"the window read must ride the index:\n{plan}"
         assert _KIND_INDEX_NAME not in plan, (
             f"with both available the planner must prefer the bounded scan:\n{plan}"
@@ -212,7 +200,7 @@ def test_coord_alerts_firstseen_01_index_serves_the_trailing_window() -> None:
         with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
             conn.execute(text("VACUUM ANALYZE coord.alerts"))
         assert _all_visible_pages(engine) > 0, "VACUUM must have set the map"
-        vm_plan = _plan_for(engine, _WINDOW_SQL)
+        vm_plan = explain(engine, _WINDOW_SQL, disable=("seqscan",))
         assert _INDEX_NAME in vm_plan, vm_plan
         assert _KIND_INDEX_NAME not in vm_plan, vm_plan
         assert _has_first_seen_index_cond(vm_plan), vm_plan

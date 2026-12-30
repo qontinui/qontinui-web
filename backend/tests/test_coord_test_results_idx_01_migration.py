@@ -82,6 +82,7 @@ from tests._alembic_harness import (
     index_exists,
     run_alembic,
 )
+from tests._planner_probe import explain
 
 _REVISION_ID = "coord_test_results_idx_01"
 _PARENT_REVISION_ID = "plan_library_05_scan_root_observations"
@@ -197,13 +198,6 @@ def _index_is_valid(engine: Engine, index_name: str) -> bool:
                 {"n": index_name},
             ).scalar()
         )
-
-
-def _plan_for(engine: Engine, sql: str) -> str:
-    """EXPLAIN ``sql`` with sequential scans penalised — see the module docstring."""
-    with engine.connect() as conn:
-        conn.execute(text("SET enable_seqscan = off"))
-        return "\n".join(str(r[0]) for r in conn.execute(text(f"EXPLAIN {sql}")).all())
 
 
 def _seed(engine: Engine) -> None:
@@ -363,7 +357,7 @@ def test_coord_test_results_idx_01_serves_the_per_test_history_read() -> None:
         # ------------------------------------------------------------------
         # Claim 3. Probe (C): ordered index scan on #1, no Sort.
         # ------------------------------------------------------------------
-        plan = _plan_for(engine, _PROBE_PER_TEST_SQL)
+        plan = explain(engine, _PROBE_PER_TEST_SQL, disable=("seqscan",))
         assert _IDX_REPO_TEST_OBSERVED in plan, (
             f"the per-test probe must ride {_IDX_REPO_TEST_OBSERVED}:\n{plan}"
         )
@@ -376,13 +370,15 @@ def test_coord_test_results_idx_01_serves_the_per_test_history_read() -> None:
         # Claim 4. Probe (A): an index probe with no Sort on the real table;
         # index #2 CAN serve it, shown where nothing cheaper competes.
         # ------------------------------------------------------------------
-        plan = _plan_for(engine, _PROBE_LATEST_SQL)
+        plan = explain(engine, _PROBE_LATEST_SQL, disable=("seqscan",))
         assert "Index Scan" in plan and "Sort" not in plan, (
             f"the newest-row probe must be an index probe, never a sort:\n{plan}"
         )
         _build_control(engine)
-        plan = _plan_for(
-            engine, _PROBE_LATEST_SQL.replace("coord.test_results", _CTL_REPO_OBSERVED)
+        plan = explain(
+            engine,
+            _PROBE_LATEST_SQL.replace("coord.test_results", _CTL_REPO_OBSERVED),
+            disable=("seqscan",),
         )
         assert "ctl_test_results_repo_observed_idx" in plan and "Sort" not in plan, (
             "(repo, observed_at DESC) must serve `WHERE repo = $1 ORDER BY "

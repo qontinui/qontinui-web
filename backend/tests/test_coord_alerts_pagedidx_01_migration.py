@@ -55,6 +55,7 @@ from tests._alembic_harness import (
     index_exists,
     run_alembic,
 )
+from tests._planner_probe import explain
 
 _REVISION_ID = "coord_alerts_pagedidx_01"
 _PARENT_REVISION_ID = "coord_alerts_flakeidx_01"
@@ -134,21 +135,6 @@ def _index_predicate(engine: Engine) -> str:
         )
 
 
-def _plan_for(engine: Engine, sql: str) -> str:
-    """EXPLAIN ``sql`` with sequential scans penalised.
-
-    The fixture is tiny, so a seq scan would win on cost regardless of index
-    quality. ``enable_seqscan = off`` removes the cost question and leaves the
-    one being asked: CAN the planner use this index for this predicate? If the
-    partial predicate does not cover the query, no penalty makes it usable and
-    the plan still shows a Seq Scan — which is how case 5 discriminates.
-    """
-    with engine.connect() as conn:
-        conn.execute(text("SET enable_seqscan = off"))
-        rows = conn.execute(text(f"EXPLAIN {sql}")).all()
-    return "\n".join(str(r[0]) for r in rows)
-
-
 def _seed(engine: Engine) -> None:
     """Seed the four classification cases.
 
@@ -218,7 +204,7 @@ def test_coord_alerts_pagedidx_01_index_serves_the_pageout_counts() -> None:
         # ----------------------------------------------------------------
         # 3. The real COUNTS_SQL rides the index.
         # ----------------------------------------------------------------
-        plan = _plan_for(engine, _COUNTS_SQL)
+        plan = explain(engine, _COUNTS_SQL, disable=("seqscan",))
         assert _INDEX_NAME in plan, (
             f"coord's shipped COUNTS_SQL must ride the new index; got:\n{plan}"
         )
@@ -249,7 +235,7 @@ def test_coord_alerts_pagedidx_01_index_serves_the_pageout_counts() -> None:
         #    index built on `paged_at IS NOT NULL`. If this fails, the index
         #    is not actually partial and assertion 3 proves nothing.
         # ----------------------------------------------------------------
-        complement_plan = _plan_for(engine, _COMPLEMENT_SQL)
+        complement_plan = explain(engine, _COMPLEMENT_SQL, disable=("seqscan",))
         assert _INDEX_NAME not in complement_plan, (
             "a `paged_at IS NULL` read must NOT match this partial index:\n"
             + complement_plan

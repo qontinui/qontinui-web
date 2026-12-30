@@ -49,6 +49,7 @@ from tests._alembic_harness import (
     index_exists,
     run_alembic,
 )
+from tests._planner_probe import explain
 
 _REVISION_ID = "coord_alerts_claim_01"
 _PARENT_REVISION_ID = "coord_overlap_detections"
@@ -91,20 +92,6 @@ def _index_row(engine: Engine) -> tuple[bool, str]:
             {"idx": _INDEX_NAME},
         ).one()
     return bool(row[0]), str(row[1] or "")
-
-
-def _plan_for(engine: Engine, sql: str) -> str:
-    """EXPLAIN ``sql`` with sequential scans penalised.
-
-    The fixture is small, so a seq scan would win on cost regardless.
-    ``enable_seqscan = off`` leaves the question being asked: does the planner
-    choose this index for this predicate over the table's other open-alert
-    partials? A predicate the partial index does not cover never plans on it.
-    """
-    with engine.connect() as conn:
-        conn.execute(text("SET enable_seqscan = off"))
-        rows = conn.execute(text(f"EXPLAIN {sql}")).all()
-    return "\n".join(str(r[0]) for r in rows)
 
 
 def _alert_count(engine: Engine) -> int:
@@ -217,7 +204,7 @@ def test_coord_alerts_claim_01_adds_lease_columns_and_partial_index() -> None:
             conn.execute(text("ANALYZE coord.alerts"))
 
         # 4. The live-lease read rides the index and returns only the live one.
-        plan = _plan_for(engine, _LIVE_LEASE_SQL)
+        plan = explain(engine, _LIVE_LEASE_SQL, disable=("seqscan",))
         assert _INDEX_NAME in plan, f"the live-lease read must ride the index:\n{plan}"
         with engine.connect() as conn:
             live_keys = {
@@ -236,7 +223,7 @@ def test_coord_alerts_claim_01_adds_lease_columns_and_partial_index() -> None:
         )
 
         # 5. Sensitivity — the unclaimed read cannot use the partial index.
-        complement_plan = _plan_for(engine, _UNCLAIMED_SQL)
+        complement_plan = explain(engine, _UNCLAIMED_SQL, disable=("seqscan",))
         assert _INDEX_NAME not in complement_plan, (
             "a `claimed_by IS NULL` read must NOT match this partial index:\n"
             + complement_plan

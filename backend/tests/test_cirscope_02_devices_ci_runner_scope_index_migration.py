@@ -46,6 +46,7 @@ from tests._alembic_harness import (
     run_alembic,
     table_indexes,
 )
+from tests._planner_probe import explain
 
 _REVISION_ID = "cirscope_02_devices_ci_runner_scope_index"
 _REVISION_FILENAME = "cirscope_02_devices_ci_runner_scope_index.py"
@@ -124,12 +125,7 @@ def _scope_rows(engine: Engine, scope: str) -> set[str]:
 
 
 def _plan(engine: Engine, scope: str) -> str:
-    with engine.connect() as conn:
-        conn.execute(text("SET enable_seqscan = off"))
-        rows = conn.execute(
-            text("EXPLAIN " + _COORD_SCOPE_READ), {"scope": scope}
-        ).all()
-    return "\n".join(str(r[0]) for r in rows)
+    return explain(engine, _COORD_SCOPE_READ, {"scope": scope}, disable=("seqscan",))
 
 
 @pytest.mark.skipif(

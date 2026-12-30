@@ -59,6 +59,7 @@ from tests._alembic_harness import (
     index_exists,
     run_alembic,
 )
+from tests._planner_probe import explain
 
 _REVISION_ID = "findings_triage_01"
 _PARENT_REVISION_ID = "blane_01"
@@ -154,30 +155,6 @@ def _index_predicate_and_keys(engine: Engine) -> tuple[str, list[str]]:
     return str(row[0] or ""), list(row[1])
 
 
-def _plan_for(engine: Engine, sql: str) -> str:
-    """EXPLAIN ``sql`` with sequential scans penalised.
-
-    The fixture is tiny, so a seq scan would win on cost regardless of index
-    quality. ``enable_seqscan = off`` removes the cost question and leaves the
-    one being asked: CAN the planner use this index for this predicate? If the
-    partial predicate does not cover the query, no penalty makes it usable and
-    the plan falls to another index or a Seq Scan — which is how assertion 6
-    discriminates.
-
-    One caveat on assertion 5: ``coord.findings`` already carries
-    ``idx_findings_tenant_recent (tenant_id, expires_at)`` (revision
-    ``coord_findings``), which also satisfies ``tenant_id = X``, so with seq
-    scans penalised the planner chooses between two index paths on cost. The
-    partial index wins on row estimate and on matching ``ORDER BY created_at``;
-    if a future index on ``(tenant_id, created_at)`` is added, assertion 5
-    becomes ambiguous and should be revisited.
-    """
-    with engine.connect() as conn:
-        conn.execute(text("SET enable_seqscan = off"))
-        rows = conn.execute(text(f"EXPLAIN {sql}")).all()
-    return "\n".join(str(r[0]) for r in rows)
-
-
 def _seed(engine: Engine, n: int = 3) -> list[uuid.UUID]:
     ids = [uuid.uuid4() for _ in range(n)]
     with engine.begin() as conn:
@@ -260,18 +237,22 @@ def test_findings_triage_01_stamp_columns_and_untriaged_index() -> None:
 
         # 5. The steward's read rides the index — both the plan's paraphrase and
         #    coord's real `recent()` shape with the Phase 1 arm appended.
-        plan = _plan_for(engine, _UNTRIAGED_SQL)
+        # idx_findings_tenant_recent (tenant_id, expires_at) also satisfies
+        # tenant_id = X. The partial index wins on row estimate and on matching
+        # ORDER BY created_at; an index on (tenant_id, created_at) would make
+        # this choice ambiguous.
+        plan = explain(engine, _UNTRIAGED_SQL, disable=("seqscan",))
         assert _INDEX_NAME in plan, (
             f"the triaged=false read must ride the new index; got:\n{plan}"
         )
-        real_plan = _plan_for(engine, _REAL_RECENT_SQL)
+        real_plan = explain(engine, _REAL_RECENT_SQL, disable=("seqscan",))
         assert _INDEX_NAME in real_plan, (
             "coord's shipped recent() WHERE + `triaged_at IS NULL` must ride the "
             f"new index; got:\n{real_plan}"
         )
 
         # 6. Sensitivity — the complementary read cannot use it.
-        complement_plan = _plan_for(engine, _TRIAGED_SQL)
+        complement_plan = explain(engine, _TRIAGED_SQL, disable=("seqscan",))
         assert _INDEX_NAME not in complement_plan, (
             "a `triaged_at IS NOT NULL` read must NOT match this partial index:\n"
             + complement_plan

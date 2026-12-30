@@ -87,6 +87,7 @@ from tests._alembic_harness import (
     scalar,
     table_exists,
 )
+from tests._planner_probe import explain
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "scripts" / "ci"))
@@ -421,13 +422,6 @@ def _last_attempt(engine: Engine, name: str) -> tuple[object, ...] | None:
     return None if row is None else tuple(row)
 
 
-def _plan(engine: Engine, sql: str, **params: object) -> str:
-    """EXPLAIN ``sql`` with sequential scans off, as one string."""
-    with engine.connect() as conn:
-        conn.execute(text("SET enable_seqscan = off"))
-        return "\n".join(r[0] for r in conn.execute(text("EXPLAIN " + sql), params))
-
-
 @_needs_pg
 def test_table_shape_identity_key_and_indexes() -> None:
     with ephemeral_database(admin_database_url(), "lwr01_shape") as (engine, db_url):
@@ -673,7 +667,7 @@ def test_the_newest_first_read_is_ordered_scoped_and_index_served() -> None:
         other = _window(engine, _OTHER)
         assert len(other) == 1 and other[0][2] == _BASE + timedelta(days=3)
 
-        plan = _plan(engine, _WINDOW_SQL, name=_PRUNER)
+        plan = explain(engine, _WINDOW_SQL, {"name": _PRUNER}, disable=("seqscan",))
         assert "idx_leader_worker_runs_name_started" in plan, plan
         assert "Sort" not in plan, f"the name index must serve the ORDER BY:\n{plan}"
 
@@ -748,7 +742,9 @@ def test_the_attempt_read_finds_the_anchor_behind_a_continuation_chain() -> None
                     text(f"DELETE FROM coord.{_TABLE} WHERE id = :id"), {"id": newer}
                 )
 
-        plan = _plan(engine, _LAST_ATTEMPT_SQL, name=_PRUNER)
+        plan = explain(
+            engine, _LAST_ATTEMPT_SQL, {"name": _PRUNER}, disable=("seqscan",)
+        )
         assert "idx_leader_worker_runs_name_started" in plan, plan
         assert "Sort" not in plan, f"the name index must serve the ORDER BY:\n{plan}"
 
@@ -830,7 +826,7 @@ def test_the_sweeps_24h_count_takes_only_finished_scheduled_ok_runs() -> None:
         _insert(engine, _row(name="main.fs_retention_pruner", **at(6)))
         assert scalar(engine, _RETENTION_SWEEPS_24H_SQL) == 4
 
-        plan = _plan(engine, _RETENTION_SWEEPS_24H_SQL)
+        plan = explain(engine, _RETENTION_SWEEPS_24H_SQL, disable=("seqscan",))
         assert "idx_leader_worker_runs_name_started" in plan, plan
 
 

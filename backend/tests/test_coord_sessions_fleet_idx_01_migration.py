@@ -61,6 +61,7 @@ from tests._alembic_harness import (
     index_exists,
     run_alembic,
 )
+from tests._planner_probe import explain
 
 _REVISION_ID = "coord_sessions_fleet_idx_01"
 _PARENT_REVISION_ID = "cinode_04_runner_requires_windows"
@@ -118,16 +119,6 @@ def _index_state(engine: Engine) -> tuple[bool, str]:
             {"idx": _INDEX_NAME},
         ).one()
     return bool(row[0]), str(row[1])
-
-
-def _plan_for(engine: Engine, sql: str, params: dict[str, object]) -> str:
-    """EXPLAIN ``sql`` with sequential scans penalised (see module docstring)."""
-    # SET LOCAL inside a transaction: the setting dies with the transaction
-    # instead of riding the pooled connection into later queries.
-    with engine.begin() as conn:
-        conn.execute(text("SET LOCAL enable_seqscan = off"))
-        rows = conn.execute(text(f"EXPLAIN {sql}"), params).all()
-    return "\n".join(str(r[0]) for r in rows)
 
 
 def _seed(engine: Engine) -> tuple[uuid.UUID, set[uuid.UUID]]:
@@ -245,7 +236,7 @@ def test_coord_sessions_fleet_idx_01_serves_the_unfiltered_fleet_walk() -> None:
             "lim": _PAGE,
         }
 
-        before = _plan_for(engine, _CONTINUATION_SQL, cursor_params)
+        before = explain(engine, _CONTINUATION_SQL, cursor_params, disable=("seqscan",))
         assert "Sort" in before, (
             "at the parent revision no index should supply the walk's order; "
             "if one does, this revision is redundant:\n" + before
@@ -271,11 +262,16 @@ def test_coord_sessions_fleet_idx_01_serves_the_unfiltered_fleet_walk() -> None:
         # ----------------------------------------------------------------
         # 4. Both page shapes ride the index, in order, with no Sort.
         # ----------------------------------------------------------------
-        first = _plan_for(engine, _FIRST_PAGE_SQL, {"tenant": tenant, "lim": _PAGE})
+        first = explain(
+            engine,
+            _FIRST_PAGE_SQL,
+            {"tenant": tenant, "lim": _PAGE},
+            disable=("seqscan",),
+        )
         assert _INDEX_NAME in first, f"page 1 must ride the new index:\n{first}"
         assert "Sort" not in first, f"page 1 must not sort:\n{first}"
 
-        after = _plan_for(engine, _CONTINUATION_SQL, cursor_params)
+        after = explain(engine, _CONTINUATION_SQL, cursor_params, disable=("seqscan",))
         assert _INDEX_NAME in after, f"the continuation must ride the index:\n{after}"
         assert "Sort" not in after, f"the continuation must not sort:\n{after}"
         cond_lines = [ln for ln in after.splitlines() if "Index Cond" in ln]

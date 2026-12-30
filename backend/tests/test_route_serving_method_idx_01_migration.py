@@ -47,7 +47,6 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.engine import Engine
 
 from tests._alembic_harness import (
     admin_database_url,
@@ -61,6 +60,7 @@ from tests._alembic_harness import (
     table_indexes,
     upgrade_execute_calls,
 )
+from tests._planner_probe import explain
 
 _REVISION_ID = "route_serving_method_idx_01"
 _PARENT_REVISION_ID = "coord_pr_holds_01"
@@ -172,14 +172,6 @@ def test_the_comment_names_the_plan_and_phase() -> None:
     assert "'" not in body, "the body carries no apostrophe, so needs no escaping"
 
 
-def _plan(engine: Engine, sql: str, params: dict[str, object] | None = None) -> str:
-    with engine.connect() as conn:
-        conn.execute(text("SET enable_seqscan = off"))
-        conn.execute(text("SET enable_bitmapscan = off"))
-        rows = conn.execute(text(f"EXPLAIN {sql}"), params or {}).all()
-    return "\n".join(str(r[0]) for r in rows)
-
-
 def _has_full_sort(plan: str) -> bool:
     return any(_FULL_SORT_NODE.search(line) for line in plan.splitlines())
 
@@ -254,7 +246,12 @@ def test_route_serving_method_idx_01_up_down_up() -> None:
                 )
 
         # 3. The latest reader: served by the index, no full Sort, right rows.
-        plan = _plan(engine, _LATEST_PER_METHOD_SQL, {"host": _HOST})
+        plan = explain(
+            engine,
+            _LATEST_PER_METHOD_SQL,
+            {"host": _HOST},
+            disable=("seqscan", "bitmapscan"),
+        )
         assert _INDEX in plan, f"the latest reader must use the new index:\n{plan}"
         assert not _has_full_sort(plan), f"no full Sort node expected:\n{plan}"
         with engine.connect() as conn:
@@ -267,7 +264,7 @@ def test_route_serving_method_idx_01_up_down_up() -> None:
         ], "the newest row of each (route_path, method), NULL as its own key"
 
         # 4. The widened retention guard's aggregate: presorted by the index.
-        plan = _plan(engine, _GUARD_AGGREGATE_SQL)
+        plan = explain(engine, _GUARD_AGGREGATE_SQL, disable=("seqscan", "bitmapscan"))
         assert _INDEX in plan, f"the guard aggregate must use the new index:\n{plan}"
         assert not _has_full_sort(plan), f"no full Sort node expected:\n{plan}"
 

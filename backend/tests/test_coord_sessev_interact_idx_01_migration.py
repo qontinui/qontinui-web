@@ -58,6 +58,7 @@ from tests._alembic_harness import (
     index_exists,
     run_alembic,
 )
+from tests._planner_probe import explain
 
 _REVISION_ID = "coord_sessev_interact_idx_01"
 _PARENT_REVISION_ID = "overview_03_documents_and_wiki"
@@ -139,20 +140,6 @@ def _recover(engine: Engine, root: Path, url: str) -> None:
         )
     run_alembic(root, url, "stamp", _PARENT_REVISION_ID)
     run_alembic(root, url, "upgrade", _REVISION_ID)
-
-
-def _plan_for(engine: Engine, sql: str, params: dict[str, str]) -> str:
-    """EXPLAIN ``sql`` with sequential scans penalised.
-
-    The fixture is small, so a seq scan would win on cost regardless. With it
-    off the question left is whether the planner CAN use this index for this
-    predicate — a partial predicate that does not cover the query stays
-    unusable under any penalty, which is how assertion 5 discriminates.
-    """
-    with engine.connect() as conn:
-        conn.execute(text("SET enable_seqscan = off"))
-        rows = conn.execute(text(f"EXPLAIN {sql}"), params).all()
-    return "\n".join(str(r[0]) for r in rows)
 
 
 def _seed(engine: Engine) -> int:
@@ -271,7 +258,7 @@ def test_coord_sessev_interact_idx_01_serves_the_interactivity_lateral() -> None
 
         # 3. The LATERAL rides the index.
         params = {"half": "write", "tenant": _TENANT}
-        plan = _plan_for(engine, _LATERAL_SQL, params)
+        plan = explain(engine, _LATERAL_SQL, params, disable=("seqscan",))
         assert _INDEX_NAME in plan, (
             f"the per-session interactivity LATERAL must use the index; got:\n{plan}"
         )
@@ -292,7 +279,9 @@ def test_coord_sessev_interact_idx_01_serves_the_interactivity_lateral() -> None
         assert all(r[1] == "ok" for r in reads) and len(reads) == len(_SESSIONS)
 
         # 5. Sensitivity — another kind cannot use a partial index on this one.
-        other_plan = _plan_for(engine, _OTHER_KIND_SQL, {"sid": _SESSIONS[0]})
+        other_plan = explain(
+            engine, _OTHER_KIND_SQL, {"sid": _SESSIONS[0]}, disable=("seqscan",)
+        )
         assert _INDEX_NAME not in other_plan, (
             "a non-interactivity read must NOT match this partial index:\n" + other_plan
         )

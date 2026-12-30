@@ -63,6 +63,7 @@ from tests._alembic_harness import (
     run_alembic,
     scalar,
 )
+from tests._planner_probe import explain
 
 _REVISION_ID = "fleet_res_tel_06"
 _PARENT_REVISION_ID = "coord_policy_outcome_counts_02"
@@ -99,19 +100,6 @@ _NEWEST_SQL = f"""
 # alone.
 _SEED_ROWS = 2000
 _PROBED_ROWS = 20
-
-
-def _plan_for(engine: Engine, sql: str) -> str:
-    """EXPLAIN ``sql`` with sequential scans penalised.
-
-    The fixture is small, so a seq scan would win on cost regardless.
-    ``enable_seqscan = off`` leaves the question being asked: which index
-    path does the planner take for this read?
-    """
-    with engine.connect() as conn:
-        conn.execute(text("SET enable_seqscan = off"))
-        rows = conn.execute(text(f"EXPLAIN {sql}")).all()
-    return "\n".join(str(r[0]) for r in rows)
 
 
 def _device_is_index_cond(plan: str) -> bool:
@@ -224,7 +212,7 @@ def test_fleet_res_tel_06_index_serves_newest_sample_per_device() -> None:
         assert lanes == 2
 
         # 1. Sensitivity — at the parent the index does not exist to be used.
-        parent_plan = _plan_for(engine, _NEWEST_SQL)
+        parent_plan = explain(engine, _NEWEST_SQL, disable=("seqscan",))
         assert _INDEX_NAME not in parent_plan, parent_plan
         # Without it the read is either the anchor index plus a Sort over every
         # lane, or a scan that FILTERS device_id instead of bounding by it.
@@ -250,7 +238,7 @@ def test_fleet_res_tel_06_index_serves_newest_sample_per_device() -> None:
         # transactional, and a ``connect()`` block rolls back on exit.
         with engine.begin() as conn:
             conn.execute(text("ANALYZE coord.device_resource_samples"))
-        plan = _plan_for(engine, _NEWEST_SQL)
+        plan = explain(engine, _NEWEST_SQL, disable=("seqscan",))
         assert _INDEX_NAME in plan, f"the read must ride the index:\n{plan}"
         assert _ANCHOR_INDEX_NAME not in plan, plan
         assert not _has_sort(plan), f"the index must supply the order:\n{plan}"
@@ -261,7 +249,7 @@ def test_fleet_res_tel_06_index_serves_newest_sample_per_device() -> None:
         with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
             conn.execute(text("VACUUM ANALYZE coord.device_resource_samples"))
         assert _all_visible_pages(engine) > 0, "VACUUM must have set the map"
-        vm_plan = _plan_for(engine, _NEWEST_SQL)
+        vm_plan = explain(engine, _NEWEST_SQL, disable=("seqscan",))
         assert _INDEX_NAME in vm_plan, vm_plan
         assert _ANCHOR_INDEX_NAME not in vm_plan, vm_plan
         assert not _has_sort(vm_plan), vm_plan
@@ -314,7 +302,7 @@ def test_fleet_res_tel_06_index_serves_newest_sample_per_device() -> None:
                     ORDER BY s.sampled_at DESC LIMIT 1) ds
              WHERE td.tenant_id = '{tenant_id}'
         """
-        lateral_plan = _plan_for(engine, lateral_sql)
+        lateral_plan = explain(engine, lateral_sql, disable=("seqscan",))
         assert "Nested Loop" in lateral_plan, lateral_plan
         assert _INDEX_NAME in lateral_plan, lateral_plan
         assert _ANCHOR_INDEX_NAME not in lateral_plan, lateral_plan

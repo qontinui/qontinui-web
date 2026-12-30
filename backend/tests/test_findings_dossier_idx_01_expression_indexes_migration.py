@@ -47,6 +47,7 @@ from tests._alembic_harness import (
     index_exists,
     run_alembic,
 )
+from tests._planner_probe import explain
 
 _REVISION_ID = "findings_dossier_idx_01"
 _PARENT_REVISION_ID = "mdroles_01"
@@ -445,12 +446,6 @@ def _invalid_names(engine: Engine) -> list[str]:
         ]
 
 
-def _explain(engine: Engine, sql: str) -> str:
-    with engine.connect() as conn:
-        conn.execute(text("SET enable_seqscan = off"))
-        return "\n".join(r[0] for r in conn.execute(text("EXPLAIN " + sql)).all())
-
-
 def _has_index_cond(plan: str, name: str) -> bool:
     lines = plan.splitlines()
     return any(
@@ -477,7 +472,7 @@ def _assert_indexes_used(engine: Engine) -> None:
         ),
     }
     for name, sql in plans.items():
-        plan = _explain(engine, sql)
+        plan = explain(engine, sql, disable=("seqscan",))
         assert name in plan and (
             "Index Scan" in plan or "Index Only Scan" in plan or "Bitmap Index" in plan
         ), f"{name} not used:\n{plan}"
@@ -520,10 +515,11 @@ def test_findings_dossier_idx_01_expression_indexes() -> None:
             assert pred == "(kind = 'dossier'::text)", f"{name}: {pred!r}"
         # A non-dossier row cannot be served from (so is not in) any index: the
         # partial predicate does not cover it, even with seqscan off.
-        non_dossier_plan = _explain(
+        non_dossier_plan = explain(
             engine,
             f"SELECT finding_id FROM coord.findings WHERE kind = 'investigation'"
             f" AND ({_SLUG}) = 'nope'",
+            disable=("seqscan",),
         )
         assert not any(n in non_dossier_plan for n in _INDEXES), non_dossier_plan
 

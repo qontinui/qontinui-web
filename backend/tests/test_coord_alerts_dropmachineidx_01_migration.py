@@ -48,6 +48,7 @@ from tests._alembic_harness import (
     index_exists,
     run_alembic,
 )
+from tests._planner_probe import explain
 
 _REVISION_ID = "coord_alerts_dropmachineidx_01"
 _PARENT_REVISION_ID = "coord_pgss_ext_01"
@@ -125,19 +126,6 @@ def _index_predicate(engine: Engine) -> str:
             ).scalar()
             or ""
         )
-
-
-def _plan_for(engine: Engine, sql: str) -> str:
-    """EXPLAIN ``sql`` with sequential scans penalised.
-
-    The fixture is tiny, so a seq scan wins on cost regardless of index quality.
-    ``enable_seqscan = off`` removes the cost question and leaves the one being
-    asked: CAN the planner use this index for this predicate?
-    """
-    with engine.connect() as conn:
-        conn.execute(text("SET enable_seqscan = off"))
-        rows = conn.execute(text(f"EXPLAIN {sql}")).all()
-    return "\n".join(str(r[0]) for r in rows)
 
 
 def _seed(engine: Engine) -> None:
@@ -242,7 +230,7 @@ def test_coord_alerts_dropmachineidx_01_drops_and_restores_identically() -> None
             f"restored index is not partial on device_id: {predicate!r}"
         )
 
-        complement_plan = _plan_for(engine, _COMPLEMENT_SQL)
+        complement_plan = explain(engine, _COMPLEMENT_SQL, disable=("seqscan",))
         assert _INDEX_NAME not in complement_plan, (
             "a `device_id IS NULL` read must NOT match a partial index built "
             "on `device_id IS NOT NULL`:\n" + complement_plan

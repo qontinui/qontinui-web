@@ -66,6 +66,7 @@ from tests._alembic_harness import (
     index_exists,
     run_alembic,
 )
+from tests._planner_probe import explain
 
 _REVISION_ID = "findings_keyset_01"
 _PARENT_REVISION_ID = "cihost_01_ci_host_agent_fleet"
@@ -175,23 +176,6 @@ def _index_shape(engine: Engine, index: str = _INDEX_NAME) -> tuple[str, bool, b
     return str(row[0]), bool(row[1]), bool(row[2])
 
 
-def _plan_for(engine: Engine, sql: str) -> str:
-    """EXPLAIN ``sql`` with sequential scans penalised.
-
-    The fixture is tiny, so a seq scan plus an in-memory sort would win on cost
-    regardless of index quality. ``enable_seqscan = off`` (session-local to this
-    one connection, used only for these EXPLAIN assertions) removes the cost
-    question and leaves the one being asked: CAN the planner serve this
-    ORDER BY from an index walk? At the parent revision no index can, so the
-    plan still carries a Sort node — assertion 1 — and the penalty cannot
-    manufacture a pass.
-    """
-    with engine.connect() as conn:
-        conn.execute(text("SET enable_seqscan = off"))
-        rows = conn.execute(text(f"EXPLAIN {sql}")).all()
-    return "\n".join(str(r[0]) for r in rows)
-
-
 def _has_sort_node(plan: str) -> bool:
     # A Sort / Incremental Sort node, not the "Sort Key" detail line.
     return any(
@@ -286,7 +270,7 @@ def test_findings_keyset_01_index_serves_the_recent_page_read() -> None:
             "the index must be created by this revision, not an earlier one"
         )
         _seed(engine)
-        parent_plan = _plan_for(engine, _PAGE_SQL)
+        parent_plan = explain(engine, _PAGE_SQL, disable=("seqscan",))
         assert _has_sort_node(parent_plan), (
             "without the keyset index the page read must sort — otherwise the "
             f"no-Sort assertion below proves nothing:\n{parent_plan}"
@@ -330,7 +314,7 @@ def test_findings_keyset_01_index_serves_the_recent_page_read() -> None:
 
         # 5. The first page and a cursor page ride the keyset index with no
         #    Sort, and probe the supersedes index on the anti-join's inner side.
-        plan = _plan_for(engine, _PAGE_SQL)
+        plan = explain(engine, _PAGE_SQL, disable=("seqscan",))
         assert _INDEX_NAME in plan, f"the page read must ride the index:\n{plan}"
         assert not _has_sort_node(plan), f"the page read must not sort:\n{plan}"
         assert _anti_join_probes_supersedes_index(plan), (
@@ -345,7 +329,7 @@ def test_findings_keyset_01_index_serves_the_recent_page_read() -> None:
         #     byte-identical and valid.
         with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
             conn.execute(text(f"DROP INDEX coord.{_SUPERSEDES_INDEX_NAME}"))
-        mutated_plan = _plan_for(engine, _PAGE_SQL)
+        mutated_plan = explain(engine, _PAGE_SQL, disable=("seqscan",))
         assert _inner_side_seq_scans(mutated_plan), mutated_plan
         assert not _anti_join_probes_supersedes_index(mutated_plan), (
             "with idx_findings_supersedes dropped the probe check must go red — "
@@ -355,7 +339,9 @@ def test_findings_keyset_01_index_serves_the_recent_page_read() -> None:
             conn.execute(text(sup_definition))
         assert _index_shape(engine, _SUPERSEDES_INDEX_NAME)[0] == sup_definition
         assert _index_is_valid(engine, _SUPERSEDES_INDEX_NAME)
-        assert _anti_join_probes_supersedes_index(_plan_for(engine, _PAGE_SQL))
+        assert _anti_join_probes_supersedes_index(
+            explain(engine, _PAGE_SQL, disable=("seqscan",))
+        )
 
         with engine.connect() as conn:
             first_page = [
@@ -377,7 +363,7 @@ def test_findings_keyset_01_index_serves_the_recent_page_read() -> None:
         # must return its tie partner — the row a created_at-only cursor loses.
         boundary_id, boundary_ts = first_page[2]
         cursor_sql = _cursor_page_sql(boundary_ts.isoformat(), boundary_id)
-        cursor_plan = _plan_for(engine, cursor_sql)
+        cursor_plan = explain(engine, cursor_sql, disable=("seqscan",))
         assert _INDEX_NAME in cursor_plan, (
             f"the cursor page must ride the index:\n{cursor_plan}"
         )

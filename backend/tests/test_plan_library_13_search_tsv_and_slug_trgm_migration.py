@@ -56,6 +56,7 @@ from tests._alembic_harness import (
     run_alembic,
     upgrade_execute_calls,
 )
+from tests._planner_probe import explain
 
 _REVISION_ID = "plan_library_13_search_tsv_and_slug_trgm"
 _REVISION_FILENAME = "plan_library_13_search_tsv_and_slug_trgm.py"
@@ -383,11 +384,7 @@ def _explain(engine: Engine, q: str) -> str:
     planner sees the constants a custom plan sees.
     """
     stmt = select(WorkArtifact.id).where(_search_predicate(q))
-    with engine.begin() as conn:
-        conn.execute(text("SET LOCAL enable_seqscan = off"))
-        compiled = stmt.compile(dialect=conn.dialect)
-        rows = conn.exec_driver_sql(f"EXPLAIN {compiled}", compiled.params)
-        return "\n".join(r[0] for r in rows)
+    return explain(engine, stmt, disable=("seqscan",))
 
 
 @_PG_SKIP

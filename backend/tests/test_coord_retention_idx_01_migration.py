@@ -54,6 +54,7 @@ from tests._alembic_harness import (
     run_alembic,
     upgrade_execute_calls,
 )
+from tests._planner_probe import explain
 
 _PARENT_REVISION_ID = "launch_budget_01"
 _IDX_REVISION_ID = "coord_retention_idx_01"
@@ -152,16 +153,6 @@ def _index_is_valid(engine: Engine, index_name: str) -> bool:
         )
 
 
-def _plan_for(engine: Engine, sql: str, *, force_index: bool = True) -> str:
-    with engine.connect() as conn:
-        if force_index:
-            conn.execute(text("SET enable_seqscan = off"))
-            # On an empty table a range predicate prefers a bitmap scan + Sort; the
-            # question here is whether an ORDERED scan is available, so rule it out.
-            conn.execute(text("SET enable_bitmapscan = off"))
-        return "\n".join(str(r[0]) for r in conn.execute(text(f"EXPLAIN {sql}")).all())
-
-
 def test_the_upgrade_path_is_classifier_safe() -> None:
     path = backend_root() / "alembic" / "versions" / _REVISION_FILENAME
     calls = upgrade_execute_calls(path)
@@ -211,19 +202,23 @@ def test_coord_retention_idx_01() -> None:
             assert _index_def(engine, name) == expected
 
         # Claim 4 — the unbound-repo whole-table batch rides the created_at index.
-        plan = _plan_for(engine, _LEDGER_BATCH_SQL)
+        # On an empty table a range predicate prefers a bitmap scan + Sort. The
+        # question here is whether an ORDERED scan is available, so rule it out.
+        plan = explain(engine, _LEDGER_BATCH_SQL, disable=("seqscan", "bitmapscan"))
         assert _IDX_LEDGER_CREATED in plan and "Sort" not in plan, (
             f"the sweep batch must be an ordered scan of {_IDX_LEDGER_CREATED}:\n{plan}"
         )
 
         # Claim 5 — the scoped mirror batch rides the partial index.
-        plan = _plan_for(engine, _LEDGER_MIRROR_BATCH_SQL)
+        plan = explain(
+            engine, _LEDGER_MIRROR_BATCH_SQL, disable=("seqscan", "bitmapscan")
+        )
         assert _IDX_LEDGER_MIRROR in plan and "Sort" not in plan, (
             f"the mirror batch must be an ordered scan of {_IDX_LEDGER_MIRROR}:\n{plan}"
         )
 
         # Claim 6 — the per-test read rides the composite.
-        plan = _plan_for(engine, _COVERAGE_PROBE_SQL)
+        plan = explain(engine, _COVERAGE_PROBE_SQL, disable=("seqscan", "bitmapscan"))
         assert _IDX_COVERAGE in plan and "Sort" not in plan, (
             f"the per-test read must be an ordered scan of {_IDX_COVERAGE}:\n{plan}"
         )
@@ -232,7 +227,7 @@ def test_coord_retention_idx_01() -> None:
         with engine.begin() as conn:
             conn.execute(text(_SEED_COVERAGE_SQL))
             conn.execute(text("ANALYZE coord.test_coverage_map"))
-        plan = _plan_for(engine, _COVERAGE_GUARD_BATCH_SQL, force_index=False)
+        plan = explain(engine, _COVERAGE_GUARD_BATCH_SQL)
         assert "Nested Loop Semi Join" in plan and _IDX_COVERAGE in plan, (
             f"the guard's probe must be a nested loop over {_IDX_COVERAGE}:\n{plan}"
         )

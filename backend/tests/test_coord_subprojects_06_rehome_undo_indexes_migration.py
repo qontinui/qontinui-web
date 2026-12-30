@@ -57,6 +57,7 @@ from tests._alembic_harness import (
     index_state,
     run_alembic,
 )
+from tests._planner_probe import explain
 
 _REVISION_ID = "coord_subprojects_06_rehome_undo_indexes"
 _PARENT_REVISION_ID = "spawnprec_01_agent_logs_precedence_index"
@@ -99,13 +100,6 @@ def test_down_revision_is_the_pinned_parent() -> None:
     """Re-pointing the parent without updating this pin is a fork risk."""
     source = _REVISION_FILE.read_text(encoding="utf-8")
     assert declared_parent_revision_id(source, _REVISION_ID) == _PARENT_REVISION_ID
-
-
-def _plan_for(engine: Engine, sql: str, params: dict[str, object]) -> str:
-    """EXPLAIN ``sql`` with the planner's own costs — no ``enable_*`` overrides."""
-    with engine.connect() as conn:
-        rows = conn.execute(text(f"EXPLAIN {sql}"), params).all()
-    return "\n".join(str(r[0]) for r in rows)
 
 
 def _seed(engine: Engine, tenant: uuid.UUID) -> None:
@@ -240,7 +234,7 @@ def test_coord_subprojects_06_indexes_serve_the_rehome_undo_read() -> None:
         assert len(page) == _REHOME_CANDIDATES
 
         # 4. Each access path is served by its index.
-        page_plan = _plan_for(
+        page_plan = explain(
             engine,
             _CANDIDATE_PAGE_SQL,
             {"tenant": str(tenant), "after": str(uuid.UUID(int=0))},
@@ -248,7 +242,7 @@ def test_coord_subprojects_06_indexes_serve_the_rehome_undo_read() -> None:
         assert _REHOME_INDEX in page_plan, (
             f"the candidate page must ride {_REHOME_INDEX}:\n{page_plan}"
         )
-        u_later_plan = _plan_for(
+        u_later_plan = explain(
             engine,
             _U_LATER_SQL,
             {

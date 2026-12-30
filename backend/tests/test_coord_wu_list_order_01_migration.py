@@ -111,6 +111,7 @@ from tests._alembic_harness import (
     index_exists,
     run_alembic,
 )
+from tests._planner_probe import explain
 
 _REVISION_ID = "coord_wu_list_order_01"
 _PARENT_REVISION_ID = "notif_gate_action_04_drop_dead_prefs"
@@ -253,19 +254,6 @@ def _indexdef(engine: Engine, name: str) -> tuple[str, bool]:
     return str(row[0]), bool(row[1])
 
 
-def _plan_for(engine: Engine, sql: str, params: dict[str, object] | None = None) -> str:
-    """EXPLAIN with sequential scans penalised (the fixture is tiny).
-
-    ``enable_seqscan = off`` makes this a test of whether an index CAN serve an
-    order, not of what the planner would pick on the real corpus — see the
-    module docstring's "deliberately NOT asserted".
-    """
-    with engine.connect() as conn:
-        conn.execute(text("SET enable_seqscan = off"))
-        rows = conn.execute(text(f"EXPLAIN {sql}"), params or {}).all()
-    return "\n".join(str(r[0]) for r in rows)
-
-
 def _seed(engine: Engine) -> dict[str, uuid.UUID]:
     """Dated, undated and other-tenant units; half derive-checked, 2/3 cited.
 
@@ -360,12 +348,12 @@ def test_coord_wu_list_order_01_indexes_serve_both_orders_and_downgrade() -> Non
         seeded = _seed(engine)
 
         # 5. The list page rides the authored index without sorting.
-        plan = _plan_for(engine, _LIST_SQL)
+        plan = explain(engine, _LIST_SQL, disable=("seqscan",))
         assert _IX_AUTHORED in plan, f"list page must ride the index:\n{plan}"
         assert "Sort" not in plan, f"the index must supply the order:\n{plan}"
 
         # 6. Sensitivity — wrong NULL placement needs a sort.
-        wrong = _plan_for(engine, _LIST_WRONG_NULLS_SQL)
+        wrong = explain(engine, _LIST_WRONG_NULLS_SQL, disable=("seqscan",))
         assert "Sort" in wrong, (
             "NULLS FIRST must NOT be servable by this index without a sort — "
             f"otherwise assertion 5 proves nothing about NULL placement:\n{wrong}"
@@ -405,7 +393,7 @@ def test_coord_wu_list_order_01_indexes_serve_both_orders_and_downgrade() -> Non
         # PG picks an Incremental Sort or a full Sort over the same scan is a
         # cost decision on ~120 rows, so it is not required either way. See
         # "deliberately NOT asserted" above.
-        rotation_plan = _plan_for(engine, _ROTATION_SQL, params)
+        rotation_plan = explain(engine, _ROTATION_SQL, params, disable=("seqscan",))
         assert _IX_DERIVE in rotation_plan, (
             f"the rotation statement must be able to ride the index:\n{rotation_plan}"
         )

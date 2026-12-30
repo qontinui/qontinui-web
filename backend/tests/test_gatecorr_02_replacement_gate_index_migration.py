@@ -43,6 +43,7 @@ from tests._alembic_harness import (
     run_alembic,
     scalar,
 )
+from tests._planner_probe import explain
 
 _REVISION_ID = "gatecorr_02_replacement_gate_index"
 # Read from the revision itself: a pinned parent reds this test on every re-chain.
@@ -69,14 +70,6 @@ _REPLACEMENT_ONLY_SQL = """
     SELECT count(*) FROM coord.gate_corrections
      WHERE tenant_id = :tenant AND replacement_gate_id = ANY(:ids)
 """
-
-
-def _plan_for(engine: Engine, sql: str, params: dict) -> str:
-    """EXPLAIN with sequential scans penalised (the fixture is small)."""
-    with engine.connect() as conn:
-        conn.execute(text("SET enable_seqscan = off"))
-        rows = conn.execute(text(f"EXPLAIN {sql}"), params).all()
-    return "\n".join(str(r[0]) for r in rows)
 
 
 def _has_replacement_index_cond(plan: str) -> bool:
@@ -157,7 +150,9 @@ def test_gatecorr_02_index_serves_the_lineage_read() -> None:
         params = {"tenant": _TENANT, "ids": [clone]}
 
         # 1. Sensitivity — at the parent nothing keys replacement_gate_id.
-        parent_plan = _plan_for(engine, _REPLACEMENT_ONLY_SQL, params)
+        parent_plan = explain(
+            engine, _REPLACEMENT_ONLY_SQL, params, disable=("seqscan",)
+        )
         assert not _has_replacement_index_cond(parent_plan), parent_plan
 
         # 2. Apply — index exists, VALID, keyed, partial.
@@ -170,7 +165,7 @@ def test_gatecorr_02_index_serves_the_lineage_read() -> None:
 
         # 3. coord's OR read rides it, and the one row answers from both ends.
         _analyze(engine)
-        plan = _plan_for(engine, _COORD_SQL, params)
+        plan = explain(engine, _COORD_SQL, params, disable=("seqscan",))
         assert _INDEX_NAME in plan, f"the lineage read must ride the index:\n{plan}"
         assert _has_replacement_index_cond(plan), plan
         for end in (clone, src):
