@@ -9,7 +9,6 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     JSON,
     Boolean,
@@ -315,13 +314,6 @@ class DomainKnowledge(Base):
     # Tags for categorization and search
     tags: Mapped[list] = mapped_column(
         JSONB, default=list, nullable=False, server_default="[]"
-    )
-
-    # Embedding vector for semantic search (384-dim MiniLM-L6-v2)
-    content_embedding = mapped_column(
-        Vector(384),
-        nullable=True,
-        comment="384-dim MiniLM embedding of the knowledge content",
     )
 
     # Timestamps
