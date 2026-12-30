@@ -33,6 +33,10 @@ The gate's own two lanes are exercised end to end at the bottom: exit 0 on a
 single head, exit 1 on a fork, exit 2 on a scan that proved nothing —
 including a duplicate revision id, which collapses the graph and makes any
 head count meaningless.
+
+A migration test reads its own revision's parent with
+``tests/_alembic_harness.py``'s ``declared_parent_revision_id``, which uses this
+gate's parser. ``test_planner_probe_convention.py`` fails a private copy.
 """
 
 from __future__ import annotations

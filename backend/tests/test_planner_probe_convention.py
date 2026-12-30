@@ -1,11 +1,12 @@
-"""Planner probes and revision wiring have one home each: a ratchet.
+"""What migration tests share has one home each: a ratchet.
 
-``_planner_probe`` asks PostgreSQL which plan a statement gets, and
-``_index_revision`` checks that a revision is wired to its parent. Before they
-existed, each new migration test copied both from the one before it. This module
-fails a test file that spells either out again.
+``_planner_probe`` asks PostgreSQL which plan a statement gets,
+``_index_revision`` checks that a revision is wired to its parent, and
+``_alembic_harness`` reads a revision's parent and its SQL. Before they existed,
+each new migration test copied them from the one before it. This module fails a
+test file that spells one out again.
 
-Two counts are taken from the source of every ``tests/**/*.py``:
+Four counts are taken from the source of every ``tests/**/*.py``:
 
 * **Probe sites**: string constants (docstrings aside) and f-strings with a
   statement that starts with ``EXPLAIN``, ``PREPARE``, ``EXECUTE`` or
@@ -14,6 +15,13 @@ Two counts are taken from the source of every ``tests/**/*.py``:
 * **Private wiring bodies**: functions whose name starts with
   ``test_revision_ids_are_wired`` and whose body does not call
   ``assert_revision_wiring``. A copy under any other name is not found.
+* **Parent readers**: a ``return`` or an assignment of ``<x>.down_revision``. It
+  can disagree with the head gate about what the parent is. Comparing the
+  attribute with an expected value is not a read. A regex reader is found by
+  ``test_alembic_head_gate.py`` instead.
+* **SQL walkers**: outside the tests themselves, a loop over ``ast.walk(...)``
+  that keeps the string constants it meets. It returns the SQL and says nothing
+  of an ``op.alter_column`` or a computed argument beside it.
 
 ``planner_probe_baseline.toml`` holds what is allowed:
 
@@ -24,10 +32,15 @@ Two counts are taken from the source of every ``tests/**/*.py``:
   never adds a file.
 * ``[strict.phase8_other_names]`` counts the same way. Its wiring tests have a
   name of their own, and no phase of the plan converts them.
+* ``[strict.parent_readers]`` and ``[strict.sql_walkers]`` count the same way.
 * ``[in_flight]`` names files that are on an open pull request, or on main but
   not on the branch that wrote the entry. They may be absent or hold any count.
   When one has landed, convert it and delete its entry.
 * ``[allowed]`` names files that keep their probe sites, and why.
+
+Plans: 2026-12-03-web-migration-tests-share-one-planner-probe-module, and
+2026-12-08-alembic-migration-tests-sweep-private-parent-and-sql-literal-helpers-onto-the-harness
+for the last two counts.
 """
 
 from __future__ import annotations
@@ -54,6 +67,10 @@ _PROBE_SKIPS = {
 }
 _WIRING_SKIPS = _PROBE_SKIPS | {"_index_revision.py", "test_index_revision.py"}
 
+#: The one reads a parent for `assert_revision_wiring`; the other a re-point
+#: advice's `down_revision` field, which is no parent.
+_PARENT_SKIPS = {"_index_revision.py", "test_alembic_head_gate.py"}
+
 #: The scan reads hundreds of files; a glob that finds a few has broken.
 _FEWEST_FILES = 600
 
@@ -76,7 +93,7 @@ _Def = ast.FunctionDef | ast.AsyncFunctionDef
 
 
 # ---------------------------------------------------------------------------
-# The two detectors
+# The detectors
 # ---------------------------------------------------------------------------
 
 
@@ -138,6 +155,73 @@ def private_wiring_bodies(tree: ast.AST) -> list[int]:
     ]
 
 
+def parent_readers(tree: ast.AST) -> list[int]:
+    """The line of each ``down_revision`` attribute that is returned or assigned."""
+    return sorted(
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Return | ast.Assign | ast.AnnAssign | ast.NamedExpr)
+        and isinstance(node.value, ast.Attribute)
+        and node.value.attr == "down_revision"
+    )
+
+
+def _walk_loops(node: ast.AST) -> list[str]:
+    """The names ``node`` binds to each node of an ``ast.walk(...)``."""
+    if isinstance(node, ast.ListComp | ast.SetComp | ast.GeneratorExp):
+        loops = [(part.target, part.iter) for part in node.generators]
+    elif isinstance(node, ast.For):
+        loops = [(node.target, node.iter)]
+    else:
+        return []
+    return [
+        target.id
+        for target, source in loops
+        if isinstance(target, ast.Name)
+        and isinstance(source, ast.Call)
+        and ast.unparse(source.func).rpartition(".")[2] == "walk"
+    ]
+
+
+def _kept(loop: ast.AST) -> list[ast.expr]:
+    """What a loop collects: a comprehension's element, or what it appends."""
+    if isinstance(loop, ast.ListComp | ast.SetComp | ast.GeneratorExp):
+        return [loop.elt]
+    return [
+        arg
+        for call in ast.walk(loop)
+        if isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Attribute)
+        and call.func.attr in ("append", "add")
+        for arg in call.args
+    ]
+
+
+def sql_walkers(tree: ast.AST) -> list[int]:
+    """The line of each loop, outside a test, that keeps every string constant.
+
+    An f-string around the constant is a message about it, and not the SQL.
+    """
+    return sorted(
+        {
+            loop.lineno
+            for fn in ast.walk(tree)
+            if isinstance(fn, _Def) and not fn.name.startswith("test_")
+            for loop in ast.walk(fn)
+            for name in _walk_loops(loop)
+            if f"isinstance({name}, ast.Constant)" in ast.unparse(loop)
+            and any(
+                not isinstance(kept, ast.Compare | ast.BoolOp | ast.JoinedStr)
+                and (
+                    ast.unparse(kept) == name
+                    or re.search(rf"\b{name}\.value\b", ast.unparse(kept))
+                )
+                for kept in _kept(loop)
+            )
+        }
+    )
+
+
 # ---------------------------------------------------------------------------
 # The scan and the baseline
 # ---------------------------------------------------------------------------
@@ -174,7 +258,28 @@ _WIRING_RATCHET = _Ratchet(
     ("in_flight",),
     f"Call tests/_index_revision.py's {_WIRING_HELPER} instead of copying its body.",
 )
-_RATCHETS = {"probe-sites": _PROBE_RATCHET, "wiring-bodies": _WIRING_RATCHET}
+_PARENT_RATCHET = _Ratchet(
+    parent_readers,
+    _PARENT_SKIPS,
+    ("parent_readers",),
+    ("in_flight",),
+    "Read the parent with tests/_alembic_harness.py's "
+    "declared_parent_revision_id(source, label), which is the head gate's parser.",
+)
+_SQL_RATCHET = _Ratchet(
+    sql_walkers,
+    set(),
+    ("sql_walkers",),
+    ("in_flight",),
+    "Read the statements with tests/_alembic_harness.py's statement_shape(fn), "
+    "or their exact text with upgrade_execute_calls(path, function=...).",
+)
+_RATCHETS = {
+    "probe-sites": _PROBE_RATCHET,
+    "wiring-bodies": _WIRING_RATCHET,
+    "parent-readers": _PARENT_RATCHET,
+    "sql-walkers": _SQL_RATCHET,
+}
 
 
 @functools.cache
@@ -270,11 +375,9 @@ def test_the_baseline_lists_each_file_once_and_says_why() -> None:
         *baseline["allowed"],
     ]
     assert sorted(probes) == sorted(set(probes)), "a file is in two tables"
-    counts = {
-        **_allowance(baseline, _PROBE_RATCHET),
-        **_allowance(baseline, _WIRING_RATCHET),
-    }
-    assert all(count >= 1 for count in counts.values()), counts
+    for key, ratchet in _RATCHETS.items():
+        counts = _allowance(baseline, ratchet)
+        assert all(count >= 1 for count in counts.values()), (key, counts)
     for name, sources in baseline["in_flight"].items():
         assert sources, name
         for source in sources:
@@ -362,6 +465,56 @@ def test_a_wiring_body_is_private_unless_it_calls_the_helper(
 ) -> None:
     tree = ast.parse(f"def {name}() -> None:\n    {body}\n")
     assert len(private_wiring_bodies(tree)) == private
+
+
+@pytest.mark.parametrize(
+    ("source", "sites"),
+    [
+        ("def f():\n    return module.down_revision", 1),
+        ("parent = load(path).down_revision", 1),
+        ("parent: str = module.down_revision", 1),
+        ("if parent := module.down_revision:\n    pass", 1),
+        ("a = m.down_revision\nb = m.down_revision", 2),
+        ("assert module.down_revision == _PARENT", 0),
+        ("assert isinstance(module.down_revision, str)", 0),
+        ('down_revision = "abc"', 0),
+        ("parent = declared_parent_revision_id(source, name)", 0),
+    ],
+)
+def test_a_parent_reader_takes_the_attribute(source: str, sites: int) -> None:
+    assert len(parent_readers(ast.parse(source))) == sites
+
+
+_IS_TEXT = "isinstance(n, ast.Constant) and isinstance(n.value, str)"
+
+
+@pytest.mark.parametrize(
+    ("body", "sites"),
+    [
+        (f"return [n.value for n in ast.walk(fn) if {_IS_TEXT}]", 1),
+        (f"return [n for n in ast.walk(fn) if {_IS_TEXT}]", 1),
+        (f"return [' '.join(n.value.split()) for n in walk(fn) if {_IS_TEXT}]", 1),
+        (f"return '\\n'.join(n.value for n in ast.walk(fn) if {_IS_TEXT})", 1),
+        (f"return [(n.lineno, n.value) for n in ast.walk(fn) if {_IS_TEXT}]", 1),
+        (
+            f"for n in ast.walk(fn):\n        if {_IS_TEXT}:\n            o.append(n.value)",
+            1,
+        ),
+        (f"return any('DROP' in n.value for n in ast.walk(fn) if {_IS_TEXT})", 0),
+        (f"return [n.lineno for n in ast.walk(fn) if {_IS_TEXT}]", 0),
+        (f"for n in ast.walk(fn):\n        assert not ({_IS_TEXT})", 0),
+        (f"return [n.value for n in call.args if {_IS_TEXT}]", 0),
+        (
+            f"return [f'{{n.lineno}}: {{n.value!r}}' for n in ast.walk(fn) if {_IS_TEXT}]",
+            0,
+        ),
+        ("return statement_shape(fn)", 0),
+    ],
+)
+def test_a_sql_walker_keeps_the_constants_it_meets(body: str, sites: int) -> None:
+    helper, test = (f"def {name}(fn):\n    {body}\n" for name in ("_sql", "test_x"))
+    assert len(sql_walkers(ast.parse(helper))) == sites
+    assert sql_walkers(ast.parse(test)) == []
 
 
 _SAMPLE = """\
