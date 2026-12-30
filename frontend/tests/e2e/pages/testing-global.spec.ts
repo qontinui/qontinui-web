@@ -160,12 +160,9 @@ test.describe("Testing - Deficiencies Page", () => {
     await page.goto(TESTING_DEFICIENCIES_URL);
     await page.waitForLoadState("domcontentloaded");
 
-    // The page has a single h1 ("Deficiency Management") asserted in the
-    // sibling test; only the description copy is sub-heading-equivalent.
+    await expect(page.getByText("Deficiencies of this project.")).toBeVisible();
     await expect(
-      page
-        .getByText("Track and manage deficiencies found during testing")
-        .first()
+      page.getByRole("heading", { name: "Deficiencies", exact: true })
     ).toBeVisible();
   });
 

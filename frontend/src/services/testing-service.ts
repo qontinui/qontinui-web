@@ -143,17 +143,16 @@ export interface Deficiency {
   id: string;
   test_run_id: string;
   project_id: string;
-  severity: "critical" | "high" | "medium" | "low";
-  status: "open" | "in_progress" | "resolved" | "wont_fix";
+  severity: DeficiencySeverity;
+  status: DeficiencyStatus;
   title: string;
   description: string;
   state_name: string;
   transition_from: string | null;
   transition_to: string | null;
   error_message: string | null;
-  reproduction_steps: string[];
-  expected_behavior: string;
-  actual_behavior: string;
+  /** Only `getDeficiency` reads them: a list leaves them out. */
+  reproduction_steps?: string[];
   assigned_to: string | null;
   resolved_at: string | null;
   created_at: string;
@@ -247,11 +246,10 @@ export interface DeficiencyFilters {
   test_run_id?: string;
   severity?: Deficiency["severity"];
   status?: Deficiency["status"];
+  /** In the title, the description or the state. At most 200 characters. */
   search?: string;
   page?: number;
   page_size?: number;
-  sort_by?: "created_at" | "severity" | "status";
-  sort_order?: "asc" | "desc";
 }
 
 export interface PaginatedResponse<T> {
@@ -536,17 +534,15 @@ export class TestingService {
       id: issue.id,
       test_run_id: issue.run_id,
       project_id: projectId,
-      severity: issue.severity as "critical" | "high" | "medium" | "low",
-      status: issue.status as "open" | "in_progress" | "resolved" | "wont_fix",
+      severity: issue.severity as DeficiencySeverity,
+      status: issue.status as DeficiencyStatus,
       title: issue.title,
       description: issue.description,
       state_name: issue.state_name || "",
       transition_from: null,
       transition_to: null,
       error_message: null,
-      reproduction_steps: issue.reproduction_steps || [],
-      expected_behavior: "",
-      actual_behavior: "",
+      reproduction_steps: issue.reproduction_steps,
       assigned_to: null,
       resolved_at: null,
       created_at: issue.created_at,
@@ -564,7 +560,16 @@ export class TestingService {
     if (filters.test_run_id) params.append("run_id", filters.test_run_id);
     if (filters.severity) params.append("severity", filters.severity);
     if (filters.status) params.append("status", filters.status);
+    if (filters.search) params.append("search", filters.search);
     return params;
+  }
+
+  /** Fetch one deficiency with its steps to reproduce. */
+  async getDeficiency(id: string): Promise<Deficiency> {
+    const issue = await this.httpClient.get<ExecutionIssueBackend>(
+      `/api/v1/execution/issues/${id}`
+    );
+    return this.toDeficiency(issue);
   }
 
   /**

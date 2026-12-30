@@ -6,13 +6,6 @@ import { useRouter } from "next/navigation";
 
 import { Badge } from "@/components/ui/badge";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   Table,
   TableBody,
   TableCell,
@@ -24,6 +17,7 @@ import { useAutomations, useTestRuns } from "@/hooks/useTesting";
 import type { ListedTestRun, TestRunFilters } from "@/services/testing-service";
 
 import { ExportRunButton } from "./ExportRunButton";
+import { ListFilter } from "./ListFilter";
 import { PagedList } from "./PagedList";
 import { Explanation, listedReason } from "./RunOutcome";
 import { RunStatusBadge } from "./RunStatusBadge";
@@ -108,7 +102,7 @@ function RunsOfProject({ projectId, runHref }: TestRunsListProps) {
       nothing="No automation has run in this project yet."
       filters={
         <div className="flex flex-wrap gap-3">
-          <Filter
+          <ListFilter
             name="Automation"
             all="All automations"
             value={filters.automation}
@@ -122,14 +116,14 @@ function RunsOfProject({ projectId, runHref }: TestRunsListProps) {
                   : "Loading…"
             }
           />
-          <Filter
+          <ListFilter
             name="Type"
             all="All types"
             value={filters.type}
             onChange={(type) => choose({ type })}
             options={Object.entries(RUN_TYPE_WORDS)}
           />
-          <Filter
+          <ListFilter
             name="Status"
             all="All statuses"
             value={filters.status}
@@ -161,43 +155,6 @@ function RunsOfProject({ projectId, runHref }: TestRunsListProps) {
         </Table>
       )}
     </PagedList>
-  );
-}
-
-interface FilterProps {
-  name: string;
-  /** The choice that filters nothing. */
-  all: string;
-  value: string;
-  onChange: (value: string) => void;
-  options: [value: string, text: string][];
-  /** Why there are no options. */
-  note?: string;
-}
-
-function Filter({ name, all, value, onChange, options, note }: FilterProps) {
-  return (
-    <Select value={value} onValueChange={onChange}>
-      <SelectTrigger
-        aria-label={name}
-        className="w-[220px] bg-surface-canvas/50 border-border-default"
-      >
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent className="max-w-[min(40rem,90vw)]">
-        <SelectItem value="all">{all}</SelectItem>
-        {options.map(([option, text]) => (
-          <SelectItem key={option} value={option}>
-            {text}
-          </SelectItem>
-        ))}
-        {note && (
-          <SelectItem value="note" disabled>
-            {note}
-          </SelectItem>
-        )}
-      </SelectContent>
-    </Select>
   );
 }
 

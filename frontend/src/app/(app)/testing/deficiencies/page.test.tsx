@@ -2,11 +2,16 @@
 
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
-import { api, renderWithQueries } from "@/test/executionApiFixture";
+import {
+  api,
+  OTHER_RUN_ID,
+  renderWithQueries,
+} from "@/test/executionApiFixture";
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+const address = vi.hoisted(() => ({ query: "" }));
 
 vi.mock(
   "@/services/service-factory",
@@ -14,21 +19,27 @@ vi.mock(
 );
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
-  useSearchParams: () => new URLSearchParams("project=project-1"),
+  useSearchParams: () => new URLSearchParams(address.query),
 }));
 vi.mock("sonner", () => ({ toast }));
 vi.mock("@/hooks/use-projects", () => ({
   useProjects: () => ({
-    data: [{ id: "project-1" }],
+    data: [{ id: "project-1" }, { id: "project-2" }],
     isLoading: false,
     error: null,
   }),
 }));
+// Imported data open the gate also where no project is known.
 vi.mock("@/contexts/automation-context", () => ({
-  useAutomation: () => ({ projectId: null, states: [] }),
+  useAutomation: () => ({ projectId: null, states: [{}] }),
 }));
 
 import DeficienciesPage from "./page";
+
+beforeEach(() => {
+  api.reset();
+  address.query = "project=project-1";
+});
 
 it("lists the deficiencies, and says when they cannot be exported", async () => {
   api.record({}, [], [{ title: "Cart is empty" }]);
@@ -44,4 +55,38 @@ it("lists the deficiencies, and says when they cannot be exported", async () => 
       expect.anything()
     )
   );
+});
+
+it("says whose deficiencies they are", () => {
+  renderWithQueries(<DeficienciesPage />);
+
+  expect(screen.getByText("Deficiencies of this project.")).toBeInTheDocument();
+  expect(document.body).not.toHaveTextContent(/all\s+projects/);
+});
+
+it("shows no row of the old project when another one is chosen", async () => {
+  api.record({}, [], [{ title: "Cart is empty" }]);
+  api.record(
+    { id: OTHER_RUN_ID, project_id: "project-2" },
+    [],
+    [{ title: "Other fault" }]
+  );
+  const { rerender } = renderWithQueries(<DeficienciesPage />);
+  await screen.findByText("Cart is empty");
+
+  address.query = "project=project-2";
+  rerender(<DeficienciesPage />);
+
+  expect(screen.queryByText("Cart is empty")).not.toBeInTheDocument();
+  expect(await screen.findByText("Other fault")).toBeInTheDocument();
+});
+
+it("asks nothing while no project is known, and says so", () => {
+  address.query = "";
+  renderWithQueries(<DeficienciesPage />);
+
+  expect(
+    screen.getByText("Choose a project to see its deficiencies.")
+  ).toBeInTheDocument();
+  expect(api.requests).toHaveLength(0);
 });

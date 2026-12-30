@@ -1,219 +1,177 @@
 "use client";
 
 import { useState } from "react";
-import { useDeficiencies, useExportDeficiencies } from "@/hooks/useTesting";
+import { Download, Search } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { ChevronLeft, ChevronRight, Download, Search } from "lucide-react";
-import { DeficiencyCard } from "./DeficiencyCard";
+  useDeficiencies,
+  useDeficiencyCount,
+  useExportDeficiencies,
+} from "@/hooks/useTesting";
 import type { DeficiencyFilters } from "@/services/testing-service";
 
+import { DeficiencyCard } from "./DeficiencyCard";
+import { ListFilter } from "./ListFilter";
+import { PagedList } from "./PagedList";
+import {
+  DEFICIENCY_SEVERITY_WORDS,
+  DEFICIENCY_STATUS_WORDS,
+} from "./deficiency-words";
+
+const DEFICIENCIES_PER_PAGE = 20;
+
+/** The API refuses a longer text. */
+const LONGEST_SEARCH = 200;
+
 interface DeficiencyListProps {
-  projectId?: string;
+  projectId: string;
+  /** Only those of one run. */
   testRunId?: string;
 }
 
-export function DeficiencyList({ projectId, testRunId }: DeficiencyListProps) {
-  const [filters, setFilters] = useState<DeficiencyFilters>({
-    project_id: projectId,
-    test_run_id: testRunId,
-    page: 1,
-    page_size: 20,
-    sort_by: "created_at",
-    sort_order: "desc",
+/** The deficiencies of a project, or of one of its runs, newest first. */
+export function DeficiencyList(props: DeficiencyListProps) {
+  // Another project starts anew: no row, no filter and no page of the old one.
+  return (
+    <DeficienciesOf
+      key={`${props.projectId} ${props.testRunId ?? ""}`}
+      {...props}
+    />
+  );
+}
+
+const NO_FILTER = { severity: "all", status: "all" };
+
+function DeficienciesOf({ projectId, testRunId }: DeficiencyListProps) {
+  // The question is which of them nobody has dealt with yet.
+  const [chosen, setChosen] = useState({ ...NO_FILTER, status: "open" });
+  const [search, setSearch] = useState("");
+  const [typed, setTyped] = useState("");
+  const [page, setPage] = useState(1);
+
+  const all = { project_id: projectId, test_run_id: testRunId };
+  const filters: DeficiencyFilters & { project_id: string } = {
+    ...all,
+    ...(chosen.severity !== "all" && {
+      severity: chosen.severity as DeficiencyFilters["severity"],
+    }),
+    ...(chosen.status !== "all" && {
+      status: chosen.status as DeficiencyFilters["status"],
+    }),
+    ...(search && { search }),
+  };
+  const read = useDeficiencies({
+    ...filters,
+    page,
+    page_size: DEFICIENCIES_PER_PAGE,
   });
-
-  const [searchQuery, setSearchQuery] = useState("");
-  const [severityFilter, setSeverityFilter] = useState<string>("all");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-
-  const { data, isLoading, error } = useDeficiencies(filters);
   const exportDeficiencies = useExportDeficiencies();
 
-  const handleSearch = () => {
-    setFilters((prev) => ({
-      ...prev,
-      search: searchQuery || undefined,
-      page: 1,
-    }));
+  const hasFilter = chosen.severity !== "all" || chosen.status !== "all";
+  // An empty list of open ones does not say whether any was ever reported.
+  const count = useDeficiencyCount(
+    all,
+    read.data?.total === 0 && (hasFilter || search !== "")
+  );
+
+  const choose = (changed: Partial<typeof NO_FILTER>) => {
+    setChosen({ ...chosen, ...changed });
+    setPage(1);
   };
-
-  const handleSeverityChange = (value: string) => {
-    setSeverityFilter(value);
-    setFilters((prev) => ({
-      ...prev,
-      severity:
-        value === "all"
-          ? undefined
-          : (value as "low" | "medium" | "high" | "critical"),
-      page: 1,
-    }));
+  const searchFor = (text: string) => {
+    setTyped(text);
+    setSearch(text.trim());
+    setPage(1);
   };
-
-  const handleStatusChange = (value: string) => {
-    setStatusFilter(value);
-    setFilters((prev) => ({
-      ...prev,
-      status:
-        value === "all"
-          ? undefined
-          : (value as "open" | "in_progress" | "resolved" | "wont_fix"),
-      page: 1,
-    }));
-  };
-
-  const handlePageChange = (newPage: number) => {
-    setFilters((prev) => ({ ...prev, page: newPage }));
-  };
-
-  if (isLoading) {
-    return (
-      <Card className="bg-surface-raised/50 border-border-subtle/50">
-        <CardContent className="p-12 text-center">
-          <div className="text-text-muted">Loading deficiencies...</div>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  if (error) {
-    return (
-      <Card className="bg-surface-raised/50 border-border-subtle/50">
-        <CardContent className="p-12 text-center">
-          <div className="text-red-400">
-            Error loading deficiencies: {error.message}
-          </div>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  const deficiencies = data?.items || [];
-  const totalPages = data?.total_pages || 1;
-  const currentPage = data?.page || 1;
 
   return (
-    <Card className="bg-surface-raised/50 border-border-subtle/50">
-      <CardHeader>
-        <div className="flex items-center justify-between">
-          <CardTitle className="text-xl">Deficiencies</CardTitle>
-          <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() =>
-                exportDeficiencies.mutate({ filters, format: "csv" })
-              }
-              disabled={exportDeficiencies.isPending}
-              className="border-border-default hover:border-brand-primary hover:text-brand-primary"
-            >
-              <Download className="w-4 h-4 mr-2" />
-              {exportDeficiencies.isPending ? "Exporting…" : "Export"}
-            </Button>
-          </div>
-        </div>
-      </CardHeader>
-      <CardContent>
-        {/* Filters */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-          <div className="md:col-span-2">
-            <div className="flex gap-2">
-              <Input
-                placeholder="Search deficiencies..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleSearch()}
-                className="bg-surface-canvas/50 border-border-default focus:border-brand-primary"
-              />
-              <Button
-                onClick={handleSearch}
-                className="bg-brand-primary hover:bg-brand-primary/80 text-black"
-              >
-                <Search className="w-4 h-4" />
-              </Button>
-            </div>
-          </div>
-          <Select value={severityFilter} onValueChange={handleSeverityChange}>
-            <SelectTrigger className="bg-surface-canvas/50 border-border-default">
-              <SelectValue placeholder="Severity" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Severities</SelectItem>
-              <SelectItem value="critical">Critical</SelectItem>
-              <SelectItem value="high">High</SelectItem>
-              <SelectItem value="medium">Medium</SelectItem>
-              <SelectItem value="low">Low</SelectItem>
-            </SelectContent>
-          </Select>
-          <Select value={statusFilter} onValueChange={handleStatusChange}>
-            <SelectTrigger className="bg-surface-canvas/50 border-border-default">
-              <SelectValue placeholder="Status" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Status</SelectItem>
-              <SelectItem value="open">Open</SelectItem>
-              <SelectItem value="in_progress">In Progress</SelectItem>
-              <SelectItem value="resolved">Resolved</SelectItem>
-              <SelectItem value="wont_fix">Won&apos;t Fix</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-
-        {/* Results */}
-        {deficiencies.length === 0 ? (
-          <div className="text-center py-12 text-text-muted">
-            No deficiencies found. Adjust your filters or run more tests.
-          </div>
-        ) : (
+    <PagedList
+      title="Deficiencies"
+      what="the deficiencies"
+      read={read}
+      page={page}
+      onPageChange={setPage}
+      isFiltered={(hasFilter || search !== "") && count.data !== 0}
+      onClear={() => (search ? searchFor("") : choose(NO_FILTER))}
+      clearLabel={search ? "Clear search" : "Clear the filters"}
+      nothingFits={
+        search ? (
           <>
-            <div className="space-y-4">
-              {deficiencies.map((deficiency) => (
-                <DeficiencyCard key={deficiency.id} deficiency={deficiency} />
-              ))}
-            </div>
-
-            {/* Pagination */}
-            {totalPages > 1 && (
-              <div className="flex items-center justify-between mt-6">
-                <div className="text-sm text-text-muted">
-                  Page {currentPage} of {totalPages} • {data?.total || 0} total
-                  deficiencies
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handlePageChange(currentPage - 1)}
-                    disabled={currentPage === 1}
-                    className="border-border-default hover:border-brand-primary hover:text-brand-primary"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                    Previous
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handlePageChange(currentPage + 1)}
-                    disabled={currentPage === totalPages}
-                    className="border-border-default hover:border-brand-primary hover:text-brand-primary"
-                  >
-                    Next
-                    <ChevronRight className="w-4 h-4" />
-                  </Button>
-                </div>
-              </div>
-            )}
+            <p>{`No deficiency matches "${search}".`}</p>
+            {hasFilter && <p>The filters above apply to the search, too.</p>}
           </>
-        )}
-      </CardContent>
-    </Card>
+        ) : (
+          "No deficiency fits these filters."
+        )
+      }
+      nothing={
+        testRunId
+          ? "No deficiency has been reported for this run. The Qontinui runner does not report any yet."
+          : "No deficiency has been reported for this project. The Qontinui runner does not report any yet. Steps that failed are on the overview."
+      }
+      actions={
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => exportDeficiencies.mutate({ filters, format: "csv" })}
+          disabled={exportDeficiencies.isPending}
+          className="border-border-default hover:border-brand-primary hover:text-brand-primary"
+        >
+          <Download className="w-4 h-4 mr-2" />
+          {exportDeficiencies.isPending ? "Exporting…" : "Export"}
+        </Button>
+      }
+      filters={
+        <div className="flex flex-wrap gap-3">
+          <form
+            className="flex min-w-64 flex-1 gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              searchFor(typed);
+            }}
+          >
+            <Input
+              aria-label="Text to search for"
+              placeholder="Search deficiencies..."
+              maxLength={LONGEST_SEARCH}
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+              className="bg-surface-canvas/50 border-border-default focus:border-brand-primary"
+            />
+            <Button
+              type="submit"
+              aria-label="Search"
+              className="bg-brand-primary hover:bg-brand-primary/80 text-black"
+            >
+              <Search className="w-4 h-4" />
+            </Button>
+          </form>
+          <ListFilter
+            name="Severity"
+            all="All severities"
+            value={chosen.severity}
+            onChange={(severity) => choose({ severity })}
+            options={Object.entries(DEFICIENCY_SEVERITY_WORDS)}
+          />
+          <ListFilter
+            name="Status"
+            all="All statuses"
+            value={chosen.status}
+            onChange={(status) => choose({ status })}
+            options={Object.entries(DEFICIENCY_STATUS_WORDS)}
+          />
+        </div>
+      }
+    >
+      {(deficiencies) => (
+        <div className="space-y-4">
+          {deficiencies.map((deficiency) => (
+            <DeficiencyCard key={deficiency.id} deficiency={deficiency} />
+          ))}
+        </div>
+      )}
+    </PagedList>
   );
 }

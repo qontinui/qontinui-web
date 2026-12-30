@@ -44,11 +44,9 @@ function ProjectDeficienciesPageContent() {
       </header>
 
       <main className="flex-1 overflow-y-auto p-6">
-        <div className="mb-6">
-          <p className="text-sm text-muted-foreground">
-            Track and manage deficiencies found during testing
-          </p>
-        </div>
+        <p className="mb-6 text-sm text-muted-foreground">
+          Deficiencies of this project.
+        </p>
 
         <DeficiencyList
           projectId={projectId}

@@ -47,6 +47,8 @@ export const testingKeys = {
   deficiencies: () => [...testingKeys.all, "deficiencies"] as const,
   deficienciesList: (filters?: DeficiencyFilters) =>
     [...testingKeys.deficiencies(), "list", { filters }] as const,
+  deficiency: (id: string) =>
+    [...testingKeys.deficiencies(), "detail", id] as const,
   openDeficiencyCount: (projectId: string) =>
     [...testingKeys.deficiencies(), "open-count", projectId] as const,
   automations: (projectId: string) =>
@@ -303,22 +305,44 @@ export function useTestRunComparison(run1Id: string, run2Id: string) {
 }
 
 /**
- * Hook to fetch deficiencies with optional filters
+ * Hook to read one page of the deficiencies of a project. As with
+ * `useTestRuns`, the caller starts anew for another project (`key`).
  */
-export function useDeficiencies(filters?: DeficiencyFilters) {
-  return useQuery({
-    queryKey: testingKeys.deficienciesList(filters),
-    queryFn: async () => {
-      try {
-        return await testingService.getDeficiencies(filters);
-      } catch (error) {
-        console.error("[useDeficiencies] Error fetching deficiencies:", error);
-        throw error;
-      }
-    },
-    placeholderData: (previousData) => previousData,
-    staleTime: 30000,
-  });
+export function useDeficiencies(
+  filters: DeficiencyFilters & { project_id: string }
+): PageRead<Deficiency> {
+  return usePageRead(
+    useRunRead(
+      "useDeficiencies",
+      testingKeys.deficienciesList(filters),
+      () => testingService.getDeficiencies(filters),
+      true
+    )
+  );
+}
+
+/** Hook to read how many deficiencies the filters match */
+export function useDeficiencyCount(
+  filters: DeficiencyFilters & { project_id: string },
+  enabled: boolean
+) {
+  const asked = { ...filters, page: 1, page_size: 1 };
+  return useRunRead(
+    "useDeficiencyCount",
+    [...testingKeys.deficienciesList(asked), "count"],
+    async () => (await testingService.getDeficiencies(asked)).total,
+    enabled
+  );
+}
+
+/** Hook to read one deficiency with its steps to reproduce */
+export function useDeficiency(id: string) {
+  return useRunRead(
+    "useDeficiency",
+    testingKeys.deficiency(id),
+    () => testingService.getDeficiency(id),
+    true
+  );
 }
 
 /**

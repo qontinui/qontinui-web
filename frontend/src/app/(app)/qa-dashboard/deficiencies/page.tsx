@@ -43,10 +43,12 @@ function QADeficienciesPageContent() {
             </p>
           </div>
 
-          <DeficiencyList
-            projectId={projectId || undefined}
-            testRunId={testRunId || undefined}
-          />
+          {projectId && (
+            <DeficiencyList
+              projectId={projectId}
+              testRunId={testRunId || undefined}
+            />
+          )}
         </main>
       </div>
     </RequireProject>
