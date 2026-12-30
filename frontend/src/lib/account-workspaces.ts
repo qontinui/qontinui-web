@@ -173,6 +173,13 @@ export function deviceNames(
 const SIGN_IN_AGAIN =
   "Sign out, sign in again as yourself, and then try again.";
 
+/**
+ * A 401. The service answers it for an expired sign-in, but also when it could
+ * not look the account up, where signing in again would not help.
+ */
+const SIGN_IN_UNCONFIRMED =
+  "Your sign-in could not be confirmed. Try again in a moment, or sign in again.";
+
 /** Why the list could not be read, and what to do. */
 export function readFailureText(err: unknown): string {
   switch (accountWorkspacesErrorCode(err)) {
@@ -183,7 +190,7 @@ export function readFailureText(err: unknown): string {
       return `This sign-in cannot show them. ${SIGN_IN_AGAIN}`;
   }
   return httpStatusOf(err) === 401
-    ? "Your sign-in has expired. Sign in again."
+    ? SIGN_IN_UNCONFIRMED
     : "Something went wrong while loading them.";
 }
 
@@ -204,6 +211,6 @@ export function refusalText(err: unknown): string {
       return "Nothing was changed. This is not available yet. Try again later.";
   }
   return httpStatusOf(err) === 401
-    ? "Nothing was changed. Your sign-in has expired. Sign in again."
+    ? `Nothing was changed. ${SIGN_IN_UNCONFIRMED}`
     : "Nothing was changed. The choice could not be saved. Try again.";
 }

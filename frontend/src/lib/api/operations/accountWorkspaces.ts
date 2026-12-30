@@ -56,12 +56,10 @@ export interface AccountWorkspace {
   devices: AccountWorkspaceDevice[];
 }
 
+/** What the page reads of the answer; the service sends the dates too. */
 export interface AccountWorkspaceWrite {
   tenant_id: string;
   state: AccountWorkspaceState;
-  accepted_at: string | null;
-  accepted_via: string | null;
-  withdrawn_at: string | null;
   /** Withdraw: the computers this call disconnected. */
   unbound_device_ids: string[];
   /** Withdraw: computers still listed there, having no other workspace. */

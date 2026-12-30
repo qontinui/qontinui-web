@@ -143,7 +143,7 @@ def _get(client: TestClient) -> httpx.Response:
 
 
 def _put(client: TestClient) -> httpx.Response:
-    return client.put(f"{URL}/{TENANT}", json={"accepted": True})
+    return client.put(f"{URL}/{TENANT}", json={"accepted": False})
 
 
 BOTH = pytest.mark.parametrize("send", [_get, _put], ids=["get", "put"])
@@ -230,11 +230,25 @@ class TestWhatComesBack:
 
     @BOTH
     @pytest.mark.parametrize(
+        ("status", "error"),
+        [
+            (401, "invalid operator token"),
+            (403, "non_interactive_write_forbidden"),
+        ],
+    )
+    def test_a_refusal_with_only_an_error_keeps_its_status_and_body(
+        self, member: TestClient, coord: Coord, send: Send, status: int, error: str
+    ) -> None:
+        coord.answer = httpx.Response(status, json={"error": error})
+        resp = send(member)
+        assert resp.status_code == status
+        assert resp.json()["error"] == error
+
+    @BOTH
+    @pytest.mark.parametrize(
         ("status", "code"),
         [
-            (401, "missing_bearer"),
             (403, "account_credential_required"),
-            (403, "non_interactive_write_forbidden"),
             (403, "tenant_membership_required"),
             (409, "membership_start_unknown"),
             (409, "membership_changed"),

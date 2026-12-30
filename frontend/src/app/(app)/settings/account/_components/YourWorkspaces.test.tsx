@@ -70,6 +70,17 @@ function device(
   };
 }
 
+const ACCEPTED = {
+  accepted_at: "2026-12-01T09:00:00Z",
+  accepted_via: "web",
+};
+/** The answer on record, which coord always sends with these states. */
+const ON_RECORD: Record<string, Partial<AccountWorkspace>> = {
+  live: ACCEPTED,
+  lapsed: ACCEPTED,
+  withdrawn: { ...ACCEPTED, withdrawn_at: "2026-12-02T09:00:00Z" },
+};
+
 function workspace(over: Partial<AccountWorkspace> = {}): AccountWorkspace {
   return {
     tenant_id: ACME,
@@ -80,6 +91,7 @@ function workspace(over: Partial<AccountWorkspace> = {}): AccountWorkspace {
     accepted_via: null,
     withdrawn_at: null,
     devices: [device("studio")],
+    ...ON_RECORD[over.state ?? ""],
     ...over,
   };
 }
@@ -313,6 +325,15 @@ describe("each computer", () => {
 });
 
 describe("a list that could not be read", () => {
+  it("a 401 does not claim the sign-in expired", async () => {
+    script({ reads: [json({ error: "invalid operator token" }, 401)] });
+    show();
+    expect(
+      await screen.findByText(/sign-in could not be confirmed/)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/expired/)).toBeNull();
+  });
+
   it.each<[string, Scripted]>([
     ["a typed refusal", json({ error: "account_consent_unavailable" }, 503)],
     ["a route that is not there", json({ error: "NOT_FOUND" }, 404)],
@@ -454,6 +475,7 @@ describe("accepting", () => {
     [409, "membership_changed", "changed at the same moment"],
     // Typed by the service as a failure before it saves anything.
     [503, "account_consent_unavailable", "could not be saved"],
+    [401, "invalid operator token", "sign-in could not be confirmed"],
   ])("a refusal %i %s says nothing changed", async (status, code, why) => {
     script({
       reads: [listing(workspace())],
