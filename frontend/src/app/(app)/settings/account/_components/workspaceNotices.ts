@@ -151,11 +151,11 @@ export function refusedNotice(accepted: boolean, err: unknown): NoticeText {
 /**
  * Whether the list shows the choice in effect.
  *
- * A withdraw is recognised by what it does. The state alone cannot say: a
- * workspace never accepted has no yes to take back, and reads the same after.
- * One the user is no longer a member of is listed only while there is something
- * left to stop, so for a withdraw its absence is the answer. A yes that expired
- * is still on record until it is taken back.
+ * Coord puts every member's withdraw on record, with or without an earlier yes,
+ * so a listed workspace with no withdraw on record was not withdrawn, even when
+ * its computers have disconnected some other way. One the user is no longer a
+ * member of is listed only while there is something left to stop, so for a
+ * withdraw its absence is the answer.
  */
 export function showsChoice(
   accepted: boolean,
@@ -166,7 +166,7 @@ export function showsChoice(
   return (
     row.state !== "live" &&
     row.state !== "membership_ended" &&
-    (row.accepted_at === null || row.withdrawn_at !== null) &&
+    row.withdrawn_at !== null &&
     !hasConnected(row)
   );
 }

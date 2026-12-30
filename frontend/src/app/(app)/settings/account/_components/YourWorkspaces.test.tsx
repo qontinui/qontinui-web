@@ -966,7 +966,6 @@ describe("a choice whose answer was lost", () => {
     ["bound there", { bound: true }],
     ["homed there", { connected: true }],
   ])("a withdraw is not called saved while one is %s", async (_l, over) => {
-    // No yes was ever given here, so the state reads the same before and after.
     const handConnected = workspace({ devices: [device("studio", over)] });
     script({
       reads: [listing(handConnected)],
@@ -977,6 +976,35 @@ describe("a choice whose answer was lost", () => {
     await waitFor(() => expect(gets()).toBe(2));
     await pass(7_100);
     expect(await screen.findByText(/not saved so far/)).toBeInTheDocument();
+  });
+
+  it("a withdraw is not called saved when a computer disconnected some other way", async () => {
+    // Never accepted, and no withdraw on record: coord did not get this one.
+    script({
+      reads: [
+        listing(workspace({ devices: [device("studio", { bound: true })] })),
+        listing(workspace()),
+      ],
+      writes: [new TypeError("Failed to fetch")],
+    });
+    show();
+    await withdraw();
+    await waitFor(() => expect(gets()).toBe(2));
+    await pass(7_100);
+    expect(await screen.findByText(/not saved so far/)).toBeInTheDocument();
+  });
+
+  it("a withdraw is saved once it is on record with no earlier yes", async () => {
+    script({
+      reads: [
+        listing(workspace({ devices: [device("studio", { bound: true })] })),
+        listing(workspace({ state: "withdrawn", accepted_at: null })),
+      ],
+      writes: [new TypeError("Failed to fetch")],
+    });
+    show();
+    await withdraw();
+    expect(await screen.findByText(/choice was saved/)).toBeInTheDocument();
   });
 });
 
