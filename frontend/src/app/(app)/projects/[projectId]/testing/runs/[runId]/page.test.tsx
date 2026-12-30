@@ -14,7 +14,7 @@ import {
   RUN_ID,
 } from "@/test/executionApiFixture";
 
-import { describeGoingRun } from "@/test/goingRunCases";
+import { describeGoingRun, describeStateGraph } from "@/test/runPageCases";
 import { NO_STATE } from "@/components/testing/utils";
 
 const address = vi.hoisted(() => ({ projectId: "project-1", runId: "" }));
@@ -129,6 +129,20 @@ beforeEach(() => {
 });
 
 describeGoingRun(() => openPage());
+describeStateGraph(() => openPage(), "Coverage");
+
+it("calls its steps by one name, in the tab and above the list", async () => {
+  record();
+  openPage();
+
+  expect(await screen.findByRole("tab", { name: "Steps" })).toHaveAttribute(
+    "aria-selected",
+    "true"
+  );
+  const panel = within(screen.getByRole("tabpanel"));
+  expect(panel.getByText("Steps")).toBeVisible();
+  expect(screen.queryByText(/timeline/i)).not.toBeInTheDocument();
+});
 
 it("shows every step and deficiency of a run longer than one page of the API", async () => {
   // The API gives at most 500 steps and 100 deficiencies at a time.

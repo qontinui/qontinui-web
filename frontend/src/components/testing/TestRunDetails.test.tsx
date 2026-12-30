@@ -211,6 +211,20 @@ describe("a run that was read", () => {
   });
 });
 
+it("calls its steps by one name, in the tab and above the list", async () => {
+  api.record({}, STEPS);
+  showRun();
+
+  expect(await screen.findByRole("tab", { name: "Steps" })).toHaveAttribute(
+    "aria-selected",
+    "true"
+  );
+  expect(
+    within(screen.getByRole("tabpanel")).getByText("Steps")
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/transition/i)).not.toBeInTheDocument();
+});
+
 describe("the coverage of a run", () => {
   const coverage = {
     coverage_percentage: 80,
@@ -242,9 +256,10 @@ describe("the coverage of a run", () => {
         "A state is a part of your application's screen that the automation recognises."
       )
     ).toBeInTheDocument();
-    expect(tab.getByText("Cart")).toBeInTheDocument();
+    const states = tab.getByRole("list", { name: "States" });
+    expect(within(states).getByText("Cart")).toBeInTheDocument();
     // Only a step's goal is listed; the run began in "Home".
-    expect(tab.queryByText("Home")).not.toBeInTheDocument();
+    expect(within(states).queryByText("Home")).not.toBeInTheDocument();
     expect(
       tab.getByText(/^How many steps ended in each state\. A state can be/)
     ).toBeInTheDocument();
@@ -366,7 +381,7 @@ describe("a run on the page whose next reading fails", () => {
 
 describe("a run with a list that cannot be read", () => {
   it.each([
-    ["/actions", "the steps", "Transitions"],
+    ["/actions", "the steps", "Steps"],
     ["/actions", "the steps", "State Coverage"],
     ["/issues", "the deficiencies", "Deficiencies"],
   ])(

@@ -5,7 +5,6 @@ export const dynamic = "force-dynamic";
 import { useRouter, useParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { TestRunDetails } from "@/components/testing/TestRunDetails";
-import { StateGraphVisualization } from "@/components/testing/StateGraphVisualization";
 import { StateCoverageHeatMap } from "@/components/testing/StateCoverageHeatMap";
 import { CoverageSummaryCard } from "@/components/testing/CoverageSummaryCard";
 import { ExportRunButton } from "@/components/testing/ExportRunButton";
@@ -63,13 +62,6 @@ export default function TestRunDetailPage() {
 
           {run && (
             <StateCoverageHeatMap
-              projectId={run.project_id}
-              workflowId={run.workflow_id}
-            />
-          )}
-
-          {run && (
-            <StateGraphVisualization
               projectId={run.project_id}
               workflowId={run.workflow_id}
             />

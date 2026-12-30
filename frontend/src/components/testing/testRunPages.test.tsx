@@ -45,9 +45,6 @@ const panel = vi.hoisted(() => (name: string) => {
   }
   return Panel;
 });
-vi.mock("@/components/testing/StateGraphVisualization", () => ({
-  StateGraphVisualization: panel("State graph"),
-}));
 vi.mock("@/components/testing/StateCoverageHeatMap", () => ({
   StateCoverageHeatMap: panel("Heat map"),
 }));
@@ -55,7 +52,7 @@ vi.mock("@/components/testing/CoverageSummaryCard", () => ({
   CoverageSummaryCard: panel("Coverage card"),
 }));
 
-import { describeGoingRun } from "@/test/goingRunCases";
+import { describeGoingRun, describeStateGraph } from "@/test/runPageCases";
 import QaRunPage from "@/app/(app)/qa-dashboard/runs/[id]/page";
 import TestingRunPage from "@/app/(app)/testing/runs/[id]/page";
 
@@ -71,17 +68,19 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe.each([
-  ["/testing/runs/[id]", TestingRunPage, "/testing/runs", ["State graph"]],
+  ["/testing/runs/[id]", TestingRunPage, "/testing/runs", []],
   [
     "/qa-dashboard/runs/[id]",
     QaRunPage,
     "/qa-dashboard/runs",
-    ["Coverage card", "Heat map", "State graph"],
+    ["Coverage card", "Heat map"],
   ],
 ])("%s", (_address, Page, runs, panels) => {
   const header = () => within(screen.getByRole("banner"));
 
   describeGoingRun(() => renderWithQueries(<Page />));
+  if (panels.length === 0)
+    describeStateGraph(() => renderWithQueries(<Page />), "State Coverage");
 
   it("shows the run in a browser that remembers no project", async () => {
     api.record();
@@ -109,7 +108,6 @@ describe.each([
   it("reads the run once, for itself and for the details", async () => {
     api.record();
     renderWithQueries(<Page />);
-    await screen.findByText(new RegExp(`^${panels[0]} of`));
     await screen.findByText("Order a book");
 
     expect(
