@@ -23,7 +23,7 @@ import httpx
 import pytest
 import pytest_asyncio
 import structlog
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.api.deps import get_async_db, get_current_active_user_async
@@ -287,7 +287,8 @@ async def test_it_waits_for_a_change_in_flight_and_reads_the_result(
     token = _token()
     await _add(maker, users[0], token)
     earlier = datetime(2026, 1, 1, tzinfo=UTC)
-    async with maker() as db:
+    async with maker() as db, maker() as watcher:
+        pid = await db.scalar(select(func.pg_backend_pid()))
         await db.execute(
             update(PushDevice)
             .where(PushDevice.push_token == token)
@@ -298,8 +299,21 @@ async def test_it_waits_for_a_change_in_flight_and_reads_the_result(
                 "/api/v1/devices/unregister-push", json={"push_token": token}
             )
         )
-        done, _ = await asyncio.wait({call}, timeout=2)
-        assert not done
+        for _ in range(200):
+            # Snapshotted once per transaction, so cleared for each poll.
+            await watcher.execute(text("SELECT pg_stat_clear_snapshot()"))
+            if await watcher.scalar(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity "
+                    "WHERE :pid = ANY(pg_blocking_pids(pid))"
+                ),
+                {"pid": pid},
+            ):
+                break
+            assert not call.done()
+            await asyncio.sleep(0.05)
+        else:
+            raise AssertionError("the unregister never waited")
         await db.commit()
     assert (await call).status_code == 200
     # Already inactive, so its time is the first deactivation's.
@@ -308,12 +322,13 @@ async def test_it_waits_for_a_change_in_flight_and_reads_the_result(
 
 @pytest.mark.asyncio
 async def test_a_token_the_column_cannot_hold_is_refused(
-    anonymous: httpx.AsyncClient,
+    client: httpx.AsyncClient,
 ) -> None:
-    got = await anonymous.post(
+    by_body = await client.post(
         "/api/v1/devices/unregister-push", json={"push_token": "Expo\x00Token"}
     )
-    assert got.status_code == 422
+    by_path = await client.delete("/api/v1/devices/push-devices/Expo%00Token")
+    assert [by_body.status_code, by_path.status_code] == [422, 422]
 
 
 @pytest.mark.asyncio

@@ -17,6 +17,7 @@ from app.schemas.push_device import (
     PushDeviceRegister,
     PushDeviceResponse,
     PushDeviceUnregister,
+    PushToken,
 )
 
 logger = structlog.get_logger(__name__)
@@ -219,7 +220,7 @@ async def unregister_push_device_by_path(
     request: Request,
     response: Response,
     db: AsyncSession = Depends(get_async_db),
-    push_token: str,
+    push_token: PushToken,
     current_user: User = Depends(get_current_active_user_async),
 ) -> Any:
     """
