@@ -358,7 +358,12 @@ function AutomationRow({
             </Link>
             {before && (
               <Link
-                href={comparisonPath(projectId, before.id, last.id)}
+                href={comparisonPath({
+                  project: projectId,
+                  automation: automation.workflow_id || name,
+                  run1: before.id,
+                  run2: last.id,
+                })}
                 aria-label={`Compare with the run before of ${name}`}
                 className="underline underline-offset-4"
               >

@@ -22,14 +22,21 @@ export const projectPaths = (projectId: string): TestingPaths => ({
   deficiencies: `/projects/${projectId}/testing/deficiencies`,
 });
 
-/** The comparison of two runs of a project. It exists once, for both sets. */
-export const comparisonPath = (
-  projectId: string,
-  earlierRunId: string,
-  laterRunId: string
-) =>
-  `/qa-dashboard/compare?${new URLSearchParams({
-    project_id: projectId,
-    run1: earlierRunId,
-    run2: laterRunId,
-  })}`;
+/**
+ * The comparison of two runs. It exists once, for both sets. Two runs are
+ * enough to open it; the rest says where to choose others.
+ */
+export const comparisonPath = (names: {
+  project: string;
+  /** The id of the automation, or its name where it has none. */
+  automation?: string | null;
+  run1: string | null;
+  run2: string | null;
+}) => {
+  const { project, automation, run1, run2 } = names;
+  const query = new URLSearchParams({ project });
+  if (automation) query.set("automation", automation);
+  if (run1) query.set("run1", run1);
+  if (run2) query.set("run2", run2);
+  return `/testing/compare?${query}`;
+};
