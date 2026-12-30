@@ -30,6 +30,7 @@ from fastapi import FastAPI, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1.endpoints.build_records import DEVICE_COORD_DOORS
 from app.models.overview import OverviewScheduleLastKnown
 from app.overview import coord_schedule as cs
 from app.overview.coord_schedule import (
@@ -1023,22 +1024,27 @@ class TestDoors:
         assert coord.calls == []
 
     def test_the_device_token_is_used_only_where_the_docstring_says(self):
-        """``principal.token`` appears in the permissions module (memberships door)
-        and the schedule route (the device source), and nowhere else in the
-        overview, so a new use is a visible change to this test and to the
-        ``OverviewPrincipal.token`` comment."""
+        """``principal.token`` appears in the permissions module (memberships
+        door), the schedule route (the device source) and the build-record
+        writes, and nowhere else in the app, so a new use is a visible change
+        to this test and to the ``OverviewPrincipal.token`` comment."""
         root = Path(__file__).resolve().parents[1] / "app"
         users = {
             str(p.relative_to(root)).replace("\\", "/")
-            for p in list((root / "overview").glob("*.py"))
-            + list((root / "services").glob("overview*.py"))
+            for p in root.rglob("*.py")
             if re.search(r"principal\.token", p.read_text(encoding="utf-8"))
         }
-        assert users == {"overview/permissions.py", "overview/schedule_routes.py"}
+        assert users == {
+            "overview/permissions.py",
+            "overview/schedule_routes.py",
+            "api/v1/endpoints/build_records.py",
+        }
         perms = (root / "overview" / "permissions.py").read_text(encoding="utf-8")
         for door in DEVICE_READ_DOORS:
             assert door in perms  # the docstring names every door
         assert "/coord/devices/me/memberships" in perms
+        for _method, pattern in DEVICE_COORD_DOORS:
+            assert pattern.split("/[", 1)[0] in perms
 
     def test_no_write_verb_exists_on_the_sources(self):
         for cls in (OperatorSource, DeviceSource):
