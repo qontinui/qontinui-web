@@ -53,6 +53,7 @@ from tests._alembic_harness import (
     scalar,
     upgrade_execute_calls,
 )
+from tests._planner_probe import explain
 
 _REVISION_ID = "warm_swept_01_sessions_warm_swept_at"
 _PARENT_REVISION_ID = "lifecycle_02_session_message_leases_tenant_fk"
@@ -170,14 +171,7 @@ def test_warm_swept_01_column_index_and_candidate_semantics() -> None:
 
         # 4. coord's capped candidate read plans on the index.
         _exec(engine, "ANALYZE coord.sessions")
-        with engine.connect() as conn:
-            conn.execute(text("SET enable_seqscan = off"))
-            plan = "\n".join(
-                str(r[0])
-                for r in conn.execute(
-                    text(f"EXPLAIN {_CANDIDATES}"), {"cutoff": _CUTOFF}
-                )
-            )
+        plan = explain(engine, _CANDIDATES, {"cutoff": _CUTOFF}, disable=("seqscan",))
         assert _INDEX_NAME in plan, f"the unswept batch must ride the index:\n{plan}"
 
         # 5. Semantics of coord's predicate (documentation, not evidence about the

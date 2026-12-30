@@ -65,6 +65,7 @@ from tests._alembic_harness import (
     table_exists,
     table_indexes,
 )
+from tests._planner_probe import explain
 
 _REVISION_ID = "session_repo_01_session_artifacts"
 _PARENT_REVISION_ID = "pdtier_02"
@@ -607,16 +608,12 @@ def test_the_search_index_is_actually_used_by_the_constant_predicate() -> None:
             # The planner will not consider an index on a table it believes is
             # tiny and has never analysed.
             conn.execute(text("ANALYZE agent.session_artifacts"))
-            conn.execute(text("SET enable_seqscan = off"))
-            plan = "\n".join(
-                r[0]
-                for r in conn.execute(
-                    text(
-                        "EXPLAIN SELECT id FROM agent.session_artifacts "
-                        f"WHERE {SESSION_SEARCH_TSVECTOR_SQL} "
-                        "@@ plainto_tsquery('english', 'alembic')"
-                    )
-                )
+            plan = explain(
+                conn,
+                "SELECT id FROM agent.session_artifacts "
+                f"WHERE {SESSION_SEARCH_TSVECTOR_SQL} "
+                "@@ plainto_tsquery('english', 'alembic')",
+                disable=("seqscan",),
             )
 
         assert "ix_session_artifacts_search" in plan, plan

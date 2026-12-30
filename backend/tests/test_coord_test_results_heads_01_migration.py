@@ -69,6 +69,7 @@ from tests._alembic_harness import (
     run_alembic,
     table_exists,
 )
+from tests._planner_probe import explain
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "scripts" / "ci"))
@@ -371,14 +372,7 @@ def test_ledger_round_trips_and_serves_the_two_newest_heads_read() -> None:
         assert row.row_count == 1000 + 1000 + 250 + 1
 
         # Claim 6: the head read — ordered probe, right answer.
-        with engine.connect() as conn:
-            conn.execute(text("SET enable_seqscan = off"))
-            plan = "\n".join(
-                str(r[0])
-                for r in conn.execute(
-                    text(f"EXPLAIN {_HEADS_SQL.format(repo=_REPO)}")
-                ).all()
-            )
+        plan = explain(engine, _HEADS_SQL.format(repo=_REPO), disable=("seqscan",))
         assert _IDX_REPO_LAST in plan and "Sort" not in plan, (
             f"the two-newest-heads read must be an ordered probe on {_IDX_REPO_LAST}:\n"
             f"{plan}"

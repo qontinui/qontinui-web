@@ -5,22 +5,6 @@
 [strict.phase5]
 
 [strict.phase6]
-"test_cfo_02_agent_logs_continuation_deferred_load_index_migration.py" = 3
-"test_cinode_03_dispatch_pr_head_base_sha_migration.py" = 4
-"test_coord_alerts_flakeidx_01_migration.py" = 3
-"test_coord_ci_job_observations_01_migration.py" = 2
-"test_coord_forecast_scored_idx_01_migration.py" = 7
-"test_coord_iops_idx_01_migration.py" = 18
-"test_coord_iops_idx_02_migration.py" = 4
-"test_coord_obs_idx_01_migration.py" = 3
-"test_coord_test_results_heads_01_migration.py" = 2
-"test_coord_workunits_05_status_history_lookup_migration.py" = 6
-"test_lacap_01_launch_capacity_columns_migration.py" = 2
-"test_pr_fix_ctx_head_sha_01_migration.py" = 7
-"test_run_outcomes_01_migration.py" = 2
-"test_session_artifacts_model.py" = 2
-"test_spawnprec_01_agent_logs_spawn_precedence_index_migration.py" = 2
-"test_warm_swept_01_migration.py" = 2
 
 [strict.phase8]
 "test_cinode_02_required_capabilities_migration.py" = 1

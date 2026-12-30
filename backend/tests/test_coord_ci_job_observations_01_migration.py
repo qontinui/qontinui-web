@@ -60,6 +60,7 @@ from tests._alembic_harness import (
     scalar,
     table_exists,
 )
+from tests._planner_probe import explain
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "scripts" / "ci"))
@@ -497,21 +498,16 @@ def test_key_not_null_defaults_and_the_partial_index_behave() -> None:
         assert defaults[2] is True
 
         # The partial index covers the two self-hosted rows and not the hosted one.
-        with engine.connect() as conn:
-            conn.execute(text("SET enable_seqscan = off"))
-            plan = "\n".join(
-                r[0]
-                for r in conn.execute(
-                    text(
-                        f"""
-                        EXPLAIN SELECT runner_name, completed_at
-                          FROM coord.{_TABLE}
-                         WHERE self_hosted AND runner_name = 'spaceship-wsl'
-                         ORDER BY completed_at
-                        """
-                    )
-                ).all()
-            )
+        plan = explain(
+            engine,
+            f"""
+            SELECT runner_name, completed_at
+              FROM coord.{_TABLE}
+             WHERE self_hosted AND runner_name = 'spaceship-wsl'
+             ORDER BY completed_at
+            """,
+            disable=("seqscan",),
+        )
         assert _HOT_INDEX in plan, plan
         assert _row_count(engine) == 3
 

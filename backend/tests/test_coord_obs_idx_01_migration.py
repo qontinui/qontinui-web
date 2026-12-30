@@ -150,6 +150,7 @@ from tests._alembic_harness import (
     index_exists,
     run_alembic,
 )
+from tests._planner_probe import explain, query
 
 _REVISION_ID = "coord_obs_idx_01"
 _PARENT_REVISION_ID = "wf_resume_fingerprint_01"
@@ -271,13 +272,6 @@ def _index_is_valid(engine: Engine, index_name: str) -> bool:
                 {"n": index_name},
             ).scalar()
         )
-
-
-def _plan_for(engine: Engine, sql: str) -> str:
-    """EXPLAIN ``sql`` with sequential scans penalised - see the module docstring."""
-    with engine.connect() as conn:
-        conn.execute(text("SET enable_seqscan = off"))
-        return "\n".join(str(r[0]) for r in conn.execute(text(f"EXPLAIN {sql}")).all())
 
 
 def _seed(engine: Engine) -> None:
@@ -422,7 +416,7 @@ def test_coord_obs_idx_01_serves_the_latest_per_key_reads() -> None:
         # node at all.
         #    This is the claim the migration exists to make.
         # ------------------------------------------------------------------
-        fold_plan = _plan_for(engine, _INFRA_FOLD_SQL)
+        fold_plan = explain(engine, _INFRA_FOLD_SQL, disable=("seqscan",))
         assert _IDX_INFRA in fold_plan, (
             f"the DISTINCT ON (provenance) fold must ride {_IDX_INFRA}; "
             f"got:\n{fold_plan}"
@@ -439,9 +433,10 @@ def test_coord_obs_idx_01_serves_the_latest_per_key_reads() -> None:
         #    the two columns in OPPOSITE directions, so the sort comes back.
         #    Without this, #4 would pass against a "cleaned up" index too.
         # ------------------------------------------------------------------
-        ctl_plan = _plan_for(
+        ctl_plan = explain(
             engine,
             _INFRA_FOLD_SQL.replace("coord.infra_drift_observations", _CTL_INFRA),
+            disable=("seqscan",),
         )
         assert "Sort" in ctl_plan, (
             "a plain (provenance, observed_at) index must NOT satisfy "
@@ -454,7 +449,7 @@ def test_coord_obs_idx_01_serves_the_latest_per_key_reads() -> None:
         # Step 6 (claim 5). The equality-pinned read: an index probe that stops
         # at row one.
         # ------------------------------------------------------------------
-        pin_plan = _plan_for(engine, _INFRA_PIN_SQL)
+        pin_plan = explain(engine, _INFRA_PIN_SQL, disable=("seqscan",))
         assert _IDX_INFRA in pin_plan and "Index Cond" in pin_plan, (
             "WHERE provenance = $1 ORDER BY observed_at DESC LIMIT 1 must become "
             f"an index probe on {_IDX_INFRA}; got:\n{pin_plan}"
@@ -471,7 +466,7 @@ def test_coord_obs_idx_01_serves_the_latest_per_key_reads() -> None:
         #    index is named. The outer probe is deliberately not pinned to an
         #     index name - see "One docstring claim needs narrowing" above.
         # ------------------------------------------------------------------
-        dep_plan = _plan_for(engine, _DEP_JOIN_SQL)
+        dep_plan = explain(engine, _DEP_JOIN_SQL, disable=("seqscan",))
         assert "GroupAggregate" in dep_plan, (
             "the inner GROUP BY ecosystem / max(observed_at) must become a "
             "GroupAggregate over ordered index input, not a HashAggregate over "
@@ -501,8 +496,10 @@ def test_coord_obs_idx_01_serves_the_latest_per_key_reads() -> None:
         #    a capability. Here there is nothing to compare against, so the
         #    Index Cond has to name both columns or the claim is false.
         # ------------------------------------------------------------------
-        ctl_dep_plan = _plan_for(
-            engine, _DEP_JOIN_SQL.replace("coord.dependency_observations", _CTL_DEP)
+        ctl_dep_plan = explain(
+            engine,
+            _DEP_JOIN_SQL.replace("coord.dependency_observations", _CTL_DEP),
+            disable=("seqscan",),
         )
         assert "GroupAggregate" in ctl_dep_plan, ctl_dep_plan
         assert "Index Only Scan using ctl_dep_desc_idx" in ctl_dep_plan, (
@@ -525,8 +522,10 @@ def test_coord_obs_idx_01_serves_the_latest_per_key_reads() -> None:
         #    says so and says not to "fix" it; asserting it keeps assertion 5
         #    from being over-generalised into a rule about both indexes.
         # ------------------------------------------------------------------
-        ctl_asc_plan = _plan_for(
-            engine, _DEP_JOIN_SQL.replace("coord.dependency_observations", _CTL_DEP_ASC)
+        ctl_asc_plan = explain(
+            engine,
+            _DEP_JOIN_SQL.replace("coord.dependency_observations", _CTL_DEP_ASC),
+            disable=("seqscan",),
         )
         assert ctl_asc_plan.replace("ctl_dep_asc", "X") == ctl_dep_plan.replace(
             "ctl_dep_desc", "X"
@@ -547,7 +546,7 @@ def test_coord_obs_idx_01_serves_the_latest_per_key_reads() -> None:
         #     composite is led by `ecosystem` and cannot serve an ungrouped
         #     max(observed_at).
         # ------------------------------------------------------------------
-        max_plan = _plan_for(engine, _DEP_MAX_SQL)
+        max_plan = explain(engine, _DEP_MAX_SQL, disable=("seqscan",))
         assert _IDX_DEP_PRE in max_plan, (
             "the ungrouped SELECT max(observed_at) rewrites into an "
             f"observed_at-led scan + LIMIT 1, which only {_IDX_DEP_PRE} can "
@@ -564,10 +563,8 @@ def test_coord_obs_idx_01_serves_the_latest_per_key_reads() -> None:
         # build are indexed
         #     with no REINDEX, and each read returns what its caller needs.
         # ------------------------------------------------------------------
-        with engine.connect() as conn:
-            conn.execute(text("SET enable_seqscan = off"))
-            fold = conn.execute(text(_INFRA_FOLD_SQL)).all()
-            dep = conn.execute(text(_DEP_JOIN_SQL)).all()
+        fold = query(engine, _INFRA_FOLD_SQL, disable=("seqscan",))
+        dep = query(engine, _DEP_JOIN_SQL, disable=("seqscan",))
 
         assert [r.provenance for r in fold] == sorted(_PROVENANCES), (
             "the fold returns exactly one row per provenance, ordered by "

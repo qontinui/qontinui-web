@@ -67,6 +67,7 @@ from tests._alembic_harness import (
     table_exists,
     upgrade_execute_calls,
 )
+from tests._planner_probe import explain
 
 # Pinned explicitly rather than "head" so a later revision landing on top
 # cannot silently change what this test walks. MUST equal the revision's own
@@ -612,22 +613,17 @@ def test_live_retire_index_serves_the_hold_read() -> None:
                 )
             conn.execute(text("ANALYZE coord.agent_logs"))
 
-        with engine.connect() as conn:
-            conn.execute(text("SET enable_seqscan = off"))
-            plan = "\n".join(
-                str(r[0])
-                for r in conn.execute(
-                    text(
-                        """
-                        EXPLAIN SELECT occurred_at FROM coord.agent_logs
-                         WHERE event = 'spawn_deferred_load_retire'
-                           AND device_id = :d
-                         ORDER BY occurred_at DESC LIMIT 1
-                        """
-                    ),
-                    {"d": str(devices[7])},
-                )
-            )
+        plan = explain(
+            engine,
+            """
+            SELECT occurred_at FROM coord.agent_logs
+             WHERE event = 'spawn_deferred_load_retire'
+               AND device_id = :d
+             ORDER BY occurred_at DESC LIMIT 1
+            """,
+            {"d": str(devices[7])},
+            disable=("seqscan",),
+        )
         assert _INDEX_NAME in plan, plan
 
 

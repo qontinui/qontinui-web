@@ -66,6 +66,7 @@ from tests._alembic_harness import (
     run_alembic,
     table_indexes,
 )
+from tests._planner_probe import explain, query
 
 _REVISION_ID = "coord_iops_idx_02"
 _PARENT_REVISION_ID = "capmodel_02"
@@ -290,13 +291,6 @@ def _seed(conn: Connection) -> None:
     conn.execute(text("ANALYZE coord.work_units"))
 
 
-def _plan(engine: Engine, sql: str, params: dict[str, object]) -> str:
-    with engine.connect() as conn:
-        conn.execute(text("SET enable_seqscan = off"))
-        rows = conn.execute(text(f"EXPLAIN {sql}"), params).all()
-    return "\n".join(str(r[0]) for r in rows)
-
-
 def _index_def(engine: Engine) -> str:
     with engine.connect() as conn:
         return str(
@@ -370,7 +364,7 @@ def test_coord_iops_idx_02_index_serves_the_giveup_scan() -> None:
             _seed(conn)
 
         # Claim 4. The give-up scan rides the index.
-        scan_plan = _plan(engine, _GIVEUP_SCAN_SQL, {"lim": 25})
+        scan_plan = explain(engine, _GIVEUP_SCAN_SQL, {"lim": 25}, disable=("seqscan",))
         assert _IDX in scan_plan, (
             "the give-up scan's alert probe must ride the partial index - the "
             f"probe's disjunction must imply its predicate; got:\n{scan_plan}"
@@ -385,12 +379,8 @@ def test_coord_iops_idx_02_index_serves_the_giveup_scan() -> None:
         assert "Seq Scan on alerts" not in scan_plan, scan_plan
 
         # Claim 5. The scan's answer.
-        with engine.connect() as conn:
-            conn.execute(text("SET enable_seqscan = off"))
-            got = [
-                str(r.gate_id)
-                for r in conn.execute(text(_GIVEUP_SCAN_SQL), {"lim": 25}).all()
-            ]
+        scanned = query(engine, _GIVEUP_SCAN_SQL, {"lim": 25}, disable=("seqscan",))
+        got = [str(r.gate_id) for r in scanned]
         assert got == _EXPECTED_SCAN, (
             "the scan keeps exactly the unalerted give-ups, oldest first: an "
             "alert of the give-up kind (open or resolved), the marker on a "
@@ -398,9 +388,7 @@ def test_coord_iops_idx_02_index_serves_the_giveup_scan() -> None:
             "and a non-give-up outcome each drop out; a shipped unit does not "
             f"(D1). Got {got!r}"
         )
-        with engine.connect() as conn:
-            conn.execute(text("SET enable_seqscan = off"))
-            capped = conn.execute(text(_GIVEUP_SCAN_SQL), {"lim": 2}).all()
+        capped = query(engine, _GIVEUP_SCAN_SQL, {"lim": 2}, disable=("seqscan",))
         assert [str(r.gate_id) for r in capped] == _EXPECTED_SCAN[:2]
 
         # Claim 6. Sensitivity: a probe that does not imply the predicate does
@@ -409,7 +397,7 @@ def test_coord_iops_idx_02_index_serves_the_giveup_scan() -> None:
             "a.detail ? 'giveup_raised'", "a.detail ? 'some_other_marker'"
         )
         assert near_sql != _GIVEUP_SCAN_SQL
-        near_plan = _plan(engine, near_sql, {"lim": 25})
+        near_plan = explain(engine, near_sql, {"lim": 25}, disable=("seqscan",))
         assert _IDX not in near_plan, (
             "a probe on another marker does not imply the partial predicate, so "
             "it must NOT get the index - if it does, the predicate is wider than "
@@ -417,7 +405,9 @@ def test_coord_iops_idx_02_index_serves_the_giveup_scan() -> None:
         )
 
         # Claim 7. The active-key lookup keeps its own index.
-        active_plan = _plan(engine, _ACTIVE_KEY_SQL, {"key": f"gate:{_KIND_OPEN}"})
+        active_plan = explain(
+            engine, _ACTIVE_KEY_SQL, {"key": f"gate:{_KIND_OPEN}"}, disable=("seqscan",)
+        )
         assert "uq_alerts_active_key" in active_plan, active_plan
         assert _IDX not in active_plan, (
             "the open-row-by-key lookup every alert upsert makes must stay on "
@@ -428,7 +418,9 @@ def test_coord_iops_idx_02_index_serves_the_giveup_scan() -> None:
         # this index; it may equally drive from gates and probe
         # uq_alerts_active_key (what PG16 picks on this fixture). Either is
         # fine - what it must never do is scan the alerts heap.
-        resolve_plan = _plan(engine, _GIVEUP_RESOLVE_COUNT_SQL, {})
+        resolve_plan = explain(
+            engine, _GIVEUP_RESOLVE_COUNT_SQL, {}, disable=("seqscan",)
+        )
         assert "Seq Scan on alerts" not in resolve_plan, resolve_plan
         assert (_IDX in resolve_plan) or ("uq_alerts_active_key" in resolve_plan), (
             f"the resolver must reach alerts through an index; got:\n{resolve_plan}"

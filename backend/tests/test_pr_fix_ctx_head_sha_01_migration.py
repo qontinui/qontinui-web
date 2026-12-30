@@ -35,6 +35,7 @@ question being asked: CAN the planner use this index for this query?
 from __future__ import annotations
 
 import json
+from typing import Any
 
 import pytest
 from sqlalchemy import text
@@ -49,6 +50,7 @@ from tests._alembic_harness import (
     run_alembic,
     table_indexes,
 )
+from tests._planner_probe import explain, plan_text, prepared
 
 _REVISION_ID = "pr_fix_ctx_head_sha_01"
 _PARENT_REVISION_ID = "coord_repo_tenant_bindings_01"
@@ -168,14 +170,23 @@ def _probe_args(
     return ", ".join(f"'{v}'" for v in (tenant, current, repo, pr, kind, head))
 
 
-def _explain(conn: Connection, sql: str) -> str:
-    return "\n".join(str(r[0]) for r in conn.execute(text(f"EXPLAIN {sql}")).all())
-
-
-def _probe(conn: Connection, **kwargs: str) -> bool:
-    return bool(
-        conn.execute(text(f"EXECUTE pr_probe({_probe_args(**kwargs)})")).scalar_one()
+def _generic(
+    engine: Engine, explain_options: str | None = None, **bound: str
+) -> list[tuple[Any, ...]]:
+    return prepared(
+        engine,
+        sql=_PROBE_SQL,
+        types=_PROBE_TYPES,
+        args=_probe_args(**bound),
+        plan_cache_mode="force_generic_plan",
+        explain_options=explain_options,
+        disable=("seqscan",),
     )
+
+
+def _probe(engine: Engine, **bound: str) -> bool:
+    [(found,)] = _generic(engine, **bound)
+    return bool(found)
 
 
 _SKIP_NO_PG = pytest.mark.skipif(
@@ -233,61 +244,55 @@ def test_pr_fix_ctx_head_sha_01_index_serves_the_idempotency_probe() -> None:
             conn.execute(text("ANALYZE coord.policy_rule_resolutions"))
         rows = _row_count(engine)
 
-        with engine.connect() as conn:
-            conn.execute(text("SET enable_seqscan = off"))
+        # 3. Generic plan (the hardest case for predicate implication).
+        generic = plan_text(_generic(engine, explain_options=""))
+        assert _INDEX in generic, f"the probe must use the new index; got:\n{generic}"
+        index_conds = [ln for ln in generic.splitlines() if "Index Cond" in ln]
+        assert any("tenant_id" in ln and "head_sha" in ln for ln in index_conds), (
+            "tenant_id AND head_sha must both be Index Conds, not Filters; "
+            f"got:\n{generic}"
+        )
+        assert "Seq Scan" not in generic, generic
 
-            # 3. Generic plan (the hardest case for predicate implication).
-            conn.execute(text("SET plan_cache_mode = force_generic_plan"))
-            conn.execute(text(f"PREPARE pr_probe ({_PROBE_TYPES}) AS {_PROBE_SQL}"))
-            generic = _explain(conn, f"EXECUTE pr_probe({_probe_args()})")
-            assert _INDEX in generic, (
-                f"the probe must use the new index; got:\n{generic}"
-            )
-            index_conds = [ln for ln in generic.splitlines() if "Index Cond" in ln]
-            assert any("tenant_id" in ln and "head_sha" in ln for ln in index_conds), (
-                "tenant_id AND head_sha must both be Index Conds, not Filters; "
-                f"got:\n{generic}"
-            )
-            assert "Seq Scan" not in generic, generic
+        # 4. Answers.
+        assert _probe(engine), "an earlier autodispatch of the same head is found"
+        assert not _probe(engine, current=earlier), (
+            "the current resolution itself must not count as a duplicate"
+        )
+        assert not _probe(engine, head="e" * 40), "a new head is new work"
+        assert not _probe(engine, kind="another_kind")
+        assert not _probe(engine, tenant=_OTHER_TENANT)
+        assert not _probe(engine, head="b" * 40), (
+            "a resolution that was not autodispatched is not a dispatch"
+        )
 
-            # 4. Answers.
-            assert _probe(conn), "an earlier autodispatch of the same head is found"
-            assert not _probe(conn, current=earlier), (
-                "the current resolution itself must not count as a duplicate"
-            )
-            assert not _probe(conn, head="e" * 40), "a new head is new work"
-            assert not _probe(conn, kind="another_kind")
-            assert not _probe(conn, tenant=_OTHER_TENANT)
-            assert not _probe(conn, head="b" * 40), (
-                "a resolution that was not autodispatched is not a dispatch"
-            )
+        # 3 (custom plan). Bound literals, as coord's un-cached query_one plans it.
+        custom = explain(
+            engine,
+            "SELECT EXISTS ( SELECT 1 FROM coord.policy_rule_resolutions "
+            f"WHERE tenant_id = '{_TENANT}' "
+            f"AND resolution_id <> '{_ABSENT_RESOLUTION}' "
+            f"AND resolved_entity->'context'->>'repo' = '{_REPO}' "
+            f"AND resolved_entity->'context'->>'pr_number' = '{_PR}' "
+            f"AND resolved_entity->'context'->>'diagnosis_kind' = '{_KIND}' "
+            f"AND resolved_entity->'context'->>'head_sha' = '{_HEAD}' "
+            "AND (agent_decision->>'autodispatch') = 'true')",
+            disable=("seqscan",),
+        )
+        assert _INDEX in custom, f"custom plan must use the index; got:\n{custom}"
 
-            # 3 (custom plan). Bound literals, as coord's un-cached query_one plans it.
-            conn.execute(text("RESET plan_cache_mode"))
-            custom = _explain(
-                conn,
-                "SELECT EXISTS ( SELECT 1 FROM coord.policy_rule_resolutions "
-                f"WHERE tenant_id = '{_TENANT}' "
-                f"AND resolution_id <> '{_ABSENT_RESOLUTION}' "
-                f"AND resolved_entity->'context'->>'repo' = '{_REPO}' "
-                f"AND resolved_entity->'context'->>'pr_number' = '{_PR}' "
-                f"AND resolved_entity->'context'->>'diagnosis_kind' = '{_KIND}' "
-                f"AND resolved_entity->'context'->>'head_sha' = '{_HEAD}' "
-                "AND (agent_decision->>'autodispatch') = 'true')",
-            )
-            assert _INDEX in custom, f"custom plan must use the index; got:\n{custom}"
-
-            # 5. Sensitivity: a query that does not imply the predicate cannot use it.
-            near_miss = _explain(
-                conn,
-                "SELECT 1 FROM coord.policy_rule_resolutions "
-                f"WHERE tenant_id = '{_TENANT}' "
-                "AND resolved_entity->'context'->>'head_sha' IS NULL",
-            )
-            assert _INDEX not in near_miss, (
-                "an IS NULL query is outside the partial predicate and must not "
-                f"use the index; got:\n{near_miss}"
-            )
+        # 5. Sensitivity: a query that does not imply the predicate cannot use it.
+        near_miss = explain(
+            engine,
+            "SELECT 1 FROM coord.policy_rule_resolutions "
+            f"WHERE tenant_id = '{_TENANT}' "
+            "AND resolved_entity->'context'->>'head_sha' IS NULL",
+            disable=("seqscan",),
+        )
+        assert _INDEX not in near_miss, (
+            "an IS NULL query is outside the partial predicate and must not "
+            f"use the index; got:\n{near_miss}"
+        )
 
         # 6. Downgrade removes exactly the new index; rows survive.
         run_alembic(root, url, "downgrade", _PARENT_REVISION_ID)

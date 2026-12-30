@@ -60,6 +60,7 @@ from tests._alembic_harness import (
     index_exists,
     run_alembic,
 )
+from tests._planner_probe import explain, query
 
 _REVISION_ID = "coord_alerts_flakeidx_01"
 _PARENT_REVISION_ID = "coord_alerts_retention_01"
@@ -160,22 +161,6 @@ def _index_predicate(engine: Engine) -> str:
         )
 
 
-def _plan_for(engine: Engine, sql: str) -> str:
-    """EXPLAIN ``sql`` with sequential scans penalised.
-
-    The fixture is deliberately tiny, so a seq scan would win on cost no matter
-    how good the index is. ``enable_seqscan = off`` removes the cost question
-    and leaves only the one being asked: CAN the planner use this index for this
-    predicate? If implication does not hold, no amount of penalty makes it
-    usable and the plan still shows a Seq Scan - which is precisely how the
-    negative case below discriminates.
-    """
-    with engine.connect() as conn:
-        conn.execute(text("SET enable_seqscan = off"))
-        rows = conn.execute(text(f"EXPLAIN {sql}")).all()
-    return "\n".join(str(r[0]) for r in rows)
-
-
 def _seed_matching_rows(engine: Engine) -> None:
     """Rows inserted AFTER the index was built - the self-maintenance case.
 
@@ -241,8 +226,10 @@ def test_coord_alerts_flakeidx_01_index_is_valid_and_planner_chooses_it() -> Non
         # 3. K = 0 - prod's measured state. The index holds zero entries and
         #    the planner must STILL be able to choose it, by implication alone.
         # ----------------------------------------------------------------
-        empty_plan = _plan_for(
-            engine, f"SELECT count(*) FROM coord.alerts WHERE {_READER_WHERE}"
+        empty_plan = explain(
+            engine,
+            f"SELECT count(*) FROM coord.alerts WHERE {_READER_WHERE}",
+            disable=("seqscan",),
         )
         assert _INDEX_NAME in empty_plan, (
             "an empty partial index is still eligible by predicate implication; "
@@ -255,16 +242,13 @@ def test_coord_alerts_flakeidx_01_index_is_valid_and_planner_chooses_it() -> Non
         # ----------------------------------------------------------------
         _seed_matching_rows(engine)
 
-        reader_plan = _plan_for(engine, _READER_SQL)
+        reader_plan = explain(engine, _READER_SQL, disable=("seqscan",))
         assert _INDEX_NAME in reader_plan, (
             f"the reader's exact SQL must ride the new index; got:\n{reader_plan}"
         )
 
-        with engine.connect() as conn:
-            conn.execute(text("SET enable_seqscan = off"))
-            results = {
-                (r[0], r[1]): r[2] for r in conn.execute(text(_READER_SQL)).all()
-            }
+        rows = query(engine, _READER_SQL, disable=("seqscan",))
+        results = {(r[0], r[1]): r[2] for r in rows}
 
         # Case 5 - both JSON spellings of the stamp are captured, and neither
         # the unstamped red_main row nor the stamped non-red_main row is.
@@ -280,8 +264,10 @@ def test_coord_alerts_flakeidx_01_index_is_valid_and_planner_chooses_it() -> Non
         #    fails, the index predicate has been widened and every assertion
         #    above has stopped measuring implication.
         # ----------------------------------------------------------------
-        defeated_plan = _plan_for(
-            engine, f"SELECT count(*) FROM coord.alerts WHERE {_DEFEATED_WHERE}"
+        defeated_plan = explain(
+            engine,
+            f"SELECT count(*) FROM coord.alerts WHERE {_DEFEATED_WHERE}",
+            disable=("seqscan",),
         )
         assert _INDEX_NAME not in defeated_plan, (
             "the `detail->'suspected_flake' = 'true'::jsonb` rewrite must NOT "

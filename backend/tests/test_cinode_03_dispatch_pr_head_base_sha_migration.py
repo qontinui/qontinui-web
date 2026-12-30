@@ -62,6 +62,7 @@ from tests._alembic_harness import (
     run_alembic,
     scalar,
 )
+from tests._planner_probe import explain, query
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "scripts" / "ci"))
@@ -474,29 +475,22 @@ def test_the_index_is_valid_and_serves_the_no_subscriber_probe() -> None:
         )
         with engine.begin() as conn:
             conn.execute(text("ANALYZE coord.ci_dispatches"))
-            conn.execute(text("SET LOCAL enable_seqscan = off"))
-            plan = "\n".join(
-                r[0] for r in conn.execute(text(f"EXPLAIN {probe}"), {"dev": device})
-            )
-            rows = [str(r[0]) for r in conn.execute(text(probe), {"dev": device})]
+            plan = explain(conn, probe, {"dev": device}, disable=("seqscan",))
+            found = query(conn, probe, {"dev": device}, disable=("seqscan",))
+        rows = [str(r[0]) for r in found]
         assert _INDEX in plan, plan
         assert rows == [hit]
         assert other not in rows
 
         # Sensitivity: a probe for another reason cannot use the partial index.
-        with engine.begin() as conn:
-            conn.execute(text("SET LOCAL enable_seqscan = off"))
-            other_plan = "\n".join(
-                r[0]
-                for r in conn.execute(
-                    text(
-                        "EXPLAIN SELECT 1 FROM coord.ci_dispatches "
-                        "WHERE device_id = :dev AND state = 'cancelled' "
-                        "AND summary ->> 'reason' = 'superseded'"
-                    ),
-                    {"dev": device},
-                )
-            )
+        other_plan = explain(
+            engine,
+            "SELECT 1 FROM coord.ci_dispatches "
+            "WHERE device_id = :dev AND state = 'cancelled' "
+            "AND summary ->> 'reason' = 'superseded'",
+            {"dev": device},
+            disable=("seqscan",),
+        )
         assert _INDEX not in other_plan, other_plan
 
 

@@ -90,6 +90,7 @@ from tests._alembic_harness import (
     run_alembic,
     upgrade_execute_calls,
 )
+from tests._planner_probe import explain, plan_text, prepared
 
 _PARENT_REVISION_ID = "machine_role_label_holds_01"
 _REVISION_ID = "coord_forecast_scored_idx_01"
@@ -206,59 +207,29 @@ def _scored_rows_sql(prefix: str, since: str | None) -> str:
     return sql
 
 
-def _plan(
-    engine: Engine,
-    sql: str,
-    *,
-    settings: tuple[str, ...] = (),
-    analyze: bool = False,
-) -> str:
-    """EXPLAIN ``sql`` in one transaction, under ``SET LOCAL`` settings, rolled back."""
-    explain = "EXPLAIN (ANALYZE, BUFFERS) " if analyze else "EXPLAIN "
-    with engine.connect() as conn:
-        tx = conn.begin()
-        try:
-            for setting in settings:
-                conn.execute(text(f"SET LOCAL {setting}"))
-            rows = conn.execute(text(explain + sql)).all()
-            return "\n".join(str(r[0]) for r in rows)
-        finally:
-            tx.rollback()
-
-
 def _generic_plan(engine: Engine, prefix: str, since: str | None) -> str:
-    """EXPLAIN EXECUTE the read PREPAREd with ``$1``..``$7``, forced to a generic plan.
-
-    One transaction, ``SET LOCAL plan_cache_mode = force_generic_plan`` and
-    ``SET LOCAL enable_sort = off``, as coord runs the read. A prepared statement
-    outlives the transaction, so it is DEALLOCATEd before the connection is returned.
-    """
-    with engine.connect() as conn:
-        tx = conn.begin()
-        try:
-            conn.execute(text("SET LOCAL plan_cache_mode = force_generic_plan"))
-            conn.execute(text("SET LOCAL enable_sort = off"))
-            conn.execute(
-                text(
-                    "PREPARE scored_rows "
-                    "(uuid, text, timestamptz, bigint, text, text, text) AS "
-                    + _SCORED_ROWS_SQL
-                )
-            )
-            try:
-                rows = conn.execute(
-                    text(
-                        "EXPLAIN EXECUTE scored_rows("
-                        f"{_literal(_TENANT)}, {_literal(prefix)}, {_literal(since)}, "
-                        f"{_CAP_PLUS_ONE}, {_literal(_ESTIMATOR)}, "
-                        f"{_literal(_BASELINE)}, {_literal(_OBJECT_TYPE)})"
-                    )
-                ).all()
-            finally:
-                conn.execute(text("DEALLOCATE scored_rows"))
-            return "\n".join(str(r[0]) for r in rows)
-        finally:
-            tx.rollback()
+    """The generic plan of the read with ``$1``..``$7``, ``enable_sort`` off as coord
+    runs it."""
+    args = (
+        _literal(_TENANT),
+        _literal(prefix),
+        _literal(since),
+        str(_CAP_PLUS_ONE),
+        _literal(_ESTIMATOR),
+        _literal(_BASELINE),
+        _literal(_OBJECT_TYPE),
+    )
+    return plan_text(
+        prepared(
+            engine,
+            sql=_SCORED_ROWS_SQL,
+            types="uuid, text, timestamptz, bigint, text, text, text",
+            args=", ".join(args),
+            plan_cache_mode="force_generic_plan",
+            explain_options="",
+            disable=("sort",),
+        )
+    )
 
 
 def _rides_the_index_unsorted(plan: str) -> bool:
@@ -426,11 +397,11 @@ def test_the_read_can_be_an_unsorted_walk_of_the_index_and_cannot_without_it(
     # `enable_sort = off` too: without it the post-upgrade half could cost-choose
     # uq_process_forecasts_issue plus a Sort. The parent half still sorts, because no
     # path there delivers the order.
-    forced = ("enable_seqscan = off", "enable_bitmapscan = off", "enable_sort = off")
+    forced = ("seqscan", "bitmapscan", "sort")
 
     _at(url, _PARENT_REVISION_ID)
     for since in (None, _SINCE):
-        plan = _plan(engine, _scored_rows_sql(_DEFAULT_PREFIX, since), settings=forced)
+        plan = explain(engine, _scored_rows_sql(_DEFAULT_PREFIX, since), disable=forced)
         assert "Sort" in plan, (
             f"at the parent nothing delivers issued_at DESC order, so the forced plan "
             f"must sort (since={since}); without that this test cannot fail:\n{plan}"
@@ -438,7 +409,7 @@ def test_the_read_can_be_an_unsorted_walk_of_the_index_and_cannot_without_it(
 
     _at(url, _REVISION_ID)
     for since in (None, _SINCE):
-        plan = _plan(engine, _scored_rows_sql(_DEFAULT_PREFIX, since), settings=forced)
+        plan = explain(engine, _scored_rows_sql(_DEFAULT_PREFIX, since), disable=forced)
         assert _rides_the_index_unsorted(plan), (
             f"the read must be an ordered Index Scan of {_INDEX_NAME} with no Sort "
             f"(since={since}):\n{plan}"
@@ -451,13 +422,13 @@ def test_the_score_read_plans_on_the_family_index(
 ) -> None:
     engine, url = seeded
     _at(url, _REVISION_ID)
-    phase_3 = ("statement_timeout = '5s'", "enable_sort = off")
     for since in (None, _SINCE):
-        plan = _plan(
+        plan = explain(
             engine,
             _scored_rows_sql(_DEFAULT_PREFIX, since),
-            settings=phase_3,
-            analyze=True,
+            options="ANALYZE, BUFFERS",
+            disable=("sort",),
+            statement_timeout="5s",
         )
         assert _rides_the_index_unsorted(plan), (
             f"under Phase 3's enable_sort = off the read must walk {_INDEX_NAME} "
@@ -480,22 +451,25 @@ def test_the_planners_unforced_choice_is_recorded(
     """Test 6 of the plan: warns plans and timings into the CI log, asserts nothing."""
     engine, url = seeded
     _at(url, _REVISION_ID)
-    timeout = ("statement_timeout = '5s'",)
     cases = (
-        ("default prefix, since NULL, no enable_sort", _DEFAULT_PREFIX, None, timeout),
-        ("default prefix, since set, no enable_sort", _DEFAULT_PREFIX, _SINCE, timeout),
-        ("1% prefix, since NULL, no enable_sort", _SELECTIVE_PREFIX, None, timeout),
+        ("default prefix, since NULL, no enable_sort", _DEFAULT_PREFIX, None, ()),
+        ("default prefix, since set, no enable_sort", _DEFAULT_PREFIX, _SINCE, ()),
+        ("1% prefix, since NULL, no enable_sort", _SELECTIVE_PREFIX, None, ()),
         (
             "1% prefix, since NULL, enable_sort = off",
             _SELECTIVE_PREFIX,
             None,
-            (*timeout, "enable_sort = off"),
+            ("sort",),
         ),
     )
-    for label, prefix, since, settings in cases:
+    for label, prefix, since, disable in cases:
         try:
-            plan = _plan(
-                engine, _scored_rows_sql(prefix, since), settings=settings, analyze=True
+            plan = explain(
+                engine,
+                _scored_rows_sql(prefix, since),
+                options="ANALYZE, BUFFERS",
+                disable=disable,
+                statement_timeout="5s",
             )
         except OperationalError as error:
             # A read cut off at coord's 5 s is itself the measurement: coord would

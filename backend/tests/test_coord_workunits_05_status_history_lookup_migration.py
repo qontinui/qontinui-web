@@ -52,6 +52,7 @@ from tests._alembic_harness import (
     index_exists,
     run_alembic,
 )
+from tests._planner_probe import plan_text, prepared
 
 _REVISION_ID = "coord_workunits_05_status_history_lookup"
 _PARENT_REVISION_ID = "coord_sessions_tool_activity"
@@ -217,36 +218,16 @@ def _generic_plan(engine: Engine) -> str:
     parameter values can pick an index the generic plan will not. Explaining
     with values substituted would measure a plan coord never executes.
     """
-    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
-        conn.execute(text("SET plan_cache_mode = force_generic_plan"))
-        conn.execute(
-            text(
-                f"PREPARE wu_list(text, text, bigint, bigint, uuid, text) AS {_LIST_SQL}"
-            )
+    return plan_text(
+        prepared(
+            engine,
+            sql=_LIST_SQL,
+            types="text, text, bigint, bigint, uuid, text",
+            args=f"NULL, NULL, 500, 0, '{_TENANT}', NULL",
+            plan_cache_mode="force_generic_plan",
+            explain_options="",
         )
-        # Five warmup executions. NOT because force_generic_plan needs them —
-        # `choose_custom_plan()` returns false on FORCE_GENERIC_PLAN before it
-        # ever reaches the "fewer than 5 custom plans so far" branch, so the
-        # very first EXPLAIN is already generic. They are retained only so this
-        # helper still measures a generic plan under the DEFAULT `auto` mode,
-        # where the five-plan rule does apply — i.e. if the GUC above is ever
-        # dropped, the assertions degrade to "still generic", not to silently
-        # measuring a custom plan.
-        for _ in range(5):
-            conn.execute(
-                text("EXECUTE wu_list(NULL, NULL, 500, 0, :tid, NULL)"),
-                {"tid": _TENANT},
-            )
-        rows = conn.execute(
-            text("EXPLAIN EXECUTE wu_list(NULL, NULL, 500, 0, :tid, NULL)"),
-            {"tid": _TENANT},
-        ).fetchall()
-        conn.execute(text("DEALLOCATE wu_list"))
-        # Leave the pooled connection as we found it — `plan_cache_mode` is
-        # session state, and a later checkout of this connection inheriting
-        # force_generic_plan would make the pool order-dependent.
-        conn.execute(text("RESET plan_cache_mode"))
-    return "\n".join(r[0] for r in rows)
+    )
 
 
 def _named(sql: str) -> str:

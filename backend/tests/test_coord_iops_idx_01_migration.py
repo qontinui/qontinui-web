@@ -83,8 +83,8 @@ Postgres. The tests are skipped when no Postgres is reachable.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from sqlalchemy import text
@@ -99,6 +99,7 @@ from tests._alembic_harness import (
     run_alembic,
     table_indexes,
 )
+from tests._planner_probe import explain, plan_text, prepared, query
 
 _REVISION_ID = "coord_iops_idx_01"
 _PARENT_REVISION_ID = "overview_02_authoring_core"
@@ -250,39 +251,6 @@ _SYNTHETIC_AT = _BASE - timedelta(minutes=20)
 _EVIDENCE_DECISIONS = 10
 _CONFLICT_AT = _BASE - timedelta(hours=3, minutes=30)
 _EXPECTED_EVIDENCE = (10, 5, 3)
-
-
-def _plan(
-    conn: Connection,
-    sql: str,
-    params: Mapping[str, object] | None = None,
-    also_disable: Sequence[str] = (),
-) -> str:
-    """EXPLAIN ``sql`` with sequential scans penalised; see the module docstring.
-
-    ``also_disable`` names further planner methods to penalise (``"bitmapscan"``)
-    for a capability assertion. They are RESET afterwards. That is belt and
-    braces: the caller's ``engine.connect()`` checkout runs inside a
-    transaction that is rolled back on close, which also undoes a plain
-    ``SET``.
-    """
-    conn.execute(text("SET enable_seqscan = off"))
-    for method in also_disable:
-        conn.execute(text(f"SET enable_{method} = off"))
-    rows = conn.execute(text(f"EXPLAIN {sql}"), params or {}).all()
-    for method in also_disable:
-        conn.execute(text(f"RESET enable_{method}"))
-    return "\n".join(str(r[0]) for r in rows)
-
-
-def _plan_for(
-    engine: Engine,
-    sql: str,
-    params: Mapping[str, object] | None = None,
-    also_disable: Sequence[str] = (),
-) -> str:
-    with engine.connect() as conn:
-        return _plan(conn, sql, params, also_disable)
 
 
 _FULL_SORT_NODE = re.compile(r"(?:^|->)\s*Sort\s+\(")
@@ -586,7 +554,9 @@ def test_coord_iops_idx_01_indexes_serve_the_three_readers() -> None:
         with engine.begin() as conn:
             _seed_telemetry(conn)
 
-        probe_plan = _plan_for(engine, _TELEMETRY_BEST_PROBE_SQL, _PROBE_KEY)
+        probe_plan = explain(
+            engine, _TELEMETRY_BEST_PROBE_SQL, _PROBE_KEY, disable=("seqscan",)
+        )
         assert f"Index Scan using {_IDX_TELEMETRY}" in probe_plan, (
             "the per-invariant best-evidence probe must ride the new index; "
             f"got:\n{probe_plan}"
@@ -608,10 +578,11 @@ def test_coord_iops_idx_01_indexes_serve_the_three_readers() -> None:
         )
         assert "Seq Scan" not in probe_plan, probe_plan
 
-        step_plan = _plan_for(
+        step_plan = explain(
             engine,
             _TELEMETRY_NEXT_INVARIANT_SQL,
             {"s": _PROBE_KEY["s"], "o": _PROBE_KEY["o"], "prev": "cors_health"},
+            disable=("seqscan",),
         )
         assert f"Index Only Scan using {_IDX_TELEMETRY}" in step_plan, (
             "stepping to the next distinct invariant must be an index-only probe "
@@ -619,13 +590,15 @@ def test_coord_iops_idx_01_indexes_serve_the_three_readers() -> None:
         )
         assert not _has_full_sort(step_plan), step_plan
 
-        with engine.connect() as conn:
-            conn.execute(text("SET enable_seqscan = off"))
-            best = conn.execute(text(_TELEMETRY_BEST_PROBE_SQL), _PROBE_KEY).one()
-            next_invariant = conn.execute(
-                text(_TELEMETRY_NEXT_INVARIANT_SQL),
-                {"s": _PROBE_KEY["s"], "o": _PROBE_KEY["o"], "prev": "cors_health"},
-            ).scalar_one()
+        [best] = query(
+            engine, _TELEMETRY_BEST_PROBE_SQL, _PROBE_KEY, disable=("seqscan",)
+        )
+        [(next_invariant,)] = query(
+            engine,
+            _TELEMETRY_NEXT_INVARIANT_SQL,
+            {"s": _PROBE_KEY["s"], "o": _PROBE_KEY["o"], "prev": "cors_health"},
+            disable=("seqscan",),
+        )
         assert best.coverage == 1.0 and best.observed_at == _SYNTHETIC_AT, (
             "coverage dominates recency: the coverage-1.0 row must beat the NEWER "
             f"coverage-0 beacon tick; got {best!r}"
@@ -639,8 +612,11 @@ def test_coord_iops_idx_01_indexes_serve_the_three_readers() -> None:
         # Claim 5: today's DISTINCT ON statement. Capability only - see the
         # module docstring for why bitmap scans are disabled here as well.
         current_key = {"s": _PROBE_KEY["s"], "o": _PROBE_KEY["o"]}
-        current_plan = _plan_for(
-            engine, _TELEMETRY_CURRENT_SQL, current_key, also_disable=("bitmapscan",)
+        current_plan = explain(
+            engine,
+            _TELEMETRY_CURRENT_SQL,
+            current_key,
+            disable=("seqscan", "bitmapscan"),
         )
         assert f"Index Scan using {_IDX_TELEMETRY}" in current_plan, (
             "today's DISTINCT ON statement must be able to ride the new index; "
@@ -651,11 +627,12 @@ def test_coord_iops_idx_01_indexes_serve_the_three_readers() -> None:
             "DESC exactly once surface and origin are fixed, so no Sort may "
             f"appear; got:\n{current_plan}"
         )
-        with engine.connect() as conn:
-            conn.execute(text("SET enable_seqscan = off"))
-            conn.execute(text("SET enable_bitmapscan = off"))
-            current = conn.execute(text(_TELEMETRY_CURRENT_SQL), current_key).all()
-            conn.execute(text("RESET enable_bitmapscan"))
+        current = query(
+            engine,
+            _TELEMETRY_CURRENT_SQL,
+            current_key,
+            disable=("seqscan", "bitmapscan"),
+        )
         assert [r.invariant for r in current] == sorted(_INVARIANTS), current
         for r in current:
             if r.invariant == _PROBE_KEY["i"]:
@@ -671,7 +648,7 @@ def test_coord_iops_idx_01_indexes_serve_the_three_readers() -> None:
         with engine.begin() as conn:
             _seed_alerts_background(conn, now)
 
-        stats_plan = _plan_for(engine, _ALERTS_STATS_SQL)
+        stats_plan = explain(engine, _ALERTS_STATS_SQL, disable=("seqscan",))
         assert _IDX_ALERTS in stats_plan, (
             "the phase-8 stats read must ride the new index even with zero rows "
             f"of its kind; got:\n{stats_plan}"
@@ -685,32 +662,30 @@ def test_coord_iops_idx_01_indexes_serve_the_three_readers() -> None:
             "kind AND the first_seen_at window must both be index conditions - a "
             f"range probe, not a kind scan with a filter; got:\n{stats_plan}"
         )
-        with engine.connect() as conn:
-            conn.execute(text("SET enable_seqscan = off"))
-            assert tuple(conn.execute(text(_ALERTS_STATS_SQL)).one()) == (0, 0, 0)
+        [stats] = query(engine, _ALERTS_STATS_SQL, disable=("seqscan",))
+        assert tuple(stats) == (0, 0, 0)
 
         with engine.begin() as conn:
             _seed_drift_suggestions(conn, now)
 
-        with engine.connect() as conn:
-            assert _IDX_ALERTS in _plan(conn, _ALERTS_STATS_SQL)
-            stats = tuple(conn.execute(text(_ALERTS_STATS_SQL)).one())
-        assert stats == _EXPECTED_DRIFT_STATS, (
+        assert _IDX_ALERTS in explain(engine, _ALERTS_STATS_SQL, disable=("seqscan",))
+        [stats] = query(engine, _ALERTS_STATS_SQL, disable=("seqscan",))
+        assert tuple(stats) == _EXPECTED_DRIFT_STATS, (
             "accepted / resolved / total inside the 90-day window; rows older "
             f"than the window must not count. Got {stats!r}"
         )
 
-        kill_plan = _plan_for(engine, _ALERTS_KILL_SWITCH_SQL, {"tenant": _TENANT})
+        kill_plan = explain(
+            engine, _ALERTS_KILL_SWITCH_SQL, {"tenant": _TENANT}, disable=("seqscan",)
+        )
         assert _IDX_ALERTS in kill_plan and "Seq Scan" not in kill_plan, (
             "the slo_routes kill_switch_fired read has the same shape for another "
             "kind - the reason index #2 is not partial - and must ride it too; "
             f"got:\n{kill_plan}"
         )
-        with engine.connect() as conn:
-            conn.execute(text("SET enable_seqscan = off"))
-            kills = conn.execute(
-                text(_ALERTS_KILL_SWITCH_SQL), {"tenant": _TENANT}
-            ).all()
+        kills = query(
+            engine, _ALERTS_KILL_SWITCH_SQL, {"tenant": _TENANT}, disable=("seqscan",)
+        )
         assert len(kills) == 4, f"four tenant kill switches in 30 days; got {kills!r}"
         assert [k.first_seen_at for k in kills] == sorted(
             (k.first_seen_at for k in kills), reverse=True
@@ -723,7 +698,7 @@ def test_coord_iops_idx_01_indexes_serve_the_three_readers() -> None:
             _seed_resolutions(conn)
 
         bound = {"repo": _REPO, "tenant": _TENANT}
-        custom_plan = _plan_for(engine, _EVIDENCE_SQL_BOUND, bound)
+        custom_plan = explain(engine, _EVIDENCE_SQL_BOUND, bound, disable=("seqscan",))
         assert _IDX_RESOLUTIONS in custom_plan, (
             "the evidence read must ride the partial index - the query's literal "
             "conjuncts must imply its predicate; got:\n" + custom_plan
@@ -747,24 +722,19 @@ def test_coord_iops_idx_01_indexes_serve_the_three_readers() -> None:
             f"coord updates agent_decision after insert; got:\n{custom_plan}"
         )
 
-        with engine.connect() as conn:
-            conn.execute(text("SET enable_seqscan = off"))
-            conn.execute(text(f"PREPARE iops_evidence(text, uuid) AS {_EVIDENCE_SQL}"))
-            conn.execute(text("SET plan_cache_mode = force_generic_plan"))
-            generic_plan = "\n".join(
-                str(r[0])
-                for r in conn.execute(
-                    text("EXPLAIN EXECUTE iops_evidence(:repo, :tenant)"), bound
-                ).all()
+        def generic(explain_options: str | None) -> list[tuple[Any, ...]]:
+            return prepared(
+                engine,
+                sql=_EVIDENCE_SQL,
+                types="text, uuid",
+                args=f"'{_REPO}', '{_TENANT}'",
+                plan_cache_mode="force_generic_plan",
+                explain_options=explain_options,
+                disable=("seqscan",),
             )
-            generic_values = tuple(
-                conn.execute(text("EXECUTE iops_evidence(:repo, :tenant)"), bound).one()
-            )
-            conn.execute(text("DEALLOCATE iops_evidence"))
-            # Belt and braces: closing this checkout rolls its transaction
-            # back, which also undoes the SETs, so the generic-plan mode cannot
-            # reach the custom-plan checks below either way.
-            conn.execute(text("RESET plan_cache_mode"))
+
+        generic_plan = plan_text(generic(explain_options=""))
+        [generic_values] = generic(explain_options=None)
         assert any(
             "Index Cond" in line and "'repo'" in line and "$1" in line
             for line in generic_plan.splitlines()
@@ -784,10 +754,10 @@ def test_coord_iops_idx_01_indexes_serve_the_three_readers() -> None:
             f"got:\n{generic_plan}"
         )
 
-        with engine.connect() as conn:
-            conn.execute(text("SET enable_seqscan = off"))
-            custom_values = tuple(conn.execute(text(_EVIDENCE_SQL_BOUND), bound).one())
-        assert custom_values == _EXPECTED_EVIDENCE, (
+        [custom_values] = query(
+            engine, _EVIDENCE_SQL_BOUND, bound, disable=("seqscan",)
+        )
+        assert tuple(custom_values) == _EXPECTED_EVIDENCE, (
             "total_recorded / pulled_cnt / pulled_then_conflict for the fixture; "
             f"got {custom_values!r}"
         )
@@ -802,7 +772,7 @@ def test_coord_iops_idx_01_indexes_serve_the_three_readers() -> None:
             "'decision_domain' = 'repo_pull'", "'decision_domain' = 'pr_fix'"
         )
         assert other_domain_sql != _EVIDENCE_SQL_BOUND
-        near_plan = _plan_for(engine, other_domain_sql, bound)
+        near_plan = explain(engine, other_domain_sql, bound, disable=("seqscan",))
         assert _IDX_RESOLUTIONS not in near_plan, (
             "the evidence read with decision_domain = 'pr_fix' does not imply "
             "the partial predicate, so it must NOT get the index - if it does, "

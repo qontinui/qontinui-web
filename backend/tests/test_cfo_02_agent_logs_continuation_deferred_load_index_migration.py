@@ -70,6 +70,7 @@ from tests._alembic_harness import (
     run_alembic,
     upgrade_execute_calls,
 )
+from tests._planner_probe import explain
 
 # Pinned explicitly rather than "head" so a later revision landing on top
 # cannot silently change what this test walks. MUST equal the revision's own
@@ -530,30 +531,21 @@ def test_live_the_hold_read_shape_plans_on_the_index() -> None:
                     )
             conn.execute(text("ANALYZE coord.agent_logs"))
 
-        with engine.connect() as conn:
-            conn.execute(text("SET enable_seqscan = off"))
-            plan = "\n".join(
-                str(r[0])
-                for r in conn.execute(
-                    text(f"EXPLAIN {_HOLD_READ_SHAPE}"), {"d": str(devices[7])}
-                )
-            )
-            assert _INDEX_NAME in plan, plan
-            assert "Sort" in plan, (
-                "the computed leading ORDER BY key cannot come from an index; "
-                f"a plan without a Sort means the shape changed: {plan}"
-            )
+        bound = {"d": str(devices[7])}
+        plan = explain(engine, _HOLD_READ_SHAPE, bound, disable=("seqscan",))
+        assert _INDEX_NAME in plan, plan
+        assert "Sort" in plan, (
+            "the computed leading ORDER BY key cannot come from an index; "
+            f"a plan without a Sort means the shape changed: {plan}"
+        )
 
-            # The old single-event read still plans on the widened index.
-            single = "\n".join(
-                str(r[0])
-                for r in conn.execute(
-                    text(
-                        "EXPLAIN SELECT occurred_at FROM coord.agent_logs "
-                        "WHERE event = 'spawn_deferred_load_retire' "
-                        "AND device_id = :d ORDER BY occurred_at DESC LIMIT 1"
-                    ),
-                    {"d": str(devices[7])},
-                )
-            )
-            assert _INDEX_NAME in single, single
+        # The old single-event read still plans on the widened index.
+        single = explain(
+            engine,
+            "SELECT occurred_at FROM coord.agent_logs "
+            "WHERE event = 'spawn_deferred_load_retire' "
+            "AND device_id = :d ORDER BY occurred_at DESC LIMIT 1",
+            bound,
+            disable=("seqscan",),
+        )
+        assert _INDEX_NAME in single, single

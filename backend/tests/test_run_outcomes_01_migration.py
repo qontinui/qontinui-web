@@ -63,6 +63,7 @@ from tests._alembic_harness import (
     scalar,
     table_exists,
 )
+from tests._planner_probe import explain
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "scripts" / "ci"))
@@ -575,21 +576,18 @@ def test_the_latest_row_query_picks_newest_breaks_ties_and_stays_in_tenant() -> 
             "a late write reordered latest"
         )
 
-        with engine.connect() as conn:
-            conn.execute(text("SET enable_seqscan = off"))
-            plan = "\n".join(
-                r[0]
-                for r in conn.execute(
-                    text("EXPLAIN " + _LATEST_SQL),
-                    {
-                        "tenant": _TENANT,
-                        "source": "s",
-                        "subject": "s",
-                        "task": "t",
-                        "lane": _AUTHORITATIVE,
-                    },
-                )
-            )
+        plan = explain(
+            engine,
+            _LATEST_SQL,
+            {
+                "tenant": _TENANT,
+                "source": "s",
+                "subject": "s",
+                "task": "t",
+                "lane": _AUTHORITATIVE,
+            },
+            disable=("seqscan",),
+        )
         assert "idx_run_outcomes_latest" in plan, plan
         assert "Sort" not in plan, f"the latest index must serve the ORDER BY:\n{plan}"
 

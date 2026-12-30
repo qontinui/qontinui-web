@@ -61,6 +61,7 @@ from tests._alembic_harness import (
     run_alembic,
     upgrade_execute_calls,
 )
+from tests._planner_probe import explain, query
 
 # Pinned explicitly rather than "head" so a later revision landing on top
 # cannot silently change what this test walks. MUST equal the revision's own
@@ -413,22 +414,13 @@ def test_live_the_jump_count_read_plans_on_the_index() -> None:
         params = {"d": str(devices[7]), "t": tenant}
         volatile = _JUMP_COUNT_READ.format(bound=_VOLATILE_BOUND)
         bound = _JUMP_COUNT_READ.format(bound=_BOUND_PARAM)
+        volatile_plan = explain(engine, volatile, params, disable=("seqscan",))
         with engine.connect() as conn:
-            conn.execute(text("SET enable_seqscan = off"))
-
-            def explain(sql: str, extra: dict[str, object]) -> str:
-                return "\n".join(
-                    str(r[0])
-                    for r in conn.execute(text(f"EXPLAIN {sql}"), {**params, **extra})
-                )
-
-            volatile_plan = explain(volatile, {})
             anchor = conn.execute(text("SELECT clock_timestamp()")).scalar_one()
-            bound_plan = explain(bound, {"anchor": anchor})
-            count = conn.execute(text(volatile), params).scalar_one()
-            bound_count = conn.execute(
-                text(bound), {**params, "anchor": anchor}
-            ).scalar_one()
+        anchored = {**params, "anchor": anchor}
+        bound_plan = explain(engine, bound, anchored, disable=("seqscan",))
+        [(count,)] = query(engine, volatile, params, disable=("seqscan",))
+        [(bound_count,)] = query(engine, bound, anchored, disable=("seqscan",))
 
         # Regression guard (a volatile bound, not #5246's spelling): the index
         # still narrows on both equalities; the window can only be a Filter.
