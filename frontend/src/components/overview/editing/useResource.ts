@@ -28,7 +28,14 @@ import { useSharedRead } from "./sharedReads";
 
 export type ListState<T> =
   | { state: "loading" }
-  | { state: "error"; message: string }
+  /** `status` and `code` are the server's answer (403,
+   *  `not_shared_with_you`), null when it could not be asked. */
+  | {
+      state: "error";
+      message: string;
+      status: number | null;
+      code: string | null;
+    }
   | {
       state: "ready";
       items: T[];
@@ -51,6 +58,15 @@ export interface UpdateOptions<T> {
   optimistic?: (item: T) => T;
   /** Where the write comes from, for the change log. Default `ui`. */
   source?: WriteSource;
+}
+
+function readFailure(err: unknown) {
+  return {
+    state: "error" as const,
+    message: err instanceof Error ? err.message : String(err),
+    status: err instanceof ResourceError ? err.status : null,
+    code: err instanceof ResourceError ? err.code : null,
+  };
 }
 
 function newKey(): string {
@@ -110,12 +126,7 @@ export function useResourceList<T extends VersionedRecord>(
           degraded: body.degraded,
           withheld: body.withheld === true,
         }),
-      (err: unknown) =>
-        live &&
-        setList({
-          state: "error",
-          message: err instanceof Error ? err.message : String(err),
-        })
+      (err: unknown) => live && setList(readFailure(err))
     );
     return () => {
       live = false;
@@ -211,8 +222,13 @@ export function useResourceList<T extends VersionedRecord>(
 export type RecordState<T> =
   | { state: "loading" }
   /** `status` is the HTTP status when the server answered (404: no such
-   *  record here), null when it could not be asked. */
-  | { state: "error"; message: string; status: number | null }
+   *  record here) and `code` its reason, null when it could not be asked. */
+  | {
+      state: "error";
+      message: string;
+      status: number | null;
+      code: string | null;
+    }
   | { state: "ready"; item: T; canEdit: boolean };
 
 /**
@@ -245,21 +261,21 @@ export function useResourceRecord<T extends VersionedRecord>(
       (body) =>
         live &&
         setRecord({ state: "ready", item: body.item, canEdit: body.can_edit }),
-      (err: unknown) =>
-        live &&
-        setRecord({
-          state: "error",
-          message: err instanceof Error ? err.message : String(err),
-          status: err instanceof ResourceError ? err.status : null,
-        })
+      (err: unknown) => live && setRecord(readFailure(err))
     );
     return () => {
       live = false;
     };
   }, [path, id, hold, reloadKey, nonce, share]);
 
+  // A write that lands after the page moved to another record is not that
+  // record's: it must not take the new one's place.
   const replace = useCallback((item: T) => {
-    setRecord((prev) => (prev.state === "ready" ? { ...prev, item } : prev));
+    setRecord((prev) =>
+      prev.state === "ready" && prev.item.id === item.id
+        ? { ...prev, item }
+        : prev
+    );
   }, []);
 
   const update = useCallback(
