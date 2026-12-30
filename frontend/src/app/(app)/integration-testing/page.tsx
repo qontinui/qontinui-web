@@ -2,9 +2,12 @@
 
 export const dynamic = "force-dynamic";
 
-import { Loader2 } from "lucide-react";
+import { useRef } from "react";
 import { IntegrationTestResults } from "@/components/testing/IntegrationTestResults";
 import { IntegrationTestControlPanel } from "@/components/testing/IntegrationTestControlPanel";
+import { IntegrationTestRunsList } from "@/components/testing/IntegrationTestRunsList";
+import { OpenedRunFailure } from "@/components/testing/OpenedRunFailure";
+import { CHOOSE_PROJECT } from "@/components/testing/utils";
 import { VisualPlayback } from "@/components/testing/VisualPlayback";
 import { RequireProject } from "@/components/require-project";
 import { useIntegrationTestRuns } from "./_hooks/useIntegrationTestRuns";
@@ -13,11 +16,10 @@ import { PageHeader } from "./_components/PageHeader";
 import { ErrorBanner } from "./_components/ErrorBanner";
 import { ApiOfflineBanner } from "./_components/ApiOfflineBanner";
 import { EmptyState } from "./_components/EmptyState";
-import { IntegrationTestRunsList } from "./_components/IntegrationTestRunsList";
 
 export default function IntegrationTestingPage() {
   const {
-    projectId,
+    activeProjectId,
     projectLoading,
     workflows,
     states,
@@ -25,23 +27,19 @@ export default function IntegrationTestingPage() {
     setSelectedWorkflowId,
     initialStatesOverride,
     setInitialStatesOverride,
-    runs,
-    selectedRun,
-    viewMode,
-    loading,
+    opened,
     runningTest,
     error,
     apiHealthy,
-    fetchRuns,
-    loadRunDetails,
     runIntegrationTest,
     runRefusal,
-    toggleViewMode,
     goBackToList,
     dismissError,
   } = useIntegrationTestRuns();
 
   const nameMap = useNameMap();
+  const { selectedRun, viewMode, toggleViewMode } = opened;
+  const mainRef = useRef<HTMLElement>(null);
 
   return (
     <RequireProject pageName="Integration Testing">
@@ -50,19 +48,24 @@ export default function IntegrationTestingPage() {
           viewMode={viewMode}
           selectedRun={selectedRun}
           apiHealthy={apiHealthy}
-          loading={loading}
-          projectId={projectId}
           onGoBack={goBackToList}
           onToggleViewMode={toggleViewMode}
-          onRefresh={fetchRuns}
         />
 
-        <main className="flex-1 overflow-y-auto p-6">
+        <main ref={mainRef} className="flex-1 overflow-y-auto p-6">
           {error && <ErrorBanner error={error} onDismiss={dismissError} />}
 
           {apiHealthy === false && viewMode === "list" && <ApiOfflineBanner />}
 
-          {viewMode === "list" && (
+          <OpenedRunFailure opened={opened} focusAfterwards={mainRef} />
+
+          {opened.isOpening && (
+            <p role="status" className="py-12 text-center text-text-muted">
+              Loading…
+            </p>
+          )}
+
+          {viewMode === "list" && !opened.isOpening && (
             <div className="grid grid-cols-1 lg:grid-cols-[350px_1fr] gap-6">
               <div className="space-y-6">
                 <IntegrationTestControlPanel
@@ -76,31 +79,20 @@ export default function IntegrationTestingPage() {
                   onRunTest={runIntegrationTest}
                   runRefusal={runRefusal}
                   apiHealthy={apiHealthy}
-                  isLoading={
-                    (loading || projectLoading) && workflows.length === 0
-                  }
+                  isLoading={projectLoading && workflows.length === 0}
                 />
               </div>
 
               <div>
-                <div className="mb-6">
-                  <h2 className="text-xl font-bold mb-2">Test Run History</h2>
-                  <p className="text-sm text-muted-foreground">
-                    Previous integration test results using historical execution
-                    data.
-                  </p>
-                </div>
-
-                {loading && runs.length === 0 ? (
-                  <div className="flex items-center justify-center py-12">
-                    <Loader2 className="w-8 h-8 animate-spin text-primary" />
-                  </div>
-                ) : runs.length === 0 ? (
-                  <EmptyState />
+                {activeProjectId === null ? (
+                  <p>{CHOOSE_PROJECT}</p>
                 ) : (
                   <IntegrationTestRunsList
-                    runs={runs}
-                    onSelectRun={loadRunDetails}
+                    projectId={activeProjectId}
+                    runHref={(run) =>
+                      `/integration-testing?${new URLSearchParams({ project: activeProjectId, run })}`
+                    }
+                    nothing={<EmptyState />}
                   />
                 )}
               </div>

@@ -440,33 +440,3 @@ export interface IntegrationTestSummary {
   avg_action_duration_ms: number;
   low_confidence_actions: number;
 }
-
-/**
- * List response for integration test runs
- */
-export interface IntegrationTestRunListResponse {
-  runs: IntegrationTestRunSummary[];
-  pagination: {
-    total: number;
-    limit: number;
-    offset: number;
-    has_more: boolean;
-  };
-}
-
-/**
- * Summary of an integration test run for list display
- */
-export interface IntegrationTestRunSummary {
-  id: string;
-  workflow_id: string;
-  workflow_name: string;
-  status: "pending" | "running" | "completed" | "failed" | "timeout";
-  started_at: string;
-  ended_at: string | null;
-  duration_ms: number;
-  coverage_percentage: number;
-  success_rate: number;
-  total_actions: number;
-  issues_count: number;
-}

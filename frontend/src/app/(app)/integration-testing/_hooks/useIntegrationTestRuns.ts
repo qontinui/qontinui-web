@@ -1,5 +1,9 @@
 import { useEffect, useState, useCallback } from "react";
-import { useAuth } from "@/contexts/auth-context";
+import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
+import { useOpenedIntegrationTest } from "@/components/testing/_hooks/useOpenedIntegrationTest";
+import { useActiveProjectId, withProject } from "@/hooks/use-active-project-id";
+import { testingKeys } from "@/hooks/useTesting";
 import { createLogger } from "@/lib/logger";
 
 const log = createLogger("IntegrationTestRuns");
@@ -9,18 +13,16 @@ import { useAutomationStore } from "@/stores/automation";
 import { useProjectLoader } from "@/hooks/use-project-loader";
 import { useIntegrationTestingService } from "@/services/integration-testing";
 import { useNewWorkRefusal } from "@/contexts/active-runner-context";
-import type { ViewMode } from "../_types";
-import type {
-  IntegrationTestResponse,
-  IntegrationTestRunSummary,
-  WorkflowConfig,
-} from "@/types/integration-testing";
+import type { WorkflowConfig } from "@/types/integration-testing";
 
 export function useIntegrationTestRuns() {
   const integrationTestingService = useIntegrationTestingService();
   // Running an integration test is NEW work.
   const newWorkRefusal = useNewWorkRefusal();
-  const { user } = useAuth();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const activeProjectId = useActiveProjectId();
+  const opened = useOpenedIntegrationTest();
   const { projectId } = useProject();
   const { workflows } = useWorkflows();
   const states = useAutomationStore((s) => s.states);
@@ -34,11 +36,6 @@ export function useIntegrationTestRuns() {
     string[] | null
   >(null);
 
-  const [runs, setRuns] = useState<IntegrationTestRunSummary[]>([]);
-  const [selectedRun, setSelectedRun] =
-    useState<IntegrationTestResponse | null>(null);
-  const [viewMode, setViewMode] = useState<ViewMode>("list");
-  const [loading, setLoading] = useState(true);
   const [runningTest, setRunningTest] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [apiHealthy, setApiHealthy] = useState<boolean | null>(null);
@@ -51,40 +48,15 @@ export function useIntegrationTestRuns() {
     checkHealth();
   }, [integrationTestingService]);
 
-  const fetchRuns = useCallback(async () => {
-    if (!projectId) return;
-
-    try {
-      setLoading(true);
-      setError(null);
-      const response =
-        await integrationTestingService.getIntegrationTestRuns(projectId);
-      setRuns(response.runs);
-    } catch (err) {
-      console.error("Failed to fetch integration test runs:", err);
-      setError(err instanceof Error ? err.message : "Failed to fetch runs");
-    } finally {
-      setLoading(false);
-    }
-  }, [projectId, integrationTestingService]);
-
   useEffect(() => {
-    if (user && projectId) {
-      fetchRuns();
-    } else if (user && !projectId) {
-      setLoading(false);
-    }
-  }, [user, fetchRuns, projectId]);
-
-  useEffect(() => {
-    if (workflows.length > 0 && selectedWorkflowId === null && !loading) {
+    if (workflows.length > 0 && selectedWorkflowId === null) {
       const mainWorkflows = workflows.filter((w) => w.category === "Main");
       const firstWorkflow = mainWorkflows[0];
       if (firstWorkflow) {
         setSelectedWorkflowId(firstWorkflow.id);
       }
     }
-  }, [workflows, selectedWorkflowId, loading]);
+  }, [workflows, selectedWorkflowId]);
 
   const buildWorkflowConfig = useCallback((): WorkflowConfig | null => {
     const workflow = workflows.find((w) => w.id === selectedWorkflowId);
@@ -133,24 +105,6 @@ export function useIntegrationTestRuns() {
     };
   }, [selectedWorkflowId, workflows, states, initialStatesOverride]);
 
-  const loadRunDetails = async (runId: string) => {
-    try {
-      setLoading(true);
-      setError(null);
-      const result =
-        await integrationTestingService.getIntegrationTestResult(runId);
-      setSelectedRun(result);
-      setViewMode("detail");
-    } catch (err) {
-      console.error("Failed to load run details:", err);
-      setError(
-        err instanceof Error ? err.message : "Failed to load run details"
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const runIntegrationTest = async () => {
     if (!projectId) {
       setError("No project selected. Please select a project first.");
@@ -191,9 +145,8 @@ export function useIntegrationTestRuns() {
         }
       );
       log.debug("Integration test result:", result);
-      setSelectedRun(result);
-      setViewMode("detail");
-      fetchRuns();
+      opened.showResult(result);
+      void queryClient.invalidateQueries({ queryKey: testingKeys.runs() });
     } catch (err) {
       console.error("Failed to run integration test:", err);
       setError(
@@ -204,19 +157,18 @@ export function useIntegrationTestRuns() {
     }
   };
 
-  const toggleViewMode = () => {
-    setViewMode((prev) => (prev === "detail" ? "visual" : "detail"));
-  };
-
   const goBackToList = () => {
-    setSelectedRun(null);
-    setViewMode("list");
+    opened.closeResult();
+    if (opened.runId !== null) {
+      router.push(withProject("/integration-testing", activeProjectId));
+    }
   };
 
   const dismissError = () => setError(null);
 
   return {
-    projectId,
+    /** The project whose runs are listed. */
+    activeProjectId,
     projectLoading,
     workflows,
     states,
@@ -224,19 +176,13 @@ export function useIntegrationTestRuns() {
     setSelectedWorkflowId,
     initialStatesOverride,
     setInitialStatesOverride,
-    runs,
-    selectedRun,
-    viewMode,
-    loading,
+    opened,
     runningTest,
     error,
     apiHealthy,
-    fetchRuns,
-    loadRunDetails,
     runIntegrationTest,
     /** Coord's reason no test run may start right now (null = allowed). */
     runRefusal: newWorkRefusal,
-    toggleViewMode,
     goBackToList,
     dismissError,
   };

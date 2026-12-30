@@ -95,7 +95,9 @@ test.describe("Integration Testing Page", () => {
     // If there are no runs, empty state should be visible
     if (hasEmpty) {
       await expect(
-        page.getByText(/Select a workflow from the configuration panel/i).first()
+        page
+          .getByText(/Select a workflow from the configuration panel/i)
+          .first()
       ).toBeVisible();
     }
   });
@@ -103,62 +105,75 @@ test.describe("Integration Testing Page", () => {
   test("should display run history with status badges when runs exist", async ({
     page,
   }) => {
-    // The page fetches runs from the main backend at
-    // /api/v1/execution/runs?project_id=<uuid>&... (see services/integration-testing.ts).
-    // The response shape mirrors IntegrationTestRunSummary; the service maps
-    // each backend run into that shape directly, so we mock the backend route
-    // with the matching field names.
-    await page.route("**/api/v1/execution/runs**", async (route) => {
+    // One row for each run, in the shape of `ExecutionRunSummary`.
+    const run = (
+      id: string,
+      workflow_name: string,
+      status: string,
+      fields: Record<string, unknown> = {}
+    ) => {
+      const started_at = new Date().toISOString();
+      return {
+        id,
+        project_id: PROJECT_ID,
+        run_type: "integration_test",
+        run_name: `${workflow_name} run`,
+        status,
+        started_at,
+        ended_at: started_at,
+        duration_seconds: 65,
+        created_at: started_at,
+        runner_metadata: {
+          runner_version: "1.0.0",
+          os: "linux",
+          hostname: "desk",
+        },
+        workflow_metadata: {
+          workflow_id: `flow-${id}`,
+          workflow_name,
+          total_states: 0,
+          total_transitions: 0,
+        },
+        steps: { total: 12, succeeded: 12, failed: 0, skipped: 0 },
+        issue_count: 0,
+        error_message: null,
+        first_failed_step: null,
+        execution_mode: "mock",
+        ...fields,
+      };
+    };
+    const runs = [
+      run("run-1", "Login Workflow", "completed"),
+      run("run-2", "Checkout Flow", "failed", {
+        steps: { total: 10, succeeded: 9, failed: 1, skipped: 0 },
+        issue_count: 3,
+        first_failed_step: {
+          number: 4,
+          name: "Pay",
+          type: "click",
+          error_message: "The button was not found.",
+        },
+      }),
+      run("run-3", "Settings", "running", {
+        ended_at: null,
+        duration_seconds: null,
+      }),
+      run("run-4", "Slow Export", "timeout", {
+        error_message: "No end was reported.",
+      }),
+    ];
+    await page.route("**/api/v1/execution/runs?**", async (route) => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
-          runs: [
-            {
-              id: "run-1",
-              workflow_name: "Login Workflow",
-              status: "completed",
-              started_at: new Date().toISOString(),
-              coverage_percentage: 85.5,
-              success_rate: 92,
-              total_actions: 15,
-              duration_ms: 3500,
-              issues_count: 0,
-            },
-            {
-              id: "run-2",
-              workflow_name: "Checkout Flow",
-              status: "failed",
-              started_at: new Date(Date.now() - 86400000).toISOString(),
-              coverage_percentage: 45.0,
-              success_rate: 60,
-              total_actions: 10,
-              duration_ms: 2100,
-              issues_count: 3,
-            },
-            {
-              id: "run-3",
-              workflow_name: "Settings",
-              status: "running",
-              started_at: new Date().toISOString(),
-              coverage_percentage: 30.0,
-              success_rate: 100,
-              total_actions: 5,
-              duration_ms: 1000,
-              issues_count: 0,
-            },
-            {
-              id: "run-4",
-              workflow_name: "Timeout Test",
-              status: "timeout",
-              started_at: new Date(Date.now() - 172800000).toISOString(),
-              coverage_percentage: 20.0,
-              success_rate: 50,
-              total_actions: 8,
-              duration_ms: 60000,
-              issues_count: 1,
-            },
-          ],
+          runs,
+          pagination: {
+            total: runs.length,
+            limit: 20,
+            offset: 0,
+            has_more: false,
+          },
         }),
       });
     });
@@ -171,20 +186,23 @@ test.describe("Integration Testing Page", () => {
       fullPage: true,
     });
 
-    // Wait for the runs section to hydrate past RequireProject +
-    // useProjectLoader + the mocked fetch + state update on the first
-    // status-badge assertion. On slower engines (webkit, Mobile Safari) the
-    // default 5s toBeVisible timeout isn't enough for that chain. Note: the
-    // mock body uses the IntegrationTestRunSummary shape (workflow_name,
-    // status, ...), but services/integration-testing.ts:349 reads
-    // run.workflow_metadata?.workflow_name — so workflow_name renders blank.
-    // status flows through unchanged, which is why we anchor on the badges.
-    // Once the first badge lands, the rest are in the DOM by construction.
-    await expect(page.getByText("Completed").first()).toBeVisible({
-      timeout: 15000,
-    });
-    await expect(page.getByText("Failed").first()).toBeVisible();
-    await expect(page.getByText("Running").first()).toBeVisible();
-    await expect(page.getByText("Timeout").first()).toBeVisible();
+    // The first row waits for the gate, the project and the answer. On slower
+    // engines (webkit, Mobile Safari) the default 5s is not enough for that.
+    const row = (name: string) =>
+      page
+        .getByRole("listitem")
+        .filter({ has: page.getByRole("link", { name, exact: true }) });
+    await expect(row("Login Workflow")).toBeVisible({ timeout: 15000 });
+    await expect(row("Login Workflow")).toContainText("Completed");
+    await expect(row("Login Workflow")).toContainText("0 failed of 12");
+    await expect(row("Checkout Flow")).toContainText("Failed");
+    await expect(row("Checkout Flow")).toContainText("1 failed of 10");
+    await expect(row("Checkout Flow")).toContainText(
+      "The button was not found."
+    );
+    await expect(row("Settings")).toContainText("Running");
+    await expect(row("Settings")).toContainText("not finished");
+    await expect(row("Slow Export")).toContainText("Timed out");
+    await expect(row("Slow Export")).toContainText("No end was reported.");
   });
 });

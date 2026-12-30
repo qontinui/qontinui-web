@@ -8,13 +8,21 @@
  * the shared TreeExecutionResults component.
  */
 
+import { useRef } from "react";
+
+import { LoadFailureWithRetry } from "@/components/overview/LoadFailureWithRetry";
+import { RunLoadFailure } from "@/components/testing/RunLoadFailure";
+import { Explanation, listedReason } from "@/components/testing/RunOutcome";
+import { RunStatusBadge } from "@/components/testing/RunStatusBadge";
+import { runVerdict } from "@/components/testing/utils";
+import { useExecutionRun } from "@/hooks/useExecution";
 import { useTreeEvents } from "@/hooks/useTreeEvents";
 import { TreeExecutionResults } from "@/components/shared/TreeExecutionResults";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { RefreshCw, AlertTriangle, History, ArrowLeft } from "lucide-react";
+import { RefreshCw, History, ArrowLeft } from "lucide-react";
 import type { DisplayNode, NodeStatus, NodeType } from "@/types/tree-events";
 
 interface ExecutionHistoryViewProps {
@@ -26,6 +34,47 @@ interface ExecutionHistoryViewProps {
   showBackButton?: boolean;
   /** Map of state/element IDs to display names */
   nameMap?: Map<string, string>;
+}
+
+/** Stands here until the steps are read. */
+function StepsSkeleton() {
+  return (
+    <div className="space-y-6">
+      {/* Header skeleton */}
+      <Card className="bg-surface-raised/50 border-border-subtle">
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <Skeleton className="h-7 w-48 bg-surface-raised" />
+              <Skeleton className="h-6 w-20 bg-surface-raised" />
+            </div>
+            <Skeleton className="h-9 w-24 bg-surface-raised" />
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-4 gap-4">
+            {[...Array(4)].map((_, i) => (
+              <Skeleton key={i} className="h-20 bg-surface-raised" />
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Steps skeleton */}
+      <Card className="bg-surface-raised/50 border-border-subtle">
+        <CardHeader>
+          <Skeleton className="h-6 w-32 bg-surface-raised" />
+        </CardHeader>
+        <CardContent>
+          <div className="space-y-2">
+            {[...Array(5)].map((_, i) => (
+              <Skeleton key={i} className="h-16 bg-surface-raised" />
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
 }
 
 /**
@@ -79,12 +128,38 @@ export function ExecutionHistoryView({
     isLoading,
     error,
     workflowName,
-    status,
     durationMs,
     initialStateIds,
     stateNameMap,
     refresh,
   } = useTreeEvents({ runId, autoFetch: true });
+
+  const run = useExecutionRun(runId);
+  const headingRef = useRef<HTMLSpanElement>(null);
+  const failedSteps = run.data?.stats.failed_actions ?? 0;
+  const badge = run.data && (
+    <RunStatusBadge
+      verdict={runVerdict({
+        status: run.data.status,
+        failed_steps: failedSteps,
+      })}
+    />
+  );
+  // Without a reason of its own, a run with a failed step shows it below.
+  const reason =
+    run.data && (run.data.error_message || failedSteps === 0)
+      ? listedReason({
+          status: run.data.status,
+          error_message: run.data.error_message ?? null,
+          first_failed_step: null,
+          steps: {
+            total: run.data.stats.total_actions,
+            succeeded: run.data.stats.successful_actions,
+            failed: failedSteps,
+            skipped: run.data.stats.skipped_actions,
+          },
+        })
+      : null;
 
   // Convert API nodes to DisplayNode format
   const displayNodes = convertApiNodes(rootNodes);
@@ -94,70 +169,6 @@ export function ExecutionHistoryView({
     extractStates(displayNodes);
   const initialStates =
     initialStateIds.length > 0 ? initialStateIds : extractedInitialStates;
-
-  if (error) {
-    return (
-      <Card className="bg-surface-raised/50 border-border-subtle">
-        <CardContent className="py-12">
-          <div className="text-center">
-            <AlertTriangle className="w-12 h-12 mx-auto mb-4 text-red-500" />
-            <h3 className="text-lg font-medium text-white mb-2">
-              Failed to Load Execution
-            </h3>
-            <p className="text-sm text-text-muted mb-4">{error.message}</p>
-            <Button
-              variant="outline"
-              onClick={refresh}
-              className="border-border-default"
-            >
-              <RefreshCw className="w-4 h-4 mr-2" />
-              Try Again
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  if (isLoading && !tree) {
-    return (
-      <div className="space-y-6">
-        {/* Header skeleton */}
-        <Card className="bg-surface-raised/50 border-border-subtle">
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <Skeleton className="h-7 w-48 bg-surface-raised" />
-                <Skeleton className="h-6 w-20 bg-surface-raised" />
-              </div>
-              <Skeleton className="h-9 w-24 bg-surface-raised" />
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-4 gap-4">
-              {[...Array(4)].map((_, i) => (
-                <Skeleton key={i} className="h-20 bg-surface-raised" />
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Steps skeleton */}
-        <Card className="bg-surface-raised/50 border-border-subtle">
-          <CardHeader>
-            <Skeleton className="h-6 w-32 bg-surface-raised" />
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-2">
-              {[...Array(5)].map((_, i) => (
-                <Skeleton key={i} className="h-16 bg-surface-raised" />
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-4">
@@ -177,7 +188,9 @@ export function ExecutionHistoryView({
           )}
           <div className="flex items-center gap-2">
             <History className="w-5 h-5 text-text-muted" />
-            <span className="text-sm text-text-muted">Run ID:</span>
+            <span ref={headingRef} className="text-sm text-text-muted">
+              Run ID:
+            </span>
             <Badge variant="outline" className="font-mono text-xs">
               {runId.slice(0, 8)}...
             </Badge>
@@ -186,7 +199,10 @@ export function ExecutionHistoryView({
         <Button
           variant="outline"
           size="sm"
-          onClick={refresh}
+          onClick={() => {
+            run.retry();
+            void refresh();
+          }}
           disabled={isLoading}
           className="border-border-default"
         >
@@ -197,12 +213,33 @@ export function ExecutionHistoryView({
         </Button>
       </div>
 
+      <RunLoadFailure
+        what="this run"
+        runIds={[runId]}
+        read={run}
+        focusAfterwards={headingRef}
+      />
+
+      {reason && (
+        <div className="text-sm text-foreground">
+          <Explanation key={reason.reason} {...reason} />
+        </div>
+      )}
+
+      {run.failure === null && (
+        <LoadFailureWithRetry
+          what="the steps of this run"
+          read={{ failure: error, isRetrying: isLoading, retry: refresh }}
+          focusAfterwards={headingRef}
+        />
+      )}
+
       {/* Execution Results */}
       {tree ? (
         <TreeExecutionResults
           displayNodes={displayNodes}
           workflowName={workflowName || "Execution"}
-          status={(status as NodeStatus) || "pending"}
+          badge={badge}
           durationMs={durationMs || 0}
           initialStates={initialStates}
           finalStates={finalStates}
@@ -217,19 +254,10 @@ export function ExecutionHistoryView({
           }
         />
       ) : (
-        <Card className="bg-surface-raised/50 border-border-subtle">
-          <CardContent className="py-12">
-            <div className="text-center">
-              <History className="w-12 h-12 mx-auto mb-4 text-text-muted" />
-              <h3 className="text-lg font-medium text-text-muted mb-2">
-                No Execution Data
-              </h3>
-              <p className="text-sm text-text-muted">
-                No tree events found for this execution run.
-              </p>
-            </div>
-          </CardContent>
-        </Card>
+        <>
+          {badge}
+          {isLoading && <StepsSkeleton />}
+        </>
       )}
     </div>
   );

@@ -2,36 +2,29 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
   ArrowLeft,
-  RefreshCw,
   Loader2,
   CheckCircle2,
   Eye,
   FileText,
   AlertCircle,
 } from "lucide-react";
-import type { ViewMode } from "../_types";
+import type { ViewMode } from "@/components/testing/_hooks/useOpenedIntegrationTest";
 import type { IntegrationTestResponse } from "@/types/integration-testing";
 
 interface PageHeaderProps {
   viewMode: ViewMode;
   selectedRun: IntegrationTestResponse | null;
   apiHealthy: boolean | null;
-  loading: boolean;
-  projectId: string | null;
   onGoBack: () => void;
   onToggleViewMode: () => void;
-  onRefresh: () => void;
 }
 
 export function PageHeader({
   viewMode,
   selectedRun,
   apiHealthy,
-  loading,
-  projectId,
   onGoBack,
   onToggleViewMode,
-  onRefresh,
 }: PageHeaderProps) {
   return (
     <header className="flex items-center justify-between px-6 py-3 border-b border-border shrink-0">
@@ -65,21 +58,6 @@ export function PageHeader({
                 Visual View
               </>
             )}
-          </Button>
-        )}
-
-        {viewMode === "list" && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onRefresh}
-            disabled={loading || !projectId}
-            title={!projectId ? "Select a project to view runs" : undefined}
-          >
-            <RefreshCw
-              className={`w-4 h-4 mr-2 ${loading ? "animate-spin" : ""}`}
-            />
-            Refresh
           </Button>
         )}
       </div>
