@@ -131,6 +131,11 @@ describe("the matcher ignores what this module refuses", () => {
     { _compiledIndex: "nowhere" },
     { fuzzyThreshold: 1 },
     { parent: { id: "nowhere" } },
+    { parent: { text: "" } },
+    { textContains: "" },
+    { attributes: {} },
+    { style: {} },
+    { and: [{ near: { query: { id: "nowhere" } } }] },
     {},
   ])("%j", (query) => {
     expect(matches(query)).toBe(true);
@@ -181,6 +186,7 @@ describe("specQueryProblems", () => {
           id: "s",
           assertions: [{ id: "a", target: { criteria: bad } }],
           excludedElements: [bad],
+          conditions: [{ element: bad, property: "visible", expected: true }],
         },
       ],
       transitions: [
@@ -200,10 +206,37 @@ describe("specQueryProblems", () => {
     expect(problems.map((p) => p.split(": ")[0])).toEqual([
       "state s assertion a target.criteria",
       "state s excludedElements[0]",
+      "state s conditions[0].element",
       "transition t actions[0].target",
       "transition t actions[0].waitAfter.query",
       "metadata.settleUntilPresent[0]",
     ]);
+  });
+
+  function waitProblems(waitAfter: unknown): string[] {
+    const target = { id: "a" };
+    return specQueryProblems({
+      transitions: [{ id: "t", actions: [{ target, waitAfter }] }],
+    });
+  }
+
+  it.each(["element", "vanish", "change", "stable"])(
+    "refuses a %s wait with no query",
+    (type) => {
+      expect(waitProblems({ type, querry: { id: "b" } })).toEqual([
+        expect.stringMatching(/waits for nothing$/),
+      ]);
+    }
+  );
+
+  it("refuses a wait type the runtime drops", () => {
+    expect(waitProblems({ type: "state" })).toHaveLength(1);
+  });
+
+  it("accepts a timed or idle wait, or none", () => {
+    expect(waitProblems({ type: "idle" })).toEqual([]);
+    expect(waitProblems({ type: "time", ms: 5 })).toEqual([]);
+    expect(waitProblems(undefined)).toEqual([]);
   });
 
   it("finds nothing in any committed spec", () => {
