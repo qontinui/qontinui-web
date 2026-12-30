@@ -63,6 +63,7 @@ function device(
     // are outside `npm run type-check`, so nothing enforces it here.
     instances: [],
     tenant_bindings,
+    last_primary_connection: null,
   };
 }
 

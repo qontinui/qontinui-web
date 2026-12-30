@@ -62,6 +62,13 @@ class DeviceConnection(Base):
                 "disconnected_at IS NULL AND instance_key IS NOT NULL"
             ),
         ),
+        # Mirrors ``devconn_ver_01_runner_version``.
+        Index(
+            "ix_device_connections_newest_non_secondary",
+            "device_id",
+            text("id DESC"),
+            postgresql_where=text("instance_role IS DISTINCT FROM 'secondary'"),
+        ),
         {"schema": "coord"},
     )
 
@@ -157,6 +164,14 @@ class DeviceConnection(Base):
         comment=(
             "Last heartbeat on this socket. Ages secondary rows; a heartbeat "
             "that finds its own row closed closes the socket."
+        ),
+    )
+    runner_version: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+        comment=(
+            "Version the runner reported when this connection opened; NULL when "
+            "no usable version was reported."
         ),
     )
 

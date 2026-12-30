@@ -29,17 +29,37 @@ export interface DeviceTenantBinding {
 }
 
 /**
+ * The latest connection of a device's primary runner, open or closed
+ * (`DevicePrimaryConnection` in `backend/app/schemas/device.py`).
+ */
+export interface DevicePrimaryConnection {
+  /**
+   * Version the runner reported when it connected; `null` when no usable
+   * version is recorded, which says nothing about how old the runner is.
+   */
+  runner_version: string | null;
+  /** When the runner was last seen on this connection (ISO 8601). */
+  last_seen_at: string;
+  /** True while this connection is the device's live one. */
+  connected: boolean;
+}
+
+/**
  * A device row as the web backend serves it: the canonical {@link Runner}
- * entity plus its tenant bindings.
+ * entity plus its tenant bindings and its latest primary connection.
  *
  * `tenant_bindings` is TRI-STATE and every consumer must keep it so:
  * - `null` — UNKNOWN. Coord (or an older web backend) did not report
  *   bindings. Never render as "no tenants".
  * - `[]` — coord measured ZERO bindings.
  * - a non-empty array — the tenants the device is paired to.
+ *
+ * `last_primary_connection` is `null` when no primary runner has ever
+ * connected, or when the web backend predates the field.
  */
 export type RegisteredDevice = Runner & {
   tenant_bindings: DeviceTenantBinding[] | null;
+  last_primary_connection: DevicePrimaryConnection | null;
 };
 
 // =============================================================================
