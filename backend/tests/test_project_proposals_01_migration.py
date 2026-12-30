@@ -49,7 +49,7 @@ from tests._alembic_harness import (
 )
 
 _REVISION_ID = "project_proposals_01"
-_PARENT_REVISION_ID = "web_tzkeys_01"
+_PARENT_REVISION_ID = "uw_definition_columns_01"
 _REVISION_FILENAME = "project_proposals_01_table.py"
 
 _SCHEMA = "web"

@@ -19,6 +19,7 @@ import ipaddress
 import ssl
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from email import message_from_bytes
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -143,8 +144,16 @@ def _assert_delivered(mailbox: _Mailbox, *, over_tls: bool) -> None:
     assert envelope.rcpt_tos == [RECIPIENT]
     assert isinstance(envelope.content, bytes)
     assert b"Subject: Hello" in envelope.content
-    assert b"plain body" in envelope.content
-    assert b"<p>html body</p>" in envelope.content
+    # The parts travel encoded, so compare what a mail client would show.
+    parts = [
+        (part.get_content_type(), part.get_payload(decode=True))
+        for part in message_from_bytes(envelope.content).walk()
+        if not part.is_multipart()
+    ]
+    assert parts == [
+        ("text/plain", b"plain body"),
+        ("text/html", b"<p>html body</p>"),
+    ]
 
 
 @pytest.mark.asyncio
