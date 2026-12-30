@@ -103,8 +103,8 @@ export function summarizeTransitions(
 
 const MAX_ERROR_CHARS = 300;
 
-/** One line, bounded, for a table cell or a workflow command. */
-function oneLine(text: string): string {
+/** One line, bounded, for a log line or a table cell. */
+export function oneLine(text: string): string {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length > MAX_ERROR_CHARS
     ? `${flat.slice(0, MAX_ERROR_CHARS - 1)}…`
