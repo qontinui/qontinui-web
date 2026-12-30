@@ -36,7 +36,7 @@ from uuid import UUID
 
 import structlog
 
-from app.spend.connectors import CONNECTORS, CredentialRejected
+from app.spend.connectors import CONNECTORS, RETIRED_CONNECTORS, CredentialRejected
 
 logger = structlog.get_logger(__name__)
 
@@ -385,7 +385,7 @@ async def status(
     """The connector's credential status. ``fresh`` bypasses the cache (the
     link route's ``before`` read, so a create/update label comes from the
     vault)."""
-    if connector not in CONNECTORS:
+    if connector not in CONNECTORS and connector not in RETIRED_CONNECTORS:
         return CredentialStatus("error:unknown_connector")
     try:
         resolved = await resolve(tenant_id, connector, fresh=fresh)

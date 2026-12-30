@@ -120,3 +120,11 @@ def test_upgrade_downgrade_upgrade(_admin_url: str) -> None:
 
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         assert _validated(engine)
+        with engine.begin() as conn:
+            again = conn.execute(
+                text(
+                    "SELECT connector, version, updated_by FROM overview.vendors "
+                    "WHERE name = 'Claude'"
+                )
+            ).one()
+            assert tuple(again) == (None, 2, f"migration:{_REVISION_ID}")

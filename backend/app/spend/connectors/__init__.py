@@ -322,6 +322,10 @@ def _registry() -> dict[str, ConnectorSpec]:
 
 CONNECTORS: dict[str, ConnectorSpec] = _registry()
 
+#: Removed connectors a tenant may still have a stored credential for. Its status
+#: can be read and it can be unlinked; nothing can be linked or pulled under it.
+RETIRED_CONNECTORS: frozenset[str] = frozenset({"anthropic_cost_report"})
+
 
 def connector_spec(key: str | None) -> ConnectorSpec | None:
     return CONNECTORS.get(key) if key else None

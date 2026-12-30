@@ -60,7 +60,12 @@ from app.overview.permissions import (
 )
 from app.spend import credentials
 from app.spend.collect import secret_arm_recorded
-from app.spend.connectors import CONNECTORS, CredentialRejected, IngestQuery
+from app.spend.connectors import (
+    CONNECTORS,
+    RETIRED_CONNECTORS,
+    CredentialRejected,
+    IngestQuery,
+)
 from app.spend.ingest import ingest_payload
 from app.spend.ledger import SpendView
 from app.spend.summary import (
@@ -742,13 +747,21 @@ def _known_connector(connector: str) -> str:
     return connector
 
 
+def _removable_connector(connector: str) -> str:
+    """A known connector, or a removed one whose stored credential must still
+    be findable and deletable."""
+    if connector in RETIRED_CONNECTORS:
+        return connector
+    return _known_connector(connector)
+
+
 @router.get("/connectors/{connector}/credential")
 async def read_credential_status(
     connector: str,
     access: OverviewAccess = Depends(require_edit("project_admin")),
 ) -> dict[str, Any]:
     """``linked`` | ``not_linked`` | ``error:<reason>`` — the status ONLY."""
-    _known_connector(connector)
+    _removable_connector(connector)
     return (await credentials.status(access.tenant_id, connector)).wire(connector)
 
 
@@ -893,7 +906,7 @@ async def unlink_credential(
     db: AsyncSession = Depends(get_async_db),
 ) -> Any:
     """Delete the stored credential. Answers the status after."""
-    _known_connector(connector)
+    _removable_connector(connector)
     try:
         removed = await credentials.unlink(access.tenant_id, connector)
     except credentials.StoreUnavailable as exc:

@@ -384,6 +384,35 @@ class TestLinkAccount:
         resp = await admin.get(f"{SPEND}/connectors/nope/credential")
         assert resp.status_code == 404
 
+    async def test_a_removed_connectors_credential_can_only_be_unlinked(
+        self, async_db_session, admin, _clock_and_vault
+    ) -> None:
+        name = f"qontinui/development/web/spend/{TENANT_A}/anthropic_cost_report"
+        others = f"qontinui/development/web/spend/{TENANT_B}/anthropic_cost_report"
+        for stored in (name, others):
+            _clock_and_vault.values[stored] = json.dumps({"api_key": SENTINEL})
+        url = f"{SPEND}/connectors/anthropic_cost_report/credential"
+
+        status = await admin.get(url)
+        assert status.status_code == 200
+        assert status.json()["status"] == "linked"
+        relink = await admin.put(url, json={"credential": {"api_key": SENTINEL}})
+        assert relink.status_code == 404
+        assert name in _clock_and_vault.values
+
+        gone = await admin.delete(url)
+        assert gone.status_code == 200
+        assert gone.json()["status"] == "not_linked"
+        assert name not in _clock_and_vault.values
+        assert others in _clock_and_vault.values
+        logged = await async_db_session.execute(
+            text(
+                "SELECT record_id, action FROM overview.change_log "
+                "WHERE resource = 'spend_credentials'"
+            )
+        )
+        assert [tuple(r) for r in logged] == [("anthropic_cost_report", "delete")]
+
     async def test_a_tenant_never_sees_another_tenants_link(
         self, admin, admin_b, provider
     ) -> None:

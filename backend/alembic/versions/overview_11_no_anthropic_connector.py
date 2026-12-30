@@ -8,7 +8,8 @@ Plan ``2026-12-07-provider-reported-spend-collection-successor``, Phase 12:
 ``ck_overview_vendors_connector`` loses ``anthropic_cost_report``. A vendor that
 held it keeps its row, its import runs and its reported charges, and has no
 connector from here on. Its config is emptied: a vendor with no connector admits
-none, and this connector read no key.
+none, and this connector read no config key. A credential linked under it lives in
+the vault, not here, and stays removable through its credential route.
 
 The vendor then reads like any other without a connector. With no Costs-ledger
 money its figures are unknown. With some, a month that holds reported charges keeps
