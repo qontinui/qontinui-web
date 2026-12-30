@@ -47,6 +47,11 @@ failure, `summary.transitionPassRate` is passed / attempted, and the run lists t
 failures in its log, in a workflow warning and in the step summary
 (`transition-accounting.ts`).
 
+A spec whose element queries hold a key the matcher does not read (a misspelt
+`text_contains` for `textContains`) is a spec error naming the key and where it
+is: the matcher ignores such a key, which only widens the query
+(`criterion-keys.ts`).
+
 ## Console-error invariant
 
 Spec CI enforces a **default-on, corpus-wide** console-error check: while each
