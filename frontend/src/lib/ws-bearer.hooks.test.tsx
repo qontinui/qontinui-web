@@ -22,7 +22,6 @@ vi.mock("@/services/service-factory", () => ({
 import { useCiStatusStream } from "@/components/operations/useCiStatusStream";
 import { useMergePipelineData } from "@/components/operations/useMergePipelineData";
 import { RealtimeConnectionsProvider } from "@/contexts/realtime-connections-context";
-import { useAnnotationSync } from "@/hooks/useAnnotationSync";
 
 const opened: { url: string; protocols?: string[] }[] = [];
 
@@ -61,11 +60,6 @@ describe("React WebSocket openers", () => {
       "useMergePipelineData",
       "/operations/coord-events/ws?subscribe=merge",
       () => renderHook(() => useMergePipelineData()),
-    ],
-    [
-      "useAnnotationSync",
-      "/api/v1/ws/annotations/set-1",
-      () => renderHook(() => useAnnotationSync("set-1")),
     ],
     [
       "RealtimeConnectionsProvider",

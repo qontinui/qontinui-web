@@ -6,7 +6,7 @@ Solutions to common issues with Qontinui's collaboration features.
 
 - [Organizations](#organizations)
 - [Project Sharing](#project-sharing)
-- [Real-Time Sync](#real-time-sync)
+- [Resource Locks](#resource-locks)
 - [Comments](#comments)
 - [Permissions](#permissions)
 - [WebSocket Connection](#websocket-connection)
@@ -144,7 +144,7 @@ Solutions to common issues with Qontinui's collaboration features.
    - Check user's organization memberships
    - Re-invite to organization if needed
 
-## Real-Time Sync
+## Resource Locks
 
 ### Lock Timeout Issues
 
@@ -161,7 +161,6 @@ Solutions to common issues with Qontinui's collaboration features.
    ```
    - Save your changes immediately
    - Acquire new lock before continuing
-   - Increase lock duration in settings
 
 2. **Cannot Acquire Lock**
    ```
@@ -169,72 +168,6 @@ Solutions to common issues with Qontinui's collaboration features.
    ```
    - Wait for lock to expire (default: 5 minutes)
    - Contact the user to release lock
-   - Admin can force-release locks
-
-3. **Lock Auto-Release Not Working**
-   - Check WebSocket connection is active
-   - Verify heartbeat mechanism is running
-   - Check server-side lock cleanup job
-
-### Presence Not Updating
-
-**Symptoms:**
-- User avatars not showing
-- Activity indicators stuck
-- Can't see who's online
-
-**Solutions:**
-
-1. **WebSocket Disconnected**
-   - Check connection status indicator
-   - Refresh page to reconnect
-   - Check network connectivity
-
-2. **Old Presence Data**
-   - Clear browser cache
-   - Force refresh (Ctrl+Shift+R)
-   - Restart application
-
-3. **Server Issues**
-   ```bash
-   # Check WebSocket server
-   curl -i -N -H "Connection: Upgrade" \
-     -H "Upgrade: websocket" \
-     http://localhost:8000/ws/projects/123
-   ```
-
-### Changes Not Syncing
-
-**Symptoms:**
-- Updates not appearing for other users
-- Delay in seeing changes
-- Inconsistent state across clients
-
-**Solutions:**
-
-1. **Check WebSocket Connection**
-   ```typescript
-   const ws = useWebSocket();
-   console.log('Connected:', ws.isConnected);
-   // Should be true
-   ```
-
-2. **Network Issues**
-   - Check internet connection
-   - Test with browser console:
-     ```javascript
-     navigator.onLine // Should be true
-     ```
-
-3. **Firewall/Proxy Blocking WebSocket**
-   - WebSocket connections may be blocked
-   - Try different network
-   - Contact IT to allow WebSocket traffic
-
-4. **Message Queue Full**
-   - Too many pending updates
-   - Disconnect and reconnect
-   - Clear offline queue
 
 ## Comments
 
@@ -368,7 +301,7 @@ Solutions to common issues with Qontinui's collaboration features.
 **Symptoms:**
 - Frequent reconnection messages
 - "Disconnected" warnings
-- Unstable real-time features
+- Live execution updates stop
 
 **Solutions:**
 
@@ -396,7 +329,7 @@ Solutions to common issues with Qontinui's collaboration features.
 **Symptoms:**
 - "Connection failed" error
 - WebSocket state stuck at "connecting"
-- Real-time features not working
+- Live execution updates not arriving
 
 **Solutions:**
 
@@ -441,21 +374,7 @@ Solutions to common issues with Qontinui's collaboration features.
    });
    ```
 
-2. **Event Listeners Not Cleaned Up**
-   ```typescript
-   const ws = useWebSocket();
-   useEffect(() => {
-     ws.registerHandlers({ onActivityUpdate: handleActivity });
-
-     return () => {
-       // Handlers are merged, one per event: clear yours on unmount.
-       ws.registerHandlers({ onActivityUpdate: undefined });
-     };
-     // Not [ws]: the context value is rebuilt every render.
-   }, []);
-   ```
-
-3. **Memory Leak in Activity Log**
+2. **Memory Leak in Activity Log**
    - Use pagination
    - Implement virtual scrolling
    - Clear old activities periodically
@@ -570,7 +489,6 @@ Include in your support request:
 
 - [API Reference](./api-reference.md) - API error codes
 - [Developer Guide](./developer-guide.md) - Debugging techniques
-- [Real-Time Sync](./real-time-sync.md) - WebSocket details
 
 ---
 
