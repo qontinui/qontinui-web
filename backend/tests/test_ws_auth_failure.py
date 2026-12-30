@@ -24,8 +24,8 @@ from fastapi_users_db_sqlalchemy import SQLAlchemyUserDatabase
 from starlette.websockets import WebSocketDisconnect
 
 from app.api.v1.endpoints import (
+    annotations_ws,
     automation_ws,
-    collaboration_ws,
     device_bridge_ws,
     operations,
     project_sync,
@@ -250,7 +250,7 @@ ROUTES = {
     ),
     "base-handler": Route(
         base,
-        "/ws/projects/p-1/collaboration",
+        "/ws/annotations/set-1",
         {"type": "error", "message": "Authentication failed"},
         "",
         {"type": "error", "message": TEMPORARY},
@@ -266,7 +266,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     )
     app = FastAPI()
     app.dependency_overrides[get_redis] = lambda: MagicMock()
-    for module in {r.module for r in ROUTES.values()} - {base} | {collaboration_ws}:
+    for module in {r.module for r in ROUTES.values()} - {base} | {annotations_ws}:
         app.include_router(module.router)
     return TestClient(app)
 
@@ -293,8 +293,13 @@ def _open(client: TestClient, path: str) -> tuple[dict[str, Any], int, str | Non
 
 def _spy_on_log(monkeypatch: pytest.MonkeyPatch, route: Route) -> MagicMock:
     log = MagicMock()
-    owner = collaboration_ws.collaboration_handler if route.module is base else None
-    monkeypatch.setattr(owner or route.module, "logger", log)
+    if route.module is base:
+        # Each connection builds a handler, and that asks structlog for its logger.
+        monkeypatch.setattr(
+            base, "structlog", SimpleNamespace(get_logger=lambda _: log)
+        )
+    else:
+        monkeypatch.setattr(route.module, "logger", log)
     return log
 
 

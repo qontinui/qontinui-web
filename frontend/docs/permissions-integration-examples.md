@@ -135,46 +135,7 @@ export function ProjectList() {
 }
 ```
 
-### 3. Collaboration Sidebar
-
-```tsx
-import React from "react";
-import { useCollaboration } from "@/contexts/collaboration-context";
-
-export function CollaborationSidebar() {
-  const { activeUsers, comments, canComment, canAdmin, addComment } =
-    useCollaboration();
-
-  return (
-    <aside className="collaboration-sidebar">
-      {/* Active users - visible to all */}
-      <section>
-        <h2>Active Users</h2>
-        <UserPresenceList users={activeUsers} />
-      </section>
-
-      {/* Comments - visible if can comment */}
-      {canComment && (
-        <section>
-          <h2>Comments</h2>
-          <CommentList comments={comments} />
-          <CommentForm onSubmit={addComment} />
-        </section>
-      )}
-
-      {/* Collaboration settings - visible if can admin */}
-      {canAdmin && (
-        <section>
-          <h2>Collaboration Settings</h2>
-          <CollaborationSettings />
-        </section>
-      )}
-    </aside>
-  );
-}
-```
-
-### 4. Permission Management UI
+### 3. Permission Management UI
 
 ```tsx
 import React, { useState } from "react";
@@ -302,7 +263,7 @@ export function PermissionManagement({ project, collaborators }) {
 }
 ```
 
-### 5. Workflow Builder with Permissions
+### 4. Workflow Builder with Permissions
 
 ```tsx
 import React from "react";
@@ -333,7 +294,7 @@ export function WorkflowBuilder({ project, workflow }) {
 }
 ```
 
-### 6. Context Menu with Permission Filtering
+### 5. Context Menu with Permission Filtering
 
 ```tsx
 import React from "react";
@@ -387,7 +348,7 @@ export function ContextMenu({ project, x, y, onClose }: ContextMenuProps) {
 }
 ```
 
-### 7. Form with Permission Checks
+### 6. Form with Permission Checks
 
 ```tsx
 import React, { useState } from "react";
@@ -464,7 +425,7 @@ export function ProjectSettingsForm({ project }) {
 }
 ```
 
-### 8. Permission-aware Navigation
+### 7. Permission-aware Navigation
 
 ```tsx
 import React from "react";
@@ -521,52 +482,7 @@ export function ProjectRoute({ children, requiredPermission }) {
 </Route>;
 ```
 
-### 9. Real-time Collaboration with Permissions
-
-```tsx
-import React, { useEffect } from "react";
-import { useCollaboration } from "@/contexts/collaboration-context";
-import { useProjectPermissions } from "@/hooks/useProjectPermissions";
-
-export function CollaborativeEditor({ project, workflow }) {
-  const { canEdit, canComment } = useProjectPermissions(project);
-  const { activeUsers, currentLock, acquireEditLock, releaseEditLock } =
-    useCollaboration();
-
-  // Acquire lock when entering edit mode
-  useEffect(() => {
-    if (canEdit) {
-      acquireEditLock("workflow", workflow.id);
-      return () => releaseEditLock();
-    }
-  }, [canEdit, workflow.id]);
-
-  // Check if someone else is editing
-  const isLockedByOther = currentLock && !currentLock.isOwnedByCurrentUser;
-
-  return (
-    <div className="collaborative-editor">
-      {/* Show active users */}
-      <ActiveUsersIndicator users={activeUsers} />
-
-      {/* Show lock status */}
-      {isLockedByOther && (
-        <Banner>
-          {currentLock.user_name} is currently editing this workflow
-        </Banner>
-      )}
-
-      {/* Editor */}
-      <Editor workflow={workflow} readOnly={!canEdit || isLockedByOther} />
-
-      {/* Comment system */}
-      {canComment && <CommentSystem workflowId={workflow.id} />}
-    </div>
-  );
-}
-```
-
-### 10. Utility Functions for API Calls
+### 8. Utility Functions for API Calls
 
 ```tsx
 import { canUserEdit, canUserAdmin } from "@/lib/permissions";

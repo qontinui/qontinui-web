@@ -21,7 +21,7 @@ The database schema is organized into several logical domains:
 5. **Analytics & Monitoring** - Usage metrics, analytics events, and audit logs
 6. **Subscriptions & Billing** - Stripe integration for payments
 7. **ML & Analysis** - Computer vision analysis jobs and results
-8. **Collaboration** - Real-time collaboration features (locks, comments, activity)
+8. **Collaboration** - Collaboration features (locks, comments, activity)
 
 ## Complete ER Diagram
 
@@ -617,7 +617,7 @@ graph LR
     C --> H[Analytics Dashboard]
     D --> I[Session Management]
     E --> J[Billing & Limits]
-    F --> K[Real-time Collaboration]
+    F --> K[Collaboration]
     G --> L[Security & Compliance]
 
     style A fill:#48dbfb
@@ -656,10 +656,9 @@ graph LR
    - Billing calculations
 
 4. **ActivityLog** - Project collaboration
-   - Real-time activity feed
+   - Activity feed
    - Change tracking (before/after)
    - Resource-level auditing
-   - WebSocket notifications
 
 5. **AuditLog** - Security & compliance
    - User action logging

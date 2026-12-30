@@ -13,9 +13,6 @@ import {
 // Permission hook
 import { useProjectPermissions } from "@/hooks/useProjectPermissions";
 
-// Collaboration context
-import { useCollaboration } from "@/contexts/collaboration-context";
-
 // Auth context
 import { useAuth } from "@/contexts/auth-context";
 ```
@@ -36,9 +33,6 @@ const { canEdit } = useProjectPermissions(project);
 
 // Using function
 const canEdit = canUserEdit(project, currentUser);
-
-// Using collaboration context
-const { canEdit } = useCollaboration();
 ```
 
 ### Conditionally Render Component
@@ -180,20 +174,6 @@ const canAdmin = useCanAdminProject(project);
 const isOwner = useIsProjectOwner(project);
 ```
 
-### From `useCollaboration` Context
-
-```typescript
-const {
-  projectAccess, // PermissionLevel | null
-  canView, // boolean
-  canComment, // boolean
-  canEdit, // boolean
-  canAdmin, // boolean
-  hasPermission, // (level) => boolean
-  // ... other collaboration features
-} = useCollaboration();
-```
-
 ## TypeScript Types
 
 ```typescript
@@ -237,7 +217,6 @@ interface User {
 - **Simple boolean check in component**: Use `useProjectPermissions` hook
 - **Conditionally render JSX**: Use the hook's booleans (`canEdit && <Editor />`)
 - **Permission check in utility function**: Use `canUserEdit()` etc functions
-- **Within collaboration features**: Use `useCollaboration` context
 - **Just need one specific check**: Use convenience hooks like `useCanEditProject`
 - **Complex permission logic**: Use `hasPermission()` with custom logic
 
