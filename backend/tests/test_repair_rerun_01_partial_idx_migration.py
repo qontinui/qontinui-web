@@ -75,13 +75,10 @@ non-default host:port).
 
 from __future__ import annotations
 
-import ast
 import re
-import sys
 import warnings
 from collections.abc import Sequence
 from pathlib import Path
-from types import ModuleType
 from typing import cast
 
 import pytest
@@ -99,17 +96,12 @@ from tests._alembic_harness import (
     index_state,
     invalidate_index,
     is_superuser,
-    load_revision_module,
     run_alembic,
     scalar,
     upgrade_execute_calls,
 )
+from tests._index_revision import assert_one_concurrent_index, assert_revision_wiring
 from tests._planner_probe import plan_text, prepared, top_buffers
-
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(_REPO_ROOT / "scripts" / "ci"))
-
-import check_coord_column_drops as guard  # noqa: E402
 
 _REVISION_ID = "repair_rerun_01_partial_idx"
 _PARENT_REVISION_ID = "fpl_02b"
@@ -171,14 +163,6 @@ def _revision_path() -> Path:
     return backend_root() / "alembic" / "versions" / _REVISION_FILENAME
 
 
-def _revision_source() -> str:
-    return _revision_path().read_text(encoding="utf-8")
-
-
-def _revision_module() -> ModuleType:
-    return load_revision_module(_revision_path(), f"_test_{_REVISION_ID}")
-
-
 def _squash(sql: str) -> str:
     return re.sub(r"\s+", " ", sql).strip()
 
@@ -189,97 +173,13 @@ def _squash(sql: str) -> str:
 
 
 def test_revision_ids_are_wired_and_the_parent_is_a_real_sibling() -> None:
-    module = _revision_module()
-    assert module.revision == _REVISION_ID
-    assert module.down_revision == _PARENT_REVISION_ID, (
-        "a re-point moves down_revision, the docstring's `Revises:` line AND "
-        "_PARENT_REVISION_ID in this test together"
+    assert_revision_wiring(
+        _revision_path(), _REVISION_ID, _PARENT_REVISION_ID, docstring=True
     )
-    pattern = re.compile(
-        rf'^revision(?:: str)?\s*=\s*["\']{re.escape(_PARENT_REVISION_ID)}["\']', re.M
-    )
-    siblings = [
-        f
-        for f in (backend_root() / "alembic" / "versions").glob("*.py")
-        if f.name != _REVISION_FILENAME
-        and pattern.search(f.read_text(encoding="utf-8"))
-    ]
-    assert len(siblings) == 1, (
-        f"down_revision {_PARENT_REVISION_ID!r} must name exactly one existing "
-        f"revision (found {[f.name for f in siblings]})"
-    )
-    assert module.branch_labels is None
-    assert module.depends_on is None
-
-    source = _revision_source()
-    assert re.search(rf"^Revision ID: {re.escape(_REVISION_ID)}$", source, re.M)
-    assert re.search(rf"^Revises: {re.escape(_PARENT_REVISION_ID)}$", source, re.M)
 
 
 def test_the_upgrade_and_downgrade_paths_are_classifier_safe() -> None:
-    """coord's classifier rejects a non-concurrent ``CREATE INDEX``, a read through
-    ``op.get_bind``, and a DROP on the upgrade path; a Reject parks the PR on its
-    author. A killed build leaves an INVALID index the revision deliberately does not
-    repair, because that repair is a read plus a DROP.
-    """
-    path = _revision_path()
-    module = ast.parse(_revision_source())
-    functions = {
-        n.name
-        for n in module.body
-        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
-    }
-    assert functions == {"upgrade", "downgrade"}, (
-        f"a module-level helper is read by the classifier as well: {sorted(functions)}"
-    )
-    assert not any(isinstance(n, ast.Lambda) for n in ast.walk(module)), (
-        "a lambda is a helper the classifier reads as well"
-    )
-    binds = [
-        node.lineno
-        for node in ast.walk(module)
-        if isinstance(node, ast.Attribute) and node.attr == "get_bind"
-    ]
-    assert not binds, f"get_bind anywhere in the revision, at lines {binds}"
-    # Only `op.get_context()` and `op.execute(...)`: an added `op.create_index` (a
-    # non-concurrent build) or `op.drop_index` is not an `op.execute` and would
-    # otherwise slip past the count below.
-    op_calls = sorted(
-        {
-            node.attr
-            for node in ast.walk(module)
-            if isinstance(node, ast.Attribute)
-            and isinstance(node.value, ast.Name)
-            and node.value.id == "op"
-        }
-    )
-    assert op_calls == ["execute", "get_context"], f"op.* calls: {op_calls}"
-
-    up = upgrade_execute_calls(path)
-    assert len(up) == 1, "one CREATE INDEX, and nothing else on the upgrade path"
-    assert up[0].sql is not None, "the execute argument is one static literal"
-    assert up[0].in_autocommit_block, "CONCURRENTLY cannot run in a transaction"
-    create = _squash(up[0].sql).upper()
-    assert create.startswith(
-        f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {_INDEX_NAME.upper()} "
-        "ON COORD.PR_EVENTS "
-    ), create
-    assert "DROP" not in create, create
-
-    down = upgrade_execute_calls(path, function="downgrade")
-    assert len(down) == 1
-    assert down[0].sql is not None
-    assert down[0].in_autocommit_block, (
-        "DROP ... CONCURRENTLY cannot run in a transaction"
-    )
-    assert _squash(down[0].sql) == (
-        f"DROP INDEX CONCURRENTLY IF EXISTS coord.{_INDEX_NAME}"
-    ), "a plain DROP INDEX takes ACCESS EXCLUSIVE on a hot table"
-
-    scan = guard.scan_source(_revision_source(), path)
-    assert not scan.drops, [(d.table, d.column) for d in scan.drops]
-    assert not scan.unresolved, scan.unresolved
-    assert not scan.violations, scan.violations
+    assert_one_concurrent_index(_revision_path(), _INDEX_NAME, "pr_events")
 
 
 def test_the_partial_predicate_spells_coords_literals() -> None:

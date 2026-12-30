@@ -92,7 +92,6 @@ from tests._alembic_harness import (
     admin_database_url,
     backend_root,
     can_connect,
-    declared_parent_revision_ids,
     ephemeral_database,
     index_definition,
     index_exists,
@@ -100,10 +99,10 @@ from tests._alembic_harness import (
     index_state,
     invalidate_index,
     is_superuser,
-    load_revision_module,
     run_alembic,
     upgrade_execute_calls,
 )
+from tests._index_revision import assert_revision_wiring
 from tests._planner_probe import plan_text, prepared, top_buffers
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -242,45 +241,13 @@ def _calls_in(path: Path, function: str) -> list[str]:
 
 
 def test_revision_ids_are_wired_and_the_parent_is_a_real_sibling() -> None:
-    module = load_revision_module(_revision_path(), f"_test_{_REVISION_ID}")
-    assert module.revision == _REVISION_ID
-    assert module.down_revision == _PARENT_REVISION_ID, (
-        "a re-point moves down_revision, the docstring's `Revises:` line AND "
-        "_PARENT_REVISION_ID in this test together"
+    assert_revision_wiring(
+        _revision_path(),
+        _REVISION_ID,
+        _PARENT_REVISION_ID,
+        docstring=True,
+        no_fork=True,
     )
-    pattern = re.compile(
-        rf'^revision(?:: str)?\s*=\s*["\']{re.escape(_PARENT_REVISION_ID)}["\']', re.M
-    )
-    siblings = [
-        f
-        for f in (backend_root() / "alembic" / "versions").glob("*.py")
-        if f.name != _REVISION_FILENAME
-        and pattern.search(f.read_text(encoding="utf-8"))
-    ]
-    assert len(siblings) == 1, (
-        f"down_revision {_PARENT_REVISION_ID!r} must name exactly one existing "
-        f"revision (found {[f.name for f in siblings]})"
-    )
-    # No other revision may hang off the same parent: that is a fork, two heads.
-    # Read through the head gate's own parser, so a merge tuple or a wrapped
-    # assignment is read the way the gate reads it.
-    forks = [
-        f.name
-        for f in (backend_root() / "alembic" / "versions").glob("*.py")
-        if f.name != _REVISION_FILENAME
-        and _PARENT_REVISION_ID
-        in (declared_parent_revision_ids(f.read_text(encoding="utf-8")) or [])
-    ]
-    assert not forks, (
-        f"{forks} also declare {_PARENT_REVISION_ID!r} as a parent: re-point this "
-        "revision onto the current single head"
-    )
-    assert module.branch_labels is None
-    assert module.depends_on is None
-
-    source = _revision_source()
-    assert re.search(rf"^Revision ID: {re.escape(_REVISION_ID)}$", source, re.M)
-    assert re.search(rf"^Revises: {re.escape(_PARENT_REVISION_ID)}$", source, re.M)
 
 
 def test_the_upgrade_path_is_one_concurrent_create() -> None:
