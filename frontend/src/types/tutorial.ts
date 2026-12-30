@@ -1,9 +1,8 @@
 /**
  * Tutorial Framework Type Definitions
  *
- * Comprehensive type system for the Qontinui tutorial framework, supporting
- * interactive learning experiences with screenshots, annotations, and interactive
- * "Try It" moments for hands-on practice.
+ * Types for tutorials that guide a user through the app step by step, with
+ * tooltips, spotlights and steps that wait for the user to act.
  *
  * Event-driven interactive tutorial system inspired by Node-RED and Appsmith.
  */
@@ -83,23 +82,9 @@ export interface StepWaitCondition {
 }
 
 /**
- * Validation feedback messages
- */
-export interface ValidationFeedback {
-  success: string;
-  failure: string;
-  hint?: string;
-}
-
-/**
  * Tooltip position relative to target element
  */
 export type TooltipPosition = "top" | "bottom" | "left" | "right" | "center";
-
-/**
- * Validation types for interactive steps
- */
-export type ValidationType = "action" | "state" | "input" | "custom";
 
 /**
  * Target element configuration for contextual tutorials
@@ -130,9 +115,6 @@ export interface TargetElement {
  * Ensures users complete required actions before proceeding
  */
 export interface StepValidation {
-  /** Type of validation to perform */
-  type: ValidationType;
-
   /** Validation function (stored as string for serialization) */
   condition: string;
 
@@ -148,134 +130,23 @@ export interface StepValidation {
     hint?: string;
   };
 
-  /** Optional timeout for validation (milliseconds) */
-  timeout?: number;
-
   /** Optional flag to allow skipping validation */
   optional?: boolean;
 }
 
 /**
- * Annotation types for highlighting and guiding users on screenshots
- *
- * @example
- * // Highlight annotation
- * { type: 'highlight', x: 100, y: 200, width: 200, height: 100, label: 'Click here' }
- *
- * @example
- * // Arrow pointing to element
- * { type: 'arrow', x: 150, y: 250, label: 'Find this button' }
- *
- * @example
- * // Pulse animation effect
- * { type: 'pulse', x: 200, y: 300, width: 50, height: 50 }
- */
-export type AnnotationType = "highlight" | "arrow" | "pulse" | "label";
-
-/**
- * Annotation for marking up screenshots with visual guides
- *
- * Different annotation types serve different purposes:
- * - 'highlight': Rectangular highlight box around an area
- * - 'arrow': Arrow pointing to a specific coordinate
- * - 'pulse': Pulsing circle animation to draw attention
- * - 'label': Text label at a specific location
- */
-export interface Annotation {
-  /** Type of annotation */
-  type: AnnotationType;
-
-  /** X coordinate (pixels from left) */
-  x: number;
-
-  /** Y coordinate (pixels from top) */
-  y: number;
-
-  /** Optional text label for the annotation */
-  label?: string;
-
-  /** Optional width for highlight boxes (pixels) */
-  width?: number;
-
-  /** Optional height for highlight boxes (pixels) */
-  height?: number;
-
-  /** Optional CSS color for the annotation (defaults based on type) */
-  color?: string;
-
-  /** Optional Z-index for layering multiple annotations */
-  zIndex?: number;
-
-  /** Optional animation duration in milliseconds (for pulse) */
-  duration?: number;
-}
-
-/**
- * Types of interactive "Try It" configurations for hands-on learning
- *
- * @example
- * // Screenshot upload exercise
- * { type: 'upload-screenshots', component: 'ScreenshotUploader' }
- *
- * @example
- * // Element identification exercise
- * { type: 'identify-element', component: 'ElementHighlighter', preloadedData: { gameScreenshot: '...' } }
- */
-export type TryItType =
-  | "upload-screenshots"
-  | "identify-element"
-  | "create-action"
-  | "configure-automation"
-  | "test-automation"
-  | "debug-pattern"
-  | "optimize-automation"
-  | "custom";
-
-/**
- * Configuration for interactive "Try It" moments in tutorials
- *
- * These allow users to practice what they've learned by interacting with
- * the actual tools in a guided way.
- */
-export interface TryItConfig {
-  /** Type of interactive exercise */
-  type: TryItType;
-
-  /** Name of the component to render for this exercise */
-  component: string;
-
-  /** Optional data to preload into the component */
-  preloadedData?: Record<string, unknown>;
-
-  /** Optional success criteria for completion */
-  successCriteria?: {
-    /** Description of what constitutes success */
-    description: string;
-
-    /** Function or rule to validate completion (stored as JSON-serializable criteria) */
-    validation?: Record<string, unknown>;
-  };
-
-  /** Optional hints to help users complete the exercise */
-  hints?: string[];
-
-  /** Optional timeout in milliseconds for completing the exercise */
-  timeLimit?: number;
-
-  /** Optional flag to skip step if exercise is not completed */
-  optional?: boolean;
-}
-
-/**
- * Difficulty levels for tutorials and steps
+ * Difficulty levels for tutorials
  */
 export type DifficultyLevel = "beginner" | "intermediate" | "advanced";
 
 /**
  * Individual step in a tutorial sequence
  *
- * Each step guides the user through a specific part of learning,
- * combining explanatory content, visual aids, and interactive practice.
+ * Each step explains one part of a feature. It can point at a UI element,
+ * wait for an event, and validate what the user did.
+ *
+ * No component renders `details`, `estimatedDuration`, `tips` or `resources`
+ * yet. They hold authored text.
  */
 export interface TutorialStep {
   /** Unique identifier for this step */
@@ -287,29 +158,11 @@ export interface TutorialStep {
   /** Main content (supports markdown formatting) */
   content: string;
 
-  /** Optional additional details text */
+  /** Additional text for this step */
   details?: string;
-
-  /** Optional path to a screenshot image for this step */
-  screenshot?: string;
-
-  /** Optional array of annotations to overlay on the screenshot */
-  annotations?: Annotation[];
-
-  /** Optional interactive "Try It" configuration for hands-on practice */
-  tryIt?: TryItConfig;
-
-  /** Optional JSON configuration to display to the user */
-  config?: Record<string, unknown>;
-
-  /** Optional difficulty level specific to this step */
-  difficulty?: DifficultyLevel;
 
   /** Optional estimated duration for this step in minutes */
   estimatedDuration?: number;
-
-  /** Optional learning objectives for this step */
-  learningObjectives?: string[];
 
   /** Optional tips or best practices relevant to this step */
   tips?: string[];
@@ -330,9 +183,6 @@ export interface TutorialStep {
   /** Optional action instruction string to display to user */
   action?: string;
 
-  /** Optional flag to wait for user action before auto-advancing */
-  waitForUserAction?: boolean;
-
   /** Optional wait condition for event-driven progression */
   wait?: StepWaitCondition;
 
@@ -344,9 +194,6 @@ export interface TutorialStep {
 
   /** Optional complete function to run after step is completed */
   complete?: () => void | Promise<void>;
-
-  /** Optional custom component to render for this step */
-  customComponent?: string;
 }
 
 /**
@@ -381,9 +228,6 @@ export interface Tutorial {
   /** Detailed description of what the tutorial teaches */
   description: string;
 
-  /** Estimated duration (e.g., "15 minutes", "1 hour") */
-  duration: string;
-
   /** Estimated time in minutes (numeric) */
   estimatedTime?: number;
 
@@ -402,39 +246,14 @@ export interface Tutorial {
   /** Optional target page/route for contextual tutorials */
   targetPage?: string;
 
-  /** Optional complete automation configuration resulting from following the tutorial */
-  finalProject?: Record<string, unknown>;
-
-  /** Optional prerequisites (tutorial IDs that should be completed first) */
-  prerequisites?: string[];
-
   /** Optional learning objectives for the entire tutorial */
   learningObjectives?: string[];
 
-  /** Optional category or tag for organizing tutorials */
+  /** Optional category. Nothing reads it yet. */
   category?: string;
 
-  /** Optional tags for search and filtering */
+  /** Optional tags. Nothing reads them yet. */
   tags?: string[];
-
-  /** Optional URL to a video walkthrough of the tutorial */
-  videoUrl?: string;
-
-  /** Optional author information */
-  author?: {
-    name: string;
-    avatar?: string;
-  };
-
-  /** Optional creation and last update timestamps */
-  metadata?: {
-    createdAt: number;
-    updatedAt: number;
-    version: string;
-  };
-
-  /** Optional flag indicating if tutorial is in draft/beta status */
-  isPublished?: boolean;
 }
 
 /**
@@ -449,23 +268,11 @@ export interface StepProgress {
   /** Whether the step's main content has been viewed/completed */
   completed: boolean;
 
-  /** Whether the optional "Try It" exercise has been completed */
+  /** Always false: the "Try It" exercises were removed */
   tryItCompleted: boolean;
 
   /** Timestamp when step was marked as completed (milliseconds since epoch) */
   timestamp: number;
-
-  /** Optional number of attempts for the Try It exercise */
-  attempts?: number;
-
-  /** Optional timestamp when user first opened this step */
-  firstOpenedAt?: number;
-
-  /** Optional time spent on this step in milliseconds */
-  timeSpent?: number;
-
-  /** Optional notes from user about this step */
-  notes?: string;
 }
 
 /**
@@ -490,84 +297,11 @@ export interface TutorialProgress {
   /** Optional timestamp when user completed the tutorial (milliseconds since epoch) */
   completedAt?: number;
 
-  /** Optional user ID for multi-user systems */
-  userId?: string;
-
   /** Optional overall completion percentage (0-100) */
   completionPercentage?: number;
 
   /** Optional flag indicating if tutorial is active/in-progress */
   isActive?: boolean;
-
-  /** Optional custom metadata for extended tracking */
-  metadata?: Record<string, unknown>;
-}
-
-/**
- * Tutorial lesson/chapter containing multiple related tutorials
- *
- * Useful for organizing tutorials into learning paths or curriculum.
- */
-export interface TutorialModule {
-  /** Unique identifier for the module */
-  id: string;
-
-  /** Display title for the module */
-  title: string;
-
-  /** Description of the module's contents */
-  description: string;
-
-  /** Array of tutorial IDs in this module, in recommended order */
-  tutorialIds: string[];
-
-  /** Overall difficulty level of the module */
-  difficulty: DifficultyLevel;
-
-  /** Estimated total duration of all tutorials in minutes */
-  estimatedDuration: number;
-
-  /** Optional learning objectives for the entire module */
-  learningObjectives?: string[];
-
-  /** Optional category for organizing modules */
-  category?: string;
-
-  /** Optional sequence number for ordering modules */
-  order?: number;
-}
-
-/**
- * Tutorial system configuration and settings
- *
- * Defines how the tutorial system should behave globally.
- */
-export interface TutorialSystemConfig {
-  /** Whether tutorials should auto-play on startup */
-  autoPlayOnStartup: boolean;
-
-  /** Whether to show progress indicators */
-  showProgressBar: boolean;
-
-  /** Whether to enable keyboard navigation between steps */
-  keyboardNavigation: boolean;
-
-  /** Optional theme override for tutorial components */
-  theme?: {
-    primaryColor?: string;
-    secondaryColor?: string;
-    accentColor?: string;
-  };
-
-  /** Optional custom CSS class prefix */
-  classNamePrefix?: string;
-
-  /** Optional analytics tracking settings */
-  analytics?: {
-    trackCompletion: boolean;
-    trackTimeSpent: boolean;
-    trackInteractions: boolean;
-  };
 }
 
 /**
@@ -579,50 +313,4 @@ export interface PersistedTutorialState {
   inProgressTutorials: string[];
   dontShowAgain: boolean;
   progressRecords: Record<string, TutorialProgress>;
-}
-
-/**
- * Type guard to check if a value is a valid AnnotationType
- */
-export function isAnnotationType(value: unknown): value is AnnotationType {
-  return ["highlight", "arrow", "pulse", "label"].includes(value as string);
-}
-
-/**
- * Type guard to check if a value is a valid TryItType
- */
-export function isTryItType(value: unknown): value is TryItType {
-  return [
-    "upload-screenshots",
-    "identify-element",
-    "create-action",
-    "configure-automation",
-    "test-automation",
-    "debug-pattern",
-    "optimize-automation",
-    "custom",
-  ].includes(value as string);
-}
-
-/**
- * Type guard to check if a value is a valid DifficultyLevel
- */
-export function isDifficultyLevel(value: unknown): value is DifficultyLevel {
-  return ["beginner", "intermediate", "advanced"].includes(value as string);
-}
-
-/**
- * Type guard to check if a value is a valid TutorialMode
- */
-export function isTutorialMode(value: unknown): value is TutorialMode {
-  return ["overlay", "contextual", "hybrid"].includes(value as string);
-}
-
-/**
- * Type guard to check if a value is a valid WaitEventType
- */
-export function isWaitEventType(value: unknown): value is WaitEventType {
-  return ["dom-event", "dom-appear", "app-action", "route-change"].includes(
-    value as string
-  );
 }
