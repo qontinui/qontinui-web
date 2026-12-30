@@ -125,7 +125,8 @@ from app.services.plan_scan_root_health import (
 logger = structlog.get_logger(__name__)
 
 #: A query key these routes do not declare is a 422, as on the plan library's
-#: own router — neither route takes any, so any key is refused.
+#: own router. ``GET /scan-roots`` declares ``coverage`` and
+#: ``include_retired``; the POST declares none.
 router = APIRouter(route_class=StrictQueryRoute)
 
 
@@ -279,6 +280,7 @@ async def report_scan_root(
         created=created,
         applied=applied,
         row=render_row(row, now=datetime.now(UTC), refusal=refusal),
+        accepts_projections=True,
     )
 
 
