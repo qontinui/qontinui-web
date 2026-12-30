@@ -28,3 +28,4 @@
 2026-12-30T08:01:56Z	closer	1							session=34fe565b-80ef-49b2-9635-e1638871282e device=c79a07d5 worktree=D:/qontinui-root/agent-worktrees/01a2b06b-88ab-74e0-86f5-d18e019b5148/qontinui-web
 2026-12-30T08:21:10Z	closing	1							session=34fe565b-80ef-49b2-9635-e1638871282e turn=yes device=c79a07d5 worktree=D:/qontinui-root/agent-worktrees/01a2b06b-88ab-74e0-86f5-d18e019b5148/qontinui-web
 2026-12-30T08:37:07Z	close	1		36497a1965785983b8cc5835c2e23ad63690c487	d3dc529f54038c1216b7c3a54d321c1a45c04f09			50837f01acb3dc067aab3b57bc2fe7efae2207b7	base=c649a2624e67fe1a7bb753dd05cce32be89ec0d3 drops=0 pr_body=C:/Users/jspin/AppData/Local/Temp/claude/s/471116942675/scratchpad/lane-auto-5-1-pr-body.md
+2026-12-30T08:56:16Z	gates	1							close_gate=1333ef4b-8cc3-4b88-8a05-3854137db1fc backstop_gate=f36f00a8-6aeb-4367-80ed-09721944994c pr_gate=none
