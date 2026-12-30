@@ -250,6 +250,78 @@ function CoordLinkBlock({ coord }: { coord: CandidateCoordLink }) {
   );
 }
 
+/** When, by whom and why one correction was made; `""` for none. */
+function correctionSummary(c: {
+  corrected_at?: string | null;
+  corrected_by?: string | null;
+  corrected_reason?: string | null;
+}) {
+  return [
+    c.corrected_at && ` ${formatWhen(c.corrected_at)}`,
+    c.corrected_by && ` by ${c.corrected_by}`,
+    c.corrected_reason && `: ${c.corrected_reason}`,
+  ]
+    .filter(Boolean)
+    .join("");
+}
+
+/** A replaced claim's target, in words where the panel already has them. */
+function ReplacedTarget({
+  toId,
+  edge,
+  onOpen,
+}: {
+  toId: string | null;
+  edge: WorkArtifactEdge;
+  onOpen: (id: string) => void;
+}) {
+  if (toId === null) return <>no artifact</>;
+  const openId = edge.direction === "outgoing" ? edge.from_id : edge.to_id;
+  if (toId === openId) return <>this artifact</>;
+  if (toId === edge.to_id) return <>the same target</>;
+  return (
+    <button
+      type="button"
+      className="underline underline-offset-2"
+      onClick={() => onOpen(toId)}
+    >
+      another artifact
+    </button>
+  );
+}
+
+/**
+ * That an edge's claim was rewritten, by whom and why, and what it said before.
+ * Printed on the page: without it a corrected edge reads as first recorded.
+ */
+function EdgeCorrection({
+  edge,
+  onOpen,
+}: {
+  edge: WorkArtifactEdge;
+  onOpen: (id: string) => void;
+}) {
+  if (edge.source !== "corrected") return null;
+  return (
+    <div
+      className="w-full break-words pl-2 text-muted-foreground"
+      data-testid={`edge-correction-${edge.id}`}
+    >
+      <p>Corrected{correctionSummary(edge)}</p>
+      {/* Oldest first, as served. */}
+      {edge.corrected_replaced?.map((claim, index) => (
+        <p key={index}>
+          Before: {claim.relation} →{" "}
+          <ReplacedTarget toId={claim.to_id} edge={edge} onOpen={onOpen} />
+          {claim.note && ` — ${claim.note}`}
+          {correctionSummary(claim) &&
+            ` (itself a correction${correctionSummary(claim)})`}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 /** Provenance edges, split by direction — both are rendered, always. */
 function EdgeList({
   edges,
@@ -289,14 +361,18 @@ function EdgeList({
                 <Badge variant="outline" className="shrink-0">
                   {edge.relation}
                 </Badge>
-                <button
-                  type="button"
-                  className="truncate text-left underline-offset-2 hover:underline"
-                  onClick={() => onOpen(peerId)}
-                  data-testid={`edge-peer-${edge.id}`}
-                >
-                  {edge.peer_title || edge.peer_slug || peerId}
-                </button>
+                {peerId === null ? (
+                  <span className="text-muted-foreground">No artifact</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="truncate text-left underline-offset-2 hover:underline"
+                    onClick={() => onOpen(peerId)}
+                    data-testid={`edge-peer-${edge.id}`}
+                  >
+                    {edge.peer_title || edge.peer_slug || peerId}
+                  </button>
+                )}
                 {edge.peer_kind && (
                   <span className="shrink-0 text-muted-foreground">
                     {kindLabel(edge.peer_kind)}
@@ -307,6 +383,7 @@ function EdgeList({
                     — {edge.note}
                   </span>
                 )}
+                <EdgeCorrection edge={edge} onOpen={onOpen} />
               </li>
             );
           })}
