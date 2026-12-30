@@ -33,4 +33,19 @@ describe("RecordingListPage", () => {
       expect(listRecordings).toHaveBeenLastCalledWith("p", undefined, 20, 20)
     );
   });
+
+  it("goes back to the last page when the list gets shorter", async () => {
+    render(<RecordingListPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(listRecordings).toHaveBeenLastCalledWith("p", undefined, 20, 20)
+    );
+    listRecordings.mockResolvedValue({ recordings: [], total: 5 });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+
+    await waitFor(() =>
+      expect(listRecordings).toHaveBeenLastCalledWith("p", undefined, 0, 20)
+    );
+  });
 });
