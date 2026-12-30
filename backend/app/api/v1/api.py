@@ -44,7 +44,6 @@ from app.api.v1.endpoints import (
     code_execution,
     code_packages,
     collaboration,
-    collaboration_ws,
     conditions,
     conflicts,
     constraints,
@@ -203,7 +202,6 @@ api_router.include_router(feedback.router, tags=["feedback"])
 api_router.include_router(
     collaboration.router, prefix="/projects", tags=["collaboration"]
 )
-api_router.include_router(collaboration_ws.router, tags=["collaboration-websockets"])
 api_router.include_router(conflicts.router, tags=["conflicts"])
 api_router.include_router(
     notifications.router, prefix="/notifications", tags=["notifications"]
