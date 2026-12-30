@@ -112,11 +112,8 @@ export function withdrawnNotice(
 ): NoticeText {
   const name = workspaceName(w);
   // Coord names only the computers whose own link it removed. One that was
-  // connected through its home alone is cut off all the same.
-  const cut = w.devices
-    .filter((d) => d.connected)
-    .map((d) => d.device_id)
-    .filter((id) => !write.still_home_device_ids.includes(id));
+  // connected through its home alone is cut off all the same, listed or not.
+  const cut = w.devices.filter((d) => d.connected).map((d) => d.device_id);
   const gone = deviceNames(w, [
     ...new Set([...write.unbound_device_ids, ...cut]),
   ]);

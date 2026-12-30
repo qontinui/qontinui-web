@@ -400,7 +400,10 @@ export function YourWorkspaces() {
             ? "It will not be able to use any of your computers. You are no longer a member, so you can only turn this back on if you are added again."
             : asked?.state === "membership_start_unknown"
               ? "It will not be able to use any of your computers. You have no role in it, so you can only turn this back on once one of its administrators gives you one."
-              : "It will not be able to use any of your computers, including ones you add later. You stay a member, and you can turn this back on at any time."
+              : asked?.state === "withdrawn"
+                ? // Said for a home workspace without a role too, which reads the same.
+                  "It will not be able to use any of your computers. You can turn this back on while you have a role in it."
+                : "It will not be able to use any of your computers, including ones you add later. You stay a member, and you can turn this back on at any time."
         }
         confirmLabel="Stop using"
         onConfirm={() => closeDialog(true)}

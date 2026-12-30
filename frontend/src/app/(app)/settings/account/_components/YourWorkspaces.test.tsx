@@ -870,6 +870,23 @@ describe("a choice whose answer was lost", () => {
     expect(screen.queryByText(/cannot tell whether/)).toBeNull();
   });
 
+  it("a withdraw is saved once the list shows the yes taken back", async () => {
+    const at = "2026-12-01T10:00:00Z";
+    script({
+      reads: [
+        listing({ ...LIVE, accepted_at: at }),
+        listing(
+          workspace({ state: "withdrawn", accepted_at: at, withdrawn_at: at })
+        ),
+      ],
+      writes: [new TypeError("Failed to fetch")],
+    });
+    show();
+    await withdraw();
+    expect(await screen.findByText(/choice was saved/)).toBeInTheDocument();
+    expect(gets()).toBe(2);
+  });
+
   it("a withdraw is saved once the workspace has left the list", async () => {
     // It is listed until nothing of the user's is connected or allowed.
     script({
@@ -1020,7 +1037,7 @@ describe("withdrawing", () => {
     show();
     await withdraw();
     const said = await screen.findByText(/Still listed in Acme Ops: studio/);
-    expect(said.textContent).not.toContain("None of them was connected");
+    expect(said.textContent).toContain("Disconnected: studio.");
   });
 
   it("names a computer that was connected through its home alone", async () => {
@@ -1060,6 +1077,43 @@ describe("withdrawing", () => {
     expect(dialog.textContent).toContain("You stay a member");
     await readAgain(client);
     expect(dialog.textContent).toContain("You are no longer a member");
+  });
+
+  it("names a computer that connected while the dialog was open", async () => {
+    const joined = {
+      ...LIVE,
+      devices: [device("studio"), device("late", { connected: true })],
+    };
+    script({
+      reads: [listing(LIVE), listing(joined)],
+      writes: [written({ unbound_device_ids: [] })],
+    });
+    const { client } = show();
+    fireEvent.click(await stopButton());
+    await screen.findByRole("alertdialog");
+    await readAgain(client);
+    fireEvent.click(await confirmButton("Stop using"));
+    expect(
+      await screen.findByText(/Disconnected: late\. /)
+    ).toBeInTheDocument();
+  });
+
+  it("does not promise a way back at any time once it is off", async () => {
+    script({
+      reads: [
+        listing(
+          workspace({
+            state: "withdrawn",
+            devices: [device("studio", { bound: true })],
+          })
+        ),
+      ],
+    });
+    show();
+    fireEvent.click(await stopButton());
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("while you have a role in it");
+    expect(dialog.textContent).not.toContain("at any time");
   });
 
   it("a refused withdraw says nothing changed and stays in use", async () => {
@@ -1163,6 +1217,19 @@ describe("a computer connected without a yes in effect", () => {
 });
 
 describe("a list this page cannot trust", () => {
+  it.each(["accepted_at", "withdrawn_at"])(
+    "a workspace without `%s` is unknown",
+    async (field) => {
+      script({
+        reads: [json({ tenants: [{ ...workspace(), [field]: undefined }] })],
+      });
+      show();
+      expect(
+        await screen.findByText("We can't show your workspaces right now")
+      ).toBeInTheDocument();
+    }
+  );
+
   it.each(["connected", "paired", "bound"])(
     "a computer without `%s` is unknown, not disconnected",
     async (field) => {
