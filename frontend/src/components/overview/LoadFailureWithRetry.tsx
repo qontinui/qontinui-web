@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -41,20 +41,37 @@ export function LoadFailureWithRetry({
   uiBridgeId,
   className,
 }: LoadFailureWithRetryProps) {
-  if (read.failure === null) return null;
+  /** The failure that was on screen when the button was pressed. */
+  const [pressedAt, setPressedAt] = useState<Error | null>(null);
+  const [announcement, setAnnouncement] = useState(0);
+  const { failure } = read;
+
+  // The read that was pressed for has ended. If it failed the same way the text
+  // is the same, and a screen reader hears only an alert that is new. Reads that
+  // repeat by themselves stay silent.
+  if (pressedAt !== null && failure !== pressedAt) {
+    setPressedAt(null);
+    if (failure !== null) setAnnouncement(announcement + 1);
+  }
+
+  if (failure === null) return null;
 
   return (
     <div className={className}>
       <LoadFailure
         what={what}
-        message={read.failure.message}
+        message={failure.message}
         forbidden={forbidden}
         announce={announce}
+        announcement={announcement}
         uiBridgeId={uiBridgeId}
       />
       <RetryButton
         isRetrying={read.isRetrying}
-        retry={read.retry}
+        retry={() => {
+          setPressedAt(failure);
+          read.retry();
+        }}
         focusAfterwards={focusAfterwards}
       />
     </div>
