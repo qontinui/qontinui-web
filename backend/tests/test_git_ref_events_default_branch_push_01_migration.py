@@ -56,7 +56,6 @@ from __future__ import annotations
 import ast
 import re
 import warnings
-from typing import Any
 
 import pytest
 from sqlalchemy import text
@@ -85,6 +84,7 @@ from tests._alembic_harness import (
     run_alembic,
     upgrade_execute_calls,
 )
+from tests._planner_probe import explain, plan_text, prepared, top_buffers
 
 _REVISION_ID = "git_ref_events_default_branch_push_01"
 _REVISION_FILENAME = f"{_REVISION_ID}.py"
@@ -109,7 +109,7 @@ _HOT_REPO = "o/hot"
 _HOT_ADVANCES = (3, 2)
 # A seeded repo with about 430 default-branch advances in the window.
 _BUSY_REPO = "o/repo-10"
-# The two plans a bound read can get (see `_prepared`).
+# The two plans a bound read can get (see `prepared`).
 _CUSTOM = "force_custom_plan"
 _GENERIC = "force_generic_plan"
 _PLAN_MODES = (_CUSTOM, _GENERIC)
@@ -284,109 +284,32 @@ def _table_pages(engine: Engine) -> int:
         )
 
 
-def _prepared(
-    engine: Engine,
-    sql: str,
-    types: str,
-    args: str,
-    *,
-    plan_mode: str,
-    explain: str | None,
-) -> list[Any]:
-    """Run ``sql`` as a prepared statement under ``plan_cache_mode =
-    <plan_mode>``: its rows, or its ``EXPLAIN <explain>`` lines.
-
-    ``force_custom_plan`` plans it with its bound values, as coord runs its
-    read. ``force_generic_plan`` plans it without them, as a cached statement
-    can switch to.
-    """
-    assert plan_mode in _PLAN_MODES, plan_mode
-    with engine.connect() as conn:
-        tx = conn.begin()
-        try:
-            conn.execute(text(f"SET LOCAL plan_cache_mode = {plan_mode}"))
-            conn.exec_driver_sql(f"PREPARE gre_adv ({types}) AS {sql}")
-            prefix = "" if explain is None else f"EXPLAIN {explain}"
-            rows = conn.exec_driver_sql(f"{prefix} EXECUTE gre_adv ({args})").all()
-            conn.exec_driver_sql("DEALLOCATE gre_adv")
-            return list(rows)
-        finally:
-            tx.rollback()
-
-
 def _advance_plan(
     engine: Engine, repo: str, *, plan_mode: str = _GENERIC, analyze: bool = False
 ) -> str:
-    options = "(ANALYZE, BUFFERS)" if analyze else ""
-    rows = _prepared(
-        engine,
-        _ADVANCES,
-        "text[], timestamptz",
-        f"ARRAY['{repo}'], now() - interval '7 days'",
-        plan_mode=plan_mode,
-        explain=options,
+    return plan_text(
+        prepared(
+            engine,
+            sql=_ADVANCES,
+            types="text[], timestamptz",
+            args=f"ARRAY['{repo}'], now() - interval '7 days'",
+            plan_cache_mode=plan_mode,
+            explain_options="ANALYZE, BUFFERS" if analyze else "",
+        )
     )
-    return "\n".join(str(r[0]) for r in rows)
 
 
 def _advances(
     engine: Engine, repo: str, *, plan_mode: str = _GENERIC
 ) -> dict[str, tuple[int, int]]:
-    rows = _prepared(
+    rows = prepared(
         engine,
-        _ADVANCES,
-        "text[], timestamptz",
-        f"ARRAY['{repo}'], now() - interval '7 days'",
-        plan_mode=plan_mode,
-        explain=None,
+        sql=_ADVANCES,
+        types="text[], timestamptz",
+        args=f"ARRAY['{repo}'], now() - interval '7 days'",
+        plan_cache_mode=plan_mode,
     )
     return {str(r[0]): (int(r[1]), int(r[2])) for r in rows}
-
-
-def _explain(engine: Engine, sql: str, params: dict[str, Any]) -> str:
-    with engine.connect() as conn:
-        rows = conn.execute(text(f"EXPLAIN {sql}"), params).all()
-    return "\n".join(str(r[0]) for r in rows)
-
-
-def _plan_with_no_alternative(engine: Engine, sql: str, params: dict[str, Any]) -> str:
-    """The plan of a read when this index is the only droppable index left.
-
-    Every other droppable index goes, inside a transaction that is rolled back,
-    and a sequential scan is priced out. If the partial predicate can be proved
-    from the read's clauses the planner may name this index; if it cannot, no
-    cost can make it.
-    """
-    with engine.connect() as conn:
-        tx = conn.begin()
-        try:
-            others = conn.execute(
-                text(
-                    """
-                    SELECT i.indexrelid::regclass::text
-                      FROM pg_index i
-                     WHERE i.indrelid = 'coord.git_ref_events'::regclass
-                       AND i.indexrelid <> CAST(:idx AS regclass)
-                       AND NOT EXISTS (
-                           SELECT 1 FROM pg_constraint c WHERE c.conindid = i.indexrelid)
-                    """
-                ),
-                {"idx": f"coord.{_INDEX_NAME}"},
-            ).scalars()
-            for name in list(others):
-                conn.execute(text(f"DROP INDEX {name}"))
-            conn.execute(text("SET LOCAL enable_seqscan = off"))
-            rows = conn.execute(text(f"EXPLAIN {sql}"), params).all()
-            return "\n".join(str(r[0]) for r in rows)
-        finally:
-            tx.rollback()
-
-
-def _top_buffers(plan: str) -> int:
-    """The buffers the whole statement touched: the plan's first Buffers line."""
-    first = re.search(r"Buffers: shared(?: hit=(\d+))?(?: read=(\d+))?", plan)
-    assert first is not None, plan
-    return int(first.group(1) or 0) + int(first.group(2) or 0)
 
 
 def _drop_index_concurrently(engine: Engine) -> None:
@@ -532,7 +455,7 @@ def test_git_ref_events_default_branch_push_01_records_and_serves_advances() -> 
             assert _INDEX_NAME in plan, (
                 f"the advance read must plan on the index ({plan_mode}):\n{plan}"
             )
-            buffers = _top_buffers(plan)
+            buffers = top_buffers(plan)
             assert buffers * 4 < pages, (
                 f"the advance read ({plan_mode}) touched {buffers} buffers of a "
                 f"{pages}-page table: not index-bounded:\n{plan}"
@@ -542,7 +465,7 @@ def test_git_ref_events_default_branch_push_01_records_and_serves_advances() -> 
                 _HOT_REPO: _HOT_ADVANCES
             }, plan_mode
         # The Phase 4 claim's per-gate shape rides it and counts the same.
-        plan = _explain(engine, _CLAIM_ADVANCES, {"repo": _HOT_REPO})
+        plan = explain(engine, _CLAIM_ADVANCES, {"repo": _HOT_REPO})
         assert _INDEX_NAME in plan, f"the claim's advance read must plan on it:\n{plan}"
         with engine.connect() as conn:
             row = conn.execute(text(_CLAIM_ADVANCES), {"repo": _HOT_REPO}).one()
@@ -550,7 +473,9 @@ def test_git_ref_events_default_branch_push_01_records_and_serves_advances() -> 
 
         # 6. Sensitivity: a read that does not exclude deletes cannot prove the
         # predicate, so assertion 5 measures the predicate.
-        plan = _plan_with_no_alternative(engine, _DELETES_INCLUDED, {"repo": _HOT_REPO})
+        plan = explain(
+            engine, _DELETES_INCLUDED, {"repo": _HOT_REPO}, no_alternative=_INDEX_NAME
+        )
         assert _INDEX_NAME not in plan, (
             f"a read that keeps deletes must NOT match this partial index:\n{plan}"
         )

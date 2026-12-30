@@ -98,6 +98,7 @@ from tests._alembic_harness import (
     scalar,
     upgrade_execute_calls,
 )
+from tests._planner_probe import explain, plan_text, prepared, query, top_buffers
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "scripts" / "ci"))
@@ -610,89 +611,36 @@ def _seed(engine: Engine) -> int:
     return _BULK_ROWS // _MATCH_EVERY
 
 
-def _prepared(
+def _plan(
     engine: Engine,
-    *,
     sql: str,
-    params: str | None = None,
+    mode: str,
+    *,
+    options: str,
+    types: str | None = None,
     args: str | None = None,
-    plan_cache_mode: str,
-    explain: str | None,
-    no_alternative: bool = False,
-) -> list[tuple[object, ...]]:
-    """Run ``sql`` as a prepared statement under ``plan_cache_mode``.
+    no_alternative: str | None = None,
+) -> str:
+    """The plan of ``sql`` under ``mode``.
 
-    ``plan_cache_mode`` ``one_shot`` runs ``sql`` unprepared instead, which plans it
-    once with every value known: the custom-plan arm of a statement that binds no
-    parameter (a prepared one always plans generically).
-
-    ``explain`` is ``None`` to execute it, or the EXPLAIN options to plan it. With
-    ``no_alternative`` every other droppable index on the table goes and sequential
-    scans are priced out, inside a transaction that is rolled back: if the partial
-    predicate can be proved from the statement's clauses the plan names this index,
-    and if it cannot, no cost can make it.
+    ``one_shot`` runs ``sql`` unprepared, which plans it once with every value
+    known: the custom-plan arm of a statement that binds no parameter (a prepared
+    one always plans generically). Any other mode is a ``plan_cache_mode``.
     """
-    with engine.connect() as conn:
-        tx = conn.begin()
-        try:
-            conn.exec_driver_sql("DEALLOCATE ALL")
-            if no_alternative:
-                others = conn.execute(
-                    text(
-                        """
-                        SELECT i.indexrelid::regclass::text
-                          FROM pg_index i
-                         WHERE i.indrelid = 'coord.pr_events'::regclass
-                           AND i.indexrelid <> CAST(:idx AS regclass)
-                           AND NOT EXISTS (
-                               SELECT 1 FROM pg_constraint c
-                                WHERE c.conindid = i.indexrelid)
-                        """
-                    ),
-                    {"idx": f"coord.{_INDEX_NAME}"},
-                ).scalars()
-                for name in list(others):
-                    conn.exec_driver_sql(f"DROP INDEX {name}")
-                conn.exec_driver_sql("SET LOCAL enable_seqscan = off")
-            # SQLAlchemy hands psycopg2 an empty parameter mapping, so psycopg2
-            # treats `%` as a format marker: double it so the statement's
-            # `LIKE '...%'` reaches Postgres as written.
-            escaped = sql.replace("%", "%%")
-            prefix = f"EXPLAIN ({explain}) " if explain is not None else ""
-            if plan_cache_mode == "one_shot":
-                assert params is None and args is None, "a one-shot binds nothing"
-                return [
-                    tuple(r) for r in conn.exec_driver_sql(f"{prefix}{escaped}").all()
-                ]
-            conn.exec_driver_sql(f"SET LOCAL plan_cache_mode = {plan_cache_mode}")
-            signature = f"({params})" if params is not None else ""
-            conn.exec_driver_sql(f"PREPARE flake_count{signature} AS {escaped}")
-            call = f"({args})" if args is not None else ""
-            rows = [
-                tuple(r)
-                for r in conn.exec_driver_sql(
-                    f"{prefix}EXECUTE flake_count{call}"
-                ).all()
-            ]
-            conn.exec_driver_sql("DEALLOCATE flake_count")
-            return rows
-        finally:
-            tx.rollback()
-
-
-def _plan(rows: list[tuple[object, ...]]) -> str:
-    return "\n".join(str(r[0]) for r in rows)
-
-
-def _top_buffers(plan: str) -> int:
-    """The buffers the whole statement touched: the plan's first Buffers line."""
-    first = re.search(r"Buffers: shared(?: hit=(\d+))?(?: read=(\d+))?", plan)
-    assert first is not None, plan
-    return int(first.group(1) or 0) + int(first.group(2) or 0)
-
-
-def _index_is_valid(engine: Engine) -> bool:
-    return index_state(engine, _INDEX_NAME)[0]
+    if mode == "one_shot":
+        assert types is None and args is None, "a one-shot binds nothing"
+        return explain(engine, sql, options=options, no_alternative=no_alternative)
+    return plan_text(
+        prepared(
+            engine,
+            sql=sql,
+            types=types,
+            args=args,
+            plan_cache_mode=mode,
+            explain_options=options,
+            no_alternative=no_alternative,
+        )
+    )
 
 
 def _row_count(engine: Engine) -> int:
@@ -701,30 +649,21 @@ def _row_count(engine: Engine) -> int:
 
 def _statement_buffers(engine: Engine, mode: str) -> tuple[int, str]:
     """Buffers, and the plan, of the statement under ``mode``."""
-    plan = _plan(
-        _prepared(
-            engine,
-            sql=_FALSE_FLAKE_SQL,
-            plan_cache_mode=mode,
-            explain="ANALYZE, BUFFERS",
-        )
-    )
-    return _top_buffers(plan), plan
+    plan = _plan(engine, _FALSE_FLAKE_SQL, mode, options="ANALYZE, BUFFERS")
+    return top_buffers(plan), plan
 
 
 def _uses_index(
-    engine: Engine, sql: str, mode: str, params: str | None, args: str | None
+    engine: Engine, sql: str, mode: str, types: str | None, args: str | None
 ) -> tuple[bool, str]:
     plan = _plan(
-        _prepared(
-            engine,
-            sql=sql,
-            params=params,
-            args=args,
-            plan_cache_mode=mode,
-            explain="COSTS OFF",
-            no_alternative=True,
-        )
+        engine,
+        sql,
+        mode,
+        options="COSTS OFF",
+        types=types,
+        args=args,
+        no_alternative=_INDEX_NAME,
     )
     return _INDEX_NAME in plan, plan
 
@@ -754,7 +693,7 @@ def test_repair_flake_reasons_01_partial_idx_serves_the_acceptance_count() -> No
         # 5. Apply: valid, and exactly the definition the statement relies on.
         run_alembic(root, url, "upgrade", _REVISION_ID)
         assert index_exists(engine, _INDEX_NAME)
-        assert _index_is_valid(engine), (
+        assert index_state(engine, _INDEX_NAME)[0], (
             "a killed CONCURRENTLY build leaves an INVALID index that "
             "IF NOT EXISTS would skip on re-run; existence is not enough"
         )
@@ -764,12 +703,7 @@ def test_repair_flake_reasons_01_partial_idx_serves_the_acceptance_count() -> No
 
         # The statement's answer over this seed, so the plans below are measured
         # over rows it actually counts.
-        answer = _prepared(
-            engine,
-            sql=_FALSE_FLAKE_SQL,
-            plan_cache_mode="one_shot",
-            explain=None,
-        )
+        answer = [tuple(r) for r in query(engine, _FALSE_FLAKE_SQL)]
         assert answer == [(expected,)], answer
 
         for mode in _MODES:
@@ -808,17 +742,17 @@ def test_repair_flake_reasons_01_partial_idx_serves_the_acceptance_count() -> No
                 "'repair_decision'",
             ),
         )
-        for bound_sql, params, args in bound:
+        for bound_sql, types, args in bound:
             assert "$1" in bound_sql, bound_sql
             used, plan = _uses_index(
-                engine, bound_sql, "force_generic_plan", params, args
+                engine, bound_sql, "force_generic_plan", types, args
             )
             assert not used, (
                 f"a bound literal must NOT be provable against the partial "
                 f"predicate:\n{bound_sql}\n{plan}"
             )
             used, plan = _uses_index(
-                engine, bound_sql, "force_custom_plan", params, args
+                engine, bound_sql, "force_custom_plan", types, args
             )
             assert used, (
                 f"the instrument must see the index when the literal is known at "
@@ -845,7 +779,7 @@ def test_repair_flake_reasons_01_partial_idx_serves_the_acceptance_count() -> No
         oid_before = index_oid(engine, _INDEX_NAME)
         run_alembic(root, url, "stamp", _PARENT_REVISION_ID)
         run_alembic(root, url, "upgrade", _REVISION_ID)
-        assert _index_is_valid(engine), "a re-run must leave a VALID index"
+        assert index_state(engine, _INDEX_NAME)[0], "a re-run must leave a VALID index"
         assert index_oid(engine, _INDEX_NAME) == oid_before, (
             "a re-run must leave a VALID index untouched, not drop and rebuild it"
         )
@@ -858,7 +792,7 @@ def test_repair_flake_reasons_01_partial_idx_serves_the_acceptance_count() -> No
             invalidate_index(engine, _INDEX_NAME)
             run_alembic(root, url, "stamp", _PARENT_REVISION_ID)
             run_alembic(root, url, "upgrade", _REVISION_ID)
-            assert not _index_is_valid(engine), (
+            assert not index_state(engine, _INDEX_NAME)[0], (
                 "IF NOT EXISTS keeps an INVALID index and the upgrade reports success: "
                 "the post-deploy indisvalid read is the only thing that sees this"
             )
@@ -873,5 +807,5 @@ def test_repair_flake_reasons_01_partial_idx_serves_the_acceptance_count() -> No
         assert not index_exists(engine, _INDEX_NAME)
         assert _row_count(engine) == rows, "downgrade must not touch a row"
         run_alembic(root, url, "upgrade", _REVISION_ID)
-        assert _index_is_valid(engine), "re-applied index must be VALID"
+        assert index_state(engine, _INDEX_NAME)[0], "re-applied index must be VALID"
         assert index_definition(engine, _INDEX_NAME) == _EXPECTED_DEFINITION

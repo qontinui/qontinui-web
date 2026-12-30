@@ -104,6 +104,7 @@ from tests._alembic_harness import (
     run_alembic,
     upgrade_execute_calls,
 )
+from tests._planner_probe import plan_text, prepared, top_buffers
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "scripts" / "ci"))
@@ -479,81 +480,25 @@ def _seed(engine: Engine) -> set[tuple[str, int]]:
     }
 
 
-def _prepared(
-    engine: Engine,
-    *,
-    sql: str,
-    plan_cache_mode: str,
-    explain: str | None,
-    no_alternative: bool = False,
-) -> list[tuple[object, ...]]:
-    """Run ``sql`` as coord does, a prepared statement, under ``plan_cache_mode``.
-
-    ``explain`` is ``None`` to execute it, or the EXPLAIN options to plan it. With
-    ``no_alternative`` every other droppable index on ``coord.pr_events`` goes and
-    sequential scans are priced out, inside a transaction that is rolled back: if
-    the partial predicate can be proved from the statement's clauses the plan names
-    this index, and if it cannot, no cost can make it.
-    """
-    with engine.connect() as conn:
-        tx = conn.begin()
-        try:
-            conn.exec_driver_sql("DEALLOCATE ALL")
-            if no_alternative:
-                others = conn.execute(
-                    text(
-                        """
-                        SELECT i.indexrelid::regclass::text
-                          FROM pg_index i
-                         WHERE i.indrelid = 'coord.pr_events'::regclass
-                           AND i.indexrelid <> CAST(:idx AS regclass)
-                           AND NOT EXISTS (
-                               SELECT 1 FROM pg_constraint c
-                                WHERE c.conindid = i.indexrelid)
-                        """
-                    ),
-                    {"idx": f"coord.{_INDEX_NAME}"},
-                ).scalars()
-                for name in list(others):
-                    conn.exec_driver_sql(f"DROP INDEX {name}")
-                conn.exec_driver_sql("SET LOCAL enable_seqscan = off")
-            conn.exec_driver_sql(f"SET LOCAL plan_cache_mode = {plan_cache_mode}")
-            conn.exec_driver_sql(f"PREPARE open_prs({_LISTING_PARAMS}) AS {sql}")
-            prefix = f"EXPLAIN ({explain}) " if explain is not None else ""
-            rows = [
-                tuple(r)
-                for r in conn.exec_driver_sql(
-                    f"{prefix}EXECUTE open_prs({_LISTING_ARGS})"
-                ).all()
-            ]
-            conn.exec_driver_sql("DEALLOCATE open_prs")
-            return rows
-        finally:
-            tx.rollback()
-
-
 def _probe_plan(engine: Engine, mode: str, repo: str, pr: int, head: str) -> str:
     """The plan of one per-row probe, prepared and executed under ``mode``."""
-    with engine.connect() as conn:
-        tx = conn.begin()
-        try:
-            conn.exec_driver_sql("DEALLOCATE ALL")
-            conn.exec_driver_sql(f"SET LOCAL plan_cache_mode = {mode}")
-            conn.exec_driver_sql(f"PREPARE probe({_PROBE_PARAMS}) AS {_PROBE_SQL}")
-            args = ", ".join(
-                [
-                    "'" + repo.replace("'", "''") + "'",
-                    str(int(pr)),
-                    "'" + head.replace("'", "''") + "'",
-                ]
-            )
-            rows = conn.exec_driver_sql(
-                f"EXPLAIN (ANALYZE, BUFFERS) EXECUTE probe({args})"
-            ).all()
-            conn.exec_driver_sql("DEALLOCATE probe")
-            return "\n".join(str(r[0]) for r in rows)
-        finally:
-            tx.rollback()
+    args = ", ".join(
+        [
+            "'" + repo.replace("'", "''") + "'",
+            str(int(pr)),
+            "'" + head.replace("'", "''") + "'",
+        ]
+    )
+    return plan_text(
+        prepared(
+            engine,
+            sql=_PROBE_SQL,
+            types=_PROBE_PARAMS,
+            args=args,
+            plan_cache_mode=mode,
+            explain_options="ANALYZE, BUFFERS",
+        )
+    )
 
 
 def _index_cond(plan: str, index: str) -> str:
@@ -578,28 +523,19 @@ def _index_cond(plan: str, index: str) -> str:
     raise AssertionError(f"the plan does not scan {index}:\n{plan}")
 
 
-def _plan(rows: list[tuple[object, ...]]) -> str:
-    return "\n".join(str(r[0]) for r in rows)
-
-
-def _top_buffers(plan: str) -> int:
-    """The buffers the whole statement touched: the plan's first Buffers line."""
-    first = re.search(r"Buffers: shared(?: hit=(\d+))?(?: read=(\d+))?", plan)
-    assert first is not None, plan
-    return int(first.group(1) or 0) + int(first.group(2) or 0)
-
-
 def _listing_buffers(engine: Engine, mode: str) -> tuple[int, str]:
     """Buffers, and the plan, of the listing under ``mode``."""
-    plan = _plan(
-        _prepared(
+    plan = plan_text(
+        prepared(
             engine,
             sql=_LISTING_SQL,
+            types=_LISTING_PARAMS,
+            args=_LISTING_ARGS,
             plan_cache_mode=mode,
-            explain="ANALYZE, BUFFERS",
+            explain_options="ANALYZE, BUFFERS",
         )
     )
-    return _top_buffers(plan), plan
+    return top_buffers(plan), plan
 
 
 def _row_count(engine: Engine) -> int:
@@ -643,11 +579,12 @@ def test_coord_pr_events_phantom_close_head_idx_serves_the_not_exists() -> None:
         # over rows it actually returns.
         answer = {
             (str(r[0]), int(str(r[1])))
-            for r in _prepared(
+            for r in prepared(
                 engine,
                 sql=_LISTING_SQL,
+                types=_LISTING_PARAMS,
+                args=_LISTING_ARGS,
                 plan_cache_mode="force_custom_plan",
-                explain=None,
             )
         }
         assert answer == expected
@@ -689,26 +626,30 @@ def test_coord_pr_events_phantom_close_head_idx_serves_the_not_exists() -> None:
 
             # 8. Implication: the NOT EXISTS can use it with no alternative; a
             #    variant without the `closed` conjunct cannot.
-            plan = _plan(
-                _prepared(
+            plan = plan_text(
+                prepared(
                     engine,
                     sql=_LISTING_SQL,
+                    types=_LISTING_PARAMS,
+                    args=_LISTING_ARGS,
                     plan_cache_mode=mode,
-                    explain="COSTS OFF",
-                    no_alternative=True,
+                    explain_options="COSTS OFF",
+                    no_alternative=_INDEX_NAME,
                 )
             )
             assert _INDEX_NAME in plan, (
                 f"{mode}: the NOT EXISTS's predicate must imply the index "
                 f"predicate:\n{plan}"
             )
-            plan = _plan(
-                _prepared(
+            plan = plan_text(
+                prepared(
                     engine,
                     sql=_LISTING_NO_CLOSED_SQL,
+                    types=_LISTING_PARAMS,
+                    args=_LISTING_ARGS,
                     plan_cache_mode=mode,
-                    explain="COSTS OFF",
-                    no_alternative=True,
+                    explain_options="COSTS OFF",
+                    no_alternative=_INDEX_NAME,
                 )
             )
             assert _INDEX_NAME not in plan, (

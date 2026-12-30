@@ -46,14 +46,12 @@ non-default host:port).
 from __future__ import annotations
 
 import ast
-import contextlib
 import re
 from typing import Any
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
-from sqlalchemy.exc import DBAPIError
 
 from tests._alembic_harness import (
     admin_database_url,
@@ -68,6 +66,7 @@ from tests._alembic_harness import (
     run_alembic,
     upgrade_execute_calls,
 )
+from tests._planner_probe import explain, plan_text, prepared
 
 _REVISION_ID = "coord_second_tier_idx_01"
 _REVISION_FILENAME = "coord_second_tier_idx_01_land_check_errobs_indexes.py"
@@ -120,14 +119,12 @@ _RANK7_TWIN_PROBE = (
 )
 # Rank 9 as coord sends it TODAY (`api/ci_routes.rs` `latest_details_url`), with
 # `CHECK_RUN_NAME` bound as $2. Prepared, so the custom-vs-generic plan is explicit.
-_RANK9_PREPARED = (
-    "PREPARE rank9_today(text, text) AS "
+_RANK9_BOUND = (
     "SELECT details_url FROM coord.pr_check_runs "
     "WHERE repo = $1 AND details_url IS NOT NULL "
     "AND name IS DISTINCT FROM $2 "
     "ORDER BY updated_at DESC LIMIT 1"
 )
-_RANK9_EXECUTE = f"EXECUTE rank9_today('x', '{_CHECK_RUN_NAME}')"
 # Rank 9, with `CHECK_RUN_NAME` inlined as a literal (Phase 3's shape).
 _RANK9_PROBE = (
     "SELECT details_url FROM coord.pr_check_runs "
@@ -143,11 +140,11 @@ _RANK10_PROBE = (
     "ON true"
 )
 
-_PROBES: tuple[tuple[str, str, str, dict[str, Any]], ...] = (
-    ("coord.pr_events", _LAND_INDEX, _RANK7_PROBE, {"repo": _REPO}),
-    ("coord.pr_events", _LAND_INDEX, _RANK7_TWIN_PROBE, {}),
-    ("coord.pr_check_runs", _CHECK_INDEX, _RANK9_PROBE, {}),
-    ("coord.error_observations", _ERROBS_INDEX, _RANK10_PROBE, {}),
+_PROBES: tuple[tuple[str, str, dict[str, Any]], ...] = (
+    (_LAND_INDEX, _RANK7_PROBE, {"repo": _REPO}),
+    (_LAND_INDEX, _RANK7_TWIN_PROBE, {}),
+    (_CHECK_INDEX, _RANK9_PROBE, {}),
+    (_ERROBS_INDEX, _RANK10_PROBE, {}),
 )
 
 
@@ -287,53 +284,6 @@ def _analyze(engine: Engine) -> None:
             conn.execute(text(f"ANALYZE coord.{table}"))
 
 
-def _plan_with_no_alternative(
-    engine: Engine,
-    table: str,
-    index: str,
-    sql: str,
-    params: dict[str, Any],
-    prelude: tuple[str, ...] = (),
-    prepared: str | None = None,
-) -> str:
-    """The plan of a read when ``index`` is the only useful path the planner has.
-
-    Every other droppable index on ``table`` goes, inside a transaction that is rolled
-    back, and a sequential scan is priced out. If the partial predicate can be proved
-    from the read's clauses the plan names the index; if it cannot, no cost can make it.
-    """
-    with engine.connect() as conn:
-        tx = conn.begin()
-        try:
-            others = conn.execute(
-                text(
-                    """
-                    SELECT i.indexrelid::regclass::text
-                      FROM pg_index i
-                     WHERE i.indrelid = CAST(:tbl AS regclass)
-                       AND i.indexrelid <> CAST(:idx AS regclass)
-                       AND NOT EXISTS (
-                           SELECT 1 FROM pg_constraint c WHERE c.conindid = i.indexrelid)
-                    """
-                ),
-                {"tbl": table, "idx": f"coord.{index}"},
-            ).scalars()
-            for name in list(others):
-                conn.execute(text(f"DROP INDEX {name}"))
-            conn.execute(text("SET LOCAL enable_seqscan = off"))
-            for stmt in prelude:
-                conn.exec_driver_sql(stmt)
-            rows = conn.execute(text(f"EXPLAIN {sql}"), params).all()
-            return "\n".join(str(r[0]) for r in rows)
-        finally:
-            tx.rollback()
-            if prepared:
-                # PREPARE is session state, not transactional: drop it explicitly,
-                # without letting a failure here mask the original exception.
-                with contextlib.suppress(DBAPIError):
-                    conn.exec_driver_sql(f"DEALLOCATE {prepared}")
-
-
 def _row_counts(engine: Engine) -> tuple[int, int, int]:
     with engine.connect() as conn:
         counts = [
@@ -380,8 +330,8 @@ def test_coord_second_tier_idx_01_serves_the_three_reads() -> None:
         _analyze(engine)
 
         # 4. Each representative probe plans on its index.
-        for table, index, probe, params in _PROBES:
-            plan = _plan_with_no_alternative(engine, table, index, probe, params)
+        for index, probe, params in _PROBES:
+            plan = explain(engine, probe, params, no_alternative=index)
             assert index in plan, f"{index} must serve:\n{probe}\n{plan}"
 
         # 5. Sensitivity: the partial predicates are what is being proved.
@@ -389,16 +339,14 @@ def test_coord_second_tier_idx_01_serves_the_three_reads() -> None:
             "'coord_land') = 'coord_land'", "'coord_land') = 'github_merge'"
         )
         assert other_source != _RANK7_PROBE
-        plan = _plan_with_no_alternative(
-            engine, "coord.pr_events", _LAND_INDEX, other_source, {"repo": _REPO}
+        plan = explain(
+            engine, other_source, {"repo": _REPO}, no_alternative=_LAND_INDEX
         )
         assert _LAND_INDEX not in plan, (
             f"a read of another land source must NOT match the partial index:\n{plan}"
         )
         other_name = _RANK9_PROBE.replace(_CHECK_RUN_NAME, "some other check")
-        plan = _plan_with_no_alternative(
-            engine, "coord.pr_check_runs", _CHECK_INDEX, other_name, {}
-        )
+        plan = explain(engine, other_name, no_alternative=_CHECK_INDEX)
         assert _CHECK_INDEX not in plan, (
             f"a read excluding another check name must NOT match the index:\n{plan}"
         )
@@ -406,26 +354,30 @@ def test_coord_second_tier_idx_01_serves_the_three_reads() -> None:
         # 5b. Rank 9 as coord sends it today, with the gate name BOUND as $2: a
         # custom plan folds $2 and proves the partial predicate; a generic plan
         # cannot, which is why Phase 3 inlines the literal.
-        custom = _plan_with_no_alternative(
-            engine,
-            "coord.pr_check_runs",
-            _CHECK_INDEX,
-            _RANK9_EXECUTE,
-            {},
-            prelude=("SET LOCAL plan_cache_mode = force_custom_plan", _RANK9_PREPARED),
-            prepared="rank9_today",
+        custom = plan_text(
+            prepared(
+                engine,
+                sql=_RANK9_BOUND,
+                types="text, text",
+                args=f"'x', '{_CHECK_RUN_NAME}'",
+                plan_cache_mode="force_custom_plan",
+                explain_options="",
+                no_alternative=_CHECK_INDEX,
+            )
         )
         assert _CHECK_INDEX in custom, (
             f"a custom plan of coord's bound-$2 read must use the index:\n{custom}"
         )
-        generic = _plan_with_no_alternative(
-            engine,
-            "coord.pr_check_runs",
-            _CHECK_INDEX,
-            _RANK9_EXECUTE,
-            {},
-            prelude=("SET LOCAL plan_cache_mode = force_generic_plan", _RANK9_PREPARED),
-            prepared="rank9_today",
+        generic = plan_text(
+            prepared(
+                engine,
+                sql=_RANK9_BOUND,
+                types="text, text",
+                args=f"'x', '{_CHECK_RUN_NAME}'",
+                plan_cache_mode="force_generic_plan",
+                explain_options="",
+                no_alternative=_CHECK_INDEX,
+            )
         )
         assert _CHECK_INDEX not in generic, (
             f"a generic plan cannot prove the predicate from a bound $2:\n{generic}"

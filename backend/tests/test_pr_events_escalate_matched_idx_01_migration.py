@@ -105,6 +105,7 @@ from tests._alembic_harness import (
     table_indexes,
     upgrade_execute_calls,
 )
+from tests._planner_probe import plan_text, prepared, top_buffers
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "scripts" / "ci"))
@@ -503,88 +504,17 @@ def _vacuum_analyze(engine: Engine) -> None:
         conn.execute(text("ANALYZE coord.repo_branches"))
 
 
-def _prepared(
-    engine: Engine,
-    *,
-    sql: str,
-    params: str | None,
-    args: str | None,
-    plan_cache_mode: str,
-    explain: str | None,
-    no_alternative: bool = False,
-) -> list[tuple[object, ...]]:
-    """Run ``sql`` as coord does, as a prepared statement, under ``plan_cache_mode``.
-
-    ``explain`` is ``None`` to execute the statement, or the EXPLAIN options to
-    plan it. With ``no_alternative``, every other droppable index on the table is
-    dropped and sequential scans are priced out, inside a transaction that is
-    rolled back. Then the plan names this index if the partial predicate can be
-    proved from the statement's clauses, and no cost can make it name the index
-    if it cannot.
-    """
-    with engine.connect() as conn:
-        tx = conn.begin()
-        try:
-            conn.exec_driver_sql("DEALLOCATE ALL")
-            if no_alternative:
-                others = conn.execute(
-                    text(
-                        """
-                        SELECT i.indexrelid::regclass::text
-                          FROM pg_index i
-                         WHERE i.indrelid = 'coord.pr_events'::regclass
-                           AND i.indexrelid <> CAST(:idx AS regclass)
-                           AND NOT EXISTS (
-                               SELECT 1 FROM pg_constraint c
-                                WHERE c.conindid = i.indexrelid)
-                        """
-                    ),
-                    {"idx": f"coord.{_INDEX_NAME}"},
-                ).scalars()
-                for name in list(others):
-                    conn.exec_driver_sql(f"DROP INDEX {name}")
-                conn.exec_driver_sql("SET LOCAL enable_seqscan = off")
-            conn.exec_driver_sql(f"SET LOCAL plan_cache_mode = {plan_cache_mode}")
-            signature = f"({params})" if params is not None else ""
-            conn.exec_driver_sql(f"PREPARE escalate_read{signature} AS {sql}")
-            prefix = f"EXPLAIN ({explain}) " if explain is not None else ""
-            arguments = f"({args})" if args is not None else ""
-            rows = [
-                tuple(r)
-                for r in conn.exec_driver_sql(
-                    f"{prefix}EXECUTE escalate_read{arguments}"
-                ).all()
-            ]
-            conn.exec_driver_sql("DEALLOCATE escalate_read")
-            return rows
-        finally:
-            tx.rollback()
-
-
-def _plan(rows: list[tuple[object, ...]]) -> str:
-    return "\n".join(str(r[0]) for r in rows)
-
-
-def _top_buffers(plan: str) -> int:
-    """The buffers the whole statement touched: the plan's first Buffers line."""
-    first = re.search(r"Buffers: shared(?: hit=(\d+))?(?: read=(\d+))?", plan)
-    assert first is not None, plan
-    return int(first.group(1) or 0) + int(first.group(2) or 0)
-
-
 def _escalate_read_cost(engine: Engine) -> tuple[int, str]:
     """Buffers, and the plan, of coord's ``escalate_prs`` read."""
-    plan = _plan(
-        _prepared(
+    plan = plan_text(
+        prepared(
             engine,
             sql=_ESCALATE_PRS_READ,
-            params=None,
-            args=None,
             plan_cache_mode="force_custom_plan",
-            explain="ANALYZE, BUFFERS",
+            explain_options="ANALYZE, BUFFERS",
         )
     )
-    return _top_buffers(plan), plan
+    return top_buffers(plan), plan
 
 
 def _forced_plan(
@@ -595,15 +525,15 @@ def _forced_plan(
     params: str | None = None,
     args: str | None = None,
 ) -> str:
-    return _plan(
-        _prepared(
+    return plan_text(
+        prepared(
             engine,
             sql=sql,
-            params=params,
+            types=params,
             args=args,
             plan_cache_mode=mode,
-            explain="COSTS OFF",
-            no_alternative=True,
+            explain_options="COSTS OFF",
+            no_alternative=_INDEX_NAME,
         )
     )
 
@@ -666,24 +596,23 @@ def test_pr_events_escalate_matched_idx_01_serves_detector_3() -> None:
         for mode in _MODES:
             answer = {
                 (cast(str, r[0]), cast(int, r[1]))
-                for r in _prepared(
+                for r in prepared(
                     engine,
                     sql=_ESCALATE_BLOCKED_DWELL_SQL,
-                    params="text",
+                    types="text",
                     args=f"'{_DWELL_SECS}'",
                     plan_cache_mode=mode,
-                    explain=None,
                 )
             }
             assert answer == expected, f"{mode}: {sorted(answer)}"
-            plan = _plan(
-                _prepared(
+            plan = plan_text(
+                prepared(
                     engine,
                     sql=_ESCALATE_BLOCKED_DWELL_SQL,
-                    params="text",
+                    types="text",
                     args=f"'{_DWELL_SECS}'",
                     plan_cache_mode=mode,
-                    explain="ANALYZE, BUFFERS",
+                    explain_options="ANALYZE, BUFFERS",
                 )
             )
             assert _INDEX_NAME in plan, (

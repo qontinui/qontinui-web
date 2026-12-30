@@ -76,6 +76,7 @@ from tests._alembic_harness import (
     run_alembic,
     upgrade_execute_calls,
 )
+from tests._planner_probe import explain, top_buffers
 
 _REVISION_ID = "coord_pr_events_merged_repo_created_idx"
 _PARENT_REVISION_ID = "agent_action_exceptions_01_create"
@@ -193,52 +194,6 @@ def _cutoff(engine: Engine) -> str:
         )
 
 
-def _explain(engine: Engine, sql: str, params: dict[str, Any]) -> str:
-    with engine.connect() as conn:
-        rows = conn.execute(text(f"EXPLAIN (ANALYZE, BUFFERS) {sql}"), params).all()
-    return "\n".join(str(r[0]) for r in rows)
-
-
-def _plan_with_no_alternative(engine: Engine, sql: str, params: dict[str, Any]) -> str:
-    """The plan when this index is the only index the planner has.
-
-    Every other droppable index goes, inside a transaction that is rolled back,
-    and a sequential scan is priced out. If the partial predicate can be proved
-    from the read's clauses the plan names this index; if it cannot, no cost can
-    make it.
-    """
-    with engine.connect() as conn:
-        tx = conn.begin()
-        try:
-            others = conn.execute(
-                text(
-                    """
-                    SELECT i.indexrelid::regclass::text
-                      FROM pg_index i
-                     WHERE i.indrelid = 'coord.pr_events'::regclass
-                       AND i.indexrelid <> CAST(:idx AS regclass)
-                       AND NOT EXISTS (
-                           SELECT 1 FROM pg_constraint c WHERE c.conindid = i.indexrelid)
-                    """
-                ),
-                {"idx": f"coord.{_INDEX_NAME}"},
-            ).scalars()
-            for name in list(others):
-                conn.execute(text(f"DROP INDEX {name}"))
-            conn.execute(text("SET LOCAL enable_seqscan = off"))
-            rows = conn.execute(text(f"EXPLAIN {sql}"), params).all()
-            return "\n".join(str(r[0]) for r in rows)
-        finally:
-            tx.rollback()
-
-
-def _top_buffers(plan: str) -> int:
-    """The buffers the whole statement touched: the plan's first Buffers line."""
-    first = re.search(r"Buffers: shared(?: hit=(\d+))?(?: read=(\d+))?", plan)
-    assert first is not None, plan
-    return int(first.group(1) or 0) + int(first.group(2) or 0)
-
-
 def _row_count(engine: Engine) -> int:
     with engine.connect() as conn:
         return int(
@@ -327,7 +282,9 @@ def test_coord_pr_events_merged_repo_created_idx_serves_win_ev() -> None:
         assert not index_exists(engine, _INDEX_NAME)
         merged = _seed(engine)
         params = {**_PARAMS, "cutoff": _cutoff(engine)}
-        baseline = _top_buffers(_explain(engine, _WIN_EV, params))
+        baseline = top_buffers(
+            explain(engine, _WIN_EV, params, options="ANALYZE, BUFFERS")
+        )
 
         # 3. Apply: valid, and exactly the definition win_ev relies on.
         run_alembic(root, url, "upgrade", _REVISION_ID)
@@ -342,12 +299,12 @@ def test_coord_pr_events_merged_repo_created_idx_serves_win_ev() -> None:
 
         # 4. With every index present, win_ev chooses this one, and it reads
         #    about the merged rows rather than the window's events.
-        plan = _explain(engine, _WIN_EV, params)
+        plan = explain(engine, _WIN_EV, params, options="ANALYZE, BUFFERS")
         assert _INDEX_NAME in plan, f"win_ev must ride the merged index:\n{plan}"
         with engine.connect() as conn:
             found = conn.execute(text(_WIN_EV), params).all()
         assert len(found) == merged, (len(found), merged)
-        buffers = _top_buffers(plan)
+        buffers = top_buffers(plan)
         assert buffers < merged + 20, (
             f"{buffers} buffers for {merged} merged rows: win_ev is not reading "
             f"only merged events:\n{plan}"
@@ -361,11 +318,11 @@ def test_coord_pr_events_merged_repo_created_idx_serves_win_ev() -> None:
 
         # 5. Implication: win_ev can use it with no alternative; a read whose
         #    merged filter differs cannot.
-        plan = _plan_with_no_alternative(engine, _WIN_EV, params)
+        plan = explain(engine, _WIN_EV, params, no_alternative=_INDEX_NAME)
         assert _INDEX_NAME in plan, (
             f"win_ev's predicate must imply the index predicate:\n{plan}"
         )
-        plan = _plan_with_no_alternative(engine, _NOT_IMPLIED, params)
+        plan = explain(engine, _NOT_IMPLIED, params, no_alternative=_INDEX_NAME)
         assert _INDEX_NAME not in plan, (
             f"a lower-case state_change arm must NOT match this partial index:\n{plan}"
         )

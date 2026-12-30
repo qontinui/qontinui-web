@@ -60,10 +60,16 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     ephemeral_database,
+    index_definition,
     index_exists,
+    index_oid,
+    index_state,
+    invalidate_index,
+    is_superuser,
     run_alembic,
     upgrade_execute_calls,
 )
+from tests._planner_probe import explain, top_buffers
 
 _REVISION_ID = "pr_events_mergeability_head_idx_01"
 _PARENT_REVISION_ID = "ci_job_res_02"
@@ -222,96 +228,6 @@ def _seed(engine: Engine) -> dict[str, list[Any]]:
     }
 
 
-def _explain(engine: Engine, sql: str, params: dict[str, Any]) -> str:
-    with engine.connect() as conn:
-        rows = conn.execute(text(f"EXPLAIN (ANALYZE, BUFFERS) {sql}"), params).all()
-    return "\n".join(str(r[0]) for r in rows)
-
-
-def _plan_with_no_alternative(engine: Engine, sql: str, params: dict[str, Any]) -> str:
-    """The plan of a read when this index is the only useful path the planner has.
-
-    Cost decides between usable indexes, and on a small table a read can stay off this
-    one while still being able to use it. So every other droppable index goes, inside a
-    transaction that is rolled back, and a sequential scan is priced out. If the partial
-    predicate can be proved from the read's clauses the plan names this index, and if it
-    cannot, no cost can make it.
-    """
-    with engine.connect() as conn:
-        tx = conn.begin()
-        try:
-            others = conn.execute(
-                text(
-                    """
-                    SELECT i.indexrelid::regclass::text
-                      FROM pg_index i
-                     WHERE i.indrelid = 'coord.pr_events'::regclass
-                       AND i.indexrelid <> CAST(:idx AS regclass)
-                       AND NOT EXISTS (
-                           SELECT 1 FROM pg_constraint c WHERE c.conindid = i.indexrelid)
-                    """
-                ),
-                {"idx": f"coord.{_INDEX_NAME}"},
-            ).scalars()
-            for name in list(others):
-                conn.execute(text(f"DROP INDEX {name}"))
-            conn.execute(text("SET LOCAL enable_seqscan = off"))
-            rows = conn.execute(text(f"EXPLAIN {sql}"), params).all()
-            return "\n".join(str(r[0]) for r in rows)
-        finally:
-            tx.rollback()
-
-
-def _top_buffers(plan: str) -> int:
-    """The buffers the whole statement touched: the plan's first Buffers line."""
-    first = re.search(r"Buffers: shared(?: hit=(\d+))?(?: read=(\d+))?", plan)
-    assert first is not None, plan
-    return int(first.group(1) or 0) + int(first.group(2) or 0)
-
-
-def _index_is_valid(engine: Engine) -> bool:
-    with engine.connect() as conn:
-        return bool(
-            conn.execute(
-                text(
-                    """
-                    SELECT i.indisvalid FROM pg_index i
-                      JOIN pg_class c ON c.oid = i.indexrelid
-                     WHERE c.relname = :idx
-                    """
-                ),
-                {"idx": _INDEX_NAME},
-            ).scalar_one()
-        )
-
-
-def _index_definition(engine: Engine) -> str:
-    with engine.connect() as conn:
-        return str(
-            conn.execute(
-                text(f"SELECT pg_get_indexdef('coord.{_INDEX_NAME}'::regclass)")
-            ).scalar_one()
-        )
-
-
-def _index_oid(engine: Engine) -> int:
-    with engine.connect() as conn:
-        return int(
-            conn.execute(
-                text(f"SELECT 'coord.{_INDEX_NAME}'::regclass::oid")
-            ).scalar_one()
-        )
-
-
-def _is_superuser(engine: Engine) -> bool:
-    with engine.connect() as conn:
-        return bool(
-            conn.execute(
-                text("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
-            ).scalar_one()
-        )
-
-
 def _row_count(engine: Engine) -> int:
     with engine.connect() as conn:
         return int(
@@ -395,20 +311,20 @@ def test_pr_events_mergeability_head_idx_01_serves_the_conflict_clock() -> None:
         # 3. Apply: valid, and exactly the definition the probes rely on.
         run_alembic(root, url, "upgrade", _REVISION_ID)
         assert index_exists(engine, _INDEX_NAME)
-        assert _index_is_valid(engine), (
+        assert index_state(engine, _INDEX_NAME)[0], (
             "a killed CONCURRENTLY build leaves an INVALID index that "
             "IF NOT EXISTS would skip on re-run; existence is not enough"
         )
-        assert _index_definition(engine) == _EXPECTED_DEFINITION
+        assert index_definition(engine, _INDEX_NAME) == _EXPECTED_DEFINITION
         with engine.begin() as conn:
             conn.execute(text("ANALYZE coord.pr_events"))
 
         # 4. Both probes ride it, and it is what makes them cheap.
-        plan = _explain(engine, _PROBES, targets)
+        plan = explain(engine, _PROBES, targets, options="ANALYZE, BUFFERS")
         assert plan.count(_INDEX_NAME) == 2, (
             f"both probes of the clock must ride the index:\n{plan}"
         )
-        buffers = _top_buffers(plan)
+        buffers = top_buffers(plan)
         assert buffers < 40 * len(targets["prs"]), (
             f"{buffers} buffers for {len(targets['prs'])} PRs: the probes are not "
             f"index-bounded:\n{plan}"
@@ -416,22 +332,25 @@ def test_pr_events_mergeability_head_idx_01_serves_the_conflict_clock() -> None:
 
         # A strand's length must not show. The newest clear on this head is its oldest
         # row, so a key with `created_at` ahead of the evidence walks all 6,000 entries.
-        plan = _explain(
+        plan = explain(
             engine,
             _PROBES,
             {"repos": [_REPO], "prs": [_LONG_PR], "heads": [_LONG_HEAD]},
+            options="ANALYZE, BUFFERS",
         )
-        long_buffers = _top_buffers(plan)
+        long_buffers = top_buffers(plan)
         assert long_buffers < 40, (
             f"{long_buffers} buffers for one PR of 6,000 observations: the cost grows "
             f"with the strand:\n{plan}"
         )
 
         # The instrument below can see this index when a read can use it...
-        assert _INDEX_NAME in _plan_with_no_alternative(engine, _PROBES, targets)
+        assert _INDEX_NAME in explain(
+            engine, _PROBES, targets, no_alternative=_INDEX_NAME
+        )
 
         # ...and the reader a running coord build already has cannot move onto it.
-        plan = _plan_with_no_alternative(engine, _DELTA, targets)
+        plan = explain(engine, _DELTA, targets, no_alternative=_INDEX_NAME)
         assert _INDEX_NAME not in plan, (
             f"coord's delta read must not be able to use this index, or it reads every "
             f"entry of each head:\n{plan}"
@@ -447,17 +366,17 @@ def test_pr_events_mergeability_head_idx_01_serves_the_conflict_clock() -> None:
                AND {_CONFLICTING}
              ORDER BY e.created_at LIMIT 1
         """
-        plan = _plan_with_no_alternative(engine, other_kind, {"repo": _REPO})
+        plan = explain(engine, other_kind, {"repo": _REPO}, no_alternative=_INDEX_NAME)
         assert _INDEX_NAME not in plan, (
             f"another event kind must NOT match this partial index:\n{plan}"
         )
 
         # 6. A re-run leaves the VALID index untouched...
-        oid_before = _index_oid(engine)
+        oid_before = index_oid(engine, _INDEX_NAME)
         run_alembic(root, url, "stamp", _PARENT_REVISION_ID)
         run_alembic(root, url, "upgrade", _REVISION_ID)
-        assert _index_is_valid(engine), "a re-run must leave a VALID index"
-        assert _index_oid(engine) == oid_before, (
+        assert index_state(engine, _INDEX_NAME)[0], "a re-run must leave a VALID index"
+        assert index_oid(engine, _INDEX_NAME) == oid_before, (
             "a re-run must leave a VALID index untouched, not drop and rebuild it"
         )
 
@@ -465,20 +384,11 @@ def test_pr_events_mergeability_head_idx_01_serves_the_conflict_clock() -> None:
         # tells a reader to check `indisvalid` after the deploy. Marking the index
         # INVALID takes a superuser, which CI's database role is; elsewhere this step is
         # skipped and the rest still runs.
-        if _is_superuser(engine):
-            with engine.begin() as conn:
-                conn.execute(
-                    text(
-                        """
-                        UPDATE pg_index SET indisvalid = false
-                         WHERE indexrelid = CAST(:idx AS regclass)
-                        """
-                    ),
-                    {"idx": f"coord.{_INDEX_NAME}"},
-                )
+        if is_superuser(engine):
+            invalidate_index(engine, _INDEX_NAME)
             run_alembic(root, url, "stamp", _PARENT_REVISION_ID)
             run_alembic(root, url, "upgrade", _REVISION_ID)
-            assert not _index_is_valid(engine), (
+            assert not index_state(engine, _INDEX_NAME)[0], (
                 "IF NOT EXISTS keeps an INVALID index and the upgrade reports success: "
                 "the post-deploy indisvalid read is the only thing that sees this"
             )
@@ -493,4 +403,4 @@ def test_pr_events_mergeability_head_idx_01_serves_the_conflict_clock() -> None:
         assert not index_exists(engine, _INDEX_NAME)
         assert _row_count(engine) == rows, "downgrade must not touch a row"
         run_alembic(root, url, "upgrade", _REVISION_ID)
-        assert _index_is_valid(engine), "re-applied index must be VALID"
+        assert index_state(engine, _INDEX_NAME)[0], "re-applied index must be VALID"

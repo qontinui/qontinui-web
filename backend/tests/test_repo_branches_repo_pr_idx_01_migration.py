@@ -39,7 +39,6 @@ from __future__ import annotations
 import ast
 import re
 import warnings
-from typing import Any
 
 import pytest
 from sqlalchemy import text
@@ -59,6 +58,7 @@ from tests._alembic_harness import (
     run_alembic,
     upgrade_execute_calls,
 )
+from tests._planner_probe import explain, plan_text, prepared, top_buffers
 
 _REVISION_ID = "repo_branches_repo_pr_idx_01"
 _PARENT_REVISION_ID = "sess_tenant_01_defaults_and_activity"
@@ -205,73 +205,6 @@ def _seed(engine: Engine) -> None:
         conn.execute(text("ANALYZE coord.displaced_pr_rows"))
 
 
-def _explain(
-    engine: Engine, sql: str, params: dict[str, Any], *, analyze: bool = False
-) -> str:
-    options = "(ANALYZE, BUFFERS) " if analyze else ""
-    with engine.connect() as conn:
-        rows = conn.execute(text(f"EXPLAIN {options}{sql}"), params).all()
-    return "\n".join(str(r[0]) for r in rows)
-
-
-def _explain_generic(
-    engine: Engine, sql: str, types: str, args: str, *, analyze: bool = False
-) -> str:
-    """The generic plan of a prepared statement, as coord's bound reads reuse it."""
-    with engine.connect() as conn:
-        tx = conn.begin()
-        try:
-            conn.execute(text("SET LOCAL plan_cache_mode = force_generic_plan"))
-            conn.exec_driver_sql(f"PREPARE rbidx ({types}) AS {sql}")
-            options = "(ANALYZE, BUFFERS) " if analyze else ""
-            rows = conn.exec_driver_sql(
-                f"EXPLAIN {options}EXECUTE rbidx ({args})"
-            ).all()
-            conn.exec_driver_sql("DEALLOCATE rbidx")
-            return "\n".join(str(r[0]) for r in rows)
-        finally:
-            tx.rollback()
-
-
-def _plan_with_no_alternative(engine: Engine, sql: str, params: dict[str, Any]) -> str:
-    """The plan of a read when this index is the only droppable index left.
-
-    Every other droppable index goes, inside a transaction that is rolled back, and a
-    sequential scan is priced out. If the partial predicate can be proved from the
-    read's clauses the planner may name this index; if it cannot, no cost can make it.
-    """
-    with engine.connect() as conn:
-        tx = conn.begin()
-        try:
-            others = conn.execute(
-                text(
-                    """
-                    SELECT i.indexrelid::regclass::text
-                      FROM pg_index i
-                     WHERE i.indrelid = 'coord.repo_branches'::regclass
-                       AND i.indexrelid <> CAST(:idx AS regclass)
-                       AND NOT EXISTS (
-                           SELECT 1 FROM pg_constraint c WHERE c.conindid = i.indexrelid)
-                    """
-                ),
-                {"idx": f"coord.{_INDEX_NAME}"},
-            ).scalars()
-            for name in list(others):
-                conn.execute(text(f"DROP INDEX {name}"))
-            conn.execute(text("SET LOCAL enable_seqscan = off"))
-            rows = conn.execute(text(f"EXPLAIN {sql}"), params).all()
-            return "\n".join(str(r[0]) for r in rows)
-        finally:
-            tx.rollback()
-
-
-def _top_buffers(plan: str) -> int:
-    """The buffers the whole statement touched: the plan's first Buffers line."""
-    first = re.search(r"Buffers: shared(?: hit=(\d+))?(?: read=(\d+))?", plan)
-    assert first is not None, plan
-    return int(first.group(1) or 0) + int(first.group(2) or 0)
-
-
 def _row_count(engine: Engine) -> int:
     with engine.connect() as conn:
         return int(
@@ -350,8 +283,8 @@ def test_repo_branches_repo_pr_idx_01_serves_the_pr_reads() -> None:
         # Before: the per-citation probe can narrow only by `repo` (the primary key's
         # prefix), so it reads every row of the repo. Measured for comparison below.
         targets = {"repos": [_HOT_REPO] * 3, "prs": [7, 1201, 2499]}
-        buffers_before = _top_buffers(
-            _explain(engine, _REALIZATIONS_LATERAL, targets, analyze=True)
+        buffers_before = top_buffers(
+            explain(engine, _REALIZATIONS_LATERAL, targets, options="ANALYZE, BUFFERS")
         )
 
         # 3. Apply: valid, and exactly the definition the reads rely on.
@@ -381,21 +314,32 @@ def test_repo_branches_repo_pr_idx_01_serves_the_pr_reads() -> None:
                 f"'{_HOT_REPO}', ARRAY[7, 51, 1201, 2499]",
             ),
         ):
-            plan = _explain_generic(engine, sql, types, args, analyze=True)
+            plan = plan_text(
+                prepared(
+                    engine,
+                    sql=sql,
+                    types=types,
+                    args=args,
+                    plan_cache_mode="force_generic_plan",
+                    explain_options="ANALYZE, BUFFERS",
+                )
+            )
             assert _INDEX_NAME in plan, f"{name} must plan on the index:\n{plan}"
-            buffers = _top_buffers(plan)
+            buffers = top_buffers(plan)
             assert buffers < 40, (
                 f"{name} touched {buffers} buffers: not index-bounded:\n{plan}"
             )
 
         # The realizations row source as a per-citation LATERAL probe rides it, both
         # halves' anti-joins included, and its cost is a few pages per citation.
-        plan = _explain(engine, _REALIZATIONS_LATERAL, targets, analyze=True)
+        plan = explain(
+            engine, _REALIZATIONS_LATERAL, targets, options="ANALYZE, BUFFERS"
+        )
         assert plan.count(_INDEX_NAME) >= 2, (
             f"the live half and the archive half's anti-join must both probe the "
             f"index:\n{plan}"
         )
-        buffers = _top_buffers(plan)
+        buffers = top_buffers(plan)
         assert buffers < 20 * len(targets["prs"]), (
             f"{buffers} buffers for {len(targets['prs'])} citations: the LATERAL "
             f"probe is not index-bounded:\n{plan}"
@@ -411,7 +355,9 @@ def test_repo_branches_repo_pr_idx_01_serves_the_pr_reads() -> None:
         # to the LATERAL shape for, after reading EXPLAIN on production.
 
         # 5. Sensitivity: a read with no pr_number clause cannot prove the predicate.
-        plan = _plan_with_no_alternative(engine, _REPO_ONLY, {"repo": _HOT_REPO})
+        plan = explain(
+            engine, _REPO_ONLY, {"repo": _HOT_REPO}, no_alternative=_INDEX_NAME
+        )
         assert _INDEX_NAME not in plan, (
             f"a read with no pr_number clause must NOT match this partial index:\n{plan}"
         )

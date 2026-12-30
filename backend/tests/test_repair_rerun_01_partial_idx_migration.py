@@ -93,12 +93,18 @@ from tests._alembic_harness import (
     backend_root,
     can_connect,
     ephemeral_database,
+    index_definition,
     index_exists,
+    index_oid,
+    index_state,
+    invalidate_index,
+    is_superuser,
     load_revision_module,
     run_alembic,
     scalar,
     upgrade_execute_calls,
 )
+from tests._planner_probe import plan_text, prepared, top_buffers
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "scripts" / "ci"))
@@ -398,119 +404,23 @@ def _array_literals(repos: list[str], prs: list[int]) -> str:
     return f"ARRAY[{repo_items}]::text[], ARRAY[{pr_items}]::int[]"
 
 
-def _prepared(
-    engine: Engine,
-    *,
-    sql: str,
-    params: str,
-    args: str,
-    plan_cache_mode: str,
-    explain: str | None,
-    no_alternative: bool = False,
-) -> list[tuple[object, ...]]:
-    """Run ``sql`` as coord does, a prepared statement, under ``plan_cache_mode``.
-
-    ``explain`` is ``None`` to execute it, or the EXPLAIN options to plan it. With
-    ``no_alternative`` every other droppable index on the table goes and sequential
-    scans are priced out, inside a transaction that is rolled back: if the partial
-    predicate can be proved from the statement's clauses the plan names this index,
-    and if it cannot, no cost can make it.
-    """
-    with engine.connect() as conn:
-        tx = conn.begin()
-        try:
-            conn.exec_driver_sql("DEALLOCATE ALL")
-            if no_alternative:
-                others = conn.execute(
-                    text(
-                        """
-                        SELECT i.indexrelid::regclass::text
-                          FROM pg_index i
-                         WHERE i.indrelid = 'coord.pr_events'::regclass
-                           AND i.indexrelid <> CAST(:idx AS regclass)
-                           AND NOT EXISTS (
-                               SELECT 1 FROM pg_constraint c
-                                WHERE c.conindid = i.indexrelid)
-                        """
-                    ),
-                    {"idx": f"coord.{_INDEX_NAME}"},
-                ).scalars()
-                for name in list(others):
-                    conn.exec_driver_sql(f"DROP INDEX {name}")
-                conn.exec_driver_sql("SET LOCAL enable_seqscan = off")
-            conn.exec_driver_sql(f"SET LOCAL plan_cache_mode = {plan_cache_mode}")
-            conn.exec_driver_sql(f"PREPARE reruns_spent({params}) AS {sql}")
-            prefix = f"EXPLAIN ({explain}) " if explain is not None else ""
-            rows = [
-                tuple(r)
-                for r in conn.exec_driver_sql(
-                    f"{prefix}EXECUTE reruns_spent({args})"
-                ).all()
-            ]
-            conn.exec_driver_sql("DEALLOCATE reruns_spent")
-            return rows
-        finally:
-            tx.rollback()
-
-
-def _plan(rows: list[tuple[object, ...]]) -> str:
-    return "\n".join(str(r[0]) for r in rows)
-
-
-def _top_buffers(plan: str) -> int:
-    """The buffers the whole statement touched: the plan's first Buffers line."""
-    first = re.search(r"Buffers: shared(?: hit=(\d+))?(?: read=(\d+))?", plan)
-    assert first is not None, plan
-    return int(first.group(1) or 0) + int(first.group(2) or 0)
-
-
-def _index_is_valid(engine: Engine) -> bool:
-    return bool(
-        scalar(
-            engine,
-            """
-            SELECT i.indisvalid FROM pg_index i
-              JOIN pg_class c ON c.oid = i.indexrelid
-             WHERE c.relname = :idx
-            """,
-            idx=_INDEX_NAME,
-        )
-    )
-
-
-def _index_definition(engine: Engine) -> str:
-    return str(
-        scalar(engine, f"SELECT pg_get_indexdef('coord.{_INDEX_NAME}'::regclass)")
-    )
-
-
-def _index_oid(engine: Engine) -> int:
-    return cast(int, scalar(engine, f"SELECT 'coord.{_INDEX_NAME}'::regclass::oid"))
-
-
-def _is_superuser(engine: Engine) -> bool:
-    return bool(
-        scalar(engine, "SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
-    )
-
-
 def _row_count(engine: Engine) -> int:
     return cast(int, scalar(engine, "SELECT count(*) FROM coord.pr_events"))
 
 
 def _long_pr_buffers(engine: Engine, mode: str) -> tuple[int, str]:
     """Buffers, and the plan, of coord's read for the one long PR under ``mode``."""
-    plan = _plan(
-        _prepared(
+    plan = plan_text(
+        prepared(
             engine,
             sql=_RERUNS_SPENT_SQL,
-            params=_RERUNS_SPENT_PARAMS,
+            types=_RERUNS_SPENT_PARAMS,
             args=_array_literals(*_keys([_LONG_PR])),
             plan_cache_mode=mode,
-            explain="ANALYZE, BUFFERS",
+            explain_options="ANALYZE, BUFFERS",
         )
     )
-    return _top_buffers(plan), plan
+    return top_buffers(plan), plan
 
 
 _MODES = ("force_custom_plan", "force_generic_plan")
@@ -538,11 +448,11 @@ def test_repair_rerun_01_partial_idx_serves_the_rerun_ledger_read() -> None:
         # 5. Apply: valid, and exactly the definition the statement relies on.
         run_alembic(root, url, "upgrade", _REVISION_ID)
         assert index_exists(engine, _INDEX_NAME)
-        assert _index_is_valid(engine), (
+        assert index_state(engine, _INDEX_NAME)[0], (
             "a killed CONCURRENTLY build leaves an INVALID index that "
             "IF NOT EXISTS would skip on re-run; existence is not enough"
         )
-        assert _index_definition(engine) == _EXPECTED_DEFINITION
+        assert index_definition(engine, _INDEX_NAME) == _EXPECTED_DEFINITION
         with engine.begin() as conn:
             conn.execute(text("ANALYZE coord.pr_events"))
 
@@ -550,27 +460,26 @@ def test_repair_rerun_01_partial_idx_serves_the_rerun_ledger_read() -> None:
         # the plans below are measured over rows it actually returns.
         answer = {
             (cast(str, r[0]), cast(int, r[1]), cast(str, r[2]))
-            for r in _prepared(
+            for r in prepared(
                 engine,
                 sql=_RERUNS_SPENT_SQL,
-                params=_RERUNS_SPENT_PARAMS,
+                types=_RERUNS_SPENT_PARAMS,
                 args=all_args,
                 plan_cache_mode="force_custom_plan",
-                explain=None,
             )
         }
         assert answer == expected
 
         for mode in _MODES:
             # 6. coord's statement rides the index, planned on its own.
-            plan = _plan(
-                _prepared(
+            plan = plan_text(
+                prepared(
                     engine,
                     sql=_RERUNS_SPENT_SQL,
-                    params=_RERUNS_SPENT_PARAMS,
+                    types=_RERUNS_SPENT_PARAMS,
                     args=all_args,
                     plan_cache_mode=mode,
-                    explain="ANALYZE, BUFFERS",
+                    explain_options="ANALYZE, BUFFERS",
                 )
             )
             assert _INDEX_NAME in plan, (
@@ -593,29 +502,29 @@ def test_repair_rerun_01_partial_idx_serves_the_rerun_ledger_read() -> None:
         # 8. Sensitivity: the action as a bound `$3`, the shape before coord#3953,
         #    cannot use the index under a generic plan and can under a custom one.
         bound_args = f"{all_args}, 'rerun'"
-        plan = _plan(
-            _prepared(
+        plan = plan_text(
+            prepared(
                 engine,
                 sql=_RERUNS_SPENT_BOUND_SQL,
-                params=_RERUNS_SPENT_BOUND_PARAMS,
+                types=_RERUNS_SPENT_BOUND_PARAMS,
                 args=bound_args,
                 plan_cache_mode="force_generic_plan",
-                explain="COSTS OFF",
-                no_alternative=True,
+                explain_options="COSTS OFF",
+                no_alternative=_INDEX_NAME,
             )
         )
         assert _INDEX_NAME not in plan, (
             f"a bound action must NOT be provable against the partial predicate:\n{plan}"
         )
-        plan = _plan(
-            _prepared(
+        plan = plan_text(
+            prepared(
                 engine,
                 sql=_RERUNS_SPENT_BOUND_SQL,
-                params=_RERUNS_SPENT_BOUND_PARAMS,
+                types=_RERUNS_SPENT_BOUND_PARAMS,
                 args=bound_args,
                 plan_cache_mode="force_custom_plan",
-                explain="COSTS OFF",
-                no_alternative=True,
+                explain_options="COSTS OFF",
+                no_alternative=_INDEX_NAME,
             )
         )
         assert _INDEX_NAME in plan, (
@@ -624,11 +533,11 @@ def test_repair_rerun_01_partial_idx_serves_the_rerun_ledger_read() -> None:
         )
 
         # 9. A re-run leaves the VALID index untouched...
-        oid_before = _index_oid(engine)
+        oid_before = index_oid(engine, _INDEX_NAME)
         run_alembic(root, url, "stamp", _PARENT_REVISION_ID)
         run_alembic(root, url, "upgrade", _REVISION_ID)
-        assert _index_is_valid(engine), "a re-run must leave a VALID index"
-        assert _index_oid(engine) == oid_before, (
+        assert index_state(engine, _INDEX_NAME)[0], "a re-run must leave a VALID index"
+        assert index_oid(engine, _INDEX_NAME) == oid_before, (
             "a re-run must leave a VALID index untouched, not drop and rebuild it"
         )
 
@@ -636,20 +545,11 @@ def test_repair_rerun_01_partial_idx_serves_the_rerun_ledger_read() -> None:
         # tells a reader to check `indisvalid` after the deploy. Marking the index
         # INVALID takes a superuser, which CI's database role is; elsewhere this step
         # is skipped and the rest still runs.
-        if _is_superuser(engine):
-            with engine.begin() as conn:
-                conn.execute(
-                    text(
-                        """
-                        UPDATE pg_index SET indisvalid = false
-                         WHERE indexrelid = CAST(:idx AS regclass)
-                        """
-                    ),
-                    {"idx": f"coord.{_INDEX_NAME}"},
-                )
+        if is_superuser(engine):
+            invalidate_index(engine, _INDEX_NAME)
             run_alembic(root, url, "stamp", _PARENT_REVISION_ID)
             run_alembic(root, url, "upgrade", _REVISION_ID)
-            assert not _index_is_valid(engine), (
+            assert not index_state(engine, _INDEX_NAME)[0], (
                 "IF NOT EXISTS keeps an INVALID index and the upgrade reports success: "
                 "the post-deploy indisvalid read is the only thing that sees this"
             )
@@ -664,4 +564,4 @@ def test_repair_rerun_01_partial_idx_serves_the_rerun_ledger_read() -> None:
         assert not index_exists(engine, _INDEX_NAME)
         assert _row_count(engine) == rows, "downgrade must not touch a row"
         run_alembic(root, url, "upgrade", _REVISION_ID)
-        assert _index_is_valid(engine), "re-applied index must be VALID"
+        assert index_state(engine, _INDEX_NAME)[0], "re-applied index must be VALID"
