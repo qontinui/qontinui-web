@@ -1,0 +1,161 @@
+{
+ "schema": "lane-resolution-packet/1",
+ "signed": [
+  "",
+  ""
+ ],
+ "repo": "qontinui/qontinui-web",
+ "onto": "f9f2cb95e8ff989099fa60efbaf9dfba7face59c",
+ "head": "3cf866c00447c455682fabcb760938f65666a619",
+ "released_head": "675fd345b5168ad3537d5072b34255db56a09897",
+ "commits": [
+  {
+   "released": "c94bf588b62818931d91349abf0f2ffb325f62d5",
+   "stem": "2026-12-23-web-coord-call-paths-have-no-contract-with-coords-route-table",
+   "resolved": "f0a9a752366e951868e33c0044713280de2567b1"
+  },
+  {
+   "released": "3ef00407a523fd6646278a679794def71f7cb485",
+   "stem": "2026-10-12-digital-twin-runner-panels-end-to-end",
+   "resolved": "6fdaacfabd4b3faeecb4edb17ce7b79245abf89b"
+  },
+  {
+   "released": "7444d3b4756f58de2162010fa77817786471e6bf",
+   "stem": "2026-12-29-a-new-project-starts-with-the-owners-current-policies",
+   "resolved": "91eabc19c0198007f6b85ea1cd62b9ce96205e31"
+  },
+  {
+   "released": "cbdb09a294d7288847b174e8955490cb7cc189d9",
+   "stem": "2026-12-29-a-new-project-starts-with-the-owners-current-policies",
+   "resolved": "209a64b548e953dc0011c9cfe4216d7117dce741"
+  },
+  {
+   "released": "a27ead16ef820c3f28c55c4fe75f4914988c216f",
+   "stem": "2026-12-29-a-new-project-starts-with-the-owners-current-policies",
+   "resolved": "4b75077b4a8f13e02f9bddc78c0a5b09147b6ccd"
+  },
+  {
+   "released": "acca6aea97366c408372ea4a729c78306c302484",
+   "stem": "2026-12-29-a-new-project-starts-with-the-owners-current-policies",
+   "resolved": "421841fcdfee500d5a08d9d93b3543fea3b4b442"
+  },
+  {
+   "released": "675fd345b5168ad3537d5072b34255db56a09897",
+   "stem": "2026-12-30-runner-errors-start-their-own-investigation",
+   "resolved": "3cf866c00447c455682fabcb760938f65666a619"
+  }
+ ],
+ "tools_commit": "f42835f3397cbf69a2f29875d52ee58801cb93b5",
+ "markers": [],
+ "generated": {
+  "backend/tests/fixtures/operations_openapi.sha256": "unknown"
+ },
+ "read_beside": {
+  "qontinui-schemas": "5c3201a85822196552932d12887b61b3ade1992b",
+  "qontinui": "c1d7a9b6613a7ee978fe5547f59ab06d19ccfbfa",
+  "qontinui-train": "749befc1afa8f74b665a1d1c2939afab974d07ff"
+ },
+ "not_regenerated": [],
+ "items": [
+  {
+   "id": "a68b89d5713363aa",
+   "kind": "conflict",
+   "stem": "2026-12-29-a-new-project-starts-with-the-owners-current-policies",
+   "path": "backend/tests/fixtures/operations_openapi.sha256",
+   "released_commit": "7444d3b4756f58de2162010fa77817786471e6bf",
+   "resolved_commit": "91eabc19c0198007f6b85ea1cd62b9ce96205e31",
+   "line": 1,
+   "above": "",
+   "below": "",
+   "before": "2f0da80dcad56ad64bd898592d96c03fb099bc9b79411c085164078b0342f293\n",
+   "landed": "bc5f3f3530292396b1111c0acb5e7533238d0c185ef9bbff1b3fb72e4e67810b\n",
+   "lane": "986fea76e7aa8d4597961e8f7bab4cc291f43c48e185765a0e2daa7b7a15d282\n",
+   "resolved": "9f5d634fdd0d7a3ac66571c62bbd3588b335e0c4bf726ff1e761f3b8015a8948\n",
+   "generator": "generator could not run (rc=1): Creating virtualenv backend-be6MrQwO-py3.13 in /home/jspinak/.qontinui/scratch/.claude-susanne/lane-generate-g4ka_3c8/.venvs\nCommand not found: pytest (twice)",
+   "other_side": [
+    {
+     "commit": "a64b7099c554bc5b0026927675f60f57bfa1d4a9",
+     "subject": "feat(coord-schema): mdroles_02 renames dispatch role bench to testbed (+6 more commits)",
+     "pull_request": null,
+     "plans": [],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "88558698d37ea4a4",
+   "kind": "conflict",
+   "stem": "2026-12-30-runner-errors-start-their-own-investigation",
+   "path": "frontend/src/app/(app)/admin/coord/tenant-policy/_components/EgressPanel.test.tsx",
+   "released_commit": "675fd345b5168ad3537d5072b34255db56a09897",
+   "resolved_commit": "3cf866c00447c455682fabcb760938f65666a619",
+   "line": 141,
+   "above": "    expect(\n      screen.getByTestId(\"egress-telemetry\").querySelector(\"p\")?.textContent\n    ).toBe(\n",
+   "below": "    );\n    expect(\n      screen.getByTestId(\"egress-telemetry-next-start\").textContent\n",
+   "before": "      \"Crash reports, OpenTelemetry traces and UI error reports are sent from runners to the configured error-reporting and tracing services. On a machine that runs its own telemetry store for this project, this project's Claude Code sessions also record their usage there: models, effort, versions, tool decisions and token counts, never prompt or response text. That record stays on the machine. Turning this off stops that record within about a minute of each runner next reading the switch: Claude Code sessions that start after that do not record, and sessions already running keep recording until they end. Crash reports and traces follow each runner's next start. UI error reports and recent-crash notices stop once the runner has read the change.\"\n",
+   "landed": "      \"Crash reports, OpenTelemetry traces and UI error reports are sent from runners to the configured error-reporting and tracing services. On a machine that runs its own telemetry store for this project, this project's Claude Code sessions also record their usage there: models, effort, versions, tool decisions and token counts, never prompt or response text. That record stays on the machine. Turning this off stops that record within about a minute of each runner next reading the switch: Claude Code sessions that start after that do not record, and sessions already running keep recording until they end. Crash reports and traces follow each runner's next start. UI error reports and recent-crash notices stop once the runner has read the change. Arming proofs, the results of checking that a test fails without the change it covers, are sent to this project's coord. Each holds the repository, commit ids, times, the session, machine and agent ids, the names and file paths of the tests, metrics and entry points checked, and the results, never source code, diffs or logs. Turning this off stops them from the next send and deletes those still waiting on a machine. Records of local cargo runs (what was run, when, in which repository and on which commit, how long it waited and took, how it ended, how many tests ran, any reason given for skipping it, how short of memory the machine was, and the session, machine and agent ids) also go to this project's coord; this switch does not stop them.\"\n",
+   "lane": "      \"Crash reports, OpenTelemetry traces and UI error reports are sent from runners to the configured error-reporting and tracing services. On a machine that runs its own telemetry store for this project, this project's Claude Code sessions also record their usage there: models, effort, versions, tool decisions and token counts, never prompt or response text. That record stays on the machine. Turning this off stops that record within about a minute of each runner next reading the switch: Claude Code sessions that start after that do not record, and sessions already running keep recording until they end. Crash reports and traces follow each runner's next start. UI error reports and recent-crash notices stop once the runner has read the change. While it is on, a computer signed in to the organisation that owns the runner's source also reports the runner's own errors to that organisation, without their text. Arming proofs, the results of checking that a test fails without the change it covers, are sent to this project's coord. Each holds the repository, commit ids, times, the session, machine and agent ids, the names and file paths of the tests, metrics and entry points checked, and the results, never source code, diffs or logs. Turning this off stops them from the next send and deletes those still waiting on a machine. Records of local cargo runs (what was run, when, in which repository and on which commit, how long it waited and took, how it ended, how many tests ran, any reason given for skipping it, how short of memory the machine was, and the session, machine and agent ids) also go to this project's coord; this switch does not stop them.\"\n",
+   "resolved": "      \"Crash reports, OpenTelemetry traces and UI error reports are sent from runners to the configured error-reporting and tracing services. On a machine that runs its own telemetry store for this project, this project's Claude Code sessions also record their usage there: models, effort, versions, tool decisions and token counts, never prompt or response text. That record stays on the machine. Turning this off stops that record within about a minute of each runner next reading the switch: Claude Code sessions that start after that do not record, and sessions already running keep recording until they end. Crash reports and traces follow each runner's next start. UI error reports and recent-crash notices stop once the runner has read the change. While it is on, a computer signed in to the organisation that owns the runner's source also reports the runner's own errors to that organisation, without their text. Arming proofs, the results of checking that a test fails without the change it covers, are sent to this project's coord. Each holds the repository, commit ids, times, the session, machine and agent ids, the names and file paths of the tests, metrics and entry points checked, and the results, never source code, diffs or logs. Turning this off stops them from the next send and deletes those still waiting on a machine. Records of local cargo runs (what was run, when, in which repository and on which commit, how long it waited and took, how it ended, how many tests ran, any reason given for skipping it, how short of memory the machine was, and the session, machine and agent ids) also go to this project's coord; this switch does not stop them.\"\n",
+   "other_side": [
+    {
+     "commit": "76cd9d387245fb6131b6149da0fd7d09e6a00d29",
+     "subject": "feat(coord): store every arming proof's outcome, and say so on the Telemetry switch",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-test-runs-that-prove-nothing-leave-no-row-the-twin-can-read"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "1e8f7c7eb9d6d5b4",
+   "kind": "conflict",
+   "stem": "2026-12-30-runner-errors-start-their-own-investigation",
+   "path": "frontend/src/app/(app)/admin/coord/tenant-policy/types.ts",
+   "released_commit": "675fd345b5168ad3537d5072b34255db56a09897",
+   "resolved_commit": "3cf866c00447c455682fabcb760938f65666a619",
+   "line": 64,
+   "above": "    domain: \"egress_telemetry\",\n    label: \"Telemetry\",\n    description:\n",
+   "below": "    appliesAtNextStart: true,\n  },\n  {\n",
+   "before": "      \"Crash reports, OpenTelemetry traces and UI error reports are sent from runners to the configured error-reporting and tracing services. On a machine that runs its own telemetry store for this project, this project's Claude Code sessions also record their usage there: models, effort, versions, tool decisions and token counts, never prompt or response text. That record stays on the machine. Turning this off stops that record within about a minute of each runner next reading the switch: Claude Code sessions that start after that do not record, and sessions already running keep recording until they end. Crash reports and traces follow each runner's next start. UI error reports and recent-crash notices stop once the runner has read the change.\",\n",
+   "landed": "      \"Crash reports, OpenTelemetry traces and UI error reports are sent from runners to the configured error-reporting and tracing services. On a machine that runs its own telemetry store for this project, this project's Claude Code sessions also record their usage there: models, effort, versions, tool decisions and token counts, never prompt or response text. That record stays on the machine. Turning this off stops that record within about a minute of each runner next reading the switch: Claude Code sessions that start after that do not record, and sessions already running keep recording until they end. Crash reports and traces follow each runner's next start. UI error reports and recent-crash notices stop once the runner has read the change. Arming proofs, the results of checking that a test fails without the change it covers, are sent to this project's coord. Each holds the repository, commit ids, times, the session, machine and agent ids, the names and file paths of the tests, metrics and entry points checked, and the results, never source code, diffs or logs. Turning this off stops them from the next send and deletes those still waiting on a machine. Records of local cargo runs (what was run, when, in which repository and on which commit, how long it waited and took, how it ended, how many tests ran, any reason given for skipping it, how short of memory the machine was, and the session, machine and agent ids) also go to this project's coord; this switch does not stop them.\",\n",
+   "lane": "      \"Crash reports, OpenTelemetry traces and UI error reports are sent from runners to the configured error-reporting and tracing services. On a machine that runs its own telemetry store for this project, this project's Claude Code sessions also record their usage there: models, effort, versions, tool decisions and token counts, never prompt or response text. That record stays on the machine. Turning this off stops that record within about a minute of each runner next reading the switch: Claude Code sessions that start after that do not record, and sessions already running keep recording until they end. Crash reports and traces follow each runner's next start. UI error reports and recent-crash notices stop once the runner has read the change. While it is on, a computer signed in to the organisation that owns the runner's source also reports the runner's own errors to that organisation, without their text. Arming proofs, the results of checking that a test fails without the change it covers, are sent to this project's coord. Each holds the repository, commit ids, times, the session, machine and agent ids, the names and file paths of the tests, metrics and entry points checked, and the results, never source code, diffs or logs. Turning this off stops them from the next send and deletes those still waiting on a machine. Records of local cargo runs (what was run, when, in which repository and on which commit, how long it waited and took, how it ended, how many tests ran, any reason given for skipping it, how short of memory the machine was, and the session, machine and agent ids) also go to this project's coord; this switch does not stop them.\",\n",
+   "resolved": "      \"Crash reports, OpenTelemetry traces and UI error reports are sent from runners to the configured error-reporting and tracing services. On a machine that runs its own telemetry store for this project, this project's Claude Code sessions also record their usage there: models, effort, versions, tool decisions and token counts, never prompt or response text. That record stays on the machine. Turning this off stops that record within about a minute of each runner next reading the switch: Claude Code sessions that start after that do not record, and sessions already running keep recording until they end. Crash reports and traces follow each runner's next start. UI error reports and recent-crash notices stop once the runner has read the change. While it is on, a computer signed in to the organisation that owns the runner's source also reports the runner's own errors to that organisation, without their text. Arming proofs, the results of checking that a test fails without the change it covers, are sent to this project's coord. Each holds the repository, commit ids, times, the session, machine and agent ids, the names and file paths of the tests, metrics and entry points checked, and the results, never source code, diffs or logs. Turning this off stops them from the next send and deletes those still waiting on a machine. Records of local cargo runs (what was run, when, in which repository and on which commit, how long it waited and took, how it ended, how many tests ran, any reason given for skipping it, how short of memory the machine was, and the session, machine and agent ids) also go to this project's coord; this switch does not stop them.\",\n",
+   "other_side": [
+    {
+     "commit": "76cd9d387245fb6131b6149da0fd7d09e6a00d29",
+     "subject": "feat(coord): store every arming proof's outcome, and say so on the Telemetry switch",
+     "pull_request": null,
+     "plans": [
+      "2026-12-24-test-runs-that-prove-nothing-leave-no-row-the-twin-can-read"
+     ],
+     "side": "landed"
+    }
+   ]
+  }
+ ],
+ "hints": {
+  "missing_lines": [
+   {
+    "file": "frontend/src/app/(app)/admin/coord/tenant-policy/_components/EgressPanel.test.tsx",
+    "side": "main",
+    "line": "      \"Crash reports, OpenTelemetry traces and UI error reports are sent from runners to the configured error-reporting and tracing services. On a machine that runs its own telemetry store for this pr",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "frontend/src/app/(app)/admin/coord/tenant-policy/types.ts",
+    "side": "main",
+    "line": "      \"Crash reports, OpenTelemetry traces and UI error reports are sent from runners to the configured error-reporting and tracing services. On a machine that runs its own telemetry store for this pr",
+    "need": 1,
+    "have": 0
+   }
+  ],
+  "test_guard": {
+   "state": "unknown",
+   "why": "guard_test_weakening.py is not there",
+   "hits": []
+  }
+ }
+}
