@@ -84,55 +84,6 @@
     "kind": "unresolved"
   },
   {
-    "file": "services/activity-service.ts",
-    "method": "DELETE",
-    "path": "/api/activities/cleanup",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "services/activity-service.ts",
-    "method": "GET",
-    "path": "/api/activities",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "services/activity-service.ts",
-    "method": "GET",
-    "path": "/api/activities/resource",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "services/activity-service.ts",
-    "method": "GET",
-    "path": "/api/activities/summary",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "services/activity-service.ts",
-    "method": "GET",
-    "path": "/api/activities/user",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "services/activity-service.ts",
-    "method": "GET",
-    "path": "/api/activities/{param}",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "services/activity-service.ts",
-    "method": "POST",
-    "path": "/api/activities",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
     "file": "services/capture-service.ts",
     "method": "DELETE",
     "path": "/api/v1/capture/sessions/{param}",
@@ -315,48 +266,6 @@
     "kind": "no-path"
   },
   {
-    "file": "services/comment-service.ts",
-    "method": "DELETE",
-    "path": "/api/comments/{param}",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "services/comment-service.ts",
-    "method": "GET",
-    "path": "/api/comments",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "services/comment-service.ts",
-    "method": "GET",
-    "path": "/api/comments/count",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "services/comment-service.ts",
-    "method": "GET",
-    "path": "/api/comments/{param}",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "services/comment-service.ts",
-    "method": "PATCH",
-    "path": "/api/comments/{param}",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "services/comment-service.ts",
-    "method": "POST",
-    "path": "/api/comments",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
     "file": "services/dataset-service.ts",
     "method": "GET",
     "path": "/api/v1/datasets/{param}/images/{param}",
@@ -388,55 +297,6 @@
     "file": "services/extraction-service.ts",
     "method": "POST",
     "path": "/api/v1/projects/{param}/extractions/uitars",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "services/lock-service.ts",
-    "method": "DELETE",
-    "path": "/api/locks/{param}",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "services/lock-service.ts",
-    "method": "GET",
-    "path": "/api/locks/me",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "services/lock-service.ts",
-    "method": "GET",
-    "path": "/api/locks/project/{param}",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "services/lock-service.ts",
-    "method": "GET",
-    "path": "/api/locks/status",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "services/lock-service.ts",
-    "method": "POST",
-    "path": "/api/locks",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "services/lock-service.ts",
-    "method": "POST",
-    "path": "/api/locks/{param}/force-release",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "services/lock-service.ts",
-    "method": "POST",
-    "path": "/api/locks/{param}/refresh",
     "reason": "dead",
     "kind": "no-path"
   },
