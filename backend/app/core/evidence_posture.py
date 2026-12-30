@@ -236,6 +236,14 @@ STORES: Final[dict[str, Store]] = {
         states=("pending", "labelled"),
         terminal=("pending", "labelled"),
     ),
+    # A build record's public address (``web.build_record_public_slugs``). A
+    # live page rests until someone retracts it (or its product stops being
+    # public), and a retracted one stays down until a publish says
+    # ``reactivate`` — so both are terminal.
+    "build_record_addresses": Store(
+        states=("live", "retracted"),
+        terminal=("live", "retracted"),
+    ),
     # An overview record (a page, an estimate, a file). Nothing automatic
     # moves either state: a live record rests until somebody edits it, and a
     # deleted one is gone from its table, with its last full read shape kept
@@ -1377,6 +1385,49 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
             "so the rows and blobs are deleted, not hidden, and the domain is "
             "added to the do-not-capture list; a record taken down in error is "
             "captured again"
+        ),
+    ),
+    # ── build records (``require_build_record_admin_target``) ───────────
+    # A paired device acting for a tenant admin publishes, retracts, defines
+    # and reconciles public build records, in the tenant its token was minted
+    # for (plan 2026-12-08-an-agent-cannot-publish-a-tenants-build-record).
+    ("PUT", f"{_V1}/build-records/products/{{slug}}"): Evidence(
+        closed_fields=(),
+        correction=SupersedeArg(
+            property="the slug in the path",
+            how=(
+                "a PUT replaces the whole product definition (title, repos, "
+                "window, is_public), so a wrong one is corrected by PUTting the "
+                "right one; a page this PUT retracted is brought back by a "
+                "publish with reactivate: true"
+            ),
+        ),
+    ),
+    ("POST", f"{_V1}/build-records/{{slug}}/publish"): Evidence(
+        closed_fields=(),
+        store="build_record_addresses",
+        # Takes the page down at once; the snapshots stay as history.
+        correction=Verb(
+            verb=f"DELETE {_V1}/build-records/{{slug}}/publish",
+            admits=("live", "retracted"),
+        ),
+    ),
+    ("DELETE", f"{_V1}/build-records/{{slug}}/publish"): Evidence(
+        closed_fields=(),
+        store="build_record_addresses",
+        # With ``{"reactivate": true}``: the next version, live again.
+        correction=Verb(
+            verb=f"POST {_V1}/build-records/{{slug}}/publish",
+            admits=("live", "retracted"),
+        ),
+    ),
+    ("POST", f"{_V1}/build-records/reconcile"): Evidence(
+        closed_fields=(),
+        store="build_record_addresses",
+        # It only retracts, and each page it took down can be published again.
+        correction=Verb(
+            verb=f"POST {_V1}/build-records/{{slug}}/publish",
+            admits=("live", "retracted"),
         ),
     ),
     # ── devenv ci-node (plan 2026-09-27-ci-node-shadow-dispatch-…, Phase 0b) ──
