@@ -5,6 +5,9 @@
  * The text comes from models and from other people. An image loads without a
  * click, so one with an outside address tells that host who read the text and
  * when, and its address can carry out whatever the author put in it.
+ *
+ * Only the written address is judged, not where a redirect leads. So a GET route
+ * of this site must not redirect to an address taken from its own request.
  */
 
 /** Stands in for this site's origin, which a server render does not know. */

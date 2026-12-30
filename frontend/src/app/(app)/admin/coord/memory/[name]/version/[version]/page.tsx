@@ -268,9 +268,7 @@ export default function CoordMemoryVersionPage() {
             className="rounded-lg border border-border bg-card/30 px-4 py-3"
           >
             <div className="prose prose-sm max-w-none dark:prose-invert">
-              <Markdown>
-                {entry.content}
-              </Markdown>
+              <Markdown>{entry.content}</Markdown>
             </div>
           </section>
         </>

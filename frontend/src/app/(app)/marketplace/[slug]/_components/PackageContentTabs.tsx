@@ -59,9 +59,7 @@ export function PackageContentTabs({
           <CardContent className="p-6">
             {latest?.readme ? (
               <div className="prose prose-invert prose-cyan max-w-none">
-                <Markdown>
-                  {latest.readme}
-                </Markdown>
+                <Markdown>{latest.readme}</Markdown>
               </div>
             ) : (
               <div className="text-center py-12 text-muted-foreground">

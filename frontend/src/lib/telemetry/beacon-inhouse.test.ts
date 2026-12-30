@@ -759,14 +759,11 @@ async function pageError(): Promise<void> {
 }
 
 describe("a content-security-policy violation", () => {
-  const violation = (
-    disposition: "report" | "enforce",
-    blockedURI = "https://tracker.example/p.gif?q=secret"
-  ) =>
+  const violation = (disposition: "report" | "enforce") =>
     Object.assign(new Event("securitypolicyviolation"), {
       disposition,
       violatedDirective: "img-src",
-      blockedURI,
+      blockedURI: "https://tracker.example/p.gif?q=secret",
     });
 
   it("goes to both when enforced, and never to Sentry when only reported", async () => {
@@ -784,8 +781,8 @@ describe("a content-security-policy violation", () => {
     expect(net.inhouse[1]!.init.body).not.toContain("secret");
     expect(net.sentry).toEqual([]);
 
-    // Another host, so the burst throttle does not take it for the same event.
-    document.dispatchEvent(violation("enforce", "https://other.example/p.gif"));
+    // The same image: a report must not throttle the violation that blocked it.
+    document.dispatchEvent(violation("enforce"));
     await settle();
     expect(kinds()).toEqual(["page_view", "csp_violation", "csp_violation"]);
     expect(net.inhouse[2]!.event.failure_class).toBe("opaque");

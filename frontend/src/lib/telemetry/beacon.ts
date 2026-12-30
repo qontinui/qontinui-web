@@ -362,6 +362,7 @@ function signatureOf(event: ClientTelemetryEvent): string {
   const top = event.stack_top[0];
   return [
     event.kind,
+    event.failure_class ?? "",
     event.http_status ?? "",
     event.request_host ?? "",
     event.request_path_tmpl ?? "",
