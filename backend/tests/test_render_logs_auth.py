@@ -677,6 +677,7 @@ async def test_upload_over_content_length_is_refused_before_the_form_is_parsed(e
 
     assert response.status_code == 413, response.text
     assert response.json()["detail"].startswith("Request body too large")
+    assert response.json().get("error") == "PAYLOAD_TOO_LARGE"
     form_spy.assert_not_called()
 
 
@@ -697,6 +698,10 @@ async def test_upload_without_content_length_is_411(env):
     )
 
     assert response.status_code == 411, response.text
+    assert response.json() == {
+        "error": "LENGTH_REQUIRED",
+        "detail": "Content-Length is required",
+    }
 
 
 @pytest.mark.asyncio
