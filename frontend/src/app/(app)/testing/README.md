@@ -12,6 +12,8 @@ frontend/src/
 │   │   ├── page.tsx                # All runs: TestRunsList
 │   │   └── [id]/
 │   │       └── page.tsx            # Individual test run details
+│   ├── compare/
+│   │   └── page.tsx                # Two runs of an automation, step by step
 │   └── deficiencies/
 │       └── page.tsx                # Deficiency management page
 ├── components/testing/
@@ -25,6 +27,9 @@ frontend/src/
 │   ├── paths.ts                    # The addresses of the two sets of pages
 │   ├── utils.tsx                   # How a run and an automation are judged
 │   ├── TestRunDetails.tsx          # Detailed view of a test run
+│   ├── StillGoing.tsx              # Until when a run that is going was read
+│   ├── ComparisonSelector.tsx      # Chooses an automation and two of its runs
+│   ├── TestRunComparison.tsx       # What the later of two runs broke
 │   ├── RunOutcome.tsx              # How the steps ended, and why the run broke
 │   ├── RunStatusBadge.tsx          # The status a run reported, coloured by runVerdict
 │   ├── RunLoadFailure.tsx          # Why a part of a run cannot be shown
@@ -34,12 +39,13 @@ frontend/src/
 │   ├── DeficiencyCard.tsx          # Expandable deficiency card
 │   ├── CoverageTrendChart.tsx      # Line chart for coverage trends
 │   ├── ReliabilityStats.tsx        # Transition reliability metrics
-│   └── StateGraphVisualization.tsx # Interactive state graph
+│   └── StateGraphVisualization.tsx # The states a run went through
 ├── hooks/
 │   └── useTesting.ts               # React Query hooks for testing data
 └── services/
     ├── fetch-all-pages.ts          # Reads a paginated list to its end
     ├── automation-overview.ts      # Automations and failing steps
+    ├── run-comparison.ts           # Compares two runs step by step
     ├── test-run-steps.ts           # What the outcome of a step means
     └── testing-service.ts          # API service for testing endpoints
 ```
@@ -64,20 +70,25 @@ A run did its job when it ended as completed and none of its steps failed. `runV
 ### 2. Test Run Details
 
 - **Comprehensive Overview**: Status, how the steps ended, the first failed step with its reason, duration, deficiencies
-- **Transition Results**: Every step of the run with status and timing
-- **State Coverage**: Coverage of the run, per-state visit counts and success rates
+- **Steps**: Every step of the run with status and timing
+- **State Coverage**: Coverage of the run, the graph of its states, per-state visit counts and success rates
 - **Deficiencies**: All deficiencies found during the run
 - **Error Messages**: The error of each failed step, or why the run stopped
 - **Failed Reads**: What could not be read and why, with a button to read it again
+- **Still going**: A run that has not ended is read again every ten seconds until it has
 
 ### 3. State Graph Visualization
 
-- **Interactive Graph**: Visual representation of state transitions
-- **Color-Coded Nodes**: Success rates indicated by color
-- **Edge Labels**: Success rates and action types on transitions
-- **Layout**: Dagre automatic layout for optimal viewing
-- **MiniMap**: Navigate large graphs easily
-- **Statistics**: Total states, transitions, and average success rate
+- **From the steps of one run**: The states they name, in the State Coverage tab above the list of states
+- **Arrows**: How often a way was gone, and how many of these steps failed: "3 times, 1 failed"
+- **Not there** when no step recorded a state
+
+### Comparison of two runs
+
+- Compares two runs of one automation: what broke, what still fails, what was repaired, each with its error
+- A step has the same name, type and repeat in both runs; "New in the later run" marks one that only the later run has
+- Steps that the later run did not reach, and steps that neither succeeded nor failed, are counted apart
+- `services/run-comparison.ts` holds the rules
 
 ### 4. Deficiency Management
 
@@ -117,7 +128,7 @@ What a list does with its rows when another page is read, a read fails or a page
 **Features:**
 
 - Overview card: status, how the steps ended, duration, deficiencies
-- Tabbed interface (Transitions, State Coverage, Deficiencies)
+- Tabbed interface (Steps, State Coverage, Deficiencies)
 - Every step with its status, duration and error
 - State coverage statistics
 - Deficiency list
@@ -156,18 +167,7 @@ What a list does with its rows when another page is read, a read fails or a page
 
 **Props:**
 
-- `projectId: string` - Project ID
-- `workflowId: string` - Workflow ID
-
-**Features:**
-
-- Interactive graph using @xyflow/react
-- Dagre automatic layout
-- Color-coded nodes by success rate
-- Animated edges for problematic transitions
-- MiniMap for navigation
-- Controls for zoom/pan
-- Summary statistics
+- `steps: TransitionResult[]` - The steps of one run
 
 ## API Hooks
 
@@ -193,6 +193,10 @@ Count the open deficiencies of a project.
 
 Fetch what a test run says about itself: name, status, times, counts, coverage, and why it stopped.
 
+### useTestRun(id: string)
+
+The run, its steps and its deficiencies for a page that follows a run while it is going.
+
 ### useTestRunSteps(id: string)
 
 Fetch every step of a test run, and the state coverage worked out from them.
@@ -203,7 +207,7 @@ Fetch every deficiency of a test run.
 
 ### useTestRunComparison(run1Id: string, run2Id: string)
 
-Fetch two test runs with all of their steps and deficiencies, and compare them.
+Fetch two test runs with all of their steps, and compare them.
 
 ### useDeficiencies(filters?: DeficiencyFilters)
 
@@ -280,6 +284,7 @@ All components use:
 /testing                    # Main dashboard
 /testing/runs               # All test runs
 /testing/runs/:id           # Test run details
+/testing/compare            # Two runs compared
 /testing/deficiencies       # Deficiency management
 ```
 
@@ -287,6 +292,7 @@ Query parameters:
 
 - `?project=:id` - Filter by project
 - `?run=:id` - Filter by test run
+- `?automation=:id&run1=:id&run2=:id` - What `/testing/compare` compares; the two runs alone are enough
 
 The page of a run needs none of them: the run says which project it belongs to.
 

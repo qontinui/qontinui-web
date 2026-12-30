@@ -5,7 +5,6 @@ export const dynamic = "force-dynamic";
 import { useRouter, useParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { TestRunDetails } from "@/components/testing/TestRunDetails";
-import { StateGraphVisualization } from "@/components/testing/StateGraphVisualization";
 import { ExportRunButton } from "@/components/testing/ExportRunButton";
 import { useTestRunOverview } from "@/hooks/useTesting";
 import { ArrowLeft } from "lucide-react";
@@ -49,16 +48,7 @@ export default function TestRunDetailPage() {
       </header>
 
       <main className="flex-1 overflow-y-auto p-6">
-        <div className="space-y-6">
-          <TestRunDetails runId={runId} />
-
-          {run && (
-            <StateGraphVisualization
-              projectId={run.project_id}
-              workflowId={run.workflow_id}
-            />
-          )}
-        </div>
+        <TestRunDetails runId={runId} />
       </main>
     </div>
   );

@@ -26,6 +26,7 @@ import { format } from "date-fns";
 import { RunLoadFailure } from "./RunLoadFailure";
 import { RunOutcome } from "./RunOutcome";
 import { RunStatusBadge } from "./RunStatusBadge";
+import { StateGraphVisualization } from "./StateGraphVisualization";
 import { StepMark } from "./StepMark";
 import { StillGoing } from "./StillGoing";
 import {
@@ -79,15 +80,15 @@ export function TestRunDetails({ runId }: TestRunDetailsProps) {
             nameRef={nameRef}
           />
 
-          <Tabs defaultValue="transitions" className="w-full">
+          <Tabs defaultValue="steps" className="w-full">
             <TabsList className="bg-surface-raised/50 border border-border-subtle/50">
-              <TabsTrigger value="transitions">Transitions</TabsTrigger>
+              <TabsTrigger value="steps">Steps</TabsTrigger>
               <TabsTrigger value="coverage">State Coverage</TabsTrigger>
               <TabsTrigger value="deficiencies">Deficiencies</TabsTrigger>
             </TabsList>
 
-            <TabsContent value="transitions">
-              <Panel title="Transition Results" what="the steps" read={steps}>
+            <TabsContent value="steps">
+              <Panel title="Steps" what="the steps" read={steps}>
                 {({ transitions }) => <StepList steps={transitions} />}
               </Panel>
             </TabsContent>
@@ -100,8 +101,9 @@ export function TestRunDetails({ runId }: TestRunDetailsProps) {
                 what="the steps"
                 read={steps}
               >
-                {({ state_coverage }) => (
+                {({ transitions, state_coverage }) => (
                   <>
+                    <StateGraphVisualization steps={transitions} />
                     <p className="text-sm text-text-muted">
                       {STATE_LIST_EXPLANATION}
                     </p>

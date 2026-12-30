@@ -1,13 +1,16 @@
 /**
- * What both pages of a run do while the run is still going. Their test files
- * call this with the way to open the page.
+ * What both pages of a run have in common. Their test files call these with
+ * the way to open the page.
  */
 
 import "@testing-library/jest-dom/vitest";
 import { focusManager } from "@tanstack/react-query";
 import { act, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { NO_STATE } from "@/components/testing/utils";
+import { NO_CONNECTION_MESSAGE } from "@/services/http-client";
 import { api, RUN_ID } from "@/test/executionApiFixture";
 
 const RUN = `/api/v1/execution/runs/${RUN_ID}`;
@@ -29,6 +32,66 @@ const steps = () =>
 
 const wait = (seconds: number) =>
   act(() => vi.advanceTimersByTimeAsync(seconds * 1000));
+
+/** The graph stands in the tab that lists the states, and nowhere else. */
+export function describeStateGraph(open: () => void, statesTab: string) {
+  const openTab = async (name: string) =>
+    userEvent.click(await screen.findByRole("tab", { name }));
+  const graph = () =>
+    screen.queryByRole("heading", { name: "States this run went through" });
+
+  describe("the state graph of a run", () => {
+    it("is one click away from 501 steps, and nothing stands below them", async () => {
+      api.record(
+        {},
+        Array.from({ length: 501 }, () => ({}))
+      );
+      open();
+      const list = await screen.findByRole("list", { name: "Steps" });
+      expect(within(list).getAllByRole("listitem")).toHaveLength(501);
+      expect(graph()).not.toBeInTheDocument();
+      const lastRow = within(list).getAllByRole("listitem").at(-1)!;
+      expect(
+        screen.getByRole("main").textContent!.endsWith(lastRow.textContent!)
+      ).toBe(true);
+
+      await openTab(statesTab);
+
+      expect(graph()).toBeInTheDocument();
+      expect(
+        screen
+          .getAllByTestId("graph-state")
+          .map(({ textContent }) => textContent)
+      ).toEqual(["Home", "Cart"]);
+      expect(screen.getByText("501 times")).toBeInTheDocument();
+      // Above the list of states, which grows with the run.
+      expect(
+        graph()!.compareDocumentPosition(
+          screen.getByRole("list", { name: "States" })
+        )
+      ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      // What the page has read is not read again for the graph.
+      expect(reads(`${RUN}/actions`)).toBe(2);
+    });
+
+    it("says without a connection that the steps could not be read", async () => {
+      api.record({}, [{}]);
+      api.failsWith = (path) =>
+        path.endsWith("/actions") ? NO_CONNECTION_MESSAGE : undefined;
+      open();
+      await openTab(statesTab);
+
+      expect(
+        await screen.findByText("Couldn’t load the steps.")
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/^This device has no internet connection/)
+      ).toBeInTheDocument();
+      expect(graph()).not.toBeInTheDocument();
+      expect(screen.queryByText(NO_STATE)).not.toBeInTheDocument();
+    });
+  });
+}
 
 export function describeGoingRun(open: () => void) {
   describe("a run that is still going", () => {

@@ -31,8 +31,8 @@ export function TimelineTab({ steps }: TimelineTabProps) {
   return (
     <Card className="bg-muted border-border">
       <CardHeader>
-        <CardTitle ref={titleRef}>Execution Timeline</CardTitle>
-        <CardDescription>
+        <CardTitle ref={titleRef}>Steps</CardTitle>
+        <CardDescription className="text-text-secondary">
           All steps of this run, in the order they were recorded
         </CardDescription>
       </CardHeader>
@@ -101,7 +101,7 @@ function StepRow({ step, number }: StepRowProps) {
         <StepMark step={step} />
         <div className="flex-1 min-w-0">
           <div className="mb-1 font-medium text-sm">{step.action_name}</div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-secondary">
             <Badge variant="outline" className="text-xs">
               {step.action_type}
             </Badge>
@@ -126,27 +126,25 @@ function StepRow({ step, number }: StepRowProps) {
         <div className="px-4 pb-4 space-y-3 border-t border-border">
           <div className="grid grid-cols-2 gap-4 pt-3">
             <div className="min-w-0">
-              <div className="text-xs text-muted-foreground mb-1">
-                From State
-              </div>
+              <div className="text-xs text-text-secondary mb-1">From State</div>
               <div className="text-sm font-mono">
                 {step.from_state || "not recorded"}
               </div>
             </div>
             <div className="min-w-0">
-              <div className="text-xs text-muted-foreground mb-1">To State</div>
+              <div className="text-xs text-text-secondary mb-1">To State</div>
               <div className="text-sm font-mono">
                 {step.to_state || "not recorded"}
               </div>
             </div>
             <div className="min-w-0">
-              <div className="text-xs text-muted-foreground mb-1">
+              <div className="text-xs text-text-secondary mb-1">
                 Action Type
               </div>
               <div className="text-sm">{step.action_type}</div>
             </div>
             <div className="min-w-0">
-              <div className="text-xs text-muted-foreground mb-1">Duration</div>
+              <div className="text-xs text-text-secondary mb-1">Duration</div>
               <div className="text-sm">
                 {/* A 0 stands for both: whole milliseconds are recorded. */}
                 {step.duration_ms > 0

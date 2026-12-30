@@ -12,12 +12,10 @@ vi.mock(
 
 import { CoverageSummaryCard } from "./CoverageSummaryCard";
 import { StateCoverageHeatMap } from "./StateCoverageHeatMap";
-import { StateGraphVisualization } from "./StateGraphVisualization";
 
 beforeEach(() => api.reset());
 
 it.each([
-  ["the state graph", StateGraphVisualization],
   ["the coverage heat map", StateCoverageHeatMap],
   ["the coverage summary", CoverageSummaryCard],
 ])("says in plain words why it cannot show %s", async (what, Panel) => {

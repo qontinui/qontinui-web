@@ -97,16 +97,16 @@ function RunDetails({
         nameRef={nameRef}
       />
 
-      <Tabs defaultValue="timeline" className="w-full">
+      <Tabs defaultValue="steps" className="w-full">
         <TabsList>
-          <TabsTrigger value="timeline">Step Timeline</TabsTrigger>
+          <TabsTrigger value="steps">Steps</TabsTrigger>
           <TabsTrigger value="coverage">Coverage</TabsTrigger>
           <TabsTrigger value="deficiencies">
             Deficiencies ({run.deficiencies_found})
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="timeline">
+        <TabsContent value="steps">
           <TimelineTab steps={steps} />
         </TabsContent>
 

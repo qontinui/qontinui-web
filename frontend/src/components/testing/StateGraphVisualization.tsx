@@ -1,273 +1,213 @@
 "use client";
 
 import { useMemo } from "react";
-import { useStateGraph } from "@/hooks/useTesting";
-import { LoadFailure } from "@/components/overview/LoadFailure";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  ReactFlow,
-  Node,
-  Edge,
   Background,
+  BaseEdge,
   Controls,
-  MiniMap,
-  useNodesState,
-  useEdgesState,
+  EdgeLabelRenderer,
+  getBezierPath,
+  Handle,
   MarkerType,
+  MiniMap,
+  Position,
+  ReactFlow,
+  type Edge,
+  type EdgeProps,
+  type Node,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import dagre from "dagre";
 
-interface StateGraphVisualizationProps {
-  projectId: string;
-  workflowId: string;
-}
+import { cn } from "@/lib/utils";
+import { isFailedStep, stepOutcome } from "@/services/test-run-steps";
+import type { TransitionResult } from "@/services/testing-service";
 
-interface StateNodeData {
-  label: string;
-  visit_count: number;
-  success_rate: number;
-}
+type StateNode = Node<{ name: string }, "state">;
+type WayEdge = Edge<{ text: string; hasFailed: boolean }, "way">;
 
-// Custom node component for state nodes
-function StateNode({ data }: { data: StateNodeData }) {
-  const getSuccessRateColor = (rate: number) => {
-    if (rate >= 90) return "border-green-500 bg-green-500/20";
-    if (rate >= 70) return "border-yellow-500 bg-yellow-500/20";
-    return "border-red-500 bg-red-500/20";
+/** The size of a state. A long name breaks, and makes its state higher. */
+const NODE_WIDTH = 200;
+const CHARACTERS_IN_A_LINE = 20;
+const heightOf = (name: string) =>
+  24 + 24 * Math.ceil(name.length / CHARACTERS_IN_A_LINE);
+
+const PLAIN = "var(--color-text-secondary)";
+const RED = "#f87171"; // red-400
+
+/**
+ * The states that the steps name, and an arrow for each way between two. Only
+ * a step that succeeded or failed is counted, as in the list of states: one
+ * that was skipped or only looked for an image led nowhere.
+ */
+function toGraph(steps: TransitionResult[]): {
+  nodes: StateNode[];
+  edges: WayEdge[];
+} {
+  const ids = new Map<string, string>();
+  const idOf = (state: string) => {
+    const id = ids.get(state) ?? `state-${ids.size + 1}`;
+    ids.set(state, id);
+    return id;
   };
+  // By the ids of both states, so that no name can be read as two.
+  const ways = new Map<
+    string,
+    { from: string; to: string; times: number; failed: number }
+  >();
+  for (const step of steps) {
+    if (!["succeeded", "failed"].includes(stepOutcome(step))) continue;
+    const { from_state: from, to_state: to } = step;
+    const source = from && idOf(from);
+    const target = to && idOf(to);
+    if (!source || !target) continue;
+    const id = `${source}-${target}`;
+    const way = ways.get(id) ?? { from, to, times: 0, failed: 0 };
+    way.times++;
+    if (isFailedStep(step)) way.failed++;
+    ways.set(id, way);
+  }
 
+  const layout = new dagre.graphlib.Graph();
+  layout.setDefaultEdgeLabel(() => ({}));
+  layout.setGraph({ rankdir: "LR", nodesep: 80, ranksep: 180 });
+  for (const [name, id] of ids)
+    layout.setNode(id, { width: NODE_WIDTH, height: heightOf(name) });
+  for (const { from, to } of ways.values())
+    if (from !== to) layout.setEdge(idOf(from), idOf(to));
+  dagre.layout(layout);
+
+  return {
+    nodes: Array.from(ids, ([name, id]) => {
+      const { x, y } = layout.node(id);
+      const height = heightOf(name);
+      return {
+        id,
+        type: "state",
+        position: { x: x - NODE_WIDTH / 2, y: y - height / 2 },
+        width: NODE_WIDTH,
+        height,
+        // Said here, the arrows need not wait until the page is measured.
+        handles: [
+          { type: "target", position: Position.Left, x: 0, y: height / 2 },
+          {
+            type: "source",
+            position: Position.Right,
+            x: NODE_WIDTH,
+            y: height / 2,
+          },
+        ],
+        data: { name },
+      };
+    }),
+    edges: Array.from(ways, ([id, { from, to, times, failed }]) => {
+      const text = `${times === 1 ? "1 time" : `${times} times`}${failed ? `, ${failed} failed` : ""}`;
+      return {
+        id,
+        type: "way",
+        source: idOf(from),
+        target: idOf(to),
+        ariaLabel: `From ${from} to ${to}: ${text}`,
+        data: { text, hasFailed: failed > 0 },
+        markerEnd: {
+          type: MarkerType.ArrowClosed,
+          color: failed ? RED : PLAIN,
+        },
+      };
+    }),
+  };
+}
+
+function State({ data }: { data: StateNode["data"] }) {
   return (
     <div
-      className={`px-4 py-3 rounded-lg border-2 bg-surface-raised ${getSuccessRateColor(data.success_rate)} min-w-[150px]`}
+      data-testid="graph-state"
+      className="flex h-full items-center justify-center rounded-lg border-2 border-border-default bg-surface-raised px-3 text-center text-sm font-medium text-foreground [overflow-wrap:anywhere]"
     >
-      <div className="font-medium text-white mb-1">{data.label}</div>
-      <div className="flex items-center justify-between text-xs">
-        <span className="text-text-muted">{data.visit_count} visits</span>
-        <span
-          className={
-            data.success_rate >= 90
-              ? "text-green-500"
-              : data.success_rate >= 70
-                ? "text-yellow-500"
-                : "text-red-500"
-          }
-        >
-          {data.success_rate.toFixed(0)}%
-        </span>
-      </div>
+      <Handle type="target" position={Position.Left} className="opacity-0" />
+      {data.name}
+      <Handle type="source" position={Position.Right} className="opacity-0" />
     </div>
   );
 }
 
-const nodeTypes = {
-  stateNode: StateNode,
-};
+function Way({ source, target, data, markerEnd, ...ends }: EdgeProps<WayEdge>) {
+  const { sourceX, sourceY, targetX, targetY } = ends;
+  // An arrow back to its own state goes round above it.
+  const top = sourceY - 90;
+  const [path, labelX, labelY] =
+    source === target
+      ? [
+          `M ${sourceX} ${sourceY} C ${sourceX + 60} ${top}, ${targetX - 60} ${top}, ${targetX} ${targetY}`,
+          (sourceX + targetX) / 2,
+          sourceY - 67,
+        ]
+      : getBezierPath(ends);
+  return (
+    <>
+      <BaseEdge
+        path={path}
+        markerEnd={markerEnd}
+        style={{ stroke: data?.hasFailed ? RED : PLAIN, strokeWidth: 2 }}
+      />
+      <EdgeLabelRenderer>
+        <span
+          className={cn(
+            "absolute rounded bg-surface-raised px-1.5 py-0.5 text-xs",
+            data?.hasFailed ? "text-red-300" : "text-foreground"
+          )}
+          style={{
+            transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
+          }}
+        >
+          {data?.text}
+        </span>
+      </EdgeLabelRenderer>
+    </>
+  );
+}
 
+const nodeTypes = { state: State };
+const edgeTypes = { way: Way };
+
+/**
+ * The states that the steps of one run went through. It is not there when no
+ * step recorded a state; the list of states below it says so.
+ */
 export function StateGraphVisualization({
-  projectId,
-  workflowId,
-}: StateGraphVisualizationProps) {
-  const {
-    data: graphData,
-    isLoading,
-    error,
-  } = useStateGraph(projectId, workflowId);
-
-  // Convert graph data to ReactFlow format and apply layout
-  const { initialNodes, initialEdges } = useMemo(() => {
-    if (!graphData) {
-      return { initialNodes: [], initialEdges: [] };
-    }
-
-    // Create dagre graph for layout
-    const dagreGraph = new dagre.graphlib.Graph();
-    dagreGraph.setDefaultEdgeLabel(() => ({}));
-    dagreGraph.setGraph({ rankdir: "LR", nodesep: 100, ranksep: 150 });
-
-    // Add nodes to dagre
-    graphData.nodes.forEach((node) => {
-      dagreGraph.setNode(node.id, { width: 200, height: 80 });
-    });
-
-    // Add edges to dagre
-    graphData.edges.forEach((edge) => {
-      dagreGraph.setEdge(edge.source, edge.target);
-    });
-
-    // Calculate layout
-    dagre.layout(dagreGraph);
-
-    // Convert to ReactFlow format with positions
-    const nodes: Node[] = graphData.nodes.map((node) => {
-      const nodeWithPosition = dagreGraph.node(node.id);
-      return {
-        id: node.id,
-        type: "stateNode",
-        position: {
-          x: nodeWithPosition.x - 100,
-          y: nodeWithPosition.y - 40,
-        },
-        data: {
-          label: node.label,
-          visit_count: node.visit_count,
-          success_rate: node.success_rate,
-        },
-      };
-    });
-
-    const edges: Edge[] = graphData.edges.map((edge) => {
-      const getEdgeColor = (rate: number) => {
-        if (rate >= 90) return "#10b981"; // green-500
-        if (rate >= 70) return "#eab308"; // yellow-500
-        return "#ef4444"; // red-500
-      };
-
-      return {
-        id: edge.id,
-        source: edge.source,
-        target: edge.target,
-        label: `${edge.label} (${edge.success_rate.toFixed(0)}%)`,
-        animated: edge.success_rate < 70,
-        style: {
-          stroke: getEdgeColor(edge.success_rate),
-          strokeWidth: 2,
-        },
-        labelStyle: {
-          fill: "#fff",
-          fontSize: 12,
-        },
-        labelBgStyle: {
-          fill: "var(--color-surface-raised)",
-          fillOpacity: 0.8,
-        },
-        markerEnd: {
-          type: MarkerType.ArrowClosed,
-          color: getEdgeColor(edge.success_rate),
-        },
-      };
-    });
-
-    return { initialNodes: nodes, initialEdges: edges };
-  }, [graphData]);
-
-  const [nodes, , onNodesChange] = useNodesState(initialNodes);
-  const [edges, , onEdgesChange] = useEdgesState(initialEdges);
-
-  if (isLoading) {
-    return (
-      <Card className="bg-surface-raised/50 border-border-subtle/50">
-        <CardContent className="p-12 text-center">
-          <div className="text-text-muted">Loading state graph...</div>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  if (error) {
-    return (
-      <Card className="bg-surface-raised/50 border-border-subtle/50">
-        <CardContent className="p-6">
-          <LoadFailure
-            what="the state graph"
-            message={error.message}
-            announce={false}
-          />
-        </CardContent>
-      </Card>
-    );
-  }
-
-  if (!graphData || graphData.nodes.length === 0) {
-    return (
-      <Card className="bg-surface-raised/50 border-border-subtle/50">
-        <CardHeader>
-          <CardTitle>State Graph</CardTitle>
-        </CardHeader>
-        <CardContent className="p-12 text-center">
-          <div className="text-text-muted">No state graph data available</div>
-        </CardContent>
-      </Card>
-    );
-  }
+  steps,
+}: {
+  steps: TransitionResult[];
+}) {
+  const { nodes, edges } = useMemo(() => toGraph(steps), [steps]);
+  if (nodes.length === 0) return null;
 
   return (
-    <Card className="bg-surface-raised/50 border-border-subtle/50">
-      <CardHeader>
-        <div className="flex items-center justify-between">
-          <CardTitle>State Transition Graph</CardTitle>
-          <div className="flex items-center gap-4 text-sm">
-            <div className="flex items-center gap-2">
-              <div className="w-3 h-3 rounded-full bg-green-500" />
-              <span className="text-text-muted">90%+ success</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <div className="w-3 h-3 rounded-full bg-yellow-500" />
-              <span className="text-text-muted">70-90% success</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <div className="w-3 h-3 rounded-full bg-red-500" />
-              <span className="text-text-muted">&lt;70% success</span>
-            </div>
-          </div>
-        </div>
-      </CardHeader>
-      <CardContent>
-        <div style={{ height: "600px", width: "100%" }}>
-          <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
-            nodeTypes={nodeTypes}
-            fitView
-            attributionPosition="bottom-left"
-            className="bg-surface-canvas rounded-lg"
-          >
-            <Background color="#333" gap={16} />
-            <Controls className="bg-surface-raised border border-border-default" />
-            <MiniMap
-              className="bg-surface-raised border border-border-default"
-              nodeColor={(node) => {
-                const rate = node.data.success_rate as number;
-                if (rate >= 90) return "#10b981";
-                if (rate >= 70) return "#eab308";
-                return "#ef4444";
-              }}
-            />
-          </ReactFlow>
-        </div>
-
-        {/* Graph Stats */}
-        <div className="grid grid-cols-3 gap-4 mt-6">
-          <div className="text-center p-3 bg-surface-canvas/50 rounded-lg">
-            <div className="text-sm text-text-muted mb-1">Total States</div>
-            <div className="text-2xl font-bold text-brand-primary">
-              {graphData.nodes.length}
-            </div>
-          </div>
-          <div className="text-center p-3 bg-surface-canvas/50 rounded-lg">
-            <div className="text-sm text-text-muted mb-1">
-              Total Transitions
-            </div>
-            <div className="text-2xl font-bold text-brand-secondary">
-              {graphData.edges.length}
-            </div>
-          </div>
-          <div className="text-center p-3 bg-surface-canvas/50 rounded-lg">
-            <div className="text-sm text-text-muted mb-1">Avg Success Rate</div>
-            <div className="text-2xl font-bold text-brand-success">
-              {(
-                graphData.edges.reduce(
-                  (acc, edge) => acc + edge.success_rate,
-                  0
-                ) / graphData.edges.length
-              ).toFixed(1)}
-              %
-            </div>
-          </div>
-        </div>
-      </CardContent>
-    </Card>
+    <section className="space-y-3">
+      <h3 className="font-semibold">States this run went through</h3>
+      <div className="h-[600px] w-full">
+        <ReactFlow
+          // A state that comes while the run is going is fitted into the view.
+          key={nodes.length}
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
+          nodesDraggable={false}
+          nodesConnectable={false}
+          fitView
+          fitViewOptions={{ maxZoom: 1 }}
+          attributionPosition="bottom-left"
+          className="rounded-lg bg-surface-canvas"
+        >
+          <Background color="#333" gap={16} />
+          <Controls
+            showInteractive={false}
+            className="bg-surface-raised border border-border-default"
+          />
+          <MiniMap className="bg-surface-raised border border-border-default" />
+        </ReactFlow>
+      </div>
+    </section>
   );
 }
