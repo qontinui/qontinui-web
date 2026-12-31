@@ -63,7 +63,7 @@
           "target": {
             "type": "search",
             "criteria": {
-              "id": "link-go-to-dashboard"
+              "id": "link-choose-a-project"
             },
             "label": "Create First Project link"
           },
@@ -90,7 +90,7 @@
           "target": {
             "type": "search",
             "criteria": {
-              "id": "link-go-to-dashboard"
+              "id": "link-choose-a-project"
             },
             "label": "Create First Project link"
           },
@@ -108,7 +108,7 @@
             "type": "search",
             "criteria": {
               "role": "link",
-              "text": "Go to Dashboard"
+              "text": "Choose a Project"
             },
             "label": "Create First Project by role+text"
           },

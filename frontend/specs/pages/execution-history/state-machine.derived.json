@@ -64,7 +64,7 @@
           "target": {
             "type": "search",
             "criteria": {
-              "id": "link-go-to-dashboard",
+              "id": "link-choose-a-project",
               "role": "link"
             },
             "label": "Create First Project link"
@@ -103,7 +103,7 @@
         },
         {
           "id": "execution-history-empty-state-labels-elem-1",
-          "description": "Call-to-action link text reads 'Create First Project'.",
+          "description": "Call-to-action link text reads 'Choose a Project'.",
           "category": "text-content",
           "severity": "warning",
           "assertionType": "exists",
@@ -111,7 +111,7 @@
             "type": "search",
             "criteria": {
               "role": "link",
-              "text": "Go to Dashboard"
+              "text": "Choose a Project"
             },
             "label": "Create First Project link text"
           },
@@ -155,7 +155,7 @@
           "target": {
             "type": "search",
             "criteria": {
-              "id": "link-go-to-dashboard",
+              "id": "link-choose-a-project",
               "role": "link"
             },
             "label": "Create First Project link"

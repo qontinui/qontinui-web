@@ -158,7 +158,7 @@ describe("what the gate shows", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Create First Project" })
-    ).toHaveAttribute("href", "/build/workflows");
+    ).toHaveAttribute("href", "/tools/visual-automation");
     expect(page()).not.toBeInTheDocument();
   });
 
@@ -208,6 +208,14 @@ describe("what the gate shows", () => {
     expect(
       await screen.findByRole("heading", { name: "No project selected" })
     ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Select or create a project under Visual Automation to access Test Runs"
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Choose a Project" })
+    ).toHaveAttribute("href", "/tools/visual-automation");
     expect(page()).not.toBeInTheDocument();
   });
 });

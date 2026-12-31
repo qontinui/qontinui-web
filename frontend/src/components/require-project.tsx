@@ -24,7 +24,10 @@ interface RequireProjectProps {
   pageName?: string;
 }
 
-/** What stands in place of the page, styled as the dashboard's empty state. */
+/**
+ * What stands in place of the page. Its button leads to the page that lists the
+ * projects: there one is created or chosen.
+ */
 function NoProject({
   icon: Icon,
   heading,
@@ -56,7 +59,7 @@ function NoProject({
             asChild
             className="bg-brand-primary hover:bg-brand-primary/80 text-black font-medium"
           >
-            <Link href="/build/workflows">
+            <Link href="/tools/visual-automation">
               <action.icon className="w-4 h-4 mr-2" />
               {action.label}
             </Link>
@@ -150,9 +153,9 @@ function RequireProjectContent({
         icon={MousePointerClick}
         heading="No project selected"
         headingRef={startRef}
-        action={{ icon: FolderOpen, label: "Go to Dashboard" }}
+        action={{ icon: FolderOpen, label: "Choose a Project" }}
       >
-        Select or create a project from the dashboard to access {pageName}
+        Select or create a project under Visual Automation to access {pageName}
       </NoProject>
     );
   }

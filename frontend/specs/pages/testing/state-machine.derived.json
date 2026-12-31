@@ -92,7 +92,7 @@
           "target": {
             "type": "search",
             "criteria": {
-              "id": "link-go-to-dashboard",
+              "id": "link-choose-a-project",
               "role": "link"
             },
             "label": "Create First Project link"
@@ -103,15 +103,15 @@
         },
         {
           "id": "testing-call-to-action-elem-1",
-          "description": "Action link reads 'Create First Project'.",
+          "description": "Action link reads 'Choose a Project'.",
           "category": "text-content",
           "severity": "warning",
           "assertionType": "exists",
           "target": {
             "type": "search",
             "criteria": {
-              "id": "link-go-to-dashboard",
-              "text": "Go to Dashboard"
+              "id": "link-choose-a-project",
+              "text": "Choose a Project"
             },
             "label": "Create First Project label"
           },
@@ -155,7 +155,7 @@
           "target": {
             "type": "search",
             "criteria": {
-              "id": "link-go-to-dashboard"
+              "id": "link-choose-a-project"
             },
             "label": "Gate action"
           },
