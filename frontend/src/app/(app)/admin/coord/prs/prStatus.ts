@@ -53,6 +53,7 @@
  *   reason — coord parks the PR and waits for a human; nothing times out.
  */
 
+import type { HealthStripLevel } from "@/components/console";
 import type { RowStatus, StatusPalette } from "@/components/console/statusRow";
 import {
   AUTHOR_RED,
@@ -64,8 +65,12 @@ import {
 import {
   BEHIND_FRESHEN_ATTENTION_BY_KIND,
   isFreshenPromiseToken,
+  checksAbandoned,
+  mergeStatusWords,
   PR_ATTENTION_BY_MERGE_STATUS,
   readBehindFreshen,
+  readMergeStatus,
+  waitsForParent,
   type BehindFreshenKind,
 } from "@/components/operations/prMergeStatus";
 import type { PrFreshen } from "@/components/operations/mergeTypes";
@@ -74,9 +79,14 @@ import type { PrMergeStatus } from "@/services/admin-dev-service";
 /**
  * What a row on this page can be: coord's token verbatim, or — only on the two
  * tokens that make a freshen promise, and only when coord SERVED a reading
- * that changes who must act — the shared freshen kind.
+ * that changes who must act — the shared freshen kind; or a healthy stack, or
+ * checks that will never finish.
  */
-export type PrRowKind = PrMergeStatus | BehindFreshenKind;
+export type PrRowKind =
+  | PrMergeStatus
+  | BehindFreshenKind
+  | "checks-abandoned"
+  | "waits-for-parent";
 
 export const PR_MERGE_STATUS_CLASS: Record<PrMergeStatus, string> = {
   ready: "bg-green-500/5 text-green-300 border-green-500/25",
@@ -102,6 +112,7 @@ export const PR_MERGE_STATUS_CLASS: Record<PrMergeStatus, string> = {
   "ready-but-unlanded": AUTHOR_RED,
   "repo-unreachable": AUTHOR_RED,
   "dependency-upstream-closed": AUTHOR_RED,
+  "base-not-default": AUTHOR_RED,
   // The ignorance floor is still amber (never calm) but a step lighter than
   // the self-clearing promise — see `UNKNOWN_AMBER`'s own doc.
   "predicate-blocked": UNKNOWN_AMBER,
@@ -142,10 +153,17 @@ export const BEHIND_FRESHEN_AUTHOR_GLYPH_KINDS: ReadonlySet<BehindFreshenKind> =
   );
 
 export const PR_STATUS_PALETTE: StatusPalette<PrRowKind> = {
-  badgeClass: { ...PR_MERGE_STATUS_CLASS, ...BEHIND_FRESHEN_CLASS },
+  badgeClass: {
+    ...PR_MERGE_STATUS_CLASS,
+    ...BEHIND_FRESHEN_CLASS,
+    "checks-abandoned": AUTHOR_RED,
+    // It clears when the parent lands.
+    "waits-for-parent": WAITING_AMBER,
+  },
   authorGlyphKinds: new Set<PrRowKind>([
     ...PR_AUTHOR_GLYPH_STATUSES,
     ...BEHIND_FRESHEN_AUTHOR_GLYPH_KINDS,
+    "checks-abandoned",
   ]),
   doneGlyphKinds: new Set<PrRowKind>(["ready"]),
 };
@@ -161,7 +179,7 @@ export const PR_STATUS_PALETTE: StatusPalette<PrRowKind> = {
  */
 export function mergeStatusLabel(status: string | null | undefined): string {
   if (!status) return "unknown";
-  return status.replace(/-/g, " ");
+  return mergeStatusWords(status);
 }
 
 /**
@@ -184,6 +202,9 @@ export function derivePrStatus(pr: {
   blocking_summary?: string | null;
   base_branch?: string | null;
   freshen?: PrFreshen | null;
+  proposal_status?: string | null;
+  rebase_block?: string | null;
+  block_reason_code?: string | null;
 }): RowStatus<PrRowKind> {
   if (isFreshenPromiseToken(pr.merge_status)) {
     const reading = readBehindFreshen(pr);
@@ -201,13 +222,18 @@ export function derivePrStatus(pr: {
       pr.merge_status
     );
   const kind = (known ? pr.merge_status : "unknown") as PrMergeStatus;
+  const { words, attention } = readMergeStatus(pr);
   return {
-    kind,
-    // The label is always coord's own word, even when the HUE fell through to
-    // the ignorance floor — the operator must read what coord actually said.
-    label: mergeStatusLabel(pr.merge_status),
+    kind: checksAbandoned(pr)
+      ? "checks-abandoned"
+      : waitsForParent(pr)
+        ? "waits-for-parent"
+        : kind,
+    // An unknown token keeps coord's own word, even when the HUE fell through
+    // to the ignorance floor — the operator must read what coord said.
+    label: words,
     reason: pr.blocking_summary || undefined,
-    attention: PR_ATTENTION_BY_MERGE_STATUS[kind],
+    attention,
   };
 }
 
@@ -216,19 +242,39 @@ export function derivePrStatus(pr: {
  * the rows render from. A promise-token row whose freshen reading is UNKNOWN
  * (no block served, or `unknown`) is counted on its own and NOT as waiting:
  * nothing observed says the train or coord will move it, so it must not be
- * folded into "nothing needs you".
+ * folded into "nothing needs you". A PR that something holds back, and one
+ * whose status is unknown, are counted apart for the same reason: the train is
+ * not working on them.
  */
 export interface PrsHealthCounts {
   author: number;
   waiting: number;
+  held: number;
   freshenUnknown: number;
+  /** Rows whose status coord does not know, or this build does not. */
+  unknown: number;
 }
+
+const HELD_TOKENS: ReadonlySet<string> = new Set([
+  "predicate-blocked",
+  "terminal-proposal-held",
+  "ci-failed-infra-kill",
+  "awaiting-specialist-review",
+]);
 
 export function derivePrsHealthCounts(
   prs: ReadonlyArray<Parameters<typeof derivePrStatus>[0]>
 ): PrsHealthCounts {
-  const counts: PrsHealthCounts = { author: 0, waiting: 0, freshenUnknown: 0 };
+  const counts: PrsHealthCounts = {
+    author: 0,
+    waiting: 0,
+    held: 0,
+    freshenUnknown: 0,
+    unknown: 0,
+  };
   for (const p of prs) {
+    // Landed: nothing about it is waiting or unknown.
+    if (p.merge_status === "merged") continue;
     const status = derivePrStatus(p);
     if (status.attention === "author") counts.author += 1;
     else if (
@@ -236,9 +282,21 @@ export function derivePrsHealthCounts(
       readBehindFreshen(p).kind === null
     )
       counts.freshenUnknown += 1;
-    else if (status.attention === "waiting") counts.waiting += 1;
+    else if (status.attention === "waiting") {
+      if (waitsForParent(p) || HELD_TOKENS.has(p.merge_status ?? ""))
+        counts.held += 1;
+      else if (status.kind === "unknown") counts.unknown += 1;
+      else counts.waiting += 1;
+    }
   }
   return counts;
+}
+
+/** The strip's colour. Green only when no row waits on anything. */
+export function prsHealthLevel(counts: PrsHealthCounts): HealthStripLevel {
+  const { author, waiting, held, freshenUnknown, unknown } = counts;
+  if (author > 0) return "red";
+  return waiting + held + freshenUnknown + unknown > 0 ? "amber" : "green";
 }
 
 /** The strip's headline. "Nothing needs you" only when nothing is UNKNOWN. */
@@ -247,16 +305,25 @@ export function prsHealthHeadline(
   total: number,
   tab: "open" | "merged" | string
 ): string {
-  const { author, waiting, freshenUnknown } = counts;
+  const { author, waiting, held, freshenUnknown, unknown } = counts;
   const plural = (n: number) => (n === 1 ? "" : "s");
   if (author > 0)
     return `${author} PR${plural(author)} need${author === 1 ? "s" : ""} a human now`;
-  if (freshenUnknown > 0)
-    return (
-      `${freshenUnknown} PR${plural(freshenUnknown)} whose coord update is UNKNOWN` +
-      (waiting > 0 ? ` · ${waiting} waiting on the train` : "")
-    );
-  if (waiting > 0) return `Nothing needs you — ${waiting} waiting on the train`;
-  if (total > 0) return "Every open PR is moving on its own";
+  if (freshenUnknown > 0 || held > 0 || unknown > 0)
+    return [
+      freshenUnknown > 0 &&
+        `${freshenUnknown} PR${plural(freshenUnknown)} whose coord update is UNKNOWN`,
+      unknown > 0 && `${unknown} PR${plural(unknown)} whose status is UNKNOWN`,
+      held > 0 && `${held} PR${plural(held)} held back`,
+      waiting > 0 && `${waiting} waiting for a branch update`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  if (waiting > 0)
+    return `Nothing needs you — ${waiting} waiting for a branch update`;
+  if (total > 0)
+    return tab === "merged"
+      ? "Nothing here needs you"
+      : "Every open PR is moving on its own";
   return tab === "merged" ? "No PRs merged in the last 24h" : "No open PRs";
 }

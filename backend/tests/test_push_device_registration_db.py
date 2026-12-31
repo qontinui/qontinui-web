@@ -2,8 +2,8 @@
 
 A check followed by an insert let the loser of two concurrent registrations
 fail on ``push_devices``' unique index, and PostgreSQL's text for that names the
-token (``Key (push_token)=(<token>) already exists.``), which ``request_failed``
-logged and Sentry was sent.
+token (``Key (push_token)=(<token>) already exists.``), which
+``unhandled_exception`` logged and Sentry was sent.
 """
 
 from __future__ import annotations
@@ -162,9 +162,11 @@ async def test_two_concurrent_registrations_of_one_token_both_succeed(
     assert (row.user_id, row.platform, row.device_name) == (users[1].id, "ios", "two")
     logged = lines.getvalue()
     assert logged.count("push_device_registered") == 2
-    # The second registration took over the first one's row.
+    # The second registration took over the first one's row. Once the first has
+    # committed, either of the two may write its line first.
     plain = re.sub(r"\x1b\[[0-9;]*m", "", logged)
-    assert re.findall(r"created\W+(true|false)", plain, re.I) == ["True", "False"]
+    created = re.findall(r"created\W+(true|false)", plain, re.I)
+    assert sorted(created) == ["False", "True"]
     assert token not in logged
 
 

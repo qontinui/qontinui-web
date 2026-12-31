@@ -10,6 +10,7 @@
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import {
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -31,10 +32,13 @@ const hookData: { current: MergePipelineData } = {
     prs: [],
     mergedPrs: null,
     mergedError: null,
+    mergedReadAt: null,
     prsError: null,
     prsLoaded: true,
     mergedCount: null,
     economicsByRepo: {},
+    economicsReadAt: Date.now(),
+    economicsMissed: 0,
     suggestions: [],
     gateBlocks: [],
     gateTotalBlocks: 0,
@@ -59,6 +63,7 @@ vi.mock("./useMergePipelineData", () => ({
     return hookData.current;
   },
   MERGED_LOOKBACK_HOURS: 48,
+  MERGED_POLL_INTERVAL_MS: 60_000,
 }));
 const MERGED_LOOKBACK_HOURS = 48;
 
@@ -151,6 +156,18 @@ function proposal(overrides: Partial<ProposalDetail> = {}): ProposalDetail {
   };
 }
 
+const nextStep = (overrides: Partial<NextStep> = {}): NextStep => ({
+  action: "fix_red",
+  actor: "agent_session",
+  session_kind: "fix-red",
+  skill: "/babysit-prs",
+  reason_code: "intrinsic_red:frontmatter (7)",
+  summary: "Fix the failing frontmatter check.",
+  evidence: "fresh",
+  owner_session: null,
+  ...overrides,
+});
+
 describe("MergePipeline", () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -161,10 +178,14 @@ describe("MergePipeline", () => {
       prs: [],
       mergedPrs: null,
       mergedError: null,
+      mergedReadAt: null,
       prsError: null,
       prsLoaded: true,
+      prsReadAt: Date.now(),
       mergedCount: null,
       economicsByRepo: {},
+      economicsReadAt: Date.now(),
+      economicsMissed: 0,
       gateBlocks: [],
       gateTotalBlocks: 0,
       gateTotalEvals: null,
@@ -338,7 +359,7 @@ describe("MergePipeline", () => {
     hookData.current.proposals = [proposal({ status: "queued" })];
 
     render(<MergePipeline />);
-    fireEvent.click(screen.getByText("Queued"));
+    fireEvent.click(screen.getByText("In line for the merge train"));
 
     const note = screen.getByTestId("pipeline-migration-queue-link");
     expect(note.querySelector("a")).toHaveAttribute(
@@ -349,6 +370,72 @@ describe("MergePipeline", () => {
     // to look rather than assert a join this surface cannot make.
     expect(note.textContent).toMatch(/place to look/i);
     expect(note.textContent).not.toMatch(/this PR is waiting on/i);
+  });
+
+  it("a PR in the queue before main reads so, without the train's hints", () => {
+    hookData.current.prs = [
+      pr({
+        merge_status: "queued",
+        next_step: nextStep({ action: "land_in_train" }),
+      }),
+    ];
+
+    render(<MergePipeline />);
+    fireEvent.click(screen.getByText("In the queue"));
+
+    expect(
+      screen.queryByTestId("pipeline-migration-queue-link")
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Landing in train")).not.toBeInTheDocument();
+  });
+
+  it("counts the merge train's attempts, without the skipped ones", () => {
+    hookData.current.prs = [
+      pr({ branch: "b1", pr_number: 1 }),
+      pr({ branch: "b2", pr_number: 2, merge_state_status: "DIRTY" }),
+    ];
+    const at = (branch: string) => [
+      { repo: "qontinui/qontinui-web", branch, head_sha: "x" },
+    ];
+    hookData.current.proposals = [
+      proposal({ proposal_id: "a", status: "queued", repos: at("b1") }),
+      proposal({
+        proposal_id: "b",
+        status: "queued",
+        park_reason: "conflicting-head",
+        repos: at("b2"),
+      }),
+    ];
+    render(<MergePipeline />);
+    expect(screen.getByText("merge train: 1 attempt")).toBeInTheDocument();
+  });
+
+  it("the line above the tabs says what is finished, and when it was read", () => {
+    const readAt = new Date(2026, 11, 25, 14, 52).getTime();
+    hookData.current.prs = [pr()];
+    hookData.current.prsReadAt = readAt;
+    const { unmount } = render(<MergePipeline />);
+    // The landed rows have not loaded.
+    expect(screen.getByTestId("merge-train-line")).toHaveTextContent(
+      "Merge train: 1 finished change not in main. Main last moved: not read · read 14:52"
+    );
+    unmount();
+
+    // Landed rows of a read that is hours old (its tab was left, or the reads
+    // since then failed) no longer say when main moved.
+    hookData.current.mergedPrs = [];
+    hookData.current.mergedReadAt = readAt;
+    const old = render(<MergePipeline />);
+    expect(screen.getByTestId("merge-train-line")).toHaveTextContent(
+      "Main last moved: not read since 14:52"
+    );
+    old.unmount();
+
+    hookData.current.prsLoaded = false;
+    render(<MergePipeline />);
+    expect(screen.getByTestId("merge-train-line")).toHaveTextContent(
+      "Merge train: not read yet"
+    );
   });
 
   it("shows no migration cross-link on a row that is not waiting", () => {
@@ -608,7 +695,7 @@ describe("MergePipeline", () => {
     expect(badge?.className).not.toContain("border-dashed");
     expect(badge?.getAttribute("title")).toBe(
       "Conflict (resolve at merge) — conflict — resolve at merge " +
-        "(repo CI ~2h, deep in queue)"
+        "(repo CI ~2h, far back in the merge train)"
     );
     // Expand it — `RowDetail` renders only when open, so asserting the note's
     // absence on a collapsed row would pass even if it were unconditional.
@@ -1616,6 +1703,7 @@ describe("MergePipeline green-CI-discarded badge", () => {
     green_candidates_discarded: 15,
     base_mismatch_discards: 13,
     candidate_ci_minutes_per_land: 47.4,
+    second_slot: { total_ci_minutes_per_land: 61.9 },
     green_candidates_discarded_basis: "green candidates discarded in 24h",
   };
   const unknown: MergeEconomics = {
@@ -1713,12 +1801,183 @@ describe("MergePipeline green-CI-discarded badge", () => {
     ).toHaveTextContent(/^base-move discards 13$/);
     expect(
       within(coordRow).getByTestId("churn-ci-minutes-per-land")
-    ).toHaveTextContent(/^CI min \/ land 47\.4$/);
+    ).toHaveTextContent(/^train CI min \/ land 61\.9$/);
 
     const runnerRow = screen.getByTestId(`train-churn-${RUNNER}`);
     const dash = within(runnerRow).getByTestId("churn-green-discarded");
     expect(dash).toHaveTextContent(/^green discarded —$/);
     expect(dash).toHaveAttribute("title", "no candidate CI observed in window");
+  });
+});
+
+describe("MergePipeline backlog badge", () => {
+  const READ_AT = new Date(2026, 11, 27, 14, 5).getTime();
+  const intake = (days: number | null, over = {}): MergeEconomics => ({
+    repo_intake: {
+      verdict: days === null ? "UNKNOWN" : days > 3 ? "HOLD" : "LAUNCH",
+      backlog_days: days,
+      open_nondraft_prs: 40,
+      lands_per_day: 4,
+      window_days: 7,
+      max_days: 3,
+      basis: "pr_backlog",
+      ...over,
+    },
+  });
+  const show = (over: Partial<MergePipelineData>) => {
+    hookData.current = {
+      ...hookData.current,
+      economicsByRepo: {},
+      economicsReadAt: READ_AT,
+      economicsMissed: 0,
+      ...over,
+    };
+    render(<MergePipeline />);
+    return within(screen.getByTestId("pipeline-health")).getByTestId(
+      "pipeline-backlog"
+    );
+  };
+
+  it("two over the limit and one below: names the two, longest first", () => {
+    const badge = show({
+      economicsByRepo: {
+        "qontinui/qontinui-web": intake(3.14),
+        "qontinui/qontinui-stack": intake(0.4),
+        "qontinui/qontinui-coord": intake(47.17),
+      },
+    });
+    expect(badge.textContent).toBe(
+      "backlog over the 3-day limit: qontinui-coord 47 days, qontinui-web 3.1 · read 14:05"
+    );
+    expect(badge.className).toContain("text-amber-200");
+    // The hover lists every repository, and what the limit asks for.
+    const title = badge.getAttribute("title");
+    expect(title).toContain(
+      "qontinui-stack: backlog takes 0.4 days, limit 3 days. 40 open pull requests"
+    );
+    expect(title).toContain(
+      "new work goes into shared branches, which this number does not count."
+    );
+  });
+
+  it("names at most four, and counts the rest", () => {
+    const days = [174.2, 47.2, 15.2, 9, 5, 4];
+    const badge = show({
+      economicsByRepo: Object.fromEntries(
+        days.map((d, i) => [`o/r${i}`, intake(d)])
+      ),
+    });
+    expect(badge.textContent).toBe(
+      "backlog over the 3-day limit: r0 174 days, r1 47, r2 15, r3 9, and 2 more · read 14:05"
+    );
+  });
+
+  it("nothing over the limit: muted, and says how many are unknown", () => {
+    const badge = show({
+      economicsByRepo: {
+        "o/a": intake(0.4),
+        "o/b": intake(null),
+        "o/c": {},
+        "o/d": intake(0, { basis: "lands_without_prs" }),
+      },
+    });
+    expect(badge.textContent).toBe(
+      "no backlog over the 3-day limit; 2 unknown · read 14:05"
+    );
+    expect(badge.className).toContain("text-muted-foreground");
+  });
+
+  it("over the limit: names those that are, and counts the unknown ones", () => {
+    const badge = show({
+      economicsByRepo: { "o/a": intake(47.17), "o/b": intake(null) },
+    });
+    expect(badge.textContent).toBe(
+      "backlog over the 3-day limit: a 47 days; 1 unknown · read 14:05"
+    );
+  });
+
+  it("tells repositories without pull requests from a missing backlog", () => {
+    const badge = show({
+      economicsByRepo: {
+        "o/a": intake(null, { basis: "lands_without_prs" }),
+        "o/b": intake(null, { basis: "lands_without_prs" }),
+      },
+    });
+    expect(badge.textContent).toBe("no backlog to count");
+    expect(badge.className).toContain("text-muted-foreground");
+    expect(badge.getAttribute("title")).toContain(
+      "Changes land without pull requests in every repository."
+    );
+    cleanup();
+
+    const none = show({ economicsByRepo: {} });
+    expect(none.textContent).toBe("backlog unknown");
+    expect(none.getAttribute("title")).toContain(
+      "Coord sent no backlog for any repository."
+    );
+  });
+
+  it("the badge of discarded CI does not blame coord before it answered", () => {
+    show({ economicsReadAt: null });
+    const churn = () => screen.getByTestId("pipeline-green-discarded");
+    expect(churn().textContent).toBe("green CI discarded: still reading");
+    expect(churn().title).toContain("Coord has not answered yet");
+    cleanup();
+
+    show({ economicsReadAt: null, economicsMissed: 1 });
+    expect(churn().textContent).toBe("green CI discarded could not be read");
+    expect(churn().title).toContain("Coord did not answer");
+    cleanup();
+
+    show({ economicsByRepo: { "o/a": {} } });
+    expect(churn().textContent).toBe("green CI discarded unknown");
+    expect(churn().title).toContain("did not measure");
+  });
+
+  it("a coord that sends no backlog reads unknown, never 'no backlog'", () => {
+    const badge = show({
+      economicsByRepo: { "o/a": { lands_in_window: 3 }, "o/b": {} },
+    });
+    expect(badge.textContent).toBe("backlog unknown");
+    expect(badge.className).toContain("text-muted-foreground");
+  });
+
+  it("tells a first reading on its way from one that failed", () => {
+    const badge = show({ economicsReadAt: null });
+    expect(badge.textContent).toBe("backlog: still reading");
+    expect(badge.className).toContain("text-muted-foreground");
+  });
+
+  it("a failed first reading says so, in the waiting colour", () => {
+    const badge = show({ economicsReadAt: null, economicsMissed: 1 });
+    expect(badge.textContent).toBe("backlog could not be read");
+    expect(badge.className).toContain("text-amber-200");
+  });
+
+  it("after two missed readings the last answer stays, dated and amber", () => {
+    const badge = show({
+      economicsByRepo: { "o/a": intake(0.4) },
+      economicsMissed: 2,
+    });
+    expect(badge.textContent).toBe(
+      "no backlog over the 3-day limit · not read since 14:05"
+    );
+    expect(badge.className).toContain("text-amber-200");
+  });
+
+  it("a press opens the tab Train, with the rows behind the badge", () => {
+    hookData.current.prs = [pr()];
+    const badge = show({
+      economicsByRepo: { "qontinui/qontinui-web": intake(47.17) },
+    });
+    fireEvent.click(badge);
+    expect(screen.getByTestId("merge-train-activity")).toBeInTheDocument();
+    expect(
+      screen.getByTestId("train-backlog-qontinui/qontinui-web")
+    ).toHaveTextContent("backlog takes 47 days, limit 3 days");
+    expect(screen.getByTestId("train-figures-read")).toHaveTextContent(
+      "merge figures read 14:05"
+    );
   });
 });
 
@@ -1753,6 +2012,8 @@ describe("MergePipeline gate decisions as row evidence", () => {
       mergedPrs: null,
       mergedCount: null,
       economicsByRepo: {},
+      economicsReadAt: Date.now(),
+      economicsMissed: 0,
       gateBlocks: [],
       gateTotalBlocks: 0,
       gateTotalEvals: null,
@@ -1859,6 +2120,8 @@ describe("MergePipeline gate-holds health badge", () => {
       mergedPrs: null,
       mergedCount: null,
       economicsByRepo: {},
+      economicsReadAt: Date.now(),
+      economicsMissed: 0,
       gateBlocks: [],
       gateTotalBlocks: 3,
       gateTotalEvals: 1899,
@@ -1910,6 +2173,8 @@ describe("MergePipeline attempt history replaces the raw stream", () => {
       mergedPrs: null,
       mergedCount: null,
       economicsByRepo: {},
+      economicsReadAt: Date.now(),
+      economicsMissed: 0,
       gateBlocks: [],
       gateTotalBlocks: 0,
       gateTotalEvals: null,
@@ -2030,6 +2295,8 @@ describe("MergePipeline per-repo CI lives on the Train tab", () => {
       mergedPrs: null,
       mergedCount: null,
       economicsByRepo: {},
+      economicsReadAt: Date.now(),
+      economicsMissed: 0,
       gateBlocks: [],
       gateTotalBlocks: 0,
       gateTotalEvals: null,
@@ -2080,6 +2347,8 @@ describe("MergePipeline gate join across row shapes", () => {
       mergedPrs: null,
       mergedCount: null,
       economicsByRepo: {},
+      economicsReadAt: Date.now(),
+      economicsMissed: 0,
       gateBlocks: [],
       gateTotalBlocks: 0,
       gateTotalEvals: null,
@@ -2245,18 +2514,6 @@ describe("MergePipeline BEHIND count badge", () => {
 // ----------------------------------------------------------------------------
 
 describe("MergePipeline next-step column", () => {
-  const nextStep = (overrides: Partial<NextStep> = {}): NextStep => ({
-    action: "fix_red",
-    actor: "agent_session",
-    session_kind: "fix-red",
-    skill: "/babysit-prs",
-    reason_code: "intrinsic_red:frontmatter (7)",
-    summary: "Fix the failing frontmatter check.",
-    evidence: "fresh",
-    owner_session: null,
-    ...overrides,
-  });
-
   beforeEach(() => {
     window.localStorage.clear();
     hookData.current = {
@@ -2265,6 +2522,7 @@ describe("MergePipeline next-step column", () => {
       prs: [],
       mergedPrs: null,
       prsLoaded: true,
+      prsReadAt: Date.now(),
       gateBlocks: [],
     };
   });
@@ -2449,7 +2707,7 @@ describe("MergePipeline next-step column", () => {
     ];
     render(<MergePipeline />);
     expect(screen.getByTestId("next-step-queue")).toHaveTextContent(
-      "#4 of 15 in queue"
+      "#4 of 15 in the merge train"
     );
     expect(screen.getByText("Landing in train")).toBeInTheDocument();
   });

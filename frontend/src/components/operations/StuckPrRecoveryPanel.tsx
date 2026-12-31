@@ -702,8 +702,8 @@ export function StuckPrRecoveryPanel({ repo }: StuckPrRecoveryPanelProps) {
         <LifeBuoy className="h-4 w-4 shrink-0 text-amber-500" aria-hidden />
         <h2 className="text-sm font-semibold">
           {live.length === 1
-            ? "1 pull request is stuck in the merge queue"
-            : `${live.length} pull requests are stuck in the merge queue`}
+            ? "1 pull request is stuck in the merge train"
+            : `${live.length} pull requests are stuck in the merge train`}
         </h2>
         <span className="text-xs text-muted-foreground">{activeRepo}</span>
         {staleRead && (

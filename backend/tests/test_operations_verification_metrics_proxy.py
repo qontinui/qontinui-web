@@ -19,6 +19,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.api.v1.endpoints import operations as operations_mod
+from tests._ops_patch import patch_ops
+
 TEST_TENANT_ID = uuid4()
 METRICS_URL = "/api/v1/operations/coord/verification/metrics"
 
@@ -121,6 +124,15 @@ class TestVerificationMetricsProxy:
         finally:
             patcher.stop()
         assert instance.get.call_args.kwargs["params"] is None
+
+    def test_coord_gets_the_longer_read_timeout(self, client):
+        """Coord has taken more than the default 5 seconds for this read."""
+        with patch_ops("_proxy_coord_get", new_callable=AsyncMock) as proxy:
+            proxy.return_value = POPULATED
+            client.get(METRICS_URL)
+        assert (
+            proxy.await_args.kwargs["timeout"] is operations_mod._COORD_PR_LIST_TIMEOUT
+        )
 
     def test_a_client_tenant_id_never_reaches_coord(self, client):
         patcher, instance = _mock_client(

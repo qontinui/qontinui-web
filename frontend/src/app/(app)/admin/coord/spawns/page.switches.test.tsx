@@ -432,7 +432,7 @@ describe("the spawn-path matrix — a path's effective state is its verdict acro
     expect(verdict.getAttribute("data-verdict")).toBe("unknown");
     expect(verdict.textContent).toBe("UNKNOWN");
     expect(verdict.getAttribute("title")).toContain(
-      "responder knob for a stalled merge queue is unknown"
+      "responder knob for a stalled merge train is unknown"
     );
   });
 

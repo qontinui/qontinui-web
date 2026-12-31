@@ -42,6 +42,7 @@ from tests._alembic_harness import (
     column_info,
     comment_body_from_source,
     declared_parent_revision_id,
+    drop_statements,
     ephemeral_database,
     index_exists,
     load_revision_module,
@@ -146,21 +147,13 @@ def test_every_op_execute_takes_a_static_string_literal() -> None:
         )
 
 
-def test_no_drop_column_outside_downgrade() -> None:
-    """DROP COLUMN text lives only in downgrade(), where the drop guard skips it."""
-    tree = ast.parse(_source())
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef) and node.name == "downgrade":
-            continue
-        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
-            continue  # the module docstring is prose
-        for n in ast.walk(node):
-            if isinstance(n, ast.Constant) and isinstance(n.value, str):
-                assert "DROP COLUMN" not in n.value.upper()
-
-
 def _recorded_sql(monkeypatch: pytest.MonkeyPatch, step: str) -> list[str]:
     return recorded_sql(_module(), step, monkeypatch)
+
+
+def test_upgrade_never_drops(monkeypatch: pytest.MonkeyPatch) -> None:
+    statements = _recorded_sql(monkeypatch, "upgrade")
+    assert not drop_statements(statements), drop_statements(statements)
 
 
 def _on_table(statements: list[str], table: str) -> list[str]:

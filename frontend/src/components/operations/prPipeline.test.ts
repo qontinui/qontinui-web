@@ -35,6 +35,7 @@ import {
   matchesQuery,
   pickActiveProposal,
   rowActivityMs,
+  rowNextStep,
   rowSubmittedMs,
   type PipelineRow,
   type UnifiedStatus,
@@ -808,7 +809,7 @@ describe("statusFromGitHub — CI-duration-aware conflict severity", () => {
     expect(row.status.kind).toBe("conflict-deferred");
     expect(row.status.attention).toBe("waiting");
     expect(row.status.reason).toBe(
-      "conflict — resolve at merge (repo CI ~2h, 12 in queue)"
+      "conflict — resolve at merge (repo CI ~2h, 12 in the merge train)"
     );
   });
 
@@ -937,7 +938,7 @@ describe("statusFromGitHub — CI-duration-aware conflict severity", () => {
     expect(row.status.kind).toBe("not-mergeable");
     expect(row.status.attention).toBe("author");
     expect(row.status.reason).toBe(
-      "conflict — blocks now (near front of land queue)"
+      "conflict — blocks now (near the front of the merge train)"
     );
   });
 
@@ -947,9 +948,9 @@ describe("statusFromGitHub — CI-duration-aware conflict severity", () => {
     };
     const row = conflictRow(WEB, econ);
     expect(row.status.kind).toBe("conflict-deferred");
-    // No queue_depth → "deep in queue" phrasing.
+    // No queue_depth → "far back in the merge train" phrasing.
     expect(row.status.reason).toBe(
-      "conflict — resolve at merge (repo CI ~30m, deep in queue)"
+      "conflict — resolve at merge (repo CI ~30m, far back in the merge train)"
     );
   });
 
@@ -959,7 +960,7 @@ describe("statusFromGitHub — CI-duration-aware conflict severity", () => {
     expect(row.status.attention).toBe("waiting");
     // Fallback CI phrase uses CI_WAIT_RED_MS (~2h); no queue depth known.
     expect(row.status.reason).toBe(
-      "conflict — resolve at merge (repo CI ~2h, deep in queue)"
+      "conflict — resolve at merge (repo CI ~2h, far back in the merge train)"
     );
   });
 
@@ -1048,6 +1049,7 @@ describe("escalateStaleWaiting — dwell caps expire every waiting promise", () 
     "blocked-stale": "Blocked (stalled)",
     "conflict-stranded": "Conflict (stranded)",
     "behind-held-stale": "Behind main — held (stalled)",
+    "held-stale": "Held (stalled)",
   };
 
   /** A hand-built waiting status of the given kind (unit-level fixture). */
@@ -1055,12 +1057,13 @@ describe("escalateStaleWaiting — dwell caps expire every waiting promise", () 
     return { kind, label: "x", reason: "y", attention: "waiting" };
   }
 
-  it("covers exactly the five waiting kinds", () => {
+  it("covers exactly the six waiting kinds", () => {
     expect(ESCALATABLE.sort()).toEqual([
       "behind-freshening",
       "behind-held-waiting",
       "blocked",
       "conflict-deferred",
+      "held-waiting",
       "needs-rebase",
     ]);
     // ...and every base kind actually IS a waiting kind, every target an
@@ -1332,7 +1335,7 @@ describe("buildPipelineRows — dwell escalation covers both derivation paths", 
 // once had a merge proposal, and nine `qontinui-runner` PRs never did. The
 // dwell escalation correctly refused to invent a strand from `null` — and the
 // page then drew those rows IDENTICALLY to a PR coord had measured and found
-// young, amber "conflict — resolve at merge (… deep in queue)". Every
+// young, amber "conflict — resolve at merge (… far back in the merge train)". Every
 // operator scan skipped them, for up to a month.
 //
 // The contract: the CLOCK'S ABSENCE is reported on its own axis
@@ -1390,7 +1393,7 @@ describe("no-evidence rows render distinctly from measured-and-fine rows", () =>
     for (const row of [deferred(3 * 60 * 60), deferred(null)]) {
       expect(row.status.label).toBe("Conflict (resolve at merge)");
       expect(row.status.reason).toBe(
-        "conflict — resolve at merge (repo CI ~2h, 12 in queue)"
+        "conflict — resolve at merge (repo CI ~2h, 12 in the merge train)"
       );
     }
   });
@@ -1718,6 +1721,22 @@ describe("ATTENTION_BY_KIND — the color/attention contract", () => {
         [
           "BEHIND held (none)",
           { merge_state_status: "BEHIND", merge_status: "ci-pending" },
+        ],
+        ["held (author)", { merge_status: "base-not-default" }],
+        ["held (waiting)", { merge_status: "predicate-blocked" }],
+        [
+          "stacked",
+          {
+            merge_status: "base-not-default",
+            rebase_block: "stacked_on_open_parent",
+          },
+        ],
+        [
+          "held-stale",
+          {
+            merge_status: "predicate-blocked",
+            last_activity_secs: 3 * 24 * 60 * 60,
+          },
         ],
         ["DIRTY", { merge_state_status: "DIRTY", mergeable: null }],
         ["draft", { pr_state: "draft", merge_state_status: "DRAFT" }],
@@ -3342,11 +3361,17 @@ describe("D4 — the health summary counts BEHIND rows by what coord will do", (
   });
 
   it("a BEHIND row whose token names no block counts where its row reads: unknown", () => {
-    for (const merge_status of ["ready", "queued", "unknown", undefined]) {
+    for (const merge_status of ["ready", "unknown", undefined]) {
       expect(
         countsOf([pr({ merge_state_status: "BEHIND", merge_status })])
       ).toEqual({ ...ZERO, unknown: 1 });
     }
+  });
+
+  it("leaves out a PR in the queue: the queue brings it current", () => {
+    expect(
+      countsOf([pr({ merge_state_status: "BEHIND", merge_status: "queued" })])
+    ).toEqual(ZERO);
   });
 
   it("leaves out rows that are not behind, drafts and merged rows", () => {
@@ -3463,4 +3488,514 @@ describe("D4 review follow-ups", () => {
       })
     ).toContain("eligible 1: coord will update");
   });
+});
+
+// ----------------------------------------------------------------------------
+// The queue before main, the holds, and the attempts the train skips (plan
+// 2026-12-25-the-merge-pages-show-the-queue-before-main Phase 1). The rows are
+// shaped as coord served them on 2026-12-25.
+// ----------------------------------------------------------------------------
+
+const LIVE_STATUSES = [
+  "queued",
+  "dry-rebasing",
+  "awaiting-ci",
+  "speculative-ci",
+  "landing",
+  "blocked-by-overlap",
+] as const;
+
+const statusOf = (p: PrRow, attempts: ProposalDetail[] = []) =>
+  buildPipelineRows([p], attempts)[0]!.status;
+
+describe("a PR in the queue before main", () => {
+  it.each(LIVE_STATUSES)(
+    "`queued` with a live %s attempt is the train's progress",
+    (status) => {
+      const s = statusOf(
+        pr({ merge_status: "queued", proposal_status: status }),
+        [proposal({ status })]
+      );
+      expect(s.label).not.toBe("In the queue");
+    }
+  );
+
+  it.each([
+    undefined,
+    null,
+    "merged",
+    "conflict",
+    "cancelled",
+    "shadow-landed",
+  ])(
+    "`queued` with proposal_status %s reads In the queue, over GitHub",
+    (proposal_status) => {
+      for (const merge_state_status of [
+        "CLEAN",
+        "BEHIND",
+        "DIRTY",
+        "BLOCKED",
+      ]) {
+        expect(
+          statusOf(
+            pr({ merge_status: "queued", proposal_status, merge_state_status })
+          )
+        ).toMatchObject({
+          kind: "queued",
+          label: "In the queue",
+          attention: "none",
+        });
+      }
+    }
+  );
+
+  it("wins over an attempt still in the list, and takes no place in line", () => {
+    const row = buildPipelineRows(
+      [pr({ merge_status: "queued" })],
+      [proposal({ status: "queued" })]
+    )[0]!;
+    expect(row.status.label).toBe("In the queue");
+    expect(row.status.reason).not.toContain("in line");
+    expect(derivePipelineHealth([row], NOW).queueDepth).toBe(0);
+  });
+
+  it("stays a draft while it is one", () => {
+    expect(
+      statusOf(pr({ merge_status: "queued", pr_state: "draft" })).kind
+    ).toBe("draft");
+  });
+
+  it("does not repeat the step coord names for the train", () => {
+    const next_step: PrRow["next_step"] = {
+      action: "land_in_train",
+      actor: "coord_train",
+      session_kind: null,
+      skill: null,
+      reason_code: null,
+      summary: "The train lands it.",
+      evidence: "fresh",
+      owner_session: null,
+    };
+    const rows = buildPipelineRows(
+      [pr({ merge_status: "queued", next_step })],
+      []
+    );
+    expect(rowNextStep(rows[0]!)).toBeNull();
+    const train = buildPipelineRows(
+      [pr({ merge_status: "ready", next_step })],
+      []
+    );
+    expect(rowNextStep(train[0]!)).not.toBeNull();
+  });
+});
+
+describe("a green, current PR that coord holds", () => {
+  it("names the rule and the last activity instead of Ready", () => {
+    const s = statusOf(
+      pr({
+        merge_status: "predicate-blocked",
+        block_reason_code: "main-red",
+        last_activity_secs: 2 * 60 * 60,
+      })
+    );
+    expect(s).toMatchObject({
+      kind: "held-waiting",
+      label: "Held by a merge rule",
+      attention: "waiting",
+    });
+    expect(s.reason).toBe("main is red · last activity 2h ago");
+  });
+
+  it("shows an unknown code as coord sent it, and says when activity is unreported", () => {
+    expect(
+      statusOf(
+        pr({ merge_status: "predicate-blocked", block_reason_code: "new-rule" })
+      ).reason
+    ).toBe("new-rule · last activity not reported");
+  });
+
+  it("base-not-default asks the author, a healthy stack asks nobody", () => {
+    expect(statusOf(pr({ merge_status: "base-not-default" }))).toMatchObject({
+      kind: "held-author",
+      label: "Aimed at another branch",
+      attention: "author",
+    });
+    const stacked = { rebase_block: "stacked_on_open_parent" };
+    for (const merge_status of [
+      "base-not-default",
+      "predicate-blocked",
+      "ready-but-unlanded",
+    ]) {
+      expect(statusOf(pr({ merge_status, ...stacked }))).toMatchObject({
+        kind: "waits-for-parent",
+        label: "Waits for the change it is stacked on",
+        attention: "waiting",
+      });
+    }
+    // Behind main as well: the same words.
+    expect(
+      statusOf(
+        pr({
+          merge_status: "base-not-default",
+          merge_state_status: "BEHIND",
+          ...stacked,
+        })
+      )
+    ).toMatchObject({
+      kind: "waits-for-parent",
+      label: "Waits for the change it is stacked on",
+      attention: "waiting",
+    });
+  });
+
+  it("names coord's hold in every merge state in which GitHub sees no failure", () => {
+    const held = { merge_status: "predicate-blocked" };
+    for (const merge_state_status of ["UNSTABLE", "UNKNOWN", "HAS_HOOKS"]) {
+      expect(
+        statusOf(pr({ ...held, merge_state_status, ci_conclusion: null }))
+          .label,
+        merge_state_status
+      ).toBe("Held by a merge rule");
+    }
+    expect(
+      statusOf(pr({ ...held, pending_contexts: ["optional"] })).label
+    ).toBe("Held by a merge rule");
+  });
+
+  it("while checks run, a token about those checks does not outrank them", () => {
+    for (const merge_status of [
+      "ci-pending",
+      "ci-failed",
+      "ci-failed-infra-kill",
+      "required-checks-missing",
+    ]) {
+      for (const merge_state_status of ["UNSTABLE", "CLEAN"]) {
+        expect(
+          statusOf(
+            pr({
+              merge_status,
+              merge_state_status,
+              pending_contexts: ["build"],
+            })
+          ).kind,
+          `${merge_status} ${merge_state_status}`
+        ).toBe("checks-pending");
+      }
+    }
+  });
+
+  it("with no check running, a token about the checks shows", () => {
+    const unstable = { merge_state_status: "UNSTABLE", ci_conclusion: null };
+    expect(
+      statusOf(pr({ ...unstable, merge_status: "required-checks-missing" }))
+        .attention
+    ).toBe("author");
+    expect(statusOf(pr({ ...unstable, merge_status: "ci-failed" })).label).toBe(
+      "Checks failing"
+    );
+  });
+
+  it("a killed runner never asks the author for a fix", () => {
+    for (const merge_state_status of [
+      "CLEAN",
+      "UNSTABLE",
+      "BLOCKED",
+      "UNKNOWN",
+    ]) {
+      expect(
+        statusOf(
+          pr({
+            merge_state_status,
+            merge_status: "ci-failed-infra-kill",
+            ci_conclusion: "failure",
+            failing_contexts: ["build"],
+            pending_contexts: ["lint"],
+          })
+        ),
+        merge_state_status
+      ).toMatchObject({ kind: "held-waiting", attention: "waiting" });
+    }
+  });
+
+  it("abandoned checks are the author's move, not a merge rule", () => {
+    const summary =
+      "GitHub abandoned CI on this head — at least one check will never complete; push a commit to dispatch fresh runs";
+    const row = (over: Partial<PrRow>) =>
+      statusOf(
+        pr({
+          merge_status: "predicate-blocked",
+          merge_state_status: "UNSTABLE",
+          pending_contexts: ["build"],
+          block_reason_code: "ci-abandoned",
+          blocking_summary: summary,
+          ...over,
+        })
+      );
+    const abandoned = {
+      kind: "held-author",
+      label: "Checks were abandoned",
+      attention: "author",
+    };
+    expect(row({})).toMatchObject(abandoned);
+    // Coord withholds the code while its verdict is stale.
+    expect(row({ block_reason_code: null })).toMatchObject(abandoned);
+    // Unfinished required checks look like running ones.
+    expect(row({ merge_state_status: "BLOCKED" })).toMatchObject(abandoned);
+    expect(row({ rebase_block: "stacked_on_open_parent" })).toMatchObject(
+      abandoned
+    );
+    expect(row({ block_reason_code: "held" }).label).toBe(
+      "Held by a merge rule"
+    );
+    expect(row({ failing_contexts: ["lint"] }).label).toBe("Checks failing");
+    expect(
+      row({
+        merge_state_status: "BLOCKED",
+        review_decision: "REVIEW_REQUIRED",
+      }).label
+    ).toBe("Review required");
+  });
+
+  it("a dead runner hides no review demand, and its re-run reads as running", () => {
+    const dead = {
+      merge_status: "ci-failed-infra-kill",
+      ci_conclusion: "failure",
+    };
+    for (const [review_decision, label] of [
+      ["CHANGES_REQUESTED", "Changes requested"],
+      ["REVIEW_REQUIRED", "Review required"],
+    ] as const) {
+      expect(
+        statusOf(
+          pr({
+            ...dead,
+            merge_state_status: "BLOCKED",
+            failing_contexts: ["build"],
+            review_decision,
+          })
+        )
+      ).toMatchObject({ label, attention: "author" });
+    }
+    expect(
+      statusOf(
+        pr({
+          ...dead,
+          merge_state_status: "UNSTABLE",
+          pending_contexts: ["build"],
+        })
+      ).label
+    ).toBe("Checks in progress");
+  });
+
+  it("a named failure shows while GitHub still recomputes the merge state", () => {
+    expect(
+      statusOf(
+        pr({
+          merge_state_status: "UNKNOWN",
+          merge_status: "ci-failed",
+          failing_contexts: ["security"],
+          pending_contexts: ["build"],
+        })
+      ).reason
+    ).toBe("failing: security — push a fix");
+  });
+
+  it("a blocked stack waits for its parent, but a failing check still shows", () => {
+    const stacked = {
+      merge_status: "base-not-default",
+      rebase_block: "stacked_on_open_parent",
+      merge_state_status: "BLOCKED",
+    };
+    expect(statusOf(pr(stacked)).kind).toBe("waits-for-parent");
+    expect(
+      statusOf(pr({ ...stacked, failing_contexts: ["security"] })).kind
+    ).toBe("checks-failing");
+  });
+
+  it("a healthy stack has no time limit", () => {
+    const last_activity_secs = 9 * 24 * 60 * 60;
+    for (const merge_state_status of ["CLEAN", "BEHIND", "BLOCKED"]) {
+      expect(
+        statusOf(
+          pr({
+            merge_status: "base-not-default",
+            rebase_block: "stacked_on_open_parent",
+            merge_state_status,
+            last_activity_secs,
+          })
+        ),
+        merge_state_status
+      ).toMatchObject({ kind: "waits-for-parent", attention: "waiting" });
+    }
+  });
+
+  it("a wait past the limit reads Held (stalled); an author hold has no limit", () => {
+    const last_activity_secs = 3 * 24 * 60 * 60;
+    expect(
+      statusOf(pr({ merge_status: "predicate-blocked", last_activity_secs }))
+    ).toMatchObject({ label: "Held (stalled)", attention: "author" });
+    expect(
+      statusOf(pr({ merge_status: "base-not-default", last_activity_secs }))
+        .kind
+    ).toBe("held-author");
+  });
+
+  it("ci-failed reads Checks failing; ready and ci-pending stay Ready", () => {
+    expect(statusOf(pr({ merge_status: "ci-failed" })).label).toBe(
+      "Checks failing"
+    );
+    for (const merge_status of ["ready", "ci-pending", undefined]) {
+      expect(statusOf(pr({ merge_status })).label).toBe("Ready");
+    }
+  });
+});
+
+describe("attempts the train passes over", () => {
+  const parked = (park_reason: string) =>
+    proposal({ status: "queued", park_reason });
+
+  it("a skipped attempt shows GitHub's answer and is neither in line nor in flight", () => {
+    const rows = buildPipelineRows(
+      [
+        pr({
+          merge_status: "ready",
+          mergeable: null,
+          merge_state_status: "DIRTY",
+        }),
+      ],
+      [parked("conflicting-head")]
+    );
+    expect(rows[0]!.status).toMatchObject({
+      kind: "not-mergeable",
+      reason: "conflict — blocks now",
+    });
+    expect(matchesFilter(rows[0]!, "in-flight")).toBe(false);
+    const health = derivePipelineHealth(rows, NOW);
+    expect([health.queueDepth, health.inFlight]).toEqual([0, 0]);
+  });
+
+  it("a skipped attempt is not Ready while GitHub still says CLEAN", () => {
+    const s = statusOf(pr({ merge_status: "ready" }), [
+      parked("conflicting-head"),
+    ]);
+    expect(s).toMatchObject({ kind: "conflict", attention: "author" });
+  });
+
+  it.each([
+    ["awaiting-ci", "Awaiting CI"],
+    ["queued", "In line for the merge train"],
+    ["conflict", "Waits for its bundle"],
+    ["merged", "Ready"],
+  ] as const)(
+    "a green member of a bundle at %s reads %s",
+    (bundleStatus, label) => {
+      const coordRepo = "qontinui/qontinui-coord";
+      const bundle = proposal({
+        status: bundleStatus,
+        repos: [repoDetail(), repoDetail({ repo: coordRepo })],
+      });
+      const rows = buildPipelineRows([pr({ merge_status: "ready" })], [bundle]);
+      expect(rows.find((r) => r.pr)!.status.label).toBe(label);
+      // The bundle is one attempt, whatever its members read.
+      const { queueDepth, inFlight } = derivePipelineHealth(rows, NOW);
+      const alone = derivePipelineHealth(buildPipelineRows([], [bundle]), NOW);
+      expect([queueDepth, inFlight]).toEqual([
+        alone.queueDepth,
+        alone.inFlight,
+      ]);
+    }
+  );
+
+  it("counts a skipped conflict in the health strip", () => {
+    const rows = buildPipelineRows(
+      [pr({ merge_status: "ready" })],
+      [parked("conflicting-head")]
+    );
+    expect(derivePipelineHealth(rows, NOW).conflicted).toBe(1);
+  });
+
+  it.each(["conflicting-head", "draft", "stack-blocked", "new-reason"])(
+    "a green member of a bundle parked for %s is not Ready and is not blamed",
+    (park_reason) => {
+      const coordRepo = "qontinui/qontinui-coord";
+      const rows = buildPipelineRows(
+        [
+          pr({ merge_status: "ready" }),
+          pr({ repo: coordRepo, pr_number: 9, merge_status: "ready" }),
+        ],
+        [
+          proposal({
+            status: "queued",
+            park_reason,
+            repos: [repoDetail(), repoDetail({ repo: coordRepo })],
+          }),
+        ]
+      );
+      const members = rows.filter((r) => r.pr);
+      expect(members).toHaveLength(2);
+      for (const m of members) {
+        expect(m.status).toMatchObject({
+          kind: "waits-for-parent",
+          label: "Waits for its bundle",
+          attention: "waiting",
+        });
+      }
+      // The bundle's row carries the conflict; no member is counted for it.
+      expect(derivePipelineHealth(rows, NOW).conflicted).toBe(0);
+    }
+  );
+
+  it.each([
+    ["stack-member", "Waits for the change it is stacked on"],
+    ["stack-blocked", "Waits for a stacked change in its bundle"],
+  ])("%s reads its stack and takes no place in line", (reason, label) => {
+    const ordinary = pr({ pr_number: 2, branch: "b2" });
+    const rows = buildPipelineRows(
+      [pr({ merge_status: "ready" }), ordinary],
+      [
+        parked(reason),
+        proposal({
+          proposal_id: "p-2",
+          created_at: ago(1),
+          repos: [repoDetail({ branch: "b2" })],
+        }),
+      ]
+    );
+    const byBranch = (b: string) => rows.find((r) => r.branch === b)!.status;
+    expect(byBranch("feat/thing")).toMatchObject({
+      kind: "waits-for-parent",
+      label,
+    });
+    expect(byBranch("feat/thing").reason).not.toContain("no action needed");
+    // The younger ordinary attempt is first in line, not second.
+    expect(byBranch("b2").reason).toContain("1st in line");
+  });
+
+  it("shows an unknown reason as it is", () => {
+    const s = statusOf(pr({ merge_status: "ready" }), [parked("new-reason")]);
+    expect(s.kind).toBe("held-waiting");
+    expect(s.reason).toContain("new-reason");
+  });
+});
+
+it("keeps the page's own thresholds when coord measured nothing", () => {
+  const rows = buildPipelineRows(
+    [pr()],
+    [
+      proposal({
+        status: "awaiting-ci",
+        created_at: ago(25),
+        updated_at: ago(25),
+      }),
+    ]
+  );
+  const level = (suggested_stuck_threshold_arm?: string) =>
+    derivePipelineHealth(rows, NOW, {
+      "qontinui/qontinui-web": {
+        suggested_stuck_threshold_secs: 20 * 60,
+        suggested_stuck_threshold_arm,
+      },
+    }).level;
+  expect(level("p90")).toBe("red");
+  expect(level("unknown")).not.toBe("red");
 });

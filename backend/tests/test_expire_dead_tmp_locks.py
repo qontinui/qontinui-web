@@ -395,7 +395,8 @@ def test_the_backend_conftest_runs_the_expiry(monkeypatch: pytest.MonkeyPatch) -
             conftest, name, lambda config, n=name: seen.append((n, config))
         )
     config = object()
-    conftest.pytest_sessionfinish(SimpleNamespace(config=config))  # type: ignore[arg-type]
+    session = SimpleNamespace(config=config, shouldfail=False)
+    conftest.pytest_sessionfinish(session)  # type: ignore[arg-type]
     assert seen == [("keep_session_dir", config), ("expire_dead_tmp_locks", config)]
 
 
@@ -409,7 +410,8 @@ def test_a_failing_expiry_does_not_replace_the_sessions_result(
 
     monkeypatch.setattr(conftest, "expire_dead_tmp_locks", fail)
     config = SimpleNamespace(_tmp_path_factory=None)
-    conftest.pytest_sessionfinish(SimpleNamespace(config=config))  # type: ignore[arg-type]
+    session = SimpleNamespace(config=config, shouldfail=False)
+    conftest.pytest_sessionfinish(session)  # type: ignore[arg-type]
     assert "no process_gone" in capsys.readouterr().err
 
 

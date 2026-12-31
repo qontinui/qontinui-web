@@ -110,7 +110,11 @@ from pathlib import Path
 #: refusals are still free text.
 #: Lowered for the unreadable Cognito key set on the identity-link route, which now
 #: answers a typed, retryable refusal.
-BASELINE = 723
+#: The latest fall, plan ``web-pages-name-the-real-cause``: six bare answers
+#: of the runner proxy in ``device_bridge_ws.py`` (a bad device header, a bad
+#: port or path, a timeout, an undecodable or oversized reply, an unreachable
+#: co-located runner) now carry a ``refusal``. A conversion.
+BASELINE = 717
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 

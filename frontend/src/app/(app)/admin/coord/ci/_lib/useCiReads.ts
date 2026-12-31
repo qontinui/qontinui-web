@@ -18,7 +18,7 @@
 import { useCallback, useState } from "react";
 import { useRetainedValue } from "@/components/console";
 import { describeCoordPollError } from "@/components/operations/coordPollError";
-import { normalizeMergeEconomics } from "@/components/operations/mergeEconomics";
+import { readMergeEconomics } from "@/components/operations/mergeEconomics";
 import type { MergeEconomics } from "@/components/operations/mergeTypes";
 import { useSingleFlightPoll } from "@/components/operations/useSingleFlightPoll";
 import { fetchCiOverview } from "@/lib/api/operations/ciStatus";
@@ -30,8 +30,9 @@ import {
   type OverviewRead,
 } from "./ciDashboardStatus";
 
-/** Economics changes on lands, not on a telemetry tick (plan Phase 4: 60 s). */
-export const CI_ECONOMICS_POLL_MS = 60_000;
+/** A 24 hour figure that is slow for coord, often far more than 5 seconds and
+ *  over 20 has been seen: read it seldom. */
+export const CI_ECONOMICS_POLL_MS = 300_000;
 
 /** A 2xx is a usable overview only when it carries both arrays. */
 export function isOverviewBody(body: unknown): body is CiOverviewWire {
@@ -105,7 +106,7 @@ export function useCiEconomics(): EconomicsRead {
       try {
         const body = await fetchMergeEconomics();
         if (!isCurrent()) return;
-        settle(seq, { value: normalizeMergeEconomics(body) });
+        settle(seq, { value: readMergeEconomics(body) });
         setFailed(false);
       } catch {
         if (!isCurrent()) return;

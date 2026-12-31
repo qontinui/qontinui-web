@@ -46,7 +46,13 @@ function stop(over: Partial<ResourceStopRow> = {}): ResourceStopRow {
     session_count_live_claude: null,
     active_ci_runners: 2,
     ci_jobs_queued: null,
-    calibration: { thread_ceilings: { source: "machine_scaled" } },
+    calibration: {
+      thread_ceilings: {
+        warn: 362,
+        critical: 506,
+        provenance: { warn: "scaled", critical: "local" },
+      },
+    },
     fleet_calibration: null,
     suppressed_count: 0,
     dropped_before: 0,
@@ -109,7 +115,7 @@ describe("FleetResourceStopsSection", () => {
       // The live-claude census was unreadable: unknown, never 0.
       "7 terminal / unknown claude",
       "2",
-      "sources: machine_scaled · fleet: unknown",
+      "not recorded for memory limits · fleet tuning: unknown",
     ]);
     expect(row.getAttribute("data-device-id")).toBe(DEVICE);
     expect(
@@ -139,6 +145,11 @@ describe("FleetResourceStopsSection", () => {
     const row = screen.getByTestId("fleet-resource-stops-row");
     expect(row).toHaveTextContent("High thread count (threads)");
     expect(row).toHaveTextContent("540 / 512 threads");
+    expect(
+      screen.getByTestId("fleet-resource-stops-limit-origin")
+    ).toHaveTextContent(
+      "this machine's default, sized from its cores and memory · fleet tuning: unknown"
+    );
     expect(
       screen.queryByTestId("fleet-resource-stops-critical-badge")
     ).toBeNull();
@@ -182,6 +193,21 @@ describe("FleetResourceStopsSection", () => {
     expect(row).toHaveTextContent("none recorded");
     expect(row).toHaveTextContent("unknown");
     expect(row).not.toHaveTextContent("NaN");
+  });
+
+  it("gives the reason for an unknown origin in the hover text", () => {
+    renderSection(
+      hook({
+        data: response({
+          stops: [
+            stop({ calibration: { state: "unknown", reason: "not read" } }),
+          ],
+        }),
+      })
+    );
+    const cell = screen.getByTestId("fleet-resource-stops-limit-origin");
+    expect(cell).toHaveTextContent("unknown · fleet tuning: unknown");
+    expect(cell).toHaveAttribute("title", "not read");
   });
 
   it("shows the stop kind and the suppressed / dropped markers", () => {
@@ -269,5 +295,24 @@ describe("FleetResourceStopsSection in presentation mode", () => {
     expect(row.getAttribute("data-device-id")).toBeNull();
     expect(row).not.toHaveTextContent("spaceship");
     expectPresentationSafe(view, { forbidden: ["spaceship", DEVICE] });
+  });
+
+  it("withholds the machine's reason for an unknown origin", () => {
+    renderInPresentationMode(
+      <FleetResourceStopsSection
+        devices={DEVICES}
+        stops={hook({
+          data: response({
+            stops: [
+              stop({ calibration: { state: "unknown", reason: "not read" } }),
+            ],
+          }),
+        })}
+        nowMs={NOW}
+      />
+    );
+    expect(
+      screen.getByTestId("fleet-resource-stops-limit-origin")
+    ).not.toHaveAttribute("title");
   });
 });

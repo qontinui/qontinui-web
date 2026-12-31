@@ -446,6 +446,18 @@ export interface ResourceSampleRow {
    * Absent from any coord that predates it, and absent is UNKNOWN, never `ok`.
    */
   thread_headroom?: Headroom | null;
+  /**
+   * The runner's own thread limit, beside the count it applies to:
+   * `thread_graded` is the thread count without the threads that only wait.
+   * Above `thread_warn_ceiling` the runner refuses the next automatic start.
+   * `launch_headroom` 0 means it refuses the next one now, for threads or for
+   * memory. Host lane only. Absent and null mean UNKNOWN, never 0.
+   */
+  thread_graded?: number | null;
+  thread_warn_ceiling?: number | null;
+  /** The runner's second, higher line. */
+  thread_critical_ceiling?: number | null;
+  launch_headroom?: number | null;
   // -------------------------------------------------------------------------
   // The socket census — plan
   // `2026-08-31-devops-runner-9876-accept-path-starved-by-close-wait-sockets`,
@@ -1274,6 +1286,47 @@ export function threadHeadroom(
   const h = row?.thread_headroom;
   if (typeof h !== "string" || !HEADROOM_VALUES.has(h)) return "unknown";
   return h as Headroom;
+}
+
+/** Threads in use and this machine's own limit, or null when either is missing. */
+export function launchThreadLimit(
+  row:
+    | Pick<ResourceSampleRow, "thread_graded" | "thread_warn_ceiling">
+    | null
+    | undefined
+): { used: number; limit: number } | null {
+  const used = row?.thread_graded;
+  const limit = row?.thread_warn_ceiling;
+  if (typeof used !== "number" || typeof limit !== "number") return null;
+  return { used, limit };
+}
+
+/**
+ * The grade of the thread figure the row shows. Beside the machine's own limit
+ * it is graded by the machine's own two lines, both strictly above, as its
+ * runner does: over the limit is `warn`, over the critical line `breach`.
+ * `thread_headroom` is coord's grade against one line for the whole fleet, and
+ * applies only where the machine sent no limit of its own.
+ */
+export function shownThreadHeadroom(
+  row:
+    | Pick<
+        ResourceSampleRow,
+        | "thread_graded"
+        | "thread_warn_ceiling"
+        | "thread_critical_ceiling"
+        | "thread_headroom"
+      >
+    | null
+    | undefined
+): Headroom {
+  const own = launchThreadLimit(row);
+  if (!own) return threadHeadroom(row);
+  if (own.used <= own.limit) return "ok";
+  const critical = row?.thread_critical_ceiling;
+  return typeof critical === "number" && own.used > critical
+    ? "breach"
+    : "warn";
 }
 
 /**

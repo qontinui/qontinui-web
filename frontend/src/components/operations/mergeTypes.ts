@@ -54,6 +54,14 @@ export interface ProposalDetail {
    * is starving the proposal. Older coord deploys omit it — treat as 0.
    */
   requeue_count?: number;
+  /**
+   * Why the train passes over this attempt for now. Coord's values on a
+   * `queued` row: `conflicting-head` and `draft` (skipped), `stack-member` and
+   * `stack-blocked` (waits for a stacked change); on a `blocked-by-overlap`
+   * row `file-overlap` and `parked-behind-in-flight-candidate`. Null or absent
+   * = coord named no reason. Read through `trainAttempt.ts`.
+   */
+  park_reason?: string | null;
 }
 
 export interface QueueResponse {
@@ -160,6 +168,19 @@ export interface PrRow {
   /** Short human one-liner explaining {@link PrRow.merge_status}. Same
    *  optionality contract. */
   blocking_summary?: string;
+  /**
+   * The code of the merge rule that holds this PR, e.g. `main-red`; `"none"`
+   * when coord evaluated it and nothing blocks. ABSENT = coord did not
+   * evaluate or compute it, or its verdict is too old to serve. Worded by
+   * `blockReasonWords.ts`.
+   */
+  block_reason_code?: string | null;
+  /**
+   * What stands in the way of a rebase land (snake_case), e.g.
+   * `stacked_on_open_parent`; `"none"` when nothing does, ABSENT = not
+   * computed.
+   */
+  rebase_block?: string | null;
   /**
    * Served only on rows whose `merge_status` is `behind-base` or
    * `ci-failed-stale-base`. ABSENT on an older coord, which reads as UNKNOWN,
@@ -431,6 +452,11 @@ export interface PrListResponse {
 export type MergeStatusToken =
   | "draft"
   | "ci-failed"
+  /** Coord's merge predicate holds the PR for a rule that has no token of its
+   *  own; `block_reason_code` names it. */
+  | "predicate-blocked"
+  /** The PR targets a branch coord does not land on. */
+  | "base-not-default"
   /** CI is red, but `main` has moved past the PR's CI base, so the red may be
    *  main's fault rather than the PR's. Emitted from the predicate code
    *  `ci-not-green-stale-base`, ABOVE plain `ci-failed`. Not author work:
@@ -621,10 +647,17 @@ export interface RepoSlotSaturation {
 export interface SlotSaturation {
   /** `COORD_MERGE_SLOTS` as configured. */
   configured_cap: number;
-  /** The cap actually applied — clamped to online CI runners when `dynamic`,
-   *  and 0 when none are online, which halts dispatch entirely. */
+  /** The cap actually applied, whatever set it. Never 0. */
   effective_cap: number;
   dynamic: boolean;
+  /**
+   * Why `effective_cap` is that number: `static`, `clamped` (to the online CI
+   * runners), `model` (from the free CI places), or one of the fallbacks to
+   * the configured cap. Absent from an older coord.
+   */
+  cap_basis?: string | null;
+  /** Coord's sentence for a fallback: what it means and what to do. */
+  cap_basis_reason?: string | null;
   /** Online (idle+busy) CI runners; `null` when the cap is static. */
   online_ci_runners?: number | null;
   occupied: number;
@@ -835,6 +868,21 @@ export function redactSecrets(
 // identically (just less precisely) with an empty `{}` economics map.
 // ============================================================================
 
+/** A repository's backlog against its limit, as coord decides it. */
+export interface RepoIntake {
+  /** `LAUNCH`, `HOLD` (over the limit) or `UNKNOWN`. */
+  verdict: string;
+  /** Coord's reason, when it could not count. */
+  reason?: string | null;
+  backlog_days?: number | null;
+  open_nondraft_prs?: number | null;
+  lands_per_day?: number | null;
+  window_days?: number | null;
+  max_days?: number | null;
+  /** `pr_backlog`, or `lands_without_prs` where a backlog says nothing. */
+  basis?: string | null;
+}
+
 export interface MergeEconomics {
   /**
    * p90 of the repo's merge-candidate CI duration, in SECONDS. When present,
@@ -850,6 +898,12 @@ export interface MergeEconomics {
    * red CI-wait threshold (amber at half); absent ⇒ CI_WAIT_{AMBER,RED}_MS.
    */
   suggested_stuck_threshold_secs?: number | null;
+  /**
+   * How coord arrived at that suggestion: `p90`, `floor`, or `unknown` when it
+   * measured nothing and only filled the field. On `unknown` the page keeps
+   * its own thresholds.
+   */
+  suggested_stuck_threshold_arm?: string | null;
   /**
    * Depth of the repo's land queue. A shallow queue means the merge train
    * reaches this repo's PRs soon, so a conflict here is near-front and stays
@@ -882,14 +936,28 @@ export interface MergeEconomics {
    * unknown.
    */
   base_mismatch_discards?: number | null;
+  /** The repository's backlog. Absent: this coord does not send it. */
+  repo_intake?: RepoIntake | null;
   /** Lands coord counted in the same window the discards were counted in. */
   lands_in_window?: number | null;
+  /** Length of that window, in hours. */
+  window_hours?: number | null;
+  /** Merge test runs behind `candidate_ci_p90_secs`. */
+  sample_size?: number | null;
   /**
    * Candidate-CI minutes spent per land in the window — the cost of the
    * churn in CI time. A ratio, not a count: never summed across repos. Null ⇒
    * unknown (no lands, or no CI observed).
    */
   candidate_ci_minutes_per_land?: number | null;
+  /**
+   * The same minutes together with those of test runs started early, before
+   * the changes ahead had landed. Null means unknown; the basis says why.
+   */
+  second_slot?: {
+    total_ci_minutes_per_land?: number | null;
+    total_ci_minutes_per_land_basis?: string | null;
+  } | null;
   /**
    * p90 first-proposal→land age in SECONDS — how long a PR's content waited
    * from the FIRST time it was proposed to the train (across churn-guard

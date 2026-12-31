@@ -44,6 +44,7 @@ import {
   derivePrsHealthCounts,
   mergeStatusLabel,
   prsHealthHeadline,
+  prsHealthLevel,
   PR_AUTHOR_GLYPH_STATUSES,
   PR_MERGE_STATUS_CLASS,
   PR_STATUS_PALETTE,
@@ -163,7 +164,7 @@ describe("the readings the palette audit cannot make", () => {
     expect(PR_ATTENTION_BY_MERGE_STATUS["predicate-blocked"]).toBe("waiting");
     expect(PR_MERGE_STATUS_CLASS["predicate-blocked"]).toBe(UNKNOWN_AMBER);
     expect(PR_AUTHOR_GLYPH_STATUSES.has("predicate-blocked")).toBe(false);
-    expect(mergeStatusLabel("predicate-blocked")).toBe("predicate blocked");
+    expect(mergeStatusLabel("predicate-blocked")).toBe("Held by a merge rule");
     expect(
       derivePrStatus({
         merge_status: "predicate-blocked",
@@ -502,9 +503,36 @@ describe("the freshen reading on the two promise tokens", () => {
   });
 });
 
+describe("tokens read by the whole row", () => {
+  it("base-not-default is the author's, and a healthy stack is nobody's", () => {
+    const base = { merge_status: "base-not-default" };
+    expect(derivePrStatus(base)).toMatchObject({
+      kind: "base-not-default",
+      label: "Aimed at another branch",
+      attention: "author",
+    });
+    const stacked = derivePrStatus({
+      ...base,
+      rebase_block: "stacked_on_open_parent",
+    });
+    expect(stacked).toMatchObject({
+      label: "Waits for the change it is stacked on",
+      attention: "waiting",
+    });
+    expect(PR_STATUS_PALETTE.badgeClass[stacked.kind]).toBe(WAITING_AMBER);
+  });
+
+  it("queued reads In the queue only without a live attempt", () => {
+    const label = (proposal_status: string | null) =>
+      derivePrStatus({ merge_status: "queued", proposal_status }).label;
+    expect(label(null)).toBe("In the queue");
+    expect(label("conflict")).toBe("In the queue");
+    expect(label("blocked-by-overlap")).toBe("queued");
+  });
+});
+
 describe("the /admin/coord/prs health headline", () => {
   const unknownRow = { merge_status: "behind-base", base_branch: "main" };
-  const waitingRow = { merge_status: "awaiting-specialist-review" };
   const updatingRow = {
     merge_status: "ci-failed-stale-base",
     base_branch: "main",
@@ -517,6 +545,7 @@ describe("the /admin/coord/prs health headline", () => {
       reason: "x",
     },
   };
+  const waitingRow = { ...updatingRow, merge_status: "behind-base" };
 
   it("counts an UNKNOWN freshen reading on its own, not as waiting", () => {
     const counts = derivePrsHealthCounts([
@@ -525,14 +554,20 @@ describe("the /admin/coord/prs health headline", () => {
       waitingRow,
       updatingRow,
     ]);
-    expect(counts).toEqual({ author: 0, waiting: 2, freshenUnknown: 2 });
+    expect(counts).toEqual({
+      author: 0,
+      waiting: 2,
+      held: 0,
+      freshenUnknown: 2,
+      unknown: 0,
+    });
   });
 
   it("never says 'Nothing needs you' while any coord update is UNKNOWN", () => {
     const counts = derivePrsHealthCounts([unknownRow, waitingRow]);
     const headline = prsHealthHeadline(counts, 2, "open");
     expect(headline).toBe(
-      "1 PR whose coord update is UNKNOWN · 1 waiting on the train"
+      "1 PR whose coord update is UNKNOWN · 1 waiting for a branch update"
     );
     expect(headline).not.toMatch(/Nothing needs you/);
   });
@@ -544,12 +579,84 @@ describe("the /admin/coord/prs health headline", () => {
         2,
         "open"
       )
-    ).toBe("Nothing needs you — 2 waiting on the train");
+    ).toBe("Nothing needs you — 2 waiting for a branch update");
+  });
+
+  it("counts held PRs apart from the ones the train is working on", () => {
+    const rows = [
+      { merge_status: "predicate-blocked" },
+      {
+        merge_status: "base-not-default",
+        rebase_block: "stacked_on_open_parent",
+      },
+      { merge_status: "ci-failed-infra-kill" },
+      { merge_status: "awaiting-specialist-review" },
+      waitingRow,
+    ];
+    const counts = derivePrsHealthCounts(rows);
+    expect(counts).toEqual({
+      author: 0,
+      waiting: 1,
+      held: 4,
+      freshenUnknown: 0,
+      unknown: 0,
+    });
+    expect(prsHealthHeadline(counts, 5, "open")).toBe(
+      "4 PRs held back · 1 waiting for a branch update"
+    );
+  });
+
+  it("counts a status nobody knows on its own", () => {
+    const counts = derivePrsHealthCounts([
+      { merge_status: "unknown" },
+      { merge_status: "a-token-of-a-newer-coord" },
+      {},
+      waitingRow,
+    ]);
+    expect(counts).toMatchObject({ unknown: 3, waiting: 1 });
+    expect(prsHealthLevel({ ...counts, waiting: 0 })).toBe("amber");
+    expect(prsHealthHeadline(counts, 4, "open")).toBe(
+      "3 PRs whose status is UNKNOWN · 1 waiting for a branch update"
+    );
+  });
+
+  it("abandoned checks are red and count for the author", () => {
+    const row = {
+      merge_status: "predicate-blocked",
+      block_reason_code: "ci-abandoned",
+    };
+    expect(derivePrStatus(row)).toMatchObject({
+      kind: "checks-abandoned",
+      label: "Checks were abandoned",
+      attention: "author",
+    });
+    expect(derivePrsHealthCounts([row])).toMatchObject({ author: 1, held: 0 });
+  });
+
+  it("landed rows are neither waiting nor unknown", () => {
+    const counts = derivePrsHealthCounts([{ merge_status: "merged" }]);
+    expect(prsHealthLevel(counts)).toBe("green");
+    expect(prsHealthHeadline(counts, 1, "merged")).toBe(
+      "Nothing here needs you"
+    );
+  });
+
+  it("every kind of wait turns the strip amber, an author row red", () => {
+    const none = derivePrsHealthCounts([]);
+    expect(prsHealthLevel(none)).toBe("green");
+    for (const k of ["waiting", "held", "freshenUnknown", "unknown"] as const) {
+      expect(prsHealthLevel({ ...none, [k]: 1 }), k).toBe("amber");
+    }
+    expect(prsHealthLevel({ ...none, author: 1, unknown: 1 })).toBe("red");
   });
 
   it("an author row still leads", () => {
     expect(
-      prsHealthHeadline({ author: 1, waiting: 0, freshenUnknown: 3 }, 4, "open")
+      prsHealthHeadline(
+        { author: 1, waiting: 0, held: 0, freshenUnknown: 3, unknown: 1 },
+        5,
+        "open"
+      )
     ).toBe("1 PR needs a human now");
   });
 });

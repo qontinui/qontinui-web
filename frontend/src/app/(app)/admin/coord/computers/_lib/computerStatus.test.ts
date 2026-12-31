@@ -703,6 +703,19 @@ describe("a 403 is its own answer", () => {
     );
   });
 
+  it("says a switched-off read and an unreadable dial apart, both UNKNOWN", () => {
+    const off = readIssueText(
+      classifyComputersError(rejection(404, '{"error":"route_disabled"}'))
+    );
+    expect(off).toContain("switched off in coord");
+    expect(off).toContain("UNKNOWN");
+    const dial = readIssueText(
+      classifyComputersError(rejection(503, '{"error":"dial_unreadable"}'))
+    );
+    expect(dial).toContain("could not read whether this is switched on");
+    expect(dial).toContain("UNKNOWN");
+  });
+
   it("does not explain an unrelated 403 as the admin gate", () => {
     expect(
       classifyComputersError(

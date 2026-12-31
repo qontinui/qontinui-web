@@ -1531,7 +1531,14 @@ async def get_pr_merge_merge_economics(
     ``/merge/queue`` and ``/pr-merge/prs``).
     """
     try:
-        return await _proxy_coord_get(_COORD_MERGE_ECONOMICS_PATH, tenant_id=tenant_id)
+        # Coord often needs far more than 5 seconds for this read; over 20 has
+        # been seen. The default limit of 5 seconds cut such a read, and the
+        # page got an empty answer.
+        return await _proxy_coord_get(
+            _COORD_MERGE_ECONOMICS_PATH,
+            tenant_id=tenant_id,
+            timeout=_COORD_MERGED_READ_TIMEOUT,
+        )
     except HTTPException as exc:
         if exc.status_code in (404, 502, 503, 504):
             return {}
@@ -8497,8 +8504,8 @@ async def get_fleet_volumes(
     ``HTTPException`` detail string. The dashboard branches on two of them
     (plan ``2026-09-25-fleet-worktree-slots-hang-mechanism-and-safe-reland``
     D2/D4): ``503 {"error":"deadline","budget_ms":N}`` renders UNKNOWN naming
-    the budget, and ``404 {"error":"route_disabled"}`` renders "disabled by
-    operator". Wrapped, the browser saw this module's generic error envelope
+    the budget, and ``404 {"error":"route_disabled"}`` renders "switched off
+    in coord". Wrapped, the browser saw this module's generic error envelope
     with coord's body flattened into a ``message`` string.
     """
     return await _proxy_coord_passthrough(
@@ -8558,7 +8565,7 @@ async def get_fleet_worktree_slots(
 
     Error answers pass through verbatim, status and JSON body, for the same
     reason as :func:`get_fleet_volumes`: the section renders coord's
-    ``503 deadline`` and ``404 route_disabled`` bodies specifically.
+    ``503 deadline``, ``503 dial_unreadable`` and ``404 route_disabled`` bodies.
     """
     return await _proxy_coord_passthrough(
         "GET", "/coord/fleet/worktree-slots", tenant_id=tenant_id
@@ -17127,9 +17134,9 @@ async def get_coord_dossiers(
 # and none can be mistaken for data.
 #
 # One status IS rewritten: coord's `401` / `403`. The web backend forwards the
-# operator's Cognito bearer, and qontinui-coord 3088dc5d mounted this door on
-# a `require_jwt` sub-router (device / agent JWT only), which refuses that
-# bearer. Passed through as a `401`, the frontend http client would treat it
+# operator's Cognito bearer, which coord accepts on this door
+# (`require_jwt_or_operator`), but coord can still refuse one it cannot
+# verify. Passed through as a `401`, the frontend http client would treat it
 # as a spent session and run its token-refresh branch on every tile read. It
 # is re-raised as a `502` whose detail names the refusal, so the page says
 # "could not look — coord refused the operator's credential" and nothing about
@@ -17159,8 +17166,12 @@ async def get_coord_verification_metrics(
     """
     params = {"window": window} if window is not None else None
     try:
+        # Coord has taken more than the default 5 seconds for this read.
         return await _proxy_coord_get(
-            _COORD_VERIFICATION_METRICS_PATH, params=params, tenant_id=tenant_id
+            _COORD_VERIFICATION_METRICS_PATH,
+            params=params,
+            tenant_id=tenant_id,
+            timeout=_COORD_PR_LIST_TIMEOUT,
         )
     except CoordTransportUnavailable:
         raise

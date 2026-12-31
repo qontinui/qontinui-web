@@ -113,6 +113,19 @@ class TestMergeEconomicsProxyPath:
         # Bearer forwarding is still requested (fleet-wide read, operator auth).
         assert proxy.await_args.kwargs.get("tenant_id") is not None
 
+    def test_handler_gives_coord_the_long_read_timeout(
+        self, client: TestClient
+    ) -> None:
+        """Coord often needs far more than the default limit of 5 seconds."""
+        with _patch_proxy() as proxy:
+            proxy.return_value = _COORD_ROWS
+            client.get(WEB_ROUTE)
+
+        assert (
+            proxy.await_args.kwargs["timeout"]
+            is operations_mod._COORD_MERGED_READ_TIMEOUT
+        )
+
     def test_web_route_spelling_is_unchanged(self, client: TestClient) -> None:
         """The PUBLIC route keeps `/pr-merge/merge-economics`.
 

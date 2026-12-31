@@ -14,7 +14,6 @@ import {
   PULL_VERDICT_CLASS,
   classifyVerdict,
   derivePullDecisionStatus,
-  evidenceSummary,
   pullIdentity,
   timingLabel,
   type PullDecisionRow,
@@ -24,6 +23,7 @@ import {
 const ALL_VERDICTS: PullVerdictKind[] = [
   "pull",
   "default_ref_sync",
+  "restore_default",
   "hold",
   "up_to_date",
   "diverged",
@@ -138,6 +138,13 @@ describe("derivePullDecisionStatus", () => {
     expect(s.attention).toBe("none");
   });
 
+  it("names the switch back to the default branch in plain words", () => {
+    const s = derivePullDecisionStatus(row({ verdict: "restore_default" }));
+    expect(s.kind).toBe("restore_default");
+    expect(s.label).toBe("Switch back to the default branch");
+    expect(s.attention).toBe("none");
+  });
+
   it("shows an unrecognised verdict VERBATIM and floors it at amber", () => {
     const s = derivePullDecisionStatus(row({ verdict: "sideways_merge" }));
     expect(s.kind).toBe("unknown");
@@ -174,7 +181,7 @@ describe("derivePullDecisionStatus", () => {
   });
 });
 
-describe("timingLabel / pullIdentity / evidenceSummary", () => {
+describe("timingLabel / pullIdentity", () => {
   it("renders the timing verdict, with its defer reason when there is one", () => {
     expect(timingLabel(row({ timing: "now" }))).toBe("Now");
     expect(timingLabel(row({ timing: "defer" }))).toBe("Defer");
@@ -190,13 +197,5 @@ describe("timingLabel / pullIdentity / evidenceSummary", () => {
     // A trailing slash is not a name — show the string whole rather than "".
     expect(pullIdentity("qontinui/")).toBe("qontinui/");
     expect(pullIdentity(null)).toBe("—");
-  });
-
-  it("summarises only the evidence keys it recognises, and stays silent otherwise", () => {
-    expect(evidenceSummary({ posture: "cautious", rate: 0.8 })).toBe(
-      "posture: cautious · rate: 0.8"
-    );
-    expect(evidenceSummary({ something_else: 1 })).toBeNull();
-    expect(evidenceSummary(null)).toBeNull();
   });
 });

@@ -13,6 +13,7 @@ import structlog
 from fastapi import WebSocket
 from redis import asyncio as aioredis
 from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import RedisError
 
 from app.core.redis_pubsub import listen, release_pubsub, subscribe
 from app.services.runner.connection_registry import WebSocketConnectionRegistry
@@ -51,8 +52,21 @@ class RunnerCommandTimeoutError(TimeoutError):
         self.timeout_s = timeout_s
 
 
+class RunnerCommandNotSentError(RunnerCommandTimeoutError):
+    """Raised when Redis did not accept the subscription of a dispatch in time.
+
+    The command was not published, so the runner did not get it.
+    """
+
+    def __str__(self) -> str:
+        return (
+            f"Redis did not accept a subscription for request {self.request_id!s}; "
+            f"the request was not sent to runner {self.runner_id!s}"
+        )
+
+
 class RunnerResponseLostError(RunnerCommandTimeoutError):
-    """Raised when Redis reconnected while a dispatch waited for its response.
+    """Raised when a dispatch lost its Redis connection while it waited.
 
     The response may have been published in between, so waiting on could only end
     in the timeout this is a kind of.
@@ -60,9 +74,43 @@ class RunnerResponseLostError(RunnerCommandTimeoutError):
 
     def __str__(self) -> str:
         return (
-            f"Redis reconnected during request {self.request_id!s} to runner "
-            f"{self.runner_id!s}; the response may be lost"
+            f"The Redis connection was lost during request {self.request_id!s} "
+            f"to runner {self.runner_id!s}; the response may be lost"
         )
+
+
+class RunnerDispatchBusError(RedisError):
+    """Raised when Redis, the bus of a dispatch, fails under it with an error.
+
+    A Redis that is away shows as a kind of ``RunnerCommandTimeoutError``
+    instead, because the subscriber client keeps trying to reach it.
+
+    ``may_have_been_sent`` is ``False`` up to and including the subscribe:
+    the command was not published. From the publish on it is ``True``, because
+    a publish that failed may still have been delivered, and a wait that
+    failed says nothing about the runner.
+
+    It is a ``RedisError``, so a caller that catches Redis's errors still
+    catches it. A raw ``OSError`` becomes one too. The original error is the
+    ``__cause__``.
+    """
+
+    def __init__(
+        self,
+        runner_id: str,
+        request_id: str,
+        *,
+        may_have_been_sent: bool,
+        cause: Exception,
+    ) -> None:
+        when = "after" if may_have_been_sent else "before"
+        super().__init__(
+            f"redis failed {when} request {request_id!s} was published to "
+            f"runner {runner_id!s}: {cause}"
+        )
+        self.runner_id = runner_id
+        self.request_id = request_id
+        self.may_have_been_sent = may_have_been_sent
 
 
 class CommandRelayService:
@@ -213,13 +261,15 @@ class CommandRelayService:
                 dispatch time (only when ``require_local_connection`` is
                 ``True``).
             RunnerCommandTimeoutError: No matching response arrived within
-                ``timeout_s``, or Redis did not accept the subscription.
+                ``timeout_s``.
+            RunnerCommandNotSentError: Redis did not accept the subscription in
+                time, so nothing was sent. A kind of
+                ``RunnerCommandTimeoutError``.
             RunnerResponseLostError: The Redis connection was lost while
                 waiting, so the response may have been missed. A kind of
                 ``RunnerCommandTimeoutError``.
-            redis.exceptions.ConnectionError: Redis dropped the connection
-                while subscribing or publishing. If it was publishing, the
-                command may have been sent.
+            RunnerDispatchBusError: Redis failed in any other way;
+                ``may_have_been_sent`` says whether the command can have left.
         """
         if require_local_connection and not self._registry.can_send_to_runner(
             runner_id, path="dispatch", message_type=command.get("command")
@@ -233,6 +283,7 @@ class CommandRelayService:
         pubsub = self._subscriber.pubsub()
         deadline = time.monotonic() + timeout_s
         confirmed = False
+        may_have_been_sent = False
         try:
             # Covers the subscribe too, which has a shorter bound of its own.
             async with asyncio.timeout(timeout_s):
@@ -245,6 +296,7 @@ class CommandRelayService:
                 )
 
                 payload = {**command, "request_id": request_id}
+                may_have_been_sent = True
                 try:
                     await self._redis.publish(command_channel, json.dumps(payload))
                 except Exception as e:
@@ -305,9 +357,22 @@ class CommandRelayService:
                     # Mismatched request_id — keep listening; the response is
                     # for some other in-flight dispatcher.
         except RunnerCommandTimeoutError:
+            # A ``TimeoutError`` is an ``OSError``; this one is not Redis's.
             raise
         except TimeoutError as e:
+            if not may_have_been_sent:
+                raise RunnerCommandNotSentError(runner_id, request_id, timeout_s) from e
+            if pubsub.connection is None or not pubsub.connection.is_connected:
+                # Redis is still away, so a response could not have come through.
+                raise RunnerResponseLostError(runner_id, request_id, timeout_s) from e
             raise RunnerCommandTimeoutError(runner_id, request_id, timeout_s) from e
+        except (RedisError, OSError) as e:
+            raise RunnerDispatchBusError(
+                runner_id,
+                request_id,
+                may_have_been_sent=may_have_been_sent,
+                cause=e,
+            ) from e
         finally:
             await release_pubsub(pubsub)
 

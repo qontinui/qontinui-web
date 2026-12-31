@@ -46,13 +46,21 @@ import type {
   TrainHealth,
 } from "./mergeTypes";
 import { redactSecrets } from "./mergeTypes";
-import { freshenGroupClause, readBehindFreshen } from "./prMergeStatus";
+import { blockReasonCounts } from "./blockReasonWords";
+import {
+  freshenGroupClause,
+  readBehindFreshen,
+  checksAbandoned,
+  standsInQueue,
+  waitsForParent,
+} from "./prMergeStatus";
 import {
   deriveCandidateChurn,
   economicsFor,
   type CandidateChurn,
 } from "./prPipeline";
-import { formatStallAge, isAfter } from "./utils";
+import { isInLine, isSkippedAttempt, stackWaitWords } from "./trainAttempt";
+import { clockTime, formatStallAge, isAfter } from "./utils";
 
 // ----------------------------------------------------------------------------
 // Proposal status classification
@@ -144,7 +152,6 @@ export type PauseSeverity =
 
 export type PauseReasonCode =
   | "leader-lease-stale"
-  | "no-ci-runners"
   /** LEGACY NAME, live meaning. Raised when coord judged a PR landable and
    *  then did not push it — merges off/paused for the repo or tenant, or
    *  auto-merge never enabled. It is not the retired `rollout_state=dry_run`.
@@ -205,6 +212,20 @@ export type PauseReasonCode =
   | "ci-pending"
   | "conflicts"
   | "behind-base"
+  /** Coord's merge predicate holds the PR for a rule without a token of its
+   *  own. `waiting`: the rules differ in whose move it is, so `detailFor`
+   *  counts the PRs per rule instead of naming one actor. */
+  | "predicate-blocked"
+  /** `predicate-blocked` whose checks will never finish: a push restarts them. */
+  | "ci-abandoned"
+  /** The PR targets a branch coord does not land on. `blocking`: coord leaves
+   *  the retarget to the author, and nothing clears it on its own. */
+  | "base-not-default"
+  /** A healthy stack (`waitsForParent`): its parent lands first. */
+  | "stacked-on-open-parent"
+  /** The train skips the multi-repo bundle the PR lands with. Coord does not
+   *  say which change in it is the cause, so no repo is blamed. */
+  | "bundle-skipped"
   | "review-required"
   /** A REQUIRED status context is unsatisfied. Split out of `review-required`,
    *  which used to name a reviewer for a block no reviewer can clear. */
@@ -231,6 +252,9 @@ export type PauseReasonCode =
    *  `2026-09-14-coord-phantom-open-close-uses-owner-blind-installation-token`
    *  Phase 5. */
   | "landed-open"
+  /** The PR stands in the queue before main (`standsInQueue`). Calm: nothing
+   *  is wrong, and the merge train has nothing to do with it. */
+  | "in-queue"
   | "hydration-stale"
   /** A coord `merge_status` this bundle has no mapping for. Not a state coord
    *  emits — it is the catch-all that keeps such a PR IN the breakdown instead
@@ -256,7 +280,6 @@ export interface PauseReason {
 /** Ordering: what best explains the pause comes first. */
 const REASON_RANK: Record<PauseReasonCode, number> = {
   "leader-lease-stale": 0,
-  "no-ci-runners": 1,
   "dry-run-freeze": 2,
   "orchestrator-stalled": 3,
   "hydration-stale": 4,
@@ -283,40 +306,48 @@ const REASON_RANK: Record<PauseReasonCode, number> = {
   // re-run, not the author's push. Above the remaining author-side CI states
   // because, like them, nothing lands until it goes green.
   "ci-failed-infra-kill": 12,
+  // The same for a check that never reported at all.
+  "ci-abandoned": 13,
   // Sits with the CI-dimension reasons rather than beside `review-required`,
   // matching coord's own dimension mapping for this code
   // (`merge_verdict.rs`: `"required-checks-missing" => Some("ci")`). The whole
   // point of the split is that this block belongs to CI, not to a reviewer, so
   // ranking it next to `review-required` would re-tell the story we removed.
-  "required-checks-missing": 13,
-  conflicts: 14,
-  "blast-radius-block": 15,
-  "review-required": 16,
+  "required-checks-missing": 14,
+  conflicts: 15,
+  "blast-radius-block": 16,
+  // The author retargets it: with the other author-side holds.
+  "base-not-default": 17,
+  "review-required": 18,
   // Beside `behind-base`, for the reason they share a possible clearer: coord's
   // own BEHIND freshen, which MAY bring either current (`detailFor` says what
   // coord served for these PRs). A red on a stale base is not a diagnosis of the PR,
   // so it ranks below every author-side red rather than with `ci-failed`.
-  "ci-failed-stale-base": 17,
-  "behind-base": 18,
-  "ci-pending": 19,
-  draft: 20,
+  "ci-failed-stale-base": 19,
+  "behind-base": 20,
+  // A mixed hold explains more than a stack that only waits its turn.
+  "predicate-blocked": 21,
+  "stacked-on-open-parent": 22,
+  "bundle-skipped": 23,
+  "ci-pending": 24,
+  draft: 25,
+  "in-queue": 26,
   // Beside `draft`, and for the same reason: neither is a cause of the pause,
   // so neither may outrank a reason that is. Nothing below it is reachable
   // alongside it — `no-candidates` is emitted only when `reasons` is otherwise
   // EMPTY — so this rank is read against the reasons ABOVE it and nothing else.
-  "landed-open": 21,
+  "landed-open": 27,
   // Last before `no-candidates`: a token we cannot name explains less than any
   // reason we CAN name, so it never outranks a real diagnosis — but it still
   // sorts above "nothing to do", which would be a false all-clear.
-  "unrecognized-status": 22,
-  "no-candidates": 23,
+  "unrecognized-status": 28,
+  "no-candidates": 29,
 };
 
 const REASON_META: Record<
   Exclude<
     PauseReasonCode,
     | "leader-lease-stale"
-    | "no-ci-runners"
     | "dry-run-freeze"
     | "orchestrator-stalled"
     | "hydration-stale"
@@ -371,12 +402,24 @@ const REASON_META: Record<
     label: "Required checks missing",
     severity: "blocking",
   },
+  "ci-abandoned": { label: "Checks abandoned", severity: "blocking" },
   conflicts: { label: "Needs rebase", severity: "blocking" },
   "blast-radius-block": { label: "Blast-radius gate", severity: "blocking" },
   "review-required": { label: "Review required", severity: "blocking" },
   "behind-base": { label: "Behind base", severity: "waiting" },
   "ci-pending": { label: "CI running", severity: "waiting" },
+  "predicate-blocked": { label: "Held by a merge rule", severity: "waiting" },
+  "base-not-default": {
+    label: "Aimed at another branch",
+    severity: "blocking",
+  },
+  "stacked-on-open-parent": {
+    label: "Stacked on an open change",
+    severity: "waiting",
+  },
+  "bundle-skipped": { label: "Waits for its bundle", severity: "waiting" },
   draft: { label: "Draft", severity: "info" },
+  "in-queue": { label: "In the queue", severity: "info" },
   // `info`, deliberately, and it is the one grade here chosen by what the axis
   // MEANS rather than by how the state sounds. This severity answers "why is
   // the train paused"; a PR already on the base branch is not why. Grading it
@@ -402,6 +445,8 @@ const STATUS_TO_REASON: Partial<Record<string, PauseReasonCode>> = {
   "review-required": "review-required",
   "required-checks-missing": "required-checks-missing",
   "blast-radius-block": "blast-radius-block",
+  "predicate-blocked": "predicate-blocked",
+  "base-not-default": "base-not-default",
   draft: "draft",
   "ready-but-unlanded": "orchestrator-stalled",
   // The HELD half of what used to be `ready-but-unlanded`. Mapped to its own
@@ -415,7 +460,9 @@ const STATUS_TO_REASON: Partial<Record<string, PauseReasonCode>> = {
   // than left to the unknown-token fallback, which grades `blocking`.
   "landed-open": "landed-open",
   // `ready` and `queued` mean the train HAS accepted the PR — they are
-  // progress, not a pause, so they intentionally have no reason mapping.
+  // progress, not a pause, so they intentionally have no reason mapping. A
+  // `queued` PR that stands in the queue instead, and a healthy stack, are
+  // told apart by their row, not by the token: see `reasonForRow`.
 };
 
 /**
@@ -433,11 +480,22 @@ const PROGRESS_STATUSES = new Set<string>(["ready", "queued"]);
  * is built from frozen readiness signals and carries no verdict of its own.
  * `landed-open`: the work is already on the base branch. `terminal-proposal-held`:
  * coord diagnosed a held terminal proposal — a block, not a stall.
+ * `predicate-blocked`, `base-not-default`: coord names the rule that holds it.
  */
 const NOT_STALLED_STATUSES = new Set<string>([
   "landed-open",
   "terminal-proposal-held",
+  "predicate-blocked",
+  "base-not-default",
 ]);
+
+/** The reasons that a row's own fields give, ahead of its token. */
+function reasonForRow(pr: PrRow): PauseReasonCode | null {
+  if (standsInQueue(pr)) return "in-queue";
+  if (checksAbandoned(pr)) return "ci-abandoned";
+  if (waitsForParent(pr)) return "stacked-on-open-parent";
+  return null;
+}
 
 // ----------------------------------------------------------------------------
 // Rows
@@ -471,6 +529,37 @@ export interface RepoTrainRow {
   severity: PauseSeverity;
   /** Candidate-CI churn coord measured for this repo. Nulls are UNKNOWN. */
   churn: RepoCandidateChurn;
+  /** How often the train merges here, beside how long its tests take. */
+  pace: MergePace;
+  /** The backlog against coord's limit; `null` where a backlog says nothing. */
+  queueTime: QueueTime | null;
+}
+
+/** How long a repository's open pull requests take to land at today's pace. */
+export interface QueueTime {
+  text: string;
+  /** The numbers behind the text, or why there are none. */
+  numbers: string;
+  /** `numbers`, and what the limit means. */
+  detail: string;
+  over: boolean;
+  /** Rounded as shown; `null` is unknown. */
+  days: number | null;
+  limit: number | null;
+}
+
+/** A short text for the row, with the sentence that explains it. */
+export interface MergePace {
+  text: string;
+  detail: string;
+}
+
+/** When coord last answered with the merge figures, and what was missed since. */
+export interface MergeFiguresRead {
+  /** Epoch ms of the last answer, `null` before the first. */
+  readAt: number | null;
+  /** Readings missed in a row since that answer. */
+  missed: number;
 }
 
 /**
@@ -496,7 +585,8 @@ export interface RepoCandidateChurn {
   greenDiscarded: ChurnReading;
   /** `base_mismatch_discards` — candidates discarded because main moved. */
   baseMoveDiscards: ChurnReading;
-  /** `candidate_ci_minutes_per_land` — CI minutes burnt per land. */
+  /** `second_slot.total_ci_minutes_per_land`: CI minutes of the merge train's
+   *  test runs per land. The note names both parts. */
   ciMinutesPerLand: ChurnReading;
   /** `proposal_age_at_land_p90_secs` — p90 SECONDS from a PR's first
    *  proposal to its land. A duration, rendered as one. */
@@ -516,6 +606,8 @@ export interface TrainBanner {
   severity: PauseSeverity;
   label: string;
   detail: string;
+  /** Coord's own words for it, which presentation mode hides. */
+  coordReason?: string | null;
 }
 
 export interface TrainSummary {
@@ -553,6 +645,52 @@ export interface TrainSummary {
 // ----------------------------------------------------------------------------
 // Helpers
 // ----------------------------------------------------------------------------
+
+interface NoRunnerSeen {
+  label: string;
+  meaning: string;
+  severity: PauseSeverity;
+}
+
+/** Coord could not tell. That may be nothing, so it is no alarm. */
+const RUNNERS_UNKNOWN: NoRunnerSeen = {
+  label: "All merge slots busy, CI runners unknown",
+  meaning:
+    "Coord cannot tell whether a CI runner is online. If none is, test runs " +
+    "that need one wait until they time out, and hold their slots until then.",
+  severity: "waiting",
+};
+
+/** The bases on which coord merges without having seen a CI runner. */
+const NO_RUNNER_SEEN: Record<string, NoRunnerSeen> = {
+  fleet_offline_fallback: {
+    label: "All merge slots busy, no CI runner online",
+    meaning:
+      "Coord counts no CI runner online. Test runs that need one wait until " +
+      "they time out, and hold their slots until then.",
+    severity: "blocking",
+  },
+  capacity_unknown: RUNNERS_UNKNOWN,
+  device_read_failed: RUNNERS_UNKNOWN,
+};
+
+/** What full merge slots mean, on the banner and on the figure's hover. */
+export function slotsBusy(slots: SlotSaturation): {
+  label: string;
+  meaning: string;
+  severity: PauseSeverity;
+} {
+  const noRunner = NO_RUNNER_SEEN[slots.cap_basis ?? ""];
+  if (noRunner) return noRunner;
+  return {
+    label: "All merge slots busy",
+    meaning:
+      "This is a capacity limit, not a fault: a slot frees up when the " +
+      "proposal in it lands or drops out.",
+    // Nobody has to act: slots free themselves.
+    severity: "waiting",
+  };
+}
 
 function shortRepo(repo: string): string {
   const i = repo.indexOf("/");
@@ -651,10 +789,13 @@ export function perRepoCapHint(slots: SlotSaturation): string {
  */
 export function slotScopeNote(slots: SlotSaturation): string {
   if (slots.tenant_scoped === true) {
+    const fromRunners =
+      slots.cap_basis === "clamped" || slots.cap_basis === "model";
     return (
       `Occupancy is fleet-wide (the global semaphore is), but the cap beside ` +
-      `it is YOUR TENANT's — coord sized it from your own CI runners. The ` +
-      `per-repo breakdown below is tenant-scoped too.`
+      `it is YOUR TENANT's` +
+      (fromRunners ? ` — coord sized it from your own CI runners` : "") +
+      `. The per-repo breakdown below is tenant-scoped too.`
     );
   }
   if (slots.tenant_scoped === false) {
@@ -735,7 +876,7 @@ const ACTIVITY_LABEL: Record<TrainActivityKind, string> = {
   "speculative-ci": "Speculative CI",
   "dry-rebasing": "Dry-rebasing",
   "blocked-by-overlap": "Serialized",
-  queued: "Queued for a slot",
+  queued: "In line for the merge train",
   conflict: "Conflict",
   "shadow-landed": "Shadow-landed",
   merged: "Merged",
@@ -870,8 +1011,8 @@ export function effectiveMergeStatus(
  * EXONERATED.
  *
  * `buildRepoTrainRows` drops a health entry whose PR's own row carries a
- * {@link NOT_STALLED_STATUSES} token (`landed-open`, `terminal-proposal-held`):
- * coord builds the list from frozen CLEAN/green signals with no verdict term,
+ * {@link NOT_STALLED_STATUSES} token, or that stands in the queue, waits for
+ * the change it is stacked on, or is skipped by the train: coord builds the list from frozen CLEAN/green signals with no verdict term,
  * so those PRs are listed but are not stalls. Reading the raw `count` here
  * would put them back one level up — in the headline KPI and in the
  * `suppressed-train` blocking banner.
@@ -1033,43 +1174,21 @@ export function buildTrainSummary(
           `before anything asserted it.`,
       });
     }
-    if (slots.dynamic && slots.effective_cap === 0) {
-      banners.push({
-        code: "no-ci-runners",
-        severity: "blocking",
-        label: "No CI runners online",
-        detail:
-          `The slot cap is dynamic (COORD_MERGE_SLOT_CAP_DYNAMIC=1) and no CI ` +
-          `runner is online, so the effective cap is 0 — the train cannot ` +
-          `dispatch anything at all, regardless of how many PRs are ready.` +
-          // Scope changes the remedy AND the blast radius. Tenanted, the runners
-          // to bring back are the tenant's OWN and other tenants keep landing
-          // normally; written fleet-wide the same sentence tells an operator the
-          // whole control plane is down. coord's own `compute_headline` splits
-          // on this field for the same reason.
-          (slots.tenant_scoped === true
-            ? ` coord sized this cap from YOUR TENANT's runners, so it is your ` +
-              `fleet that has stopped — other tenants may be landing normally.`
-            : ""),
-      });
-    } else if (slots.saturated && slots.queued_depth > 0) {
+    if (slots.saturated && slots.queued_depth > 0) {
       const waited = slots.oldest_queued_wait_seconds ?? null;
+      const { label, meaning, severity } = slotsBusy(slots);
       banners.push({
         code: "slots-saturated",
-        // A long oldest-wait is a throughput ceiling worth acting on; a short
-        // one is just the queue doing its job.
-        severity: waited !== null && waited > 30 * 60 ? "blocking" : "waiting",
-        label: "All merge slots busy",
+        severity,
+        label,
         detail:
           `${slots.occupied}/${slots.effective_cap} slots occupied with ` +
           `${slots.queued_depth} proposal${slots.queued_depth === 1 ? "" : "s"} ` +
-          `queued${waited !== null ? `, oldest waiting ${formatDuration(waited)}` : ""}. ` +
-          `${
-            slots.dynamic
-              ? `The cap is clamped to ${slots.online_ci_runners ?? "?"} online CI runners. `
-              : `Raise COORD_MERGE_SLOTS to increase throughput. `
-          }` +
-          `This is a capacity limit, not a fault.`,
+          `in line${waited !== null ? `, oldest waiting ${formatDuration(waited)}` : ""}. ` +
+          meaning,
+        coordReason: NO_RUNNER_SEEN[slots.cap_basis ?? ""]
+          ? note(slots.cap_basis_reason)
+          : null,
       });
     }
     // Per-repo starvation, at the fleet level. ORTHOGONAL to global saturation
@@ -1118,8 +1237,8 @@ export function buildTrainSummary(
       // NOT gated on `slots.available > 0`. That guard was this banner's other
       // defect: a saturated train has `available === 0` by construction, so the
       // one banner saying "a free slot will not release these" was suppressed
-      // exactly while `slots-saturated` sat above it telling the operator to
-      // raise COORD_MERGE_SLOTS. coord hit the identical guard and fixed it on
+      // exactly while `slots-saturated` sat above it. coord hit
+      // the identical guard and fixed it on
       // 2026-08-25 — *"the saturated branch returned and stranded the per-repo
       // clause exactly when it mattered: false saturation forced `available` to
       // 0, which is also this branch's own guard."* Both causes can hold at
@@ -1130,20 +1249,20 @@ export function buildTrainSummary(
             `free, but `
           : `Every global merge slot is busy — and even once one frees, `;
       // The threshold these repos are at or past. Naming
-      // COORD_MERGE_PER_REPO_CAP when coord's A2 term has narrowed every one of
+      // the configured limit when coord's A2 term has narrowed every one of
       // them is wrong twice over: wrong number, and it credits the fairness
       // filter for a candidate-CI hold whose remedy is a green run, not
       // patience.
       const capClause =
         narrowed.length > 0 && narrowed.length === capBlockedRepos.length
           ? `the reduced cap coord is enforcing for them`
-          : `the per-repo cap (COORD_MERGE_PER_REPO_CAP=${slots.per_repo_cap})`;
+          : `the limit of ${slots.per_repo_cap} per repository`;
       banners.push({
         code: "repo-cap-starved",
         severity: "waiting",
         label: "Repos at their per-repo cap",
         detail:
-          `${lead}${capBlocked} queued proposal${capBlocked === 1 ? "" : "s"} ` +
+          `${lead}${capBlocked} waiting proposal${capBlocked === 1 ? "" : "s"} ` +
           `across ${names.length} repo${names.length === 1 ? "" : "s"} ` +
           `(${names.map(shortRepo).join(", ")}) ` +
           `${capBlocked === 1 ? "is" : "are"} skipped by the dequeue: ` +
@@ -1153,20 +1272,20 @@ export function buildTrainSummary(
           narrowedRepoNote(narrowed),
       });
     } else if (!capCountKnown && atCap.length > 0 && slots.available > 0) {
-      // Legacy arm — a coord predating `queued_blocked_by_cap`. Byte-identical
-      // to what this banner rendered before the count existed: a producer that
-      // tells us less must not make the copy worse.
+      // Legacy arm — a coord predating `queued_blocked_by_cap`. It claims
+      // only what the flag says: a producer that tells us less must not make
+      // the copy worse.
       //
       // Both sources of `atCap` are derived against each repo's EFFECTIVE cap,
       // so a repo coord's A2 term has narrowed appears here BELOW the configured
-      // cap. Naming COORD_MERGE_PER_REPO_CAP as the count they "already hold" is
+      // cap. Naming the configured limit as the count they "already hold" is
       // then wrong twice over: wrong threshold, and it credits the fairness
       // filter for a candidate-CI hold whose remedy is a green run, not patience.
       const narrowed = narrowedRepos(slots, atCap);
       const capClause =
         narrowed.length > 0 && narrowed.length === atCap.length
           ? `already hold the reduced cap coord is enforcing for them`
-          : `already hold COORD_MERGE_PER_REPO_CAP=${slots.per_repo_cap} in-flight proposals`;
+          : `already hold the limit of ${slots.per_repo_cap} in-flight proposals per repository`;
       banners.push({
         code: "repo-cap-starved",
         severity: "waiting",
@@ -1175,7 +1294,7 @@ export function buildTrainSummary(
           `${slots.available} slot${slots.available === 1 ? " is" : "s are"} ` +
           `free, but ${atCap.length} repo${atCap.length === 1 ? "" : "s"} ` +
           `(${atCap.map(shortRepo).join(", ")}) ${capClause}, ` +
-          `so the dequeue skips their queued work.${narrowedRepoNote(narrowed)}`,
+          `so the dequeue skips their waiting work.${narrowedRepoNote(narrowed)}`,
       });
     }
   }
@@ -1291,7 +1410,9 @@ export function buildRepoTrainRows(
   prs: PrRow[],
   health: TrainHealth | null,
   now: number = Date.now(),
-  economicsByRepo: Record<string, MergeEconomics> | undefined = undefined
+  /** `undefined` until coord first answers; `figures` says why. */
+  economicsByRepo: Record<string, MergeEconomics> | undefined = undefined,
+  figures: MergeFiguresRead = NOTHING_READ
 ): RepoTrainRow[] {
   const inFlightLegs = new Map<string, Leg[]>();
   const parkedLegs = new Map<string, Leg[]>();
@@ -1303,6 +1424,8 @@ export function buildRepoTrainRows(
    * on PRs the train is actively working.
    */
   const proposalByHead = new Map<string, LinkedProposal>();
+  /** `repo@head_sha` → why the train skips the attempt at that head. */
+  const skippedByHead = new Map<string, PauseReasonCode>();
 
   for (const p of proposals) {
     if (TERMINAL.has(p.status)) continue;
@@ -1315,6 +1438,18 @@ export function buildRepoTrainRows(
       };
       if (PARKED.has(p.status)) {
         push(parkedLegs, r.repo, leg);
+      } else if (isSkippedAttempt(p)) {
+        // The train moves on without it, so it does not make the repo busy.
+        const head = `${r.repo}@${r.head_sha}`;
+        if (p.repos.length === 1) {
+          skippedByHead.set(
+            head,
+            p.park_reason === "draft" ? "draft" : "conflicts"
+          );
+        } else if (!skippedByHead.has(head)) {
+          // The change's own reason, where there is one, says more.
+          skippedByHead.set(head, "bundle-skipped");
+        }
       } else {
         // IN_FLIGHT, or an unrecognised non-terminal status — see TERMINAL.
         push(inFlightLegs, r.repo, leg);
@@ -1353,8 +1488,8 @@ export function buildRepoTrainRows(
   for (const r of slots?.repos ?? []) slotsByRepo.set(r.repo, r);
 
   const repos = new Set<string>([
-    ...inFlightLegs.keys(),
-    ...parkedLegs.keys(),
+    // Every repo with a live, parked or skipped attempt.
+    ...lastTouch.keys(),
     ...prsByRepo.keys(),
     ...readyByRepo.keys(),
     ...dryRunRepos,
@@ -1395,7 +1530,12 @@ export function buildRepoTrainRows(
     // duplicate the PR under its own `terminal-proposal-held` reason.
     const notStalledPrNumbers = new Set(
       repoPrs
-        .filter((p) => NOT_STALLED_STATUSES.has(effectiveMergeStatus(p, null)))
+        .filter(
+          (p) =>
+            NOT_STALLED_STATUSES.has(effectiveMergeStatus(p, null)) ||
+            reasonForRow(p) !== null ||
+            skippedByHead.has(`${p.repo}@${p.head_sha}`)
+        )
         .map((p) => p.pr_number)
     );
     const ready = (readyByRepo.get(repo) ?? [])
@@ -1413,8 +1553,9 @@ export function buildRepoTrainRows(
       hasInFlight: inFlight.length > 0,
       slots,
       repoSlots,
-      queuedLegs: inFlight.filter((l) => l.proposal.status === "queued").length,
+      queuedLegs: inFlight.filter((l) => isInLine(l.proposal)).length,
       proposalByHead,
+      skippedByHead,
     });
 
     // The rawest "why": the newest parked proposal's error text. Redacted —
@@ -1461,7 +1602,15 @@ export function buildRepoTrainRows(
       // `economicsFor`, not a direct index: coord keys by `owner/name` while
       // some row sources carry the short name, and the severity model already
       // resolves that — one normalizer, not two.
-      churn: deriveRepoChurn(economicsFor(repo, economicsByRepo)),
+      churn: economicsByRepo
+        ? deriveRepoChurn(economicsFor(repo, economicsByRepo))
+        : unreadChurn(figures),
+      pace: economicsByRepo
+        ? deriveMergePace(economicsFor(repo, economicsByRepo))
+        : unreadFigure("merge pace", figures),
+      queueTime: economicsByRepo
+        ? deriveQueueTime(economicsFor(repo, economicsByRepo))
+        : unreadBacklog(figures),
     });
   }
 
@@ -1476,6 +1625,26 @@ function measured(v: number | null | undefined): number | null {
 /** A non-blank note, or null. */
 function note(v: string | null | undefined): string | null {
   return typeof v === "string" && v.trim() ? v.trim() : null;
+}
+
+/** The page has not asked for the merge figures, or still waits for them. */
+const NOTHING_READ: MergeFiguresRead = { readAt: null, missed: 0 };
+
+/** What a merge figure says while coord has never answered: the first reading
+ *  is still on its way, or it failed. */
+export function unreadFigure(
+  name: string,
+  { missed }: MergeFiguresRead
+): { text: string; detail: string } {
+  return missed === 0
+    ? {
+        text: `${name}: still reading`,
+        detail: "Coord has not answered yet. The page asks again every minute.",
+      }
+    : {
+        text: `${name} could not be read`,
+        detail: "Coord did not answer. The page asks again every minute.",
+      };
 }
 
 /**
@@ -1508,16 +1677,289 @@ export function deriveRepoChurn(
       value: measured(econ.base_mismatch_discards),
       note: note(econ.base_mismatch_discards_basis) ?? coverage,
     },
-    ciMinutesPerLand: {
-      value: measured(econ.candidate_ci_minutes_per_land),
-      note: coverage,
-    },
+    ciMinutesPerLand: ciMinutesReading(econ),
     proposalAgeAtLandP90: {
       // A negative age is coord clock skew, not a fast land: UNKNOWN.
       value: ageP90 !== null && ageP90 >= 0 ? ageP90 : null,
       note: proposalAgeNote(econ, ageP90, ageSamples, ageBasis),
     },
   };
+}
+
+/** The merge train's test time per land, with the two parts it is made of. */
+function ciMinutesReading(econ: MergeEconomics): ChurnReading {
+  const total = measured(econ.second_slot?.total_ci_minutes_per_land);
+  const last = measured(econ.candidate_ci_minutes_per_land);
+  if (total === null) {
+    const why =
+      econ.lands_in_window === 0
+        ? "nothing landed in the time coord looked at"
+        : (note(econ.second_slot?.total_ci_minutes_per_land_basis)?.replace(
+            /^null — /,
+            ""
+          ) ?? "coord sent no reason");
+    return {
+      value: null,
+      note:
+        last === null
+          ? `Unknown: ${why}.`
+          : `The sum is unknown: ${why}. Test runs right before landing alone took ${formatChurnValue(last)} CI minutes per landed change.`,
+    };
+  }
+  const sum = `${formatChurnValue(total)} CI minutes per landed change in the merge train`;
+  const notCounted = "Tests on the pull request's own branch are not counted.";
+  if (total === 0) {
+    return {
+      value: total,
+      note: `${sum}: coord saw no finished test run. ${notCounted}`,
+    };
+  }
+  if (last === null) {
+    return {
+      value: total,
+      note: `${sum}. Coord did not say how it splits into test runs right before landing and test runs started early. ${notCounted}`,
+    };
+  }
+  // From the rounded figures, so that the two parts add up to the sum.
+  const early = (Math.round(total * 10) - Math.round(last * 10)) / 10;
+  return {
+    value: total,
+    note:
+      early <= 0
+        ? `${sum}. It was for test runs right before landing; test runs started early have no measurable part. ${notCounted}`
+        : `${sum}: ${formatChurnValue(last)} for test runs right before landing and ${formatChurnValue(early)} for test runs started early, while the changes ahead were still waiting. The early part is somewhat too high, because it counts every workflow from start to end. ${notCounted}`,
+  };
+}
+
+function unreadChurn(figures: MergeFiguresRead): RepoCandidateChurn {
+  const unread = { value: null, note: unreadFigure("", figures).detail };
+  return {
+    greenDiscarded: unread,
+    baseMoveDiscards: unread,
+    ciMinutesPerLand: unread,
+    proposalAgeAtLandP90: unread,
+  };
+}
+
+/** `8 h`, `1 h 51 min`, `57 min`; `round` says which way a part minute goes. */
+function hoursAndMinutes(secs: number, round: (n: number) => number): string {
+  const total = Math.max(1, round(secs / 60));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h} h` : `${h} h ${m} min`;
+}
+
+/** How often the train merges, beside how long its merge tests take. */
+export function deriveMergePace(econ: MergeEconomics | undefined): MergePace {
+  const lands = measured(econ?.lands_in_window);
+  const hours = measured(econ?.window_hours);
+  if (lands === null || hours === null || hours <= 0) {
+    return {
+      text: "merge pace unknown",
+      detail:
+        "Coord did not say how many changes the train merged in this repository.",
+    };
+  }
+  const p90 = measured(econ?.candidate_ci_p90_secs);
+  const runs = measured(econ?.sample_size);
+  const test = p90 !== null && p90 > 0 ? hoursAndMinutes(p90, Math.ceil) : null;
+  const pace =
+    lands > 0
+      ? `train merges every ${hoursAndMinutes((hours * 3600) / lands, Math.round)}`
+      : `train merged nothing in ${hours} h`;
+  const count =
+    `${lands} ${lands === 1 ? "change" : "changes"} merged by the train ` +
+    `in the last ${hours} hours.`;
+  const backing =
+    runs === null ? "" : ` (${runs} ${runs === 1 ? "run" : "runs"})`;
+  return {
+    text: `${pace}, ${test === null ? "test time unknown" : `most tests take under ${test}`}`,
+    detail:
+      test === null
+        ? `${count} Coord measured no merge test run in that time.`
+        : `${count} 9 of 10 merge test runs finished within ${test}${backing}.`,
+  };
+}
+
+function unknownQueueTime(text: string, why: string): QueueTime {
+  return {
+    text,
+    numbers: why,
+    detail: why,
+    over: false,
+    days: null,
+    limit: null,
+  };
+}
+
+function unreadBacklog(figures: MergeFiguresRead): QueueTime {
+  const { text, detail } = unreadFigure("backlog", figures);
+  return unknownQueueTime(text, detail);
+}
+
+const daysText = (n: number): string => `${n} ${n === 1 ? "day" : "days"}`;
+
+/** `47`, `3.3`; two decimals only where one would hide which side of the limit
+ *  it is on. */
+function roundedDays(days: number, limit: number): number {
+  const shown = days >= 10 ? Math.round(days) : Number(days.toFixed(1));
+  return shown === limit && days !== limit ? Number(days.toFixed(2)) : shown;
+}
+
+/** What coord's limit asks for, in the hover text of every backlog. */
+const limitMeaning = (limit: number): string =>
+  `Above ${daysText(limit)} coord asks for no new pull requests here; new work ` +
+  `goes into shared branches, which this number does not count.`;
+
+/**
+ * A repository's backlog in days, beside the limit coord sets itself. `null`
+ * where changes land without pull requests, so that a backlog says nothing.
+ */
+export function deriveQueueTime(
+  econ: MergeEconomics | undefined
+): QueueTime | null {
+  const q = econ?.repo_intake;
+  if (!q) {
+    return unknownQueueTime(
+      "backlog unknown",
+      "Coord sent no backlog for this repository."
+    );
+  }
+  if (q.basis === "lands_without_prs") return null;
+  const days = measured(q.backlog_days);
+  const limit = measured(q.max_days);
+  const open = measured(q.open_nondraft_prs);
+  const perDay = measured(q.lands_per_day);
+  const window = measured(q.window_days);
+  if (
+    q.verdict === "UNKNOWN" ||
+    days === null ||
+    limit === null ||
+    open === null ||
+    perDay === null ||
+    window === null
+  ) {
+    const reason = note(q.reason)?.replaceAll("_", " ");
+    return unknownQueueTime(
+      "backlog unknown",
+      `Coord could not count the open pull requests or the landed changes of ` +
+        `this repository${reason ? ` (${reason})` : ""}.`
+    );
+  }
+  const shown = roundedDays(days, limit);
+  const numbers =
+    `${open} open pull ${open === 1 ? "request" : "requests"}, ` +
+    `${Number(perDay.toFixed(1))} landed a day over the last ${daysText(window)}.` +
+    // Coord divides by this floor, so the two numbers do not give the days.
+    (perDay < 1 ? " Coord counts at least one landing a day." : "");
+  return {
+    text:
+      `${perDay === 0 ? `nothing landed in ${daysText(window)}, ` : ""}` +
+      `backlog takes ${daysText(shown)}, limit ${daysText(limit)}`,
+    numbers,
+    detail: `${numbers} ${limitMeaning(limit)}`,
+    over: q.verdict === "HOLD",
+    days: shown,
+    limit,
+  };
+}
+
+export interface BacklogBadge {
+  text: string;
+  tone: "waiting" | "muted";
+  /** Every repository with its numbers, and what the limit means. */
+  title: string;
+}
+
+/** How many repositories over the limit the badge names. */
+const NAMED_BACKLOGS = 4;
+
+/** The backlog of all repositories in one badge, the longest first. */
+export function deriveBacklogBadge(
+  economicsByRepo: Record<string, MergeEconomics>,
+  figures: MergeFiguresRead
+): BacklogBadge {
+  const { readAt, missed } = figures;
+  if (readAt === null) {
+    const { text, detail } = unreadFigure("backlog", figures);
+    return { text, tone: missed === 0 ? "muted" : "waiting", title: detail };
+  }
+  const answered = Object.keys(economicsByRepo).length > 0;
+  const all: { repo: string; q: QueueTime }[] = [];
+  for (const [repo, econ] of Object.entries(economicsByRepo)) {
+    const q = deriveQueueTime(econ);
+    if (q) all.push({ repo: shortRepo(repo), q });
+  }
+  // Unknown ones last: they have no place in an order by length.
+  all.sort((a, b) => (b.q.days ?? -1) - (a.q.days ?? -1));
+  const counted = all.filter(({ q }) => q.days !== null);
+  const over = counted.filter(({ q }) => q.over);
+
+  const limits = new Set(counted.map(({ q }) => q.limit));
+  const [limit] = limits;
+  const oneLimit = limits.size === 1 && limit != null ? limit : null;
+  const limitName = oneLimit === null ? "limit" : `${oneLimit}-day limit`;
+
+  const unknown = all.length - counted.length;
+  const notKnown = unknown > 0 ? `; ${unknown} unknown` : "";
+
+  let text: string;
+  if (all.length === 0 && answered) {
+    text = "no backlog to count";
+  } else if (counted.length === 0) {
+    text = "backlog unknown";
+  } else if (over.length === 0) {
+    text = `no backlog over the ${limitName}${notKnown}`;
+  } else {
+    const named = over
+      .slice(0, NAMED_BACKLOGS)
+      .map(({ repo, q }, i) =>
+        i === 0 ? `${repo} ${daysText(q.days!)}` : `${repo} ${q.days}`
+      );
+    const more = over.length - named.length;
+    text =
+      `backlog over the ${limitName}: ${named.join(", ")}` +
+      (more > 0 ? `, and ${more} more` : "") +
+      notKnown;
+  }
+
+  const stale = missed >= 2;
+  if (stale) text += ` · not read since ${clockTime(readAt)}`;
+  else if (counted.length > 0) text += ` · read ${clockTime(readAt)}`;
+
+  return {
+    text,
+    tone: over.length > 0 || stale ? "waiting" : "muted",
+    title:
+      all.length === 0
+        ? answered
+          ? "Changes land without pull requests in every repository."
+          : "Coord sent no backlog for any repository."
+        : [
+            ...all.map(({ repo, q }) => `${repo}: ${q.text}. ${q.numbers}`),
+            ...(oneLimit === null ? [] : [limitMeaning(oneLimit)]),
+          ].join("\n"),
+  };
+}
+
+/** The one line that dates every merge figure of the Train tab. */
+export function mergeFiguresLine(figures: MergeFiguresRead): {
+  text: string;
+  waiting: boolean;
+} {
+  const { readAt, missed } = figures;
+  if (readAt === null) {
+    const { text } = unreadFigure("merge figures", figures);
+    return { text, waiting: missed > 0 };
+  }
+  // One missed reading is ordinary; two mean the figures are over 10 minutes old.
+  return missed >= 2
+    ? {
+        text: `merge figures not read since ${clockTime(readAt)}`,
+        waiting: true,
+      }
+    : { text: `merge figures read ${clockTime(readAt)}`, waiting: false };
 }
 
 /**
@@ -1555,7 +1997,7 @@ function proposalAgeNote(
 
 /**
  * Render one churn reading: the number, or `—` for UNKNOWN. A ratio keeps one
- * decimal (`47.4` CI min / land); a count prints whole.
+ * decimal (`47.4` train CI min / land); a count prints whole.
  */
 export function formatChurnValue(value: number | null): string {
   if (value === null) return "—";
@@ -1566,6 +2008,13 @@ function push<K, V>(m: Map<K, V[]>, k: K, v: V): void {
   const cur = m.get(k);
   if (cur) cur.push(v);
   else m.set(k, [v]);
+}
+
+function activityLabel(p: ProposalDetail): string {
+  if (p.status === "queued" && !isInLine(p)) {
+    return stackWaitWords(p) ?? "Held by the merge train";
+  }
+  return ACTIVITY_LABEL[p.status as TrainActivityKind] ?? p.status;
 }
 
 function deriveActivity(
@@ -1634,6 +2083,12 @@ function deriveActivity(
         : "Serialized behind an overlapping in-flight proposal";
       break;
     case "queued":
+      if (!isInLine(p)) {
+        detail = stackWaitWords(p)
+          ? "The merge train takes it once that change has landed"
+          : `Coord names the reason "${redactSecrets(p.park_reason)}"`;
+        break;
+      }
       // Name the ACTUAL constraint. "Waiting for a merge slot" alone leaves an
       // operator unable to tell a busy train from a fairness skip — the two
       // have completely different fixes (raise the cap vs wait for this repo's
@@ -1648,7 +2103,7 @@ function deriveActivity(
       } else if (slots?.saturated) {
         detail =
           `Accepted, waiting for a merge slot — all ${slots.effective_cap} ` +
-          `are busy (${slots.queued_depth} queued fleet-wide)`;
+          `are busy (${slots.queued_depth} in line fleet-wide)`;
       } else {
         detail = `Accepted, waiting for a merge slot`;
       }
@@ -1659,7 +2114,7 @@ function deriveActivity(
 
   return {
     kind,
-    label: ACTIVITY_LABEL[kind] ?? p.status,
+    label: activityLabel(p),
     detail,
     since: p.updated_at,
     dwellSecs,
@@ -1707,6 +2162,7 @@ function deriveReasons(args: {
    *  fallback when coord omits the per-repo slot breakdown. */
   queuedLegs: number;
   proposalByHead: Map<string, LinkedProposal>;
+  skippedByHead: Map<string, PauseReasonCode>;
 }): PauseReason[] {
   const {
     repoPrs,
@@ -1717,6 +2173,7 @@ function deriveReasons(args: {
     repoSlots,
     queuedLegs,
     proposalByHead,
+    skippedByHead,
   } = args;
   const reasons: PauseReason[] = [];
 
@@ -1739,10 +2196,10 @@ function deriveReasons(args: {
         `${repoSlots.in_flight === 1 ? "" : "s"}, its cap ` +
         `${
           eff.narrowed
-            ? `(${eff.cap}, narrowed from COORD_MERGE_PER_REPO_CAP=${slots.per_repo_cap})`
-            : `(COORD_MERGE_PER_REPO_CAP=${eff.cap})`
+            ? `(${eff.cap}, narrowed from the usual ${slots.per_repo_cap} per repository)`
+            : `(${eff.cap} per repository)`
         }. The dequeue SKIPS ` +
-        `its remaining ${repoSlots.queued} queued proposal` +
+        `its remaining ${repoSlots.queued} waiting proposal` +
         `${repoSlots.queued === 1 ? "" : "s"} ` +
         `${eff.narrowed ? "until its candidate CI recovers" : "until one finishes"} — ` +
         `${
@@ -1771,9 +2228,9 @@ function deriveReasons(args: {
       detail:
         `All ${slots.effective_cap} global merge slot` +
         `${slots.effective_cap === 1 ? " is" : "s are"} occupied, so this ` +
-        `repo's ${queuedHere} queued proposal` +
+        `repo's ${queuedHere} waiting proposal` +
         `${queuedHere === 1 ? "" : "s"} cannot be dispatched. ` +
-        `Fleet queue depth is ${slots.queued_depth}.`,
+        `Fleet-wide, ${slots.queued_depth} wait in line for the merge train.`,
       prCount: queuedHere,
       oldestSecs: repoSlots?.oldest_queued_wait_seconds ?? null,
       prNumbers: [],
@@ -1799,16 +2256,16 @@ function deriveReasons(args: {
       code: "queued-behind-repo-cap",
       severity: "waiting",
       label: eff.narrowed
-        ? "Queued behind a narrowed per-repo cap"
-        : "Queued behind the per-repo cap",
+        ? "Held behind a narrowed per-repo cap"
+        : "Held behind the per-repo cap",
       detail:
         `This repo's next proposal is admitted, but ${blockedBehind} of its ` +
-        `${repoSlots.queued} queued proposal` +
+        `${repoSlots.queued} waiting proposal` +
         `${repoSlots.queued === 1 ? "" : "s"} sit behind its own per-repo cap ` +
         `${
           eff.narrowed
-            ? `(${eff.cap}, narrowed from COORD_MERGE_PER_REPO_CAP=${slots.per_repo_cap})`
-            : `(COORD_MERGE_PER_REPO_CAP=${eff.cap})`
+            ? `(${eff.cap}, narrowed from the usual ${slots.per_repo_cap} per repository)`
+            : `(${eff.cap} per repository)`
         } and will be skipped on the next tick. ` +
         `Freeing a global slot does NOT release them` +
         `${
@@ -1853,7 +2310,12 @@ function deriveReasons(args: {
       ? { status: pr.proposal_status, ageSecs: pr.proposal_age_secs ?? null }
       : (proposalByHead.get(`${pr.repo}@${pr.head_sha}`) ?? null);
     const status = effectiveMergeStatus(pr, linked);
-    let code = STATUS_TO_REASON[status];
+    let code = reasonForRow(pr) ?? STATUS_TO_REASON[status];
+    // Coord calls a skipped attempt `ready` too; its reason to skip is truer.
+    const head = `${pr.repo}@${pr.head_sha}`;
+    if (!code && PROGRESS_STATUSES.has(status) && !proposalByHead.has(head)) {
+      code = skippedByHead.get(head);
+    }
     if (!code) {
       // NOT `continue`. `STATUS_TO_REASON` is keyed on bare `string` and
       // explicitly partial, so nothing makes it complete against a coord newer
@@ -2104,6 +2566,38 @@ function detailFor(code: PauseReasonCode, prs: PrRow[]): string {
         `coord will not re-cut it. Not an orchestrator stall: the move is ` +
         `the author's or the operator's, and coord names it in each PR's ` +
         `blocking summary (PRs tab).`
+      );
+    case "ci-abandoned":
+      return (
+        `${n} PR${plural} with a check that will never finish. Nobody restarts ` +
+        `it: push a commit, or re-run the workflow run.`
+      );
+    case "predicate-blocked":
+      return (
+        `${n} PR${plural} held by a merge rule: ${blockReasonCounts(prs)}. ` +
+        `Whose move it is depends on the rule.`
+      );
+    case "base-not-default":
+      return (
+        `${n} PR${plural} aimed at a branch the merge train does not land on. ` +
+        `The author's move: point ${n === 1 ? "it" : "them"} at the default ` +
+        `branch.`
+      );
+    case "stacked-on-open-parent":
+      return (
+        `${n} PR${plural} stacked on a change that has not landed yet. ` +
+        `Nothing is wrong: the change below lands first.`
+      );
+    case "bundle-skipped":
+      return (
+        `${n} PR${plural} landing together with changes in other repositories. ` +
+        `The merge train skips the bundle while one of them is a draft or in ` +
+        `conflict.`
+      );
+    case "in-queue":
+      return (
+        `${n} PR${plural} in the queue before main. Each lands with the next ` +
+        `run that passes.`
       );
     case "dependency-upstream-closed":
       return (

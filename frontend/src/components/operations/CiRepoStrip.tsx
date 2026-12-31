@@ -488,7 +488,7 @@ function CiStatusRow({ row }: { row: RepoCiRow }) {
         target="_blank"
         rel="noopener noreferrer"
         className="text-muted-foreground hover:text-foreground shrink-0"
-        aria-label="Open PR queue for this repo"
+        aria-label="Open pull requests of this repo on GitHub"
       >
         <GitPullRequest className="h-3.5 w-3.5" />
       </a>

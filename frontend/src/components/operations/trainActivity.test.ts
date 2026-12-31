@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import {
   buildRepoTrainRows,
   buildTrainSummary,
+  deriveMergePace,
+  deriveQueueTime,
   deriveRepoChurn,
   effectiveMergeStatus,
   fallbackMergeStatus,
@@ -15,6 +17,7 @@ import type {
   MergeEconomics,
   PrRow,
   ProposalDetail,
+  RepoIntake,
   TrainHealth,
 } from "./mergeTypes";
 
@@ -664,7 +667,13 @@ describe("buildRepoTrainRows — why it is paused", () => {
     // `ready` / `queued` mean coord HAS the PR — progress, not a stall.
     const rows = buildRepoTrainRows(
       [proposal({ status: "awaiting-ci" })],
-      [pr({ pr_number: 3, merge_status: "queued" })],
+      [
+        pr({
+          pr_number: 3,
+          merge_status: "queued",
+          proposal_status: "awaiting-ci",
+        }),
+      ],
       null,
       NOW
     );
@@ -1024,8 +1033,37 @@ describe("slot-cap saturation", () => {
     expect(b?.detail).toContain("3/3 slots occupied");
     expect(b?.detail).toContain("oldest waiting 40m");
     expect(b?.detail).toContain("not a fault");
-    // A 40-minute wait is a throughput ceiling worth acting on.
-    expect(b?.severity).toBe("blocking");
+    expect(b?.detail).toContain(
+      "a slot frees up when the proposal in it lands or drops out"
+    );
+    // No setting is the cure for a state that is normal.
+    expect(b?.detail).not.toContain("COORD_MERGE_SLOTS");
+    // Nobody has to act: slots free themselves.
+    expect(b?.severity).toBe("waiting");
+
+    const dynamic = buildTrainSummary(
+      { slots: slots({ dynamic: true, online_ci_runners: 3 }) },
+      [],
+      NOW
+    ).banners.find((x) => x.code === "slots-saturated");
+    expect(dynamic?.detail).toBe(b?.detail);
+  });
+
+  it.each([
+    ["fleet_offline_fallback", "blocking", "Coord counts no CI runner online."],
+    ["capacity_unknown", "waiting", "Coord cannot tell whether a CI runner"],
+    ["device_read_failed", "waiting", "Coord cannot tell whether a CI runner"],
+  ])("cap basis %s is %s, never 'not a fault'", (cap_basis, severity, says) => {
+    const b = buildTrainSummary(
+      { slots: slots({ cap_basis, cap_basis_reason: "why coord fell back" }) },
+      [],
+      NOW
+    ).banners.find((x) => x.code === "slots-saturated");
+    expect(b?.severity).toBe(severity);
+    expect(b?.detail).toContain(says);
+    expect(b?.detail).not.toContain("not a fault");
+    expect(b?.detail).not.toContain("a slot frees up");
+    expect(b?.coordReason).toBe("why coord fell back");
   });
 
   it("does not alarm when the queue drains quickly", () => {
@@ -1048,24 +1086,6 @@ describe("slot-cap saturation", () => {
       NOW
     );
     expect(s.banners.map((b) => b.code)).not.toContain("slots-saturated");
-  });
-
-  it("flags a collapsed dynamic cap as a total halt", () => {
-    const s = buildTrainSummary(
-      {
-        slots: slots({
-          dynamic: true,
-          effective_cap: 0,
-          occupied: 0,
-          online_ci_runners: 0,
-        }),
-      },
-      [],
-      NOW
-    );
-    const b = s.banners.find((x) => x.code === "no-ci-runners");
-    expect(b?.severity).toBe("blocking");
-    expect(b?.detail).toContain("cannot dispatch anything");
   });
 
   it("surfaces the free-slots-but-starved case", () => {
@@ -1113,7 +1133,8 @@ describe("slot-cap saturation", () => {
     );
     const row = rows[0]!;
     expect(row.reasons[0]!.code).toBe("repo-cap-starved");
-    expect(row.reasons[0]!.detail).toContain("COORD_MERGE_PER_REPO_CAP=2");
+    expect(row.reasons[0]!.detail).toContain("its cap (2 per repository)");
+    expect(row.reasons[0]!.detail).not.toContain("COORD_");
     expect(row.reasons[0]!.detail).toContain("1 global slot is free");
     expect(row.reasons[0]!.oldestSecs).toBe(900);
   });
@@ -1234,7 +1255,7 @@ describe("slot-cap saturation", () => {
     const reason = rows[0]!.reasons[0]!;
     expect(reason.code).toBe("repo-cap-starved");
     expect(reason.label).toBe("At narrowed per-repo cap");
-    expect(reason.detail).toContain("narrowed from COORD_MERGE_PER_REPO_CAP=2");
+    expect(reason.detail).toContain("narrowed from the usual 2 per repository");
     expect(reason.detail).toContain("until its candidate CI recovers");
     // The remedy must NOT be "wait for one to finish", and the fairness filter
     // must not be credited for an A2 hold.
@@ -1267,7 +1288,7 @@ describe("slot-cap saturation", () => {
     const b = s.banners.find((x) => x.code === "repo-cap-starved");
     expect(b?.detail).toContain("narrowed cap of 1");
     expect(b?.detail).toContain("candidate CI");
-    expect(b?.detail).not.toContain("COORD_MERGE_PER_REPO_CAP=2");
+    expect(b?.detail).not.toContain("limit of 2");
     expect(b?.detail).not.toContain("by design");
   });
 
@@ -1297,7 +1318,7 @@ describe("slot-cap saturation", () => {
     expect(rows[0]!.activity.detail).toContain("per-repo cap (2/2 in flight)");
     expect(rows[0]!.activity.detail).not.toContain("TEMPORARILY narrowed");
     expect(rows[0]!.reasons[0]!.label).toBe("At per-repo cap");
-    expect(rows[0]!.reasons[0]!.detail).toContain("COORD_MERGE_PER_REPO_CAP=2");
+    expect(rows[0]!.reasons[0]!.detail).toContain("its cap (2 per repository)");
     expect(rows[0]!.reasons[0]!.detail).toContain("until one finishes");
   });
 
@@ -1410,9 +1431,9 @@ describe("slot-cap saturation", () => {
       (x) => x.code === "queued-behind-repo-cap"
     )!;
     expect(r).toBeDefined();
-    expect(r.label).toBe("Queued behind the per-repo cap");
-    expect(r.detail).toContain("3 of its 4 queued proposals");
-    expect(r.detail).toContain("COORD_MERGE_PER_REPO_CAP=2");
+    expect(r.label).toBe("Held behind the per-repo cap");
+    expect(r.detail).toContain("3 of its 4 waiting proposals");
+    expect(r.detail).toContain("its own per-repo cap (2 per repository)");
     // The point of the reason: free slots are not the remedy.
     expect(r.detail).toContain("Freeing a global slot does NOT release them");
     expect(r.prCount).toBe(3);
@@ -1476,8 +1497,8 @@ describe("slot-cap saturation", () => {
     const r = rows[0]!.reasons.find(
       (x) => x.code === "queued-behind-repo-cap"
     )!;
-    expect(r.label).toBe("Queued behind a narrowed per-repo cap");
-    expect(r.detail).toContain("narrowed from COORD_MERGE_PER_REPO_CAP=2");
+    expect(r.label).toBe("Held behind a narrowed per-repo cap");
+    expect(r.detail).toContain("narrowed from the usual 2 per repository");
     // A narrowed cap does not widen when in-flight work finishes.
     expect(r.detail).toContain("candidate CI recovers");
   });
@@ -1655,19 +1676,19 @@ describe("slot-cap saturation", () => {
     const b = s.banners.find((x) => x.code === "repo-cap-starved");
     expect(b).toBeDefined();
     expect(b!.detail).toContain("2 slots are free");
-    expect(b!.detail).toContain("1 queued proposal across 1 repo (web)");
+    expect(b!.detail).toContain("1 waiting proposal across 1 repo (web)");
     // Number agreement follows the SUBJECT of each clause: the proposals for
     // "is skipped", the repos for "it is at or past".
     expect(b!.detail).toContain("is skipped by the dequeue: it is at or past");
     expect(b!.detail).toContain("waits on its own in-flight proposals");
-    expect(b!.detail).toContain("COORD_MERGE_PER_REPO_CAP=2");
+    expect(b!.detail).toContain("the limit of 2 per repository");
+    expect(b!.detail).not.toContain("COORD_");
   });
 
   it("still banners the cap when every slot is busy", () => {
     // The guard `available > 0` is FALSE for a saturated train by construction,
     // so the one banner saying "a free slot will not release these" was
-    // suppressed exactly when `slots-saturated` was telling the operator to
-    // raise COORD_MERGE_SLOTS. Both causes hold at once; both must be said.
+    // suppressed exactly when `slots-saturated` sat above it. Both causes hold at once; both must be said.
     const s = buildTrainSummary(
       {
         slots: slots({
@@ -1692,7 +1713,7 @@ describe("slot-cap saturation", () => {
     const b = s.banners.find((x) => x.code === "repo-cap-starved");
     expect(b!.detail).toContain("Every global merge slot is busy");
     expect(b!.detail).toContain("even once one frees");
-    expect(b!.detail).toContain("4 queued proposals");
+    expect(b!.detail).toContain("4 waiting proposals");
     // The saturated lead must NOT claim free slots it does not have.
     expect(b!.detail).not.toContain("slots are free");
   });
@@ -1700,7 +1721,7 @@ describe("slot-cap saturation", () => {
   it("names only the repos the cap is actually skipping", () => {
     // A repo at its cap with NOTHING queued has `queued_blocked_by_cap: 0`:
     // the dequeue is skipping none of its work, so naming it under "the
-    // dequeue skips their queued work" was a claim coord was not making.
+    // dequeue skips their waiting work" was a claim coord was not making.
     const s = buildTrainSummary(
       {
         slots: slots({
@@ -1760,7 +1781,7 @@ describe("slot-cap saturation", () => {
     const b = s.banners.find((x) => x.code === "repo-cap-starved");
     expect(b!.detail).toContain("the reduced cap coord is enforcing for them");
     expect(b!.detail).toContain("narrowed cap of 1");
-    expect(b!.detail).not.toContain("COORD_MERGE_PER_REPO_CAP=2");
+    expect(b!.detail).not.toContain("limit of 2");
     expect(b!.detail).not.toContain("by design");
   });
 
@@ -1810,8 +1831,8 @@ describe("slot-cap saturation", () => {
     const b = s.banners.find((x) => x.code === "repo-cap-starved");
     expect(b!.detail).toBe(
       "1 slot is free, but 1 repo (qontinui-runner) already hold " +
-        "COORD_MERGE_PER_REPO_CAP=2 in-flight proposals, so the dequeue skips " +
-        "their queued work. Fairness filter, by design \u2014 it stops one busy " +
+        "the limit of 2 in-flight proposals per repository, so the dequeue skips " +
+        "their waiting work. Fairness filter, by design \u2014 it stops one busy " +
         "repo monopolising the train."
     );
   });
@@ -1892,6 +1913,19 @@ describe("slot-cap saturation", () => {
     expect(note).toContain("YOUR TENANT's");
   });
 
+  it("names the CI runners only when coord says the cap comes from them", () => {
+    for (const cap_basis of ["clamped", "model"]) {
+      expect(
+        slotScopeNote(slots({ tenant_scoped: true, cap_basis }))
+      ).toContain("your own CI runners");
+    }
+    for (const cap_basis of ["static", "capacity_unknown", undefined]) {
+      expect(
+        slotScopeNote(slots({ tenant_scoped: true, cap_basis }))
+      ).not.toContain("CI runners");
+    }
+  });
+
   it("says both are fleet-wide only when coord reports an untenanted read", () => {
     const note = slotScopeNote(slots({ tenant_scoped: false }));
     expect(note).toContain("both fleet-wide");
@@ -1904,50 +1938,6 @@ describe("slot-cap saturation", () => {
     expect(note).toContain("unknown");
     expect(note).not.toContain("YOUR TENANT's");
     expect(note).not.toContain("both fleet-wide");
-  });
-
-  it("names the tenant's own fleet when its dynamic cap collapses to 0", () => {
-    // Scope changes the remedy and the blast radius: tenanted, the runners to
-    // bring back are the tenant's own and other tenants keep landing.
-    const s = buildTrainSummary(
-      {
-        slots: slots({
-          dynamic: true,
-          effective_cap: 0,
-          occupied: 0,
-          online_ci_runners: 0,
-          tenant_scoped: true,
-        }),
-      },
-      [],
-      NOW
-    );
-    const b = s.banners.find((x) => x.code === "no-ci-runners");
-    expect(b?.detail).toContain("YOUR TENANT's runners");
-    expect(b?.detail).toContain("other tenants may be landing normally");
-  });
-
-  it("keeps the no-runners copy unchanged when the scope is unknown", () => {
-    // A coord too old to report the scope must not have a tenant claim put in
-    // its mouth — the copy is byte-identical to before the field existed.
-    const s = buildTrainSummary(
-      {
-        slots: slots({
-          dynamic: true,
-          effective_cap: 0,
-          occupied: 0,
-          online_ci_runners: 0,
-        }),
-      },
-      [],
-      NOW
-    );
-    const b = s.banners.find((x) => x.code === "no-ci-runners");
-    expect(b?.detail).toBe(
-      `The slot cap is dynamic (COORD_MERGE_SLOT_CAP_DYNAMIC=1) and no CI ` +
-        `runner is online, so the effective cap is 0 — the train cannot ` +
-        `dispatch anything at all, regardless of how many PRs are ready.`
-    );
   });
 });
 
@@ -2172,6 +2162,7 @@ describe("candidate-CI churn — per-repo rows", () => {
     green_candidates_discarded: 15,
     base_mismatch_discards: 13,
     candidate_ci_minutes_per_land: 47.4,
+    second_slot: { total_ci_minutes_per_land: 61.9 },
     proposal_age_at_land_p90_secs: 29_880,
     proposal_age_at_land_sample_size: 6,
     proposal_age_at_land_basis: "first proposal on the branch to land",
@@ -2199,16 +2190,58 @@ describe("candidate-CI churn — per-repo rows", () => {
       value: 13,
       note: "base moved under the candidate",
     });
-    // The ratio has no per-field basis on the wire; the coverage note is its.
     expect(row.churn.ciMinutesPerLand).toEqual({
-      value: 47.4,
-      note: "24h window",
+      value: 61.9,
+      note: "61.9 CI minutes per landed change in the merge train: 47.4 for test runs right before landing and 14.5 for test runs started early, while the changes ahead were still waiting. The early part is somewhat too high, because it counts every workflow from start to end. Tests on the pull request's own branch are not counted.",
     });
     // The age's hover is coord's basis, prefixed with the lands behind it.
     expect(row.churn.proposalAgeAtLandP90).toEqual({
       value: 29_880,
       note: "6 lands — first proposal on the branch to land",
     });
+  });
+
+  it("train CI minutes per land: the sum, with both parts named", () => {
+    const minutes = (econ: MergeEconomics) =>
+      deriveRepoChurn(econ).ciMinutesPerLand;
+    const both = minutes({
+      candidate_ci_minutes_per_land: 613.4,
+      second_slot: { total_ci_minutes_per_land: 956.6 },
+    });
+    expect(both.value).toBe(956.6);
+    expect(both.note).toContain(
+      "613.4 for test runs right before landing and 343.2 for test runs started early"
+    );
+    // The part that coord did read never stands in for the sum.
+    expect(
+      minutes({
+        candidate_ci_minutes_per_land: 613.4,
+        lands_in_window: 3,
+        second_slot: {
+          total_ci_minutes_per_land: null,
+          total_ci_minutes_per_land_basis:
+            "null — the speculative attempts could not be read",
+        },
+      })
+    ).toEqual({
+      value: null,
+      note: "The sum is unknown: the speculative attempts could not be read. Test runs right before landing alone took 613.4 CI minutes per landed change.",
+    });
+    expect(
+      minutes({ candidate_ci_minutes_per_land: null, lands_in_window: 0 })
+    ).toEqual({
+      value: null,
+      note: "Unknown: nothing landed in the time coord looked at.",
+    });
+    // Equal rounded figures do not prove that nothing was started early.
+    const equal = minutes({
+      candidate_ci_minutes_per_land: 47.4,
+      second_slot: { total_ci_minutes_per_land: 47.4 },
+    });
+    expect(equal.note).toContain(
+      "test runs started early have no measurable part"
+    );
+    expect(equal.note).not.toContain("no test run was started early");
   });
 
   it("proposal→land p90: null (nothing landed) stays null with coord's basis, never 0", () => {
@@ -2296,7 +2329,11 @@ describe("candidate-CI churn — per-repo rows", () => {
   });
 
   it("all unknown / no economics row: every reading is null and says why", () => {
-    for (const econ of [{}, undefined]) {
+    for (const [econ, why] of [
+      [{}, "coord served no merge economics for this repo"],
+      // No map at all: coord has not answered yet, which is not "served none".
+      [undefined, expect.stringContaining("Coord has not answered yet")],
+    ] as const) {
       const [row] = buildRepoTrainRows(
         [],
         [pr({ repo: WEB })],
@@ -2311,9 +2348,7 @@ describe("candidate-CI churn — per-repo rows", () => {
         row.churn.proposalAgeAtLandP90,
       ]) {
         expect(reading.value).toBeNull();
-        expect(reading.note).toBe(
-          "coord served no merge economics for this repo"
-        );
+        expect(reading.note).toEqual(why);
       }
     }
   });
@@ -2337,6 +2372,123 @@ describe("candidate-CI churn — per-repo rows", () => {
     expect(formatChurnValue(15)).toBe("15");
     expect(formatChurnValue(47.4)).toBe("47.4");
     expect(formatChurnValue(47.44)).toBe("47.4");
+  });
+});
+
+describe("deriveMergePace", () => {
+  const day = { window_hours: 24, lands_in_window: 3 };
+
+  it("says how often the train merges and how long most tests take", () => {
+    expect(
+      deriveMergePace({
+        ...day,
+        candidate_ci_p90_secs: 14_150.6,
+        sample_size: 13,
+      })
+    ).toEqual({
+      text: "train merges every 8 h, most tests take under 3 h 56 min",
+      detail:
+        "3 changes merged by the train in the last 24 hours. 9 of 10 merge test runs finished within 3 h 56 min (13 runs).",
+    });
+  });
+
+  it("nothing merged is a fact, not an unknown", () => {
+    expect(
+      deriveMergePace({
+        ...day,
+        lands_in_window: 0,
+        candidate_ci_p90_secs: 3_400,
+      }).text
+    ).toBe("train merged nothing in 24 h, most tests take under 57 min");
+  });
+
+  it("names an unmeasured test time and an unknown pace", () => {
+    for (const p90 of [null, undefined, 0]) {
+      expect(deriveMergePace({ ...day, candidate_ci_p90_secs: p90 }).text).toBe(
+        "train merges every 8 h, test time unknown"
+      );
+    }
+    expect(deriveMergePace(undefined).text).toBe("merge pace unknown");
+    expect(deriveMergePace({ lands_in_window: 3 }).text).toBe(
+      "merge pace unknown"
+    );
+  });
+});
+
+describe("deriveQueueTime", () => {
+  const intake = (over: Partial<RepoIntake> = {}) => ({
+    repo_intake: {
+      verdict: "HOLD",
+      backlog_days: 47.17,
+      open_nondraft_prs: 155,
+      lands_per_day: 3.29,
+      window_days: 7,
+      max_days: 3,
+      basis: "pr_backlog",
+      ...over,
+    },
+  });
+  const RULE =
+    "Above 3 days coord asks for no new pull requests here; new work goes into shared branches, which this number does not count.";
+
+  it("puts the days beside the limit, and says what the limit asks for", () => {
+    expect(deriveQueueTime(intake())).toMatchObject({
+      text: "backlog takes 47 days, limit 3 days",
+      detail: `155 open pull requests, 3.3 landed a day over the last 7 days. ${RULE}`,
+      over: true,
+    });
+    expect(
+      deriveQueueTime(intake({ verdict: "LAUNCH", backlog_days: 0.4 }))
+    ).toMatchObject({
+      text: "backlog takes 0.4 days, limit 3 days",
+      over: false,
+    });
+  });
+
+  it("does not round a backlog onto the limit it is over", () => {
+    expect(deriveQueueTime(intake({ backlog_days: 3.04 }))?.text).toBe(
+      "backlog takes 3.04 days, limit 3 days"
+    );
+  });
+
+  it("says first that nothing landed, and which pace coord then counts with", () => {
+    const q = deriveQueueTime(
+      intake({ lands_per_day: 0, open_nondraft_prs: 1, backlog_days: 1 })
+    );
+    expect(q?.text).toBe(
+      "nothing landed in 7 days, backlog takes 1 day, limit 3 days"
+    );
+    expect(q?.numbers).toBe(
+      "1 open pull request, 0 landed a day over the last 7 days. Coord counts at least one landing a day."
+    );
+  });
+
+  it("an unread or unsent backlog is unknown with its reason, never a zero", () => {
+    expect(
+      deriveQueueTime(
+        intake({
+          verdict: "UNKNOWN",
+          reason: "open_prs_unread",
+          backlog_days: null,
+        })
+      )
+    ).toMatchObject({
+      text: "backlog unknown",
+      detail:
+        "Coord could not count the open pull requests or the landed changes of this repository (open prs unread).",
+      over: false,
+      days: null,
+    });
+    for (const econ of [undefined, {}, { repo_intake: null }]) {
+      expect(deriveQueueTime(econ)).toMatchObject({
+        text: "backlog unknown",
+        detail: "Coord sent no backlog for this repository.",
+      });
+    }
+  });
+
+  it("says nothing where changes land without pull requests", () => {
+    expect(deriveQueueTime(intake({ basis: "lands_without_prs" }))).toBeNull();
   });
 });
 
@@ -2435,4 +2587,138 @@ describe("freshen-token severity follows coord's served reading", () => {
       expect(reason!.severity).toBe("waiting");
     });
   }
+});
+
+describe("holds, stacks and the queue before main", () => {
+  const rowOf = (
+    prs: PrRow[],
+    proposals: ProposalDetail[] = [],
+    health: TrainHealth | null = null
+  ) => buildRepoTrainRows(proposals, prs, health, NOW)[0]!;
+
+  it("counts held PRs per merge rule, in words", () => {
+    const held = (pr_number: number, block_reason_code?: string) =>
+      pr({ pr_number, merge_status: "predicate-blocked", block_reason_code });
+    const row = rowOf([
+      held(1, "main-red"),
+      held(2, "main-red"),
+      held(3, "held"),
+      held(4, "new-rule"),
+      held(5),
+    ]);
+    const reason = row.reasons.find((r) => r.code === "predicate-blocked")!;
+    expect(reason).toMatchObject({ severity: "waiting", prCount: 5 });
+    expect(reason.detail).toContain(
+      "main is red 2, new-rule 1, on hold 1, reason not read 1"
+    );
+  });
+
+  it("base-not-default blocks, the same token on a healthy stack waits", () => {
+    const base = { merge_status: "base-not-default" };
+    expect(rowOf([pr(base)]).reasons[0]).toMatchObject({
+      code: "base-not-default",
+      label: "Aimed at another branch",
+      severity: "blocking",
+    });
+    expect(
+      rowOf([pr({ ...base, rebase_block: "stacked_on_open_parent" })])
+        .reasons[0]
+    ).toMatchObject({ code: "stacked-on-open-parent", severity: "waiting" });
+  });
+
+  it("is calm about the queue and names it in the headline", () => {
+    const row = rowOf([pr({ merge_status: "queued" })]);
+    expect(row.severity).toBe("info");
+    expect(row.headline).toBe("Idle — 1 in the queue");
+  });
+
+  it.each([
+    { merge_status: "predicate-blocked" },
+    { merge_status: "base-not-default" },
+    { merge_status: "queued" },
+    {
+      merge_status: "ready-but-unlanded",
+      rebase_block: "stacked_on_open_parent",
+    },
+  ])("$merge_status is never Ready but unlanded", (fields) => {
+    const health = {
+      ready_unmerged: {
+        prs: [{ repo: "qontinui/web", pr_number: 1, age_seconds: 9 }],
+      },
+    } as unknown as TrainHealth;
+    const row = rowOf([pr(fields)], [], health);
+    expect(row.reasons.map((r) => r.code)).not.toContain(
+      "orchestrator-stalled"
+    );
+  });
+
+  it("a repo with only skipped attempts is idle and shows why", () => {
+    const row = rowOf(
+      [pr({ merge_status: "ready" })],
+      [proposal({ status: "queued", park_reason: "conflicting-head" })]
+    );
+    expect(row.activity.kind).toBe("idle");
+    expect(row.inFlightCount).toBe(0);
+    expect(row.reasons.map((r) => r.code)).toEqual(["conflicts"]);
+  });
+
+  it("names abandoned checks instead of a merge rule", () => {
+    const row = buildRepoTrainRows(
+      [],
+      [
+        pr({
+          merge_status: "predicate-blocked",
+          block_reason_code: "ci-abandoned",
+        }),
+      ],
+      null,
+      NOW
+    )[0]!;
+    expect(row.reasons).toMatchObject([
+      { code: "ci-abandoned", severity: "blocking", label: "Checks abandoned" },
+    ]);
+    expect(row.reasons[0]!.detail).toContain("push a commit");
+  });
+
+  it("a skipped bundle blames no repository, and a live attempt outranks it", () => {
+    const ready = pr({ merge_status: "ready" });
+    const leg = proposal({}).repos[0]!;
+    const bundle = proposal({
+      proposal_id: "bundle",
+      status: "queued",
+      park_reason: "conflicting-head",
+      repos: [leg, { ...leg, repo: "qontinui/other", head_sha: "x" }],
+    });
+    const web = (proposals: ProposalDetail[]) =>
+      buildRepoTrainRows(proposals, [ready], null, NOW).find(
+        (r) => r.repo === ready.repo
+      )!;
+    expect(web([bundle]).reasons).toMatchObject([
+      { code: "bundle-skipped", severity: "waiting" },
+    ]);
+    // Its own conflict says more than the bundle, in either order.
+    const own = proposal({
+      proposal_id: "own",
+      status: "queued",
+      park_reason: "conflicting-head",
+    });
+    for (const both of [
+      [bundle, own],
+      [own, bundle],
+    ]) {
+      expect(web(both).reasons[0]!.code).toBe("conflicts");
+    }
+    const carried = web([bundle, proposal({ status: "awaiting-ci" })]);
+    expect(carried.activity.kind).not.toBe("idle");
+    expect(carried.reasons).toEqual([]);
+  });
+
+  it("a stacked attempt reads its stack, not a wait for a slot", () => {
+    const row = rowOf(
+      [pr({ merge_status: "ready" })],
+      [proposal({ status: "queued", park_reason: "stack-member" })]
+    );
+    expect(row.activity.label).toBe("Waits for the change it is stacked on");
+    expect(row.activity.detail).not.toContain("slot");
+  });
 });

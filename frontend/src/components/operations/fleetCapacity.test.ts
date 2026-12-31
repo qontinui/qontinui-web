@@ -53,6 +53,35 @@ describe("parseFleetCapacity", () => {
     expect(d.parity).toHaveLength(3);
   });
 
+  it("reads the running sessions and the room for them", () => {
+    const read = parseFleetCapacity(
+      capacityBody([
+        capacityDevice(),
+        capacityDevice({
+          active_sessions: undefined,
+          session_target: undefined,
+          agent_lane: undefined,
+        }),
+      ])
+    );
+    if (read.state !== "known") throw new Error(read.state);
+    const [sent, missing] = read.devices;
+    expect(sent.activeSessions).toEqual({ state: "known", value: 2 });
+    expect(sent.sessionRoom).toEqual({ state: "known", value: 5 });
+    expect(sent.sessionLaneNote).toBeNull();
+    expect(missing.activeSessions).toEqual({
+      state: "unknown",
+      reason: "coord sent no readable count of open sessions",
+    });
+    expect(missing.sessionRoom).toEqual({
+      state: "unknown",
+      reason: "coord sent no readable room for sessions",
+    });
+    expect(missing.sessionLaneNote).toBe(
+      "whether coord starts sessions here is unknown"
+    );
+  });
+
   it("keeps a device's UNKNOWN slot counts and their reasons", () => {
     const read = parseFleetCapacity(
       capacityBody([

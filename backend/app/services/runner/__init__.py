@@ -2,8 +2,11 @@
 
 from app.services.runner.command_relay import (
     CommandRelayService,
+    RunnerCommandNotSentError,
     RunnerCommandTimeoutError,
+    RunnerDispatchBusError,
     RunnerNotConnectedError,
+    RunnerResponseLostError,
 )
 from app.services.runner.connection_registry import WebSocketConnectionRegistry
 from app.services.runner.device_selector import (
@@ -21,8 +24,11 @@ __all__ = [
     "RunnerStateRepository",
     "CommandRelayService",
     "RunnerEventPublisher",
+    "RunnerCommandNotSentError",
     "RunnerCommandTimeoutError",
+    "RunnerDispatchBusError",
     "RunnerNotConnectedError",
+    "RunnerResponseLostError",
     "pick_active_device_for_user",
     "device_bridge_503_no_device",
     "get_owned_runner_or_404",

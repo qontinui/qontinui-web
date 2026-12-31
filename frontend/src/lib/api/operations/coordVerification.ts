@@ -23,6 +23,10 @@
  * distinct {@link LabelSampleAnswer} / {@link OperatorLabelResult}.
  */
 
+import {
+  REFUSAL_ORIGIN_HEADER,
+  REFUSAL_ORIGIN_WEB,
+} from "@/lib/errors/response-headers";
 import type { HttpOptions } from "@/services/http-client";
 import { httpClient } from "@/services/service-factory";
 import { OPERATIONS_BASE, readJson } from "./base";
@@ -85,7 +89,7 @@ export interface OperatorLabelRecord {
  *   that says coord never took the write (`coord_unreachable`: coord was never
  *   reached; `coord_verification_label_credential_refused`: coord refused the
  *   bearer). "Own" is the {@link REFUSAL_ORIGIN_HEADER} header, which only the
- *   web's exception handler sets: a coord `502` passed through with the same
+ *   web backend sets, and never on a coord answer it passes through: a coord `502` passed through with the same
  *   discriminator is `unknown`;
  * - `unknown` — not known either way: no answer (`status: null`), a `504`,
  *   any other `5xx`, or a `201` whose body is not the requested row. Only
@@ -107,19 +111,6 @@ const NOT_TAKEN_DISCRIMINATORS: readonly string[] = [
   "coord_unreachable",
   "coord_verification_label_credential_refused",
 ];
-
-/**
- * Set (to {@link REFUSAL_ORIGIN_WEB}) by the web backend's exception handler on
- * every refusal it raised itself (`app/core/refusal.py`), and never echoed from
- * a proxied coord response.
- *
- * The same name as the backend's `REFUSAL_ORIGIN_HEADER` in
- * `backend/app/core/refusal.py`; both are pinned to the literal by a test
- * (`coordVerification.test.ts` and `test_operations_verification_label_proxy.py`),
- * so rename them together.
- */
-export const REFUSAL_ORIGIN_HEADER = "X-Qontinui-Refusal-Origin";
-export const REFUSAL_ORIGIN_WEB = "web";
 
 function asRecord(body: unknown): Record<string, unknown> | null {
   return typeof body === "object" && body !== null && !Array.isArray(body)

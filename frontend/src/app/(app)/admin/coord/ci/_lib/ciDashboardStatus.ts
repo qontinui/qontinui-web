@@ -1285,7 +1285,7 @@ function candidateP90(repo: string, economics: EconomicsRead): CellReading {
       known: false,
       reason: e
         ? "coord measured no merge-candidate CI run for this repo in its window"
-        : "coord's merge economics has no row for this repo (or the read degraded to empty)",
+        : "coord's merge economics has no row for this repo",
     };
   }
   return { text: formatDuration(p90), known: true, reason: null };

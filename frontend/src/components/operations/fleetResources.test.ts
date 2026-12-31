@@ -46,6 +46,8 @@ import {
   HEADROOM_MEANING,
   historySwapRatio,
   hostIsBindingConstraint,
+  launchThreadLimit,
+  shownThreadHeadroom,
   pressureFormula,
   pressureLabel,
   pressureLineName,
@@ -1596,5 +1598,49 @@ describe("sliceTelemetryReading — non-slice keys, per-slice PSI, full and avg6
     expect(formatPsi(0)).toBe("0.0%");
     expect(formatPsi(1)).toBe("1.0%");
     expect(formatPsi(12.5)).toBe("12.5%");
+  });
+});
+
+describe("shownThreadHeadroom", () => {
+  const own = (used: number, limit: number, critical?: number) =>
+    shownThreadHeadroom({
+      thread_graded: used,
+      thread_warn_ceiling: limit,
+      thread_critical_ceiling: critical,
+      // Coord's grade against one line for all machines, which must not win.
+      thread_headroom: used > 540 ? "breach" : "ok",
+    });
+
+  it("grades by the machine's own lines, strictly above", () => {
+    expect(own(1463, 1565, 2000)).toBe("ok");
+    expect(own(362, 362, 480)).toBe("ok");
+    expect(own(372, 362, 480)).toBe("warn");
+    expect(own(481, 362, 480)).toBe("breach");
+    expect(own(372, 362)).toBe("warn");
+  });
+
+  it("keeps coord's grade where the machine sent no limit", () => {
+    expect(shownThreadHeadroom({ thread_headroom: "warn" })).toBe("warn");
+    expect(shownThreadHeadroom({ thread_graded: 5 })).toBe("unknown");
+  });
+});
+
+describe("launchThreadLimit", () => {
+  it("pairs the graded threads with the machine's own limit", () => {
+    expect(
+      launchThreadLimit({ thread_graded: 302, thread_warn_ceiling: 404 })
+    ).toEqual({ used: 302, limit: 404 });
+  });
+
+  it("is null when either half was not sent", () => {
+    for (const row of [
+      null,
+      {},
+      { thread_graded: 302 },
+      { thread_graded: 302, thread_warn_ceiling: null },
+      { thread_graded: null, thread_warn_ceiling: 404 },
+    ]) {
+      expect(launchThreadLimit(row)).toBeNull();
+    }
   });
 });

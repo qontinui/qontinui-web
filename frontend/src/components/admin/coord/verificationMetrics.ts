@@ -84,6 +84,12 @@ export interface VerificationUnknowns {
   selected_not_yet_verified: number | null;
   selected_not_yet_verified_reason: string | null;
   oldest_unverified_age_secs: number | null;
+  /**
+   * Selected, not yet checked, and first shipped more than 7 days ago. Absent
+   * or null is unknown. A window of 7 days or less holds no such unit, so its
+   * 0 says nothing.
+   */
+  selected_overdue_7d?: number | null;
   recheck_pending: number;
   recheck_unreadable: number;
 }
@@ -302,9 +308,13 @@ export function couldNotLookReason(err: unknown): string {
 // Formatting
 // ---------------------------------------------------------------------------
 
-/** `0.912` → `91%`. Only ever called on a non-null value. */
+/**
+ * `0.912` → `91%`. Only ever called on a non-null value. `0%` only for a real
+ * zero: a smaller share than that rounds to reads `≤1%`, as in `ratePct`.
+ */
 export function pct(v: number): string {
-  return `${Math.round(v * 100)}%`;
+  const r = Math.round(v * 100);
+  return r <= 0 && v > 0 ? "≤1%" : `${r}%`;
 }
 
 /**
@@ -472,6 +482,7 @@ export type TrustView =
       state: "no_verifications";
       throughputLine: string;
       coverageLine: string | null;
+      checked: CheckedView | null;
       unknownsLine: string;
       refuted: number;
       windowDays: number;
@@ -484,6 +495,7 @@ export type TrustView =
       throughputLine: string;
       calibrationLine: string;
       coverageLine: string | null;
+      checked: CheckedView | null;
       unknownsLine: string;
       refuted: number;
       windowDays: number;
@@ -497,6 +509,57 @@ export const NO_VERIFICATIONS_TEXT = "no verifications yet in this window";
 export function coverageLine(c: VerificationCoverage): string | null {
   if (c.value == null) return null;
   return `${pct(c.value)} of ${plural(c.population, "landed unit")} independently checked`;
+}
+
+/** `20`, `0.9`, `under 0.1`. */
+export function perDay(n: number, days: number): string {
+  const v = n / days;
+  if (v >= 9.95) return `${Math.round(v)}`;
+  if (n > 0 && v < 0.05) return "under 0.1";
+  return `${Number(v.toFixed(1))}`;
+}
+
+export interface CheckedView {
+  line: string;
+  /**
+   * True when finished work waited over 7 days, or when that is unknown. In a
+   * window too short to show it: when less was checked than the rule asks for.
+   */
+  attention: boolean;
+}
+
+/** What was checked, beside what the rule asks for. Null when nothing landed. */
+export function checkedAgainstRule(m: PopulatedMetrics): CheckedView | null {
+  const cov = m.independent_verification_coverage;
+  if (cov.value == null || m.window.days <= 0) return null;
+  const share = ratePct(cov.value, {
+    survived: cov.verified_disjoint,
+    refuted: cov.population - cov.verified_disjoint,
+  });
+  const asks = m.sampling?.effective_rate_bp;
+  const overdue = m.unknowns.selected_overdue_7d;
+  const tooShort = m.window.days <= 7;
+  const waited = tooShort
+    ? "waiting over 7 days is not visible in this window"
+    : overdue == null
+      ? "waiting over 7 days: unknown"
+      : overdue > 0
+        ? `${overdue} waited over 7 days`
+        : null;
+  const belowRule =
+    asks == null || cov.verified_disjoint * 10_000 < asks * cov.population;
+  return {
+    line: [
+      `${cov.verified_disjoint} of ${cov.population} checked (${share}), ${
+        asks == null
+          ? "the share the rule asks for is unknown"
+          : `the rule asks for ${bpPct(asks)}`
+      }`,
+      `${perDay(cov.verified_disjoint, m.window.days)} checked a day, ${perDay(m.population, m.window.days)} landed a day`,
+      ...(waited ? [waited] : []),
+    ].join(" · "),
+    attention: tooShort ? belowRule : waited !== null,
+  };
 }
 
 export function deriveTrustView(
@@ -530,6 +593,7 @@ export function deriveTrustView(
   const landed = `${m.population} landed`;
   const common = {
     coverageLine: coverageLine(m.independent_verification_coverage),
+    checked: checkedAgainstRule(m),
     unknownsLine: unknownsLine(m.unknowns),
     refuted: tc.refuted,
     windowDays: m.window.days,
@@ -989,10 +1053,12 @@ export interface VerificationHealth {
 }
 
 /**
- * Green only when coord looked, something was verified, and the checker is
- * demonstrably keeping up. Everything else is amber — "waiting, or we do not
- * know" (style guide R3's two amber cases). Never red: a refutation is an
- * INFORM to the operator, and the fix is an agent's to make.
+ * Green only when coord looked, something was verified, the checker is
+ * demonstrably keeping up, and nothing selected has waited over 7 days (an
+ * unknown count is not "nothing"; a window too short to show such work is
+ * green only when the share the rule asks for was checked). Everything else is amber — "waiting, or we
+ * do not know" (style guide R3's two amber cases). Never red: a refutation is
+ * an INFORM to the operator, and the fix is an agent's to make.
  */
 export function deriveVerificationHealth(view: TrustView): VerificationHealth {
   switch (view.state) {
@@ -1012,15 +1078,23 @@ export function deriveVerificationHealth(view: TrustView): VerificationHealth {
       return {
         level: "amber",
         headline: `${view.throughputLine}`,
-        detail: view.lane.line,
+        detail: checkedAndLane(view),
       };
     case "populated":
       return {
-        level: view.lane.attention ? "amber" : "green",
+        level:
+          view.lane.attention || view.checked?.attention ? "amber" : "green",
         headline: view.throughputLine,
-        detail: view.lane.line,
+        detail: checkedAndLane(view),
       };
   }
+}
+
+function checkedAndLane(view: {
+  checked: CheckedView | null;
+  lane: LaneView;
+}): string {
+  return [view.checked?.line, view.lane.line].filter(Boolean).join(" · ");
 }
 
 function absoluteStamp(iso: string): string {

@@ -5,6 +5,7 @@ import {
   runnerFailureMessage,
   type AiSettings,
   type AiSettingsView,
+  type RunnerApi,
 } from "@/lib/runner-api";
 import { toast } from "sonner";
 import type {
@@ -81,9 +82,12 @@ export function useAiSettings() {
   const { isLoading: healthLoading, isOffline } = useRunnerHealth();
 
   const [loading, setLoading] = useState(true);
-  // True only after getAiSettings succeeded: a save from defaults would
-  // overwrite the stored document with values the user never saw.
-  const [loaded, setLoaded] = useState(false);
+  // The runner whose settings are in the form, set only after getAiSettings
+  // succeeded: a save from defaults, or from another runner's values, would
+  // overwrite the stored document with values the user never saw. The PUT
+  // keeps every section it is not sent, so the page sends only its own.
+  const [loadedFrom, setLoadedFrom] = useState<RunnerApi | null>(null);
+  const loaded = loadedFrom === runnerApi;
   const [loadError, setLoadError] = useState<string | null>(null);
   const [derived, setDerived] = useState<DerivedAccountSelection>({});
   // Loaded/saved roster values: a key is sent only when the form differs.
@@ -138,6 +142,8 @@ export function useAiSettings() {
     const token = ++requestSeq.current;
     try {
       setLoading(true);
+      setLoadedFrom(null);
+      setLoadError(null);
       const view = await runnerApi.getAiSettings();
       if (token !== requestSeq.current) return;
       // Derived keys live beside the stored document, never inside it.
@@ -159,8 +165,7 @@ export function useAiSettings() {
       if (token !== requestSeq.current) return;
       setClaudeApiKeyConfigured(claudeKeyResult.has_key);
       setGeminiApiKeyConfigured(geminiKeyResult.has_key);
-      setLoaded(true);
-      setLoadError(null);
+      setLoadedFrom(runnerApi);
     } catch (err) {
       if (token !== requestSeq.current) return;
       const msg = runnerFailureMessage(err, "Failed to load AI settings");
@@ -172,9 +177,13 @@ export function useAiSettings() {
   }, [runnerApi]);
 
   useEffect(() => {
-    if (!isOffline) {
-      loadSettings();
-    }
+    if (isOffline) return;
+    loadSettings();
+    const seq = requestSeq;
+    return () => {
+      // An answer still on its way belongs to the runner just left.
+      seq.current++;
+    };
   }, [isOffline, loadSettings]);
 
   // While coord has not answered the fleet domain, re-read the derived
@@ -327,7 +336,8 @@ export function useAiSettings() {
   return {
     healthLoading,
     isOffline,
-    loading,
+    // Before the first load of a newly selected runner has started, too.
+    loading: loading || (!loaded && loadError === null),
     loaded,
     loadError,
     retryLoad: loadSettings,

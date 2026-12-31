@@ -45,11 +45,13 @@ vi.mock("@/contexts/auth-context", () => ({
   useAuth: () => ({ isCoordAdmin: authState.isCoordAdmin }),
 }));
 
+import { FixedPresentationMode } from "@/components/presentation";
 import { MergeTrainActivity } from "./MergeTrainActivity";
-import { expectRowKeyedReveal } from "@/test/recordRowSlot";
+import { VIEWPORT_VARIANT, expectRowKeyedReveal } from "@/test/recordRowSlot";
 import {
   buildRepoTrainRows,
   buildTrainSummary,
+  type MergeFiguresRead,
   type RepoTrainRow,
   type TrainSummary,
 } from "./trainActivity";
@@ -107,13 +109,20 @@ function renderTab(opts: {
   loaded?: boolean;
   query?: string;
   onActed?: () => void;
+  figures?: MergeFiguresRead;
+  presenting?: boolean;
 }) {
+  const figures = opts.figures ?? {
+    readAt: opts.economics ? NOW : null,
+    missed: 0,
+  };
   const rows: RepoTrainRow[] = buildRepoTrainRows(
     opts.proposals ?? [],
     opts.prs ?? [],
     opts.health ?? null,
     NOW,
-    opts.economics
+    opts.economics,
+    figures
   );
   const summary: TrainSummary = buildTrainSummary(
     opts.health ?? null,
@@ -122,13 +131,16 @@ function renderTab(opts: {
     opts.economics
   );
   return render(
-    <MergeTrainActivity
-      summary={summary}
-      rows={rows}
-      loaded={opts.loaded ?? true}
-      query={opts.query ?? ""}
-      onActed={opts.onActed}
-    />
+    <FixedPresentationMode presenting={opts.presenting ?? false}>
+      <MergeTrainActivity
+        summary={summary}
+        rows={rows}
+        loaded={opts.loaded ?? true}
+        query={opts.query ?? ""}
+        onActed={opts.onActed}
+        figures={figures}
+      />
+    </FixedPresentationMode>
   );
 }
 
@@ -481,6 +493,7 @@ describe("MergeTrainActivity candidate-CI churn", () => {
     green_candidates_discarded: 15,
     base_mismatch_discards: 13,
     candidate_ci_minutes_per_land: 47.4,
+    second_slot: { total_ci_minutes_per_land: 61.9 },
     proposal_age_at_land_p90_secs: 29_880,
     proposal_age_at_land_sample_size: 6,
     proposal_age_at_land_basis: "first proposal on the branch to land",
@@ -488,10 +501,13 @@ describe("MergeTrainActivity candidate-CI churn", () => {
     base_mismatch_discards_basis: "base moved under the candidate",
     coverage_note: "24h window",
   };
+  const CI_MINUTES =
+    "61.9 CI minutes per landed change in the merge train: 47.4 for test runs right before landing and 14.5 for test runs started early, while the changes ahead were still waiting. The early part is somewhat too high, because it counts every workflow from start to end. Tests on the pull request's own branch are not counted.";
   const unknown: MergeEconomics = {
     green_candidates_discarded: null,
     base_mismatch_discards: null,
     candidate_ci_minutes_per_land: null,
+    lands_in_window: 0,
     proposal_age_at_land_p90_secs: null,
     proposal_age_at_land_sample_size: 0,
     proposal_age_at_land_basis: "nothing landed",
@@ -509,8 +525,8 @@ describe("MergeTrainActivity candidate-CI churn", () => {
     expect(base).toHaveTextContent(/^base-move discards 13$/);
     expect(base).toHaveAttribute("title", "base moved under the candidate");
     const rate = within(cluster).getByTestId("churn-ci-minutes-per-land");
-    expect(rate).toHaveTextContent(/^CI min \/ land 47\.4$/);
-    expect(rate).toHaveAttribute("title", "24h window");
+    expect(rate).toHaveTextContent(/^train CI min \/ land 61\.9$/);
+    expect(rate).toHaveAttribute("title", CI_MINUTES);
     // A duration renders as one — 29 880 s is 8h — never as a raw second count.
     const age = within(cluster).getByTestId("churn-proposal-age-at-land-p90");
     expect(age).toHaveTextContent(/^proposal→land p90 8h$/);
@@ -536,7 +552,7 @@ describe("MergeTrainActivity candidate-CI churn", () => {
     const cluster = screen.getByTestId(`train-churn-${WEB}`);
     // Keyed to the row line's own container, never the viewport: a narrowed
     // column drops it too.
-    expectRowKeyedReveal(cluster, "@min-[64rem]/train-row:flex");
+    expectRowKeyedReveal(cluster, "@min-[128rem]/train-row:flex");
     const line = within(screen.getByTestId(`train-row-${WEB}`)).getByRole(
       "button"
     );
@@ -550,7 +566,7 @@ describe("MergeTrainActivity candidate-CI churn", () => {
     for (const [id, text] of [
       ["green-discarded", /^green discarded 15$/],
       ["base-move-discards", /^base-move discards 13$/],
-      ["ci-minutes-per-land", /^CI min \/ land 47\.4$/],
+      ["ci-minutes-per-land", /^train CI min \/ land 61\.9$/],
       ["proposal-age-at-land-p90", /^proposal→land p90 8h$/],
     ] as const) {
       expect(
@@ -558,6 +574,10 @@ describe("MergeTrainActivity candidate-CI churn", () => {
       ).toHaveTextContent(text);
       expect(screen.getAllByTestId(`churn-${id}`)).toHaveLength(1);
     }
+    // The sentence behind the minutes is readable without a hover.
+    expect(screen.getByTestId(`train-ci-minutes-${WEB}`)).toHaveTextContent(
+      CI_MINUTES
+    );
   });
 
   it("partially unknown: the null repo reads — with its coverage note; the total names it", () => {
@@ -566,11 +586,7 @@ describe("MergeTrainActivity candidate-CI churn", () => {
       economics: { [WEB]: measured, [CORE]: unknown },
     });
     const core = screen.getByTestId(`train-churn-${CORE}`);
-    for (const id of [
-      "churn-green-discarded",
-      "churn-base-move-discards",
-      "churn-ci-minutes-per-land",
-    ]) {
+    for (const id of ["churn-green-discarded", "churn-base-move-discards"]) {
       const cell = within(core).getByTestId(id);
       expect(cell).toHaveTextContent(/—$/);
       expect(cell).not.toHaveTextContent("0");
@@ -580,6 +596,13 @@ describe("MergeTrainActivity candidate-CI churn", () => {
         "no candidate CI observed in window"
       );
     }
+    const rate = within(core).getByTestId("churn-ci-minutes-per-land");
+    expect(rate).toHaveTextContent(/—$/);
+    expect(rate).toHaveAttribute("data-unknown", "true");
+    expect(rate).toHaveAttribute(
+      "title",
+      "Unknown: nothing landed in the time coord looked at."
+    );
     // The age is about LANDS, not candidate CI: a null p90 carries coord's
     // own basis, never the CI coverage note.
     const age = within(core).getByTestId("churn-proposal-age-at-land-p90");
@@ -600,8 +623,47 @@ describe("MergeTrainActivity candidate-CI churn", () => {
     );
   });
 
-  it("all unknown / no economics: every reading and both totals read —, never 0", () => {
+  it("before coord's first answer a dash says it is still being read", () => {
     renderTab({ prs: [pr()] });
+    const cell = within(screen.getByTestId(`train-churn-${WEB}`)).getByTestId(
+      "churn-green-discarded"
+    );
+    expect(cell).toHaveTextContent(/—$/);
+    expect(cell).toHaveAttribute(
+      "title",
+      expect.stringContaining("Coord has not answered yet")
+    );
+  });
+
+  it("the two totals say 'did not measure' only once coord has answered", () => {
+    const totals = ["train-green-discarded", "train-base-move-discards"];
+    for (const [figures, value, why] of [
+      [
+        { readAt: null, missed: 0 },
+        "still reading",
+        "Coord has not answered yet",
+      ],
+      [{ readAt: null, missed: 1 }, "could not be read", "did not answer"],
+    ] as const) {
+      const { unmount } = renderTab({ prs: [pr()], figures });
+      for (const id of totals) {
+        const total = screen.getByTestId(id);
+        expect(total).toHaveTextContent(value);
+        expect(total.title).toContain(why);
+        expect(total.title).not.toContain("did not measure");
+      }
+      unmount();
+    }
+    renderTab({ prs: [pr()], economics: {} });
+    for (const id of totals) {
+      const total = screen.getByTestId(id);
+      expect(total).toHaveTextContent("—");
+      expect(total.title).toContain("did not measure");
+    }
+  });
+
+  it("all unknown / no row: every reading and both totals read —, never 0", () => {
+    renderTab({ prs: [pr()], economics: {} });
     const cluster = screen.getByTestId(`train-churn-${WEB}`);
     for (const id of [
       "churn-green-discarded",
@@ -626,5 +688,228 @@ describe("MergeTrainActivity candidate-CI churn", () => {
     expect(screen.getByTestId("train-base-move-discards")).toHaveTextContent(
       /^Base-move discards—$/
     );
+  });
+});
+
+describe("MergeTrainActivity backlog and merge pace", () => {
+  const WEB = "qontinui/qontinui-web";
+  const TEXT = "train merges every 1 h 51 min, most tests take under 57 min";
+  const DETAIL =
+    "13 changes merged by the train in the last 24 hours. 9 of 10 merge test runs finished within 57 min (40 runs).";
+
+  it("merge pace: whole on the row and in the opened row", () => {
+    renderTab({
+      prs: [pr()],
+      economics: {
+        [WEB]: {
+          lands_in_window: 13,
+          window_hours: 24,
+          candidate_ci_p90_secs: 3_400,
+          sample_size: 40,
+        },
+      },
+    });
+    const pace = screen.getByTestId(`train-pace-${WEB}`);
+    expect(pace).toHaveTextContent(TEXT);
+    expect(pace).toHaveAttribute("title", `${TEXT}. ${DETAIL}`);
+    expect(pace.className).not.toMatch(/truncate|hidden/);
+    expandRow(WEB);
+    expect(screen.getByTestId(`train-pace-detail-${WEB}`)).toHaveTextContent(
+      `${TEXT}. ${DETAIL}`
+    );
+  });
+
+  it("backlog: amber over the limit, on the row and in the opened row", () => {
+    const text = "backlog takes 47 days, limit 3 days";
+    const economics = (verdict: string) => ({
+      [WEB]: {
+        repo_intake: {
+          verdict,
+          backlog_days: 47.17,
+          open_nondraft_prs: 155,
+          lands_per_day: 3.29,
+          window_days: 7,
+          max_days: 3,
+          basis: "pr_backlog",
+        },
+      },
+    });
+    const { unmount } = renderTab({
+      prs: [pr()],
+      economics: economics("HOLD"),
+    });
+    const backlog = screen.getByTestId(`train-backlog-${WEB}`);
+    expect(backlog).toHaveTextContent(text);
+    expect(backlog.className).toContain("text-amber-200");
+    expect(backlog).toHaveAttribute(
+      "title",
+      expect.stringContaining("155 open pull requests")
+    );
+    expect(backlog.className).not.toMatch(/truncate|hidden/);
+    expandRow(WEB);
+    expect(screen.getByTestId(`train-backlog-detail-${WEB}`)).toHaveTextContent(
+      `${text}. 155 open pull requests`
+    );
+    unmount();
+
+    renderTab({ prs: [pr()], economics: economics("LAUNCH") });
+    expect(screen.getByTestId(`train-backlog-${WEB}`).className).not.toContain(
+      "text-amber-200"
+    );
+  });
+
+  it("the row's sentence keeps its width; the figures move to a second line", () => {
+    renderTab({ prs: [pr()], economics: {} });
+    const sentence = screen.getByTestId(`train-sentence-${WEB}`);
+    expect(sentence.className.split(/\s+/)).toContain("min-w-[12.5rem]");
+    expect(sentence).toHaveAttribute("title", sentence.textContent);
+
+    const figures = screen.getByTestId(`train-figures-${WEB}`);
+    expect(figures.parentElement?.className.split(/\s+/)).toContain(
+      "flex-wrap"
+    );
+    expect(figures.className.split(/\s+/)).toEqual(
+      expect.arrayContaining([
+        "order-last",
+        "basis-full",
+        "@min-[128rem]/train-row:order-none",
+        "@min-[128rem]/train-row:basis-auto",
+      ])
+    );
+    expect(figures.className).not.toMatch(VIEWPORT_VARIANT);
+  });
+
+  it("after a failed first reading the rows say so, not that they still read", () => {
+    renderTab({ prs: [pr()], figures: { readAt: null, missed: 1 } });
+    const row = screen.getByTestId(`train-row-${WEB}`);
+    expect(row).toHaveTextContent("backlog could not be read");
+    expect(row).toHaveTextContent("merge pace could not be read");
+    const detail = expandRow(WEB);
+    expect(detail).toHaveTextContent(
+      "backlog could not be read. Coord did not answer."
+    );
+    expect(detail).not.toHaveTextContent(/still reading|not answered yet/i);
+  });
+
+  it("an opened row dates its numbers once two readings were missed", () => {
+    const readAt = new Date(2026, 6, 25, 14, 5).getTime();
+    const open = (missed: number) => {
+      const { unmount } = renderTab({
+        prs: [pr()],
+        economics: {},
+        figures: { readAt, missed },
+      });
+      const text = expandRow(WEB).textContent;
+      unmount();
+      return text;
+    };
+    expect(open(1)).not.toContain("not read since");
+    expect(open(2)).toContain("merge figures not read since 14:05");
+  });
+
+  it("says still reading before the first answer, and unknown only after one", () => {
+    const { unmount } = renderTab({ prs: [pr()] });
+    expect(screen.getByTestId(`train-pace-${WEB}`)).toHaveTextContent(
+      "merge pace: still reading"
+    );
+    expect(screen.getByTestId(`train-backlog-${WEB}`)).toHaveTextContent(
+      "backlog: still reading"
+    );
+    expandRow(WEB);
+    expect(screen.getByTestId(`train-backlog-detail-${WEB}`).textContent).toBe(
+      "backlog: still reading. Coord has not answered yet. The page asks again every minute."
+    );
+    unmount();
+    renderTab({ prs: [pr()], economics: {} });
+    expect(screen.getByTestId(`train-pace-${WEB}`)).toHaveTextContent(
+      "merge pace unknown"
+    );
+    expect(screen.getByTestId(`train-backlog-${WEB}`)).toHaveTextContent(
+      "backlog unknown"
+    );
+  });
+
+  it("dates the merge figures in the head of the tab", () => {
+    const readAt = new Date(2026, 6, 25, 14, 5).getTime();
+    for (const [figures, text, amber] of [
+      [{ readAt: null, missed: 0 }, "merge figures: still reading", false],
+      [{ readAt: null, missed: 1 }, "merge figures could not be read", true],
+      [{ readAt, missed: 1 }, "merge figures read 14:05", false],
+      [{ readAt, missed: 2 }, "merge figures not read since 14:05", true],
+    ] as const) {
+      const { unmount } = renderTab({ prs: [pr()], figures });
+      const line = screen.getByTestId("train-figures-read");
+      expect(line.textContent).toBe(text);
+      expect(line.className.includes("text-amber-200")).toBe(amber);
+      unmount();
+    }
+  });
+});
+
+describe("MergeTrainActivity slots figure", () => {
+  it("explains a full train without naming a setting or a cause", () => {
+    renderTab({
+      prs: [pr()],
+      health: {
+        slots: {
+          configured_cap: 3,
+          effective_cap: 3,
+          dynamic: true,
+          online_ci_runners: 3,
+          occupied: 3,
+          available: 0,
+          saturated: true,
+          queued_depth: 4,
+          oldest_queued_wait_seconds: 2400,
+          per_repo_cap: 2,
+        },
+      },
+    });
+    const title = screen
+      .getByText("Slots", { selector: "p" })
+      .closest("[title]")!
+      .getAttribute("title");
+    expect(title).toContain(
+      "3 of 3 merge slots are taken. This is a capacity limit, not a fault: a slot frees up when the proposal in it lands or drops out."
+    );
+    expect(title).toContain("per-repo cap 2");
+    expect(title).not.toMatch(/COORD_|clamped/);
+  });
+
+  describe("busy slots while coord sees no CI runner", () => {
+    const REASON = "coord counts 0 online CI runners. Bring a runner online.";
+    const health: TrainHealth = {
+      slots: {
+        configured_cap: 3,
+        effective_cap: 3,
+        dynamic: true,
+        cap_basis: "fleet_offline_fallback",
+        cap_basis_reason: REASON,
+        online_ci_runners: 0,
+        occupied: 3,
+        available: 0,
+        saturated: true,
+        queued_depth: 4,
+        oldest_queued_wait_seconds: 2400,
+        per_repo_cap: 2,
+      },
+    };
+
+    it("shows coord's reason, and never calls it no fault", () => {
+      const { container } = renderTab({ prs: [pr()], health });
+      expect(
+        screen.getByText(`Reason from coord: ${REASON}`)
+      ).toBeInTheDocument();
+      expect(container.innerHTML).toContain("no CI runner online");
+      expect(container.innerHTML).not.toContain("not a fault");
+    });
+
+    it("presenting: keeps the finding and hides coord's words", () => {
+      renderTab({ prs: [pr()], health, presenting: true });
+      expect(
+        screen.getByText("All merge slots busy, no CI runner online")
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Reason from coord/)).toBeNull();
+    });
   });
 });

@@ -126,7 +126,15 @@ import {
 } from "./useMergePipelineData";
 import { useTrainHealth } from "./useTrainHealth";
 import { usePrCheckDetails } from "./usePrCheckDetails";
-import { buildRepoTrainRows, buildTrainSummary } from "./trainActivity";
+import {
+  buildRepoTrainRows,
+  buildTrainSummary,
+  unreadFigure,
+  deriveBacklogBadge,
+  type MergeFiguresRead,
+} from "./trainActivity";
+import { mergeTrainLine } from "./mergeTrainLine";
+import { standsInQueue } from "./prMergeStatus";
 import { redactSecrets } from "./mergeTypes";
 import type { BlastRadiusBlock, MergeEconomics, NextStep } from "./mergeTypes";
 import { NextStepCell, NextStepDetail } from "./NextStepView";
@@ -273,17 +281,21 @@ const FF_LAND_CLOSE_CAUSE = "commits_landed_via_other_pr";
 function PipelineHealthStrip({
   rows,
   economicsByRepo,
+  figures,
   loaded,
   gateTotalBlocks,
   gateTotalEvals,
   onShowAttention,
+  onShowTrain,
 }: {
   rows: PipelineRow[];
   economicsByRepo: Record<string, MergeEconomics>;
+  figures: MergeFiguresRead;
   loaded: boolean;
   gateTotalBlocks: number | null;
   gateTotalEvals: number | null;
   onShowAttention: () => void;
+  onShowTrain: () => void;
 }) {
   const health = useMemo(
     () => derivePipelineHealth(rows, Date.now(), economicsByRepo),
@@ -296,7 +308,12 @@ function PipelineHealthStrip({
   // Before the first good read these are counts of rows nobody has fetched:
   // a dash, not a 0 that would read as an idle pipeline.
   const badges: HealthBadge[] = [
-    { key: "queue", label: `queue ${loaded ? health.queueDepth : "–"}` },
+    {
+      key: "queue",
+      label: `merge train: ${loaded ? health.queueDepth : "–"} attempt${
+        loaded && health.queueDepth === 1 ? "" : "s"
+      }`,
+    },
     { key: "in-flight", label: `in flight ${loaded ? health.inFlight : "–"}` },
   ];
   if (health.needsAttention > 0) {
@@ -327,19 +344,22 @@ function PipelineHealthStrip({
   // Candidate-CI waste (plan
   // 2026-07-27-coord-green-candidates-discarded-always-zero): merge candidates
   // whose CI went green and were then discarded. ALWAYS rendered — when no
-  // repo measured it (or the economics read failed) the badge reads
-  // "unknown" rather than disappearing, because an absent number on a page
+  // repo measured it, or coord never answered, the badge says so rather than disappearing, because an absent number on a page
   // about waste reads as "no waste", which is the failure mode the plan
   // documented. `attention` only when there IS measured waste; unknown is not
   // an alarm, it is an admission.
+  const unreadChurn =
+    figures.readAt === null
+      ? unreadFigure("green CI discarded", figures)
+      : null;
   badges.push({
     key: "green-discarded",
-    label: candidateChurnBadgeLabel(churn),
+    label: unreadChurn?.text ?? candidateChurnBadgeLabel(churn),
     tone:
       churn.greenDiscarded !== null && churn.greenDiscarded > 0
         ? "attention"
         : "muted",
-    title: candidateChurnBadgeTitle(churn),
+    title: unreadChurn?.detail ?? candidateChurnBadgeTitle(churn),
     "data-testid": "pipeline-green-discarded",
   });
   // The blast-radius gate's tenant-wide reading. This is the SIGNAL half of
@@ -367,6 +387,17 @@ function PipelineHealthStrip({
     key: "last-merged",
     label: `last merged ${relativeTime(health.lastMergedAt)}`,
     tone: "muted",
+  });
+  // Last, because it is the longest: it may wrap where a count must not.
+  const backlog = deriveBacklogBadge(economicsByRepo, figures);
+  badges.push({
+    key: "backlog",
+    label: <span className="whitespace-normal text-left">{backlog.text}</span>,
+    tone: backlog.tone,
+    title: backlog.title,
+    onClick: onShowTrain,
+    navigationOnly: true,
+    "data-testid": "pipeline-backlog",
   });
 
   return (
@@ -712,7 +743,9 @@ function RowDetail({
               nothing on this surface can join a reservation to a row. Saying
               "this PR is waiting on a migration slot" would be fabricating the
               join. */}
-          {(row.status.kind === "queued" || row.status.kind === "blocked") && (
+          {((row.status.kind === "queued" &&
+            !(row.pr && standsInQueue(row.pr))) ||
+            row.status.kind === "blocked") && (
             <p
               className="text-[11px] text-muted-foreground m-0"
               data-testid="pipeline-migration-queue-link"
@@ -954,10 +987,14 @@ export function MergePipeline() {
     prs,
     mergedPrs,
     mergedError,
+    mergedReadAt,
     prsError,
     prsLoaded,
+    prsReadAt,
     mergedCount,
     economicsByRepo,
+    economicsReadAt,
+    economicsMissed,
     suggestions,
     gateBlocks,
     gateTotalBlocks,
@@ -971,6 +1008,11 @@ export function MergePipeline() {
     // landed PRs alongside open ones), so either being open turns the read on.
     includeMerged: filter === "merged" || filter === "all",
   });
+
+  const figures: MergeFiguresRead = {
+    readAt: economicsReadAt,
+    missed: economicsMissed,
+  };
 
   const [query, setQuery] = useState("");
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
@@ -1033,9 +1075,18 @@ export function MergePipeline() {
         prs ?? [],
         trainHealth,
         Date.now(),
-        economicsByRepo
+        // Without it a row says "still reading": coord has not answered yet.
+        economicsReadAt === null ? undefined : economicsByRepo,
+        { readAt: economicsReadAt, missed: economicsMissed }
       ),
-    [proposals, prs, trainHealth, economicsByRepo]
+    [
+      proposals,
+      prs,
+      trainHealth,
+      economicsByRepo,
+      economicsReadAt,
+      economicsMissed,
+    ]
   );
   const trainSummary = useMemo(
     () =>
@@ -1111,11 +1162,25 @@ export function MergePipeline() {
       <PipelineHealthStrip
         rows={rows}
         economicsByRepo={economicsByRepo}
+        figures={figures}
         loaded={loaded}
         gateTotalBlocks={gateTotalBlocks}
         gateTotalEvals={gateTotalEvals}
         onShowAttention={() => setFilter("attention")}
+        onShowTrain={() => setFilter("train")}
       />
+
+      <p
+        className="mb-2 mt-0 text-xs text-muted-foreground"
+        data-testid="merge-train-line"
+      >
+        {mergeTrainLine({
+          rows,
+          prsReadAt: loaded ? prsReadAt : null,
+          landed: mergedPrs,
+          landedReadAt: mergedReadAt,
+        })}
+      </p>
 
       {/* tabs + search (R6). The `–`-not-`0` rule lives in `<FilterTabs>`:
           pass `null` for a count nobody has fetched and the primitive renders
@@ -1213,6 +1278,7 @@ export function MergePipeline() {
           rows={trainRows}
           loaded={loaded}
           healthLoaded={trainHealthLoaded}
+          figures={figures}
           query={query}
           onActed={refetch}
         />

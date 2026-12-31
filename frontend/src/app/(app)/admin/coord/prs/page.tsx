@@ -36,12 +36,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Pause, Play, RefreshCw } from "lucide-react";
 import {
   adminDevService,
@@ -55,7 +50,11 @@ import {
   type HealthStripLevel,
 } from "@/components/console";
 import { ROWS_TICK_MS, UpdatedAgo, useClock } from "../_shared/agoClock";
-import { derivePrsHealthCounts, prsHealthHeadline } from "./prStatus";
+import {
+  derivePrsHealthCounts,
+  prsHealthHeadline,
+  prsHealthLevel,
+} from "./prStatus";
 
 // Auto-refresh cadence — matches the gates dashboard.
 const AUTO_REFRESH_MS = 45_000;
@@ -117,9 +116,7 @@ export default function CoordPrsPage() {
       try {
         const resp = await adminDevService.getPrs({
           ...(isRefresh ? { refresh: true } : {}),
-          ...(tab === "merged"
-            ? { includeMerged: MERGED_LOOKBACK_HOURS }
-            : {}),
+          ...(tab === "merged" ? { includeMerged: MERGED_LOOKBACK_HOURS } : {}),
         });
         setCoordError(resp.coord_error ?? null);
         // Retain the last-good rows when coord degrades to an empty
@@ -148,7 +145,7 @@ export default function CoordPrsPage() {
         inFlight.current = false;
       }
     },
-    [tab],
+    [tab]
   );
 
   // Initial load + reload whenever the active tab changes. `loading` drives
@@ -205,16 +202,18 @@ export default function CoordPrsPage() {
   } | null => {
     if (!data) return null;
     const counts = derivePrsHealthCounts(data.prs);
-    const { author, waiting, freshenUnknown } = counts;
+    const { author, waiting, held, freshenUnknown, unknown } = counts;
     const total = data.prs.length;
-    const level: HealthStripLevel =
-      author > 0 ? "red" : waiting + freshenUnknown > 0 ? "amber" : "green";
+    const level = prsHealthLevel(counts);
     const headline = prsHealthHeadline(counts, total, tab);
     return {
       level,
       headline,
       badges: [
-        { key: "total", label: `${tab === "merged" ? "merged" : "open"} ${total}` },
+        {
+          key: "total",
+          label: `${tab === "merged" ? "merged" : "open"} ${total}`,
+        },
         {
           key: "author",
           label: `needs you ${author}`,
@@ -230,11 +229,24 @@ export default function CoordPrsPage() {
             "Behind base (or red on a stale base) and coord served no reading of whether it will update the branch.",
         },
         {
+          key: "held",
+          label: `held ${held}`,
+          tone: held > 0 ? "waiting" : "muted",
+          title:
+            "Held by a merge rule, a finished merge attempt, a specialist review, a CI runner failure, or the change it is stacked on. The train is not working on these.",
+        },
+        {
           key: "waiting",
           label: `waiting ${waiting}`,
           tone: "muted",
           title:
-            "Waiting on the merge train, a dispatched specialist review, or a state we cannot read yet.",
+            "Behind base or red on a stale base, and coord said it will update the branch.",
+        },
+        {
+          key: "unknown",
+          label: `status UNKNOWN ${unknown}`,
+          tone: unknown > 0 ? "waiting" : "muted",
+          title: "Coord has no verdict, or sent one this page does not know.",
         },
       ],
     };
