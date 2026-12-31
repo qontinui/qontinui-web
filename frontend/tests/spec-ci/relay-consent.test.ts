@@ -1,9 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { isCoPilotConsentSatisfied } from "@/lib/ui-bridge/co-pilot-gates";
 import { __CO_PILOT_SESSION_CONSENT_KEY__ } from "@/hooks/useCoPilotSessionConsent";
 import {
   needsRelay,
   prepareRelayConsent,
+  readRelayInPage,
   relayGap,
   SESSION_CONSENT,
   waitForRelay,
@@ -127,6 +128,29 @@ describe("relayGap", () => {
     ],
   ])("names the gap in %j", (reading, message) => {
     expect(relayGap(reading)).toMatch(message);
+  });
+});
+
+describe("readRelayInPage", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.sessionStorage.clear();
+  });
+
+  it("asks for the snapshot of its own tab by name", async () => {
+    window.sessionStorage.setItem("__uiBridge_tabId", "own/tab");
+    const tabs = [{ tabId: "other" }, { tabId: "own/tab", isPrimary: true }];
+    const fetchStub = vi.fn(async (url: string) =>
+      Response.json(
+        url === "/api/ui-bridge/tabs" ? { data: { tabs } } : { success: true }
+      )
+    );
+    vi.stubGlobal("fetch", fetchStub);
+    expect(relayGap(await readRelayInPage())).toBeNull();
+    expect(fetchStub.mock.calls.map(([url]) => url)).toEqual([
+      "/api/ui-bridge/tabs",
+      "/api/ui-bridge/control/snapshot?tabId=own%2Ftab",
+    ]);
   });
 });
 
