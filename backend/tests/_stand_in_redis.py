@@ -5,7 +5,8 @@ socket, because the pool's accounting is the thing under test. The suite runs
 with ``REDIS_ENABLED=false``, so this speaks just enough RESP2 for a client to
 connect, subscribe, publish, be health-checked and receive a message. It can
 also restart, drop or ignore new connections before the handshake, and hold a
-client's SUBSCRIBE to keep it mid-reconnect. Like the production server, which
+client's SUBSCRIBE to keep it mid-reconnect, or the answer to a PUBLISH it has
+already carried out. Like the production server, which
 saves nothing to disk, it restarts without its keys.
 """
 
@@ -77,6 +78,12 @@ class StandInRedis:
         # Clear it to leave every further SUBSCRIBE unanswered until it is set.
         self.accept_subscribe = asyncio.Event()
         self.accept_subscribe.set()
+        # The channel of every PUBLISH carried out.
+        self.published: list[str] = []
+        # Clear it to carry out each further PUBLISH but not answer it until it
+        # is set.
+        self.answer_publish = asyncio.Event()
+        self.answer_publish.set()
         # What SET and SADD stored. Expiry is not simulated.
         self.keys: dict[str, str] = {}
         self.sets: dict[str, set[str]] = {}
@@ -186,7 +193,10 @@ class StandInRedis:
                             + b":%d\r\n" % len(subscribed)
                         )
                 elif command == "PUBLISH":
-                    writer.write(b":%d\r\n" % await self.publish(*names))
+                    self.published.append(names[0])
+                    receivers = await self.publish(*names)
+                    await self.answer_publish.wait()
+                    writer.write(b":%d\r\n" % receivers)
                 elif command == "PING":
                     # A subscribed connection answers PING as a pub/sub push.
                     writer.write(
