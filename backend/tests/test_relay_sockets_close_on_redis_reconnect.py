@@ -6,12 +6,12 @@ them. The endpoints run for real, against a Redis that restarts.
 """
 
 import asyncio
-from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Coroutine
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 import pytest_asyncio
@@ -146,17 +146,15 @@ async def runner_connects(
     await until(lambda: redis.subscriber_count(COMMANDS) == 1, "runner subscribed")
 
 
+Opened = AbstractAsyncContextManager[tuple[Client, asyncio.Task[None]]]
+
+
 @asynccontextmanager
-async def opened(kind: str) -> AsyncIterator[tuple[Client, asyncio.Task[None]]]:
-    client: Any = Client()
-    if kind == "chat":
-        running = asyncio.create_task(
-            runner_chat_ws.websocket_runner_chat_endpoint(client, RUNNER)
-        )
-    else:
-        running = asyncio.create_task(
-            runner_terminal_ws.websocket_runner_terminal_endpoint(client, RUNNER)
-        )
+async def running_endpoint(
+    endpoint: Callable[[Any, UUID], Coroutine[Any, Any, None]],
+) -> AsyncIterator[tuple[Client, asyncio.Task[None]]]:
+    client = Client()
+    running = asyncio.create_task(endpoint(client, RUNNER))
     try:
         await until(lambda: "connected" in client.types(), "connected")
         yield client, running
@@ -164,6 +162,18 @@ async def opened(kind: str) -> AsyncIterator[tuple[Client, asyncio.Task[None]]]:
         client.hang_up()
         async with asyncio.timeout(10):
             await running
+
+
+def opened_chat() -> Opened:
+    return running_endpoint(runner_chat_ws.websocket_runner_chat_endpoint)
+
+
+def opened_terminal() -> Opened:
+    return running_endpoint(runner_terminal_ws.websocket_runner_terminal_endpoint)
+
+
+def opened(kind: str) -> Opened:
+    return opened_chat() if kind == "chat" else opened_terminal()
 
 
 async def restart(redis: StandInRedis) -> None:
@@ -234,7 +244,7 @@ async def test_a_client_that_leaves_is_not_told_to_reconnect(
 async def test_a_chat_opened_before_its_runner_receives_answers(
     redis: StandInRedis, manager: RunnerWebSocketManager
 ) -> None:
-    async with opened("chat") as (client, _):
+    async with opened_chat() as (client, _):
         await until(lambda: "warning" in client.types(), "warned")
         assert client.sent[0]["runner_connected"] is False
 
@@ -261,7 +271,7 @@ async def test_a_phone_gets_the_session_list_once_its_runner_is_back(
     redis.accept_subscribe.clear()
     await restart(redis)
 
-    async with opened("terminal") as (client, _):
+    async with opened_terminal() as (client, _):
         assert "terminal_sessions" not in client.types()
         redis.accept_subscribe.set()
 
@@ -304,7 +314,7 @@ async def test_the_close_waits_for_a_pending_end(
     subscriber = await RedisConfig.get_subscriber_client()
     subscriptions = subscriber.connection_pool._in_use_connections
 
-    async with opened("terminal") as (client, running):
+    async with opened_terminal() as (client, running):
         await until(lambda: redis.subscriber_count(TERMINAL) == 1, "subscribed")
         client.frames.put_nowait(dict(END))
         await until(lambda: len(user_session_end._pending) == 1, "the end is pending")
@@ -350,7 +360,7 @@ async def test_an_end_that_was_refused_is_reported_before_the_close(
 
     waiting_for: list[Client] = []
     monkeypatch.setattr(manager, "send_terminal", refuse)
-    async with opened("terminal") as (client, _):
+    async with opened_terminal() as (client, _):
         waiting_for.append(client)
         client.frames.put_nowait(dict(END))
         await until(lambda: bool(waited) and waited[0].done(), "settled")
