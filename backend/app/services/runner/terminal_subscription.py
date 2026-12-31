@@ -26,6 +26,7 @@ from app.services.runner.runner_send import RunnerSend
 logger = structlog.get_logger(__name__)
 
 RETRY_SECONDS = 2.0
+SUBSCRIBE_RETRY_MAX_SECONDS = 30.0
 # Covers the 5 s between a subscriber's attempts and its 5 s handshake limit.
 UNSUBSCRIBE_RETRY_LIMIT_SECONDS = 30.0
 
@@ -128,13 +129,14 @@ class TerminalSubscription:
         return sent
 
     async def _keep_subscribing(self) -> None:
+        pause = RETRY_SECONDS
         while True:
             try:
-                async with asyncio.timeout(RETRY_SECONDS):
+                async with asyncio.timeout(pause):
                     await self._left.wait()
                 return
             except TimeoutError:
-                pass
+                pause = min(2 * pause, SUBSCRIBE_RETRY_MAX_SECONDS)
             if await self._subscribe() is not RunnerSend.NOT_CONNECTED:
                 return
 
