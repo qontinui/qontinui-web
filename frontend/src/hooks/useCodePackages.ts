@@ -241,7 +241,8 @@ export function useInstalledPackages(projectId: string, enabled = true) {
     queryKey: packageKeys.installed(projectId),
     queryFn: () => packageApi.getInstalledPackages(projectId),
     enabled: enabled && !!projectId,
-    placeholderData: (previousData) => previousData,
+    // No placeholder: the cards offer removal from this project, so another
+    // project's list must not stand in while this one loads.
     staleTime: 30000,
   });
 }
@@ -412,15 +413,18 @@ export function useUninstallPackage() {
     // "not installed".
     retry: false,
     // On a refusal too: "not installed" means the list shown is out of date.
-    // Returned, so the mutation settles only once the list is fresh.
-    onSettled: (_data, _error, variables) =>
-      Promise.all([
+    // After a removal the mutation settles only once the list is fresh; a
+    // refusal is reported at once, without waiting for the refetch.
+    onSettled: (_data, error, variables) => {
+      const refetched = Promise.all([
         queryClient.invalidateQueries({
           queryKey: packageKeys.installed(variables.projectId),
         }),
         // Also the package details, to update the install count if shown
         queryClient.invalidateQueries({ queryKey: packageKeys.details() }),
-      ]),
+      ]);
+      return error ? undefined : refetched;
+    },
   });
 }
 
