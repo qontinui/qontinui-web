@@ -100,11 +100,15 @@ export const ContextualTutorialEnhanced: React.FC<
   const propIsActiveRef = useRef(propIsActive);
   useEffect(() => {
     propIsActiveRef.current = propIsActive;
+    return () => {
+      propIsActiveRef.current = false;
+    };
   }, [propIsActive]);
 
-  // Whether the tutorial is still open on the step this render showed. Ask again after every
-  // await: they may have navigated, closed or switched tutorials meanwhile, and
-  // completing or advancing would then act on a step they are not on.
+  // Whether the tutorial is still open on the step this render showed. Ask
+  // before acting on anything awaited: the user may have navigated, closed or
+  // switched tutorials meanwhile. Coming back to the same step counts as still
+  // being on it, as in the store's nextStep.
   const isStillOnStep = useCallback(() => {
     const latest = useTutorialStore.getState();
     return (
@@ -135,8 +139,9 @@ export const ContextualTutorialEnhanced: React.FC<
       } catch (error) {
         console.error("Step complete callback error:", error);
       }
-      if (!isStillOnStep()) return;
     }
+
+    if (!isStillOnStep()) return;
 
     // Mark step as completed
     setCompletedStepIds((prev) =>
@@ -236,8 +241,8 @@ export const ContextualTutorialEnhanced: React.FC<
     }
   }, [currentStep, isActive]);
 
-  // Handle validation for interactive steps. False when the user left the step
-  // while its condition was pending: the answer is not about where they are now.
+  // Handle validation for interactive steps. False when a required condition is
+  // not met, and when the user left the step while its condition was pending.
   const validateStep = useCallback(async () => {
     if (!currentStep?.validation) {
       return true;
