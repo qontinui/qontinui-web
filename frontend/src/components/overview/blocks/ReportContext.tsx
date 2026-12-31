@@ -438,16 +438,20 @@ export function ReportProvider({
   // A block asks again whenever `request` changes, so it changes only with
   // what decides who reads a slug, never because a load landed: a read that
   // fails lands too, and would be asked for again without end. A slug holds no
-  // space, so the joined list names the held reports exactly.
-  const knownSlugs = [...known.keys()].join(" ");
-  const ownedSlug = owned?.slug;
+  // space, so the joined list names the reports the page answers for exactly,
+  // whether it holds their view yet or not.
+  const answeredHere = [
+    ...new Set([...known.keys(), ...(owned ? [owned.slug] : [])]),
+  ]
+    .sort()
+    .join(" ");
   const requestOther = enclosing ? enclosing.request : requestOwn;
   const request = useCallback(
     (slug: string) => {
-      const held = slug === ownedSlug || knownSlugs.split(" ").includes(slug);
-      if (!held && fetchOthers) requestOther(slug);
+      if (fetchOthers && !answeredHere.split(" ").includes(slug))
+        requestOther(slug);
     },
-    [knownSlugs, ownedSlug, fetchOthers, requestOther]
+    [answeredHere, fetchOthers, requestOther]
   );
   const source = useMemo<ReportSource>(
     () => ({
