@@ -1,5 +1,5 @@
 """
-Command Relay Service for frontend-runner communication.
+Command Relay Service: backend commands to a runner, and their responses.
 
 Handles command/response routing via Redis pub/sub channels.
 """
@@ -10,14 +10,12 @@ import time
 from typing import Any
 
 import structlog
-from fastapi import WebSocket
 from redis import asyncio as aioredis
 from redis.exceptions import ConnectionError as RedisConnectionError
 
-from app.core.redis_pubsub import ReconnectWatch, listen, release_pubsub, subscribe
+from app.core.redis_pubsub import ReconnectWatch, release_pubsub, subscribe
 from app.services.runner.connection_registry import WebSocketConnectionRegistry
 from app.services.runner.runner_send import RunnerSend
-from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS
 
 logger = structlog.get_logger(__name__)
 
@@ -72,8 +70,8 @@ class CommandRelayService:
     Handles command/response routing via Redis pub/sub.
 
     Channels:
-    - runner:commands:{runner_id} - Frontend -> Runner commands
-    - runner:responses:{runner_id} - Runner -> Frontend responses
+    - runner:commands:{runner_id} - backend -> runner commands
+    - runner:responses:{runner_id} - runner -> :meth:`dispatch_and_wait`
     """
 
     def __init__(
@@ -85,12 +83,10 @@ class CommandRelayService:
         self._redis = redis_client
         self._subscriber = subscriber_client
         self._registry = registry
-        # listener key -> asyncio.Task
-        self._frontend_listeners: dict[str, asyncio.Task] = {}
 
     @staticmethod
     def runner_channel(runner_id: str) -> str:
-        """Redis channel carrying frontend -> runner commands for ``runner_id``.
+        """Redis channel carrying backend -> runner commands for ``runner_id``.
 
         Exposed so the manager can multiplex this relay's runner-direction
         channel onto a single shared pubsub connection (see
@@ -107,7 +103,7 @@ class CommandRelayService:
         require_local_connection: bool = True,
     ) -> bool:
         """
-        Send a command from frontend to runner via Redis pub/sub.
+        Send a command to a runner via Redis pub/sub.
 
         Args:
             runner_id: Target runner UUID (string form).
@@ -170,11 +166,13 @@ class CommandRelayService:
             )
             return RunnerSend.FAILED
 
-    async def send_response_to_frontends(
+    async def publish_command_response(
         self, runner_id: str, response: dict[str, Any]
     ) -> None:
         """
-        Send a response from runner to all connected frontends via Redis pub/sub.
+        Publish a runner's frame for the :meth:`dispatch_and_wait` waiting on it.
+
+        The waiter may be in another process, so it goes through Redis pub/sub.
         """
         channel = f"runner:responses:{runner_id}"
         try:
@@ -338,100 +336,5 @@ class CommandRelayService:
             raise
         except TimeoutError as e:
             raise RunnerCommandTimeoutError(runner_id, request_id, timeout_s) from e
-        finally:
-            await release_pubsub(pubsub)
-
-    async def start_frontend_listener(
-        self, runner_id: str, frontend_websocket: WebSocket
-    ) -> asyncio.Task:
-        """
-        Start listening for responses from runner and forward to frontend.
-
-        Returns the listener task.
-        """
-        listener_key = f"{runner_id}:{id(frontend_websocket)}"
-        listener_task = asyncio.create_task(
-            self._listen_for_responses(runner_id, frontend_websocket, listener_key)
-        )
-        self._frontend_listeners[listener_key] = listener_task
-        return listener_task
-
-    async def stop_frontend_listener(
-        self, runner_id: str, frontend_websocket: WebSocket
-    ) -> None:
-        """Stop a frontend response listener."""
-        listener_key = f"{runner_id}:{id(frontend_websocket)}"
-        if listener_key in self._frontend_listeners:
-            self._frontend_listeners[listener_key].cancel()
-            del self._frontend_listeners[listener_key]
-
-    async def notify_frontends(self, runner_id: str, message: dict[str, Any]) -> None:
-        """Notify all connected frontends with a message directly (not via pub/sub)."""
-        websockets = self._registry.get_frontend_websockets(runner_id)
-        if not websockets:
-            return
-
-        failed = []
-        for ws in websockets:
-            try:
-                await ws.send_json(message)
-            except Exception:
-                failed.append(ws)
-
-        # Clean up failed connections
-        for ws in failed:
-            self._registry.unregister_frontend(runner_id, ws)
-
-    async def _listen_for_responses(
-        self, runner_id: str, frontend_websocket: WebSocket, listener_key: str
-    ) -> None:
-        """Listen for responses from runner and forward to frontend."""
-        channel = f"runner:responses:{runner_id}"
-        pubsub = self._subscriber.pubsub()
-
-        try:
-            await subscribe(pubsub, channel)
-            logger.info(
-                "frontend_response_listener_started",
-                runner_id=runner_id,
-                channel=channel,
-            )
-
-            async for message in listen(pubsub):
-                if message["type"] == "message":
-                    try:
-                        response = json.loads(message["data"])
-                        await frontend_websocket.send_json(response)
-                        logger.debug(
-                            "response_forwarded_to_frontend",
-                            runner_id=runner_id,
-                            response_type=response.get("type"),
-                        )
-                    except BENIGN_SEND_EXCEPTIONS as e:
-                        logger.info(
-                            "frontend_ws_disconnected_during_response_forward",
-                            runner_id=runner_id,
-                            error=str(e),
-                        )
-                        break
-                    except Exception as e:
-                        logger.error(
-                            "response_forward_failed",
-                            runner_id=runner_id,
-                            error=str(e),
-                        )
-                        continue
-
-        except asyncio.CancelledError:
-            logger.info(
-                "frontend_response_listener_cancelled",
-                runner_id=runner_id,
-            )
-        except Exception as e:
-            logger.error(
-                "frontend_response_listener_error",
-                runner_id=runner_id,
-                error=str(e),
-            )
         finally:
             await release_pubsub(pubsub)

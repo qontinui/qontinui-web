@@ -112,7 +112,6 @@ from app.api.v1.endpoints import (
     repo_followup_dials,
     runner_chat,
     runner_chat_ws,
-    runner_command_ws,
     runner_logs,
     runner_status_ws,
     runner_terminal_ws,
@@ -390,9 +389,6 @@ api_router.include_router(
     tags=["recording-pipeline"],
 )
 api_router.include_router(extraction.router, tags=["extraction"])
-api_router.include_router(
-    runner_command_ws.router, prefix="/devices", tags=["device-command-websockets"]
-)
 api_router.include_router(
     runner_chat_ws.router, prefix="/devices", tags=["device-chat-websockets"]
 )
