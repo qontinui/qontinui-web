@@ -104,7 +104,11 @@ from pathlib import Path
 #: one in ``services/unified_workflow_service.py``, and three new 422s came in
 #: (that module 1, ``services/workflow_definition.py`` 2). A de-duplication,
 #: not a conversion.
-BASELINE = 725
+#: 721 (from 725), plan 2026-12-23-web-models-realigned-with-the-migrated-
+#: schema Phase 2: six copies of the project and recording 404s in
+#: ``endpoints/recordings.py`` became the two in its access helpers. A
+#: de-duplication, not a conversion.
+BASELINE = 721
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
