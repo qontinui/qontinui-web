@@ -403,6 +403,21 @@ describe("following a run", () => {
     expect(times()).toEqual([3, 2, 2]);
   });
 
+  it("reads a list again that was asked for before the end and came after it", async () => {
+    // It ends while its first read, which failed, waits for the next try.
+    service.getTestRunOverview.mockRejectedValueOnce(down);
+    service.getTestRunOverview.mockResolvedValue(run("completed", 40));
+    service.getTestRunSteps
+      .mockImplementationOnce(() => later(1600).then(() => "10 steps"))
+      .mockImplementation(() => later(200).then(() => "40 steps"));
+    const { result } = await follow("a", 3);
+
+    await wait(120);
+
+    expect(result.current.steps.data).toBe("40 steps");
+    expect(times()).toEqual([2, 2, 2]);
+  });
+
   it("asks once for a list that cannot be read after the end", async () => {
     service.getTestRunOverview.mockRejectedValueOnce(down);
     service.getTestRunOverview.mockResolvedValue(run("completed", 40));

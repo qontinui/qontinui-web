@@ -346,6 +346,29 @@ describe("the address without runs, as the menu has it", () => {
     expect(await box("Automation")).toHaveFocus();
   });
 
+  it.each([
+    ["The later run", "run1", RUN_ID, /^28 Dec/],
+    ["The earlier run", "run2", OTHER_RUN_ID, /^27 Dec/],
+  ])(
+    "keeps the focus on “%s” when that makes them two",
+    async (name, given, id, option) => {
+      recordEarlier();
+      recordLater();
+      const { rerender } = open(
+        `project=project-1&automation=flow-1&${given}=${id}`
+      );
+      push.mockImplementationOnce((href: string) => {
+        browser.query = href.split("?")[1]!;
+        rerender(<ComparePage />);
+      });
+
+      await choose(name, option);
+
+      await screen.findByText("Nothing broke.");
+      expect(await box(name)).toHaveFocus();
+    }
+  );
+
   it("asks for a project when none is known", async () => {
     open("");
 

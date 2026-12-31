@@ -11,6 +11,7 @@ import {
   useQuery,
   useMutation,
   useQueryClient,
+  type Query,
   type QueryKey,
 } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -57,6 +58,9 @@ export const testingKeys = {
     [...testingKeys.all, "failing-steps", projectId] as const,
 };
 
+/** When the last read of a query that worked began. */
+const beganAt = new WeakMap<Query, number>();
+
 function useRunRead<T>(
   hook: string,
   queryKey: QueryKey,
@@ -70,9 +74,13 @@ function useRunRead<T>(
 ): QueryRead<T> {
   const query = useQuery<T>({
     queryKey,
-    queryFn: async () => {
+    queryFn: async ({ client }) => {
+      const began = Date.now();
       try {
-        return await read();
+        const data = await read();
+        const asked = client.getQueryCache().find({ queryKey });
+        if (asked) beganAt.set(asked, began);
+        return data;
       } catch (error) {
         console.error(`[${hook}] Error reading test run data:`, error);
         throw error;
@@ -191,31 +199,18 @@ const WHILE_THE_RUN_IS_GOING = 10_000;
 const runInterval = (run?: TestRunOverview) =>
   run && isGoing(run.status) ? WHILE_THE_RUN_IS_GOING : false;
 
-/** The last read of a run that this page made and that worked. */
-interface LastRead {
-  id: string;
-  beganAt: number;
-}
-
 /**
  * Hook to read what a test run says about itself: name, status, times, counts.
  * `isLive` follows a run that has not ended while the page is looked at.
  */
 export function useTestRunOverview(id: string, isLive = false) {
-  const lastRead = useRef<LastRead | null>(null);
-  const read = useRunRead(
+  return useRunRead(
     "useTestRunOverview",
     testingKeys.runDetail(id),
-    async () => {
-      const beganAt = Date.now();
-      const run = await testingService.getTestRunOverview(id);
-      lastRead.current = { id, beganAt };
-      return run;
-    },
+    () => testingService.getTestRunOverview(id),
     !!id,
     isLive ? runInterval : undefined
   );
-  return { ...read, lastRead };
 }
 
 /**
@@ -247,21 +242,19 @@ export function useTestRunDeficiencies(id: string) {
  * its status, or one of its counts. A read that is on its way may have begun
  * before that, so it is waited for and does not count.
  *
- * It does so once, too, for a list that had arrived before the read began that
- * first shows the run ended, as after a failure of the run alone: such a list
- * may come from before the end, and nothing else would read it again.
+ * It does so once, too, for a list whose read began before the read that first
+ * shows the run ended, as after a failure of the run alone: such a list may
+ * come from before the end, and nothing else would read it again. When a page
+ * opens, the read of the run begins first, so its lists are not too old.
  */
 function useListOfChangingRun(
   id: string,
-  listKey: QueryKey,
-  {
-    data: run,
-    readAt: runReadAt,
-    lastRead,
-  }: ReturnType<typeof useTestRunOverview>,
+  listKeyOf: (id: string) => QueryKey,
+  { data: run }: QueryRead<TestRunOverview>,
   { readAt: listReadAt }: QueryRead<unknown>
 ) {
   const queryClient = useQueryClient();
+  const listKey = listKeyOf(id);
   const isReading = useIsFetching({ queryKey: listKey, exact: true }) > 0;
   const list = hashKey(listKey);
   const says = run && [
@@ -276,7 +269,7 @@ function useListOfChangingRun(
     list: string;
     run: string;
     /** When the first read began that shows the run ended. */
-    endReadAt: number | null;
+    endReadBegan: number | null;
     /** The list was read again after that. */
     isFinal: boolean;
   } | null>(null);
@@ -285,35 +278,28 @@ function useListOfChangingRun(
     if (now === undefined) return;
     // The first read of a list begins together with that of its run.
     if (readFor.current?.list !== list)
-      readFor.current = { list, run: now, endReadAt: null, isFinal: false };
+      readFor.current = { list, run: now, endReadBegan: null, isFinal: false };
     const seen = readFor.current;
-    // An answer from the cache was asked for by another page.
-    if (hasEnded)
-      seen.endReadAt ??=
-        lastRead.current?.id === id ? lastRead.current.beganAt : runReadAt;
+    const began = (queryKey: QueryKey) => {
+      const query = queryClient.getQueryCache().find({ queryKey });
+      return (query && beganAt.get(query)) ?? null;
+    };
+    if (hasEnded) seen.endReadBegan ??= began(testingKeys.runDetail(id));
     if (isReading) return;
+    // Null until the list was read once.
+    const listReadBegan = listReadAt === null ? null : began(listKeyOf(id));
     const isTooOld =
       !seen.isFinal &&
-      seen.endReadAt !== null &&
-      listReadAt !== null &&
-      listReadAt < seen.endReadAt;
+      seen.endReadBegan !== null &&
+      listReadBegan !== null &&
+      listReadBegan < seen.endReadBegan;
     if (seen.run === now && !isTooOld) return;
     seen.run = now;
     seen.isFinal = hasEnded;
     void queryClient.refetchQueries({
       predicate: ({ queryHash }) => queryHash === list,
     });
-  }, [
-    queryClient,
-    id,
-    list,
-    now,
-    hasEnded,
-    runReadAt,
-    lastRead,
-    listReadAt,
-    isReading,
-  ]);
+  }, [queryClient, id, list, now, hasEnded, listKeyOf, listReadAt, isReading]);
 }
 
 /**
@@ -325,8 +311,8 @@ export function useTestRun(id: string) {
   const run = useTestRunOverview(id, true);
   const steps = useTestRunSteps(id);
   const deficiencies = useTestRunDeficiencies(id);
-  useListOfChangingRun(id, testingKeys.runSteps(id), run, steps);
-  useListOfChangingRun(id, testingKeys.runDeficiencies(id), run, deficiencies);
+  useListOfChangingRun(id, testingKeys.runSteps, run, steps);
+  useListOfChangingRun(id, testingKeys.runDeficiencies, run, deficiencies);
 
   // What keeps the run from being read mostly keeps its lists as well, so one
   // press reads again whatever is missing.

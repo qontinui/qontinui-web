@@ -2,7 +2,13 @@
 
 export const dynamic = "force-dynamic";
 
-import { Suspense, useRef } from "react";
+import {
+  createContext,
+  Suspense,
+  useContext,
+  useRef,
+  type RefObject,
+} from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 
@@ -21,6 +27,9 @@ import { useActiveProjectId } from "@/hooks/use-active-project-id";
 import { useFocusOnChange } from "@/hooks/use-focus-on-change";
 import { useAutomations, useTestRunComparison } from "@/hooks/useTesting";
 
+/** The label of the box in which the reader made the last choice. */
+const UsedBox = createContext<RefObject<string | null> | null>(null);
+
 /**
  * With two runs in the address the page is not inside `RequireProject`: the
  * runs say which project and which automation they belong to. Without them it
@@ -32,30 +41,38 @@ function ComparePageContent() {
   const run2 = params.get("run2");
   const inAddress = { automation: params.get("automation"), run1, run2 };
 
-  // The page is built anew when it gets its two runs. The reader who chose an
-  // automation stays on that choice.
+  // The page is built anew when it gets its two runs. The reader stays on the
+  // box in which the choice was made.
+  const usedBox = useRef<string | null>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   useFocusOnChange(run1 && run2 ? "two runs" : "choice", () => {
-    const first = (selector: string) =>
-      pageRef.current?.querySelector<HTMLElement>(selector);
-    return first("[role=combobox]") ?? first("h1") ?? null;
+    const all = (selector: string) => [
+      ...(pageRef.current?.querySelectorAll<HTMLElement>(selector) ?? []),
+    ];
+    const boxes = all("[role=combobox]");
+    const used = boxes.find(
+      (box) => box.getAttribute("aria-label") === usedBox.current
+    );
+    return used ?? boxes[0] ?? all("h1")[0] ?? null;
   });
 
   return (
-    <div ref={pageRef} className="contents">
-      {run1 && run2 ? (
-        <TwoRuns
-          {...inAddress}
-          run1={run1}
-          run2={run2}
-          projectId={params.get("project")}
-        />
-      ) : (
-        <RequireProject pageName="Compare runs">
-          <ChooseRuns {...inAddress} />
-        </RequireProject>
-      )}
-    </div>
+    <UsedBox value={usedBox}>
+      <div ref={pageRef} className="contents">
+        {run1 && run2 ? (
+          <TwoRuns
+            {...inAddress}
+            run1={run1}
+            run2={run2}
+            projectId={params.get("project")}
+          />
+        ) : (
+          <RequireProject pageName="Compare runs">
+            <ChooseRuns {...inAddress} />
+          </RequireProject>
+        )}
+      </div>
+    </UsedBox>
   );
 }
 
@@ -125,6 +142,7 @@ function Page({
 }) {
   const router = useRouter();
   const { automation, run1, run2 } = choice;
+  const usedBox = useContext(UsedBox);
 
   return (
     <div className="h-[calc(100vh-44px)] flex flex-col bg-background overflow-hidden">
@@ -147,9 +165,10 @@ function Page({
             key={projectId}
             projectId={projectId}
             choice={choice}
-            onChoose={(chosen) =>
-              router.push(comparisonPath({ project: projectId, ...chosen }))
-            }
+            onChoose={(chosen, box) => {
+              if (usedBox) usedBox.current = box;
+              router.push(comparisonPath({ project: projectId, ...chosen }));
+            }}
           />
         )}
         {run1 && run2 ? (

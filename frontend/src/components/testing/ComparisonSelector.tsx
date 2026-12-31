@@ -48,7 +48,8 @@ export function lastTwoRuns(
 interface ComparisonSelectorProps {
   projectId: string;
   choice: ComparisonChoice;
-  onChoose: (choice: ComparisonChoice) => void;
+  /** `box` is the label of the box that was used. */
+  onChoose: (choice: ComparisonChoice, box: string) => void;
 }
 
 /** Offers the automations of a project, and the runs of the chosen one. */
@@ -91,12 +92,15 @@ export function ComparisonSelector({
             placeholder="Choose an automation"
             value={chosen ? choice.automation : null}
             onChange={(automation) =>
-              onChoose({
-                automation,
-                ...lastTwoRuns(
-                  offered.find(({ key }) => key === automation)?.automation
-                ),
-              })
+              onChoose(
+                {
+                  automation,
+                  ...lastTwoRuns(
+                    offered.find(({ key }) => key === automation)?.automation
+                  ),
+                },
+                "Automation"
+              )
             }
             options={offered.map(({ key, text }) => ({ value: key, text }))}
           />
@@ -169,7 +173,7 @@ function RunChoices({
               : "Choose a run"
         }
         value={isOffered ? id : null}
-        onChange={(run) => onChoose({ ...choice, [which]: run })}
+        onChange={(run) => onChoose({ ...choice, [which]: run }, label)}
         options={runs.map((run) => ({
           value: run.id,
           text: describeRun(run),
