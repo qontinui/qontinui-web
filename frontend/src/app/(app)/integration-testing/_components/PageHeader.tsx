@@ -32,7 +32,7 @@ export function PageHeader({
         {viewMode !== "list" && selectedRun && (
           <Button variant="ghost" size="sm" onClick={onGoBack}>
             <ArrowLeft className="w-4 h-4 mr-2" />
-            Back to List
+            Back to the runs
           </Button>
         )}
         <h1 className="text-lg font-semibold text-foreground">

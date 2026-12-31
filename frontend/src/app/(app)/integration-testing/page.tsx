@@ -10,6 +10,7 @@ import { OpenedRunFailure } from "@/components/testing/OpenedRunFailure";
 import { CHOOSE_PROJECT } from "@/components/testing/utils";
 import { VisualPlayback } from "@/components/testing/VisualPlayback";
 import { RequireProject } from "@/components/require-project";
+import { useActiveProjectId } from "@/hooks/use-active-project-id";
 import { useIntegrationTestRuns } from "./_hooks/useIntegrationTestRuns";
 import { useNameMap } from "./_hooks/useNameMap";
 import { PageHeader } from "./_components/PageHeader";
@@ -18,6 +19,13 @@ import { ApiOfflineBanner } from "./_components/ApiOfflineBanner";
 import { EmptyState } from "./_components/EmptyState";
 
 export default function IntegrationTestingPage() {
+  const projectId = useActiveProjectId();
+  // A test that was just run, and the choices for the next one, belong to one
+  // project.
+  return <IntegrationTesting key={projectId ?? ""} />;
+}
+
+function IntegrationTesting() {
   const {
     activeProjectId,
     projectLoading,

@@ -27,7 +27,16 @@ export function useIntegrationTestRuns() {
   const { workflows } = useWorkflows();
   const states = useAutomationStore((s) => s.states);
 
-  const { isLoading: projectLoading } = useProjectLoader();
+  const { isLoading: projectLoading, error: projectError } = useProjectLoader();
+  // The workflows are those of the loaded project. While it is not the one that
+  // the page shows, a test would run on the wrong one.
+  const projectRefusal =
+    projectId === activeProjectId
+      ? null
+      : projectError === null
+        ? "The project is still loading."
+        : "No test can run, because this project could not be loaded. Reload the page to try again.";
+  const runRefusal = newWorkRefusal ?? projectRefusal;
 
   const [selectedWorkflowId, setSelectedWorkflowId] = useState<string | null>(
     null
@@ -121,8 +130,8 @@ export function useIntegrationTestRuns() {
       return;
     }
 
-    if (newWorkRefusal !== null) {
-      setError(newWorkRefusal);
+    if (runRefusal !== null) {
+      setError(runRefusal);
       return;
     }
 
@@ -181,8 +190,8 @@ export function useIntegrationTestRuns() {
     error,
     apiHealthy,
     runIntegrationTest,
-    /** Coord's reason no test run may start right now (null = allowed). */
-    runRefusal: newWorkRefusal,
+    /** Why no test may start right now (null = allowed). */
+    runRefusal,
     goBackToList,
     dismissError,
   };

@@ -3,7 +3,7 @@
 export const dynamic = "force-dynamic";
 
 import { useEffect, useRef, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -17,6 +17,7 @@ import { testingKeys } from "@/hooks/useTesting";
 import { useIntegrationTestingService } from "@/services/integration-testing";
 import { useNewWorkRefusal } from "@/contexts/active-runner-context";
 import {
+  ArrowLeft,
   Play,
   Loader2,
   CheckCircle2,
@@ -34,6 +35,7 @@ export default function IntegrationTestPage() {
   const params = useParams();
   const projectId = params.projectId as string;
 
+  const router = useRouter();
   const queryClient = useQueryClient();
   const opened = useOpenedIntegrationTest();
   const { selectedRun, viewMode, toggleViewMode } = opened;
@@ -88,10 +90,23 @@ export default function IntegrationTestPage() {
     }
   };
 
+  const goBackToRuns = () => {
+    opened.closeResult();
+    if (opened.runId !== null) {
+      router.push(`/projects/${projectId}/testing/integration`);
+    }
+  };
+
   return (
     <div className="h-[calc(100vh-44px)] flex flex-col bg-background overflow-hidden">
       <header className="flex items-center justify-between px-6 py-3 border-b border-border shrink-0">
         <div className="flex items-center gap-3">
+          {selectedRun && (
+            <Button variant="ghost" size="sm" onClick={goBackToRuns}>
+              <ArrowLeft className="w-4 h-4 mr-2" />
+              Back to the runs
+            </Button>
+          )}
           <h1 className="text-lg font-semibold text-foreground">
             Integration Testing
           </h1>

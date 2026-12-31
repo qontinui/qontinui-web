@@ -3,13 +3,20 @@
  * run what the list of runs says, and a run has an address of its own.
  */
 
-import { screen, waitFor, within } from "@testing-library/react";
+import { useMemo } from "react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, renderWithQueries, RUN_ID } from "@/test/executionApiFixture";
 
 const push = vi.hoisted(() => vi.fn());
+const service = vi.hoisted(() => ({ run: vi.fn() }));
+/** The project that is loaded, and how its load goes. */
+const loaded = vi.hoisted(() => ({
+  projectId: "project-1" as string | null,
+  error: null as string | null,
+}));
 const address = vi.hoisted(() => ({ query: "" }));
 
 vi.mock("@/services/service-factory", async () => ({
@@ -43,17 +50,36 @@ vi.mock("@/lib/runner/api-client", () => ({
   runnerRequest: async () => new Response(null, { status: 503 }),
 }));
 vi.mock("@/hooks/automation/useProject", () => ({
-  useProject: () => ({ projectId: "project-1" }),
+  useProject: () => ({ projectId: loaded.projectId }),
 }));
+const WORKFLOWS = vi.hoisted(() => [
+  { id: "flow-1", name: "Check out", category: "Main" },
+]);
 vi.mock("@/hooks/automation/useWorkflows", () => ({
-  useWorkflows: () => ({ workflows: [] }),
+  useWorkflows: () => ({ workflows: WORKFLOWS }),
 }));
 vi.mock("@/hooks/use-project-loader", () => ({
-  useProjectLoader: () => ({ isLoading: false }),
+  useProjectLoader: () => ({ isLoading: false, error: loaded.error }),
 }));
-vi.mock("@/components/testing/IntegrationTestControlPanel", () => ({
-  IntegrationTestControlPanel: () => null,
-}));
+vi.mock("@/services/integration-testing", async (original) => {
+  const actual =
+    await original<typeof import("@/services/integration-testing")>();
+  return {
+    ...actual,
+    useIntegrationTestingService: () => {
+      const real = actual.useIntegrationTestingService();
+      return useMemo(
+        () => ({
+          checkApiHealth: async () => true,
+          getIntegrationTestResult: (id: string) =>
+            real.getIntegrationTestResult(id),
+          runIntegrationTest: service.run,
+        }),
+        [real]
+      );
+    },
+  };
+});
 vi.mock("@/components/testing/IntegrationTestResults", () => ({
   IntegrationTestResults: ({ run }: { run: { workflow_name: string } }) => (
     <p>Result of {run.workflow_name}</p>
@@ -69,6 +95,10 @@ import ProjectIntegrationPage from "@/app/(app)/projects/[projectId]/testing/int
 beforeEach(() => {
   api.reset();
   push.mockReset();
+  service.run.mockReset();
+  service.run.mockResolvedValue({ workflow_name: "the test just run" });
+  loaded.projectId = "project-1";
+  loaded.error = null;
   address.query = "";
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -107,13 +137,15 @@ describe.each([
     "/integration-testing",
     IntegrationTestingPage,
     `/integration-testing?project=project-1&run=${RUN_ID}`,
+    "/integration-testing?project=project-1",
   ],
   [
     "/projects/<projectId>/testing/integration",
     ProjectIntegrationPage,
     `/projects/project-1/testing/integration?run=${RUN_ID}`,
+    "/projects/project-1/testing/integration",
   ],
-])("%s", (_path, Page, runHref) => {
+])("%s", (_path, Page, runHref, runsHref) => {
   it("counts the steps and the deficiencies of a run, without a percentage", async () => {
     record(
       {},
@@ -239,4 +271,85 @@ describe.each([
       expect(screen.getByText("Order a book")).toBeInTheDocument()
     );
   });
+
+  it("leads from the result of a test back to the runs", async () => {
+    record();
+    renderWithQueries(<Page />);
+    const run = await screen.findByRole("button", { name: /Run.* Test/ });
+    await waitFor(() => expect(run).toBeEnabled());
+    await userEvent.click(run);
+    expect(
+      await screen.findByText("Result of the test just run")
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Order a book" })
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Back to the runs" })
+    );
+
+    expect(
+      await screen.findByRole("link", { name: "Order a book" })
+    ).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("leads from the run of its address back to the runs", async () => {
+    record();
+    address.query = `run=${RUN_ID}`;
+    renderWithQueries(<Page />);
+    await screen.findByText("Result of Order a book");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Back to the runs" })
+    );
+
+    expect(push).toHaveBeenCalledExactlyOnceWith(runsHref);
+  });
+});
+
+describe("/integration-testing", () => {
+  const runButton = () =>
+    screen.findByRole("button", { name: /Run Integration Test/ });
+
+  it("drops the result of the old project when another one is chosen", async () => {
+    address.query = "project=project-1";
+    const { rerender } = renderWithQueries(<IntegrationTestingPage />);
+    const run = await runButton();
+    await waitFor(() => expect(run).toBeEnabled());
+    await userEvent.click(run);
+    await screen.findByText("Result of the test just run");
+
+    address.query = "project=project-2";
+    loaded.projectId = "project-2";
+    rerender(<IntegrationTestingPage />);
+    // Its check of the runner ends.
+    await act(async () => {});
+
+    expect(
+      screen.queryByText("Result of the test just run")
+    ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [null, "The project is still loading."],
+    [
+      "404",
+      "No test can run, because this project could not be loaded. Reload the page to try again.",
+    ],
+  ])(
+    "runs no test of another project than the one it shows (its load failed with: %s)",
+    async (error, why) => {
+      address.query = "project=project-2";
+      loaded.error = error;
+      renderWithQueries(<IntegrationTestingPage />);
+
+      expect(await screen.findByText(why)).toBeVisible();
+      const run = await runButton();
+      expect(run).toBeDisabled();
+      await userEvent.click(run);
+      expect(service.run).not.toHaveBeenCalled();
+    }
+  );
 });
