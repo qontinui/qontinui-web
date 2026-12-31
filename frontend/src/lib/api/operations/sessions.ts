@@ -20,7 +20,7 @@
  * AbortController would conflict with the caller's long-lived signal) — that
  * transport is unchanged by the move. They also keep the ABSOLUTE base
  * (`ApiConfig.getBaseUrl()`), not the relative `OPERATIONS_BASE`: D6 measured
- * the external Vercel rewrite for short GETs only, and its buffering/timeout
+ * the external `/api/:path*` rewrite for short GETs only, and its buffering/timeout
  * behaviour for a long-lived streaming body is unmeasured.
  *
  * Errors stay the typed {@link SessionsApiError} (status-carrying) rather
@@ -437,7 +437,7 @@ export function subscribeSessionEvents(
 ): () => void {
   const controller = new AbortController();
   // ABSOLUTE on purpose, unlike every other call in this client (D6 is the
-  // relative base). D6 measured the Vercel `/api/:path*` rewrite for short
+  // relative base). D6 measured the `/api/:path*` rewrite for short
   // GETs only; whether that external rewrite buffers or times out a
   // long-lived streaming body is unmeasured, so the SSE readers keep the
   // pre-migration absolute base until it is.

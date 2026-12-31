@@ -350,7 +350,7 @@ async function forwardToRelay(
   // Body-preservation pass-through: re-wrap any POST/PUT/PATCH/DELETE so the
   // SDK's JSON body reader sees the inbound body byte-for-byte with an explicit
   // `Content-Type: application/json` header. Closes the field-strip class
-  // of bug observed on Vercel deploys where e.g. a `{text:"X"}` body
+  // of bug observed on the former Vercel deploys, where e.g. a `{text:"X"}` body
   // arrived at the relay with `text` missing.
   //
   // We use `passThroughBodyWithPeek` (a `passThroughBody` superset) so we

@@ -9,9 +9,12 @@
  * `sampleIndex`.
  *
  * FIFO eviction at N=64 (images are large; keep the buffer small).
+ *
+ * Dev-only: returns 404 in production.
  */
 
 import { type NextRequest, NextResponse } from "next/server";
+import { devOnly } from "@/lib/server/dev-only";
 
 interface StoredScreenshot {
   sampleIndex: number;
@@ -42,7 +45,7 @@ function evictOldest(): void {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const POST = devOnly(async (request: NextRequest) => {
   try {
     const ct = request.headers.get("content-type") ?? "";
     let png: Buffer;
@@ -98,9 +101,9 @@ export async function POST(request: NextRequest) {
       { status: 400 }
     );
   }
-}
+});
 
-export async function GET(request: NextRequest) {
+export const GET = devOnly(async (request: NextRequest) => {
   const raw = request.nextUrl.searchParams.get("sampleIndex");
   if (raw === null) {
     return NextResponse.json({
@@ -136,4 +139,4 @@ export async function GET(request: NextRequest) {
       "X-Sample-Height": String(shot.height),
     },
   });
-}
+});

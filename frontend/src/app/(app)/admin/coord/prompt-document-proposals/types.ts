@@ -199,7 +199,7 @@ export type UnavailableKind = "not_deployed" | "unreachable";
  * rather than an accident of comparison direction:
  *
  * * The proposals queue defaults to NOT severe. Its whole reason for existing
- *   is coord's pre-deploy 404 window, and Vercel + ECS deploy independently —
+ *   is coord's pre-deploy 404 window, and the console and coord deploy independently —
  *   "new frontend, older backend that does not send `unavailable_kind` yet" is
  *   a routine window, and shouting in it is the exact false alarm this field
  *   was added to prevent.

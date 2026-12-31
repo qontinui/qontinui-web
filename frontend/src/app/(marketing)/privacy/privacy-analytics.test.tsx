@@ -11,8 +11,21 @@ import PrivacyPolicy from "./page";
 describe("/privacy analytics notice", () => {
   const markup = renderToStaticMarkup(<PrivacyPolicy />);
 
-  it("the privacy page names Vercel Web Analytics", () => {
-    expect(markup).toContain("Vercel Web Analytics");
+  // The site left Vercel and its Web Analytics (plan
+  // `2026-12-17-frontend-moves-off-vercel-onto-nilan-behind-the-tunnel`), so
+  // the notice names no Vercel processor and no second analytics company.
+  it("the privacy page names no Vercel processor", () => {
+    expect(markup).not.toMatch(/vercel/i);
+    expect(markup.replace(/\s+/g, " ")).toContain(
+      "load analytics from one other company, Google"
+    );
+  });
+
+  // Every request to the site passes through Cloudflare's edge and tunnel.
+  it("the privacy page says Cloudflare carries the traffic and processes IP addresses", () => {
+    expect(markup.replace(/\s+/g, " ")).toContain(
+      "Cloudflare, Inc. carries the traffic between your browser and this site, and so processes your IP address."
+    );
   });
 
   it("the privacy page names Google Analytics while it runs", () => {
@@ -28,8 +41,8 @@ describe("/privacy analytics notice", () => {
   });
 
   it("the privacy page says GPC and Do Not Track do not turn off the analytics", () => {
-    expect(markup).toContain(
-      "does not use them to turn off either analytics service"
+    expect(markup.replace(/\s+/g, " ")).toContain(
+      "does not use them to turn off Google Analytics"
     );
   });
 });

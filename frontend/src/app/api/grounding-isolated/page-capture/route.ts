@@ -7,9 +7,12 @@
  * iframe). Used by `capture_grounding_real.py` to build a real-world eval
  * set that tests whether the model transfers from synthetic isolated
  * renders to multi-element product UI.
+ *
+ * Dev-only: returns 404 in production.
  */
 
 import { type NextRequest, NextResponse } from "next/server";
+import { devOnly } from "@/lib/server/dev-only";
 
 interface PageElement {
   tag: string;
@@ -50,7 +53,7 @@ function evictOldest(): void {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const POST = devOnly(async (request: NextRequest) => {
   try {
     const body = await request.json();
     const url = String(body?.url ?? "");
@@ -98,9 +101,9 @@ export async function POST(request: NextRequest) {
       { status: 400 }
     );
   }
-}
+});
 
-export async function GET(request: NextRequest) {
+export const GET = devOnly(async (request: NextRequest) => {
   const key = request.nextUrl.searchParams.get("key");
   const url = request.nextUrl.searchParams.get("url");
   const wantPng = request.nextUrl.searchParams.get("format") === "png";
@@ -150,4 +153,4 @@ export async function GET(request: NextRequest) {
     bytes: entry.png.byteLength,
     receivedAt: entry.receivedAt,
   });
-}
+});

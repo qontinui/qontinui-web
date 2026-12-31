@@ -1,5 +1,5 @@
 /**
- * Source census: the two analytics tags are imported from exactly one mount
+ * Source census: the analytics tag is imported from exactly one mount
  * (plan `2026-12-07-google-analytics-runs-on-token-bearing-qontinui-io-pages`,
  * Phase 1). A second import anywhere else would load a tag outside the
  * marketing allowlist the mount enforces.
@@ -56,8 +56,18 @@ describe("analytics tag census", () => {
     expect(filesNaming("@next/third-parties")).toEqual([MOUNT]);
   });
 
-  it("only the marketing analytics mount imports Vercel Web Analytics", () => {
-    expect(filesNaming("@vercel/analytics")).toEqual([MOUNT]);
+  it("nothing imports or depends on Vercel Web Analytics", () => {
+    expect(filesNaming("@vercel/analytics")).toEqual([]);
+    expect(filesNaming("/_vercel/insights")).toEqual([]);
+    const manifest = JSON.parse(
+      readFileSync(join(FRONTEND, "package.json"), "utf8")
+    );
+    // Positive control: this is the manifest that carries the dependencies.
+    expect(manifest.dependencies).toHaveProperty("next");
+    expect({
+      ...manifest.dependencies,
+      ...manifest.devDependencies,
+    }).not.toHaveProperty("@vercel/analytics");
   });
 
   it("only the telemetry ignore list names the Google tag host", () => {

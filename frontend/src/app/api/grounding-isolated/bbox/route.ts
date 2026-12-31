@@ -13,9 +13,12 @@
  *
  * Only the latest N=256 entries are retained (FIFO eviction) so the
  * process doesn't leak memory over long capture runs.
+ *
+ * Dev-only: returns 404 in production.
  */
 
 import { type NextRequest, NextResponse } from "next/server";
+import { devOnly } from "@/lib/server/dev-only";
 
 interface StoredBbox {
   sampleIndex: number;
@@ -48,7 +51,7 @@ function evictOldest(): void {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const POST = devOnly(async (request: NextRequest) => {
   try {
     const body = await request.json();
     const bbox: StoredBbox = {
@@ -74,9 +77,9 @@ export async function POST(request: NextRequest) {
       { status: 400 }
     );
   }
-}
+});
 
-export async function GET(request: NextRequest) {
+export const GET = devOnly(async (request: NextRequest) => {
   const raw = request.nextUrl.searchParams.get("sampleIndex");
   if (raw === null) {
     // No sampleIndex — return the full set of stored entries (debug).
@@ -95,4 +98,4 @@ export async function GET(request: NextRequest) {
   }
   const bbox = store.get(sampleIndex);
   return NextResponse.json({ ok: true, found: !!bbox, bbox: bbox ?? null });
-}
+});

@@ -6,7 +6,7 @@
  * and the REAL `@qontinui/ui-bridge` SDK against a local TCP server that
  * answers every command with `-WRONGPASS`, which is the production failure
  * (finding 56d2bd32). It spies every output channel, including
- * `process.stdout/stderr.write` (what Vercel's drain captures, bypassing any
+ * `process.stdout/stderr.write` (what the container log captures, bypassing any
  * console spy) and the unhandled-rejection / uncaught-exception hooks, and
  * fails if a captured byte, including the `util.inspect` of any logged object,
  * carries the secret.
@@ -361,7 +361,7 @@ describe.each(SOCKET_PATH_CASES)(
       expect(result.redisOffline).toBe(true);
       // Control: the real ioredis error reached the deployed log site.
       expect(capture.text()).toMatch(/redis_error_failing_open/);
-      // ENOENT on Linux (Vercel, CI); a `//x/y` socket path is a UNC path on
+      // ENOENT on Linux (production, CI); a `//x/y` socket path is a UNC path on
       // Windows, where the same failure reads `connect UNKNOWN`.
       expect(capture.text()).toMatch(/connect (ENOENT|UNKNOWN)/);
       assertNoSocketLeak(capture.text());

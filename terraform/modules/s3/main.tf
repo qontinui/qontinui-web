@@ -160,8 +160,7 @@ resource "aws_s3_bucket_cors_configuration" "main" {
     allowed_origins = [
       "http://localhost:3000",
       "http://localhost:3001",
-      "https://qontinui.io",
-      "https://*.vercel.app"  # Vercel preview deployments
+      "https://qontinui.io"
     ]
     expose_headers  = ["ETag"]
     max_age_seconds = 3000

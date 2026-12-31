@@ -1,7 +1,7 @@
 """Arm-by-arm tests for the CI infrastructure-timeout marker and budget tripwire.
 
 The marker is the `Explain infrastructure timeout vs external cancellation` step
-carried, byte-identically, by eight of this repo's workflows. It exists to tell
+carried, byte-identically, by seven of this repo's workflows. It exists to tell
 an author whether a red check was their diff or CI infrastructure -- so a wrong
 verdict from it is worse than no verdict, because it teaches readers to discard
 the right ones too.
@@ -70,7 +70,6 @@ MARKER_WORKFLOWS = [
     "migration-reversal.yml",
     "spec-ci.yml",
     "style-gate.yml",
-    "verify-frontend-run.yml",
 ]
 
 # Every (workflow, job) that carries the marker. A carrier file can hold more
@@ -88,7 +87,6 @@ MARKER_SITES = [
     ("migration-reversal.yml", "tested"),
     ("spec-ci.yml", "spec-ci"),
     ("style-gate.yml", "style-gate"),
-    ("verify-frontend-run.yml", "verify"),
 ]
 
 TRIPWIRE_STEP_NAME = "Warn if the job is approaching its budget"
@@ -399,7 +397,7 @@ def test_the_marker_is_reached_on_a_cancelled_job():
     Every arm below is exercised against the shipped body -- but all of that
     is downstream of `if:`, and nothing pinned it. A marker narrowed to
     `if: failure()` (or losing its `if:` altogether, which defaults to
-    `success()`) would be byte-identical at all eight carriers, budget-matched,
+    `success()`) would be byte-identical at all seven carriers, budget-matched,
     note-matched, and would never run on the one conclusion it was written for:
     a job-budget timeout concludes `cancelled`.
 
@@ -1182,7 +1180,7 @@ def test_tripwire_sites_are_exactly_the_expected_set():
 
 
 def test_all_tripwire_bodies_are_identical():
-    """Two copies drift exactly like eight do, only quieter.
+    """Two copies drift exactly like seven do, only quieter.
 
     Everything site-specific -- the label, the stakes sentence, both budgets --
     is in `env:`, so the `run:` body itself has nothing legitimate to differ

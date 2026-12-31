@@ -3,7 +3,7 @@
  * `2026-12-07-google-analytics-runs-on-token-bearing-qontinui-io-pages`,
  * Phase 1, D4 and D5).
  *
- * Each tag stand-in records its mount and, from an effect cleanup, its
+ * The tag stand-in records its mount and, from an effect cleanup, its
  * unmount, together with the value of Google's per-property off-switch at
  * that moment: the switch must already be set when the tag goes away, because
  * the real gtag keeps its history listener after React unmounts it.
@@ -32,17 +32,6 @@ vi.mock("@next/third-parties/google", () => ({
       fx.events.push("google:mount");
       return () => {
         fx.events.push(`google:unmount flag=${String(flagValue())}`);
-      };
-    }, []);
-    return null;
-  },
-}));
-vi.mock("@vercel/analytics/next", () => ({
-  Analytics: () => {
-    useEffect(() => {
-      fx.events.push("vercel:mount");
-      return () => {
-        fx.events.push("vercel:unmount");
       };
     }, []);
     return null;
@@ -80,7 +69,7 @@ function HistoryProbe() {
 }
 
 describe("MarketingAnalytics", () => {
-  it("a document entered on /login never mounts either tag, even after a soft navigation to /privacy", () => {
+  it("a document entered on /login never mounts the tag, even after a soft navigation to /privacy", () => {
     fx.path = "/login";
     const view = render(<MarketingAnalytics />);
     fx.path = "/privacy";
@@ -89,17 +78,15 @@ describe("MarketingAnalytics", () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it("leaving for /admin/coord sets the Google off-switch before the tags unmount, then reloads once", () => {
+  it("leaving for /admin/coord sets the Google off-switch before the tag unmounts, then reloads once", () => {
     fx.path = "/privacy";
     const view = render(<MarketingAnalytics />);
-    expect(fx.events).toEqual(["google:mount", "vercel:mount"]);
+    expect(fx.events).toEqual(["google:mount"]);
     fx.path = "/admin/coord";
     view.rerender(<MarketingAnalytics />);
     expect(fx.events).toEqual([
       "google:mount",
-      "vercel:mount",
       "google:unmount flag=true",
-      "vercel:unmount",
     ]);
     expect(reload).toHaveBeenCalledTimes(1);
   });
@@ -122,18 +109,18 @@ describe("MarketingAnalytics", () => {
     expect(fx.events).toContain("pushState /admin/coord flag=true");
   });
 
-  it("a document entered on / mounts Google Analytics but not Vercel Web Analytics", () => {
+  it("a document entered on / mounts Google Analytics", () => {
     fx.path = "/";
     render(<MarketingAnalytics />);
     expect(fx.events).toEqual(["google:mount"]);
   });
 
-  it("moving between marketing pages keeps both tags and never reloads", () => {
+  it("moving between marketing pages keeps the tag and never reloads", () => {
     fx.path = "/privacy";
     const view = render(<MarketingAnalytics />);
     fx.path = "/terms";
     view.rerender(<MarketingAnalytics />);
-    expect(fx.events).toEqual(["google:mount", "vercel:mount"]);
+    expect(fx.events).toEqual(["google:mount"]);
     expect(reload).not.toHaveBeenCalled();
     expect(flagValue()).toBeUndefined();
   });

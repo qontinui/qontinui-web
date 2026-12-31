@@ -33,7 +33,7 @@ import type {
 } from "@qontinui/shared-types/targets";
 
 // SearchStrategy enum - defined locally to avoid runtime dependency on @qontinui/schemas
-// (which is not published to npm and unavailable in CI/Vercel builds).
+// (which is not published to npm and unavailable in CI and image builds).
 // Must stay in sync with @qontinui/shared-types/targets SearchStrategy.
 export enum SearchStrategy {
   FIRST = "FIRST",

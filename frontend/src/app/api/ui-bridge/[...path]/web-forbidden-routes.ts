@@ -13,8 +13,8 @@
  * trusted context — the same trust model under which the SDK already exposes
  * `page/evaluate` to the runner's Tauri webview — and is where UI-Bridge
  * manual testing runs with full power. So the hard-reject fires only when
- * `isDeployedWebSurface()` is true. Every Vercel build (preview AND
- * production) is `NODE_ENV=production`, so all multi-tenant deployments are
+ * `isDeployedWebSurface()` is true. Every built image runs with
+ * `NODE_ENV=production`, so all multi-tenant deployments are
  * covered; only local dev is exempt. `NODE_ENV` is set by the framework and
  * is not request-controllable, so it can't be spoofed to re-open the hole.
  *
@@ -32,8 +32,7 @@ const WEB_FORBIDDEN_PATHS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * True on a deployed production build (Vercel preview + prod are both
- * `NODE_ENV=production`); false under local `next dev`. Gates the
+ * True on a deployed production build (`NODE_ENV=production`); false under local `next dev`. Gates the
  * forbidden-route hard-reject so local dev keeps full UI Bridge power.
  */
 export function isDeployedWebSurface(): boolean {

@@ -22,6 +22,8 @@ self-hosted-runner:
     # Nilan's production deploy runner (deploy-web.yml `deploy`), registered
     # by qontinui-stack.
     - qontinui-prod-deploy
+    # The same host's frontend deploy runner (deploy-frontend.yml `deploy`).
+    - qontinui-prod-deploy-frontend
 
 # shellcheck findings actionlint relays from `run:` bodies, ignored by code.
 # Each entry is a whole-code ignore with its reason; nothing else is muted.
@@ -39,7 +41,7 @@ paths:
       # done blind under a lint adoption.
       - 'SC2086:'
       # SC2016 (info) "expressions don't expand in single quotes": the one site
-      # at adoption (frontend-ci.yml vercel-install-script) passes a literal
+      # at adoption (frontend-ci.yml composed-install-script) passes a literal
       # `$` on purpose.
       - 'SC2016:'
       # SC2129 (style) "use { cmd; } >> file": a style preference about

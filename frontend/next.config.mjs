@@ -14,8 +14,7 @@ const withBundleAnalyzer = bundleAnalyzer({
 
 // Backend proxy target for the `/api/:path*` fallback rewrite: BACKEND_URL,
 // else NEXT_PUBLIC_API_URL. Unset on a PRODUCTION deploy build
-// (VERCEL_ENV=production or QONTINUI_DEPLOY_BUILD=1; Vercel previews excluded)
-// this THROWS, naming the variable; unset in development it is the local dev stack
+// (QONTINUI_DEPLOY_BUILD=1, set by frontend/Dockerfile) this THROWS, naming the variable; unset in development it is the local dev stack
 // (http://localhost:8000); unset anywhere else it rewrites to the internal
 // `/api/endpoint-unresolved/backend` 503 route — never loopback. The decision
 // lives in config/backend-rewrite.mjs, and mirrors the runtime rule in
@@ -33,8 +32,7 @@ const BACKEND = resolveUpstream('backend');
 //
 // Same rule as the backend (config/backend-rewrite.mjs): COORD_URL, the
 // dev-stack default (http://localhost:9870) only in development, a thrown
-// config error on a production deploy build, the internal 503 route otherwise
-// (including Vercel previews).
+// config error on a production deploy build, the internal 503 route otherwise.
 const COORD = resolveUpstream('coord');
 
 // The client beacon's in-house ingest (src/lib/telemetry), on this site's own
@@ -166,7 +164,7 @@ const nextConfig = {
     config.resolve.alias['@cloud'] = CLOUD_ALIAS_TARGET;
 
     // Only alias @qontinui/schemas when the local package exists (dev environment).
-    // In CI/Vercel builds, the parent directory is not available. All schemas
+    // In CI and the production image build, the parent directory is not available. All schemas
     // imports are type-only (erased by SWC) so the alias is not needed in production.
     const schemasPath = path.resolve(__dirname, '../../qontinui-schemas/generated/typescript');
     if (fs.existsSync(schemasPath)) {
@@ -371,6 +369,10 @@ const nextConfig = {
     // Next.js cuts a longer /api request body to 10 MB by default, without an
     // error. See config/proxy-body-limit.mjs.
     proxyClientMaxBodySize: PROXY_MAX_BODY_BYTES,
+    // How long a rewrite waits on a silent upstream; Next's default is 30 s. Above
+    // Cloudflare's own read timeout (120 s, 125 on some of its pages), so the outer
+    // limit is the one a visitor meets. Held by src/app/proxy-limits.config.test.ts.
+    proxyTimeout: 130_000,
   },
   typescript: {
     // Warning: This allows production builds to successfully complete even if

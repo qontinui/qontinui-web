@@ -983,7 +983,6 @@
   "tests/spec-ci/crawl-baseline.test.ts": 0.01,
   "tests/spec-ci/crawl-resample.test.ts": 0.019,
   "tests/spec-ci/hook-wait.test.ts": 0.011,
-  "tests/spec-ci/resolve-prod-deployment.test.ts": 0.026,
   "tests/spec-ci/route-settle.test.ts": 0.481,
   "tests/spec-ci/server-error-policy.test.ts": 0.009,
   "tests/spec-ci/settle-anchors.test.ts": 0.048

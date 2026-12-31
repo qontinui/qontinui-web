@@ -1,20 +1,13 @@
 /**
  * Post-deploy public-route behavioral smoke for the production frontend.
  *
- * Invoked by `.github/workflows/verify-frontend-run.yml` after a successful
- * Vercel Production deploy. It REUSES the Spec CI gate contract — the same
+ * Run by `frontend/scripts/post-deploy-smoke.sh`, which
+ * `.github/workflows/deploy-frontend.yml` calls once the public origin serves
+ * the commit it deployed. It REUSES the Spec CI gate contract — the same
  * console classifier (`classifyConsole`) and same-origin 5xx scope
  * (`isSameOriginServerError`) — over the app's PUBLIC routes on the public
  * production surface (`SMOKE_BASE_URL`, e.g. https://qontinui.io). Lives in
  * tests/spec-ci/ so the relative imports resolve identically to run-spec-ci.ts.
- *
- * NB: the smoke targets the PUBLIC PRODUCTION DOMAIN, not the resolved
- * deployment's own `*.vercel.app` URL. Those deployment URLs sit behind Vercel
- * Deployment Protection (HTTP 401 + a FedCM "Vercel authentication" wall), so
- * crawling them yields the protection page's console noise — never the real
- * app — failing every deploy. The workflow's `validate` job waits until the
- * deployment is READY and PROMOTED (resolve-prod-deployment.ts), i.e. Vercel
- * has re-pointed the prod alias to it, so the public domain serves the new code.
  *
  * Why public-routes only (not run-spec-ci.ts --base-url against prod): the
  * structural spec lane needs the build-time `window.__qontinuiSpecCi__` surface
@@ -23,11 +16,13 @@
  * unauthenticated public surface renders without either, so this is the
  * prod-safe behavioral layer; deep authed verification stays at PR-time Spec CI.
  *
- * Exit codes (read by the workflow's gate + rollback steps):
- *   0 = clean
- *   1 = genuine smoke failure (a critical console error or a same-origin 5xx)
- *   2 = harness error (could not reach the target / launch failure) — must NOT
- *       trigger a rollback of a possibly-fine deploy.
+ * Verdict (smoke-verdict.ts: exit code plus a marker line on stdout):
+ *   clean   (0) = every route was checked and nothing was found
+ *   finding (1) = a critical console error, a same-origin 5xx, or a 404 on a
+ *                 listed route
+ *   harness (2) = a route could not be loaded in two tries, or the smoke could
+ *                 not run — must NOT trigger a rollback of a possibly-fine
+ *                 deploy.
  */
 import { chromium, type Page } from "@playwright/test";
 import {
@@ -39,6 +34,7 @@ import {
   isSameOriginServerError,
   type ServerErrorEntry,
 } from "./server-error-policy";
+import { loadRoute, runSmoke, verdictOf, type Verdict } from "./smoke-verdict";
 
 // Public routes per frontend/src/middleware.ts (PUBLIC_PATHS +
 // representative PUBLIC_PREFIXES). These render without auth or the
@@ -55,11 +51,11 @@ const PUBLIC_ROUTES = [
   "/terms",
 ];
 
-async function main(): Promise<number> {
+async function main(): Promise<Verdict> {
   const base = (process.env.SMOKE_BASE_URL || "").replace(/\/$/, "");
   if (!base) {
     process.stderr.write("[verify-deploy] no SMOKE_BASE_URL\n");
-    return 2;
+    return "harness";
   }
   let baseOrigin: string;
   try {
@@ -68,7 +64,7 @@ async function main(): Promise<number> {
     process.stderr.write(
       `[verify-deploy] SMOKE_BASE_URL is not a URL: ${base}\n`
     );
-    return 2;
+    return "harness";
   }
 
   const browser = await chromium.launch({
@@ -125,37 +121,30 @@ async function main(): Promise<number> {
     });
   });
 
-  // Reachability probe: if not even the root renders, that is a HARNESS
-  // condition (the target is unreachable from the runner), distinct from a
-  // behavioral finding. A genuine 5xx is captured by the response listener
-  // above and gates as a smoke failure.
-  let reachedAny = false;
+  const missing: string[] = [];
+  const unchecked: string[] = [];
   for (const route of PUBLIC_ROUTES) {
     currentRoute = route;
-    const url = `${base}${route}`;
-    try {
-      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 });
-      await page.waitForTimeout(2_000);
-      reachedAny = true;
-      process.stderr.write(`[verify-deploy] ${route} ok\n`);
-    } catch (e) {
-      // A navigation throw on a single route is recorded but is not by itself a
-      // behavioral finding (could be a transient timeout). The gate is console +
-      // 5xx; total unreachability is the harness case.
+    const recorded = [consoleErrors.length, serverErrors.length] as const;
+    const load = await loadRoute(page, `${base}${route}`, () => {
+      consoleErrors.length = recorded[0];
+      serverErrors.length = recorded[1];
+    });
+    if (load.kind === "not-loaded") {
+      unchecked.push(route);
       process.stderr.write(
-        `[verify-deploy] ${route} NAV-FAIL: ${e instanceof Error ? e.message : String(e)}\n`
+        `[verify-deploy] ${route} NOT CHECKED: ${load.reason}\n`
       );
+      continue;
     }
+    if (load.kind === "not-found") missing.push(route);
+    await page.waitForTimeout(2_000);
+    process.stderr.write(
+      `[verify-deploy] ${route} ${load.kind === "not-found" ? "404" : "loaded"}\n`
+    );
   }
 
   await browser.close();
-
-  if (!reachedAny) {
-    process.stderr.write(
-      "[verify-deploy] HARNESS: could not reach ANY public route on the new prod URL\n"
-    );
-    return 2;
-  }
 
   for (const e of consoleErrors) {
     process.stderr.write(
@@ -168,22 +157,17 @@ async function main(): Promise<number> {
     );
   }
 
-  const clean = consoleErrors.length === 0 && serverErrors.length === 0;
+  const verdict = verdictOf(
+    consoleErrors.length + serverErrors.length + missing.length,
+    unchecked.length
+  );
   process.stderr.write(
-    `[verify-deploy] result: ${clean ? "CLEAN" : "FAIL"} ` +
-      `(${consoleErrors.length} console, ${serverErrors.length} same-origin 5xx across ` +
+    `[verify-deploy] result: ${verdict} ` +
+      `(${consoleErrors.length} console, ${serverErrors.length} same-origin 5xx, ` +
+      `${missing.length} missing, ${unchecked.length} unchecked across ` +
       `${PUBLIC_ROUTES.length} public routes)\n`
   );
-  return clean ? 0 : 1;
+  return verdict;
 }
 
-main()
-  .then((code) => process.exit(code))
-  .catch((err) => {
-    // An unexpected throw in the harness itself is a HARNESS error (2), not a
-    // behavioral finding — so it never triggers a rollback.
-    process.stderr.write(
-      `[verify-deploy] fatal harness error: ${err instanceof Error ? err.message : String(err)}\n`
-    );
-    process.exit(2);
-  });
+runSmoke("verify-deploy", main);

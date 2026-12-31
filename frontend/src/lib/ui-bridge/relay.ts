@@ -111,8 +111,8 @@ export interface RelayBusDetail {
 /** Set once at init when the bus failed to build; never cleared. */
 let relayBusInitFailed = false;
 
-// Cross-instance relay bus (P0a). On Vercel serverless each request can hit a
-// different lambda instance, so a tab's SSE stream (held on instance A) is
+// Cross-instance relay bus (P0a). With more than one server instance, each
+// request can hit a different one, so a tab's SSE stream (held on instance A) is
 // invisible to a `/control/*` command POST that lands on instance B — commands
 // time out / 404. Setting `UI_BRIDGE_RELAY_REDIS_URL` to a shared Redis bridges
 // instances so commands reach the tab and responses route back. When unset, the
@@ -127,7 +127,7 @@ let relayBusInitFailed = false;
 //
 // Init failure degrades to in-memory rather than breaking the relay entirely —
 // UNLESS `UI_BRIDGE_RELAY_REQUIRE_REDIS=1`, in which case we fail fast so a
-// serverless deploy never silently boots without cross-instance routing.
+// multi-instance deploy never silently boots without cross-instance routing.
 //
 // Build-phase probe. `next build` evaluates this module while collecting page
 // data, with `NEXT_PHASE=phase-production-build`. There the bus is built with

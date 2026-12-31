@@ -44,7 +44,6 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example");
   vi.stubEnv("COORD_URL", "https://coord.example");
   vi.stubEnv("TELEMETRY_INGEST_UPSTREAM", "");
-  vi.stubEnv("VERCEL_ENV", "");
   vi.stubEnv("QONTINUI_DEPLOY_BUILD", "");
 });
 

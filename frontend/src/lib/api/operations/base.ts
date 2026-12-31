@@ -16,7 +16,7 @@
  * spawn modal's bare `fetch` to the absolute base carried neither a bearer nor
  * (cross-origin, default `credentials: "same-origin"`) a cookie, and the
  * identical unauthenticated `GET https://api.qontinui.io/api/v1/operations/fleet/health`
- * answers `401 not_authenticated`. The relative form through the Vercel
+ * answers `401 not_authenticated`. The relative form through the
  * rewrite reaches the same backend.
  *
  * ## One transport: `httpClient.fetch`
