@@ -105,6 +105,7 @@ export const createScreenshotSlice: StateCreator<
               size: existing.size,
               uploadedAt: existing.uploadedAt,
               description: existing.description,
+              monitors: existing.monitors,
               projectName,
             };
           }

@@ -92,10 +92,13 @@ it("adds a linked region as it is", () => {
   });
 });
 
-it("does not add a region that it cannot convert", () => {
+it("adds a region that it cannot convert as it is, and says so", () => {
   runner.isRunnerConnected = false;
-  expect(add(region(10, 20, { monitors: [1] }), [0])).not.toHaveBeenCalled();
-  expect(toast.error).toHaveBeenCalledTimes(1);
+  const update = add(region(10, 20, { monitors: [0] }), undefined);
+  expect(update).toHaveBeenCalledWith(0, {
+    searchRegions: [expect.objectContaining({ x: 10, y: 20 })],
+  });
+  expect(toast.warning).toHaveBeenCalledTimes(1);
 });
 
 it("does not add a region on a display that the StateImage is not on", () => {

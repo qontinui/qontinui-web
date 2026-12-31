@@ -113,7 +113,7 @@ it("tells the user each outcome, and nothing without one", () => {
 
   reportRegionChanges({ converted: 1, elsewhere: 2, unconverted: 3 });
   expect(toast.success).toHaveBeenCalledWith(
-    expect.stringContaining("1 search region was moved"),
+    expect.stringContaining("1 search region was converted"),
     expect.anything()
   );
   expect(toast.warning).toHaveBeenCalledWith(

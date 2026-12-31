@@ -150,9 +150,12 @@ export function useAnnotationOperations(
 
   /** Monitors for an item that is given the pixels of the screenshot. */
   const monitorsForPixels = (
-    existing: { monitors?: number[] } | undefined
+    existing: { monitors?: number[] } | undefined,
+    linkedTo: string | undefined
   ): { monitors?: number[] } =>
-    capturedOn && frameOf(existing?.monitors) !== frameOf(capturedOn)
+    !linkedTo &&
+    capturedOn &&
+    frameOf(existing?.monitors) !== frameOf(capturedOn)
       ? { monitors: capturedOn }
       : {};
 
@@ -191,14 +194,15 @@ export function useAnnotationOperations(
 
     // Convert StateRegions
     const screenshotContextRegions = stateRegions.map((region) => {
+      const converted = convertToContextRegion(region);
       const existing = state.regions?.find((r) => r.id === region.id);
       return layOverExisting<ContextStateRegion>(
         state.regions,
         {
-          ...convertToContextRegion(region),
+          ...converted,
           ...(existing && regionKeepsPlace(existing, region)
             ? areaOf(existing.bounds ?? existing)
-            : monitorsForPixels(existing)),
+            : monitorsForPixels(existing, converted.referenceImageId)),
         },
         {
           // The rectangle is in x, y, width and height now
@@ -221,8 +225,9 @@ export function useAnnotationOperations(
       ...screenshotContextRegions,
     ];
 
-    // Regions that could not be given the coordinates of their StateImage
-    const unplaced: string[] = [];
+    // Search regions that need the user's attention
+    const elsewhere: string[] = [];
+    const unconverted: string[] = [];
 
     // Handle SearchRegions - they belong to Patterns, not State.regions
     const updatedStateImages = state.stateImages.map((image: StateImage) => {
@@ -238,32 +243,31 @@ export function useAnnotationOperations(
         (pattern: Pattern, idx: number) => {
           if (idx === 0) {
             // Convert screenshot SearchRegions to Pattern SearchRegions
-            const patternSearchRegions = searchRegionsForImage.flatMap(
+            const patternSearchRegions = searchRegionsForImage.map(
               (r: ScreenshotRegion) => {
                 const existing = pattern.searchRegions.find(
                   (sr) => sr.id === r.id
                 );
-                let area: Area | null = areaOf(r.bounds);
+                let area = areaOf(r.bounds);
                 if (existing && regionKeepsPlace(existing, r)) {
                   area = areaOf(existing);
                 } else if (capturedOn && !r.linkedStateObjectId) {
                   // A search region is relative to its StateImage's monitor
-                  area = convertFrame(
+                  const place = convertFrame(
                     area,
                     capturedOn,
                     image.monitors,
                     knownMonitors
                   );
-                  if (
-                    area &&
-                    !isOnMonitors(area, image.monitors, knownMonitors)
-                  ) {
-                    area = null; // Nothing would be found there
+                  const label = `"${r.name}" on "${image.name}"`;
+                  if (!place) {
+                    unconverted.push(label);
+                  } else {
+                    area = place;
+                    if (!isOnMonitors(area, image.monitors, knownMonitors)) {
+                      elsewhere.push(label);
+                    }
                   }
-                }
-                if (!area) {
-                  unplaced.push(`"${r.name}" on "${image.name}"`);
-                  return [];
                 }
                 return layOverExisting<ContextSearchRegion>(
                   pattern.searchRegions,
@@ -300,13 +304,24 @@ export function useAnnotationOperations(
       stateImages: updatedStateImages,
     });
 
-    if (unplaced.length > 0) {
-      toast.warning(`Search region not saved: ${unplaced.join(", ")}`, {
-        id: "annotation-region-unplaced",
+    if (elsewhere.length > 0) {
+      toast.warning(
+        `Search region on another display: ${elsewhere.join(", ")}`,
+        {
+          id: "annotation-region-elsewhere",
+          description:
+            "The StateImage is not set on the display of the screenshot, so " +
+            "nothing is found there. Select that display for the StateImage.",
+        }
+      );
+    }
+    if (unconverted.length > 0) {
+      toast.warning(`Search region not converted: ${unconverted.join(", ")}`, {
+        id: "annotation-region-unconverted",
         description:
-          "The screenshot is of a display that the StateImage is not on, or it " +
-          "is not known where the displays are. Select that display for the " +
-          "StateImage or connect the runner, and move the region again.",
+          "It could not be converted to the displays of the StateImage, " +
+          "because it is not known where the displays are. Connect the runner " +
+          "and draw the region again.",
       });
     }
   };
@@ -322,6 +337,7 @@ export function useAnnotationOperations(
     const screenshotContextLocations = locations
       .filter((l: ScreenshotLocation) => l.stateId === stateId)
       .map((location) => {
+        const converted = convertToContextLocation(location);
         const existing = state.locations?.find((l) => l.id === location.id);
         const before = selectedScreenshot?.locations.find(
           (l) => l.id === location.id
@@ -334,10 +350,10 @@ export function useAnnotationOperations(
         return layOverExisting<ContextStateLocation>(
           state.locations,
           {
-            ...convertToContextLocation(location),
+            ...converted,
             ...(existing && unmoved
               ? { x: existing.x, y: existing.y }
-              : monitorsForPixels(existing)),
+              : monitorsForPixels(existing, converted.referenceImageId)),
           },
           {
             // The annotation owns the place on the image

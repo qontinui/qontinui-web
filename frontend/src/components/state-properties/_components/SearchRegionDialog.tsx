@@ -90,7 +90,7 @@ export function SearchRegionDialog({
                     // A StateRegion is relative to its own first monitor, a
                     // search region to that of the StateImage. A linked one is
                     // wherever its image is found.
-                    const place = region.referenceImageId
+                    const converted = region.referenceImageId
                       ? region
                       : convertFrame(
                           region,
@@ -98,16 +98,18 @@ export function SearchRegionDialog({
                           stateImage.monitors,
                           knownMonitors
                         );
-                    if (!place) {
-                      toast.error(`"${region.name}" was not added`, {
+                    if (!converted) {
+                      toast.warning(`"${region.name}" was not converted`, {
                         description:
-                          "It is set on another display than the StateImage, " +
-                          "and it is not known where the displays are. " +
-                          "Connect the runner and add it again.",
+                          "The region and the StateImage are not set on the " +
+                          "same display, and it is not known where the " +
+                          "displays are. Check the coordinates of the new " +
+                          "search region.",
                       });
-                      return;
                     }
+                    const place = converted ?? region;
                     if (
+                      converted &&
                       !region.referenceImageId &&
                       !isOnMonitors(place, stateImage.monitors, knownMonitors)
                     ) {

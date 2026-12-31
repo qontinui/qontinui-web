@@ -101,7 +101,7 @@ it("converts the regions of a StateImage that gets a monitor", () => {
   expect(image!.monitors).toEqual([1]);
   expect(image!.patterns[0]!.searchRegions).toEqual([region(10, 20)]);
   expect(toast.success).toHaveBeenCalledWith(
-    expect.stringContaining("1 search region was moved"),
+    expect.stringContaining("1 search region was converted"),
     expect.anything()
   );
 });
