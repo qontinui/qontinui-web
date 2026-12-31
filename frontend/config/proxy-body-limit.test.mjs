@@ -8,7 +8,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
-import { PROXY_MAX_BODY_BYTES } from "./proxy-body-limit.mjs";
+import {
+  PROXY_BODY_COPY_BYTES,
+  PROXY_MAX_BODY_BYTES,
+} from "./proxy-body-limit.mjs";
 
 const FRONTEND = join(dirname(fileURLToPath(import.meta.url)), "..");
 const VIDEOS = "backend/app/api/v1/endpoints/videos.py";
@@ -25,12 +28,17 @@ function megabyteLimit(path, name) {
 }
 
 describe("the /api proxy's request body limit", () => {
-  it("is the one next.config.mjs gives Next.js", async () => {
+  // Next.js keeps more than the limit, so the middleware can tell a cut
+  // chunked body (which declares no length) from one that fits.
+  it("is what next.config.mjs has Next.js keep, with room to see it passed", async () => {
     const config = (
       await import(/* @vite-ignore */ join(FRONTEND, "next.config.mjs"))
     ).default;
     expect(config.experimental.proxyClientMaxBodySize).toBe(
-      PROXY_MAX_BODY_BYTES
+      PROXY_BODY_COPY_BYTES
+    );
+    expect(PROXY_BODY_COPY_BYTES - PROXY_MAX_BODY_BYTES).toBeGreaterThanOrEqual(
+      MULTIPART_ROOM
     );
   });
 

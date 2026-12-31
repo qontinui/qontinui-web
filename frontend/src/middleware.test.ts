@@ -89,6 +89,40 @@ describe("middleware — the size of a proxied request", () => {
 
     expect(res.headers.get("x-middleware-next")).toBe("1");
   });
+
+  /** A chunked upload: no Content-Length, and `bytes` streamed in 1 MB parts. */
+  function chunkedUpload(bytes: number) {
+    const part = new Uint8Array(1024 * 1024);
+    let left = bytes;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (left === 0) return controller.close();
+        const size = Math.min(left, part.byteLength);
+        left -= size;
+        // The same memory each time: only its length is read.
+        controller.enqueue(part.subarray(0, size));
+      },
+    });
+    return middleware(
+      new NextRequest("https://qontinui.io/api/v1/recordings/upload", {
+        method: "POST",
+        body,
+        duplex: "half",
+      })
+    );
+  }
+
+  it("refuses a chunked body longer than the limit, which declares no length", async () => {
+    const res = await chunkedUpload(PROXY_MAX_BODY_BYTES + 1);
+
+    expect(res.status).toBe(413);
+  });
+
+  it("forwards a chunked body of exactly the limit", async () => {
+    const res = await chunkedUpload(PROXY_MAX_BODY_BYTES);
+
+    expect(res.headers.get("x-middleware-next")).toBe("1");
+  });
 });
 
 describe("middleware — a qontinui-studio preview load", () => {

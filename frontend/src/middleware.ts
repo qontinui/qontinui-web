@@ -27,13 +27,32 @@ import { PROXY_MAX_BODY_BYTES } from "../config/proxy-body-limit.mjs";
  * session-expiry handler — see `lib/public-routes`).
  */
 
+/**
+ * Whether the request body is longer than the `/api/*` proxy takes. A chunked
+ * request declares no length, so its bytes are counted. That reads this gate's
+ * own copy of the body; the backend is sent the other one.
+ */
+async function isBodyTooLarge(request: NextRequest): Promise<boolean> {
+  const declared = request.headers.get("content-length");
+  if (declared !== null) return Number(declared) > PROXY_MAX_BODY_BYTES;
+  if (!request.body) return false;
+
+  const reader = request.body.getReader();
+  let bytes = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return bytes > PROXY_MAX_BODY_BYTES;
+    bytes += value.byteLength;
+  }
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
   if (pathname.startsWith("/api/")) {
-    // Next.js forwards only the first PROXY_MAX_BODY_BYTES of a body, so one
-    // that declares more is refused, in the backend's 413 shape, not cut.
-    if (Number(request.headers.get("content-length")) > PROXY_MAX_BODY_BYTES) {
+    // Next.js forwards only the start of a body that is too long, so it is
+    // refused, in the backend's 413 shape, not cut.
+    if (await isBodyTooLarge(request)) {
       return NextResponse.json(
         {
           error: "request_too_large",
