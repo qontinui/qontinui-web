@@ -1,0 +1,213 @@
+{
+ "schema": "lane-resolution-packet/1",
+ "signed": [
+  "code-reviewer-subagent-of-7a498160-dc82-4a1d-84d0-6879367d5250 (13 items); code-reviewer:a782ef6acc743511c, subagent of 37fa4622-cb6e-4248-a19c-86d1a05a95b4 (4 items: 90145136c1123cd9, 791f88c1adf0e098, 6c4202e67e897f47, 2dae8f593d17d2a0)",
+  "code-reviewer"
+ ],
+ "repo": "qontinui/qontinui-web",
+ "onto": "77fc30574dc4f542754d1ccfe73f37cd746b2b38",
+ "head": "5022ae72968e5dca60f77df61063010163a141e5",
+ "released_head": "50837f01acb3dc067aab3b57bc2fe7efae2207b7",
+ "commits": [
+  {
+   "released": "d0e84a3ab2039dcdb025c5bba9363749e08b06be",
+   "stem": "2026-12-26-push-devices-route-shadowed-and-sentry-filter-drops-by-text",
+   "resolved": "7257d61876859f882a2918851171bae762739c09"
+  },
+  {
+   "released": "9062aa56370f10126526e648f68b5bace11ea7ee",
+   "stem": "2026-12-26-push-devices-route-shadowed-and-sentry-filter-drops-by-text",
+   "resolved": "ec61959af8e3a779f505e9d79f49c84189679c3a"
+  },
+  {
+   "released": "b8eedb1d2b097ac3012e6deafcfcf29170a0131f",
+   "stem": "2026-12-26-push-devices-route-shadowed-and-sentry-filter-drops-by-text",
+   "resolved": "0ceab90797b8fc10dcfb9ff46a4495444bf281f6"
+  },
+  {
+   "released": "03078610d71149b4253edda662c6958b5ee662e5",
+   "stem": "2026-12-26-batch-2782-follow-ups-push-token-logs-reprobe-timeout-down-v-wording",
+   "resolved": "ea92f87bc91e77f2c6d3baa35b90ce2730197374"
+  },
+  {
+   "released": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "resolved": "9fb8c4526e54fee4bd62c9941bde6398e632a365"
+  },
+  {
+   "released": "005a5c9275ff41277e7963b21f81921e1a946b7a",
+   "stem": "2026-12-27-slow-image-decodes-and-capture-session-delete-keys",
+   "resolved": "725413f5773c4ed9a6479a8bcd7efec6a407dc1e"
+  },
+  {
+   "released": "4ad0e576a1290b12b8322f10a7a223581a262024",
+   "stem": "2026-12-26-a-find-waits-for-its-target-as-long-as-its-timeout-says",
+   "resolved": "7c8aa26ef6650ed984b48be275013d12e362e66e"
+  },
+  {
+   "released": "50837f01acb3dc067aab3b57bc2fe7efae2207b7",
+   "stem": "2026-12-29-the-download-pages-carry-a-visitor-to-a-connected-runner",
+   "resolved": "5022ae72968e5dca60f77df61063010163a141e5"
+  }
+ ],
+ "tools_commit": "unknown",
+ "markers": [],
+ "generated": {},
+ "read_beside": {},
+ "not_regenerated": [],
+ "items": [
+  {
+   "id": "8fba3cc4249eeb83",
+   "kind": "outside",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/app/services/execution_screenshot_service.py",
+   "commit": "9fb8c4526e54fee4bd62c9941bde6398e632a365",
+   "state": "accepted",
+   "test": "none: with both uses gone the import is unused, which a linter reports (ruff F401) and no test does; HEAD has no other use of Image in the module"
+  },
+  {
+   "id": "841aa3450b98b644",
+   "kind": "conflict",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/app/services/execution_screenshot_service.py",
+   "commit": "9fb8c4526e54fee4bd62c9941bde6398e632a365",
+   "state": "accepted",
+   "test": "backend/tests/test_upload_image_decode.py::test_a_full_size_deep_execution_screenshot_gets_a_thumbnail (seen failing with png_thumbnail taken out) and backend/tests/test_image_decode_guard.py::test_only_the_guard_and_the_sniffer_open_images"
+  },
+  {
+   "id": "5a00b8a88b974b59",
+   "kind": "outside",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/app/services/screenshot_storage_service.py",
+   "commit": "9fb8c4526e54fee4bd62c9941bde6398e632a365",
+   "state": "accepted",
+   "test": "none: with both uses gone the import is unused, which a linter reports (ruff F401) and no test does; HEAD has no other use of Image in the module"
+  },
+  {
+   "id": "982398d62aef92e0",
+   "kind": "conflict",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/app/utils/png_save.py",
+   "commit": "9fb8c4526e54fee4bd62c9941bde6398e632a365",
+   "state": "accepted",
+   "test": "backend/tests/test_upload_image_decode.py::test_a_mode_png_cannot_store_is_converted and backend/tests/test_upload_image_decode.py::test_save_png_clips_a_32_bit_image_to_16_bits; the docstring has no test"
+  },
+  {
+   "id": "90145136c1123cd9",
+   "kind": "outside",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/tests/api/test_analytics_counts_recorded_rows.py",
+   "commit": "9fb8c4526e54fee4bd62c9941bde6398e632a365",
+   "state": "accepted",
+   "test": "backend/tests/api/test_analytics_counts_recorded_rows.py::test_analytics_counts_what_the_user_created_in_the_period (its module fails to import without io)"
+  },
+  {
+   "id": "791f88c1adf0e098",
+   "kind": "outside",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/tests/api/test_analytics_counts_recorded_rows.py",
+   "commit": "9fb8c4526e54fee4bd62c9941bde6398e632a365",
+   "state": "accepted",
+   "test": "backend/tests/api/test_analytics_counts_recorded_rows.py::test_analytics_counts_what_the_user_created_in_the_period (its module fails to import without Image)"
+  },
+  {
+   "id": "6c4202e67e897f47",
+   "kind": "outside",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/tests/api/test_analytics_counts_recorded_rows.py",
+   "commit": "9fb8c4526e54fee4bd62c9941bde6398e632a365",
+   "state": "accepted",
+   "test": "backend/tests/api/test_analytics_counts_recorded_rows.py::test_analytics_counts_what_the_user_created_in_the_period (the old bytes were seen refused by open_upload)"
+  },
+  {
+   "id": "2dae8f593d17d2a0",
+   "kind": "outside",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/tests/api/test_analytics_counts_recorded_rows.py",
+   "commit": "9fb8c4526e54fee4bd62c9941bde6398e632a365",
+   "state": "accepted",
+   "test": "backend/tests/api/test_analytics_counts_recorded_rows.py::test_analytics_counts_what_the_user_created_in_the_period (open_upload was seen accepting these bytes; the test itself was not run by this reviewer)"
+  },
+  {
+   "id": "30db962d9d853bb8",
+   "kind": "conflict",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/tests/test_upload_image_decode.py",
+   "commit": "9fb8c4526e54fee4bd62c9941bde6398e632a365",
+   "state": "accepted",
+   "test": "backend/tests/test_upload_image_decode.py::test_an_rgb_image_keeps_its_profile and backend/tests/test_upload_image_decode.py::test_over_limit_project_image_is_refused"
+  },
+  {
+   "id": "702e66df11d88f5e",
+   "kind": "conflict",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/tests/test_upload_image_decode.py",
+   "commit": "9fb8c4526e54fee4bd62c9941bde6398e632a365",
+   "state": "accepted",
+   "test": "backend/tests/test_upload_image_decode.py::test_every_pillow_mode_gets_a_thumbnail and backend/tests/test_upload_image_decode.py::test_over_limit_project_image_is_refused"
+  },
+  {
+   "id": "da7dade9948bb15b",
+   "kind": "conflict",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/tests/test_upload_image_decode.py",
+   "commit": "9fb8c4526e54fee4bd62c9941bde6398e632a365",
+   "state": "accepted",
+   "test": "backend/tests/test_upload_image_decode.py::test_a_16_bit_execution_screenshot_gets_a_thumbnail"
+  },
+  {
+   "id": "8e62578ffadd5564",
+   "kind": "conflict",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/tests/test_upload_image_decode.py",
+   "commit": "9fb8c4526e54fee4bd62c9941bde6398e632a365",
+   "state": "accepted",
+   "test": "backend/tests/test_upload_image_decode.py::test_a_16_bit_execution_screenshot_gets_a_thumbnail"
+  },
+  {
+   "id": "2f6512ad146345bd",
+   "kind": "conflict",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/tests/test_upload_image_decode.py",
+   "commit": "9fb8c4526e54fee4bd62c9941bde6398e632a365",
+   "state": "accepted",
+   "test": "backend/tests/test_upload_image_decode.py::test_a_16_bit_execution_screenshot_gets_a_thumbnail"
+  },
+  {
+   "id": "0b2908c74a2aa93a",
+   "kind": "conflict",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/tests/test_upload_image_decode.py",
+   "commit": "9fb8c4526e54fee4bd62c9941bde6398e632a365",
+   "state": "accepted",
+   "test": "backend/tests/test_upload_image_decode.py::test_a_16_bit_capture_screenshot_gets_a_thumbnail"
+  },
+  {
+   "id": "9b3d2eeded930010",
+   "kind": "conflict",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/tests/test_upload_image_decode.py",
+   "commit": "9fb8c4526e54fee4bd62c9941bde6398e632a365",
+   "state": "accepted",
+   "test": "backend/tests/test_upload_image_decode.py::test_a_16_bit_capture_screenshot_gets_a_thumbnail"
+  },
+  {
+   "id": "3877eb670129e5fd",
+   "kind": "conflict",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/tests/test_upload_image_decode.py",
+   "commit": "9fb8c4526e54fee4bd62c9941bde6398e632a365",
+   "state": "accepted",
+   "test": "backend/tests/test_upload_image_decode.py::test_a_16_bit_execution_screenshot_gets_a_thumbnail, backend/tests/test_upload_image_decode.py::test_a_16_bit_capture_screenshot_gets_a_thumbnail and backend/tests/test_upload_image_decode.py::test_save_png_clips_a_32_bit_image_to_16_bits"
+  },
+  {
+   "id": "c468a530e6b6c401",
+   "kind": "conflict",
+   "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
+   "path": "backend/tests/test_upload_image_decode.py",
+   "commit": "9fb8c4526e54fee4bd62c9941bde6398e632a365",
+   "state": "accepted",
+   "test": "backend/tests/test_upload_image_decode.py::test_a_full_size_deep_execution_screenshot_gets_a_thumbnail, backend/tests/test_upload_image_decode.py::test_a_full_size_deep_capture_screenshot_gets_a_thumbnail, backend/tests/test_upload_image_decode.py::test_a_large_palette_image_with_alpha_keeps_its_colours and backend/tests/test_upload_image_decode.py::test_over_limit_capture_screenshot_is_refused"
+  }
+ ]
+}
