@@ -10,3 +10,4 @@
 2026-12-30T11:34:33Z	release	2	2026-12-30-repair-web-pr-2833	eb4313199a6dd92e12fa3411d120dacd94bcede7	28bfc7edbbc3287819652a52e941a33515ba1260	review-arm:51d39e01-453a-4a7f-a1a7-0447d24080d5@69f835e87292a95da4e49f0f662d341803582366	Tests  3494 passed (3494)	28bfc7edbbc3287819652a52e941a33515ba1260	commits=1 supersedes=2833
 2026-12-30T11:45:02Z	gates	2							close_gate=e6669b01-c020-4a2f-8312-f50bbd99f6b0 backstop_gate=acf27abd-a937-42ac-8ead-ec6af7bf792f pr_gate=none
 2026-12-30T18:25:59Z	gates	2							close_gate=af3a77db-874c-4272-b526-22b7682bd9f9 backstop_gate=3022be13-695c-4d8f-bffe-b6fa477c4b86 pr_gate=none
+2026-12-31T00:24:33Z	acquire	2	2026-12-27-plan-library-candidates-reads-unavailable-when-one-coord-page-passes-five-seconds					28bfc7edbbc3287819652a52e941a33515ba1260	session=03af7b57-4689-4bc6-88cb-d904f48aa0c9 device=bcf4751a worktree=/data/qontinui/agent-worktrees/01a2c975-1c30-7961-a71f-a27e6c28fd66/qontinui-web
