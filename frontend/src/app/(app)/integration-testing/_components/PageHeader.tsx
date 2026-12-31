@@ -8,12 +8,12 @@ import {
   FileText,
   AlertCircle,
 } from "lucide-react";
-import type { ViewMode } from "@/components/testing/_hooks/useOpenedIntegrationTest";
+import type { ViewMode } from "@/components/testing/_hooks/useTestJustRun";
 import type { IntegrationTestResponse } from "@/types/integration-testing";
 
 interface PageHeaderProps {
   viewMode: ViewMode;
-  selectedRun: IntegrationTestResponse | null;
+  result: IntegrationTestResponse | null;
   apiHealthy: boolean | null;
   onGoBack: () => void;
   onToggleViewMode: () => void;
@@ -21,7 +21,7 @@ interface PageHeaderProps {
 
 export function PageHeader({
   viewMode,
-  selectedRun,
+  result,
   apiHealthy,
   onGoBack,
   onToggleViewMode,
@@ -29,7 +29,7 @@ export function PageHeader({
   return (
     <header className="flex items-center justify-between px-6 py-3 border-b border-border shrink-0">
       <div className="flex items-center gap-3">
-        {viewMode !== "list" && selectedRun && (
+        {viewMode !== "list" && result && (
           <Button variant="ghost" size="sm" onClick={onGoBack}>
             <ArrowLeft className="w-4 h-4 mr-2" />
             Back to the runs
@@ -45,7 +45,7 @@ export function PageHeader({
       <div className="flex items-center gap-3">
         <ApiStatusBadge apiHealthy={apiHealthy} />
 
-        {selectedRun && (
+        {result && (
           <Button variant="outline" size="sm" onClick={onToggleViewMode}>
             {viewMode === "visual" ? (
               <>

@@ -8,15 +8,11 @@ import {
   XCircle,
   Clock,
   Route,
-  Activity,
   Info,
   Shield,
 } from "lucide-react";
 import { mockStepToUnifiedStep } from "@/lib/tree-event-adapter";
-import type {
-  IntegrationTestResponse,
-  IntegrationTestRun,
-} from "@/types/integration-testing";
+import type { IntegrationTestResponse } from "@/types/integration-testing";
 import type { UnifiedExecutionStep } from "@/types/tree-events";
 import { formatDuration } from "./utils";
 import { SummaryHeader } from "./_components/SummaryHeader";
@@ -24,7 +20,7 @@ import { ExecutionStepsPanel } from "./_components/ExecutionStepsPanel";
 import { InsightsPanel } from "./_components/InsightsPanel";
 
 interface IntegrationTestResultsProps {
-  run: IntegrationTestResponse | IntegrationTestRun;
+  run: IntegrationTestResponse;
   onStepClick?: (step: UnifiedExecutionStep, index: number) => void;
   showPlaybackToggle?: boolean;
   onToggleVisualMode?: () => void;
@@ -85,13 +81,6 @@ export function IntegrationTestResults({
           <Badge className="bg-red-500/20 text-red-400 border-red-500/30">
             <XCircle className="w-3 h-3 mr-1" />
             Failed
-          </Badge>
-        );
-      case "running":
-        return (
-          <Badge className="bg-blue-500/20 text-blue-400 border-blue-500/30">
-            <Activity className="w-3 h-3 mr-1 animate-pulse" />
-            Running
           </Badge>
         );
       case "timeout":

@@ -14,6 +14,7 @@ const run = {
   status: "completed",
   duration_ms: 1200,
   steps: [],
+  summary: { successful_actions: 0, total_actions: 0 },
 } as unknown as IntegrationTestResponse;
 
 it("is the name of the workflow in the details", () => {

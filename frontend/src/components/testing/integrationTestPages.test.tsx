@@ -1,9 +1,9 @@
 /**
  * The two pages for integration tests share one list of runs. It says of each
- * run what the list of runs says, and a run has an address of its own.
+ * run what the list of runs says, and leads to the page of the run.
  */
 
-import { useMemo, type Ref } from "react";
+import type { Ref } from "react";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, renderWithQueries, RUN_ID } from "@/test/executionApiFixture";
 
 const push = vi.hoisted(() => vi.fn());
+const replace = vi.hoisted(() => vi.fn());
 const service = vi.hoisted(() => ({ run: vi.fn() }));
 /** The project that is loaded, and how its load goes. */
 const loaded = vi.hoisted(() => ({
@@ -27,7 +28,7 @@ vi.mock("@/services/service-factory", async () => ({
   },
 }));
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push }),
+  useRouter: () => ({ push, replace }),
   useParams: () => ({ projectId: "project-1" }),
   useSearchParams: () => new URLSearchParams(address.query),
 }));
@@ -61,24 +62,12 @@ vi.mock("@/hooks/automation/useWorkflows", () => ({
 vi.mock("@/hooks/use-project-loader", () => ({
   useProjectLoader: () => ({ isLoading: false, error: loaded.error }),
 }));
-vi.mock("@/services/integration-testing", async (original) => {
-  const actual =
-    await original<typeof import("@/services/integration-testing")>();
-  return {
-    ...actual,
-    useIntegrationTestingService: () => {
-      const real = actual.useIntegrationTestingService();
-      return useMemo(
-        () => ({
-          checkApiHealth: async () => true,
-          getIntegrationTestResult: (id: string) =>
-            real.getIntegrationTestResult(id),
-          runIntegrationTest: service.run,
-        }),
-        [real]
-      );
-    },
+vi.mock("@/services/integration-testing", () => {
+  const runner = {
+    checkApiHealth: async () => true,
+    runIntegrationTest: service.run,
   };
+  return { useIntegrationTestingService: () => runner };
 });
 vi.mock("@/components/testing/IntegrationTestResults", () => ({
   IntegrationTestResults: ({
@@ -99,6 +88,7 @@ import ProjectIntegrationPage from "@/app/(app)/projects/[projectId]/testing/int
 beforeEach(() => {
   api.reset();
   push.mockReset();
+  replace.mockReset();
   service.run.mockReset();
   service.run.mockResolvedValue({ workflow_name: "the test just run" });
   loaded.projectId = "project-1";
@@ -137,19 +127,13 @@ const card = async (name = "Order a book") =>
   );
 
 describe.each([
-  [
-    "/integration-testing",
-    IntegrationTestingPage,
-    `/integration-testing?project=project-1&run=${RUN_ID}`,
-    "/integration-testing?project=project-1",
-  ],
+  ["/integration-testing", IntegrationTestingPage, `/testing/runs/${RUN_ID}`],
   [
     "/projects/<projectId>/testing/integration",
     ProjectIntegrationPage,
-    `/projects/project-1/testing/integration?run=${RUN_ID}`,
-    "/projects/project-1/testing/integration",
+    `/projects/project-1/testing/runs/${RUN_ID}`,
   ],
-])("%s", (_path, Page, runHref, runsHref) => {
+])("%s", (_path, Page, runHref) => {
   it("counts the steps and the deficiencies of a run, without a percentage", async () => {
     record(
       {},
@@ -170,6 +154,15 @@ describe.each([
     );
     expect(run.getByText("Completed").className).toMatch(/red/);
     expect(document.body).not.toHaveTextContent(/%|Coverage|Success/);
+  });
+
+  it("has no grey text on its lighter cards", async () => {
+    record();
+    renderWithQueries(<Page />);
+
+    const row = (await screen.findByText("Order a book")).closest("li")!;
+    expect(row).toHaveClass("bg-muted");
+    expect(row.querySelector('[class*="text-muted-foreground"]')).toBeNull();
   });
 
   it("says of a run without a step that it has none", async () => {
@@ -215,7 +208,7 @@ describe.each([
     }
   );
 
-  it("opens a run by a link, and by a click on its card", async () => {
+  it("leads to the page of a run by a link, and by a click on its card", async () => {
     record({ duration_seconds: 65 });
     renderWithQueries(<Page />);
 
@@ -226,29 +219,22 @@ describe.each([
     expect(push).toHaveBeenCalledExactlyOnceWith(runHref);
   });
 
-  it("shows the run of its address", async () => {
-    record();
-    address.query = `run=${RUN_ID}`;
-    renderWithQueries(<Page />);
+  it.each([
+    ["", ""],
+    ["project=project-1&", "?project=project-1"],
+  ])(
+    "sends an old address of a run on to its page (%s)",
+    async (project, kept) => {
+      record();
+      address.query = `${project}run=${RUN_ID}`;
+      renderWithQueries(<Page />);
 
-    expect(
-      await screen.findByText("Result of Order a book")
-    ).toBeInTheDocument();
-  });
-
-  it("says that the run of its address could not be read, above the list", async () => {
-    record();
-    address.query = `run=${RUN_ID}`;
-    api.failsWith = (path) => (path.endsWith(RUN_ID) ? 500 : undefined);
-    renderWithQueries(<Page />);
-
-    expect(
-      await screen.findByText("Couldn’t load this run.")
-    ).toBeInTheDocument();
-    expect(
-      await screen.findByRole("link", { name: "Order a book" })
-    ).toBeInTheDocument();
-  });
+      expect(await screen.findByRole("status")).toHaveTextContent("Loading…");
+      expect(replace).toHaveBeenCalledExactlyOnceWith(runHref + kept);
+      expect(api.requests).toEqual([]);
+      expect(screen.queryByText("Test Run History")).not.toBeInTheDocument();
+    }
+  );
 
   it("does not call a list empty that could not be read", async () => {
     api.failsWith = () => 500;
@@ -299,48 +285,9 @@ describe.each([
     expect(push).not.toHaveBeenCalled();
   });
 
-  it("leads from the run of its address back to the runs", async () => {
-    record();
-    address.query = `run=${RUN_ID}`;
-    renderWithQueries(<Page />);
-    await screen.findByText("Result of Order a book");
-
-    await userEvent.click(
-      screen.getByRole("button", { name: "Back to the runs" })
-    );
-
-    expect(push).toHaveBeenCalledExactlyOnceWith(runsHref);
-  });
-
   describe("the focus", () => {
-    /** The page follows its address, as in a browser. */
-    function openWithAddress(query = "") {
-      address.query = query;
-      const { rerender } = renderWithQueries(<Page />);
-      push.mockImplementation((href: string) => {
-        address.query = href.split("?")[1] ?? "";
-        rerender(<Page />);
-      });
-    }
-    const list = () =>
-      screen.findByRole("heading", { name: "Test Run History" });
-    const back = () =>
-      userEvent.click(screen.getByRole("button", { name: "Back to the runs" }));
-
-    it("goes to the heading of a run that is opened, and back to the list", async () => {
-      record({ duration_seconds: 65 });
-      openWithAddress();
-      await userEvent.click(await screen.findByText("1m 5s"));
-
-      const result = await screen.findByText("Result of Order a book");
-      await waitFor(() => expect(result).toHaveFocus());
-
-      await back();
-      expect(await list()).toHaveFocus();
-    });
-
     it("goes back to the list from a test that was just run", async () => {
-      openWithAddress();
+      renderWithQueries(<Page />);
       const run = await screen.findByRole("button", { name: /Run.* Test/ });
       await waitFor(() => expect(run).toBeEnabled());
       await userEvent.click(run);
@@ -348,32 +295,19 @@ describe.each([
       // On the page of a project the button has not gone.
       expect(run.isConnected ? run : result).toHaveFocus();
 
-      await back();
-      expect(await list()).toHaveFocus();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Back to the runs" })
+      );
+      expect(
+        await screen.findByRole("heading", { name: "Test Run History" })
+      ).toHaveFocus();
     });
 
-    it("goes to the list when the run that was chosen cannot be read", async () => {
-      record({ duration_seconds: 65 });
-      openWithAddress();
-      const row = await screen.findByText("1m 5s");
-      api.failsWith = (path) => (path.endsWith(RUN_ID) ? 500 : undefined);
-      await userEvent.click(row);
-
-      await screen.findByText("Couldn’t load this run.");
-      await waitFor(async () => expect(await list()).toHaveFocus());
-
-      api.failsWith = () => undefined;
-      await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-
-      const result = await screen.findByText("Result of Order a book");
-      await waitFor(() => expect(result).toHaveFocus());
-    });
-
-    it("stays where it is when the page is opened with a run", async () => {
+    it("stays where it is when the page is opened", async () => {
       record();
-      openWithAddress(`run=${RUN_ID}`);
+      renderWithQueries(<Page />);
 
-      await screen.findByText("Result of Order a book");
+      await screen.findByText("Order a book");
       await act(async () => {});
       expect(document.body).toHaveFocus();
     });

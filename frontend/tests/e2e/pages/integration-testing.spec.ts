@@ -193,6 +193,9 @@ test.describe("Integration Testing Page", () => {
         .getByRole("listitem")
         .filter({ has: page.getByRole("link", { name, exact: true }) });
     await expect(row("Login Workflow")).toBeVisible({ timeout: 15000 });
+    await expect(
+      page.getByRole("link", { name: "Login Workflow", exact: true })
+    ).toHaveAttribute("href", "/testing/runs/run-1");
     await expect(row("Login Workflow")).toContainText("Completed");
     await expect(row("Login Workflow")).toContainText("0 failed of 12");
     await expect(row("Checkout Flow")).toContainText("Failed");

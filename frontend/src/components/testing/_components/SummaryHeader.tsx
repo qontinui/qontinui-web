@@ -11,11 +11,7 @@ import {
   Clock,
   Target,
 } from "lucide-react";
-import type {
-  IntegrationTestResponse,
-  IntegrationTestRun,
-  ExecutionStep,
-} from "@/types/integration-testing";
+import type { IntegrationTestResponse } from "@/types/integration-testing";
 import { resolveName } from "../utils";
 
 interface StatBadgeProps {
@@ -49,7 +45,7 @@ function StatBadge({ icon, label, value, color }: StatBadgeProps) {
 }
 
 interface SummaryHeaderProps {
-  run: IntegrationTestResponse | IntegrationTestRun;
+  run: IntegrationTestResponse;
   getStatusBadge: () => React.ReactNode;
   formatDuration: (ms: number) => string;
   showPlaybackToggle?: boolean;
@@ -108,14 +104,7 @@ export function SummaryHeader({
           <StatBadge
             icon={<Activity className="w-4 h-4" />}
             label="Actions"
-            value={
-              "summary" in run
-                ? `${run.summary.successful_actions}/${run.summary.total_actions}`
-                : String(
-                    run.steps.filter((s: ExecutionStep) => s.type === "action")
-                      .length
-                  )
-            }
+            value={`${run.summary.successful_actions}/${run.summary.total_actions}`}
             color="green"
           />
           <StatBadge

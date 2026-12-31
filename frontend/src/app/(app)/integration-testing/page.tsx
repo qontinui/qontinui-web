@@ -2,14 +2,17 @@
 
 export const dynamic = "force-dynamic";
 
+import { useSearchParams } from "next/navigation";
+
 import { IntegrationTestResults } from "@/components/testing/IntegrationTestResults";
 import { IntegrationTestControlPanel } from "@/components/testing/IntegrationTestControlPanel";
 import { IntegrationTestRunsList } from "@/components/testing/IntegrationTestRunsList";
-import { OpenedRunFailure } from "@/components/testing/OpenedRunFailure";
+import { globalPaths } from "@/components/testing/paths";
+import { RunHasItsPage } from "@/components/testing/RunHasItsPage";
 import { CHOOSE_PROJECT } from "@/components/testing/utils";
 import { VisualPlayback } from "@/components/testing/VisualPlayback";
 import { RequireProject } from "@/components/require-project";
-import { useActiveProjectId } from "@/hooks/use-active-project-id";
+import { useActiveProjectId, withProject } from "@/hooks/use-active-project-id";
 import { useIntegrationTestRuns } from "./_hooks/useIntegrationTestRuns";
 import { useNameMap } from "./_hooks/useNameMap";
 import { PageHeader } from "./_components/PageHeader";
@@ -19,6 +22,12 @@ import { EmptyState } from "./_components/EmptyState";
 
 export default function IntegrationTestingPage() {
   const projectId = useActiveProjectId();
+  const address = useSearchParams();
+  const run = address?.get("run");
+  if (run) {
+    const href = globalPaths(null).run(run);
+    return <RunHasItsPage href={withProject(href, address.get("project"))} />;
+  }
   // A test that was just run, and the choices for the next one, belong to one
   // project.
   return <IntegrationTesting key={projectId ?? ""} />;
@@ -34,27 +43,26 @@ function IntegrationTesting() {
     setSelectedWorkflowId,
     initialStatesOverride,
     setInitialStatesOverride,
-    opened,
+    justRun,
     runningTest,
     error,
     apiHealthy,
     runIntegrationTest,
     runRefusal,
-    goBackToList,
     dismissError,
   } = useIntegrationTestRuns();
 
   const nameMap = useNameMap();
-  const { selectedRun, viewMode, toggleViewMode } = opened;
+  const { result, viewMode, toggleViewMode } = justRun;
 
   return (
     <RequireProject pageName="Integration Testing">
       <div className="h-[calc(100vh-44px)] flex flex-col bg-background overflow-hidden">
         <PageHeader
           viewMode={viewMode}
-          selectedRun={selectedRun}
+          result={result}
           apiHealthy={apiHealthy}
-          onGoBack={goBackToList}
+          onGoBack={justRun.closeResult}
           onToggleViewMode={toggleViewMode}
         />
 
@@ -63,15 +71,7 @@ function IntegrationTesting() {
 
           {apiHealthy === false && viewMode === "list" && <ApiOfflineBanner />}
 
-          <OpenedRunFailure opened={opened} />
-
-          {opened.isOpening && (
-            <p role="status" className="py-12 text-center text-text-muted">
-              Loading…
-            </p>
-          )}
-
-          {viewMode === "list" && !opened.isOpening && (
+          {viewMode === "list" && (
             <div className="grid grid-cols-1 lg:grid-cols-[350px_1fr] gap-6">
               <div className="space-y-6">
                 <IntegrationTestControlPanel
@@ -94,11 +94,9 @@ function IntegrationTesting() {
                   <p>{CHOOSE_PROJECT}</p>
                 ) : (
                   <IntegrationTestRunsList
-                    headingRef={opened.listHeadingRef}
+                    headingRef={justRun.listHeadingRef}
                     projectId={activeProjectId}
-                    runHref={(run) =>
-                      `/integration-testing?${new URLSearchParams({ project: activeProjectId, run })}`
-                    }
+                    runHref={globalPaths(activeProjectId).run}
                     nothing={<EmptyState />}
                   />
                 )}
@@ -106,20 +104,20 @@ function IntegrationTesting() {
             </div>
           )}
 
-          {viewMode === "detail" && selectedRun && (
+          {viewMode === "detail" && result && (
             <IntegrationTestResults
-              run={selectedRun}
-              headingRef={opened.resultHeadingRef}
+              run={result}
+              headingRef={justRun.resultHeadingRef}
               showPlaybackToggle={true}
               onToggleVisualMode={toggleViewMode}
               nameMap={nameMap}
             />
           )}
 
-          {viewMode === "visual" && selectedRun && (
+          {viewMode === "visual" && result && (
             <VisualPlayback
-              run={selectedRun}
-              headingRef={opened.resultHeadingRef}
+              run={result}
+              headingRef={justRun.resultHeadingRef}
               onToggleVisualMode={toggleViewMode}
               nameMap={nameMap}
             />

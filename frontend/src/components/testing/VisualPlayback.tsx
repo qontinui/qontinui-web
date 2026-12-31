@@ -7,10 +7,7 @@ import { Button } from "@/components/ui/button";
 import { PlaybackControls } from "./PlaybackControls";
 import { ActionTimeline } from "./ActionTimeline";
 import { FileText, Layers } from "lucide-react";
-import type {
-  IntegrationTestResponse,
-  IntegrationTestRun,
-} from "@/types/integration-testing";
+import type { IntegrationTestResponse } from "@/types/integration-testing";
 import { usePlayback } from "./_hooks/usePlayback";
 import {
   ScreenshotWithOverlay,
@@ -20,7 +17,7 @@ import { StepDetails } from "./_components/StepDetailsCard";
 import { resolveName } from "./utils";
 
 interface VisualPlaybackProps {
-  run: IntegrationTestResponse | IntegrationTestRun;
+  run: IntegrationTestResponse;
   onToggleVisualMode?: () => void;
   nameMap?: Map<string, string>;
   headingRef?: Ref<HTMLHeadingElement>;

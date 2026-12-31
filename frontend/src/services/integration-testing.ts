@@ -5,7 +5,6 @@ import { useMemo } from "react";
 import { useRunnerTarget } from "@/contexts/active-runner-context";
 import { runnerRequest } from "@/lib/runner/api-client";
 import type { RunnerTarget } from "@/lib/runner/target";
-import { httpClient } from "@/services/service-factory";
 import type {
   IntegrationTestResponse,
   WorkflowConfig,
@@ -305,21 +304,6 @@ class IntegrationTestingService {
   }
 
   /**
-   * Get detailed results for a specific integration test run
-   *
-   * @param runId - The run ID
-   * @returns Full integration test result with all steps and insights
-   */
-  async getIntegrationTestResult(
-    runId: string
-  ): Promise<IntegrationTestResponse> {
-    const data = await httpClient.get<Record<string, unknown>>(
-      `/api/v1/execution/runs/${runId}`
-    );
-    return transformExecutionRunToIntegrationTest(data);
-  }
-
-  /**
    * Check if the runner is available
    *
    * @returns True if the runner is reachable
@@ -335,60 +319,6 @@ class IntegrationTestingService {
       return false;
     }
   }
-}
-
-/**
- * Transform a generic execution run detail to IntegrationTestResponse
- */
-function transformExecutionRunToIntegrationTest(
-  data: Record<string, unknown>
-): IntegrationTestResponse {
-  const workflowMetadata =
-    (data.workflow_metadata as Record<string, unknown>) ?? {};
-  const stats = (data.stats as Record<string, unknown>) ?? {};
-  const coverage = (data.coverage as Record<string, unknown>) ?? {};
-
-  return {
-    run_id: data.id as string,
-    project_id: data.project_id as string,
-    workflow_id: (workflowMetadata.workflow_id as string) ?? "",
-    workflow_name:
-      (workflowMetadata.workflow_name as string) ?? (data.run_name as string),
-    status: data.status as "completed" | "failed" | "timeout",
-    started_at: data.started_at as string,
-    ended_at: data.ended_at as string,
-    duration_ms: data.duration_seconds
-      ? (data.duration_seconds as number) * 1000
-      : 0,
-    initial_states: (workflowMetadata.initial_state_ids as string[]) ?? [],
-    final_states: (data.final_states as string[]) ?? [],
-    steps: (data.steps as IntegrationTestResponse["steps"]) ?? [],
-    coverage_data: {
-      states_covered: (coverage.states_covered as number) ?? 0,
-      total_states: (coverage.states_total as number) ?? 0,
-      transitions_covered: (coverage.transitions_covered as number) ?? 0,
-      total_transitions: (coverage.transitions_total as number) ?? 0,
-      coverage_percentage: (coverage.coverage_percentage as number) ?? 0,
-    },
-    stochasticity_warnings:
-      (data.stochasticity_warnings as IntegrationTestResponse["stochasticity_warnings"]) ??
-      [],
-    coverage_gaps:
-      (data.coverage_gaps as IntegrationTestResponse["coverage_gaps"]) ?? [],
-    reliability_insights:
-      (data.reliability_insights as IntegrationTestResponse["reliability_insights"]) ??
-      [],
-    summary: {
-      total_steps: (data.steps as unknown[])?.length ?? 0,
-      total_actions: (stats.total_actions as number) ?? 0,
-      successful_actions: (stats.successful_actions as number) ?? 0,
-      failed_actions: (stats.failed_actions as number) ?? 0,
-      states_visited: (stats.unique_states_visited as number) ?? 0,
-      transitions_executed: (coverage.transitions_covered as number) ?? 0,
-      avg_action_duration_ms: 0,
-      low_confidence_actions: 0,
-    },
-  };
 }
 
 /** An IntegrationTestingService bound to one runner target. */

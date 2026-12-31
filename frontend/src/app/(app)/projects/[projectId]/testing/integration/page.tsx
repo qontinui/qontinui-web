@@ -3,16 +3,18 @@
 export const dynamic = "force-dynamic";
 
 import { useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { IntegrationTestResults } from "@/components/testing/IntegrationTestResults";
 import { IntegrationTestRunsList } from "@/components/testing/IntegrationTestRunsList";
-import { OpenedRunFailure } from "@/components/testing/OpenedRunFailure";
+import { projectPaths } from "@/components/testing/paths";
+import { RunHasItsPage } from "@/components/testing/RunHasItsPage";
 import { VisualPlayback } from "@/components/testing/VisualPlayback";
-import { useOpenedIntegrationTest } from "@/components/testing/_hooks/useOpenedIntegrationTest";
+import { useTestJustRun } from "@/components/testing/_hooks/useTestJustRun";
+import { withProject } from "@/hooks/use-active-project-id";
 import { testingKeys } from "@/hooks/useTesting";
 import { useIntegrationTestingService } from "@/services/integration-testing";
 import { useNewWorkRefusal } from "@/contexts/active-runner-context";
@@ -29,16 +31,23 @@ import {
 import type { WorkflowConfig } from "@/types/integration-testing";
 
 export default function IntegrationTestPage() {
+  const { projectId } = useParams<{ projectId: string }>();
+  const address = useSearchParams();
+  const run = address?.get("run");
+  if (run) {
+    const href = projectPaths(projectId).run(run);
+    return <RunHasItsPage href={withProject(href, address.get("project"))} />;
+  }
+  return <IntegrationTesting projectId={projectId} />;
+}
+
+function IntegrationTesting({ projectId }: { projectId: string }) {
   const integrationTestingService = useIntegrationTestingService();
   // Running an integration test is NEW work.
   const newWorkRefusal = useNewWorkRefusal();
-  const params = useParams();
-  const projectId = params.projectId as string;
-
-  const router = useRouter();
   const queryClient = useQueryClient();
-  const opened = useOpenedIntegrationTest();
-  const { selectedRun, viewMode, toggleViewMode } = opened;
+  const justRun = useTestJustRun();
+  const { result, viewMode, toggleViewMode } = justRun;
 
   const [runningTest, setRunningTest] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,7 +78,7 @@ export default function IntegrationTestPage() {
     try {
       setRunningTest(true);
       setError(null);
-      const result = await integrationTestingService.runIntegrationTest(
+      const answer = await integrationTestingService.runIntegrationTest(
         projectId,
         mockWorkflowConfig,
         {
@@ -77,7 +86,7 @@ export default function IntegrationTestPage() {
           record_screenshots: true,
         }
       );
-      opened.showResult(result);
+      justRun.showResult(answer);
       void queryClient.invalidateQueries({ queryKey: testingKeys.runs() });
     } catch (err) {
       console.error("Failed to run integration test:", err);
@@ -89,19 +98,12 @@ export default function IntegrationTestPage() {
     }
   };
 
-  const goBackToRuns = () => {
-    opened.closeResult();
-    if (opened.runId !== null) {
-      router.push(`/projects/${projectId}/testing/integration`);
-    }
-  };
-
   return (
     <div className="h-[calc(100vh-44px)] flex flex-col bg-background overflow-hidden">
       <header className="flex items-center justify-between px-6 py-3 border-b border-border shrink-0">
         <div className="flex items-center gap-3">
-          {selectedRun && (
-            <Button variant="ghost" size="sm" onClick={goBackToRuns}>
+          {result && (
+            <Button variant="ghost" size="sm" onClick={justRun.closeResult}>
               <ArrowLeft className="w-4 h-4 mr-2" />
               Back to the runs
             </Button>
@@ -136,7 +138,7 @@ export default function IntegrationTestPage() {
             </Badge>
           )}
 
-          {selectedRun && (
+          {result && (
             <Button variant="outline" size="sm" onClick={toggleViewMode}>
               {viewMode === "visual" ? (
                 <>
@@ -216,15 +218,7 @@ export default function IntegrationTestPage() {
           </Card>
         )}
 
-        <OpenedRunFailure opened={opened} />
-
-        {opened.isOpening && (
-          <p role="status" className="py-12 text-center text-text-muted">
-            Loading…
-          </p>
-        )}
-
-        {viewMode === "list" && !opened.isOpening && (
+        {viewMode === "list" && (
           <>
             <div className="mb-6">
               <p className="text-sm text-muted-foreground">
@@ -234,11 +228,9 @@ export default function IntegrationTestPage() {
             </div>
 
             <IntegrationTestRunsList
-              headingRef={opened.listHeadingRef}
+              headingRef={justRun.listHeadingRef}
               projectId={projectId}
-              runHref={(run) =>
-                `/projects/${projectId}/testing/integration?${new URLSearchParams({ run })}`
-              }
+              runHref={projectPaths(projectId).run}
               nothing={
                 <EmptyState
                   onRunTest={runIntegrationTest}
@@ -251,19 +243,19 @@ export default function IntegrationTestPage() {
           </>
         )}
 
-        {viewMode === "detail" && selectedRun && (
+        {viewMode === "detail" && result && (
           <IntegrationTestResults
-            run={selectedRun}
-            headingRef={opened.resultHeadingRef}
+            run={result}
+            headingRef={justRun.resultHeadingRef}
             showPlaybackToggle={true}
             onToggleVisualMode={toggleViewMode}
           />
         )}
 
-        {viewMode === "visual" && selectedRun && (
+        {viewMode === "visual" && result && (
           <VisualPlayback
-            run={selectedRun}
-            headingRef={opened.resultHeadingRef}
+            run={result}
+            headingRef={justRun.resultHeadingRef}
             onToggleVisualMode={toggleViewMode}
           />
         )}

@@ -28,7 +28,7 @@ const RUNS_PER_PAGE = 20;
 
 interface IntegrationTestRunsListProps {
   projectId: string;
-  /** The address that shows one run on the page this list stands on. */
+  /** The page of a run, in the set of pages that this list belongs to. */
   runHref: (runId: string) => string;
   /** Said when the project has no run. */
   nothing: ReactNode;
@@ -123,7 +123,7 @@ function RunCard({ run, href }: { run: ListedTestRun; href: string }) {
         <RunStatusBadge
           verdict={runVerdict({ ...run, failed_steps: run.steps.failed })}
         />
-        <span className="text-muted-foreground">
+        <span className="text-text-secondary">
           {RUN_TYPE_WORDS[run.run_type]}
         </span>
         {isSimulated(run.execution_mode) && (
@@ -131,7 +131,7 @@ function RunCard({ run, href }: { run: ListedTestRun; href: string }) {
         )}
       </div>
       <div className="flex flex-wrap gap-x-6 gap-y-1">
-        <span className="text-muted-foreground">
+        <span className="text-text-secondary">
           {formatRunTime(run.start_time)}
         </span>
         <span>{formatRunDuration(run.duration_seconds)}</span>

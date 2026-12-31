@@ -54,27 +54,6 @@ export interface CoverageReport {
 // =============================================================================
 
 /**
- * Full integration test run result with detailed execution steps
- */
-export interface IntegrationTestRun {
-  id: string;
-  workflow_id: string;
-  workflow_name: string;
-  run_type: "integration_test";
-  status: "pending" | "running" | "completed" | "failed";
-  started_at: string;
-  ended_at: string | null;
-  duration_ms: number;
-  initial_states: string[];
-  final_states: string[];
-  steps: ExecutionStep[];
-  coverage_data: CoverageData;
-  stochasticity_warnings: StochasticityWarning[];
-  coverage_gaps: CoverageGap[];
-  reliability_insights: ReliabilityInsight[];
-}
-
-/**
  * Coverage data summary for the test run
  */
 export interface CoverageData {

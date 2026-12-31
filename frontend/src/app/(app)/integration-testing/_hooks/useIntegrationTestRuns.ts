@@ -1,8 +1,7 @@
 import { useEffect, useState, useCallback } from "react";
-import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { useOpenedIntegrationTest } from "@/components/testing/_hooks/useOpenedIntegrationTest";
-import { useActiveProjectId, withProject } from "@/hooks/use-active-project-id";
+import { useTestJustRun } from "@/components/testing/_hooks/useTestJustRun";
+import { useActiveProjectId } from "@/hooks/use-active-project-id";
 import { testingKeys } from "@/hooks/useTesting";
 import { createLogger } from "@/lib/logger";
 
@@ -19,10 +18,9 @@ export function useIntegrationTestRuns() {
   const integrationTestingService = useIntegrationTestingService();
   // Running an integration test is NEW work.
   const newWorkRefusal = useNewWorkRefusal();
-  const router = useRouter();
   const queryClient = useQueryClient();
   const activeProjectId = useActiveProjectId();
-  const opened = useOpenedIntegrationTest();
+  const justRun = useTestJustRun();
   const { projectId } = useProject();
   const { workflows } = useWorkflows();
   const states = useAutomationStore((s) => s.states);
@@ -154,7 +152,7 @@ export function useIntegrationTestRuns() {
         }
       );
       log.debug("Integration test result:", result);
-      opened.showResult(result);
+      justRun.showResult(result);
       void queryClient.invalidateQueries({ queryKey: testingKeys.runs() });
     } catch (err) {
       console.error("Failed to run integration test:", err);
@@ -163,13 +161,6 @@ export function useIntegrationTestRuns() {
       );
     } finally {
       setRunningTest(false);
-    }
-  };
-
-  const goBackToList = () => {
-    opened.closeResult();
-    if (opened.runId !== null) {
-      router.push(withProject("/integration-testing", activeProjectId));
     }
   };
 
@@ -185,14 +176,13 @@ export function useIntegrationTestRuns() {
     setSelectedWorkflowId,
     initialStatesOverride,
     setInitialStatesOverride,
-    opened,
+    justRun,
     runningTest,
     error,
     apiHealthy,
     runIntegrationTest,
     /** Why no test may start right now (null = allowed). */
     runRefusal,
-    goBackToList,
     dismissError,
   };
 }
