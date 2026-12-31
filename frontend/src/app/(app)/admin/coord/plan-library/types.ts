@@ -397,6 +397,11 @@ export interface PlanCandidateResponse extends BoundedReadMeta {
   work_unit_population_state: WorkUnitPopulationState;
   work_unit_population_reason: string | null;
   /**
+   * Seconds since coord's work-unit list was read for this answer. Requests
+   * from one caller share a read for a short time. `null`: it was not read.
+   */
+  work_unit_population_age_s: number | null;
+  /**
    * The whole corpus's health — the same block every list page carries.
    * `null` when it could not be read (report-only here): UNKNOWN, not healthy.
    */

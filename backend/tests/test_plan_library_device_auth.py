@@ -139,6 +139,14 @@ def _build_app(*, db_session: AsyncSession, cognito_user=None) -> FastAPI:
     return app
 
 
+@pytest.fixture(autouse=True)
+def _fresh_population_cache():
+    """The coord walk outlives a request, so no test may meet another's."""
+    coord_probe._unit_population_cache.clear()
+    yield
+    coord_probe._unit_population_cache.clear()
+
+
 @pytest_asyncio.fixture()
 async def device_owner(async_db_session: AsyncSession):
     """The operator a device token resolves to, with a personal org."""
