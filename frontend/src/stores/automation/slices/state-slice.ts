@@ -108,25 +108,6 @@ export const createStateSlice: StateCreator<
     get().triggerSave();
   },
 
-  batchUpdateStateMonitors: (stateIds, monitors) => {
-    projectLogger.info("StateSlice", "batchUpdateStateMonitors", {
-      stateIds,
-      monitors,
-    });
-    set((state) => {
-      stateIds.forEach((stateId) => {
-        const stateObj = state.states.find((s) => s.id === stateId);
-        if (stateObj) {
-          // Update monitors on all state images
-          stateObj.stateImages.forEach((img) => {
-            img.monitors = monitors;
-          });
-        }
-      });
-    });
-    get().triggerSave();
-  },
-
   // Action history updates
   updateStateImageActionHistory: (stateId, imageId, actionHistory) => {
     projectLogger.debug("StateSlice", "updateStateImageActionHistory", {

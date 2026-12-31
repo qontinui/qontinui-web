@@ -204,13 +204,24 @@ export function useBatchMonitorSettings(
     }
 
     try {
-      const updates = Array.from(modifiedStates).map(async (stateId) => {
+      // One call for all states that get the same monitors, so that the user is
+      // told once what became of their search regions
+      const statesByMonitors = new Map<string, string[]>();
+      modifiedStates.forEach((stateId) => {
         const monitors = stateMonitors[stateId];
         if (monitors && monitors.length > 0) {
-          await onApplyMonitors([stateId], monitors);
+          const key = JSON.stringify(monitors);
+          statesByMonitors.set(key, [
+            ...(statesByMonitors.get(key) || []),
+            stateId,
+          ]);
         }
       });
-      await Promise.all(updates);
+      await Promise.all(
+        Array.from(statesByMonitors, ([monitors, stateIds]) =>
+          onApplyMonitors(stateIds, JSON.parse(monitors) as number[])
+        )
+      );
 
       toast.success(
         `Updated monitor settings for ${modifiedStates.size} state(s)`

@@ -16,6 +16,7 @@ interface UseScreenshotCaptureOptions {
     size: number;
     uploadedAt: Date;
     projectName: string;
+    monitors?: number[];
   }) => void;
   setSelectedScreenshot: (s: Screenshot | null) => void;
   setUploadingFiles: React.Dispatch<React.SetStateAction<UploadingImage[]>>;
@@ -141,6 +142,7 @@ export function useScreenshotCapture({
         size: result.file_size,
         uploadedAt: new Date(result.created_at),
         projectName: projectName,
+        ...(monitorIndex !== null ? { monitors: [monitorIndex] } : {}),
       };
 
       addScreenshot(screenshot);
@@ -159,6 +161,7 @@ export function useScreenshotCapture({
           associatedStates: [],
           regions: [],
           locations: [],
+          monitors: screenshot.monitors,
         });
       };
       img.src = screenshot.url;

@@ -173,8 +173,7 @@ export function MonitorSelector({
 
       {onAllMonitors && (
         <div className="text-xs text-text-muted font-mono text-center">
-          Uses all displays. If you select one display, set the search regions
-          again: they are then relative to that display.
+          Uses all displays.
         </div>
       )}
 

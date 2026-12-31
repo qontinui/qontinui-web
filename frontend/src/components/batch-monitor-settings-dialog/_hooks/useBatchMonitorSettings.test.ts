@@ -17,3 +17,25 @@ it("does not add a monitor to a state on all monitors", () => {
 
   expect(result.current.stateMonitors.s).toEqual([-1]);
 });
+
+it("applies the same monitors to all their states in one call", async () => {
+  const states = ["a", "b", "c"].map((id) => ({
+    id,
+    stateImages: [{ monitors: [0] }],
+  })) as State[];
+  const onApply = vi.fn().mockResolvedValue(undefined);
+  const { result } = renderHook(() =>
+    useBatchMonitorSettings(true, states, onApply, vi.fn())
+  );
+  act(() => {
+    result.current.handleStateMonitorsChange("a", [1]);
+    result.current.handleStateMonitorsChange("b", [0, 1]);
+    result.current.handleStateMonitorsChange("c", [1]);
+  });
+  await act(() => result.current.handleApply());
+
+  expect(onApply.mock.calls).toEqual([
+    [["a", "c"], [1]],
+    [["b"], [0, 1]],
+  ]);
+});

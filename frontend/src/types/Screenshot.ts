@@ -12,6 +12,7 @@ export interface Screenshot {
   associatedStates: string[]; // state IDs
   regions: ScreenshotRegion[];
   locations: ScreenshotLocation[];
+  monitors?: number[]; // The monitor it was captured on; not known for an uploaded file
 }
 
 export interface ScreenshotRegion {

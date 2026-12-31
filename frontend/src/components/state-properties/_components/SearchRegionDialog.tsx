@@ -2,6 +2,9 @@
 
 import { Button } from "@/components/ui/button";
 import { Link2 } from "lucide-react";
+import { toast } from "sonner";
+import { useKnownMonitors } from "@/hooks/useKnownMonitors";
+import { convertFrame, isOnMonitors } from "@/lib/extraction-placement";
 import type { State, StateImage } from "@/stores/automation";
 
 export interface SearchRegionDialogProps {
@@ -22,6 +25,8 @@ export function SearchRegionDialog({
   setShowAddSearchRegionDialog,
   updateStateImage,
 }: SearchRegionDialogProps) {
+  const knownMonitors = useKnownMonitors();
+
   return (
     <div
       className="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
@@ -82,11 +87,43 @@ export function SearchRegionDialog({
                   onClick={() => {
                     if (!stateImage) return;
 
+                    // A StateRegion is relative to its own first monitor, a
+                    // search region to that of the StateImage. A linked one is
+                    // wherever its image is found.
+                    const place = region.referenceImageId
+                      ? region
+                      : convertFrame(
+                          region,
+                          region.monitors,
+                          stateImage.monitors,
+                          knownMonitors
+                        );
+                    if (!place) {
+                      toast.error(`"${region.name}" was not added`, {
+                        description:
+                          "It is set on another display than the StateImage, " +
+                          "and it is not known where the displays are. " +
+                          "Connect the runner and add it again.",
+                      });
+                      return;
+                    }
+                    if (
+                      !region.referenceImageId &&
+                      !isOnMonitors(place, stateImage.monitors, knownMonitors)
+                    ) {
+                      toast.error(`"${region.name}" was not added`, {
+                        description:
+                          "It is not on a display of the StateImage, so " +
+                          "nothing would be found there.",
+                      });
+                      return;
+                    }
+
                     const newSearchRegion = {
                       id: region.id,
                       name: region.name,
-                      x: region.x,
-                      y: region.y,
+                      x: place.x,
+                      y: place.y,
                       width: region.width,
                       height: region.height,
                       referenceImageId: region.referenceImageId,

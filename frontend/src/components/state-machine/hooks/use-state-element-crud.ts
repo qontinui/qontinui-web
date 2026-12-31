@@ -14,6 +14,12 @@ import type {
   StateImage,
   Pattern,
 } from "@/hooks/automation";
+import { useKnownMonitors } from "@/hooks/useKnownMonitors";
+import {
+  assignMonitors,
+  noRegionChanges,
+  reportRegionChanges,
+} from "@/lib/state-image-monitors";
 
 interface UseStateElementCrudOptions {
   selectedNode: string | null;
@@ -28,6 +34,8 @@ export function useStateElementCrud({
   updateSelectedState,
   updateState,
 }: UseStateElementCrudOptions) {
+  const knownMonitors = useKnownMonitors();
+
   // ========================================================================
   // StateImage management
   // ========================================================================
@@ -68,13 +76,19 @@ export function useStateElementCrud({
       if (!currentState || !currentState.stateImages) return;
 
       const updatedStateImages = [...currentState.stateImages];
-      updatedStateImages[index] = {
+      const { monitors, ...otherUpdates } = updates;
+      const updated = {
         ...updatedStateImages[index],
-        ...updates,
+        ...otherUpdates,
       } as StateImage;
+      const changes = noRegionChanges();
+      updatedStateImages[index] = monitors
+        ? assignMonitors(updated, monitors, knownMonitors, changes)
+        : updated;
       updateSelectedState({ stateImages: updatedStateImages });
+      reportRegionChanges(changes);
     },
-    [selectedNode, states, updateSelectedState]
+    [selectedNode, states, updateSelectedState, knownMonitors]
   );
 
   const removeStateImage = useCallback(
