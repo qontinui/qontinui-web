@@ -14,19 +14,14 @@ import {
   RUN_ID,
 } from "@/test/executionApiFixture";
 
-const tree = vi.hoisted(() => ({ read: vi.fn(), events: vi.fn() }));
+const tree = vi.hoisted(() => ({ read: vi.fn() }));
 
 vi.mock("@/services/service-factory", async () => ({
   ...(await import("@/test/executionApiFixture")),
   httpClient: {
-    get: (url: string) => api.get(url),
+    get: (url: string) =>
+      url.endsWith("/tree") ? tree.read(url) : api.get(url),
     fetch: async (url: string) => Response.json(await api.get(url)),
-  },
-}));
-vi.mock("@/lib/api-client", () => ({
-  apiClient: {
-    getExecutionTree: tree.read,
-    listTreeEvents: tree.events,
   },
 }));
 /** Next's own `useSearchParams` follows `history.replaceState`, too. */
@@ -118,8 +113,6 @@ beforeEach(() => {
   api.reset();
   api.automations = [automation("flow-1", "Order import")];
   tree.read.mockReset();
-  tree.events.mockReset();
-  tree.events.mockResolvedValue({ events: [] });
   tree.read.mockResolvedValue({
     run_id: RUN_ID,
     root_nodes: [],
@@ -283,7 +276,109 @@ it("shows neither the run nor the automation of the old project when another one
   expect(inAddress()).toEqual({ project: "project-2" });
 });
 
+it("asks to select a workflow only when there is one", async () => {
+  const first = /^Select a workflow first$/;
+  let answer = () => {};
+  api.waitsFor = () => new Promise((resolve) => (answer = resolve));
+  api.failsWith = () => 500;
+  open();
+  await act(async () => {});
+  expect(screen.queryByText(first)).not.toBeInTheDocument();
+  answer();
+  await screen.findByText("Couldn’t load the workflows.");
+  expect(screen.queryByText(first)).not.toBeInTheDocument();
+
+  api.waitsFor = () => undefined;
+  api.failsWith = () => undefined;
+  api.automations = [];
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await screen.findByText("No workflows with execution history found");
+  expect(screen.queryByText(first)).not.toBeInTheDocument();
+});
+
+it("asks to select a workflow when none is chosen", async () => {
+  open();
+
+  await selector(0);
+  expect(screen.getByText("Select a workflow first")).toBeInTheDocument();
+});
+
+describe("the focus", () => {
+  const heading = () => screen.findByRole("heading", { name: /^Run ID:/ });
+
+  it("goes to the heading of a run that is chosen, and back to the choice", async () => {
+    api.record({ workflow_metadata: workflow("flow-1", "Order import") });
+    open("?workflow=flow-1");
+    await userEvent.click(await selector(1));
+    await userEvent.click(await screen.findByRole("option"));
+
+    expect(await heading()).toHaveFocus();
+
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+
+    expect(
+      await screen.findByRole("combobox", { name: "Execution Run" })
+    ).toHaveFocus();
+  });
+
+  it("goes back to the choice of workflows from a run opened by address", async () => {
+    api.record();
+    open(`?runId=${RUN_ID}`);
+    await heading();
+    expect(document.body).toHaveFocus();
+
+    // The workflows are not read yet.
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+
+    await waitFor(() =>
+      expect(screen.getByText("Select Execution Run")).toHaveFocus()
+    );
+  });
+});
+
 describe("the run that is opened", () => {
+  const step = (name: string) => ({
+    id: name,
+    node_type: "action",
+    name,
+    timestamp: 1,
+    duration: 5,
+    status: "success",
+    metadata: {},
+    children: [],
+    is_expanded: false,
+    level: 0,
+  });
+  const goTo = (runId: string) =>
+    act(() =>
+      window.history.replaceState({}, "", `/execution-history?runId=${runId}`)
+    );
+
+  it("starts with its steps folded, whatever was open in another one", async () => {
+    api.record();
+    api.record({ id: OTHER_RUN_ID });
+    tree.read.mockImplementation(async (url: string) => ({
+      run_id: url,
+      root_nodes: [step(url.includes(RUN_ID) ? "Step of one" : "Step of two")],
+      initial_state_ids: [],
+    }));
+    const isOpen = (name: string) =>
+      screen
+        .getAllByText(name)[0]!
+        .closest("[aria-expanded]")!
+        .getAttribute("aria-expanded");
+    open(`?runId=${RUN_ID}`);
+    await screen.findAllByText("Step of one");
+    goTo(OTHER_RUN_ID);
+    await userEvent.click((await screen.findAllByText("Step of two"))[0]!);
+    expect(isOpen("Step of two")).toBe("true");
+
+    // This one is still known, so it is there at once.
+    goTo(RUN_ID);
+
+    expect(isOpen("Step of one")).toBe("false");
+  });
+
   const STOPPED = [
     ["cancelled", "Cancelled", "Stopped by the user after step 3 of 12."],
     ["timeout", "Timed out", "No end was reported."],
@@ -346,15 +441,92 @@ describe("the run that is opened", () => {
     }
   );
 
-  it("is loading until both of its reads have ended", async () => {
+  it("keeps the focus on Refresh, which waits until both reads have ended", async () => {
     api.record();
     tree.read.mockReturnValue(new Promise(() => {}));
     open(`?runId=${RUN_ID}`);
     await screen.findByText("Completed");
-    await act(async () => {});
+    const refresh = screen.getByRole("button", { name: "Refresh" });
 
-    expect(tree.events).toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
+    await userEvent.click(refresh);
+
+    expect(refresh).toHaveAttribute("aria-disabled", "true");
+    expect(refresh).toHaveFocus();
+    expect(tree.read).toHaveBeenCalledTimes(1);
+  });
+
+  it("is read again, with its steps, on Refresh", async () => {
+    api.record();
+    open(`?runId=${RUN_ID}`);
+    await screen.findByText("No Execution Steps");
+    const refresh = screen.getByRole("button", { name: "Refresh" });
+    await waitFor(() =>
+      expect(refresh).toHaveAttribute("aria-disabled", "false")
+    );
+    const before = api.requests.length;
+
+    await userEvent.click(refresh);
+
+    await waitFor(() => expect(tree.read).toHaveBeenCalledTimes(2));
+    expect(api.requests).toHaveLength(before + 1);
+  });
+
+  describe("and cannot be read, and neither can its steps", () => {
+    const RUN = "Couldn’t load this run.";
+    const STEPS = "Couldn’t load the steps of this run.";
+    const messages = () =>
+      screen.queryAllByText(/^Couldn’t load/).map((text) => text.textContent);
+
+    beforeEach(() => {
+      api.record();
+      api.failsWith = () => 500;
+      tree.read.mockRejectedValue(new Error("no tree"));
+    });
+
+    it("says it once, when both reads have ended", async () => {
+      let answer = () => {};
+      api.waitsFor = () => new Promise((resolve) => (answer = resolve));
+      open(`?runId=${RUN_ID}`);
+      await waitFor(() => expect(tree.read).toHaveBeenCalled());
+      await act(async () => {});
+      expect(messages()).toEqual([]);
+
+      answer();
+
+      await screen.findByText(RUN);
+      expect(messages()).toEqual([RUN]);
+    });
+
+    it("reads both again with one press, and then moves the focus on", async () => {
+      open(`?runId=${RUN_ID}`);
+      const again = await screen.findByRole("button", { name: "Try again" });
+      api.failsWith = () => undefined;
+      tree.read.mockResolvedValue({
+        run_id: RUN_ID,
+        root_nodes: [],
+        initial_state_ids: [],
+      });
+
+      await userEvent.click(again);
+
+      expect(await screen.findByText("No Execution Steps")).toBeInTheDocument();
+      expect(screen.getByText("Completed")).toBeInTheDocument();
+      expect(messages()).toEqual([]);
+      expect(screen.getByRole("heading", { name: /^Run ID:/ })).toHaveFocus();
+    });
+
+    it("keeps the focus on the button while its steps still fail", async () => {
+      open(`?runId=${RUN_ID}`);
+      const again = await screen.findByRole("button", { name: "Try again" });
+      api.failsWith = () => undefined;
+
+      await userEvent.click(again);
+
+      expect(await screen.findByText(STEPS)).toBeInTheDocument();
+      expect(messages()).toEqual([STEPS]);
+      expect(screen.getByRole("button", { name: "Try again" })).toBe(again);
+      expect(again).toHaveFocus();
+    });
   });
 
   it("keeps the message and the focus until the next try has worked", async () => {
@@ -373,13 +545,15 @@ describe("the run that is opened", () => {
     expect(again).toHaveFocus();
     expect(again).toHaveTextContent("Trying again…");
 
-    await act(async () => answer({ run_id: RUN_ID, root_nodes: [] }));
-    expect(
-      screen.queryByText("Couldn’t load the steps of this run.")
-    ).not.toBeInTheDocument();
+    answer({ run_id: RUN_ID, root_nodes: [], initial_state_ids: [] });
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Couldn’t load the steps of this run.")
+      ).not.toBeInTheDocument()
+    );
   });
 
-  it("says so when only its events cannot be read, and tries again", async () => {
+  it("says so when only its steps cannot be read, and tries again", async () => {
     api.record({ status: "cancelled", error_message: "Stopped by the user." });
     tree.read.mockRejectedValueOnce(new Error("no tree"));
     open(`?runId=${RUN_ID}`);

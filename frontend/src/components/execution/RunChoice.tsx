@@ -130,9 +130,11 @@ export function RunChoice({
             onRunChange={onRunChange}
           />
         ) : (
-          <div className="text-sm text-muted-foreground py-2">
-            Select a workflow first
-          </div>
+          !!automations?.length && (
+            <div className="text-sm text-muted-foreground py-2">
+              Select a workflow first
+            </div>
+          )
         )}
       </div>
     </div>

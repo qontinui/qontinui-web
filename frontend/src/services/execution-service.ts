@@ -379,6 +379,8 @@ export interface ExecutionTreeResponse {
   status: string;
   duration_ms: number | null;
   initial_state_ids: string[];
+  /** The name of each state by its id. */
+  state_name_map?: Record<string, string>;
 }
 
 /**
@@ -413,7 +415,7 @@ export async function listTreeEvents(
 export async function getExecutionTree(
   runId: string
 ): Promise<ExecutionTreeResponse> {
-  return fetchWithAuth(`/api/v1/execution/runs/${runId}/tree`);
+  return httpClient.get(`/api/v1/execution/runs/${runId}/tree`);
 }
 
 // =============================================================================

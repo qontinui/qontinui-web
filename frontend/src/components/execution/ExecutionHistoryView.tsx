@@ -3,20 +3,24 @@
 /**
  * ExecutionHistoryView
  *
- * Displays historical execution data for a specific run using TreeEvents.
+ * Displays historical execution data for a specific run.
  * This component fetches data from the REST API and displays it using
  * the shared TreeExecutionResults component.
  */
 
-import { useRef } from "react";
+import type { RefObject } from "react";
+import { useIsFetching } from "@tanstack/react-query";
 
-import { LoadFailureWithRetry } from "@/components/overview/LoadFailureWithRetry";
 import { RunLoadFailure } from "@/components/testing/RunLoadFailure";
 import { Explanation, listedReason } from "@/components/testing/RunOutcome";
 import { RunStatusBadge } from "@/components/testing/RunStatusBadge";
 import { runVerdict } from "@/components/testing/utils";
-import { useExecutionRun } from "@/hooks/useExecution";
-import { useTreeEvents } from "@/hooks/useTreeEvents";
+import {
+  executionKeys,
+  useExecutionRun,
+  useExecutionTree,
+} from "@/hooks/useExecution";
+import type { ExecutionTreeNode } from "@/services/execution-service";
 import { TreeExecutionResults } from "@/components/shared/TreeExecutionResults";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -34,6 +38,8 @@ interface ExecutionHistoryViewProps {
   showBackButton?: boolean;
   /** Map of state/element IDs to display names */
   nameMap?: Map<string, string>;
+  /** The heading, for a caller that moves the focus to it. */
+  headingRef: RefObject<HTMLHeadingElement | null>;
 }
 
 /** Stands here until the steps are read. */
@@ -80,23 +86,8 @@ function StepsSkeleton() {
 /**
  * Convert API display nodes to the format expected by TreeExecutionResults
  */
-interface ApiNode {
-  id: string;
-  node_type: string;
-  name: string;
-  timestamp: number;
-  end_timestamp?: number | null;
-  duration?: number | null;
-  status: string;
-  metadata: Record<string, unknown>;
-  error?: string | null;
-  children: unknown[];
-  is_expanded: boolean;
-  level: number;
-}
-
-function convertApiNodes(apiNodes: ApiNode[]): DisplayNode[] {
-  function convert(node: ApiNode): DisplayNode {
+function convertApiNodes(apiNodes: ExecutionTreeNode[]): DisplayNode[] {
+  function convert(node: ExecutionTreeNode): DisplayNode {
     return {
       id: node.id,
       nodeType: node.node_type as NodeType,
@@ -107,7 +98,7 @@ function convertApiNodes(apiNodes: ApiNode[]): DisplayNode[] {
       status: node.status as NodeStatus,
       metadata: { isExpandable: false, isInline: false, ...node.metadata },
       error: node.error ?? null,
-      children: (node.children as ApiNode[]).map(convert),
+      children: node.children.map(convert),
       isExpanded: node.is_expanded,
       level: node.level,
     };
@@ -121,22 +112,23 @@ export function ExecutionHistoryView({
   onBack,
   showBackButton = true,
   nameMap,
+  headingRef,
 }: ExecutionHistoryViewProps) {
-  const {
-    tree,
-    rootNodes,
-    isLoading,
-    isLoadingTree,
-    error,
-    workflowName,
-    durationMs,
-    initialStateIds,
-    stateNameMap,
-    refresh,
-  } = useTreeEvents({ runId, autoFetch: true });
-
   const run = useExecutionRun(runId);
-  const headingRef = useRef<HTMLSpanElement>(null);
+  const steps = useExecutionTree(runId);
+  const tree = steps.data;
+  const isReading =
+    useIsFetching({ queryKey: executionKeys.runDetail(runId) }) > 0;
+  // One message for both reads, as what keeps the run from being read mostly
+  // keeps its steps as well. It waits until the first read of the run has
+  // ended, and one press reads again whatever is missing.
+  const both = {
+    failure: run.failure ?? (run.isLoading ? null : steps.failure),
+    isRetrying: run.isRetrying || steps.isRetrying,
+    retry: () => {
+      for (const read of [run, steps]) if (read.failure) read.retry();
+    },
+  };
   const failedSteps = run.data?.stats.failed_actions ?? 0;
   const badge = run.data && (
     <RunStatusBadge
@@ -163,13 +155,15 @@ export function ExecutionHistoryView({
       : null;
 
   // Convert API nodes to DisplayNode format
-  const displayNodes = convertApiNodes(rootNodes);
+  const displayNodes = convertApiNodes(tree?.root_nodes ?? []);
 
   // Use initial states from API (stored when workflow started), fall back to extracting from tree
   const { initialStates: extractedInitialStates, finalStates } =
     extractStates(displayNodes);
-  const initialStates =
-    initialStateIds.length > 0 ? initialStateIds : extractedInitialStates;
+  const initialStates = tree?.initial_state_ids.length
+    ? tree.initial_state_ids
+    : extractedInitialStates;
+  const stateNameMap = new Map(Object.entries(tree?.state_name_map ?? {}));
 
   return (
     <div className="space-y-4">
@@ -189,35 +183,38 @@ export function ExecutionHistoryView({
           )}
           <div className="flex items-center gap-2">
             <History className="w-5 h-5 text-text-muted" />
-            <span ref={headingRef} className="text-sm text-text-muted">
-              Run ID:
-            </span>
-            <Badge variant="outline" className="font-mono text-xs">
-              {runId.slice(0, 8)}...
-            </Badge>
+            <h2 ref={headingRef} className="flex items-center gap-2">
+              <span className="text-sm text-text-muted">Run ID:</span>
+              <Badge variant="outline" className="font-mono text-xs">
+                {runId.slice(0, 8)}...
+              </Badge>
+            </h2>
           </div>
         </div>
         <Button
           variant="outline"
           size="sm"
           onClick={() => {
+            if (isReading) return;
             run.retry();
-            void refresh();
+            steps.retry();
           }}
-          disabled={isLoading}
-          className="border-border-default"
+          // Not `disabled`: the browser would take the focus away.
+          aria-disabled={isReading}
+          className="border-border-default aria-disabled:cursor-default aria-disabled:opacity-50"
         >
           <RefreshCw
-            className={`w-4 h-4 mr-2 ${isLoading ? "animate-spin" : ""}`}
+            className={`w-4 h-4 mr-2 ${isReading ? "animate-spin" : ""}`}
           />
           Refresh
         </Button>
       </div>
 
       <RunLoadFailure
-        what="this run"
-        runIds={[runId]}
-        read={run}
+        {...(run.failure
+          ? { what: "this run", runIds: [runId] }
+          : { what: "the steps of this run" })}
+        read={both}
         focusAfterwards={headingRef}
       />
 
@@ -227,21 +224,13 @@ export function ExecutionHistoryView({
         </div>
       )}
 
-      {run.failure === null && (
-        <LoadFailureWithRetry
-          what="the steps of this run"
-          read={{ failure: error, isRetrying: isLoading, retry: refresh }}
-          focusAfterwards={headingRef}
-        />
-      )}
-
       {/* Execution Results */}
       {tree ? (
         <TreeExecutionResults
           displayNodes={displayNodes}
-          workflowName={workflowName || "Execution"}
+          workflowName={tree.workflow_name || "Execution"}
           badge={badge}
-          durationMs={durationMs || 0}
+          durationMs={tree.duration_ms || 0}
           initialStates={initialStates}
           finalStates={finalStates}
           isLive={false}
@@ -257,7 +246,7 @@ export function ExecutionHistoryView({
       ) : (
         <>
           {badge}
-          {isLoadingTree && error === null && <StepsSkeleton />}
+          {both.failure === null && <StepsSkeleton />}
         </>
       )}
     </div>

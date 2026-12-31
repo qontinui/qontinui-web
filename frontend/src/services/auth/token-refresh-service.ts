@@ -118,7 +118,7 @@ export class TokenRefreshService {
    * `services/workflow-templates-api`) call `refreshAccessToken()` on ANY
    * 401 with no staleness predicate and no fire-once flag of their own. After a teardown each of their later 401s
    * re-enters here, finds no refresh token, and would dispatch `session-expired`
-   * AGAIN — and the polling consumers (`RunnerMonitor`, `useTreeEvents`) do that
+   * AGAIN — and a polling consumer (`RunnerMonitor`) does that
    * every tick. Centralising the guard here makes the teardown fire once for
    * EVERY caller, not just the one that owns a flag.
    */

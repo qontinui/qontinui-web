@@ -2,9 +2,10 @@
 
 export const dynamic = "force-dynamic";
 
-import { useCallback, Suspense } from "react";
+import { useCallback, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useActiveProjectId } from "@/hooks/use-active-project-id";
+import { useFocusOnChange } from "@/hooks/use-focus-on-change";
 import { RequireProject } from "@/components/require-project";
 import { ExecutionHistoryView } from "@/components/execution/ExecutionHistoryView";
 import { RunChoice } from "@/components/execution/RunChoice";
@@ -32,6 +33,19 @@ function ExecutionHistoryPageContent() {
     []
   );
 
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const choiceRef = useRef<HTMLDivElement>(null);
+  const choiceTitleRef = useRef<HTMLDivElement>(null);
+  useFocusOnChange(selectedRunId ?? "", () =>
+    selectedRunId
+      ? headingRef.current
+      : // The runs, or the workflows while none is chosen.
+        (Array.from(
+          choiceRef.current?.querySelectorAll<HTMLElement>("[role=combobox]") ??
+            []
+        ).at(-1) ?? choiceTitleRef.current)
+  );
+
   return (
     <RequireProject pageName="Execution History">
       <div className="h-[calc(100vh-44px)] flex flex-col bg-background overflow-hidden text-white">
@@ -51,13 +65,17 @@ function ExecutionHistoryPageContent() {
               runId={selectedRunId}
               onBack={() => changeAddress("runId", null)}
               showBackButton={true}
+              headingRef={headingRef}
             />
           ) : (
             <div className="space-y-6">
               {/* Workflow and Run Selection */}
-              <Card className="bg-muted border-border">
+              <Card ref={choiceRef} className="bg-muted border-border">
                 <CardHeader>
-                  <CardTitle className="text-lg text-white flex items-center gap-2">
+                  <CardTitle
+                    ref={choiceTitleRef}
+                    className="text-lg text-white flex items-center gap-2"
+                  >
                     <Play className="w-5 h-5" />
                     Select Execution Run
                   </CardTitle>

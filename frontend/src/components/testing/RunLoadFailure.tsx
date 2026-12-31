@@ -28,7 +28,7 @@ type RunLoadFailureProps = {
       /** The way back to the runs, for a page without a Back button. */
       runsHref?: string;
     }
-  | { what: "the steps" | "the deficiencies" }
+  | { what: "the steps" | "the steps of this run" | "the deficiencies" }
 );
 
 /**

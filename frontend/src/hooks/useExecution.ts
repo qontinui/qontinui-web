@@ -9,6 +9,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useQueryRead } from "@/hooks/use-query-read";
 import {
   getExecutionRun,
+  getExecutionTree,
   getIssue,
   listActions,
   listIssues,
@@ -29,6 +30,7 @@ export const executionKeys = {
   // Runs
   runs: () => [...executionKeys.all, "runs"] as const,
   runDetail: (id: string) => [...executionKeys.runs(), "detail", id] as const,
+  runTree: (id: string) => [...executionKeys.runDetail(id), "tree"] as const,
   // Actions
   actions: () => [...executionKeys.all, "actions"] as const,
   runActions: (runId: string, params?: { limit?: number; offset?: number }) =>
@@ -64,6 +66,17 @@ export function useExecutionRun(id: string) {
     queryKey: executionKeys.runDetail(id),
     queryFn: () => getExecutionRun(id),
     networkMode: "always", // Without a connection it fails instead of waiting
+    refetchOnReconnect: true,
+  });
+  return useQueryRead(query, id);
+}
+
+/** Hook to read the steps of a run as a tree */
+export function useExecutionTree(id: string) {
+  const query = useQuery({
+    queryKey: executionKeys.runTree(id),
+    queryFn: () => getExecutionTree(id),
+    networkMode: "always",
     refetchOnReconnect: true,
   });
   return useQueryRead(query, id);
