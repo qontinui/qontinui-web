@@ -169,7 +169,7 @@ export const SECURITY_ADVISORY_AREA = "dependency-advisories";
  * its spaces "enough samples" holds "ghsa".
  */
 const SECURITY_ADVISORY_WORDS =
-  /(?:^|[^\p{L}\p{N}])(?:cves?(?!\p{L})|ghsa|pysec|rustsec|advisor(?:y|ies)|vulnerab|security[^\p{L}\p{N}]+(?:bump|fix|patch|release|support|update)|dependabot|(?:p?npm|cargo|pip)[^\p{L}\p{N}]+audit)/iu;
+  /(?:^|[^\p{L}\p{N}])(?:cves?(?!\p{L})|vulns?(?!\p{L})|ghsa|go-\d{4}-\d|pysec|rustsec|advisor(?:y|ies)|vulnerab|security[^\p{L}\p{N}]+(?:bump|fix|patch|release|support|update|upgrade)|dependabot|(?:p?npm|yarn|cargo|pip)[^\p{L}\p{N}]+audit|cargo[^\p{L}\p{N}]+deny)/iu;
 
 /** Whether `text` says that it is about a security advisory. */
 export function namesSecurityAdvisory(text: string): boolean {
