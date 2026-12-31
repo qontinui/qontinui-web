@@ -31,14 +31,15 @@ tests pin it:
 3. Drop hop-by-hop headers, every ambient credential and the browser's
    provenance headers.
 4. Publish one ``http_request`` envelope on the runner's command channel and
-   await the matching ``command_response``. When none arrives in time, the
-   outcome is :class:`Timeout`.
+   await the matching ``command_response``. When nobody received the envelope,
+   the outcome is :class:`NotDelivered`; when no response arrives in time, it is
+   :class:`Timeout`.
 5. Decode the reply: :class:`UndecodableReply`, :class:`ReplyTooLarge`, or
    :class:`Reply` with the runner's status, its non-hop-by-hop headers and its
    body.
 
 The device refusals (:class:`NotOwned`, :class:`NotConnected`,
-:class:`LookupFailed`) render through ONE function,
+:class:`NotDelivered`, :class:`LookupFailed`) render through ONE function,
 :func:`relay_refusal_response`, so every caller serves the same 404 / 503 / 500
 body. Logging those refusals is the caller's job, because the log line names
 the caller's route.
@@ -217,6 +218,15 @@ class NotConnected:
 
 
 @dataclass(frozen=True, slots=True)
+class NotDelivered:
+    """The runner holds a relay session, but no process received the request:
+    the subscription behind that session is away, or the session is stale. The
+    runner did not get it, so a retry is safe."""
+
+    device_id: UUID
+
+
+@dataclass(frozen=True, slots=True)
 class LookupFailed:
     """The routing read failed with an unexpected error. This is our fault,
     not a coord transport fault (those propagate as coord's 502/504)."""
@@ -264,12 +274,13 @@ class Reply:
 
 #: The outcomes that are a refusal about the DEVICE, rendered by
 #: :func:`relay_refusal_response`.
-DeviceRefusal = NotOwned | NotConnected | LookupFailed
+DeviceRefusal = NotOwned | NotConnected | NotDelivered | LookupFailed
 
 #: Every outcome :func:`relay_http` can return.
 RelayOutcome = (
     NotOwned
     | NotConnected
+    | NotDelivered
     | LookupFailed
     | InvalidRequest
     | Timeout
@@ -392,7 +403,7 @@ async def relay_http(
     the relay works across horizontally-scaled backend replicas.
     """
     # Lazy imports keep the module import graph light.
-    from app.services.runner import RunnerCommandTimeoutError
+    from app.services.runner import RunnerCommandTimeoutError, RunnerNotConnectedError
     from app.services.runner_websocket_manager import (
         get_runner_websocket_manager,
     )
@@ -429,9 +440,9 @@ async def relay_http(
     if row is None:
         return NotOwned(device_id=device_id)
     if row.get("ws_session_id") is None:  # ws_session_id IS NULL
-        # The relay's single most common failure. Its 503 is rendered from
-        # this outcome alone (:func:`relay_refusal_response`), so a reader
-        # debugging a relay 503 has exactly one candidate cause.
+        # The relay's single most common failure. The relay's other 503,
+        # ``NotDelivered``, has a ``detail`` and a discriminator of its own, so
+        # a reader debugging a relay 503 can tell the two causes apart.
         liveness = await _device_liveness(
             device_id, bearer=bearer, user_id=user_id, caller=caller
         )
@@ -489,13 +500,8 @@ async def relay_http(
     # 5. Dispatch over the WS bridge and await the matching response.
     #
     # ``require_local_connection=False`` is what makes this relay work across
-    # horizontally-scaled replicas, and it also means ``dispatch_and_wait``
-    # cannot raise ``RunnerNotConnectedError`` here — the raise in
-    # ``app/services/runner/command_relay.py`` is gated on that same flag. So
-    # this function has exactly ONE not-connected outcome: the
-    # ``ws_session_id IS NULL`` branch above. Do not add an unreachable
-    # ``except`` arm back; a reader debugging a relay 503 must have one
-    # candidate cause, not two.
+    # horizontally-scaled replicas. ``RunnerNotConnectedError`` therefore means
+    # that no replica received the envelope, not that ``ws_session_id`` is NULL.
     try:
         reply = await manager.relay.dispatch_and_wait(
             str(device_id),
@@ -504,6 +510,8 @@ async def relay_http(
             timeout_s=timeout_s,
             require_local_connection=False,
         )
+    except RunnerNotConnectedError:
+        return NotDelivered(device_id=device_id)
     except RunnerCommandTimeoutError as e:
         elapsed_ms = (time.monotonic() - started) * 1000.0
         logger.error(
@@ -691,6 +699,24 @@ def relay_refusal_response(outcome: DeviceRefusal, *, request_id: str) -> JSONRe
                 "device_id": str(outcome.device_id),
                 "request_id": request_id,
                 **liveness_fields(liveness),
+                REFUSAL_KEY: refusal_payload(refusal),
+            },
+        )
+    if isinstance(outcome, NotDelivered):
+        detail = "the request did not reach the runner; try it again"
+        refusal = build_refusal(
+            RefusalCode.device_not_connected,
+            NextActionKind.retry_later,
+            detail,
+            discriminator="runner_request_not_delivered",
+            glossary_terms=[GlossaryTerm.runner],
+        )
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": detail,
+                "device_id": str(outcome.device_id),
+                "request_id": request_id,
                 REFUSAL_KEY: refusal_payload(refusal),
             },
         )

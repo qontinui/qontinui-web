@@ -1597,17 +1597,15 @@ async def _handle_heartbeat(
     UPDATE that matches no rows.
 
     **The heal is gated on the manager still holding THIS socket**, and that
-    gate is load-bearing rather than defensive. ``ws_session_id`` is the ONLY
-    thing ``_runner_proxy_relay`` consults — it is the sole 503 emitter on
-    that path, because ``dispatch_and_wait(require_local_connection=False)``
-    publishes over Redis pub/sub and cannot itself detect a missing runner.
-    So a pointer asserted for a device the manager has forgotten does not
-    restore the relay; it removes the fast, accurate
-    ``503 "runner not connected"`` and replaces it with a full-timeout hang,
-    while ``_derive_status`` goes back to reporting ``healthy`` and the
+    gate is load-bearing rather than defensive. ``ws_session_id`` is what
+    ``_runner_proxy_relay`` consults before it sends, and what
+    ``_derive_status`` reads. So a pointer asserted for a device the manager
+    has forgotten does not restore the relay; it replaces the accurate
+    ``503 "runner not connected"`` with one that asks for a retry nobody can
+    satisfy, while ``_derive_status`` goes back to reporting ``healthy`` and the
     relay-unroutable signal stops firing. Healing a pointer we cannot
-    actually route through would trade an honest failure for a slow silent
-    one. ``manager.get_websocket`` is an in-process registry lookup, which is
+    actually route through would hide which of the two failures it is.
+    ``manager.get_websocket`` is an in-process registry lookup, which is
     exactly the right scope: the socket lives on one replica, and this
     handler runs on that replica.
     """

@@ -16,17 +16,19 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 
 from app.core.redis_pubsub import ReconnectWatch, listen, release_pubsub, subscribe
 from app.services.runner.connection_registry import WebSocketConnectionRegistry
+from app.services.runner.runner_send import RunnerSend
 from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS
 
 logger = structlog.get_logger(__name__)
 
 
 class RunnerNotConnectedError(RuntimeError):
-    """Raised when a dispatch target runner is not registered as connected.
+    """Raised when a dispatch did not reach its target runner.
 
     Surfaced by :meth:`CommandRelayService.dispatch_and_wait` at the
-    pre-publish gate. HTTP callers should translate this into a structured
-    503 envelope via
+    pre-publish gate, or when nobody received the command. The runner did not
+    get it, so it is safe to retry. HTTP callers should translate this into a
+    structured 503 envelope via
     :func:`app.services.runner.device_selector.dispatch_or_http_error`.
     """
 
@@ -121,30 +123,52 @@ class CommandRelayService:
                 where the caller has already confirmed connectivity via Redis.
 
         Returns:
-            True if published, False if runner not connected (local gate) or
-            the publish failed.
+            True if the runner's inbound listener received it, False if the
+            runner is not connected (local gate), nobody received the command,
+            or the publish failed. :meth:`try_send_command_to_runner` tells
+            those apart.
         """
+        sent = await self.try_send_command_to_runner(
+            runner_id, command, require_local_connection=require_local_connection
+        )
+        return sent is RunnerSend.SENT
+
+    async def try_send_command_to_runner(
+        self,
+        runner_id: str,
+        command: dict[str, Any],
+        *,
+        require_local_connection: bool = True,
+    ) -> RunnerSend:
+        """:meth:`send_command_to_runner`, saying why a command was not sent."""
         if require_local_connection and not self._registry.can_send_to_runner(
             runner_id, path="command", message_type=command.get("type")
         ):
-            return False
+            return RunnerSend.NOT_CONNECTED
 
         channel = self.runner_channel(runner_id)
         try:
-            await self._redis.publish(channel, json.dumps(command))
+            if not await self._redis.publish(channel, json.dumps(command)):
+                logger.warning(
+                    "runner_send_reached_nobody",
+                    runner_id=runner_id,
+                    channel=channel,
+                    message_type=command.get("type"),
+                )
+                return RunnerSend.NOT_CONNECTED
             logger.debug(
                 "command_sent_to_runner",
                 runner_id=runner_id,
                 command_type=command.get("type"),
             )
-            return True
+            return RunnerSend.SENT
         except Exception as e:
             logger.error(
                 "command_send_failed",
                 runner_id=runner_id,
                 error=str(e),
             )
-            return False
+            return RunnerSend.FAILED
 
     async def send_response_to_frontends(
         self, runner_id: str, response: dict[str, Any]
@@ -200,18 +224,18 @@ class CommandRelayService:
                 ``timeout_s`` wait ending in a 504.
                 When ``False``, the in-process gate is skipped and the command
                 is published unconditionally, relying on Redis pub/sub routing
-                across replicas plus the dispatch timeout. Set ``False`` when
-                the runner's WS may terminate on a *different* backend replica
-                (e.g. the mobile remote-runner relay) so dispatch is not
-                falsely rejected just because the runner isn't local.
+                across replicas. Set ``False`` when the runner's WS may
+                terminate on a *different* backend replica (e.g. the mobile
+                remote-runner relay) so dispatch is not falsely rejected just
+                because the runner isn't local.
 
         Returns:
             The parsed JSON response dict whose ``request_id`` field matches.
 
         Raises:
-            RunnerNotConnectedError: Runner is not registered as connected at
-                dispatch time (only when ``require_local_connection`` is
-                ``True``).
+            RunnerNotConnectedError: The command did not reach the runner: its
+                socket is not live here (only when ``require_local_connection``
+                is ``True``), or nobody received the publish.
             RunnerCommandTimeoutError: No matching response arrived within
                 ``timeout_s``, or Redis did not accept the subscription.
             RunnerResponseLostError: The Redis connection was lost while
@@ -246,7 +270,9 @@ class CommandRelayService:
 
                 payload = {**command, "request_id": request_id}
                 try:
-                    await self._redis.publish(command_channel, json.dumps(payload))
+                    receivers = await self._redis.publish(
+                        command_channel, json.dumps(payload)
+                    )
                 except Exception as e:
                     logger.error(
                         "dispatch_publish_failed",
@@ -255,6 +281,14 @@ class CommandRelayService:
                         error=str(e),
                     )
                     raise
+                if not receivers:
+                    logger.warning(
+                        "runner_send_reached_nobody",
+                        runner_id=runner_id,
+                        channel=command_channel,
+                        message_type=command.get("command") or command.get("type"),
+                    )
+                    raise RunnerNotConnectedError(runner_id)
 
                 while True:
                     remaining = deadline - time.monotonic()

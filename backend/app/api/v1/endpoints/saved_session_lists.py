@@ -25,9 +25,10 @@ on a device the caller does not own is the same 404.
 
 Capture refusals (D7). The relay's own device refusals (404
 ``device_not_owned``, 503 ``runner_not_connected`` /
-``runner_never_registered``, 500 ``device_lookup_failed``) pass through with
-the exact body ``/runner-proxy`` serves, built by the same function. They are
-never read as the runner's answer. The runner's answers map as follows:
+``runner_never_registered`` / ``runner_request_not_delivered``, 500
+``device_lookup_failed``) pass through with the exact body ``/runner-proxy``
+serves, built by the same function. They are never read as the runner's answer.
+The runner's answers map as follows:
 
 * a 403 whose ``error`` is the relay allowlist refusal ("this path is not
   carried by the HTTP relay …"), or a 404, means the runner build predates
@@ -189,10 +190,7 @@ async def capture_saved_session_list(
     outcome = await _relay_terminal_layout(
         body.device_id, user_id=user_id, bearer=bearer
     )
-    if isinstance(
-        outcome,
-        runner_relay.NotOwned | runner_relay.NotConnected | runner_relay.LookupFailed,
-    ):
+    if isinstance(outcome, runner_relay.DeviceRefusal):
         return _device_refusal(
             outcome, request, device_id=body.device_id, user_id=user_id
         )

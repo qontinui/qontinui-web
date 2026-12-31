@@ -1012,9 +1012,10 @@ async def _runner_proxy_relay(
     is present. The runner need not be co-located with this backend. The
     relay itself is :func:`app.services.runner_relay.relay_http`: this
     function reads the request into it, renders the typed outcome it returns,
-    and owns the two warning lines a device refusal emits here
+    and owns the warning lines a device refusal emits here
     (``runner_proxy_relay_device_not_owned``,
-    ``runner_proxy_relay_not_connected``), because those name this route's
+    ``runner_proxy_relay_not_connected``,
+    ``runner_proxy_relay_not_delivered``), because those name this route's
     path and method.
     """
     # 1. Validate the device id before anything is read or relayed.
@@ -1053,6 +1054,7 @@ async def _runner_proxy_relay(
         case (
             runner_relay.NotOwned()
             | runner_relay.NotConnected()
+            | runner_relay.NotDelivered()
             | runner_relay.LookupFailed()
         ):
             request_id = relay_request_id(request)
@@ -1088,10 +1090,10 @@ def _log_device_refusal(
     user_id: str,
     request_id: str,
 ) -> None:
-    """The relay's two device-refusal arms are never silent.
+    """The relay's device-refusal arms are never silent.
 
     Each logs at ``warning`` with the ``request_id`` its body carries, so one
-    grep finds both and joins the line to the client's report. A device
+    grep finds them and joins the line to the client's report. A device
     lookup failure was already logged with its traceback where it happened
     (``runner_proxy_relay_device_lookup_failed``, in the relay service).
     """
@@ -1126,4 +1128,13 @@ def _log_device_refusal(
             # two clocks having to be noticed.
             liveness_known=outcome.liveness.known,
             **runner_relay.liveness_fields(outcome.liveness),
+        )
+    elif isinstance(outcome, runner_relay.NotDelivered):
+        logger.warning(
+            "runner_proxy_relay_not_delivered",
+            device_id=str(outcome.device_id),
+            user_id=str(user_id),
+            path=path,
+            method=request.method,
+            request_id=request_id,
         )

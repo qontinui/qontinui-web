@@ -260,6 +260,9 @@ async def test_a_dispatch_fails_at_once_when_its_subscription_reconnected(
         await RedisConfig.get_subscriber_client(),
         registry=MagicMock(),
     )
+    # A dispatch waits only if something received it.
+    runner = (await RedisConfig.get_subscriber_client()).pubsub()
+    await redis_pubsub.subscribe(runner, "runner:commands:r")
     dispatch = asyncio.create_task(
         relay.dispatch_and_wait("r", {}, request_id="1", timeout_s=30)
     )
@@ -280,6 +283,7 @@ async def test_a_dispatch_fails_at_once_when_its_subscription_reconnected(
             await dispatch
     # What makes the HTTP callers answer 504 rather than 500.
     assert isinstance(lost.value, RunnerCommandTimeoutError)
+    await redis_pubsub.release_pubsub(runner)
 
 
 def test_the_automation_monitor_is_refused_when_redis_is_disabled(

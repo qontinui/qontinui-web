@@ -1,9 +1,9 @@
-"""A Redis server small enough to run inside a test: pub/sub, PING and nothing else.
+"""A Redis server small enough to run inside a test: pub/sub and PING, nothing else.
 
 Connection-pool tests need the real ``redis.asyncio`` client talking to a real
 socket, because the pool's accounting is the thing under test. The suite runs
 with ``REDIS_ENABLED=false``, so this speaks just enough RESP2 for a client to
-connect, subscribe, be health-checked and receive a published message. It can
+connect, subscribe, publish, be health-checked and receive a message. It can
 also restart, drop or ignore new connections before the handshake, and hold a
 client's SUBSCRIBE to keep it mid-reconnect.
 """
@@ -50,7 +50,12 @@ class StandInRedis:
         return len(self._subscribers.get(channel, ()))
 
     async def publish(self, channel: str, message: str) -> int:
-        writers = list(self._subscribers.get(channel, ()))
+        # A dropped client leaves the set only when its handler next runs.
+        writers = [
+            writer
+            for writer in self._subscribers.get(channel, ())
+            if not writer.is_closing()
+        ]
         for writer in writers:
             writer.write(
                 b"*3\r\n" + b"".join(map(_bulk, ("message", channel, message)))
@@ -97,6 +102,8 @@ class StandInRedis:
                             + _bulk(name)
                             + b":%d\r\n" % len(subscribed)
                         )
+                elif command == "PUBLISH":
+                    writer.write(b":%d\r\n" % await self.publish(*names))
                 elif command == "PING":
                     # A subscribed connection answers PING as a pub/sub push.
                     writer.write(
