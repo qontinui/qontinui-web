@@ -42,6 +42,7 @@ const automation = (workflow_id: string | null, workflow_name: string | null) =>
     last_run_at: "2026-12-29T08:00:00Z",
     last_ended_run: null,
     recent_runs: [],
+    long_pauses: [],
     active_run: null,
   }) satisfies (typeof api.automations)[number];
 

@@ -8,7 +8,7 @@ execution data.
 
 from collections import defaultdict
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, NamedTuple
 from uuid import UUID
 
@@ -72,6 +72,12 @@ SIMULATED_EXECUTION_MODES = ("mock", "screenshot")
 
 #: How many ended runs of an automation the overview shows.
 RECENT_RUNS = 10
+
+#: The pauses between the starts of an automation's runs that the overview gets
+#: besides, to see which weekdays it rests: those longer than ``LONG_PAUSE`` in
+#: the ``PAUSES_WITHIN`` before its last start. These are 30 rows at most.
+LONG_PAUSE = timedelta(hours=12)
+PAUSES_WITHIN = timedelta(days=15)
 
 _NEWEST_FIRST = (ExecutionRun.started_at.desc(), ExecutionRun.id)
 _STEP_FAILED = ActionExecution.status.in_(FAILED_STEP_STATUSES)
@@ -146,6 +152,7 @@ class ExecutionRunRepository:
         status: ExecutionRunStatus | None = None,
         workflow_name: str | None = None,
         workflow_id: str | None = None,
+        without_workflow_id: bool = False,
         start_date: date | None = None,
         end_date: date | None = None,
         offset: int = 0,
@@ -161,6 +168,7 @@ class ExecutionRunRepository:
             status: Optional filter by status
             workflow_name: Optional filter by workflow name from workflow_metadata
             workflow_id: Optional filter by workflow ID from workflow_metadata
+            without_workflow_id: Only runs that recorded no workflow ID
             start_date: Optional filter by start date (from)
             end_date: Optional filter by start date (to)
             offset: Pagination offset
@@ -187,6 +195,8 @@ class ExecutionRunRepository:
             query = query.where(
                 ExecutionRun.workflow_metadata["workflow_id"].astext == workflow_id
             )
+        if without_workflow_id:
+            query = query.where(_WORKFLOW_ID.is_(None))
         if start_date:
             query = query.where(func.date(ExecutionRun.started_at) >= start_date)
         if end_date:
@@ -419,6 +429,47 @@ class ExecutionRunRepository:
         return result.all()
 
     @staticmethod
+    async def list_long_pauses(
+        db: AsyncSession, project_id: UUID
+    ) -> Sequence[Row[Any]]:
+        """
+        List the long pauses between the runs an automation is judged by.
+
+        A pause lies between the starts of two consecutive runs that ended. See
+        ``LONG_PAUSE`` and ``PAUSES_WITHIN`` for those that are listed.
+
+        Args:
+            db: Database session
+            project_id: Project ID to filter by
+
+        Returns:
+            Rows with automation, began_at and length, the newest first
+        """
+        began_at = ExecutionRun.started_at
+        ended_at = func.lead(began_at).over(
+            partition_by=_AUTOMATION, order_by=(began_at, ExecutionRun.id.desc())
+        )
+        pauses = (
+            select(
+                _AUTOMATION.label("automation"),
+                began_at.label("began_at"),
+                (ended_at - began_at).label("length"),
+                func.max(began_at).over(partition_by=_AUTOMATION).label("last_start"),
+            )
+            .where(ExecutionRun.project_id == project_id, _RUN_JUDGED, _RUN_ENDED)
+            .subquery("pauses")
+        )
+        result = await db.execute(
+            select(pauses.c.automation, pauses.c.began_at, pauses.c.length)
+            .where(
+                pauses.c.length > LONG_PAUSE,
+                pauses.c.began_at >= pauses.c.last_start - PAUSES_WITHIN,
+            )
+            .order_by(pauses.c.began_at.desc())
+        )
+        return result.all()
+
+    @staticmethod
     async def list_failing_steps(
         db: AsyncSession,
         project_id: UUID,
@@ -442,9 +493,10 @@ class ExecutionRunRepository:
 
         Returns:
             Rows with workflow_id, workflow_name, action_name, action_type,
-            runs_tried, runs_failed, failed_in_last_run, and run_id, started_at,
-            step_number and error_message of the last failure. Those that failed
-            in the last run come first, then by runs_failed.
+            runs_looked_at, runs_tried, runs_failed, failed_in_last_run, and
+            run_id, started_at, step_number and error_message of the last
+            failure. Those that failed in the last run come first, then by
+            runs_failed.
         """
         step = ActionExecution
         named = select(
@@ -474,7 +526,16 @@ class ExecutionRunRepository:
             .where(all_runs.c.counts)
             .subquery("numbered_runs")
         )
-        recent = select(numbered).where(numbered.c.number <= runs).cte("recent_runs")
+        recent = (
+            select(
+                numbered,
+                func.count()
+                .over(partition_by=numbered.c.automation)
+                .label("runs_looked_at"),
+            )
+            .where(numbered.c.number <= runs)
+            .cte("recent_runs")
+        )
 
         # One row for each run a step failed in, with its last failure there.
         failures = (
@@ -527,6 +588,7 @@ class ExecutionRunRepository:
                 last_run.c.started_at,
                 last_run.c.workflow_id,
                 last_run.c.workflow_name,
+                last_run.c.runs_looked_at,
                 func.row_number().over(order_by=worst_first).label("rank"),
             )
             .join(
@@ -561,6 +623,7 @@ class ExecutionRunRepository:
                 worst.c.workflow_name,
                 worst.c.action_name,
                 worst.c.action_type,
+                worst.c.runs_looked_at,
                 tried.c.runs_tried,
                 worst.c.runs_failed,
                 (worst.c.number == 1).label("failed_in_last_run"),

@@ -4598,7 +4598,7 @@
         "type": "object"
       },
       "AutomationSummary": {
-        "description": "An automation and how its last runs ended.\n\nThe last three fields leave out debug, recording and simulated runs. The runs\nthat name no automation are one entry without an ID and a name.",
+        "description": "An automation and how its last runs ended.\n\nThe last four fields leave out debug, recording and simulated runs. The runs\nthat name no automation are one entry without an ID and a name.",
         "properties": {
           "active_run": {
             "anyOf": [
@@ -4627,6 +4627,14 @@
             "format": "date-time",
             "title": "Last Run At",
             "type": "string"
+          },
+          "long_pauses": {
+            "description": "Pauses of more than 12 hours between runs that have ended, in the 15 days before the last of them, newest first",
+            "items": {
+              "$ref": "#/components/schemas/Pause"
+            },
+            "title": "Long Pauses",
+            "type": "array"
           },
           "recent_runs": {
             "description": "Up to ten runs that have ended, newest first",
@@ -4673,6 +4681,7 @@
           "last_run_at",
           "last_ended_run",
           "recent_runs",
+          "long_pauses",
           "active_run"
         ],
         "title": "AutomationSummary",
@@ -27437,6 +27446,11 @@
             "title": "Runs Failed",
             "type": "integer"
           },
+          "runs_looked_at": {
+            "description": "Ended runs of the automation that were looked at",
+            "title": "Runs Looked At",
+            "type": "integer"
+          },
           "runs_tried": {
             "description": "Runs in which the step was tried",
             "title": "Runs Tried",
@@ -27465,6 +27479,7 @@
           "workflow_name",
           "action_name",
           "action_type",
+          "runs_looked_at",
           "runs_tried",
           "runs_failed",
           "failed_in_last_run",
@@ -43237,6 +43252,28 @@
           "snapshot_run_id"
         ],
         "title": "Pattern",
+        "type": "object"
+      },
+      "Pause": {
+        "description": "The time between the starts of two consecutive runs of an automation.",
+        "properties": {
+          "began_at": {
+            "description": "Start of the first run (UTC)",
+            "format": "date-time",
+            "title": "Began At",
+            "type": "string"
+          },
+          "seconds": {
+            "description": "Until the start of the next run",
+            "title": "Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "began_at",
+          "seconds"
+        ],
+        "title": "Pause",
         "type": "object"
       },
       "PendingCountResponse": {
@@ -104255,6 +104292,18 @@
               ],
               "description": "Filter by workflow ID from workflow_metadata",
               "title": "Workflow Id"
+            }
+          },
+          {
+            "description": "Only runs that recorded no workflow ID",
+            "in": "query",
+            "name": "without_workflow_id",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only runs that recorded no workflow ID",
+              "title": "Without Workflow Id",
+              "type": "boolean"
             }
           },
           {

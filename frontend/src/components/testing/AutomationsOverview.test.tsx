@@ -94,6 +94,7 @@ function automation(
         }
       : null,
     recent_runs,
+    long_pauses: [],
     active_run,
   };
 }
@@ -579,6 +580,7 @@ describe("the steps that fail", () => {
     workflow_name: "Order import",
     action_name: "Pay",
     action_type: "click",
+    runs_looked_at: 10,
     runs_tried: 10,
     runs_failed: 4,
     failed_in_last_run: true,

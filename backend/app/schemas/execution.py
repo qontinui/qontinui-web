@@ -84,11 +84,18 @@ class ActiveRun(BaseModel):
     started_at: UTCDateTime = Field(..., description="Start time (UTC)")
 
 
+class Pause(BaseModel):
+    """The time between the starts of two consecutive runs of an automation."""
+
+    began_at: UTCDateTime = Field(..., description="Start of the first run (UTC)")
+    seconds: int = Field(..., description="Until the start of the next run")
+
+
 class AutomationSummary(BaseModel):
     """
     An automation and how its last runs ended.
 
-    The last three fields leave out debug, recording and simulated runs. The runs
+    The last four fields leave out debug, recording and simulated runs. The runs
     that name no automation are one entry without an ID and a name.
     """
 
@@ -101,6 +108,13 @@ class AutomationSummary(BaseModel):
     )
     recent_runs: list[EndedRun] = Field(
         ..., description="Up to ten runs that have ended, newest first"
+    )
+    long_pauses: list[Pause] = Field(
+        ...,
+        description=(
+            "Pauses of more than 12 hours between runs that have ended, in the 15 "
+            "days before the last of them, newest first"
+        ),
     )
     active_run: ActiveRun | None = Field(
         ..., description="The newest run that is still going"
@@ -123,6 +137,9 @@ class FailingStep(BaseModel):
     workflow_name: str = Field(..., description="Name in the newest run")
     action_name: str = Field(..., description="Name of the step")
     action_type: str = Field(..., description="Type of the step")
+    runs_looked_at: int = Field(
+        ..., description="Ended runs of the automation that were looked at"
+    )
     runs_tried: int = Field(..., description="Runs in which the step was tried")
     runs_failed: int = Field(..., description="Runs in which the step failed")
     failed_in_last_run: bool = Field(

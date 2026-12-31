@@ -284,6 +284,29 @@ async def test_runs_are_listed_by_the_id_of_their_automation(
     assert by_both == []
 
 
+@pytest.mark.asyncio
+async def test_runs_without_an_id_are_listed_by_the_name_of_their_automation(
+    client: httpx.AsyncClient, project: Project, record: Recorder
+) -> None:
+    name = IMPORT[1]
+    with_id = await record.run(1)
+    without = await record.run(2, workflow=(None, name))
+    empty = await record.run(3, workflow=("", name))
+    other = await record.run(4, workflow=(None, "Another name"))
+    unnamed = await record.run(5, workflow=None)
+
+    async def found(**params: Any) -> list[str]:
+        return [run["id"] for run in await runs_of(client, project, **params)]
+
+    assert await found(workflow_name=name) == [with_id, without, empty]
+    assert await found(workflow_name=name, without_workflow_id=True) == [
+        without,
+        empty,
+    ]
+    assert await found(without_workflow_id=True) == [without, empty, other, unnamed]
+    assert await found(workflow_id=IMPORT[0], without_workflow_id=True) == []
+
+
 # --- One run -----------------------------------------------------------------
 
 
@@ -369,6 +392,7 @@ async def test_an_automation_has_its_last_ten_runs_that_ended(
             }
             for age, run_id in enumerate(ended[:10], start=3)
         ],
+        "long_pauses": [],
         "active_run": {
             "id": going,
             "status": "running",
@@ -447,6 +471,48 @@ async def test_automations_are_told_apart_by_their_id(
 
 
 @pytest.mark.asyncio
+async def test_an_automation_has_the_long_pauses_of_fifteen_days(
+    client: httpx.AsyncClient,
+    project: Project,
+    record: Recorder,
+    session_factory: SessionFactory,
+) -> None:
+    day = 24
+    # Not among them: one of exactly twelve hours, one that began before the
+    # fifteen days, and the time since the last run.
+    for age in (20, 32, 40, 90, 91, 20 + 15 * day, 21 + 15 * day, 20 + 17 * day):
+        await record.run(age, Step("success"))
+    # Neither a trial run nor one that is still going ends a pause.
+    await record.run(60, run_type="debug")
+    await record.run(61, configuration={"execution_mode": "mock"})
+    await record.run(62, status="running")
+    await record.run(70, workflow=("wf-other", "Other"))
+    await record.run(10, workflow=("wf-other", "Other"))
+    await record.run(200, workflow=None)
+    await record.run(30, workflow=None)
+
+    statements: list[str] = []
+    async with session_factory() as db:
+        event.listen(
+            db.get_bind(),
+            "before_cursor_execute",
+            lambda conn, cursor, statement, *rest: statements.append(statement),
+        )
+    automations = await automations_of(client, project)
+
+    def pause(began: int, ended: int) -> dict[str, Any]:
+        return {"began_at": shown(at(began)), "seconds": (began - ended) * 3600}
+
+    assert {a["workflow_id"]: a["long_pauses"] for a in automations} == {
+        "wf-import": [pause(90, 40), pause(20 + 15 * day, 91)],
+        "wf-other": [pause(70, 10)],
+        None: [pause(200, 30)],
+    }
+    [query] = [s for s in statements if "lead(" in s.lower()]
+    assert "action_executions" not in query
+
+
+@pytest.mark.asyncio
 async def test_an_automation_that_never_ended_a_run(
     client: httpx.AsyncClient, project: Project, record: Recorder
 ) -> None:
@@ -484,6 +550,7 @@ async def test_a_step_that_failed_in_two_of_three_runs(
             "workflow_name": "Order import",
             "action_name": "Open cart",
             "action_type": "click",
+            "runs_looked_at": 4,
             "runs_tried": 3,
             "runs_failed": 2,
             "failed_in_last_run": False,
@@ -522,6 +589,7 @@ async def test_a_failure_eleven_runs_ago_is_out_of_reach(
     assert await failing_steps_of(client, project) == []
     [step] = await failing_steps_of(client, project, runs=11)
     assert (step["runs_tried"], step["runs_failed"]) == (11, 1)
+    assert step["runs_looked_at"] == 11
 
 
 @pytest.mark.asyncio

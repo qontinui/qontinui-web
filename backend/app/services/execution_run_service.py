@@ -58,6 +58,7 @@ from app.schemas.execution import (
     FailedStep,
     FailingStep,
     LastFailure,
+    Pause,
     RunStepCounts,
 )
 
@@ -356,6 +357,7 @@ class ExecutionRunService:
         status_filter: RunStatus | None = None,
         workflow_name: str | None = None,
         workflow_id: str | None = None,
+        without_workflow_id: bool = False,
         start_date: date | None = None,
         end_date: date | None = None,
         offset: int = 0,
@@ -371,6 +373,7 @@ class ExecutionRunService:
             status_filter: Optional filter by status
             workflow_name: Optional filter by workflow name
             workflow_id: Optional filter by workflow ID
+            without_workflow_id: Only runs that recorded no workflow ID
             start_date: Optional filter by start date (from)
             end_date: Optional filter by start date (to)
             offset: Pagination offset
@@ -386,6 +389,7 @@ class ExecutionRunService:
             status=_map_run_status_to_model(status_filter) if status_filter else None,
             workflow_name=workflow_name,
             workflow_id=workflow_id,
+            without_workflow_id=without_workflow_id,
             start_date=start_date,
             end_date=end_date,
             offset=offset,
@@ -607,6 +611,14 @@ class ExecutionRunService:
         """
         automations = await self.run_repo.list_automations(db, project_id)
         recent = await self.run_repo.list_recent_runs(db, project_id)
+        long_pauses: dict[str | None, list[Pause]] = {}
+        for pause in await self.run_repo.list_long_pauses(db, project_id):
+            long_pauses.setdefault(pause.automation, []).append(
+                Pause(
+                    began_at=pause.began_at,
+                    seconds=round(pause.length.total_seconds()),
+                )
+            )
 
         ended: dict[str | None, list[Any]] = {}
         active: dict[str | None, Any] = {}
@@ -648,6 +660,7 @@ class ExecutionRunService:
                         )
                         for run in runs
                     ],
+                    long_pauses=long_pauses.get(automation.automation, []),
                     active_run=(
                         ActiveRun(
                             id=going.id,
@@ -793,6 +806,7 @@ class ExecutionRunService:
                 workflow_name=row.workflow_name,
                 action_name=row.action_name,
                 action_type=row.action_type,
+                runs_looked_at=row.runs_looked_at,
                 runs_tried=row.runs_tried,
                 runs_failed=row.runs_failed,
                 failed_in_last_run=row.failed_in_last_run,

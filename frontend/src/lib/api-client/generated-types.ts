@@ -30349,7 +30349,7 @@ export interface components {
          * AutomationSummary
          * @description An automation and how its last runs ended.
          *
-         *     The last three fields leave out debug, recording and simulated runs. The runs
+         *     The last four fields leave out debug, recording and simulated runs. The runs
          *     that name no automation are one entry without an ID and a name.
          */
         AutomationSummary: {
@@ -30363,6 +30363,11 @@ export interface components {
              * @description Start of the newest run (UTC)
              */
             last_run_at: string;
+            /**
+             * Long Pauses
+             * @description Pauses of more than 12 hours between runs that have ended, in the 15 days before the last of them, newest first
+             */
+            long_pauses: components["schemas"]["Pause"][];
             /**
              * Recent Runs
              * @description Up to ten runs that have ended, newest first
@@ -40447,6 +40452,11 @@ export interface components {
              */
             runs_failed: number;
             /**
+             * Runs Looked At
+             * @description Ended runs of the automation that were looked at
+             */
+            runs_looked_at: number;
+            /**
              * Runs Tried
              * @description Runs in which the step was tried
              */
@@ -47930,6 +47940,23 @@ export interface components {
             snapshot_run_id: number;
             /** Type */
             type: string;
+        };
+        /**
+         * Pause
+         * @description The time between the starts of two consecutive runs of an automation.
+         */
+        Pause: {
+            /**
+             * Began At
+             * Format: date-time
+             * @description Start of the first run (UTC)
+             */
+            began_at: string;
+            /**
+             * Seconds
+             * @description Until the start of the next run
+             */
+            seconds: number;
         };
         /**
          * PendingCountResponse
@@ -76277,6 +76304,8 @@ export interface operations {
                 workflow_name?: string | null;
                 /** @description Filter by workflow ID from workflow_metadata */
                 workflow_id?: string | null;
+                /** @description Only runs that recorded no workflow ID */
+                without_workflow_id?: boolean;
                 /** @description Filter by start date (from) */
                 start_date?: string | null;
                 /** @description Filter by start date (to) */
