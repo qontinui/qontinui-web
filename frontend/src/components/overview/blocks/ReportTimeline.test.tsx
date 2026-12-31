@@ -14,7 +14,7 @@ import {
   screen,
   waitFor,
   within,
-} from "@testing-library/react";
+} from "@/components/overview/__fixtures__/renderInTeamView";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   UIBridgeProvider,

@@ -1,4 +1,3 @@
-import React from "react";
 import type { TemplateDetailsDialogProps } from "../TemplateBrowser.types";
 import { WorkflowPreview } from "./WorkflowPreview";
 

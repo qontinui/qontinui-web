@@ -1,5 +1,3 @@
-import React from "react";
-
 export function ApprovalBadge({ status }: { status: string }) {
   const colorClass =
     status === "approved"

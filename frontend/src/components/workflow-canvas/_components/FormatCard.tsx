@@ -1,5 +1,3 @@
-import React from "react";
-
 export interface FormatInfo {
   title: string;
   description: string;

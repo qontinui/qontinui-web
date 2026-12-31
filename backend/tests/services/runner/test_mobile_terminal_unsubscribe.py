@@ -62,7 +62,7 @@ def _make_manager() -> tuple[RunnerWebSocketManager, MagicMock]:
     pubsub.listen = MagicMock(side_effect=_listen)
     redis.pubsub = MagicMock(return_value=pubsub)
 
-    return RunnerWebSocketManager(redis), redis
+    return RunnerWebSocketManager(redis, redis), redis
 
 
 def _live_runner_ws() -> MagicMock:

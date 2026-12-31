@@ -1,4 +1,3 @@
-import React from "react";
 import { Settings, Trash2, Wand2, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";

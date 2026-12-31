@@ -12,6 +12,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
+  useOverviewPin,
+  usePinnedState,
+} from "@/components/overview/view-context";
+import {
   fetchObjectives,
   isNotSharedRefusal,
   type ObjectivesRead,
@@ -29,14 +33,17 @@ export type ObjectivesState =
   | { state: "ready"; read: ObjectivesRead };
 
 export function useObjectives(projectId: string | null, hold: boolean) {
-  const [result, setResult] = useState<ObjectivesState>({ state: "loading" });
+  const pin = useOverviewPin();
+  const [result, setResult] = usePinnedState<ObjectivesState>(pin, {
+    state: "loading",
+  });
   const [nonce, setNonce] = useState(0);
 
   useEffect(() => {
     if (hold) return;
     let live = true;
     setResult({ state: "loading" });
-    fetchObjectives().then(
+    fetchObjectives({ pin }).then(
       (read) => live && setResult({ state: "ready", read }),
       (err: unknown) =>
         live &&
@@ -49,7 +56,7 @@ export function useObjectives(projectId: string | null, hold: boolean) {
     return () => {
       live = false;
     };
-  }, [projectId, hold, nonce]);
+  }, [projectId, hold, nonce, pin, setResult]);
 
   const reload = useCallback(() => setNonce((n) => n + 1), []);
   return { objectives: result, reload };

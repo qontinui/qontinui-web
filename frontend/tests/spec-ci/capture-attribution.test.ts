@@ -398,6 +398,26 @@ describe.each([
     });
   });
 
+  it("keeps a retried attempt's own entries that `keep` accepts", async () => {
+    const h = harness(reprobe);
+    h.own("retried");
+    const firstVisit = h.push("retried");
+    h.push("retried");
+    expect(
+      await h.attribution.discardAttempt(
+        "retried",
+        "spec retried",
+        (e) => e === firstVisit
+      )
+    ).toEqual([firstVisit]);
+    expect(h.attribution.tally()).toMatchObject({
+      captured: 2,
+      current: 1,
+      retryDiscarded: 1,
+      ok: true,
+    });
+  });
+
   it("drains each entry to its issuer, and an issuer-less one to the last owner", async () => {
     const h = harness(reprobe);
     h.own("digital-twin");

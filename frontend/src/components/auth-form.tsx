@@ -117,8 +117,7 @@ export function AuthForm({ next }: AuthFormProps) {
       </Button>
 
       <p className="text-center text-xs text-muted-foreground">
-        Email sign-in, sign-up, and password reset are handled securely by
-        Qontinui&apos;s hosted login.
+        Email sign-in and password reset happen on a separate sign-in page.
       </p>
     </div>
   );

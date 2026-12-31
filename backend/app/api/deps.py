@@ -250,10 +250,13 @@ async def get_current_user_from_ws(
 
     Raises:
         HTTPException: 401 if the token is missing/invalid or the resolved
-            user is inactive.
+            user is inactive; 503 if the token could not be checked or a new
+            user's account could not be set up. Socket routes turn either into
+            a close with :func:`app.websockets.auth_failure.classify_ws_auth_failure`.
     """
     from app.auth.cognito_user import (
         CognitoAuthError,
+        CognitoAuthUnavailableError,
         verify_cognito_token_and_resolve_user,
     )
     from app.db.session import AsyncSessionLocal
@@ -274,6 +277,16 @@ async def get_current_user_from_ws(
     async with AsyncSessionLocal() as db:
         try:
             user = await verify_cognito_token_and_resolve_user(token, db)
+        except CognitoAuthUnavailableError as exc:
+            # A warning: the raise site and the route log this at ERROR.
+            logger.warning("ws_cognito_auth_unavailable", error=str(exc))
+            raise refusal_error(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                RefusalCode.upstream_unavailable,
+                NextActionKind.retry_later,
+                "Authentication temporarily unavailable",
+                discriminator="cognito_sign_in_unavailable",
+            ) from exc
         except CognitoAuthError as exc:
             logger.warning("ws_cognito_auth_failed", error=str(exc))
             raise HTTPException(
@@ -533,13 +546,13 @@ async def _verify_device_jwt(token: str) -> tuple[dict, User]:
             error=str(exc),
             failure=type(exc).__name__,
         )
-        # Terminal caller, so this arm is a real wiring bug — see the same
-        # alarm in `devices_ws` for why it does not live in `verify_token`.
-        if isinstance(exc, CoordTokenForeignIssuerError):
+        # Terminal caller, so a coord kid here is a real wiring bug — see the
+        # same alarm in `devices_ws` for why it does not live in `verify_token`.
+        if isinstance(exc, CoordTokenForeignIssuerError) and exc.names_a_coord_key:
             logger.warning(
                 "coord_identity_mismatch",
                 coord_url=exc.coord_url,
-                token_kid=exc.token_kid,
+                presented_kid=exc.token_kid,
                 served_kids=exc.served_kids,
                 note=(
                     "caller presented a token minted by a different coord "
@@ -685,9 +698,9 @@ def _as_sign_in_refusal(exc: RefusalHTTPException) -> RefusalHTTPException:
         exc.status_code,
         RefusalCode.authentication_required,
         NextActionKind.sign_in,
-        # The device-facing sentence ("issued by a different coord") points at
-        # a deployment fault; for a browser caller it would contradict the
-        # sign-in. The discriminator keeps the diagnosis.
+        # The device-facing sentence ("not issued by the coord ...") is about a
+        # device token; for a browser caller it would contradict the sign-in.
+        # The discriminator keeps the diagnosis.
         "Your sign-in is no longer valid, or the bearer presented is not a "
         "credential this backend accepts; sign in again.",
         discriminator=refusal.discriminator,
@@ -972,6 +985,9 @@ async def get_audit_actor_user_optional(
     bearer that fails device verification is not a principal, and neither is
     an unreachable coord JWKS. Both are honestly "we do not know who this is",
     and neither is a reason to fail a route this dependency does not gate.
+
+    A Cognito bearer whose signing keys could not be read never gets that far:
+    ``current_active_user_optional`` fails the request with a retryable 503.
     """
     try:
         principal = await _resolve_actor_principal(user, credentials)

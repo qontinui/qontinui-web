@@ -13,15 +13,33 @@
  * Built on `httpClient.fetch` rather than its `get`/`patch` helpers, because
  * those flatten every failure into a message string and the conflict body is
  * the whole point of a 409 here.
+ *
+ * Every call takes the project to send it in (`pin`). A page passes its view's
+ * (`useOverviewPin`): none for the team, whose requests go to the project
+ * selected when they are sent, and always one for a customer's workspace.
  */
 
 import { httpClient } from "@/services/service-factory";
 import { ApiConfig } from "@/services/api-config";
+import { pinned, type ProjectPin } from "@/services/http-client";
 
 export const OVERVIEW_API = "/api/v1/overview";
 
+/** What every overview request takes. */
+export interface RequestOptions {
+  /** The project to send it in, on every attempt. Omitted, it goes to the one
+   *  selected when it is sent. */
+  pin?: ProjectPin;
+}
+
 /** Where a write comes from, recorded in the change log. Omitted means `api`. */
 export type WriteSource = "ui" | "import";
+
+/** What a write through the contract takes. */
+export interface WriteOptions extends RequestOptions {
+  /** For the change log. Default `ui`. */
+  source?: WriteSource;
+}
 
 export interface VersionedRecord {
   id: string;
@@ -196,7 +214,7 @@ export function isRefusal(err: unknown): boolean {
   );
 }
 
-interface SendOptions {
+interface SendOptions extends RequestOptions {
   body?: unknown;
   ifMatch?: number;
   idempotencyKey?: string;
@@ -210,12 +228,11 @@ async function send(
     form?: FormData;
     timeoutMs?: number;
     maxRetries?: number;
-    /** The project this request is for, in place of the selection at send time. */
-    project?: string;
   } = {}
 ): Promise<Response> {
-  const headers: Record<string, string> = {};
-  if (options.project) headers["X-Qontinui-Active-Tenant"] = options.project;
+  const headers: Record<string, string> = {
+    ...(pinned(options.pin).headers as Record<string, string> | undefined),
+  };
   if (options.ifMatch !== undefined)
     headers["If-Match"] = `"${options.ifMatch}"`;
   if (options.idempotencyKey)
@@ -268,28 +285,37 @@ function query(params?: Record<string, string | readonly string[]>): string {
   return s ? `?${s}` : "";
 }
 
-export async function fetchCatalog(): Promise<ResourceCatalog> {
-  const response = await send("GET", `${OVERVIEW_API}/resources`);
+export async function fetchCatalog({
+  pin,
+}: RequestOptions = {}): Promise<ResourceCatalog> {
+  const response = await send("GET", `${OVERVIEW_API}/resources`, { pin });
   if (!response.ok) throw await readError(response);
   return (await response.json()) as ResourceCatalog;
 }
 
 export async function listResource<T>(
   path: string,
-  params?: Record<string, string | readonly string[]>
+  params?: Record<string, string | readonly string[]>,
+  { pin }: RequestOptions = {}
 ): Promise<ResourceList<T>> {
-  const response = await send("GET", `${OVERVIEW_API}/${path}${query(params)}`);
+  const response = await send(
+    "GET",
+    `${OVERVIEW_API}/${path}${query(params)}`,
+    { pin }
+  );
   if (!response.ok) throw await readError(response);
   return (await response.json()) as ResourceList<T>;
 }
 
 export async function getResource<T>(
   path: string,
-  id: string
+  id: string,
+  { pin }: RequestOptions = {}
 ): Promise<ResourceItem<T>> {
   const response = await send(
     "GET",
-    `${OVERVIEW_API}/${path}/${encodeURIComponent(id)}`
+    `${OVERVIEW_API}/${path}/${encodeURIComponent(id)}`,
+    { pin }
   );
   if (!response.ok) throw await readError(response);
   return (await response.json()) as ResourceItem<T>;
@@ -300,12 +326,12 @@ export async function updateResource<T>(
   id: string,
   patch: Record<string, unknown>,
   version: number,
-  source: WriteSource = "ui"
+  { source = "ui", pin }: WriteOptions = {}
 ): Promise<T> {
   const response = await send(
     "PATCH",
     `${OVERVIEW_API}/${path}/${encodeURIComponent(id)}`,
-    { body: patch, ifMatch: version, source }
+    { body: patch, ifMatch: version, source, pin }
   );
   if (!response.ok) throw await refusal<T>(response);
   return ((await response.json()) as ResourceItem<T>).item;
@@ -316,7 +342,7 @@ export async function updateResource<T>(
 // a generic `path` parameter would leave it unresolved.
 
 /**
- * Replace `project`'s settings. This route REPLACES every field and defaults
+ * Replace the settings of `pin`'s project. This route REPLACES every field and defaults
  * what is omitted, so `body` must carry all of them; build it with
  * `saveBaseCurrency`, never by hand. It answers the bare settings, not an
  * `{item}` envelope, and a stale `expected_version` is a 409 whose body has no
@@ -327,17 +353,18 @@ export async function updateResource<T>(
  *
  * The project is named on the request, because neither the body nor the answer
  * names one: a replay after a token refresh would otherwise read the selection
- * again and could replace a different project's settings.
+ * again and could replace a different project's settings. So this is the one
+ * call whose `pin` is required, whoever the page is for.
  */
 export async function writeSettings<T>(
   body: Record<string, unknown>,
-  project: string
+  { pin }: { pin: ProjectPin }
 ): Promise<T> {
   const response = await send("PUT", `${OVERVIEW_API}/settings`, {
     body,
     source: "ui",
     maxRetries: 0,
-    project,
+    pin,
   });
   if (!response.ok) throw await refusal<T>(response);
   return (await response.json()) as T;
@@ -346,12 +373,13 @@ export async function writeSettings<T>(
 /** Delete an uploaded file; `version` is the one on screen (always 1). */
 export async function deleteFile<T>(
   id: string,
-  version: number
+  version: number,
+  { pin }: RequestOptions = {}
 ): Promise<void> {
   const response = await send(
     "DELETE",
     `${OVERVIEW_API}/files/${encodeURIComponent(id)}`,
-    { ifMatch: version, source: "ui" }
+    { ifMatch: version, source: "ui", pin }
   );
   if (!response.ok) throw await refusal<T>(response);
 }
@@ -359,12 +387,13 @@ export async function deleteFile<T>(
 /** Delete a recorded cost, built on `version` (the one on screen). */
 export async function deleteCostEntry<T>(
   id: string,
-  version: number
+  version: number,
+  { pin }: RequestOptions = {}
 ): Promise<void> {
   const response = await send(
     "DELETE",
     `${OVERVIEW_API}/cost-entries/${encodeURIComponent(id)}`,
-    { ifMatch: version, source: "ui" }
+    { ifMatch: version, source: "ui", pin }
   );
   if (!response.ok) throw await refusal<T>(response);
 }
@@ -373,12 +402,13 @@ export async function deleteCostEntry<T>(
  *  one that has: it is given an end date instead). */
 export async function deleteRecurringCost<T>(
   id: string,
-  version: number
+  version: number,
+  { pin }: RequestOptions = {}
 ): Promise<void> {
   const response = await send(
     "DELETE",
     `${OVERVIEW_API}/recurring-costs/${encodeURIComponent(id)}`,
-    { ifMatch: version, source: "ui" }
+    { ifMatch: version, source: "ui", pin }
   );
   if (!response.ok) throw await refusal<T>(response);
 }
@@ -386,21 +416,26 @@ export async function deleteRecurringCost<T>(
 /** Delete a cost category no cost uses. */
 export async function deleteCostCategory<T>(
   id: string,
-  version: number
+  version: number,
+  { pin }: RequestOptions = {}
 ): Promise<void> {
   const response = await send(
     "DELETE",
     `${OVERVIEW_API}/cost-categories/${encodeURIComponent(id)}`,
-    { ifMatch: version, source: "ui" }
+    { ifMatch: version, source: "ui", pin }
   );
   if (!response.ok) throw await refusal<T>(response);
 }
 
 /** A page's versions, newest first. */
-export async function fetchPageVersions<T>(pageId: string): Promise<T> {
+export async function fetchPageVersions<T>(
+  pageId: string,
+  { pin }: RequestOptions = {}
+): Promise<T> {
   const response = await send(
     "GET",
-    `${OVERVIEW_API}/pages/${encodeURIComponent(pageId)}/versions`
+    `${OVERVIEW_API}/pages/${encodeURIComponent(pageId)}/versions`,
+    { pin }
   );
   if (!response.ok) throw await readError(response);
   return (await response.json()) as T;
@@ -409,21 +444,27 @@ export async function fetchPageVersions<T>(pageId: string): Promise<T> {
 /** One version of a page, with its text. */
 export async function fetchPageVersion<T>(
   pageId: string,
-  version: number
+  version: number,
+  { pin }: RequestOptions = {}
 ): Promise<T> {
   const response = await send(
     "GET",
-    `${OVERVIEW_API}/pages/${encodeURIComponent(pageId)}/versions/${version}`
+    `${OVERVIEW_API}/pages/${encodeURIComponent(pageId)}/versions/${version}`,
+    { pin }
   );
   if (!response.ok) throw await readError(response);
   return (await response.json()) as T;
 }
 
 /** The pages that link to this one. */
-export async function fetchPageBacklinks<T>(pageId: string): Promise<T> {
+export async function fetchPageBacklinks<T>(
+  pageId: string,
+  { pin }: RequestOptions = {}
+): Promise<T> {
   const response = await send(
     "GET",
-    `${OVERVIEW_API}/pages/${encodeURIComponent(pageId)}/backlinks`
+    `${OVERVIEW_API}/pages/${encodeURIComponent(pageId)}/backlinks`,
+    { pin }
   );
   if (!response.ok) throw await readError(response);
   return (await response.json()) as T;
@@ -435,10 +476,14 @@ export async function fetchPageBacklinks<T>(pageId: string): Promise<T> {
  * the report, its stops in time order, what changed at each, and what the
  * server withheld. Report blocks read it only through `ReportContext`.
  */
-export async function fetchReportView<T>(reportId: string): Promise<T> {
+export async function fetchReportView<T>(
+  reportId: string,
+  { pin }: RequestOptions = {}
+): Promise<T> {
   const response = await send(
     "GET",
-    `${OVERVIEW_API}/reports/${encodeURIComponent(reportId)}/view`
+    `${OVERVIEW_API}/reports/${encodeURIComponent(reportId)}/view`,
+    { pin }
   );
   if (!response.ok) throw await readError(response);
   return (await response.json()) as T;
@@ -449,12 +494,13 @@ export async function fetchReportView<T>(reportId: string): Promise<T> {
 export async function revertPage<T>(
   pageId: string,
   version: number,
-  current: number
+  current: number,
+  { pin }: RequestOptions = {}
 ): Promise<T> {
   const response = await send(
     "POST",
     `${OVERVIEW_API}/pages/${encodeURIComponent(pageId)}/versions/${version}/revert`,
-    { ifMatch: current, source: "ui" }
+    { ifMatch: current, source: "ui", pin }
   );
   if (!response.ok) throw await refusal<T>(response);
   return ((await response.json()) as ResourceItem<T>).item;
@@ -462,10 +508,14 @@ export async function revertPage<T>(
 
 /** A stored file's bytes, from its authenticated download route (a plain link
  *  would carry no credentials). */
-export async function fetchFileBlob(fileId: string): Promise<Blob> {
+export async function fetchFileBlob(
+  fileId: string,
+  { pin }: RequestOptions = {}
+): Promise<Blob> {
   const response = await send(
     "GET",
-    `${OVERVIEW_API}/files/${encodeURIComponent(fileId)}/content`
+    `${OVERVIEW_API}/files/${encodeURIComponent(fileId)}/content`,
+    { pin }
   );
   if (!response.ok) throw await readError(response);
   return response.blob();
@@ -475,7 +525,8 @@ export async function fetchFileBlob(fileId: string): Promise<Blob> {
 export async function uploadFile<T>(
   file: File,
   idempotencyKey: string,
-  pageId?: string
+  pageId?: string,
+  { pin }: RequestOptions = {}
 ): Promise<T> {
   const form = new FormData();
   form.append("file", file);
@@ -484,6 +535,7 @@ export async function uploadFile<T>(
     form,
     idempotencyKey,
     source: "ui",
+    pin,
     // The request timeout runs until the response starts, so it covers the
     // whole upload: allow for a slow uplink (50 KB/s) with two minutes'
     // floor, rather than cutting a 25 MB file off at the one-minute default.
@@ -497,12 +549,13 @@ export async function createResource<T>(
   path: string,
   body: Record<string, unknown>,
   idempotencyKey: string,
-  source: WriteSource = "ui"
+  { source = "ui", pin }: WriteOptions = {}
 ): Promise<T> {
   const response = await send("POST", `${OVERVIEW_API}/${path}`, {
     body,
     idempotencyKey,
     source,
+    pin,
   });
   if (!response.ok) throw await readError(response);
   return ((await response.json()) as ResourceItem<T>).item;
@@ -514,9 +567,12 @@ export async function createResource<T>(
 export async function fetchChangeLog(
   resource: string,
   recordId: string | null,
-  options: { limit?: number; source?: ChangeLogEntry["source"] } = {}
+  options: RequestOptions & {
+    limit?: number;
+    source?: ChangeLogEntry["source"];
+  } = {}
 ): Promise<ChangeLogPage> {
-  const { limit = 20, source } = options;
+  const { limit = 20, source, pin } = options;
   const response = await send(
     "GET",
     `${OVERVIEW_API}/change-log${query({
@@ -524,7 +580,8 @@ export async function fetchChangeLog(
       ...(recordId === null ? {} : { record_id: recordId }),
       ...(source ? { source } : {}),
       limit: String(limit),
-    })}`
+    })}`,
+    { pin }
   );
   if (!response.ok) throw await readError(response);
   return (await response.json()) as ChangeLogPage;

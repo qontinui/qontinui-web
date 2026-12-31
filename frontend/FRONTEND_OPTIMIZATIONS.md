@@ -6,7 +6,7 @@ This document outlines the frontend improvements implemented for bundle analysis
 
 ### Setup
 
-- **Package**: `@next/bundle-analyzer` v16.0.3
+- **Package**: `@next/bundle-analyzer` v16.5.3
 - **Installation**: Added to devDependencies in package.json
 
 ### Configuration Files
@@ -17,7 +17,7 @@ Added analyze script:
 
 ```json
 "scripts": {
-  "analyze": "ANALYZE=true next build"
+  "analyze": "ANALYZE=true next build --webpack"
 }
 ```
 
@@ -77,39 +77,6 @@ import { ErrorBoundary } from "@/components/error-boundary";
 </ErrorBoundary>;
 ```
 
-### Canvas-Specific Error Boundary
-
-**File**: `/frontend/src/components/canvas-error-boundary.tsx`
-
-**Features**:
-
-- Specialized for canvas components (workflow canvas, state machine, etc.)
-- Detects canvas-specific errors:
-  - Canvas rendering errors
-  - React Flow library errors
-  - Node/edge manipulation errors
-- Canvas-optimized fallback UI
-- Custom reset handler support
-- Enhanced error logging with context
-
-**Usage**:
-
-```tsx
-import { CanvasErrorBoundary } from "@/components/canvas-error-boundary";
-
-<CanvasErrorBoundary onReset={handleCanvasReset}>
-  <WorkflowCanvas />
-</CanvasErrorBoundary>;
-```
-
-**When to Use Canvas Error Boundary**:
-
-- Workflow canvas components
-- State machine diagrams
-- Interactive graph editors
-- Any component using React Flow or @xyflow/react
-- Canvas-based visualizations
-
 ## 3. Dynamic Imports & Code Splitting
 
 Dynamic imports reduce initial bundle size by loading components only when needed.
@@ -162,23 +129,6 @@ Dynamic imports reduce initial bundle size by loading components only when neede
 - Admin pages load progressively
 - Only loads the active tab's components
 - Reduces admin bundle size significantly
-
-#### 3. Analytics Page
-
-**File**: `/frontend/src/app/(app)/analytics/page.tsx`
-
-**Dynamically Loaded Components** (4 components):
-
-- MetricCard (with skeleton loader)
-- UsageChart (chart visualization)
-- StorageBreakdown (chart visualization)
-- ActivityTimeline
-
-**Benefits**:
-
-- Chart libraries (recharts) load only when needed
-- Skeleton loaders provide instant visual feedback
-- Reduces main bundle by heavy charting dependencies
 
 ### Dynamic Import Pattern
 
@@ -265,15 +215,7 @@ All dynamic imports include loading indicators:
    </ErrorBoundary>
    ```
 
-2. **Use specific boundaries for risky areas**:
-
-   ```tsx
-   <CanvasErrorBoundary>
-     <ComplexCanvas />
-   </CanvasErrorBoundary>
-   ```
-
-3. **Provide fallback UI**:
+2. **Provide fallback UI**:
    ```tsx
    <ErrorBoundary fallback={<CustomErrorUI />}>
      <Content />
@@ -297,7 +239,7 @@ All dynamic imports include loading indicators:
 3. **Additional Code Splitting**
    - Split large utility libraries
    - Optimize lucide-react icon imports
-   - Consider React Server Components (Next.js 15)
+   - Consider React Server Components (Next.js 16)
 
 4. **Caching Strategy**
    - Implement proper cache headers

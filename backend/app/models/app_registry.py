@@ -4,12 +4,14 @@
 Atlas + a ``CREATE TABLE IF NOT EXISTS`` self-heal in the runner's
 ``pg/mod.rs``). The fleet-fresh P1a fields (``update_strategy``,
 ``build_command``, ``start_command``) were added by the alembic revision
-``project_apps_p1a_auto_fresh_fields`` on the shared Postgres instance.
+``project_apps_p1a_auto_fresh_fields``.
 
-The web backend reads AND writes the fleet-config columns of this table
-directly via this model (same shared-Postgres posture as
-:class:`app.models.device.Device` against ``coord.devices``) so the fleet
-UI can edit an app's update strategy + build/start commands. Registration
+The table is a runner's registry of the apps on its own machine. This model
+maps the copy in the web backend's own database, which holds a runner's rows
+only when that runner uses the same database; who owns the table, and why it
+has no tenant column, is stated in ``app/api/v1/endpoints/fleet_targets.py``.
+The web backend reads AND writes the fleet-config columns through this model so
+the fleet UI can edit an app's update strategy + build/start commands. Registration
 (``repo_root`` / spec thresholds) remains the runner's job — this model is
 the read/config-write surface, not the registration authority.
 

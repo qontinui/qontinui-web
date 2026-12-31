@@ -851,10 +851,10 @@ jobs:
             jq -r '.specs[] | select(.matchOutcome != "full_match") | "- \(.specId) (\(.matchOutcome), matchRate=\(.matchRate))"' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
             echo "" >> "$GITHUB_STEP_SUMMARY"
             echo "Specs with critical console errors:" >> "$GITHUB_STEP_SUMMARY"
-            jq -r '.specs[] | select((.consoleErrors // []) | length > 0) | .specId as $s | .consoleErrors[] | "- \($s) [\(.level)] \(.text)"' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
+            jq -r '.specs[] | select((.consoleErrors // []) | length > 0) | .specId as $s | .consoleErrors[] | "- \($s)\(if (.specId // $s) != $s then " (issued by \(.specId))" else "" end) [\(.level)] \(.text)"' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
             echo "" >> "$GITHUB_STEP_SUMMARY"
             echo "Specs with same-origin HTTP-5xx:" >> "$GITHUB_STEP_SUMMARY"
-            jq -r '.specs[] | select((.serverErrors // []) | length > 0) | .specId as $s | .serverErrors[] | "- \($s) [\(.method) \(.status)] \(.url)"' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
+            jq -r '.specs[] | select((.serverErrors // []) | length > 0) | .specId as $s | .serverErrors[] | "- \($s)\(if (.specId // $s) != $s then " (issued by \(.specId))" else "" end) [\(.method) \(.status)] \(.url)"' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
             echo "" >> "$GITHUB_STEP_SUMMARY"
             echo "Specs with failing API assertions:" >> "$GITHUB_STEP_SUMMARY"
             jq -r '.specs[] | select((.apiAssertions // []) | length > 0) | .specId as $s | .apiAssertions[] | select(.passed == false) | "- \($s) [\(.endpoint)] \(.error // (.assertionResults[] | select(.passed == false) | .reason))"' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
@@ -863,7 +863,7 @@ jobs:
             jq -r 'def outcome: if .navigatedOk then "ok" elif .sessionLost then "SESSION-LOST" else "NAV-FAIL" end; if .crawl.resample == null then "- n/a (report predates re-sample)" else (.crawl.routes[]? | if .resampled == true then "- \(.route): first=\(.attempts[0] | outcome)(\(.attempts[0].durationMs)ms @\(.attempts[0].startedAt)) second=\(.attempts[1] | outcome)(\(.attempts[1].durationMs)ms @\(.attempts[1].startedAt))" elif .resampleSkippedReason != null then "- \(.route): not re-sampled (\(.resampleSkippedReason)); gates on its first visit" else empty end) end' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
             echo "" >> "$GITHUB_STEP_SUMMARY"
             echo "Crawl routes with GATING findings (NEW, post-waiver):" >> "$GITHUB_STEP_SUMMARY"
-            jq -r '.crawl.routes[]? | select(((.unwaivedConsoleErrors // []) | length > 0) or ((.unwaivedServerErrors // []) | length > 0) or (.healthFail == true)) | .route as $r | ((.unwaivedConsoleErrors[]? | "- \($r) console [\(.level)] \(.text)"), (.unwaivedServerErrors[]? | "- \($r) server [\(.method) \(.status)] \(.url)"), (if .healthFail then (if .resampled == true and ((.attempts // []) | length) == 2 then "- \($r) health: navigation failed on both attempts (\(.attempts[0].error) @\(.attempts[0].startedAt); \(.attempts[1].error) @\(.attempts[1].startedAt))" else "- \($r) health: navigation failed (\(.error))" end) else empty end))' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
+            jq -r 'def issuer($r): "crawl:\($r)" as $own | if (.specId // $own) != $own then " (issued by \(.specId))" else "" end; .crawl.routes[]? | select(((.unwaivedConsoleErrors // []) | length > 0) or ((.unwaivedServerErrors // []) | length > 0) or (.healthFail == true)) | .route as $r | ((.unwaivedConsoleErrors[]? | "- \($r)\(issuer($r)) console [\(.level)] \(.text)"), (.unwaivedServerErrors[]? | "- \($r)\(issuer($r)) server [\(.method) \(.status)] \(.url)"), (if .healthFail then (if .resampled == true and ((.attempts // []) | length) == 2 then "- \($r) health: navigation failed on both attempts (\(.attempts[0].error) @\(.attempts[0].startedAt); \(.attempts[1].error) @\(.attempts[1].startedAt))" else "- \($r) health: navigation failed (\(.error))" end) else empty end))' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
           fi
 
       # ----------------------------------------------------------------------

@@ -3,8 +3,12 @@
 /** The source document an estimate is being built from (Phase 2c of plan
  *  `2026-09-20-overview-authoring-layer`). */
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { ResourceError, getResource } from "@/components/overview/editing/api";
+import {
+  useOverviewPin,
+  usePinnedState,
+} from "@/components/overview/view-context";
 import { extractGanttChart } from "../../../_lib/gantt";
 import type { PageRecord } from "../../../_lib/pages";
 
@@ -39,7 +43,9 @@ export function useSourceDocument(
   hold: boolean,
   projectId: string | null
 ): SourceState {
-  const [state, setState] = useState<SourceState>(
+  const pin = useOverviewPin();
+  const [state, setState] = usePinnedState<SourceState>(
+    pin,
     id ? { kind: "loading" } : { kind: "none" }
   );
   useEffect(() => {
@@ -50,7 +56,7 @@ export function useSourceDocument(
     if (hold) return;
     let live = true;
     setState({ kind: "loading" });
-    getResource<PageRecord>("pages", id).then(
+    getResource<PageRecord>("pages", id, { pin }).then(
       ({ item }) =>
         live &&
         setState(
@@ -76,6 +82,6 @@ export function useSourceDocument(
     return () => {
       live = false;
     };
-  }, [id, hold, projectId]);
+  }, [id, hold, projectId, pin, setState]);
   return state;
 }

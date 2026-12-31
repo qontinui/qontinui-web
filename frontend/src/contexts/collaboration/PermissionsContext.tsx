@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, ReactNode } from "react";
+import { createContext, useContext, useState, ReactNode } from "react";
 import type { PermissionLevel } from "./types";
 import { hasPermission } from "@/lib/permissions";
 

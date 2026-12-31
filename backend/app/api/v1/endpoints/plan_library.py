@@ -19,6 +19,7 @@ Routes
 ``GET   /plan-library/{id}/export`` one artifact's verbatim body (head or version)
 ``POST  /plan-library``            upsert by (org, kind, slug, source_repo)
 ``PATCH /plan-library/edges/{id}`` claim an open follow-up (Phase 7)
+``PUT   /plan-library/edges/{id}`` correct an edge's relation/to_id/note in place, keeping the old claim
 ``PATCH /plan-library/{id}/kind``  correct the kind and LOCK it against re-scans
 ``POST  /plan-library/{id}/edges`` add a provenance edge in either direction
 
@@ -149,6 +150,7 @@ from app.core.bounded_read import KeysetPosition
 from app.core.refusal import NextActionKind, RefusalCode, refusal_error
 from app.core.stage_timer import StageTimer
 from app.crud import work_artifact as crud
+from app.crud import work_artifact_edge_correction as correction_crud
 from app.crud import work_artifact_followup_identity as identity_crud
 from app.crud import work_artifact_followups as followups_crud
 from app.models.user import User
@@ -177,6 +179,8 @@ from app.schemas.plan_library import (
     ReconciliationResponse,
     WorkArtifactDetail,
     WorkArtifactEdgeClaim,
+    WorkArtifactEdgeCorrect,
+    WorkArtifactEdgeCorrected,
     WorkArtifactEdgeCreate,
     WorkArtifactEdgeRead,
     WorkArtifactKindPatch,
@@ -187,7 +191,11 @@ from app.schemas.plan_library import (
 )
 from app.schemas.plan_library_followups import (
     CLAIM_FOLLOWUP_RESPONSES,
+    CORRECT_EDGE_RESPONSES,
     CREATE_EDGE_RESPONSES,
+    EdgeChangedConcurrentlyBody,
+    EdgeCorrectionConflictBody,
+    EdgeCorrectionRefusedBody,
     FollowupAlreadyClaimedBody,
     FollowupDuplicateOwnedBody,
     FollowupExistsUnownedBody,
@@ -1689,8 +1697,9 @@ def _resolve_tenant(
       way to stamp an arbitrary row ``ambiguous``. ``WorkArtifactUpsert``
       therefore carries no ``tenant_id`` field at all and ``extra="forbid"``
       422s one, exactly as it does for ``organization_id``. An operator edit
-      does not BLANK a tenant either — :func:`_settle_tenant` preserves what
-      the row already holds when a write asserts nothing.
+      does not BLANK a tenant either —
+      :func:`~app.crud.work_artifact._settle_tenant` preserves what the row
+      already holds when a write asserts nothing.
 
     A MALFORMED claim still 401s — that is ``tenant_id_optional``'s own
     posture, and it is the right one: silently filing a broken credential's
@@ -2011,6 +2020,9 @@ async def claim_followup_edge(
       resolution; reopen it
       (``POST /plan-library/edges/{edge_id}/resolution``) first if an
       artifact should own it instead.
+
+    A WRONG claim is corrected with ``PUT /plan-library/edges/{edge_id}``, which
+    keeps the claim it replaced.
     """
     org_id = await _resolve_org_id(db, current_user)
     found = await crud.get_edge(db, edge_id, org_id=org_id)
@@ -2052,6 +2064,11 @@ async def claim_followup_edge(
         # Deleted between the read above and the row lock: the same answer an
         # unknown edge id gets, and never a claim conflict.
         raise _edge_not_found(edge_id) from exc
+    except identity_crud.EdgeNotAFollowup as exc:
+        # Corrected to another relation between the check above and the lock.
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
     except (
         identity_crud.FollowupAlreadyClaimed,
         identity_crud.FollowupDuplicateOwned,
@@ -2081,6 +2098,195 @@ async def claim_followup_edge(
         peer=target,
         anchors=(await followups_crud.load_anchors(db, [claimed.id]))[claimed.id],
     )
+
+
+def _edge_correction_conflict(
+    exc: (
+        correction_crud.EdgeCorrectionConflict
+        | correction_crud.EdgeCorrectionRefused
+        | correction_crud.EdgeChangedConcurrently
+    ),
+) -> HTTPException:
+    """The 409 for each way a correction is refused, built from the models
+    ``CORRECT_EDGE_RESPONSES`` documents."""
+    body: (
+        EdgeCorrectionConflictBody
+        | EdgeCorrectionRefusedBody
+        | EdgeChangedConcurrentlyBody
+    )
+    if isinstance(exc, correction_crud.EdgeCorrectionConflict):
+        body = EdgeCorrectionConflictBody(
+            error="edge_correction_conflict",
+            message=str(exc),
+            edge_id=exc.edge_id,
+            existing_edge_id=exc.existing_edge_id,
+        )
+    elif isinstance(exc, correction_crud.EdgeCorrectionRefused):
+        body = EdgeCorrectionRefusedBody(
+            error="edge_correction_refused", message=str(exc), edge_id=exc.edge_id
+        )
+    else:
+        body = EdgeChangedConcurrentlyBody(
+            error="edge_changed_concurrently", message=str(exc), edge_id=exc.edge_id
+        )
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT, detail=body.model_dump(mode="json")
+    )
+
+
+def _correction_target_not_found(to_id: UUID) -> HTTPException:
+    """The 404 for a correction whose new ``to_id`` the caller cannot see."""
+    return refusal_error(
+        status.HTTP_404_NOT_FOUND,
+        RefusalCode.not_found,
+        NextActionKind.fix_request,
+        f"Work artifact not found: {to_id}",
+        discriminator="edge_correction_target_not_found",
+    )
+
+
+# NOTE: declared BEFORE ``/{artifact_id}/kind``, same reason as the PATCH above.
+@router.put(
+    "/edges/{edge_id}",
+    response_model=WorkArtifactEdgeCorrected,
+    summary="Correct a recorded edge's relation/to_id/note in place, keeping the old claim",
+    responses=CORRECT_EDGE_RESPONSES,
+)
+async def correct_work_artifact_edge(
+    edge_id: UUID,
+    payload: WorkArtifactEdgeCorrect,
+    db: AsyncSession = Depends(get_async_db),
+    current_user: User = Depends(get_audit_actor_user),
+) -> WorkArtifactEdgeCorrected:
+    """Replace a recorded edge's claim: ``relation``, ``to_id``, ``note``.
+
+    A full replace: all three keys are required (``null`` is a value). The
+    edge's identity (``id``, ``from_id``, ``created_at``, ``created_by``) never
+    moves. ``source`` becomes ``"corrected"``; ``corrected_at`` /
+    ``corrected_by`` / ``corrected_reason`` record this correction and
+    ``corrected_replaced`` keeps every claim corrections replaced, oldest first,
+    so nothing is silently rewritten. Restating the stored claim
+    is an idempotent replay: 200 with ``changed: false``, nothing written, the
+    request's ``reason`` NOT recorded.
+
+    Validated like ``POST /{artifact_id}/edges``: a null ``to_id`` only for
+    ``spawned_followup``, whose ``note`` must not be blank, and no self-edge
+    (422 each).
+
+    **A follow-up's note is its identity**, so changing the note (or making
+    another relation a follow-up) is refused when ANY follow-up of the same
+    source already records that note, whatever its state or owner. A correction
+    that keeps the note and only moves the owner is refused when the new owner
+    already holds the finding, or when it would leave a second open copy.
+
+    A follow-up's anchors, size class and closure stay on the row. An edge that
+    BECOMES an open follow-up has none of them, and is listed unanchored and
+    unclassified until ``PUT /plan-library/edges/{edge_id}/anchors`` sets them.
+    A follow-up that carries any of them cannot become another relation.
+
+    **The old claim is free again.** A writer that re-posts it records it as a
+    new edge: a follow-up's former note would be a second open follow-up.
+
+    **A ``depends_on`` the runner's plan scanner derived** from a plan's
+    ``Depends-On:`` header can be posted again by a later scan. A correction that
+    changes ``relation`` or ``to_id`` moves this row off that triple, so the
+    re-post records the original claim as a second edge: edit the header first.
+
+    * **404**: no such edge in the caller's organization, or ``to_id`` names no
+      artifact the caller can see.
+    * **409 ``edge_correction_conflict``**: another edge (``existing_edge_id``)
+      already records the new claim.
+    * **409 ``edge_correction_refused``**: the edge is a follow-up carrying a
+      closure, anchors or a size class that the new relation cannot hold, or a
+      resolved follow-up being given an owner.
+    * **409 ``edge_changed_concurrently``**: another writer changed the edge
+      while this one was being applied. Re-read it and retry. This covers the
+      request only: a change made between YOUR read and this request is not
+      detected, so read the edge just before correcting it.
+    """
+    open_target_ok = payload.relation in RELATIONS_ALLOWING_OPEN_TARGET
+    if payload.to_id is None and not open_target_ok:
+        raise refusal_error(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            RefusalCode.invalid_request,
+            NextActionKind.fix_request,
+            f"Relation '{payload.relation}' requires a target: supply "
+            f"'to_id'. Only '{SPAWNED_FOLLOWUP_RELATION}' may be recorded "
+            "with no far end, because the work it names has no artifact yet.",
+            discriminator="edge_correction_target_required",
+        )
+    if open_target_ok and is_blank(payload.note):
+        raise refusal_error(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            RefusalCode.invalid_request,
+            NextActionKind.fix_request,
+            f"'{SPAWNED_FOLLOWUP_RELATION}' requires a non-empty 'note': it "
+            "is the record of what was surfaced.",
+            discriminator="edge_correction_note_required",
+        )
+
+    org_id = await _resolve_org_id(db, current_user)
+    found = await crud.get_edge(db, edge_id, org_id=org_id)
+    if found is None:
+        raise _edge_not_found(edge_id)
+    edge, origin = found
+
+    peer: WorkArtifact | None = None
+    if payload.to_id is not None:
+        if payload.to_id == edge.from_id:
+            raise refusal_error(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                RefusalCode.invalid_request,
+                NextActionKind.fix_request,
+                "An artifact cannot be linked to itself: a 'depends_on' "
+                "self-edge makes the artifact its own unmet dependency and "
+                "it can never appear as ready in /candidates.",
+                discriminator="edge_correction_self_edge",
+            )
+        peer = await crud.get_artifact(db, payload.to_id, org_id=org_id)
+        if peer is None:
+            raise _correction_target_not_found(payload.to_id)
+
+    actor = _actor(current_user)
+    try:
+        corrected, changed = await correction_crud.correct_edge(
+            db,
+            edge,
+            relation=payload.relation,
+            to_id=payload.to_id,
+            note=payload.note,
+            reason=payload.reason,
+            actor=actor,
+        )
+    except identity_crud.FollowupVanished as exc:
+        raise _edge_not_found(edge_id) from exc
+    except correction_crud.EdgeCorrectionTargetVanished as exc:
+        raise _correction_target_not_found(exc.to_id) from exc
+    except (
+        correction_crud.EdgeCorrectionConflict,
+        correction_crud.EdgeCorrectionRefused,
+        correction_crud.EdgeChangedConcurrently,
+    ) as exc:
+        raise _edge_correction_conflict(exc) from exc
+
+    logger.info(
+        "plan_library.edge_corrected"
+        if changed
+        else "plan_library.edge_correction_replayed",
+        edge_id=str(corrected.id),
+        from_id=str(corrected.from_id),
+        from_slug=origin.slug,
+        to_id=str(corrected.to_id) if corrected.to_id is not None else None,
+        relation=corrected.relation,
+        actor=actor,
+    )
+    stored = edge_read(
+        corrected,
+        direction="outgoing",
+        peer=peer,
+        anchors=(await followups_crud.load_anchors(db, [corrected.id]))[corrected.id],
+    )
+    return WorkArtifactEdgeCorrected(**stored.model_dump(), changed=changed)
 
 
 @router.patch(

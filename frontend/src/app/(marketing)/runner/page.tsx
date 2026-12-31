@@ -36,12 +36,6 @@ export default function RunnerPage() {
               <Download className="w-5 h-5" />
               Download Now
             </Link>
-            <Link
-              href="/docs/runner"
-              className="bg-muted hover:bg-muted/80 text-foreground px-8 py-3 rounded-lg font-semibold transition-colors"
-            >
-              Documentation
-            </Link>
           </div>
         </div>
       </section>
@@ -128,16 +122,10 @@ export default function RunnerPage() {
           </h2>
           <p className="text-muted-foreground">
             Windows and macOS installers are not yet platform code-signed, so
-            SmartScreen and Gatekeeper warn on first install (see the{" "}
-            <Link
-              href="/docs/runner/installation"
-              className="text-primary hover:underline"
-            >
-              installation guide
-            </Link>
-            ). Each release publishes SHA-256 checksums (checksums-*.txt).
-            Windows update packages are signed with the Runner&apos;s updater
-            key, which the app verifies before installing an update.
+            SmartScreen and Gatekeeper warn on first install. Each release
+            publishes SHA-256 checksums (checksums-*.txt). Windows update
+            packages are signed with the Runner&apos;s updater key, which the
+            app verifies before installing an update.
           </p>
         </div>
       </section>

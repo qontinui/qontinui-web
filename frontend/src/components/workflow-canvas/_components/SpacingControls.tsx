@@ -1,4 +1,3 @@
-import React from "react";
 import type { LayoutOptions } from "@/services/layout-service";
 
 interface SpacingControlsProps {

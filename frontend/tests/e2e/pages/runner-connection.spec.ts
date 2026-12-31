@@ -56,10 +56,8 @@ test.describe("Connect Runner Page", () => {
 
 test.describe("Download Page", () => {
   // /download resolves its file list from the GitHub-backed release endpoint;
-  // download buttons and the "Recommended" badge render ONLY from real assets.
-  // Under CI's shared-IP anonymous rate limit the backend degrades to an empty
-  // asset list, timing out the assertions below (red main runs 29859706423 +
-  // 29696362417). Stub the endpoint so the render is deterministic — see
+  // download buttons and the "Recommended" badge render ONLY from real assets,
+  // and the e2e backend has none to serve. Stub the endpoint — see
   // helpers/runner-release-stub.ts.
   test.beforeEach(async ({ page }) => {
     await stubRunnerRelease(page);

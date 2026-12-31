@@ -10,9 +10,6 @@ import { useCanvasStore } from "@/stores/canvas";
 import type { CanvasStore, Viewport } from "@/stores/canvas";
 ```
 
-`index.ts` also exports per-field selector hooks (`useWorkflow`,
-`useSelectedNodes`, `useCanUndo`, `useViewport`, …).
-
 Persistence: key `canvas-storage`; only `viewport`, `showMinimap`, `showGrid`,
 `snapToGrid` and `gridSize` are persisted (asserted in `persist-contract.test.ts`).
 
@@ -30,4 +27,4 @@ Persistence: key `canvas-storage`; only `viewport`, `showMinimap`, `showGrid`,
 | `preferences-slice.ts` | Minimap, grid and snap preferences |
 
 Shared: `types.ts` (state and action types), `utils.ts` (helpers),
-`index.ts` (the combined store and selector hooks).
+`index.ts` (the combined store).

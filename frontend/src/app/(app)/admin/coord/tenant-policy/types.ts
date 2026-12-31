@@ -24,6 +24,12 @@
  * also governs Claude Code sessions' export to the machine's own telemetry
  * store: that export stays on the machine, and the switch is read when each
  * session starts.
+ *
+ * Telemetry covers arming proofs too, disclosed here ahead of the sender. Their
+ * sender is a script, not the runner: it is to read the switch before each
+ * repository's first send, and coord's door, once it lands, refuses as the
+ * second line. So the row's next-start note does not apply to proofs. Records
+ * of local cargo runs are under no switch.
  */
 export const EGRESS_FLOWS = [
   {
@@ -55,7 +61,7 @@ export const EGRESS_FLOWS = [
     domain: "egress_telemetry",
     label: "Telemetry",
     description:
-      "Crash reports, OpenTelemetry traces and UI error reports are sent from runners to the configured error-reporting and tracing services. On a machine that runs its own telemetry store for this project, this project's Claude Code sessions also record their usage there: models, effort, versions, tool decisions and token counts, never prompt or response text. That record stays on the machine. Turning this off stops that record within about a minute of each runner next reading the switch: Claude Code sessions that start after that do not record, and sessions already running keep recording until they end. Crash reports and traces follow each runner's next start. UI error reports and recent-crash notices stop once the runner has read the change.",
+      "Crash reports, OpenTelemetry traces and UI error reports are sent from runners to the configured error-reporting and tracing services. On a machine that runs its own telemetry store for this project, this project's Claude Code sessions also record their usage there: models, effort, versions, tool decisions and token counts, never prompt or response text. That record stays on the machine. Turning this off stops that record within about a minute of each runner next reading the switch: Claude Code sessions that start after that do not record, and sessions already running keep recording until they end. Crash reports and traces follow each runner's next start. UI error reports and recent-crash notices stop once the runner has read the change. Arming proofs, the results of checking that a test fails without the change it covers, are sent to this project's coord. Each holds the repository, commit ids, times, the session, machine and agent ids, the names and file paths of the tests, metrics and entry points checked, and the results, never source code, diffs or logs. Turning this off stops them from the next send and deletes those still waiting on a machine. Records of local cargo runs (what was run, when, in which repository and on which commit, how long it waited and took, how it ended, how many tests ran, any reason given for skipping it, how short of memory the machine was, and the session, machine and agent ids) also go to this project's coord; this switch does not stop them.",
     appliesAtNextStart: true,
   },
   {

@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { Badge } from "@/components/ui/badge";
 
 interface MonitorDistributionProps {
@@ -27,13 +26,15 @@ export function MonitorDistribution({
               variant="secondary"
               className="bg-surface-raised"
             >
-              {monitor === "0"
-                ? "Primary"
-                : monitor === "1"
-                  ? "Left"
-                  : monitor === "2"
-                    ? "Right"
-                    : `Monitor ${monitor}`}
+              {monitor === "-1"
+                ? "All displays"
+                : monitor === "0"
+                  ? "Primary"
+                  : monitor === "1"
+                    ? "Left"
+                    : monitor === "2"
+                      ? "Right"
+                      : `Monitor ${monitor}`}
               : {count} state image(s)
             </Badge>
           ))

@@ -6,7 +6,8 @@ served at ``GET /api/v1/plan-library/vocabulary``.
 
 Three wrong ``supersedes`` edges on 2026-09-20 were written by agents that had
 no way to read the relation vocabulary before writing, and on this store a
-recorded edge cannot be corrected (see ``app.core.evidence_posture``). So the
+recorded edge could not then be corrected (``PUT /plan-library/edges/{edge_id}``
+does it now; see ``app.core.evidence_posture``). So the
 accepted set of every closed field, and what each value ASSERTS, has to be
 readable at the write door.
 
@@ -53,6 +54,7 @@ from app.schemas.plan_library_scan_roots import ScanRootState, SlugCensusSource
 _PREFIX: Final = "/api/v1/plan-library"
 _UPSERT: Final = f"POST {_PREFIX}"
 _EDGE_CREATE: Final = f"POST {_PREFIX}/{{artifact_id}}/edges"
+_EDGE_CORRECT: Final = f"PUT {_PREFIX}/edges/{{edge_id}}"
 _SCAN_ROOTS: Final = f"POST {_PREFIX}/scan-roots"
 _ANCHORS_PUT: Final = f"PUT {_PREFIX}/edges/{{edge_id}}/anchors"
 _RESOLUTION: Final = f"POST {_PREFIX}/edges/{{edge_id}}/resolution"
@@ -271,9 +273,12 @@ RESOLUTION_MEANINGS: Final[dict[str, str]] = {
 
 RELATION_NOTE: Final = (
     "supersedes asserts that THIS artifact replaces THAT one; it is wrong for "
-    "a follow-up (spawned_followup) or a prerequisite (depends_on). A recorded "
-    "edge has no correction verb on this backend yet, so choose the relation "
-    "before writing it."
+    "a follow-up (spawned_followup) or a prerequisite (depends_on). A wrong "
+    "edge is corrected with PUT /plan-library/edges/{edge_id} (relation, to_id "
+    "and note replaced in place with a reason, the old claim kept), except "
+    "that a spawned_followup carrying anchors, a size class or a closure "
+    "cannot become another relation. An edge that should not exist at all "
+    "cannot be removed yet."
 )
 
 
@@ -325,7 +330,7 @@ def closed_fields() -> list[ClosedFieldVocabulary]:
         ClosedFieldVocabulary(
             field="relation",
             written_as="request body `relation`",
-            accepted_by=[_EDGE_CREATE],
+            accepted_by=[_EDGE_CREATE, _EDGE_CORRECT],
             values=_terms(WorkArtifactRelation, RELATION_MEANINGS),
             note=RELATION_NOTE,
         ),

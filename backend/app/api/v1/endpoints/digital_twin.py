@@ -94,7 +94,8 @@ _LAST_DECLARED: list[dict[str, Any]] | None = None
 
 # Coverage at/above this counts as a fully-wired observer. Below it (but > 0 and
 # not blind) is "partial". Observers routinely report coverage < 1 because a
-# slice is unconfigured for this tenant/deploy — that is honest, not broken.
+# slice is unconfigured for this tenant/deploy, or because coord answered from
+# its cache — that is honest, not broken.
 _FULL_COVERAGE_THRESHOLD = 0.99
 
 # Short per-tenant TTL cache over the whole matrix fan-out (the catalog read
@@ -126,7 +127,8 @@ def _classify(verdict: dict[str, Any]) -> str:
     """Map a ``DriftVerdict`` envelope to a matrix cell status.
 
     Mirrors the plan's "Live introspection" rubric. Blind (observer present but
-    unconfigured for this tenant/deploy) is distinct from partial and from
+    without a usable verdict: unconfigured for this tenant/deploy, of class
+    ``unknown``, or with a coverage of 0) is distinct from partial and from
     not-built — so the matrix never reports an unbuilt sub-space as merely
     "off".
     """
@@ -529,8 +531,14 @@ async def get_twin_subspace_raw(
     contract is defined now so it is stable. Errors surface as coord's status
     (404 for a non-snapshot id, 502 for a tool failure) via ``_proxy_coord_get``.
     """
+    # It waits as long as the matrix's probe of the same door. The proxy's default
+    # 5 s equals coord's own live-read deadline, after which coord answers from its
+    # last observation, so the default gave up just before that answer. (A comment,
+    # not docstring text: docstrings are published in the OpenAPI snapshots.)
     return await _proxy_coord_get(
-        f"/coord/twin/{subspace_id}/verdict", tenant_id=tenant_id
+        f"/coord/twin/{subspace_id}/verdict",
+        tenant_id=tenant_id,
+        timeout=_TWIN_PROBE_TIMEOUT,
     )
 
 

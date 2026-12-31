@@ -1,15 +1,17 @@
 /**
  * D3.3's free-text rule (plan `2026-10-23-console-presentation-spaces`):
  * shown only when every repository is first-party AND no confidential term
- * appears — and withheld on every arm that cannot prove it.
+ * appears AND it is not about a security advisory — and withheld on every arm
+ * that cannot prove it.
  *
- * Fixture names are placeholders ("Acme Corp", "Partner A"), never a real
- * customer or partner.
+ * Fixture names are placeholders ("Acme Corp", "Partner A", "example-parser"),
+ * never a real customer, partner or package, and every advisory id is one too.
  */
 
 import { describe, expect, it } from "vitest";
 import type { PresentationScopeState } from "./presentationScope";
 import {
+  SECURITY_ADVISORY_AREA,
   WITHHELD,
   containsConfidentialTerm,
   describeRedacted,
@@ -166,6 +168,66 @@ describe("redactionVerdict", () => {
         READY
       )
     ).toEqual({ show: false, reason: "confidential-term" });
+  });
+
+  it("withholds first-party text that names a security advisory", () => {
+    for (const text of [
+      "Bump example-parser 1.2.3 to 1.2.4 (RUSTSEC-0000-0001)",
+      "example-parser: ghsa-2222-3333-4444",
+      "2000-01-01-fix-cve-0000-0001-in-example-parser",
+      "fix_pysec_0000_1",
+      "CVE0000-0001 in example-parser",
+      "Two CVEs in example-parser",
+      "Open advisories for example-parser",
+      "The advisory for example-parser",
+      "Move off a vulnerable example-parser",
+      "VULNERABILITIES in example-parser",
+      "Example-db misses a security release",
+      "2000-01-02-example-framework-security-support-ends",
+      "security_bump of example-parser",
+      "A security fix for example-parser",
+      "Security patches for example-parser",
+      "Take the security update of example-parser",
+      "Example-app has open Dependabot alerts",
+      "npm audit is red in example-app",
+      "2000-01-03-pnpm-audit-in-example-app",
+      "Run cargo audit in example-app",
+      "pip-audit in example-app",
+    ]) {
+      expect(redactionVerdict({ ...firstParty, text }, READY), text).toEqual({
+        show: false,
+        reason: "security-advisory",
+      });
+    }
+  });
+
+  it("shows first-party text that only looks like it names one", () => {
+    for (const text of [
+      "Enough samples for a high safety margin",
+      "An advisor for new plans",
+      "Sync the calendar with Cvent",
+      "Copy section headings",
+      "The security page of the settings",
+      "Audit the npm scripts",
+    ]) {
+      expect(redactionVerdict({ ...firstParty, text }, READY), text).toEqual({
+        show: true,
+      });
+    }
+  });
+
+  it("withholds an item of the advisories' area, whatever its text says", () => {
+    const of = (area: string | null) =>
+      redactionVerdict(
+        { ...firstParty, descriptor: { kind: "Plan", area } },
+        READY
+      );
+    expect(of(SECURITY_ADVISORY_AREA)).toEqual({
+      show: false,
+      reason: "security-advisory",
+    });
+    expect(of("digital-twin")).toEqual({ show: true });
+    expect(of(null)).toEqual({ show: true });
   });
 
   it("matches first-party owners case-insensitively and without a leading @", () => {

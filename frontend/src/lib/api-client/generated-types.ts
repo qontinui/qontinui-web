@@ -396,41 +396,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/analytics/summary": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Analytics Summary
-         * @description Get comprehensive analytics summary for remember_me usage and user behavior.
-         *
-         *     This endpoint provides detailed insights into:
-         *     - Login statistics (last 7/30 days)
-         *     - Remember me adoption rate
-         *     - Active sessions count
-         *     - Device mismatch count
-         *     - Top users by activity
-         *     - Session and security metrics
-         *
-         *     Args:
-         *         days: Number of days to look back for trends (default: 30)
-         *
-         *     Returns:
-         *         Comprehensive analytics summary with login stats, remember_me adoption,
-         *         active sessions, security events, and top user activity
-         */
-        get: operations["api_v1_admin_analytics_summary_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/admin/cleanup/run": {
         parameters: {
             query?: never;
@@ -601,8 +566,6 @@ export interface paths {
          *     - Redis availability and performance
          *     - Database connection pool and status
          *     - Token blacklist statistics
-         *     - Security warnings and suspicious activity
-         *     - Session statistics and adoption rates
          *     - System resources (CPU, memory, disk)
          *
          *     Cached for 30 seconds to avoid overwhelming system with health checks.
@@ -636,62 +599,6 @@ export interface paths {
          *     - Alert level based on thresholds
          */
         get: operations["api_v1_admin_health_redis_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/health/security": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Health Security
-         * @description Get security warnings and suspicious activity alerts.
-         *
-         *     Returns (last 24 hours):
-         *     - Device fingerprint mismatches
-         *     - New device registrations
-         *     - Failed login attempts
-         *     - Untrusted devices count
-         *     - Users with multiple devices
-         *     - Alert level and recommendations
-         */
-        get: operations["api_v1_admin_health_security_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/health/sessions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Health Sessions
-         * @description Get session statistics and adoption metrics.
-         *
-         *     Returns:
-         *     - Total active sessions
-         *     - Remember me vs standard session counts
-         *     - Remember me adoption rate (%)
-         *     - Average session age
-         *     - Sessions expiring soon (within 1 hour)
-         *     - Recent activity metrics
-         */
-        get: operations["api_v1_admin_health_sessions_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1518,33 +1425,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/analytics/metrics": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get User Metrics
-         * @description Get detailed metrics for the current user
-         *
-         *     Query params:
-         *         - metric_type: Filter by metric type (api_call, project_created, etc.)
-         *         - days: Number of days to look back (default 7)
-         *
-         *     Returns:
-         *         List of metrics with timestamps and values
-         */
-        get: operations["api_v1_analytics_metrics_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/analytics/summary": {
         parameters: {
             query?: never;
@@ -1554,13 +1434,10 @@ export interface paths {
         };
         /**
          * Get Analytics Summary
-         * @description Get a comprehensive analytics summary for the current user
+         * @description Get what the current user created over a period, plus their totals
          *
          *     Query params:
-         *         - days: Number of days to look back (default 30)
-         *
-         *     Returns:
-         *         Summary of all metrics including API calls, projects, states, images, etc.
+         *         - days: Number of days to look back (1 to 3650, default 30)
          */
         get: operations["api_v1_analytics_summary_get"];
         put?: never;
@@ -1580,13 +1457,7 @@ export interface paths {
         };
         /**
          * Get Usage Analytics
-         * @description Get current user's usage analytics
-         *
-         *     Returns:
-         *         - api_calls_today: Number of API calls made today
-         *         - projects_count: Total number of projects
-         *         - storage_used: Total storage used in bytes
-         *         - last_active: Timestamp of last activity
+         * @description Get the current user's project count and storage used.
          */
         get: operations["api_v1_analytics_usage_get"];
         put?: never;
@@ -6730,7 +6601,12 @@ export interface paths {
         put?: never;
         /**
          * Unregister Push Device
-         * @description Deactivate a push notification token of the authenticated user.
+         * @description Deactivate a push notification token, whoever registered it.
+         *
+         *     Holding the token is the authority, so no user credential is needed and one
+         *     that is sent is ignored: a phone must be able to finish a sign-out after its
+         *     session is gone. A holder can already send notifications to the phone, and
+         *     the app registers again at its next signed-in start.
          *
          *     Mobile clients call this on logout. The token travels in the body, so no
          *     proxy or access log records it. An unknown token answers 200 too.
@@ -8721,9 +8597,8 @@ export interface paths {
          * List Apps
          * @description List registered apps + their fleet-fresh config. Platform admins only.
          *
-         *     ``project.apps`` is not user-partitioned (it is the runner-local app
-         *     registry mirrored on shared Postgres), so this returns every registered
-         *     app, build and start commands included — which is why it is gated on
+         *     Returns every app in this backend's database, whoever registered it, build
+         *     and start commands included — which is why it is gated on
          *     :func:`require_admin` rather than on any signed-in user.
          */
         get: operations["api_v1_fleet_apps_get"];
@@ -8756,9 +8631,9 @@ export interface paths {
          *     are cleared by sending a blank value (empty or whitespace-only).
          *
          *     Gated on :func:`require_admin`: a stored command is executed by the
-         *     auto-fresh engine on every fleet machine that auto-freshes this app, and
-         *     ``project.apps`` is shared across tenants. The refusal comes from the
-         *     dependency, before this body reads or touches the row.
+         *     auto-fresh engine on every machine whose runner uses this database and
+         *     auto-freshes this app. The refusal comes from the dependency, before this
+         *     body reads or touches the row.
          */
         patch: operations["api_v1_fleet_apps_app_id_patch"];
         trace?: never;
@@ -20621,7 +20496,8 @@ export interface paths {
         /**
          * Read Summary
          * @description Per-vendor freshness and figures, the unattributed Costs-ledger
-         *     bucket, the series, totals and alerts.
+         *     bucket, the series, totals and alerts. ``view=amortized`` spreads a
+         *     recurring cost longer than a month over the months it covers.
          */
         get: operations["api_v1_overview_spend_summary_get"];
         put?: never;
@@ -21022,7 +20898,55 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
+        /**
+         * Correct a recorded edge's relation/to_id/note in place, keeping the old claim
+         * @description Replace a recorded edge's claim: ``relation``, ``to_id``, ``note``.
+         *
+         *     A full replace: all three keys are required (``null`` is a value). The
+         *     edge's identity (``id``, ``from_id``, ``created_at``, ``created_by``) never
+         *     moves. ``source`` becomes ``"corrected"``; ``corrected_at`` /
+         *     ``corrected_by`` / ``corrected_reason`` record this correction and
+         *     ``corrected_replaced`` keeps every claim corrections replaced, oldest first,
+         *     so nothing is silently rewritten. Restating the stored claim
+         *     is an idempotent replay: 200 with ``changed: false``, nothing written, the
+         *     request's ``reason`` NOT recorded.
+         *
+         *     Validated like ``POST /{artifact_id}/edges``: a null ``to_id`` only for
+         *     ``spawned_followup``, whose ``note`` must not be blank, and no self-edge
+         *     (422 each).
+         *
+         *     **A follow-up's note is its identity**, so changing the note (or making
+         *     another relation a follow-up) is refused when ANY follow-up of the same
+         *     source already records that note, whatever its state or owner. A correction
+         *     that keeps the note and only moves the owner is refused when the new owner
+         *     already holds the finding, or when it would leave a second open copy.
+         *
+         *     A follow-up's anchors, size class and closure stay on the row. An edge that
+         *     BECOMES an open follow-up has none of them, and is listed unanchored and
+         *     unclassified until ``PUT /plan-library/edges/{edge_id}/anchors`` sets them.
+         *     A follow-up that carries any of them cannot become another relation.
+         *
+         *     **The old claim is free again.** A writer that re-posts it records it as a
+         *     new edge: a follow-up's former note would be a second open follow-up.
+         *
+         *     **A ``depends_on`` the runner's plan scanner derived** from a plan's
+         *     ``Depends-On:`` header can be posted again by a later scan. A correction that
+         *     changes ``relation`` or ``to_id`` moves this row off that triple, so the
+         *     re-post records the original claim as a second edge: edit the header first.
+         *
+         *     * **404**: no such edge in the caller's organization, or ``to_id`` names no
+         *       artifact the caller can see.
+         *     * **409 ``edge_correction_conflict``**: another edge (``existing_edge_id``)
+         *       already records the new claim.
+         *     * **409 ``edge_correction_refused``**: the edge is a follow-up carrying a
+         *       closure, anchors or a size class that the new relation cannot hold, or a
+         *       resolved follow-up being given an owner.
+         *     * **409 ``edge_changed_concurrently``**: another writer changed the edge
+         *       while this one was being applied. Re-read it and retry. This covers the
+         *       request only: a change made between YOUR read and this request is not
+         *       detected, so read the edge just before correcting it.
+         */
+        put: operations["api_v1_plan_library_edges_edge_id_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -21086,6 +21010,9 @@ export interface paths {
          *       resolution; reopen it
          *       (``POST /plan-library/edges/{edge_id}/resolution``) first if an
          *       artifact should own it instead.
+         *
+         *     A WRONG claim is corrected with ``PUT /plan-library/edges/{edge_id}``, which
+         *     keeps the claim it replaced.
          */
         patch: operations["api_v1_plan_library_edges_edge_id_patch"];
         trace?: never;
@@ -21878,6 +21805,44 @@ export interface paths {
         /** Replace the active project's stored presentation scope */
         put: operations["api_v1_presentation_scope_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/project-proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Project Proposals
+         * @description The stored proposals, newest first (superusers only).
+         *
+         *     A row whose ``notified_at`` is null was not mailed to the team yet: the
+         *     send failed, or the hourly bound on these emails was reached. The next
+         *     hourly email about waiting proposals takes it up.
+         */
+        get: operations["api_v1_project_proposals_get"];
+        put?: never;
+        /**
+         * Submit Project Proposal
+         * @description Take one project proposal from a visitor, without authentication.
+         *
+         *     The row is committed before anything else happens, and the answer does not
+         *     wait for the email to the team or depend on it.
+         *
+         *     ``website`` is a honeypot. A submission that fills it gets the same answer,
+         *     with a reference that names nothing, so that the program behind it learns
+         *     nothing; it is neither stored nor mailed.
+         *
+         *     A repeat with a ``submission_id`` that is stored already, sent because the
+         *     first answer got lost, gets that first answer again.
+         */
+        post: operations["api_v1_project_proposals_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -24906,10 +24871,11 @@ export interface paths {
         };
         /**
          * Download Latest Runner
-         * @description 302-redirect to the best matching installer in the latest release.
+         * @description 302-redirect to the verified installer.
          *
-         *     Public, no auth. Used directly as the ``href`` for download buttons so the
-         *     URL is permanent and version-free.
+         *     Public, no auth. Used as the ``href`` of download buttons, so the URL is
+         *     permanent and version-free. ``kind`` and ``arch`` are preferences: the one
+         *     verified Windows installer is handed out whatever they say.
          */
         get: operations["api_v1_releases_runner_download_get"];
         put?: never;
@@ -24929,12 +24895,37 @@ export interface paths {
         };
         /**
          * Get Latest Runner Release
-         * @description Return metadata + classified installer assets for the latest release.
+         * @description The newest verified release and its installer.
          *
-         *     Public, no auth. The download page renders the version and per-platform
-         *     buttons from this payload instead of hardcoding a version.
+         *     Public, no auth. Always 200: a public page must not turn an upstream outage
+         *     into a server error, so an unavailable release is stated in the body.
          */
         get: operations["api_v1_releases_runner_latest_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/releases/runner/updater/latest.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Runner Updater Manifest
+         * @description The Tauri updater manifest for the newest version-bound release.
+         *
+         *     Public, no auth. Only a release whose signature carries ``version:`` is
+         *     announced: runners that require a signed version refuse any other. 503 rather than 204 when
+         *     there is none, because 204 tells the updater "you are up to date" while a
+         *     503 sends it to its next endpoint.
+         */
+        get: operations["api_v1_releases_runner_updater_latest_json_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -25318,29 +25309,6 @@ export interface paths {
         get: operations["api_v1_screenshots_path_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/search/semantic-search": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Cross Entity Semantic Search
-         * @description Search across multiple entity types using semantic similarity.
-         *
-         *     Computes a MiniLM embedding of the query text, then searches across
-         *     the requested entity types using pgvector cosine similarity.
-         */
-        post: operations["api_v1_search_semantic_search_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -27084,8 +27052,8 @@ export interface paths {
          * Create a workflow
          * @description Create a workflow from a full canonical (camelCase) ``UnifiedWorkflow``.
          *
-         *     The complete payload is stored losslessly; no field is dropped. Returns the
-         *     canonical object augmented with server-authoritative fields.
+         *     Every field is kept, unknown ones included. A workflow the runner could not parse
+         *     is a 422. Returns the canonical object with the fields the server sets.
          */
         post: operations["api_v1_unified_workflows_post"];
         delete?: never;
@@ -29640,6 +29608,44 @@ export interface components {
             max_contour_area?: number | null;
             /** Min Contour Area */
             min_contour_area?: number | null;
+        };
+        /**
+         * AnalyticsSummary
+         * @description What the user created in a period, and what they have in total.
+         */
+        AnalyticsSummary: {
+            /**
+             * Images Uploaded
+             * @description Images uploaded in the period
+             */
+            images_uploaded: number;
+            /** Period Days */
+            period_days: number;
+            /**
+             * Period End
+             * Format: date-time
+             */
+            period_end: string;
+            /**
+             * Period Start
+             * Format: date-time
+             */
+            period_start: string;
+            /**
+             * Projects Created
+             * @description Projects created in the period
+             */
+            projects_created: number;
+            /**
+             * Total Projects
+             * @description Total number of projects owned
+             */
+            total_projects: number;
+            /**
+             * Total Storage Bytes
+             * @description Total storage used, in bytes
+             */
+            total_storage_bytes: number;
         };
         /**
          * AnchoredTo
@@ -37247,7 +37253,7 @@ export interface components {
              * Dispatch Role
              * @enum {string}
              */
-            dispatch_role: "workhorse" | "bench" | "ci_node";
+            dispatch_role: "workhorse" | "testbed" | "ci_node" | "bench";
             /**
              * Force
              * @default false
@@ -37514,6 +37520,74 @@ export interface components {
              * @enum {string}
              */
             verdict: "met" | "missed" | "unknown";
+        };
+        /**
+         * EdgeChangedConcurrentlyBody
+         * @description Another writer changed the edge while the correction was being applied.
+         */
+        EdgeChangedConcurrentlyBody: {
+            /**
+             * Edge Id
+             * Format: uuid
+             */
+            edge_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            error: "edge_changed_concurrently";
+            /** Message */
+            message: string;
+        };
+        /**
+         * EdgeCorrectionConflict
+         * @description The body of a 409 from ``PUT /plan-library/edges/{edge_id}``.
+         */
+        EdgeCorrectionConflict: {
+            /** Detail */
+            detail: components["schemas"]["EdgeCorrectionConflictBody"] | components["schemas"]["EdgeCorrectionRefusedBody"] | components["schemas"]["EdgeChangedConcurrentlyBody"];
+        };
+        /**
+         * EdgeCorrectionConflictBody
+         * @description Another edge already records the corrected claim.
+         */
+        EdgeCorrectionConflictBody: {
+            /**
+             * Edge Id
+             * Format: uuid
+             * @description The edge the correction named; unchanged.
+             */
+            edge_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            error: "edge_correction_conflict";
+            /**
+             * Existing Edge Id
+             * @description The edge that already records the claim; null when the database refused the write and no such edge could be named.
+             */
+            existing_edge_id: string | null;
+            /** Message */
+            message: string;
+        };
+        /**
+         * EdgeCorrectionRefusedBody
+         * @description The edge's follow-up state cannot be held by the corrected claim.
+         */
+        EdgeCorrectionRefusedBody: {
+            /**
+             * Edge Id
+             * Format: uuid
+             */
+            edge_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            error: "edge_correction_refused";
+            /** Message */
+            message: string;
         };
         /**
          * EditCommandHistoryResponse
@@ -42766,10 +42840,11 @@ export interface components {
          */
         InstallRequest: {
             /**
-             * Package Id
-             * @description Package ID to install
+             * Project Id
+             * Format: uuid
+             * @description Project to install the package into
              */
-            package_id: number;
+            project_id: string;
             /**
              * Version Id
              * @description Specific version ID (optional, defaults to latest)
@@ -42791,8 +42866,11 @@ export interface components {
             package_name: string;
             /** Package Version */
             package_version: string;
-            /** Project Id */
-            project_id: number;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
             /** Status */
             status: string;
             /** Version Id */
@@ -43722,6 +43800,51 @@ export interface components {
              * @enum {string}
              */
             shape: "structured" | "prose_only" | "unreadable_block" | "rows_not_recorded" | "rows_unread";
+        };
+        /** LatestRunnerRelease */
+        LatestRunnerRelease: {
+            /**
+             * Assets
+             * @default []
+             */
+            assets: components["schemas"]["RunnerReleaseAsset"][];
+            /** Authenticode */
+            authenticode?: boolean | null;
+            /** Available */
+            available: boolean;
+            /** Checked At */
+            checked_at?: string | null;
+            /** Html Url */
+            html_url?: string | null;
+            /** Name */
+            name?: string | null;
+            /**
+             * Platforms
+             * @default []
+             */
+            platforms: ("windows" | "macos" | "linux")[];
+            /**
+             * Prerelease
+             * @default false
+             */
+            prerelease: boolean;
+            /**
+             * Previous
+             * @default []
+             */
+            previous: components["schemas"]["PreviousRunnerRelease"][];
+            /** Published At */
+            published_at?: string | null;
+            /** Reason */
+            reason?: ("verification_pending" | "github_unreachable" | "no_verified_release" | "verified_release_withdrawn" | "no_version_bound_release" | "high_water_unavailable" | "verification_store_unavailable" | "no_trusted_key" | "asset_changed" | "asset_recheck_failed") | null;
+            /** Sha256 */
+            sha256?: string | null;
+            /** Tag */
+            tag?: string | null;
+            /** Verified */
+            verified: boolean;
+            /** Version */
+            version?: string | null;
         };
         /**
          * LearnedWorkflowResponse
@@ -48684,6 +48807,19 @@ export interface components {
              */
             screenshot_id: string;
         };
+        /** PreviousRunnerRelease */
+        PreviousRunnerRelease: {
+            /** Asset Name */
+            asset_name: string;
+            /** Notes Url */
+            notes_url: string;
+            /** Published At */
+            published_at: string | null;
+            /** Sha256 */
+            sha256: string;
+            /** Version */
+            version: string;
+        };
         /** PriceTierRead */
         PriceTierRead: {
             /**
@@ -49147,6 +49283,76 @@ export interface components {
             packages: components["schemas"]["InstalledPackageRead"][];
             /** Total */
             total: number;
+        };
+        /**
+         * ProjectProposalCreate
+         * @description What the sign-up page sends. A key it does not name is refused.
+         */
+        ProjectProposalCreate: {
+            /** Company */
+            company?: string | null;
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /** Name */
+            name: string;
+            /** Proposal */
+            proposal: string;
+            /** Submission Id */
+            submission_id?: string | null;
+            /**
+             * Website
+             * @default
+             */
+            website: string;
+        };
+        /**
+         * ProjectProposalPage
+         * @description One page of stored proposals, newest first.
+         */
+        ProjectProposalPage: {
+            /** Items */
+            items: components["schemas"]["ProjectProposalRow"][];
+            /**
+             * Next Before
+             * @description Pass back as `?before=` for the next, older page. Null when there is none.
+             */
+            next_before: string | null;
+        };
+        /**
+         * ProjectProposalReceipt
+         * @description What the visitor is told: the code to quote and when it arrived.
+         */
+        ProjectProposalReceipt: {
+            /** Received At */
+            received_at: string;
+            /** Reference */
+            reference: string;
+        };
+        /**
+         * ProjectProposalRow
+         * @description One stored proposal, as a superuser reads it.
+         */
+        ProjectProposalRow: {
+            /** Company */
+            company: string | null;
+            /** Email */
+            email: string;
+            /** Name */
+            name: string;
+            /**
+             * Notified At
+             * @description When the team's email went out; null when it did not.
+             */
+            notified_at: string | null;
+            /** Proposal */
+            proposal: string;
+            /** Received At */
+            received_at: string;
+            /** Reference */
+            reference: string;
         };
         /**
          * ProjectScreenshotUpdate
@@ -52611,6 +52817,54 @@ export interface components {
             /** Last Error */
             last_error?: string | null;
         };
+        /** RunnerReleaseAsset */
+        RunnerReleaseAsset: {
+            /**
+             * Arch
+             * @enum {string}
+             */
+            arch: "x64" | "arm64" | "unknown";
+            /** Content Type */
+            content_type: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "msi" | "exe" | "dmg" | "appimage" | "deb";
+            /** Name */
+            name: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "windows" | "macos" | "linux";
+            /** Sha256 */
+            sha256: string;
+            /** Signature Url */
+            signature_url: string;
+            /** Size */
+            size: number;
+            /** Url */
+            url: string;
+        };
+        /** RunnerReleaseUnavailable */
+        RunnerReleaseUnavailable: {
+            /**
+             * Available
+             * @default false
+             * @constant
+             */
+            available: false;
+            /** Checked At */
+            checked_at?: string | null;
+            /** Message */
+            message: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "verification_pending" | "github_unreachable" | "no_verified_release" | "verified_release_withdrawn" | "no_version_bound_release" | "high_water_unavailable" | "verification_store_unavailable" | "no_trusted_key" | "asset_changed" | "asset_recheck_failed";
+        };
         /**
          * RunnerStatus
          * @description Health/availability state of a runner, computed server-side from the
@@ -53885,27 +54139,53 @@ export interface components {
             users_with_multiple_devices: number;
         };
         /**
-         * SemanticSearchResultItem
-         * @description A single semantic search result.
+         * SemanticSearchRequest
+         * @description Request for semantic search.
          */
-        SemanticSearchResultItem: {
-            /** Description */
-            description?: string | null;
-            /** Entity Type */
-            entity_type: string;
+        SemanticSearchRequest: {
             /**
-             * Id
-             * Format: uuid
+             * Limit
+             * @description Max results to return
+             * @default 20
              */
-            id: string;
-            /** Metadata */
-            metadata?: {
-                [key: string]: unknown;
-            } | null;
-            /** Similarity */
-            similarity: number;
-            /** Title */
-            title: string;
+            limit: number;
+            /**
+             * Min Similarity
+             * @description Minimum similarity threshold. CLIP text-to-image similarities typically range from 0.15-0.35, so 0.2 is a reasonable default.
+             * @default 0.2
+             */
+            min_similarity: number;
+            /**
+             * Query
+             * @description Search query text
+             */
+            query: string;
+            /**
+             * State Filter
+             * @description Filter by state ID
+             */
+            state_filter?: string | null;
+        };
+        /**
+         * SemanticSearchResponse
+         * @description Response from semantic search.
+         */
+        SemanticSearchResponse: {
+            /**
+             * Query
+             * @description The original search query
+             */
+            query: string;
+            /**
+             * Results
+             * @description List of search results
+             */
+            results: components["schemas"]["SearchResultItem"][];
+            /**
+             * Total Found
+             * @description Total number of results found
+             */
+            total_found: number;
         };
         /** SeriesPoint */
         SeriesPoint: {
@@ -55753,6 +56033,11 @@ export interface components {
             unattributed: components["schemas"]["UnattributedSummary"] | null;
             /** Vendors */
             vendors: components["schemas"]["VendorSummary"][];
+            /**
+             * View
+             * @enum {string}
+             */
+            view: "charged" | "amortized";
         };
         /** StakeholderReportRead */
         StakeholderReportRead: {
@@ -60014,10 +60299,11 @@ export interface components {
          */
         UninstallRequest: {
             /**
-             * Package Id
-             * @description Package ID to uninstall
+             * Project Id
+             * Format: uuid
+             * @description Project to uninstall the package from
              */
-            package_id: number;
+            project_id: string;
         };
         /** UnitRef */
         UnitRef: {
@@ -60087,6 +60373,26 @@ export interface components {
          * @enum {string}
          */
         UpdateStrategyEnum: "pull_only" | "pull_build";
+        /** UpdaterManifest */
+        UpdaterManifest: {
+            /** Notes */
+            notes: string;
+            /** Platforms */
+            platforms: {
+                [key: string]: components["schemas"]["UpdaterPlatform"];
+            };
+            /** Pub Date */
+            pub_date?: string | null;
+            /** Version */
+            version: string;
+        };
+        /** UpdaterPlatform */
+        UpdaterPlatform: {
+            /** Signature */
+            signature: string;
+            /** Url */
+            url: string;
+        };
         /**
          * UploadIntent
          * @description Ask for where to put one blob. ``tier`` is the RECORD's tier; a
@@ -60168,6 +60474,22 @@ export interface components {
         UploadVerify: {
             /** Key */
             key: string;
+        };
+        /**
+         * UsageSummary
+         * @description What the user currently has.
+         */
+        UsageSummary: {
+            /**
+             * Projects Count
+             * @description Total number of projects owned
+             */
+            projects_count: number;
+            /**
+             * Storage Used
+             * @description Total storage used, in bytes
+             */
+            storage_used: number;
         };
         /**
          * UserPreferences
@@ -61481,6 +61803,85 @@ export interface components {
             to_id: string;
         };
         /**
+         * WorkArtifactEdgeCorrect
+         * @description Replace a recorded edge's claim: ``relation`` / ``to_id`` / ``note``.
+         *
+         *     ``PUT /plan-library/edges/{edge_id}``. A FULL replace: ``to_id`` and
+         *     ``note`` are required keys (``null`` is a value), so an omitted one is a 422
+         *     and never silently clears a target or a note. ``reason`` is required and
+         *     must not be blank.
+         */
+        WorkArtifactEdgeCorrect: {
+            /** Note */
+            note: string | null;
+            /** Reason */
+            reason: string;
+            /**
+             * Relation
+             * @enum {string}
+             */
+            relation: "produced_report" | "feeds" | "authored_plan" | "supersedes" | "depends_on" | "spawned_followup" | "refutes" | "derives_from" | "refines" | "implements" | "verifies" | "traces_to";
+            /** To Id */
+            to_id: string | null;
+        };
+        /**
+         * WorkArtifactEdgeCorrected
+         * @description ``PUT /plan-library/edges/{edge_id}``'s answer: the edge as stored, plus
+         *     whether THIS request wrote it.
+         *
+         *     ``changed: false`` is an idempotent replay: the stored claim already equalled
+         *     the request, nothing was written, and the request's ``reason`` was NOT
+         *     recorded.
+         */
+        WorkArtifactEdgeCorrected: {
+            /** Changed */
+            changed: boolean;
+            /** Corrected At */
+            corrected_at?: string | null;
+            /** Corrected By */
+            corrected_by?: string | null;
+            /** Corrected Reason */
+            corrected_reason?: string | null;
+            /** Corrected Replaced */
+            corrected_replaced?: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Created At */
+            created_at: string;
+            /** Created By */
+            created_by: string | null;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "outgoing" | "incoming";
+            followup?: components["schemas"]["FollowupFacts"] | null;
+            /**
+             * From Id
+             * Format: uuid
+             */
+            from_id: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Note */
+            note: string | null;
+            /** Peer Kind */
+            peer_kind?: string | null;
+            /** Peer Slug */
+            peer_slug?: string | null;
+            /** Peer Title */
+            peer_title?: string | null;
+            /** Relation */
+            relation: string;
+            /** Source */
+            source?: "corrected" | null;
+            /** To Id */
+            to_id: string | null;
+        };
+        /**
          * WorkArtifactEdgeCreate
          * @description Create one provenance edge out of (or into) the path artifact.
          *
@@ -61528,6 +61929,16 @@ export interface components {
          * @description One provenance edge, with the far end's identity denormalized in.
          */
         WorkArtifactEdgeRead: {
+            /** Corrected At */
+            corrected_at?: string | null;
+            /** Corrected By */
+            corrected_by?: string | null;
+            /** Corrected Reason */
+            corrected_reason?: string | null;
+            /** Corrected Replaced */
+            corrected_replaced?: {
+                [key: string]: unknown;
+            }[] | null;
             /** Created At */
             created_at: string;
             /** Created By */
@@ -61558,6 +61969,8 @@ export interface components {
             peer_title?: string | null;
             /** Relation */
             relation: string;
+            /** Source */
+            source?: "corrected" | null;
             /** To Id */
             to_id: string | null;
         };
@@ -62559,55 +62972,6 @@ export interface components {
              */
             size_bytes: number;
         };
-        /**
-         * SemanticSearchRequest
-         * @description Request payload for cross-entity semantic search.
-         */
-        app__schemas__semantic_search__SemanticSearchRequest: {
-            /**
-             * Entities
-             * @description Entity types to search across
-             * @default [
-             *       "execution_issue",
-             *       "domain_knowledge",
-             *       "project_embedding"
-             *     ]
-             */
-            entities: string[];
-            /**
-             * Limit
-             * @default 20
-             */
-            limit: number;
-            /**
-             * Min Similarity
-             * @default 0.5
-             */
-            min_similarity: number;
-            /**
-             * Project Id
-             * @description Optional project filter
-             */
-            project_id?: string | null;
-            /** Query Text */
-            query_text: string;
-            /** Severity Filter */
-            severity_filter?: string | null;
-            /** Status Filter */
-            status_filter?: string | null;
-        };
-        /**
-         * SemanticSearchResponse
-         * @description Response for cross-entity semantic search.
-         */
-        app__schemas__semantic_search__SemanticSearchResponse: {
-            /** Query Text */
-            query_text: string;
-            /** Results */
-            results: components["schemas"]["SemanticSearchResultItem"][];
-            /** Total Results */
-            total_results: number;
-        };
         /** Screenshot */
         app__schemas__snapshot__Screenshot: {
             /** Active States */
@@ -62788,55 +63152,6 @@ export interface components {
              * @description Total items
              */
             total: number;
-        };
-        /**
-         * SemanticSearchRequest
-         * @description Request for semantic search.
-         */
-        qontinui_schemas__api__rag__SemanticSearchRequest: {
-            /**
-             * Limit
-             * @description Max results to return
-             * @default 20
-             */
-            limit: number;
-            /**
-             * Min Similarity
-             * @description Minimum similarity threshold. CLIP text-to-image similarities typically range from 0.15-0.35, so 0.2 is a reasonable default.
-             * @default 0.2
-             */
-            min_similarity: number;
-            /**
-             * Query
-             * @description Search query text
-             */
-            query: string;
-            /**
-             * State Filter
-             * @description Filter by state ID
-             */
-            state_filter?: string | null;
-        };
-        /**
-         * SemanticSearchResponse
-         * @description Response from semantic search.
-         */
-        qontinui_schemas__api__rag__SemanticSearchResponse: {
-            /**
-             * Query
-             * @description The original search query
-             */
-            query: string;
-            /**
-             * Results
-             * @description List of search results
-             */
-            results: components["schemas"]["SearchResultItem"][];
-            /**
-             * Total Found
-             * @description Total number of results found
-             */
-            total_found: number;
         };
         /**
          * DiscoveredState
@@ -63305,37 +63620,6 @@ export interface operations {
             };
         };
     };
-    api_v1_admin_analytics_summary_get: {
-        parameters: {
-            query?: {
-                days?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     api_v1_admin_cleanup_run_post: {
         parameters: {
             query?: never;
@@ -63534,46 +63818,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RedisHealth"];
-                };
-            };
-        };
-    };
-    api_v1_admin_health_security_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SecurityWarnings"];
-                };
-            };
-        };
-    };
-    api_v1_admin_health_sessions_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionStats"];
                 };
             };
         };
@@ -64997,38 +65241,6 @@ export interface operations {
             };
         };
     };
-    api_v1_analytics_metrics_get: {
-        parameters: {
-            query?: {
-                metric_type?: string | null;
-                days?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     api_v1_analytics_summary_get: {
         parameters: {
             query?: {
@@ -65046,7 +65258,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AnalyticsSummary"];
                 };
             };
             /** @description Validation Error */
@@ -65075,7 +65287,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["UsageSummary"];
                 };
             };
         };
@@ -73798,20 +74010,6 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
-            /** @description Not authenticated */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "detail": "Not authenticated"
-                     *     }
-                     */
-                    "application/json": unknown;
-                };
-            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -75526,7 +75724,7 @@ export interface operations {
                     "application/json": components["schemas"]["PhaseResultResponse"];
                 };
             };
-            /** @description No device-token bearer, or one this backend would not accept. The body names WHICH failure it was — an expired token, a not-yet-valid one (clock drift), a token minted by a different coord, or a verification failure with no single cause worth naming. */
+            /** @description No device-token bearer, or one this backend would not accept. The body names WHICH failure it was — an expired token, a not-yet-valid one (clock drift), a token this backend's coord did not issue, or a verification failure with no single cause worth naming. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -92489,6 +92687,7 @@ export interface operations {
                 to?: string | null;
                 vendor?: string | null;
                 group_by?: "day" | "month" | "scope" | "sku";
+                view?: "charged" | "amortized";
             };
             header?: never;
             path?: never;
@@ -92958,6 +93157,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DivergentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_plan_library_edges_edge_id_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                edge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkArtifactEdgeCorrect"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkArtifactEdgeCorrected"];
+                };
+            };
+            /** @description The edge, or the artifact ``to_id`` names, is not in the caller's organization scope. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanLibraryNotFound"];
+                };
+            };
+            /** @description Nothing was written. ``detail.error`` names the condition that held: ``edge_correction_conflict`` (another edge, ``existing_edge_id``, already records the new claim), ``edge_correction_refused`` (the follow-up's closure, anchors or size class cannot be held by the new claim) or ``edge_changed_concurrently`` (re-read the edge and retry). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EdgeCorrectionConflict"];
                 };
             };
             /** @description Validation Error */
@@ -93670,6 +93922,86 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    api_v1_project_proposals_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Return proposals older than the one with this reference. Use the previous response's `next_before` to paginate. */
+                before?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectProposalPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_project_proposals_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectProposalCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectProposalReceipt"];
+                };
+            };
+            /** @description The body is over 128 KiB (project_proposal_too_large). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many proposals from this address; see Retry-After. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -96961,7 +97293,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["qontinui_schemas__api__rag__SemanticSearchRequest"];
+                "application/json": components["schemas"]["SemanticSearchRequest"];
             };
         };
         responses: {
@@ -96971,7 +97303,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["qontinui_schemas__api__rag__SemanticSearchResponse"];
+                    "application/json": components["schemas"]["SemanticSearchResponse"];
                 };
             };
             /** @description Validation Error */
@@ -99513,13 +99845,11 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            200: {
+            302: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": unknown;
-                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -99528,6 +99858,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Nothing verified can be handed out; `reason` says why. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunnerReleaseUnavailable"];
                 };
             };
         };
@@ -99547,7 +99886,36 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["LatestRunnerRelease"];
+                };
+            };
+        };
+    };
+    api_v1_releases_runner_updater_latest_json_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdaterManifest"];
+                };
+            };
+            /** @description Nothing verified can be handed out; `reason` says why. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunnerReleaseUnavailable"];
                 };
             };
         };
@@ -100303,39 +100671,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_search_semantic_search_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["app__schemas__semantic_search__SemanticSearchRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["app__schemas__semantic_search__SemanticSearchResponse"];
                 };
             };
             /** @description Validation Error */

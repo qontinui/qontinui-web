@@ -308,13 +308,16 @@ class EmailTransportService:
         message["From"] = settings.SMTP_FROM_EMAIL
         message["To"] = to_email
 
-        # Add plain text part
-        text_part = MIMEText(text_body, "plain")
+        # Add plain text part. Both parts name their charset, so that they are
+        # encoded, in short lines. Without it MIMEText sends a text that is all
+        # ASCII as it stands, and a mail server may refuse the whole email for
+        # a line of more than 998 characters, which one long paragraph is.
+        text_part = MIMEText(text_body, "plain", "utf-8")
         message.attach(text_part)
 
         # Add HTML part if provided
         if html_body:
-            html_part = MIMEText(html_body, "html")
+            html_part = MIMEText(html_body, "html", "utf-8")
             message.attach(html_part)
 
         return message

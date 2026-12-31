@@ -504,10 +504,11 @@ async def relay_http(
             timeout_s=timeout_s,
             require_local_connection=False,
         )
-    except RunnerCommandTimeoutError:
+    except RunnerCommandTimeoutError as e:
         elapsed_ms = (time.monotonic() - started) * 1000.0
         logger.error(
             "runner_proxy_relay_timeout",
+            error=str(e),
             caller=caller,
             device_id=str(device_id),
             request_id=request_id,

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect } from "react";
+import { useEffect } from "react";
 import { OrganizationProvider } from "./OrganizationContext";
 import { PermissionsProvider } from "./PermissionsContext";
 import { PresenceProvider, usePresence } from "./PresenceContext";

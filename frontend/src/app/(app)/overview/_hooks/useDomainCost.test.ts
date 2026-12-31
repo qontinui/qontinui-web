@@ -6,7 +6,10 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import {
+  renderHook,
+  waitFor,
+} from "@/components/overview/__fixtures__/renderInTeamView";
 
 const httpGet = vi.fn();
 vi.mock("@/services/service-factory", () => ({
@@ -24,9 +27,7 @@ describe("useDomainCost", () => {
   beforeEach(() => httpGet.mockReset());
 
   it("a held read with a failed project list names that failure, and reads nothing", () => {
-    const { result } = renderHook(() =>
-      useDomainCost("t-1", true, "HTTP 502")
-    );
+    const { result } = renderHook(() => useDomainCost("t-1", true, "HTTP 502"));
     expect(result.current.loading).toBe(false);
     expect(result.current.error).toBe("project list unavailable: HTTP 502");
     expect(httpGet).not.toHaveBeenCalled();

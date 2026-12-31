@@ -206,7 +206,7 @@ describe("RunnersPage", () => {
     served = null;
     push({ type: "initial_state", runners: DEVICES });
     expect(
-      await screen.findByText("Failed to Load Devices", {}, { timeout: 5000 })
+      await screen.findByText("Failed to Load Devices")
     ).toBeInTheDocument();
     expect(screen.queryByText("1 Online")).toBeNull();
   });
@@ -232,9 +232,7 @@ describe("RunnersPage", () => {
 
     await userEvent.click(screen.getByRole("tab", { name: /Session History/ }));
 
-    expect(
-      await screen.findByText("1h", {}, { timeout: 5000 })
-    ).toBeInTheDocument();
+    expect(await screen.findByText("1h")).toBeInTheDocument();
     expect(screen.getByText("box-1")).toBeInTheDocument();
   });
 });

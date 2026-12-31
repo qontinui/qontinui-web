@@ -127,8 +127,9 @@ both lanes:
   to it, through its own waivers, and is logged as
   `[spec-ci] <spec <id>|crawl <route>> late <5xx|console>, delivered during <where>: … <verdict>`.
   The verdict is `GATING`, `waived`, or `not gating (session lost)`. An entry
-  issued before the first spec (`(unattributed)`) stays with the spec or route
-  that was current when it was read, and still gates.
+  issued by the `/operations` warm-up (`warm-up:/operations`), or before any
+  context was set (`(unattributed)`), stays with the spec or route that was
+  current when it was read, and still gates.
 - **Account for every entry.** The run prints one
   `[spec-ci] attribution: … invariant=ok` line. An entry that reached no spec or
   route, or two, prints `ATTRIBUTION-INVARIANT` and fails the run.
@@ -177,6 +178,20 @@ those routes' per-route attribution** (console + health). The gate still goes
 "session lost during crawl" signal instead of N false per-route reds. To avoid
 the rate-limit in the first place, `spec-ci.yml` serializes ALL runs to a
 single global concurrency lane.
+
+### When the renderer crashes
+
+A crashed page never recovers, so one Chromium crash used to fail every later
+spec and route, or hang the run. Both lanes now drive their page through
+`live-page.ts`: a crash ends the step at once, and the spec or route is visited
+once more on a fresh page. A second crash there gates it. In the spec lane that
+visit does not use up the retry for a structural miss. A crash whose retry
+passed is a workflow warning and is listed in the report's `rendererCrashes`.
+More than `MAX_RENDERER_CRASHES` in one run red it.
+
+A crash that lands after a visit has settled (while its findings are judged, or
+just before the next visit) does not repeat or gate that visit. It is still
+reported, and still counts towards `MAX_RENDERER_CRASHES`.
 
 ### Waiving a pre-existing crawl finding (baseline)
 

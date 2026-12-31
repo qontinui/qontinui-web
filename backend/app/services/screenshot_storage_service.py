@@ -20,7 +20,7 @@ from app.models.capture import CaptureScreenshot
 from app.services.object_storage import object_storage
 from app.services.session_repository import SessionRepository
 from app.services.storage_service import StorageService
-from app.utils.png_save import save_png
+from app.utils.png_save import png_thumbnail, save_png
 
 logger = structlog.get_logger(__name__)
 
@@ -88,8 +88,7 @@ class ScreenshotStorageService:
         # Generate and upload thumbnail (200px wide max)
         thumbnail_url = None
         try:
-            thumbnail = image.copy()
-            thumbnail.thumbnail((200, 200), Image.Resampling.LANCZOS)
+            thumbnail = png_thumbnail(image, (200, 200))
             thumb_buffer = io.BytesIO()
             save_png(thumbnail, thumb_buffer)
             thumb_buffer.seek(0)

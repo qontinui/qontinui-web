@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { Sparkles, Loader2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { SubmittingAction } from "../ai-generate-types";

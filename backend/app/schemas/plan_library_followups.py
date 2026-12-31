@@ -696,6 +696,53 @@ class FollowupEdgeConflict(BaseModel):
     ]
 
 
+class EdgeCorrectionConflictBody(BaseModel):
+    """Another edge already records the corrected claim."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    error: Literal["edge_correction_conflict"]
+    message: str
+    edge_id: UUID = Field(description="The edge the correction named; unchanged.")
+    existing_edge_id: UUID | None = Field(
+        description=(
+            "The edge that already records the claim; null when the database "
+            "refused the write and no such edge could be named."
+        )
+    )
+
+
+class EdgeCorrectionRefusedBody(BaseModel):
+    """The edge's follow-up state cannot be held by the corrected claim."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    error: Literal["edge_correction_refused"]
+    message: str
+    edge_id: UUID
+
+
+class EdgeChangedConcurrentlyBody(BaseModel):
+    """Another writer changed the edge while the correction was being applied."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    error: Literal["edge_changed_concurrently"]
+    message: str
+    edge_id: UUID
+
+
+class EdgeCorrectionConflict(BaseModel):
+    """The body of a 409 from ``PUT /plan-library/edges/{edge_id}``."""
+
+    detail: Annotated[
+        EdgeCorrectionConflictBody
+        | EdgeCorrectionRefusedBody
+        | EdgeChangedConcurrentlyBody,
+        Field(discriminator="error"),
+    ]
+
+
 class PlanLibraryNotFound(BaseModel):
     """The body of a 404: ``{"detail": "<what was not found>"}``."""
 
@@ -722,6 +769,28 @@ CLAIM_FOLLOWUP_RESPONSES: dict[int | str, dict[str, Any]] = {
             "named in ``to_id``), ``followup_duplicate_owned`` (the requested "
             "owner already holds this finding under ``existing_edge_id``) or "
             "``followup_resolved``."
+        ),
+    },
+}
+
+#: ``responses=`` of ``PUT /plan-library/edges/{edge_id}``.
+CORRECT_EDGE_RESPONSES: dict[int | str, dict[str, Any]] = {
+    404: {
+        "model": PlanLibraryNotFound,
+        "description": (
+            "The edge, or the artifact ``to_id`` names, is not in the caller's "
+            "organization scope."
+        ),
+    },
+    409: {
+        "model": EdgeCorrectionConflict,
+        "description": (
+            "Nothing was written. ``detail.error`` names the condition that "
+            "held: ``edge_correction_conflict`` (another edge, "
+            "``existing_edge_id``, already records the new claim), "
+            "``edge_correction_refused`` (the follow-up's closure, anchors or "
+            "size class cannot be held by the new claim) or "
+            "``edge_changed_concurrently`` (re-read the edge and retry)."
         ),
     },
 }

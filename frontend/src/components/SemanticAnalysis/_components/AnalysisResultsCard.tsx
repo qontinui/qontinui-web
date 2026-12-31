@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { SemanticScene } from "@/types/semantic-analysis";
 import { typeColors, countObjectsByType } from "../semantic-analysis-utils";

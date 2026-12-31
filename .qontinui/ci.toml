@@ -571,9 +571,9 @@ name = "composed-build"
 # Proves webpack can RESOLVE AND TRANSPILE the composed graph — which is what
 # makes a deleted host module impossible to lose silently, since cloud-control
 # imports 26 distinct `@/...` modules from this app. It proves nothing about
-# types: next.config.mjs sets `typescript.ignoreBuildErrors: true` and
-# `eslint.ignoreDuringBuilds: true`, which is why `composed-typecheck` above is
-# a separate gate rather than something `build` subsumes.
+# types: next.config.mjs sets `typescript.ignoreBuildErrors: true`, which is why
+# `composed-typecheck` above is a separate gate rather than something `build`
+# subsumes.
 #
 # EASILY THE MOST EXPENSIVE STEP HERE — a full `next build`, minutes rather than
 # seconds. Mirrored regardless: the disclosed-gap list at the top of this file

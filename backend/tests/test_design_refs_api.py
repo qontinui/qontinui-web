@@ -57,7 +57,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.api import deps as api_deps
 from app.api.deps import get_async_db
 from app.api.v1.endpoints import design_refs as endpoints
-from app.api.v1.endpoints.memory import MemoryPrincipal, get_memory_tenant
+from app.api.v1.endpoints.memory import get_memory_tenant
 from app.middleware.error_handler import (
     http_exception_handler,
     validation_exception_handler,
@@ -82,6 +82,7 @@ from app.models.design_refs import (
 from app.models.user import User
 from app.schemas import design_refs as schemas
 from app.services import design_refs as svc
+from app.services.memory_principal import MemoryPrincipal
 from app.services.storage import LocalBackend, ObjectStorageService
 
 API = "/api/v1/design-refs"

@@ -99,7 +99,18 @@ from pathlib import Path
 #: ``endpoints/task_runs.py`` became the two in ``_owned_task_run_id``, and four
 #: new bare refusals came in (``endpoints/error_monitor.py`` 1 and the
 #: ``services/task_run`` modules 3). A de-duplication, not a conversion.
-BASELINE = 726
+#: 725 (from 726), plan 2026-12-26-unified-workflow-service-followups Phases
+#: 1-3: the five by-id 404s of ``endpoints/unified_workflows.py`` became the
+#: one in ``services/unified_workflow_service.py``, and three new 422s came in
+#: (that module 1, ``services/workflow_definition.py`` 2). A de-duplication,
+#: not a conversion.
+#: Lowered again for the marketplace request fix: the f-string refusal of
+#: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``
+#: gained one. This count does not read them. That is NOT a conversion: those
+#: refusals are still free text.
+#: Lowered for the unreadable Cognito key set on the identity-link route, which now
+#: answers a typed, retryable refusal.
+BASELINE = 723
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 

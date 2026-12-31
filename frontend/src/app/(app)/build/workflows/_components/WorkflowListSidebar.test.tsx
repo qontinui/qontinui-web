@@ -9,8 +9,9 @@
  * NEVER the raw backend code.
  */
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { NEW_WORKFLOW } from "@/types/unified-workflow";
 import { WorkflowListSidebar } from "./WorkflowListSidebar";
 
 const fetchMock = vi.fn();
@@ -83,5 +84,28 @@ describe("WorkflowListSidebar error copy", () => {
       ).toBeInTheDocument();
     });
     expect(screen.queryByText(/INTERNAL_ERROR/)).not.toBeInTheDocument();
+  });
+});
+
+describe("WorkflowListSidebar create", () => {
+  it("posts a cap of 10 iterations: without one a workflow has no limit", async () => {
+    const page = { items: [], pagination: { total: 0 } };
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => page,
+    });
+
+    renderSidebar();
+    fireEvent.click(await screen.findByRole("button", { name: "New Workflow" }));
+
+    const posted = () =>
+      fetchMock.mock.calls.filter(([, init]) => init?.method === "POST");
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(JSON.parse(posted()[0]![1].body)).toMatchObject({
+      maxIterations: 10,
+    });
+    expect(NEW_WORKFLOW.maxIterations).toBe(10);
   });
 });

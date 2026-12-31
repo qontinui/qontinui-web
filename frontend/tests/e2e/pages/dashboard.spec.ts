@@ -104,15 +104,13 @@ test.describe("Analytics Page", () => {
 
     // Verify metric card titles are present (the first read auto-waits for
     // loading to finish)
-    await expect(page.getByText("API Calls Today").first()).toBeVisible({
+    await expect(page.getByText("Total Projects").first()).toBeVisible({
       timeout: 15000,
     });
-    await expect(page.getByText("Total Projects").first()).toBeVisible();
     await expect(page.getByText("Storage Used").first()).toBeVisible();
-    await expect(page.getByText("Last Active").first()).toBeVisible();
   });
 
   // Removed: "has back to dashboard button" — /analytics has no
   // "Back to Dashboard" control. The page header is just an h1 + the user's
-  // name/email, and the body renders metric cards + charts only.
+  // name/email, and the body renders metric cards only.
 });

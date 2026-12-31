@@ -5,7 +5,7 @@
  * Allows users to configure Python code execution with inline code or external files.
  */
 
-import React, { useState } from "react";
+import { useState } from "react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";

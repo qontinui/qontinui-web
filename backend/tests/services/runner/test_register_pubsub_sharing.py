@@ -77,7 +77,7 @@ def _make_manager() -> tuple[RunnerWebSocketManager, list[_FakePubSub], MagicMoc
     redis.smembers = AsyncMock(return_value=set())
     redis.srem = AsyncMock(return_value=1)
 
-    manager = RunnerWebSocketManager(redis)
+    manager = RunnerWebSocketManager(redis, redis)
     # Expose the shared inbound queue so a test can push a frame.
     manager._test_inbound_queue = queue  # type: ignore[attr-defined]
     return manager, created, redis

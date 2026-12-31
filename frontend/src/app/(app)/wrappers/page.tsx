@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Package, Search, ShieldCheck } from "lucide-react";
 
 import { Button } from "@/components/ui/button";

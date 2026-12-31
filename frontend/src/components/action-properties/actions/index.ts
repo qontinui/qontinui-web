@@ -81,79 +81,41 @@ import {
 import { AIPromptActionProperties } from "./ai-prompts/AIPromptActionProperties";
 
 // Register all action types with their components
-actionConfigRegistry.register("FIND", FindActionProperties, "FIND");
-actionConfigRegistry.register(
-  "FIND_STATE",
-  FindStateActionProperties,
-  "FIND_STATE"
-);
-actionConfigRegistry.register("RAG_FIND", RagFindActionProperties, "RAG_FIND");
-actionConfigRegistry.register("CLICK", ClickActionProperties, "CLICK");
-actionConfigRegistry.register("MOUSE_MOVE", MouseMoveProperties, "MOUSE_MOVE");
+actionConfigRegistry.register("FIND", FindActionProperties);
+actionConfigRegistry.register("FIND_STATE", FindStateActionProperties);
+actionConfigRegistry.register("RAG_FIND", RagFindActionProperties);
+actionConfigRegistry.register("CLICK", ClickActionProperties);
+actionConfigRegistry.register("MOUSE_MOVE", MouseMoveProperties);
 actionConfigRegistry.registerMultiple(
   ["MOUSE_DOWN", "MOUSE_UP"],
-  MouseButtonProperties,
-  "MOUSE_DOWN/MOUSE_UP"
+  MouseButtonProperties
 );
 actionConfigRegistry.registerMultiple(
   ["KEY_PRESS", "KEY_DOWN", "KEY_UP"],
-  KeyboardActionProperties,
-  "KEY_PRESS/KEY_DOWN/KEY_UP"
+  KeyboardActionProperties
 );
-actionConfigRegistry.register("DRAG", DragActionProperties, "DRAG");
-actionConfigRegistry.register("TYPE", TypeActionProperties, "TYPE");
-actionConfigRegistry.register("SCROLL", ScrollActionProperties, "SCROLL");
-actionConfigRegistry.register("VANISH", VanishActionProperties, "VANISH");
-actionConfigRegistry.register(
-  "GO_TO_STATE",
-  GoToStateActionProperties,
-  "GO_TO_STATE"
-);
-actionConfigRegistry.register(
-  "RUN_WORKFLOW",
-  RunWorkflowActionProperties,
-  "RUN_WORKFLOW"
-);
-actionConfigRegistry.register(
-  "SCREENSHOT",
-  ScreenshotActionProperties,
-  "SCREENSHOT"
-);
+actionConfigRegistry.register("DRAG", DragActionProperties);
+actionConfigRegistry.register("TYPE", TypeActionProperties);
+actionConfigRegistry.register("SCROLL", ScrollActionProperties);
+actionConfigRegistry.register("VANISH", VanishActionProperties);
+actionConfigRegistry.register("GO_TO_STATE", GoToStateActionProperties);
+actionConfigRegistry.register("RUN_WORKFLOW", RunWorkflowActionProperties);
+actionConfigRegistry.register("SCREENSHOT", ScreenshotActionProperties);
 
 // Register Phase 1 components
-actionConfigRegistry.register(
-  "GET_VARIABLE",
-  GetVariableActionProperties,
-  "GET_VARIABLE"
-);
-actionConfigRegistry.register(
-  "SET_VARIABLE",
-  SetVariableActionProperties,
-  "SET_VARIABLE"
-);
-actionConfigRegistry.register("BREAK", BreakActionProperties, "BREAK");
-actionConfigRegistry.register("CONTINUE", ContinueActionProperties, "CONTINUE");
-actionConfigRegistry.register("IF", IfActionProperties, "IF");
-actionConfigRegistry.register("LOOP", LoopActionProperties, "LOOP");
+actionConfigRegistry.register("GET_VARIABLE", GetVariableActionProperties);
+actionConfigRegistry.register("SET_VARIABLE", SetVariableActionProperties);
+actionConfigRegistry.register("BREAK", BreakActionProperties);
+actionConfigRegistry.register("CONTINUE", ContinueActionProperties);
+actionConfigRegistry.register("IF", IfActionProperties);
+actionConfigRegistry.register("LOOP", LoopActionProperties);
 
 // Register Code Execution components
-actionConfigRegistry.register(
-  "CODE_BLOCK",
-  CodeBlockActionProperties,
-  "CODE_BLOCK"
-);
+actionConfigRegistry.register("CODE_BLOCK", CodeBlockActionProperties);
 
 // Register Shell Execution components
-actionConfigRegistry.register("SHELL", ShellActionProperties, "SHELL");
-actionConfigRegistry.register(
-  "SHELL_SCRIPT",
-  ShellScriptActionProperties,
-  "SHELL_SCRIPT"
-);
+actionConfigRegistry.register("SHELL", ShellActionProperties);
+actionConfigRegistry.register("SHELL_SCRIPT", ShellScriptActionProperties);
 
 // Register AI Prompt components
-actionConfigRegistry.register(
-  "AI_PROMPT",
-  AIPromptActionProperties,
-  "AI_PROMPT"
-);
+actionConfigRegistry.register("AI_PROMPT", AIPromptActionProperties);

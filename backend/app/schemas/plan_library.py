@@ -354,6 +354,36 @@ class WorkArtifactEdgeClaim(BaseModel):
     to_id: UUID
 
 
+#: The longest ``reason`` a correction accepts.
+EDGE_REASON_MAX_CHARS = 2000
+
+
+class WorkArtifactEdgeCorrect(BaseModel):
+    """Replace a recorded edge's claim: ``relation`` / ``to_id`` / ``note``.
+
+    ``PUT /plan-library/edges/{edge_id}``. A FULL replace: ``to_id`` and
+    ``note`` are required keys (``null`` is a value), so an omitted one is a 422
+    and never silently clears a target or a note. ``reason`` is required and
+    must not be blank.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    relation: WorkArtifactRelation
+    to_id: UUID | None
+    note: str | None
+    reason: str = Field(..., min_length=1, max_length=EDGE_REASON_MAX_CHARS)
+
+    @field_validator("reason")
+    @classmethod
+    def _reason_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError(
+                "reason is blank; an unexplained correction is a silent rewrite"
+            )
+        return value
+
+
 # ─────────────── coord-owned link block (shared) ───────────────
 #
 # Used by BOTH the single-artifact detail read and the candidates read. It
@@ -625,6 +655,29 @@ class WorkArtifactEdgeRead(BaseORMSchema):
     #: other relation — those carry none of it. A re-post that lands on an
     #: existing follow-up returns it here AS IT IS, resolved ones included.
     followup: FollowupFacts | None = None
+    #: ``None`` for an edge exactly as first recorded; ``"corrected"`` once
+    #: ``PUT /plan-library/edges/{edge_id}`` replaced its claim in place.
+    source: Literal["corrected"] | None = None
+    #: The LATEST correction: when, by whom, why.
+    corrected_at: IsoDatetime | None = None
+    corrected_by: str | None = None
+    corrected_reason: str | None = None
+    #: Every claim a correction replaced, oldest first: ``relation``, ``to_id``,
+    #: ``note``, and the ``corrected_*`` of the correction that made that claim
+    #: (null for the claim first recorded). ``None`` until corrected.
+    corrected_replaced: list[dict[str, Any]] | None = None
+
+
+class WorkArtifactEdgeCorrected(WorkArtifactEdgeRead):
+    """``PUT /plan-library/edges/{edge_id}``'s answer: the edge as stored, plus
+    whether THIS request wrote it.
+
+    ``changed: false`` is an idempotent replay: the stored claim already equalled
+    the request, nothing was written, and the request's ``reason`` was NOT
+    recorded.
+    """
+
+    changed: bool
 
 
 class WorkArtifactDetail(WorkArtifactSummary):

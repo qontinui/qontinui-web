@@ -15,8 +15,9 @@
  * decoupled from that regen, matching the `runners.ts` precedent).
  *
  * The app config read and write (`GET /apps`, `PATCH /apps/{app_id}`) are for
- * platform admins only: an app's build and start commands run on every fleet
- * machine that auto-freshes it, and `project.apps` is not kept per project
+ * platform admins only: an app's build and start commands run on every
+ * machine whose runner uses the web backend's database and auto-freshes the
+ * app, and `project.apps` is not kept per project
  * (coord finding `b27adf71-4de5-49bc-ad89-7a8acd372035`). Anyone else gets the
  * refusal {@link isPlatformAdminRefusal} recognises, which the UI renders as
  * {@link APP_CONFIG_ADMIN_ONLY} — never as an empty registry or a generic error.

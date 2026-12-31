@@ -860,7 +860,7 @@ class _CoordProbe:
         keeps its ordinary transport reading and still trips the circuit — and
         so does a TYPED one whose ``op`` names a read this hop did not ask for,
         because ``db_error`` is coord's code for every narrowed door and only
-        ``op`` says which (:data:`_CITATION_ANSWERING_OPS`). A body carrying no
+        ``op`` says which (:data:`~app.services.plan_library.coord_answers._CITATION_ANSWERING_OPS`). A body carrying no
         ``op`` is a coord predating that field and is carved out unchanged. See
         :func:`_is_transport_failure`, which also records what the carve-out can
         and cannot establish.

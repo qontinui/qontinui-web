@@ -83,11 +83,15 @@ export interface FileRecord {
  *  limit). A list this long may have been cut short. */
 export const PAGE_LIST_LIMIT = 500;
 
-/** Where a page is read. */
-export function pageHref(page: Pick<PageRef, "kind" | "slug" | "id">): string {
+/** Where a page is read, in the overview mounted at `basePath`
+ *  (`useOverviewBasePath`). */
+export function pageHref(
+  page: Pick<PageRef, "kind" | "slug" | "id">,
+  basePath: string
+): string {
   return page.kind === "wiki"
-    ? `/overview/wiki/${encodeURIComponent(page.slug)}`
-    : `/overview/documents/${encodeURIComponent(page.id)}`;
+    ? `${basePath}/wiki/${encodeURIComponent(page.slug)}`
+    : `${basePath}/documents/${encodeURIComponent(page.id)}`;
 }
 
 /** "No. DP-001 · Approved · Owner: Dana" — whichever are set. */

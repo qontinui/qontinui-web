@@ -3,7 +3,6 @@
  * in list, grid, or compact view mode, with grouping and empty/loading states.
  */
 
-import React from "react";
 import { LayoutGrid } from "lucide-react";
 import { Button } from "../../ui/button";
 import { Badge } from "../../ui/badge";

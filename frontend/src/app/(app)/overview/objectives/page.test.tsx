@@ -1,5 +1,10 @@
 import type { ReactNode } from "react";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  within,
+} from "@/components/overview/__fixtures__/renderInTeamView";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   InitiativeRead,

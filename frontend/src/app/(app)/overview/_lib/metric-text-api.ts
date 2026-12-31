@@ -11,6 +11,7 @@ import {
   VersionConflictError,
   describeWriteFailure,
   updateResource,
+  type RequestOptions,
 } from "@/components/overview/editing/api";
 import type { SaveResult } from "@/components/overview/editing/useResource";
 import type { IntentDocument } from "./intent";
@@ -25,7 +26,8 @@ export function metricDocumentId(name: string): string {
 export async function saveMetricText(
   name: string,
   text: string,
-  version: number
+  version: number,
+  { pin }: RequestOptions = {}
 ): Promise<SaveResult<IntentDocument>> {
   try {
     const saved = await updateResource<IntentDocument>(
@@ -33,7 +35,7 @@ export async function saveMetricText(
       metricDocumentId(name),
       { body: text },
       version,
-      "ui"
+      { source: "ui", pin }
     );
     return { ok: true, item: saved };
   } catch (err) {

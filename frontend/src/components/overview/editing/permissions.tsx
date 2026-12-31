@@ -16,7 +16,8 @@
  * make one.
  */
 
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect } from "react";
+import { useOverviewPin, usePinnedState } from "../view-context";
 import {
   fetchCatalog,
   type ResourceCatalog,
@@ -45,13 +46,16 @@ export function OverviewPermissionsProvider({
   hold: boolean;
   children: React.ReactNode;
 }) {
-  const [value, setValue] = useState<CatalogState>({ state: "loading" });
+  const pin = useOverviewPin();
+  const [value, setValue] = usePinnedState<CatalogState>(pin, {
+    state: "loading",
+  });
 
   useEffect(() => {
     if (hold) return;
     let live = true;
     setValue({ state: "loading" });
-    fetchCatalog().then(
+    fetchCatalog({ pin }).then(
       (catalog) => live && setValue({ state: "ready", catalog }),
       (err: unknown) =>
         live &&
@@ -63,7 +67,7 @@ export function OverviewPermissionsProvider({
     return () => {
       live = false;
     };
-  }, [tenantId, hold]);
+  }, [tenantId, hold, pin, setValue]);
 
   return (
     <CatalogContext.Provider value={value}>{children}</CatalogContext.Provider>

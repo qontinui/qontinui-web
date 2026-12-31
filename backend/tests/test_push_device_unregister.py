@@ -2,16 +2,20 @@
 
 A token in the URL reaches every log that records a request line, on this side
 of the deployment and in front of it. ``POST /devices/unregister-push`` takes it
-in the body. The ``DELETE`` keeps working until no active registration comes
-from a build that predates the ``POST``, which is what ``client_build`` counts.
+in the body and no user credential: holding the token is the authority, so a
+phone can finish a sign-out after its session is gone. The ``DELETE`` keeps
+working until no active registration comes from a build that predates the
+``POST``, which is what ``client_build`` counts.
 """
 
 from __future__ import annotations
 
+import asyncio
 import io
 import logging
 import re
 from collections.abc import AsyncIterator, Iterator
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -19,10 +23,11 @@ import httpx
 import pytest
 import pytest_asyncio
 import structlog
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.api.deps import get_async_db, get_current_active_user_async
+from app.middleware.rate_limit import user_limiter
 from app.models.push_device import PushDevice
 from app.models.user import User
 
@@ -71,11 +76,14 @@ async def anonymous(
             yield db
 
     monkeypatch.setitem(app.dependency_overrides, get_async_db, session)
+    # The unregister budget is per address, and every test here has the same one.
+    user_limiter.reset()
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
         base_url="http://test",
     ) as client:
         yield client
+    user_limiter.reset()
 
 
 @pytest.fixture
@@ -188,7 +196,7 @@ async def test_the_path_older_apps_call_still_deactivates(
 
 
 @pytest.mark.asyncio
-async def test_another_users_token_answers_like_an_unknown_one_and_stays_active(
+async def test_the_path_leaves_another_users_token_active(
     client: httpx.AsyncClient,
     maker: async_sessionmaker[AsyncSession],
     users: list[User],
@@ -197,13 +205,15 @@ async def test_another_users_token_answers_like_an_unknown_one_and_stays_active(
     theirs = _token()
     await _add(maker, users[1], theirs)
     answers = [
-        await client.post("/api/v1/devices/unregister-push", json={"push_token": token})
+        await client.delete(f"/api/v1/devices/push-devices/{token}")
         for token in (theirs, _token())
     ]
     assert [a.status_code for a in answers] == [200, 200]
     assert answers[0].json() == answers[1].json()
     assert (await _row(maker, theirs)).is_active is True
-    assert _deactivations(logged) == [("false", "body"), ("false", "body")]
+    assert _deactivations(logged) == [("false", "path"), ("false", "path")]
+    assert logged.getvalue().count(str(users[0].id)) >= 2
+    assert str(users[1].id) not in logged.getvalue()
 
 
 @pytest.mark.asyncio
@@ -221,18 +231,156 @@ async def test_a_token_too_long_to_be_stored_is_refused_without_being_repeated(
 
 
 @pytest.mark.asyncio
-async def test_unregistering_needs_a_credential(
+async def test_a_token_holder_with_no_session_deactivates_its_row(
     anonymous: httpx.AsyncClient,
     maker: async_sessionmaker[AsyncSession],
     users: list[User],
+    logged: io.StringIO,
 ) -> None:
     token = _token()
     await _add(maker, users[0], token)
     got = await anonymous.post(
         "/api/v1/devices/unregister-push", json={"push_token": token}
     )
+    assert (got.status_code, got.json()) == (
+        200,
+        {"message": "Push device deactivated"},
+    )
+    assert (await _row(maker, token)).is_active is False
+    assert _deactivations(logged) == [("true", "body")]
+    # The line names the row's user, the only one there is to name.
+    assert str(users[0].id) in logged.getvalue()
+    assert token[:20] not in logged.getvalue()
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [{"Authorization": "Bearer junk"}, {"Cookie": "access_token=junk"}],
+    ids=["bearer", "cookie"],
+)
+@pytest.mark.asyncio
+async def test_a_credential_sent_with_the_token_is_ignored(
+    anonymous: httpx.AsyncClient,
+    maker: async_sessionmaker[AsyncSession],
+    users: list[User],
+    headers: dict[str, str],
+) -> None:
+    token = _token()
+    await _add(maker, users[0], token)
+    got = await anonymous.post(
+        "/api/v1/devices/unregister-push", json={"push_token": token}, headers=headers
+    )
+    assert (got.status_code, got.json()) == (
+        200,
+        {"message": "Push device deactivated"},
+    )
+    assert (await _row(maker, token)).is_active is False
+
+
+@pytest.mark.asyncio
+async def test_it_waits_for_a_change_in_flight_and_reads_the_result(
+    anonymous: httpx.AsyncClient,
+    maker: async_sessionmaker[AsyncSession],
+    users: list[User],
+) -> None:
+    """Without the row lock it reads the row as it was before the change."""
+    token = _token()
+    await _add(maker, users[0], token)
+    earlier = datetime(2026, 1, 1, tzinfo=UTC)
+    async with maker() as db, maker() as watcher:
+        pid = await db.scalar(select(func.pg_backend_pid()))
+        await db.execute(
+            update(PushDevice)
+            .where(PushDevice.push_token == token)
+            .values(is_active=False, updated_at=earlier)
+        )
+        call = asyncio.create_task(
+            anonymous.post(
+                "/api/v1/devices/unregister-push", json={"push_token": token}
+            )
+        )
+        for _ in range(200):
+            # Snapshotted once per transaction, so cleared for each poll.
+            await watcher.execute(text("SELECT pg_stat_clear_snapshot()"))
+            if await watcher.scalar(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity "
+                    "WHERE :pid = ANY(pg_blocking_pids(pid))"
+                ),
+                {"pid": pid},
+            ):
+                break
+            assert not call.done()
+            await asyncio.sleep(0.05)
+        else:
+            raise AssertionError("the unregister never waited")
+        await db.commit()
+    assert (await call).status_code == 200
+    # Already inactive, so its time is the first deactivation's.
+    assert (await _row(maker, token)).updated_at == earlier
+
+
+@pytest.mark.asyncio
+async def test_a_token_the_column_cannot_hold_is_refused(
+    client: httpx.AsyncClient,
+) -> None:
+    by_body = await client.post(
+        "/api/v1/devices/unregister-push", json={"push_token": "Expo\x00Token"}
+    )
+    by_path = await client.delete("/api/v1/devices/push-devices/Expo%00Token")
+    assert [by_body.status_code, by_path.status_code] == [422, 422]
+
+
+@pytest.mark.asyncio
+async def test_the_body_deactivates_another_users_token_and_answers_like_an_unknown_one(
+    client: httpx.AsyncClient,
+    maker: async_sessionmaker[AsyncSession],
+    users: list[User],
+    logged: io.StringIO,
+) -> None:
+    """The caller is signed in as somebody else, and that changes nothing."""
+    theirs, unknown = _token(), _token()
+    await _add(maker, users[1], theirs)
+    answers = [
+        await client.post("/api/v1/devices/unregister-push", json={"push_token": token})
+        for token in (theirs, unknown)
+    ]
+    assert [a.status_code for a in answers] == [200, 200]
+    assert answers[0].json() == answers[1].json()
+    assert (await _row(maker, theirs)).is_active is False
+    assert _deactivations(logged) == [("true", "body"), ("false", "body")]
+    assert theirs[:20] not in logged.getvalue()
+    assert unknown[:20] not in logged.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_the_path_still_needs_a_credential(
+    anonymous: httpx.AsyncClient,
+    maker: async_sessionmaker[AsyncSession],
+    users: list[User],
+) -> None:
+    token = _token()
+    await _add(maker, users[0], token)
+    got = await anonymous.delete(f"/api/v1/devices/push-devices/{token}")
     assert got.status_code == 401
     assert (await _row(maker, token)).is_active is True
+
+
+@pytest.mark.asyncio
+async def test_a_new_bearer_per_call_does_not_renew_the_budget_of_an_address(
+    anonymous: httpx.AsyncClient,
+) -> None:
+    codes = [
+        (
+            await anonymous.post(
+                "/api/v1/devices/unregister-push",
+                json={"push_token": _token()},
+                headers={"Authorization": f"Bearer junk-{i}"},
+            )
+        ).status_code
+        for i in range(21)
+    ]
+    assert codes == [200] * 20 + [429]
 
 
 @pytest.mark.asyncio

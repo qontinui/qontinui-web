@@ -78,6 +78,11 @@ vi.mock("sonner", () => ({
 
 import { PromptDocumentList } from "./PromptDocumentList";
 import { TenantProvider } from "@/contexts/tenant-context";
+import { testTimeouts } from "@/test/ciTimeouts";
+
+const LIMITS = testTimeouts(process.env);
+/** The HTTP client's own backoff runs inside these waits: 6 s, or CI's bound. */
+const BACKOFF_WAIT_MS = Math.max(6_000, LIMITS.asyncUtilMs);
 
 const KEY = "qontinui.active_tenant_id";
 const SYS = "t-system";
@@ -242,7 +247,7 @@ describe("pinned requests through the real HttpClient", () => {
     render(<PromptDocumentList />);
     await screen.findByTestId("doc-row-policy-coordination");
     await vi.waitFor(() => expect(statusTenants()).toHaveLength(3), {
-      timeout: 6000,
+      timeout: BACKOFF_WAIT_MS,
     });
     // Every attempt went to the system tenant, which answered 200.
     expect(statusTenants()).toEqual([SYS, SYS, SYS]);
@@ -251,41 +256,49 @@ describe("pinned requests through the real HttpClient", () => {
       "Publish all changed (1)"
     );
     expect(screen.queryByTestId("adopt-all")).not.toBeInTheDocument();
-  }, 20_000);
+  });
 
-  it("keeps the re-ask at open, and the adopt it allows, in the page's project", async () => {
-    localStorage.setItem(KEY, B);
-    render(<PromptDocumentList />);
-    const button = await screen.findByTestId(
-      "adopt-all",
-      {},
-      { timeout: 5000 }
-    );
-    // The re-ask at open: 503 twice in B; another tab switches to the system
-    // tenant during the backoff, and back to B when the retry arrives.
-    status503[B] = 2;
-    onTransient = () => localStorage.setItem(KEY, SYS);
-    onStatus = () => {
-      // The retry after the backoff is the page's 4th status read.
-      if (statusTenants().length >= 4) localStorage.setItem(KEY, B);
-    };
-    const user = userEvent.setup();
-    const before = statusTenants().length;
-    await user.click(button);
-    await screen.findByTestId("adopt-all-candidates", {}, { timeout: 6000 });
-    expect(statusTenants().slice(before)).toEqual([B, B, B]);
-    // The adopt it allows: 429 once in B, and another tab switches to the
-    // system tenant INSIDE that answer — so the client's immediate re-issue
-    // reads the system tenant unless the write is pinned.
-    onStatus = null;
-    onTransient = null;
-    adopt429[B] = 1;
-    switchNow = () => localStorage.setItem(KEY, SYS);
-    await user.click(screen.getByTestId("adopt-all-confirm"));
-    await screen.findByTestId("adopt-all-summary", {}, { timeout: 6000 });
-    // Both attempts of the write went to B — never the system tenant.
-    expect(adoptTenants()).toEqual([B, B]);
-  }, 30_000);
+  it(
+    "keeps the re-ask at open, and the adopt it allows, in the page's project",
+    async () => {
+      localStorage.setItem(KEY, B);
+      render(<PromptDocumentList />);
+      const button = await screen.findByTestId("adopt-all");
+      // The re-ask at open: 503 twice in B; another tab switches to the system
+      // tenant during the backoff, and back to B when the retry arrives.
+      status503[B] = 2;
+      onTransient = () => localStorage.setItem(KEY, SYS);
+      onStatus = () => {
+        // The retry after the backoff is the page's 4th status read.
+        if (statusTenants().length >= 4) localStorage.setItem(KEY, B);
+      };
+      const user = userEvent.setup();
+      const before = statusTenants().length;
+      await user.click(button);
+      await screen.findByTestId(
+        "adopt-all-candidates",
+        {},
+        { timeout: BACKOFF_WAIT_MS }
+      );
+      expect(statusTenants().slice(before)).toEqual([B, B, B]);
+      // The adopt it allows: 429 once in B, and another tab switches to the
+      // system tenant INSIDE that answer — so the client's immediate re-issue
+      // reads the system tenant unless the write is pinned.
+      onStatus = null;
+      onTransient = null;
+      adopt429[B] = 1;
+      switchNow = () => localStorage.setItem(KEY, SYS);
+      await user.click(screen.getByTestId("adopt-all-confirm"));
+      await screen.findByTestId(
+        "adopt-all-summary",
+        {},
+        { timeout: BACKOFF_WAIT_MS }
+      );
+      // Both attempts of the write went to B — never the system tenant.
+      expect(adoptTenants()).toEqual([B, B]);
+    },
+    Math.max(30_000, LIMITS.testMs)
+  );
 
   it("does not retry a request with no project to pin", async () => {
     // Nothing stored: the status read has no header to pin, so it is not
@@ -296,7 +309,7 @@ describe("pinned requests through the real HttpClient", () => {
     await screen.findByTestId("doc-row-policy-coordination");
     await new Promise((r) => setTimeout(r, 1500));
     expect(statusTenants()).toEqual([null]);
-  }, 20_000);
+  });
 
   /** B is the page's project; the system tenant holds three updatable policies. */
   async function inBravoBesideTheSystemTenant() {
@@ -317,9 +330,9 @@ describe("pinned requests through the real HttpClient", () => {
         <PromptDocumentList />
       </TenantProvider>
     );
-    expect(
-      await screen.findByTestId("adopt-all", {}, { timeout: 5000 })
-    ).toHaveTextContent("Adopt all updates (1)");
+    expect(await screen.findByTestId("adopt-all")).toHaveTextContent(
+      "Adopt all updates (1)"
+    );
   }
 
   /** Set a row's agent write tier, as an operator would. */
@@ -354,7 +367,7 @@ describe("pinned requests through the real HttpClient", () => {
     expect(screen.queryByTestId("doc-row-policy-sys1")).not.toBeInTheDocument();
     // ...and the button is withdrawn while another project is stored.
     expect(screen.queryByTestId("adopt-all")).not.toBeInTheDocument();
-  }, 20_000);
+  });
 
   it("withdraws the button while another project is stored, even over the page's own rows", async () => {
     await inBravoBesideTheSystemTenant();
@@ -376,7 +389,7 @@ describe("pinned requests through the real HttpClient", () => {
     );
     expect(screen.getByTestId("doc-row-policy-a")).toBeInTheDocument();
     expect(screen.queryByTestId("doc-row-policy-sys1")).not.toBeInTheDocument();
-  }, 20_000);
+  });
 
   it("does not count a null-pinned read replayed under another project once the provider has reconciled", async () => {
     // Home is the system tenant; nothing stored. The page's null-pinned
@@ -406,7 +419,7 @@ describe("pinned requests through the real HttpClient", () => {
     );
     await screen.findByTestId("doc-row-policy-coordination");
     await vi.waitFor(() => expect(statusTenants()).toEqual([null, B]), {
-      timeout: 5000,
+      timeout: LIMITS.asyncUtilMs,
     });
     // The provider reconciles its own null to home: the system tenant. The
     // read is re-taken pinned to it, and answers as the system tenant does.
@@ -414,10 +427,10 @@ describe("pinned requests through the real HttpClient", () => {
       releaseTenants?.();
     });
     await vi.waitFor(() => expect(statusTenants()).toEqual([null, B, SYS]), {
-      timeout: 5000,
+      timeout: LIMITS.asyncUtilMs,
     });
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByTestId("adopt-all")).not.toBeInTheDocument();
     expect(adoptTenants()).toEqual([]);
-  }, 20_000);
+  });
 });

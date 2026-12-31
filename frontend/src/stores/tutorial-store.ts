@@ -232,7 +232,7 @@ export const useTutorialStore = create<TutorialStore>()(
       // ========================================================================
 
       nextStep: async () => {
-        const { currentTutorial, currentStepIndex, currentMode } = get();
+        const { currentTutorial, currentStepIndex, isOpen } = get();
         if (!currentTutorial) return;
 
         const currentStep = currentTutorial.steps[currentStepIndex];
@@ -244,7 +244,20 @@ export const useTutorialStore = create<TutorialStore>()(
             // Validation failed, don't advance
             return;
           }
+
+          // The user may have navigated, closed or switched tutorials while the
+          // condition was pending; its answer is then about a step they have left.
+          const latest = get();
+          if (
+            latest.currentTutorial !== currentTutorial ||
+            latest.currentStepIndex !== currentStepIndex ||
+            latest.isOpen !== isOpen
+          ) {
+            return;
+          }
         }
+
+        const { currentMode } = get();
 
         // Clear current highlight before moving to next step
         get().clearHighlight();

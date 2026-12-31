@@ -7,6 +7,7 @@
 import { expect, afterEach, beforeAll, vi } from "vitest";
 import { cleanup, configure } from "@testing-library/react";
 import * as matchers from "@testing-library/jest-dom/matchers";
+import { testTimeouts } from "./ciTimeouts";
 import { loadReadinessTargets } from "./readinessTargets";
 
 // Extend Vitest's expect with jest-dom matchers
@@ -25,12 +26,13 @@ beforeAll(loadReadinessTargets);
 // under a second for the fetch and the re-render, and under parallel CPU
 // contention that is not enough: the assertion reads the pre-search state and
 // fails while the same file passes in isolation. 5s absorbs the contention
-// slowdown, the same reason vitest.config.ts raises testTimeout to 20s; with
-// real timers a condition that never comes true still fails, well inside
+// slowdown locally, and 15s that of a loaded CI host: the same factor of three
+// as testTimeout's 20s and 60s (ciTimeouts.ts holds all four). With real
+// timers a condition that never comes true still fails, well inside
 // testTimeout. (Under vi.useFakeTimers() the bound is a faked timer, so it
 // fires only as the test advances time -- as it did at 1000 ms.)
-// src/test/asyncUtilTimeout.test.ts pins the value.
-configure({ asyncUtilTimeout: 5000 });
+// src/test/asyncUtilTimeout.test.ts pins the values.
+configure({ asyncUtilTimeout: testTimeouts(process.env).asyncUtilMs });
 
 // Cleanup after each test
 afterEach(() => {
@@ -122,6 +124,23 @@ if (typeof Element !== "undefined") {
   if (!Element.prototype.scrollIntoView) {
     Element.prototype.scrollIntoView = () => {};
   }
+}
+
+// Keep cancelAnimationFrame callable after a file's jsdom is torn down. Teardown
+// closes the window (dropping pending frames) and deletes the globals it copied
+// from it, but Redux Toolkit's autoBatch enhancer, which recharts uses, leaves a
+// 100 ms Node timer that then calls a bare cancelAnimationFrame. When the worker
+// is still alive by then, that ReferenceError fails the shard with every test
+// passing. The no-op sits on globalThis's prototype, so jsdom's own function
+// wins while a test runs and only a late caller reaches this one. The timer then
+// goes on to notify any subscriber still attached; cleanup() above has already
+// unmounted the rendered ones. src/test/lateAnimationFrameCancel.test.ts pins it.
+if (typeof window !== "undefined") {
+  Object.defineProperty(
+    Object.getPrototypeOf(globalThis),
+    "cancelAnimationFrame",
+    { configurable: true, writable: true, value: () => {} }
+  );
 }
 
 // Suppress console errors in tests (optional - can be removed if you want to see them)

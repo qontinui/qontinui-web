@@ -68,8 +68,9 @@ from app.core.evidence_posture import (
 #: row. The seven at landing (2026-09-30):
 #:
 #: * ``POST /plan-library`` [kind] — the junk-row plan's soft-delete (#1545);
-#: * ``POST /plan-library/{artifact_id}/edges`` — the edge verbs (#1459);
-#: * ``PATCH /plan-library/edges/{edge_id}`` — the edge verbs (#1459);
+#: * ``POST /plan-library/{artifact_id}/edges`` — the edge RETRACT verb;
+#: * ``PATCH /plan-library/edges/{edge_id}`` — CLOSED (2026-12-27) by the correct
+#:   verb, ``PUT /plan-library/edges/{edge_id}``;
 #: * ``POST /session-repository`` [identity] — this plan;
 #: * ``POST /testing/runs``, ``…/deficiencies``, ``…/screenshots`` — this plan
 #:   (all three REMOVED with the route, plan
@@ -100,8 +101,9 @@ from app.core.evidence_posture import (
 #:   narrative's earlier versions and every snapshot's document, which cascade
 #:   with the report while the change log keeps neither, owned by that plan.
 #:
-#: Then -3 when the testing-runs store and its three Gaps were deleted.
-GAP_COUNT_PIN = 13
+#: Then -3 when the testing-runs store and its three Gaps were deleted, and -1
+#: when the plan-library edge gained its correct verb (retraction is still owed).
+GAP_COUNT_PIN = 12
 
 #: The number of declared closed fields whose schema serves no ``enum``.
 #: Same ratchet rules. At landing: ``POST /events/workflow`` ``event_type``;

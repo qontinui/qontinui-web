@@ -8,6 +8,7 @@ import {
 import {
   createDefaultWorkflow,
   generateStepId,
+  NEW_WORKFLOW,
   type UnifiedWorkflow,
 } from "@/types/unified-workflow";
 import type { WorkflowBuilderContextValue } from "./workflow-builder-types";
@@ -122,6 +123,7 @@ export function WorkflowBuilderProvider({
     ({
       ...DEFAULT_WORKFLOW_FLAGS,
       ...createDefaultWorkflow(),
+      maxIterations: NEW_WORKFLOW.maxIterations,
       id: generateStepId(),
       createdAt: new Date().toISOString(),
       modified_at: new Date().toISOString(),

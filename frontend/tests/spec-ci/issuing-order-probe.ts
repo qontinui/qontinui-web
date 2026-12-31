@@ -18,6 +18,9 @@
  * Exits 1 on any mis-stamp, and also when the late case never happened (a zero
  * count): a run that observed nothing proves nothing.
  *
+ * It then runs renderer-crash-probe.ts, the same kind of check for the crash
+ * recovery in live-page.ts.
+ *
  * Usage: npx tsx tests/spec-ci/issuing-order-probe.ts
  */
 
@@ -27,6 +30,7 @@ import { chromium, type Browser, type BrowserContext } from "@playwright/test";
 import type { AttributionCtx } from "./capture-attribution";
 import { attachCapture } from "./capture-listeners";
 import type { ConsoleErrorEntry } from "./console-policy";
+import { probeRendererCrash } from "./renderer-crash-probe";
 import type { ServerErrorEntry } from "./server-error-policy";
 
 const TRANSITIONS = 8;
@@ -305,6 +309,11 @@ async function main(): Promise<number> {
         failed = true;
       }
     }
+    const crashFailures = await probeRendererCrash(browser);
+    process.stdout.write(
+      `renderer-crash: ${crashFailures.length === 0 ? "ok" : `FAILED, ${crashFailures.join("; ")}`}\n`
+    );
+    if (crashFailures.length > 0) failed = true;
   } finally {
     await browser.close();
   }

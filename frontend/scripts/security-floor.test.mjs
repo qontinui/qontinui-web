@@ -1,14 +1,16 @@
 /**
- * Security floor for the frontend's installed Next.js and sharp — plan
- * `2026-12-07-qontinui-web-moves-to-next-16-before-next-15-security-support-ends` Phase 1.
+ * Security floor for the frontend's installed Next.js, sharp and Next's own
+ * postcss — plan
+ * `2026-12-07-qontinui-web-moves-to-next-16-before-next-15-security-support-ends`
+ * Phases 1 and 3.
  *
  * Reads `package-lock.json` (what `npm ci` installs, not the `package.json`
- * range) and fails when ANY installed copy of `next` is below 15.5.29 or ANY
- * installed copy of `sharp` is below 0.35.5. Versions are compared as x.y.z
- * inline, so the floor needs no dependency of its own. A prerelease sorts
- * below its own release by semver precedence, so `0.35.5-rc.1` is below the
- * 0.35.5 floor (the release that fixes GHSA-wq5f-xc86-pv6w), and the floor
- * fails closed on it.
+ * range) and fails when ANY installed copy of `next` is below 16.5.3, ANY
+ * installed copy of `sharp` is below 0.35.6 (the lowest that next accepts), or
+ * the copy of `postcss` that next resolves is below 8.5.23. Versions are
+ * compared as x.y.z inline, so the floor needs no dependency of its own. A
+ * prerelease sorts below its own release by semver precedence, so
+ * `0.35.6-rc.1` is below the 0.35.6 floor, and the floor fails closed on it.
  */
 
 import { readFileSync } from "node:fs";
@@ -16,8 +18,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const NEXT_FLOOR = "15.5.29";
-const SHARP_FLOOR = "0.35.5";
+const NEXT_FLOOR = "16.5.3";
+const SHARP_FLOOR = "0.35.6";
+const POSTCSS_FLOOR = "8.5.23";
 
 const lockPath = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -73,6 +76,17 @@ describe("frontend security floor (package-lock.json)", () => {
         `${key} ${entry.version} is below ${SHARP_FLOOR}`
       ).toBeGreaterThanOrEqual(0);
     }
+  });
+
+  it(`resolves postcss for next at or above ${POSTCSS_FLOOR}`, () => {
+    // Node's lookup order: the copy nested under next, else the shared one.
+    const nested = "node_modules/next/node_modules/postcss";
+    const key = nested in packages ? nested : "node_modules/postcss";
+    expect(packages[key], "the lock has no postcss for next").toBeDefined();
+    expect(
+      compareVersions(packages[key].version, POSTCSS_FLOOR),
+      `${key} ${packages[key].version} is below ${POSTCSS_FLOOR}`
+    ).toBeGreaterThanOrEqual(0);
   });
 
   it("compares versions numerically, and a prerelease below its release", () => {
