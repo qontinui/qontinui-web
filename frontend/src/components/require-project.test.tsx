@@ -133,6 +133,22 @@ describe("what the gate shows", () => {
     expect(container).toHaveTextContent("");
   });
 
+  it.each(WAYS_TO_KNOW_A_PROJECT)(
+    "is the page at once when %s, and stays it when the read fails",
+    async (_how, know) => {
+      know();
+      const end = waits();
+      const { container } = open();
+
+      expect(page()).toBeInTheDocument();
+      expect(container.querySelector(".animate-spin")).toBeNull();
+      await userEvent.type(screen.getByLabelText("Note"), "typed");
+
+      await end(Response.json({ error: "REFUSED" }, { status: 500 }));
+      expect(screen.getByLabelText("Note")).toHaveValue("typed");
+    }
+  );
+
   it('is "No projects yet" when the list was read and is empty', async () => {
     answers([]);
     open();

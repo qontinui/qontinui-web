@@ -72,7 +72,7 @@ function NoProject({
  * as imported data. Otherwise it says why there is none: the projects could
  * not be read, or none is selected.
  *
- * An empty list of projects comes first. It says "No projects yet" also to a
+ * A list that was read and is empty comes first. It says "No projects yet" also to a
  * reader whose browser still knows a project, or holds imported data.
  */
 export function RequireProject({
@@ -96,7 +96,7 @@ function RequireProjectContent({
   const activeProjectId = useActiveProjectId();
   const { states } = useAutomation();
   // A config file can be imported without a project in the backend. It opens the
-  // page while the list of projects has one, or could not be read.
+  // page while the list of projects is read, has one, or could not be read.
   const isProjectKnown = activeProjectId !== null || states?.length > 0;
 
   /** The start of what the gate shows: its heading, or that of the page. */
@@ -109,7 +109,9 @@ function RequireProjectContent({
   const [hasFailed, setHasFailed] = useState(false);
   if (failure !== null && !hasFailed) setHasFailed(true);
 
-  if (read.isLoading) {
+  // A known project need not wait for the list, which is asked for again and
+  // again for some seconds when it cannot be read.
+  if (read.isLoading && !isProjectKnown) {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
         <Loader2 className="h-8 w-8 animate-spin text-brand-primary" />
