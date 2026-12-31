@@ -48,12 +48,16 @@ from starlette.websockets import WebSocketState
 
 from app.api.v1.endpoints import devices as devices_ep
 from app.api.v1.endpoints import devices_ws
+from app.config.redis_config import RedisConfig
+from app.core.config import settings
 from app.crud import device_connection as device_connection_crud
 from app.crud import device_crud
 from app.jobs import connection_cleanup
 from app.models.device import Device
 from app.models.device_connection import DeviceConnection
 from app.models.user import User
+from app.services.runner_websocket_manager import RunnerWebSocketManager
+from tests._stand_in_redis import stand_in_redis
 
 pytestmark = pytest.mark.asyncio
 
@@ -1192,3 +1196,42 @@ async def test_a_secondary_claim_between_primary_writes_cannot_split_port_and_po
         "port names the secondary while the pointer names the primary"
     )
     assert lone.closed is None
+
+
+# ---------------------------------------------------------------------------
+# Presence in Redis
+# ---------------------------------------------------------------------------
+
+
+async def test_presence_comes_back_when_redis_restarts_empty(env) -> None:
+    """With the real manager, which the harness otherwise replaces."""
+    active = f"runner:connection:{env.device_id}:active"
+    async with stand_in_redis() as redis:
+        with patch.object(settings, "REDIS_URL", redis.url):
+            await RedisConfig.close()
+            manager = RunnerWebSocketManager(
+                await RedisConfig.get_client(),
+                await RedisConfig.get_subscriber_client(),
+            )
+            with patch.object(
+                devices_ws,
+                "get_runner_websocket_manager",
+                AsyncMock(return_value=manager),
+            ):
+                sock = await _connect(env, _info(port=9876))
+                async with asyncio.timeout(10):
+                    commands = f"runner:commands:{env.device_id}"
+                    while redis.subscriber_count(commands) == 0:
+                        await asyncio.sleep(0.01)
+                assert active in redis.keys
+
+                redis.stop()
+                assert active not in redis.keys
+                await redis.start()
+
+                async with asyncio.timeout(10):
+                    while active not in redis.keys:
+                        await asyncio.sleep(0.01)
+                assert sock.closed is None
+                await _disconnect(env, sock)
+            await RedisConfig.close()
