@@ -489,6 +489,29 @@ async def test_the_http_fetch_has_a_total_deadline(
     assert "error_class=TimeoutError" in message
 
 
+async def _one_answered_request() -> None:
+    """One whole HTTP exchange with a local server that answers."""
+
+    async def answer(
+        reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        try:
+            await reader.readuntil(b"\r\n\r\n")
+            writer.write(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+            )
+            await writer.drain()
+        finally:
+            writer.close()
+
+    server = await asyncio.start_server(answer, "127.0.0.1", 0)
+    async with server:
+        port = server.sockets[0].getsockname()[1]
+        async with httpx.AsyncClient(timeout=None) as client:
+            response = await client.get(f"http://127.0.0.1:{port}/")
+    assert response.text == "ok"
+
+
 @pytest.mark.parametrize(
     "build",
     [
@@ -513,6 +536,10 @@ async def test_a_server_that_never_answers_is_named_by_its_phase(
     says which phase hung rather than a bare ``TimeoutError``."""
     for name in ("HTTP_PROXY", "ALL_PROXY", "http_proxy", "all_proxy"):
         monkeypatch.delenv(name, raising=False)
+    # The first request of a process also loads modules and reads the
+    # certificate file. On a busy machine that takes longer than the 0.6 s which
+    # the total deadline leaves beside the read timeout.
+    await _within(_one_answered_request(), 60)
 
     async def silent(
         reader: asyncio.StreamReader, writer: asyncio.StreamWriter

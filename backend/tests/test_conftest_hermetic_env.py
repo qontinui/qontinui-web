@@ -2,7 +2,8 @@
 
 A runner session exports the production coord URL and a developer's ``.env`` can
 name it too. Each case runs in its own process, because settings load once, at
-import.
+import. The thread count numpy reads at import is set the same way, but there a
+caller's own value is kept.
 """
 
 from __future__ import annotations
@@ -19,6 +20,8 @@ _BACKEND = Path(__file__).resolve().parents[1]
 
 _FROM_SHELL = "https://from-shell.invalid"
 _FROM_DOTENV = "https://from-dotenv.invalid"
+
+_THREAD_COUNTS = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS")
 
 _REPORT = """
 import json, os
@@ -44,7 +47,9 @@ def _child_env(extra: dict[str, str]) -> dict[str, str]:
     inherited = {
         k: v
         for k, v in os.environ.items()
-        if not k.startswith("COORD_") and k not in {"RUNNER_DATABASE_URL", "TESTING"}
+        if not k.startswith("COORD_")
+        # This session's own conftest set the thread counts.
+        and k not in {"RUNNER_DATABASE_URL", "TESTING", *_THREAD_COUNTS}
     }
     return {**inherited, "PYTHONPATH": str(_BACKEND), **extra}
 
@@ -90,3 +95,31 @@ def test_outside_a_test_run_dotenv_is_still_read(dotenv_dir: Path) -> None:
     report = _run(_REPORT, dotenv_dir, {"ENVIRONMENT": "development"})
     assert report["settings"]["COORD_URL"] == _FROM_DOTENV
     assert report["settings"]["COORD_DEVICE_URL"] == _FROM_DOTENV
+
+
+@pytest.mark.parametrize(
+    ("given", "openblas"),
+    [({}, "1"), ({"OPENBLAS_NUM_THREADS": "3"}, "3")],
+    ids=["not-given", "given"],
+)
+def test_numpy_runs_with_one_thread_unless_the_caller_says(
+    tmp_path: Path, given: dict[str, str], openblas: str
+) -> None:
+    # What stands in the environment when numpy is first imported, by whoever.
+    report = _run(
+        "import json, os, sys\n"
+        "seen = []\n"
+        "class AtImport:\n"
+        "    def find_spec(self, name, path=None, target=None):\n"
+        "        if name == 'numpy':\n"
+        f"            seen.append({{n: os.environ.get(n) for n in {_THREAD_COUNTS}}})\n"
+        "sys.meta_path.insert(0, AtImport())\n"
+        "import tests.conftest, numpy\n"
+        "print(json.dumps({'env': seen[0]}))",
+        tmp_path,
+        given,
+    )
+    assert report["env"] == {
+        "OPENBLAS_NUM_THREADS": openblas,
+        "OMP_NUM_THREADS": "1",
+    }

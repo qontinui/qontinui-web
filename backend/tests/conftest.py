@@ -32,6 +32,12 @@ from tests._expire_dead_tmp_locks import expire_dead_tmp_locks, keep_session_dir
 os.environ["TESTING"] = "1"
 os.environ["ENVIRONMENT"] = "development"  # Use development for tests
 
+# numpy starts up to 64 threads in every test process, and on a busy machine they
+# slow down the small matrix products of the suite. It reads these when it is
+# first imported, so they are set before anything here can import it.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+
 
 def _isolate_from_the_shell() -> None:
     """Drop the coord and runner-database addresses this shell exports.
