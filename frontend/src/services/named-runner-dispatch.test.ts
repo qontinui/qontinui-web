@@ -60,7 +60,7 @@ describe.each(CALLS.slice(0, 2))("%s", (_name, call) => {
     state.fetch.mockResolvedValue(
       new Response(
         JSON.stringify({
-          error: "http_error",
+          error: "SERVICE_UNAVAILABLE",
           code: "runner_ineligible",
           message: DRAINED,
         }),

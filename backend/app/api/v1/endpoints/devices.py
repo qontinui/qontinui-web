@@ -1870,8 +1870,10 @@ async def dispatch_to_device(
         device_id, CoordCaller.from_request(request)
     )
     if refusal is not None:
-        err = refusal.to_dispatch_error()
-        raise HTTPException(status_code=err.status_code, detail=err.detail)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=refusal.to_dispatch_error().detail,
+        )
 
     redis = await get_redis()
     manager = await get_runner_websocket_manager(redis)
