@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 import structlog
 from redis import asyncio as aioredis
 from redis.asyncio.retry import Retry
+from redis.backoff import NoBackoff
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
@@ -42,7 +43,7 @@ def _redis_url() -> str:
     )
 
 
-# What both clients share. The connect bound keeps an unreachable Redis from
+# What every client shares. The connect bound keeps an unreachable Redis from
 # hanging the WS registration path.
 _COMMON_OPTIONS: dict[str, Any] = {
     "encoding": "utf-8",
@@ -66,6 +67,7 @@ class RedisConfig:
     """Redis client configuration and connection manager."""
 
     _client: aioredis.Redis | None = None
+    _send_once_client: aioredis.Redis | None = None
     _subscriber_client: aioredis.Redis | None = None
     _subscriber_handshake: SubscriberHandshake | None = None
 
@@ -97,6 +99,35 @@ class RedisConfig:
             )
 
         return cls._client
+
+    @classmethod
+    async def get_send_once_client(cls) -> aioredis.Redis:
+        """
+        Get or create the Redis client that never sends a command twice.
+
+        :meth:`get_client` repeats a command whose answer did not come in time,
+        though Redis may have carried it out. A message to a runner must not
+        arrive twice, so here the caller gets the timeout instead.
+
+        Never call ``pubsub()`` on it: see :meth:`get_subscriber_client`.
+        """
+        if cls._send_once_client is None:
+            cls._send_once_client = await aioredis.from_url(
+                _redis_url(),
+                **_COMMON_OPTIONS,
+                max_connections=100,
+                socket_timeout=5,
+                retry=Retry(NoBackoff(), 0),
+                # A failed health check would fail the send, because its PING is
+                # not repeated either. Keepalive closes a connection that broke
+                # while it was unused, and the pool then replaces it.
+                health_check_interval=0,
+                socket_keepalive=True,
+                socket_keepalive_options=_keepalive_options(),
+            )
+            logger.info("redis_send_once_client_initialized")
+
+        return cls._send_once_client
 
     @classmethod
     async def get_subscriber_client(cls) -> aioredis.Redis:
@@ -136,20 +167,26 @@ class RedisConfig:
 
     @classmethod
     async def close(cls) -> None:
-        """Close both Redis clients and end every open subscription."""
+        """Close every Redis client and end every open subscription."""
         if cls._subscriber_handshake:
             # Before the sockets close: a subscription reconnects when they do.
             cls._subscriber_handshake.closed = True
-        clients = [cls._client, cls._subscriber_client]
-        cls._client = cls._subscriber_client = None
-        try:
-            if clients[0]:
-                await clients[0].aclose()
-                logger.info("redis_client_closed")
-        finally:
-            if clients[1]:
-                await clients[1].aclose()
-                logger.info("redis_subscriber_client_closed")
+        clients = {
+            "redis_client_closed": cls._client,
+            "redis_send_once_client_closed": cls._send_once_client,
+            "redis_subscriber_client_closed": cls._subscriber_client,
+        }
+        cls._client = cls._send_once_client = cls._subscriber_client = None
+        failure: Exception | None = None
+        for closed, client in clients.items():
+            if client:
+                try:
+                    await client.aclose()
+                    logger.info(closed)
+                except Exception as e:
+                    failure = failure or e
+        if failure:
+            raise failure
 
 
 async def get_redis() -> aioredis.Redis:

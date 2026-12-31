@@ -16,6 +16,7 @@ import pytest
 import pytest_asyncio
 import structlog
 from fastapi import HTTPException
+from redis.exceptions import TimeoutError as RedisTimeoutError
 from starlette.websockets import WebSocketState
 
 from app.api.v1.endpoints import device_bridge_ws, devices
@@ -25,7 +26,6 @@ from app.core.redis_pubsub import listen, release_pubsub, subscribe
 from app.schemas.device import DispatchDeviceRequest
 from app.services import runner_websocket_manager
 from app.services.runner.command_relay import RunnerNotConnectedError
-from app.services.runner.runner_send import RunnerSend
 from app.services.runner_websocket_manager import (
     RunnerWebSocketManager,
     get_runner_websocket_manager,
@@ -47,6 +47,7 @@ async def server(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[StandInRedis]
         monkeypatch.setattr(settings, "REDIS_URL", running.url)
         await RedisConfig.close()
         yield running
+        running.answer_publish.set()
         await RedisConfig.close()
 
 
@@ -177,7 +178,7 @@ async def test_a_dispatch_the_runner_received_returns_its_answer(
     assert response == {"request_id": "1", "ok": True}
 
 
-@pytest.mark.parametrize(
+TRY_SENDS = pytest.mark.parametrize(
     "send",
     [
         pytest.param(
@@ -194,22 +195,57 @@ async def test_a_dispatch_the_runner_received_returns_its_answer(
         ),
     ],
 )
+
+
+@TRY_SENDS
 async def test_a_send_tells_not_delivered_from_unknown(
     manager: RunnerWebSocketManager, send: Send
 ) -> None:
     """Only a message that certainly did not arrive may be sent again."""
-    assert await send(manager) is RunnerSend.NOT_CONNECTED
+    assert (await send(manager)).name == "NOT_CONNECTED"
 
     for relay in (manager._relay, manager._chat_relay, manager._terminal_relay):
         relay._redis = MagicMock(publish=AsyncMock(return_value=1))
-    assert await send(manager) is RunnerSend.SENT
+    assert (await send(manager)).name == "SENT"
 
     for relay in (manager._relay, manager._chat_relay, manager._terminal_relay):
         relay._redis.publish.side_effect = ConnectionError("cut off")
-    assert await send(manager) is RunnerSend.FAILED
+    assert (await send(manager)).name == "FAILED"
 
     manager.registry.unregister_runner(RUNNER)
-    assert await send(manager) is RunnerSend.NOT_CONNECTED
+    assert (await send(manager)).name == "NOT_CONNECTED"
+
+
+def answer_too_late(server: StandInRedis, manager: RunnerWebSocketManager) -> None:
+    """Every PUBLISH is carried out, and its answer comes after the timeout."""
+    server.answer_publish.clear()
+    for relay in (manager._relay, manager._chat_relay, manager._terminal_relay):
+        relay._redis.connection_pool.connection_kwargs["socket_timeout"] = 0.2
+
+
+@TRY_SENDS
+async def test_a_send_answered_too_late_is_not_repeated(
+    server: StandInRedis, manager: RunnerWebSocketManager, send: Send
+) -> None:
+    answer_too_late(server, manager)
+
+    sent = await send(manager)
+
+    assert len(server.published) == 1
+    assert sent.name == "FAILED"
+
+
+async def test_a_dispatch_answered_too_late_is_not_repeated(
+    server: StandInRedis, manager: RunnerWebSocketManager
+) -> None:
+    answer_too_late(server, manager)
+
+    with pytest.raises(RedisTimeoutError):
+        await manager.relay.dispatch_and_wait(
+            RUNNER, {"type": "probe"}, request_id="1", timeout_s=5
+        )
+
+    assert server.published == [COMMANDS]
 
 
 async def test_the_dispatch_route_refuses_what_nobody_received(
