@@ -214,8 +214,6 @@ async def websocket_runner_terminal_endpoint(
                         )
                         continue
                 sent = await manager.send_terminal(runner_id, msg_to_runner)
-                if not sent and message.type == "terminal_end":
-                    user_session_end.claim(runner_id, message.request_id, websocket)
                 if not sent:
                     await websocket.send_json(
                         {
@@ -224,6 +222,8 @@ async def websocket_runner_terminal_endpoint(
                             "request_id": message.request_id,
                         }
                     )
+                    if message.type == "terminal_end":
+                        user_session_end.claim(runner_id, message.request_id, websocket)
             except BENIGN_SEND_EXCEPTIONS:
                 break
             except Exception as e:

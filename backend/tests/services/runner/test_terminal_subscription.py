@@ -198,3 +198,23 @@ async def test_shutdown_ends_the_retries() -> None:
     await asyncio.sleep(5 * RETRY)
     assert len(runners.asked) == asked
     assert not terminal_subscription._tasks
+
+
+async def test_the_follow_up_starts_when_counted_and_ends_on_leaving() -> None:
+    runners = Runners(AWAY)
+    started, ended = asyncio.Event(), asyncio.Event()
+
+    async def follow_up() -> None:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            ended.set()
+
+    viewer = TerminalSubscription(runners, "r", on_counted=follow_up)  # type: ignore[arg-type]
+    await viewer.start()
+    assert not started.is_set()
+    async with asyncio.timeout(5):
+        await started.wait()
+        await viewer.stop()
+        await ended.wait()

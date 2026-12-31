@@ -59,7 +59,7 @@ async def test_a_response_listener_returns_its_connection(
     channel: str,
     ending: str,
 ) -> None:
-    page = MagicMock()
+    page = MagicMock(close=AsyncMock())
     page.send_json = AsyncMock(side_effect=RuntimeError("close already sent"))
     relay = service(MagicMock(), subscriber, MagicMock())
     listener = asyncio.create_task(relay._listen_for_responses("r", page, "key"))

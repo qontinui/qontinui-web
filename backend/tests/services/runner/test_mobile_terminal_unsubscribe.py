@@ -84,6 +84,7 @@ def _live_runner_ws() -> MagicMock:
 def _mobile_ws() -> MagicMock:
     ws = MagicMock()
     ws.send_json = AsyncMock()
+    ws.close = AsyncMock()
     return ws
 
 
