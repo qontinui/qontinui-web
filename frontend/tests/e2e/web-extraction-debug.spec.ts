@@ -59,10 +59,7 @@ test.describe("Web Extraction Debug", () => {
     // Log all useRealtimeConnections logs
     console.log("\n=== Console logs after page load ===");
     logs
-      .filter(
-        (l) =>
-          l.includes("useRealtimeConnections") || l.includes("RunnerWebSocket")
-      )
+      .filter((l) => l.includes("useRealtimeConnections"))
       .forEach((l) => console.log(l));
 
     // Scroll down to see the Runner section (synchronous; nothing to wait on)
