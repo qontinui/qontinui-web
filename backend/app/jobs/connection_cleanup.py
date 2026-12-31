@@ -19,7 +19,8 @@ secondary never holds it) nor the manager (it would unregister the primary).
 
 A PRIMARY device missing from Redis may still be connected: Redis restarts
 without its keys, and the runner's presence is written again only seconds later.
-See :func:`_is_live_here`.
+So its row is stale only once nothing was heard on it for as long as those keys
+live. Whether this process holds the socket says nothing: another may.
 """
 
 from datetime import timedelta
@@ -35,25 +36,9 @@ from app.crud.device_connection import INSTANCE_ROLE_SECONDARY, SECONDARY_STALE_
 from app.db.session import AsyncSessionLocal
 from app.models.device_connection import DeviceConnection
 from app.services.runner.state_repository import REDIS_CONNECTION_TTL
-from app.services.runner_websocket_manager import (
-    RunnerWebSocketManager,
-    get_runner_websocket_manager,
-)
+from app.services.runner_websocket_manager import get_runner_websocket_manager
 
 logger = structlog.get_logger(__name__)
-
-
-def _is_live_here(manager: RunnerWebSocketManager, session: DeviceConnection) -> bool:
-    """Whether this process holds an open socket for the device, heard recently.
-
-    Registration alone is not enough: an entry can outlive its socket, and this
-    sweep is what removes such entries.
-    """
-    heard_since = utc_now() - timedelta(seconds=REDIS_CONNECTION_TTL)
-    return (
-        manager.registry.is_runner_socket_live(str(session.device_id))
-        and (session.last_seen_at or session.connected_at) >= heard_since
-    )
 
 
 async def cleanup_stale_connections() -> dict[str, int]:
@@ -107,10 +92,11 @@ async def cleanup_stale_connections() -> dict[str, int]:
             ]
             # Decided per device, as the Redis scan is: closing an old row also
             # unregisters the device, and with it the live connection.
+            heard_since = utc_now() - timedelta(seconds=REDIS_CONNECTION_TTL)
             live_device_ids = {
                 s.device_id
                 for s in missing_sessions
-                if _is_live_here(runner_manager, s)
+                if (s.last_seen_at or s.connected_at) >= heard_since
             }
             if live_device_ids:
                 logger.warning(
