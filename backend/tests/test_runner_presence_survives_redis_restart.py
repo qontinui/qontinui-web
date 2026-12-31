@@ -322,31 +322,37 @@ async def test_the_sweep_keeps_a_live_runner_before_presence_is_back(
     assert manager.is_connected(RUNNER)
 
 
-async def test_the_sweep_closes_a_row_whose_socket_is_dead(
-    redis: StandInRedis, manager: RunnerWebSocketManager, sweep: Callable[..., Any]
+async def test_the_sweep_keeps_a_live_runner_that_another_process_holds(
+    manager: RunnerWebSocketManager, sweep: Callable[..., Any]
+) -> None:
+    assert not manager.is_connected(RUNNER)
+    row = open_row(1, seen=RECENT)
+
+    stats = await sweep(row)
+
+    assert stats == {"total_active": 1, "stale_found": 0, "cleaned": 0}
+    assert row.disconnected_at is None
+
+
+@pytest.mark.parametrize(
+    "state", [WebSocketState.CONNECTED, WebSocketState.DISCONNECTED]
+)
+async def test_the_sweep_closes_a_runner_that_went_silent(
+    redis: StandInRedis,
+    manager: RunnerWebSocketManager,
+    sweep: Callable[..., Any],
+    state: WebSocketState,
 ) -> None:
     socket = runner_socket()
     await register(redis, manager, socket)
     redis.keys.clear()
-    socket.client_state = WebSocketState.DISCONNECTED
-    row = open_row(1, seen=RECENT)
-
-    await sweep(row)
-
-    assert row.disconnected_at is not None
-    assert not manager.is_connected(RUNNER)
-
-
-async def test_the_sweep_closes_a_live_socket_that_went_silent(
-    redis: StandInRedis, manager: RunnerWebSocketManager, sweep: Callable[..., Any]
-) -> None:
-    await register(redis, manager, runner_socket())
-    redis.keys.clear()
+    socket.client_state = state
     row = open_row(1, seen=SILENT)
 
     await sweep(row)
 
     assert row.disconnected_at is not None
+    assert not manager.is_connected(RUNNER)
 
 
 async def test_an_old_row_of_a_live_runner_does_not_take_it_down(
