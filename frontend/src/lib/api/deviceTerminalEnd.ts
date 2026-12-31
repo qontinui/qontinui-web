@@ -35,6 +35,8 @@ export type NotSentReason =
   | "not_owner"
   /** The backend did not accept the sign-in. */
   | "not_signed_in"
+  /** The backend could not check the sign-in just now. */
+  | "sign_in_unchecked"
   /** The socket to the backend did not open. */
   | "unreachable";
 
@@ -60,6 +62,7 @@ type Frame = Record<string, unknown>;
 const CONNECT_REFUSALS: Readonly<Record<string, NotSentReason>> = {
   authentication_required: "not_signed_in",
   authentication_failed: "not_signed_in",
+  authentication_unavailable: "sign_in_unchecked",
   runner_not_owned: "not_owner",
 };
 

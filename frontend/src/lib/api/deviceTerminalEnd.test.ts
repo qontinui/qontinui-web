@@ -189,6 +189,7 @@ describe("every refusal of the backend", () => {
   it.each([
     ["authentication_required", "not_signed_in"],
     ["authentication_failed", "not_signed_in"],
+    ["authentication_unavailable", "sign_in_unchecked"],
     ["runner_not_owned", "not_owner"],
   ])(
     "%s before the connection, from the frame or the reason",

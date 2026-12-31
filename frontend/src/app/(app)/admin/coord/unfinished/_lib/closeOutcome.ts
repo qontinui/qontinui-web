@@ -111,6 +111,10 @@ export function closeOutcome(
           return notClosed(
             `you are no longer signed in. Sign in again, or close ${tab}.`
           );
+        case "sign_in_unchecked":
+          return notClosed(
+            `your sign-in could not be checked just now. Try again, or close ${tab}.`
+          );
         case "unreachable":
           return notClosed(`the server could not be reached. Close ${tab}.`);
       }

@@ -54,6 +54,10 @@ describe("what an answer of the runner reads as", () => {
       { kind: "not_sent", reason: "not_signed_in" },
       `Not closed: you are no longer signed in. Sign in again, or close the tab on nawa, on the runner page “web”.`,
     ],
+    [
+      { kind: "not_sent", reason: "sign_in_unchecked" },
+      `Not closed: your sign-in could not be checked just now. Try again, or close the tab on nawa, on the runner page “web”.`,
+    ],
   ] as [TerminalEndAnswer, string][])(
     "%j tells what to do next",
     (answer, text) => {
