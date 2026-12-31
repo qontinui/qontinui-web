@@ -6,8 +6,8 @@ import { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 
+import { automationKey } from "@/components/testing/automation-choice";
 import {
-  automationKey,
   ComparisonSelector,
   lastTwoRuns,
   type ComparisonChoice,
@@ -142,16 +142,33 @@ function Page({
           <TestRunComparison run1Id={run1} run2Id={run2} />
         ) : (
           <p className="p-12 text-center text-muted-foreground">
-            {projectId === null
-              ? CHOOSE_PROJECT
-              : automation === null
-                ? "Choose an automation to compare two of its runs."
-                : "Two runs are needed for a comparison."}
+            {projectId === null ? (
+              CHOOSE_PROJECT
+            ) : (
+              <WhatIsMissing projectId={projectId} automation={automation} />
+            )}
           </p>
         )}
       </main>
     </div>
   );
+}
+
+/** What to do next, once it is known what there is to choose from. */
+function WhatIsMissing({
+  projectId,
+  automation,
+}: {
+  projectId: string;
+  automation: string | null;
+}) {
+  const offered = useAutomations(projectId).data?.map(automationKey);
+  // The selector says that they are being read, that they could not be, or that
+  // there is none.
+  if (!offered?.some((key) => key !== null)) return null;
+  return automation !== null && offered.includes(automation)
+    ? "Two runs are needed for a comparison."
+    : "Choose an automation to compare two of its runs.";
 }
 
 export default function ComparePage() {

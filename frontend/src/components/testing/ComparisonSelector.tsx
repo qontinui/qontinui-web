@@ -15,6 +15,7 @@ import { useAutomations, useTestRuns } from "@/hooks/useTesting";
 import type { AutomationSummary } from "@/services/automation-overview";
 import type { ListedTestRun } from "@/services/testing-service";
 
+import { automationOptions, runsOfAutomation } from "./automation-choice";
 import {
   formatRunTime,
   formatStepCount,
@@ -33,11 +34,6 @@ export interface ComparisonChoice {
   run1: string | null;
   run2: string | null;
 }
-
-/** How the address names an automation. Null for the runs without one. */
-export const automationKey = (
-  automation: Pick<AutomationSummary, "workflow_id" | "workflow_name">
-) => automation.workflow_id || automation.workflow_name || null;
 
 /** The last ended run and the one before, once there are two. */
 export function lastTwoRuns(
@@ -63,10 +59,10 @@ export function ComparisonSelector({
 }: ComparisonSelectorProps) {
   const read = useAutomations(projectId);
   const titleRef = useRef<HTMLDivElement>(null);
-  const offered = (read.data ?? []).filter((one) => automationKey(one));
+  const offered = automationOptions(read.data ?? []);
   const chosen = offered.find(
-    (one) => automationKey(one) === choice.automation
-  );
+    ({ key }) => key === choice.automation
+  )?.automation;
 
   return (
     <Card className="bg-surface-raised/50 border-border-subtle/50">
@@ -98,14 +94,11 @@ export function ComparisonSelector({
               onChoose({
                 automation,
                 ...lastTwoRuns(
-                  offered.find((one) => automationKey(one) === automation)
+                  offered.find(({ key }) => key === automation)?.automation
                 ),
               })
             }
-            options={offered.map((one) => ({
-              value: automationKey(one)!,
-              text: one.workflow_name || one.workflow_id!,
-            }))}
+            options={offered.map(({ key, text }) => ({ value: key, text }))}
           />
         )}
         {chosen && chosen.run_count < 2 && (
@@ -146,22 +139,17 @@ function describeRun(run: ListedTestRun): string {
 
 function RunChoices({
   projectId,
-  automation: { workflow_id, workflow_name },
+  automation,
   choice,
   onChoose,
 }: ComparisonSelectorProps & { automation: AutomationSummary }) {
   const read = useTestRuns({
     project_id: projectId,
-    ...(workflow_id
-      ? { workflow_id }
-      : { workflow_name: workflow_name ?? undefined }),
+    ...runsOfAutomation(automation),
     page_size: RUNS_OFFERED,
   });
   const groupRef = useRef<HTMLDivElement>(null);
-  // Another automation can have the same name, and an id.
-  const runs = (read.data?.items ?? []).filter(
-    (run) => run.workflow_id === (workflow_id ?? "")
-  );
+  const runs = read.data?.items ?? [];
 
   const box = (label: string, which: "run1" | "run2") => {
     const id = choice[which];
@@ -172,9 +160,13 @@ function RunChoices({
         label={label}
         // A box has no words of its own for a run that is not offered.
         placeholder={
-          id && read.data && !isOffered
-            ? `Not among the newest ${RUNS_OFFERED} runs`
-            : "Choose a run"
+          read.data === undefined
+            ? read.failure
+              ? "Couldn’t load the runs"
+              : "Loading…"
+            : id && !isOffered
+              ? `Not among the newest ${RUNS_OFFERED} runs`
+              : "Choose a run"
         }
         value={isOffered ? id : null}
         onChange={(run) => onChoose({ ...choice, [which]: run })}

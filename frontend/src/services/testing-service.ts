@@ -166,8 +166,9 @@ export interface StateCoverage {
 export interface TestRunFilters {
   project_id?: string;
   workflow_id?: string;
-  /** For the runs of an automation that recorded no id. */
   workflow_name?: string;
+  /** Only runs that recorded no id of an automation. */
+  without_workflow_id?: boolean;
   /** Every type when left out. */
   run_type?: TestRun["run_type"];
   status?: TestRun["status"];
@@ -227,6 +228,8 @@ export class TestingService {
         params.append("workflow_id", filters.workflow_id);
       if (filters.workflow_name)
         params.append("workflow_name", filters.workflow_name);
+      if (filters.without_workflow_id)
+        params.append("without_workflow_id", "true");
       if (filters.run_type) params.append("run_type", filters.run_type);
       if (filters.status) params.append("status", filters.status);
       if (filters.start_date) params.append("start_date", filters.start_date);

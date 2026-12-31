@@ -3,7 +3,7 @@
  * run that is opened.
  */
 
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -29,10 +29,29 @@ vi.mock("@/lib/api-client", () => ({
     listTreeEvents: async () => ({ events: [] }),
   },
 }));
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(window.location.search),
-}));
+/** Next's own `useSearchParams` follows `history.replaceState`, too. */
+vi.mock("next/navigation", async () => {
+  const { useSyncExternalStore } = await import("react");
+  const readers = new Set<() => void>();
+  const replaceState = window.history.replaceState.bind(window.history);
+  window.history.replaceState = (...address) => {
+    replaceState(...address);
+    readers.forEach((read) => read());
+  };
+  return {
+    useRouter: () => ({ push: vi.fn() }),
+    useSearchParams: () =>
+      new URLSearchParams(
+        useSyncExternalStore(
+          (read) => {
+            readers.add(read);
+            return () => readers.delete(read);
+          },
+          () => window.location.search
+        )
+      ),
+  };
+});
 vi.mock("@/components/require-project", () => ({
   RequireProject: ({ children }: { children: React.ReactNode }) => children,
 }));
@@ -54,6 +73,7 @@ const automation = (
     last_run_at: "2026-12-29T08:00:00Z",
     last_ended_run: null,
     recent_runs: [],
+    long_pauses: [],
     active_run: null,
   }) satisfies (typeof api.automations)[number];
 
@@ -134,13 +154,76 @@ describe("the choice", () => {
     expect(inAddress()).toEqual({ workflow: "flow-2" });
   });
 
+  it("tells an automation without an id from one with an id and the same name", async () => {
+    api.automations = [
+      automation("flow-1", "Order import"),
+      automation(null, "Order import"),
+    ];
+    api.record({ workflow_metadata: workflow("flow-1", "Order import") });
+    api.record({
+      id: OTHER_RUN_ID,
+      status: "cancelled",
+      workflow_metadata: workflow("", "Order import"),
+    });
+    open();
+    await chooseAutomation(/^Order import \(no id\)/);
+
+    await userEvent.click(await selector(1));
+    const [run, ...others] = await screen.findAllByRole("option");
+    expect(others).toEqual([]);
+    expect(run).toHaveTextContent("Cancelled");
+  });
+
+  it("leads to the list of runs when it does not offer them all", async () => {
+    for (let n = 0; n < 101; n++) {
+      api.record({
+        id: `${String(n).padStart(8, "0")}-0000-4000-8000-000000000001`,
+        workflow_metadata: workflow("flow-1", "Order import"),
+      });
+    }
+    open("?project=project-1&workflow=flow-1");
+
+    expect(await screen.findByText(/^The newest 100 runs\./)).toBeVisible();
+    expect(screen.getByRole("link", { name: "All runs" })).toHaveAttribute(
+      "href",
+      "/testing/runs?project=project-1"
+    );
+  });
+
+  it("does not speak of the newest runs when it offers them all", async () => {
+    api.record({ workflow_metadata: workflow("flow-1", "Order import") });
+    open("?workflow=flow-1");
+
+    await selector(1);
+    expect(screen.queryByText(/newest/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["/workflows", "Couldn’t load the workflows."],
+    ["/runs", "Couldn’t load the runs."],
+  ])("can be tried again when %s could not be read", async (path, text) => {
+    api.record({ workflow_metadata: workflow("flow-1", "Order import") });
+    api.failsWith = (asked) => (asked.endsWith(path) ? 500 : undefined);
+    open("?workflow=flow-1");
+    expect(await screen.findByText(text)).toBeVisible();
+
+    api.failsWith = () => undefined;
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await selector(1)).toHaveTextContent("Select a run...");
+    expect(screen.queryByText(text)).not.toBeInTheDocument();
+  });
+
   it("asks for an automation without an id by its name", async () => {
     api.automations = [automation(null, "Invoices")];
     open();
     await chooseAutomation(/Invoices/);
 
     await waitFor(() =>
-      expect(lastAsked()).toMatchObject({ workflow_name: "Invoices" })
+      expect(lastAsked()).toMatchObject({
+        workflow_name: "Invoices",
+        without_workflow_id: "true",
+      })
     );
     expect(lastAsked()).not.toHaveProperty("workflow_id");
   });
@@ -181,6 +264,20 @@ describe("the choice", () => {
     expect(run.getByText("1 failed of 2")).toBeInTheDocument();
     expect(run.getByText("Completed").className).toMatch(/red/);
   });
+});
+
+it("shows neither the run nor the automation of the old project when another one is chosen", async () => {
+  api.record({ workflow_metadata: workflow("flow-1", "Order import") });
+  open(`?project=project-1&workflow=flow-1&runId=${RUN_ID}`);
+  await screen.findByText("Run ID:");
+
+  act(() =>
+    window.history.replaceState({}, "", "/execution-history?project=project-2")
+  );
+
+  expect(screen.queryByText("Run ID:")).not.toBeInTheDocument();
+  expect(await selector(0)).toHaveTextContent("Select a workflow...");
+  expect(inAddress()).toEqual({ project: "project-2" });
 });
 
 describe("the run that is opened", () => {

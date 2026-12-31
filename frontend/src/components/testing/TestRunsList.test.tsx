@@ -308,6 +308,50 @@ describe("the filters", () => {
     expect(lastAsked()).not.toHaveProperty("workflow_id");
   });
 
+  it("tell automations with one name apart", async () => {
+    api.automations = [
+      automation("flow-1", "Order import"),
+      automation(null, "Order import"),
+      automation("flow-2", "Invoices"),
+      automation("flow-3", "Invoices"),
+    ];
+    api.record({
+      run_name: "With an id",
+      workflow_metadata: {
+        workflow_id: "flow-1",
+        workflow_name: "Order import",
+        total_states: 0,
+        total_transitions: 0,
+      },
+    });
+    showList();
+    await waitFor(() =>
+      expect(api.requests.map((url) => url.pathname)).toContain(AUTOMATIONS)
+    );
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Automation" }));
+    expect(
+      (await screen.findAllByRole("option")).map((option) => option.textContent)
+    ).toEqual([
+      "All automations",
+      "Order import",
+      "Order import (no id)",
+      "Invoices (flow-2)",
+      "Invoices (flow-3)",
+    ]);
+    await userEvent.click(
+      screen.getByRole("option", { name: "Order import (no id)" })
+    );
+
+    expect(
+      await screen.findByText("No run fits these filters.")
+    ).toBeInTheDocument();
+    expect(lastAsked()).toMatchObject({
+      workflow_name: "Order import",
+      without_workflow_id: "true",
+    });
+  });
+
   it("say when the automations could not be read", async () => {
     api.failsWith = (path) => (path === AUTOMATIONS ? 500 : undefined);
     showList();

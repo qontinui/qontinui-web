@@ -1,13 +1,21 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import Link from "next/link";
 import { Calendar, Workflow } from "lucide-react";
 
+import { LoadFailureWithRetry } from "@/components/overview/LoadFailureWithRetry";
+import {
+  automationOptions,
+  runsOfAutomation,
+} from "@/components/testing/automation-choice";
+import { globalPaths } from "@/components/testing/paths";
 import { RunStatusBadge } from "@/components/testing/RunStatusBadge";
 import {
   formatRunDuration,
   formatRunTime,
   formatStepCount,
+  plural,
   runVerdict,
 } from "@/components/testing/utils";
 import {
@@ -20,13 +28,10 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAutomations, useTestRuns } from "@/hooks/useTesting";
 import type { AutomationSummary } from "@/services/automation-overview";
+import type { ListedTestRun } from "@/services/testing-service";
 
 /** The most the API serves in one answer. */
 const RUNS_OFFERED = 100;
-
-/** What the choice and the address carry: the id, or the name without one. */
-const keyOf = ({ workflow_id, workflow_name }: AutomationSummary) =>
-  workflow_id || workflow_name || "";
 
 interface RunChoiceProps {
   projectId: string;
@@ -43,15 +48,16 @@ export function RunChoice({
   onWorkflowChange,
   onRunChange,
 }: RunChoiceProps) {
-  const { data, failure } = useAutomations(projectId);
-  // The runs that name no automation are one entry without an id and a name.
-  const automations = data?.filter((automation) => keyOf(automation) !== "");
+  const read = useAutomations(projectId);
+  const titleRef = useRef<HTMLParagraphElement>(null);
+  const runTitleRef = useRef<HTMLParagraphElement>(null);
+  const automations = read.data && automationOptions(read.data);
   const chosen =
-    automations?.find((automation) => keyOf(automation) === selectedWorkflow) ??
+    automations?.find(({ key }) => key === selectedWorkflow) ??
     automations?.find(
-      ({ workflow_name }) => workflow_name === selectedWorkflow
+      ({ automation }) => automation.workflow_name === selectedWorkflow
     );
-  const chosenKey = chosen && keyOf(chosen);
+  const chosenKey = chosen?.key;
 
   useEffect(() => {
     if (chosenKey !== undefined && chosenKey !== selectedWorkflow) {
@@ -62,18 +68,20 @@ export function RunChoice({
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
       <div className="space-y-2">
-        <p className="text-sm font-medium text-muted-foreground flex items-center gap-2">
+        <p
+          ref={titleRef}
+          className="text-sm font-medium text-muted-foreground flex items-center gap-2"
+        >
           <Workflow className="w-4 h-4" />
           Workflow
         </p>
+        <LoadFailureWithRetry
+          what="the workflows"
+          read={read}
+          focusAfterwards={titleRef}
+        />
         {automations === undefined ? (
-          failure ? (
-            <div role="alert" className="text-sm text-red-400">
-              Failed to load workflows
-            </div>
-          ) : (
-            <Skeleton className="h-9 w-full bg-muted" />
-          )
+          read.failure === null && <Skeleton className="h-9 w-full bg-muted" />
         ) : automations.length > 0 ? (
           <Select value={chosenKey ?? ""} onValueChange={onWorkflowChange}>
             <SelectTrigger
@@ -83,24 +91,19 @@ export function RunChoice({
               <SelectValue placeholder="Select a workflow..." />
             </SelectTrigger>
             <SelectContent className="bg-muted border-border">
-              {automations.map((automation) => {
-                const key = keyOf(automation);
-                const name = automation.workflow_name || key;
-                return (
-                  <SelectItem
-                    key={key}
-                    value={key}
-                    textValue={name}
-                    className="text-white hover:bg-muted"
-                  >
-                    <span className="flex-1">{name}</span>
-                    <span className="text-xs text-muted-foreground ml-2">
-                      {automation.run_count} run
-                      {automation.run_count !== 1 ? "s" : ""}
-                    </span>
-                  </SelectItem>
-                );
-              })}
+              {automations.map(({ key, text, automation }) => (
+                <SelectItem
+                  key={key}
+                  value={key}
+                  textValue={text}
+                  className="text-white hover:bg-muted"
+                >
+                  <span className="flex-1">{text}</span>
+                  <span className="text-xs text-muted-foreground ml-2">
+                    {plural(automation.run_count, "run")}
+                  </span>
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         ) : (
@@ -111,7 +114,10 @@ export function RunChoice({
       </div>
 
       <div className="space-y-2">
-        <p className="text-sm font-medium text-muted-foreground flex items-center gap-2">
+        <p
+          ref={runTitleRef}
+          className="text-sm font-medium text-muted-foreground flex items-center gap-2"
+        >
           <Calendar className="w-4 h-4" />
           Execution Run
         </p>
@@ -119,7 +125,8 @@ export function RunChoice({
           <RunSelect
             key={chosenKey}
             projectId={projectId}
-            automation={chosen}
+            automation={chosen.automation}
+            titleRef={runTitleRef}
             onRunChange={onRunChange}
           />
         ) : (
@@ -135,38 +142,62 @@ export function RunChoice({
 /** The runs of one automation, newest first. */
 function RunSelect({
   projectId,
-  automation: { workflow_id, workflow_name },
+  automation,
+  titleRef,
   onRunChange,
 }: {
   projectId: string;
   automation: AutomationSummary;
+  titleRef: React.RefObject<HTMLElement | null>;
   onRunChange: (runId: string) => void;
 }) {
-  const { data, failure } = useTestRuns({
+  const read = useTestRuns({
     project_id: projectId,
-    ...(workflow_id
-      ? { workflow_id }
-      : { workflow_name: workflow_name ?? undefined }),
+    ...runsOfAutomation(automation),
     page: 1,
     page_size: RUNS_OFFERED,
   });
 
-  if (data === undefined) {
-    return failure ? (
-      <div role="alert" className="text-sm text-red-400">
-        Failed to load runs
-      </div>
-    ) : (
-      <Skeleton className="h-9 w-full bg-muted" />
-    );
-  }
-  if (data.items.length === 0) {
-    return (
-      <div className="text-sm text-muted-foreground py-2">
-        No runs found for this workflow
-      </div>
-    );
-  }
+  const { data } = read;
+
+  return (
+    <>
+      <LoadFailureWithRetry
+        what="the runs"
+        read={read}
+        focusAfterwards={titleRef}
+      />
+      {data === undefined ? (
+        read.failure === null && <Skeleton className="h-9 w-full bg-muted" />
+      ) : data.items.length === 0 ? (
+        <div className="text-sm text-muted-foreground py-2">
+          No runs found for this workflow
+        </div>
+      ) : (
+        <RunOptions runs={data.items} onRunChange={onRunChange} />
+      )}
+      {data !== undefined && data.total > data.items.length && (
+        <p className="text-sm text-muted-foreground">
+          The newest {data.items.length} runs.{" "}
+          <Link
+            href={globalPaths(projectId).runs}
+            className="underline underline-offset-4"
+          >
+            All runs
+          </Link>
+        </p>
+      )}
+    </>
+  );
+}
+
+function RunOptions({
+  runs,
+  onRunChange,
+}: {
+  runs: ListedTestRun[];
+  onRunChange: (runId: string) => void;
+}) {
   return (
     <Select value="" onValueChange={onRunChange}>
       <SelectTrigger
@@ -176,7 +207,7 @@ function RunSelect({
         <SelectValue placeholder="Select a run..." />
       </SelectTrigger>
       <SelectContent className="bg-[#1A1A1B] border-border max-h-[300px]">
-        {data.items.map((run) => (
+        {runs.map((run) => (
           <SelectItem
             key={run.id}
             value={run.id}

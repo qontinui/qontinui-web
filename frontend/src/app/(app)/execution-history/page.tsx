@@ -2,7 +2,7 @@
 
 export const dynamic = "force-dynamic";
 
-import { useState, useEffect, Suspense } from "react";
+import { useCallback, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useActiveProjectId } from "@/hooks/use-active-project-id";
 import { RequireProject } from "@/components/require-project";
@@ -12,34 +12,25 @@ import { CHOOSE_PROJECT } from "@/components/testing/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { History, Play } from "lucide-react";
 
+function changeAddress(name: "workflow" | "runId", value: string | null) {
+  const url = new URL(window.location.href);
+  if (value) url.searchParams.set(name, value);
+  else url.searchParams.delete(name);
+  window.history.replaceState({}, "", url.toString());
+}
+
 function ExecutionHistoryPageContent() {
   const searchParams = useSearchParams();
 
   const projectId = useActiveProjectId();
-  const runIdParam = searchParams.get("runId");
-  const workflowParam = searchParams.get("workflow");
-
-  // State
-  const [selectedWorkflow, setSelectedWorkflow] = useState<string | null>(
-    workflowParam
+  // The address alone holds the choice. When another project is chosen, both
+  // leave the address and so the page.
+  const selectedRunId = searchParams.get("runId");
+  const selectedWorkflow = searchParams.get("workflow");
+  const selectWorkflow = useCallback(
+    (workflow: string) => changeAddress("workflow", workflow),
+    []
   );
-  const [selectedRunId, setSelectedRunId] = useState<string | null>(runIdParam);
-
-  // Update URL when selections change
-  useEffect(() => {
-    const url = new URL(window.location.href);
-    if (selectedWorkflow) {
-      url.searchParams.set("workflow", selectedWorkflow);
-    } else {
-      url.searchParams.delete("workflow");
-    }
-    if (selectedRunId) {
-      url.searchParams.set("runId", selectedRunId);
-    } else {
-      url.searchParams.delete("runId");
-    }
-    window.history.replaceState({}, "", url.toString());
-  }, [selectedWorkflow, selectedRunId]);
 
   return (
     <RequireProject pageName="Execution History">
@@ -56,8 +47,9 @@ function ExecutionHistoryPageContent() {
         <main className="flex-1 overflow-y-auto p-6 max-w-7xl mx-auto w-full">
           {selectedRunId ? (
             <ExecutionHistoryView
+              key={selectedRunId}
               runId={selectedRunId}
-              onBack={() => setSelectedRunId(null)}
+              onBack={() => changeAddress("runId", null)}
               showBackButton={true}
             />
           ) : (
@@ -78,8 +70,8 @@ function ExecutionHistoryPageContent() {
                       key={projectId}
                       projectId={projectId}
                       selectedWorkflow={selectedWorkflow}
-                      onWorkflowChange={setSelectedWorkflow}
-                      onRunChange={setSelectedRunId}
+                      onWorkflowChange={selectWorkflow}
+                      onRunChange={(runId) => changeAddress("runId", runId)}
                     />
                   )}
 

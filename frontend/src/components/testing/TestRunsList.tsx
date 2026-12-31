@@ -16,6 +16,7 @@ import {
 import { useAutomations, useTestRuns } from "@/hooks/useTesting";
 import type { ListedTestRun, TestRunFilters } from "@/services/testing-service";
 
+import { automationOptions, runsOfAutomation } from "./automation-choice";
 import { ExportRunButton } from "./ExportRunButton";
 import { ListFilter } from "./ListFilter";
 import { PagedList } from "./PagedList";
@@ -45,13 +46,6 @@ export function TestRunsList(props: TestRunsListProps) {
   return <RunsOfProject key={props.projectId} {...props} />;
 }
 
-interface OfferedAutomation {
-  value: string;
-  name: string;
-  /** What the API is asked for. */
-  asks: Pick<TestRunFilters, "workflow_id" | "workflow_name">;
-}
-
 const NO_FILTER = { automation: "all", type: "all", status: "all" };
 
 function RunsOfProject({ projectId, runHref }: TestRunsListProps) {
@@ -59,16 +53,13 @@ function RunsOfProject({ projectId, runHref }: TestRunsListProps) {
   const [page, setPage] = useState(1);
 
   const automations = useAutomations(projectId);
-  const offered = (automations.data ?? []).flatMap<OfferedAutomation>(
-    (automation) => {
-      const { workflow_id, workflow_name } = automation;
-      const name = workflow_name || workflow_id;
-      // The API has no filter for the runs that name no automation.
-      if (!name) return [];
-      return workflow_id
-        ? [{ value: `id:${workflow_id}`, name, asks: { workflow_id } }]
-        : [{ value: `name:${name}`, name, asks: { workflow_name: name } }];
-    }
+  const offered = automationOptions(automations.data ?? []).map(
+    ({ key, text, automation }) => ({
+      // An automation can be called "all", too.
+      value: `automation:${key}`,
+      text,
+      asks: runsOfAutomation(automation),
+    })
   );
 
   const read = useTestRuns({
@@ -107,7 +98,7 @@ function RunsOfProject({ projectId, runHref }: TestRunsListProps) {
             all="All automations"
             value={filters.automation}
             onChange={(automation) => choose({ automation })}
-            options={offered.map(({ value, name }) => [value, name])}
+            options={offered.map(({ value, text }) => [value, text])}
             note={
               automations.data
                 ? undefined

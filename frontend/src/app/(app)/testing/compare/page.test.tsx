@@ -374,6 +374,85 @@ describe("the address without runs, as the menu has it", () => {
     expect(await screen.findAllByRole("option")).toHaveLength(2);
   });
 
+  it("asks the API for the runs without an id, and names them so", async () => {
+    // Between them lie more runs of the other automation than are offered.
+    recordEarlier([OK], { workflow_metadata: flow("", "By hand") });
+    for (let n = 0; n < 60; n++) {
+      api.record({
+        id: `${String(n).padStart(8, "0")}-0000-4000-8000-000000000001`,
+        workflow_metadata: flow("flow-9", "By hand"),
+      });
+    }
+    recordLater([OK], { workflow_metadata: flow("", "By hand") });
+    api.automations = [
+      automation("flow-9", "By hand", [], 60),
+      automation(null, "By hand", [], 2),
+    ];
+    open("project=project-1&automation=By+hand");
+    expect(await box("Automation")).toHaveTextContent("By hand (no id)");
+
+    await userEvent.click(await box("The later run"));
+
+    expect(await screen.findAllByRole("option")).toHaveLength(2);
+  });
+
+  it("asks for an automation when it does not know the one of the address", async () => {
+    open("project=project-1&automation=flow-8");
+
+    expect(
+      await screen.findByText(
+        "Choose an automation to compare two of its runs."
+      )
+    ).toBeVisible();
+    expect(screen.queryByText(/^Two runs are needed/)).not.toBeInTheDocument();
+  });
+
+  it("asks for nothing while no automation has run", async () => {
+    api.automations = [];
+    open("project=project-1");
+
+    expect(
+      await screen.findByText("No automation has run in this project yet.")
+    ).toBeVisible();
+    expect(screen.queryByText(/^Choose an automation/)).not.toBeInTheDocument();
+  });
+
+  it.each(["", "&automation=flow-1"])(
+    "asks for nothing before the automations are read (%s)",
+    async (query) => {
+      let answer = () => {};
+      api.waitsFor = () => new Promise((resolve) => (answer = resolve));
+      open(`project=project-1${query}`);
+      await screen.findByRole("status");
+      const asks = () =>
+        screen.queryByText(/^(Choose an automation|Two runs are needed)/);
+      expect(asks()).not.toBeInTheDocument();
+
+      api.failsWith = () => 500;
+      answer();
+      await screen.findByText("Couldn’t load your automations.");
+      expect(asks()).not.toBeInTheDocument();
+    }
+  );
+
+  it("says in the boxes why they offer no run", async () => {
+    let answer = () => {};
+    api.waitsFor = (path) =>
+      path.endsWith("/runs")
+        ? new Promise((resolve) => (answer = resolve))
+        : undefined;
+    api.automations = [automation("flow-1", "Order import", [], 2)];
+    open("project=project-1&automation=flow-1");
+    expect(await box("The later run")).toHaveTextContent("Loading…");
+
+    api.failsWith = () => 500;
+    answer();
+    await screen.findByText("Couldn’t load the runs.");
+    expect(await box("The later run")).toHaveTextContent(
+      "Couldn’t load the runs"
+    );
+  });
+
   it("says when the automations or the runs could not be read", async () => {
     api.failsWith = (path) => (path.endsWith("/workflows") ? 500 : undefined);
     open("project=project-1&automation=flow-1");

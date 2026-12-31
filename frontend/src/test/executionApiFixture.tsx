@@ -289,7 +289,11 @@ class FakeExecutionApi {
       asked("project_id", run.project_id)
     );
     if (url.pathname === AUTOMATIONS) return this.automations;
-    if (url.pathname === FAILING_STEPS) return this.failingSteps;
+    if (url.pathname === FAILING_STEPS) {
+      const limit = Number(url.searchParams.get("limit") ?? 50);
+      if (limit > 100) throw refusal(url, 422);
+      return this.failingSteps.slice(0, limit);
+    }
     if (url.pathname === RUNS) {
       const runs = recorded
         .filter(
@@ -297,7 +301,11 @@ class FakeExecutionApi {
             asked("status", run.status) &&
             asked("run_type", run.run_type) &&
             asked("workflow_id", run.workflow_metadata?.workflow_id) &&
-            asked("workflow_name", run.workflow_metadata?.workflow_name)
+            asked("workflow_name", run.workflow_metadata?.workflow_name) &&
+            !(
+              url.searchParams.get("without_workflow_id") === "true" &&
+              run.workflow_metadata?.workflow_id
+            )
         )
         .map(({ run, steps, issues }) => listed(run, steps, issues));
       return page(url, "runs", runs);
