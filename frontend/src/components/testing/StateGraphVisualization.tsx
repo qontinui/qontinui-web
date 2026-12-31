@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Background,
   BaseEdge,
@@ -25,11 +25,13 @@ import { isFailedStep, stepOutcome } from "@/services/test-run-steps";
 import type { TransitionResult } from "@/services/testing-service";
 
 import {
+  inSpace,
   layOutStates,
   linePath,
   scaleIn,
   STATE_WIDTH,
   type PlacedWay,
+  type StateGraphLayout,
   type Way,
 } from "./state-graph-layout";
 
@@ -38,6 +40,7 @@ type WayEdge = Edge<
   Pick<PlacedWay<RunWay>, "text" | "hasFailed" | "points" | "label">,
   "way"
 >;
+type Layout = StateGraphLayout<RunWay>;
 
 type RunWay = Way & { hasFailed: boolean };
 
@@ -49,8 +52,13 @@ const LOWEST = 120;
 const HIGHEST = 640;
 /** Room round the graph; beside it stand the buttons. */
 const MARGIN = { x: 48, y: 16 };
-/** A graph of very many states goes beyond the box rather than below this. */
-const MIN_ZOOM = 0.1;
+/** The names can still be read at this size. A larger graph is cut off. */
+const SMALLEST_FIRST_ZOOM = 0.8;
+/**
+ * The widest scrollbar of a page. One can come and go with the height of the
+ * graph, so a width that differs by no more than this must not change it.
+ */
+const SCROLLBAR = 17;
 
 /**
  * The states that the steps name, and an arrow for each way between two. Only
@@ -90,34 +98,62 @@ function toGraph(steps: TransitionResult[]): {
   };
 }
 
-/** The graph as React Flow takes it, and how it stands in a box of this width. */
-function draw(
-  { names, ways }: ReturnType<typeof toGraph>,
-  width: number
-): {
-  nodes: StateNode[];
-  edges: WayEdge[];
-  height: number;
-  viewport: Viewport;
-} {
-  const space = {
-    width: Math.max(1, width - 2 * MARGIN.x),
-    height: HIGHEST - 2 * MARGIN.y,
-  };
-  const graph = layOutStates(names, ways, space);
-  const zoom = Math.max(MIN_ZOOM, scaleIn(graph, space));
-  const height = Math.max(LOWEST, graph.height * zoom + 2 * MARGIN.y);
-  const idOf = new Map(
-    names.map((name, index) => [name, `state-${index + 1}`])
+const wordsOf = ({ from, to, text }: RunWay) =>
+  `From ${from} to ${to}: ${text}`;
+
+const spaceIn = (width: number) => ({
+  width: Math.max(1, width - 2 * MARGIN.x),
+  height: HIGHEST - 2 * MARGIN.y,
+});
+
+/** How the graph stands in a box of this width. */
+function view(graph: Layout, width: number) {
+  const whole = scaleIn(graph, spaceIn(width));
+  const zoom = Math.max(SMALLEST_FIRST_ZOOM, whole);
+  const height = Math.min(
+    HIGHEST,
+    Math.max(LOWEST, graph.height * zoom + 2 * MARGIN.y)
   );
+  const inTheMiddle = (zoom: number): Viewport => ({
+    x: (width - graph.width * zoom) / 2,
+    y: (height - graph.height * zoom) / 2,
+    zoom,
+  });
+  const first = graph.states[0]!;
+  /** In the middle, or as near to the first state as the ends allow. */
+  const begin = (box: number, size: number, state: number, margin: number) =>
+    size + 2 * margin <= box
+      ? (box - size) / 2
+      : Math.min(margin, Math.max(box - margin - size, box / 2 - state));
 
   return {
     height,
-    viewport: {
-      x: (width - graph.width * zoom) / 2,
-      y: (height - graph.height * zoom) / 2,
+    isLargerThanBox: whole < SMALLEST_FIRST_ZOOM,
+    whole: inTheMiddle(whole),
+    atFirst: {
+      x: begin(
+        width,
+        graph.width * zoom,
+        (first.x + STATE_WIDTH / 2) * zoom,
+        MARGIN.x
+      ),
+      y: begin(
+        height,
+        graph.height * zoom,
+        (first.y + first.height / 2) * zoom,
+        MARGIN.y
+      ),
       zoom,
     },
+  };
+}
+
+/** The graph as React Flow takes it. */
+function draw(graph: Layout): { nodes: StateNode[]; edges: WayEdge[] } {
+  const idOf = new Map(
+    graph.states.map(({ name }, index) => [name, `state-${index + 1}`])
+  );
+  return {
     nodes: graph.states.map(({ name, x, y, height }) => ({
       id: idOf.get(name)!,
       type: "state",
@@ -142,7 +178,8 @@ function draw(
       type: "way",
       source: idOf.get(from)!,
       target: idOf.get(to)!,
-      ariaLabel: `From ${from} to ${to}: ${text}`,
+      // The list below the graph has the words.
+      domAttributes: { "aria-hidden": true },
       data: { text, hasFailed, points, label },
       markerEnd: {
         type: MarkerType.ArrowClosed,
@@ -176,6 +213,7 @@ function WayArrow({ data, markerEnd }: EdgeProps<WayEdge>) {
       />
       <EdgeLabelRenderer>
         <span
+          aria-hidden
           className={cn(
             "absolute rounded bg-surface-raised px-1.5 py-0.5 text-xs",
             data.hasFailed ? "text-red-300" : "text-foreground"
@@ -194,7 +232,7 @@ function WayArrow({ data, markerEnd }: EdgeProps<WayEdge>) {
 const nodeTypes = { state: State };
 const edgeTypes = { way: WayArrow };
 
-/** Brings back the first view, after the reader has moved or enlarged it. */
+/** Shows everything, after the reader has moved or enlarged the graph. */
 function WholeGraphButton({ viewport }: { viewport: Viewport }) {
   const { setViewport } = useReactFlow();
   return (
@@ -208,13 +246,44 @@ function WholeGraphButton({ viewport }: { viewport: Viewport }) {
   );
 }
 
-/** How wide the box is; `null` until it stands on the page. */
+type Views = Pick<ReturnType<typeof view>, "atFirst" | "whole">;
+
+const isSame = (a: Viewport, b: Viewport) =>
+  Math.abs(a.x - b.x) < 0.5 &&
+  Math.abs(a.y - b.y) < 0.5 &&
+  Math.abs(a.zoom - b.zoom) < 0.001;
+
+/**
+ * Fits a graph that has grown, or stands in another width, into the view
+ * again. What the reader has moved or enlarged stays where it is.
+ */
+function KeepInView({ atFirst, whole }: Views) {
+  const { getViewport, setViewport } = useReactFlow();
+  const before = useRef<Views>({ atFirst, whole });
+  useEffect(() => {
+    const now = getViewport();
+    if (isSame(now, before.current.atFirst)) void setViewport(atFirst);
+    else if (isSame(now, before.current.whole)) void setViewport(whole);
+    before.current = { atFirst, whole };
+  }, [atFirst, whole, getViewport, setViewport]);
+  return null;
+}
+
+/**
+ * How wide the box is; `null` until it stands on the page. It is measured
+ * against the width in use, so that small changes add up.
+ */
 function useWidth() {
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const [width, setWidth] = useState<number | null>(null);
   useLayoutEffect(() => {
     if (!box) return;
-    const measure = () => setWidth(box.clientWidth);
+    const measure = () => {
+      const now = box.clientWidth;
+      setWidth((inUse) =>
+        inUse !== null && Math.abs(now - inUse) <= SCROLLBAR ? inUse : now
+      );
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(box);
@@ -233,40 +302,65 @@ export function StateGraphVisualization({
   steps: TransitionResult[];
 }) {
   const [boxRef, width] = useWidth();
-  const graph = useMemo(() => toGraph(steps), [steps]);
-  const drawn = useMemo(
-    () => (width === null ? null : draw(graph, width)),
-    [graph, width]
+  const { names, ways } = useMemo(() => toGraph(steps), [steps]);
+  const layouts = useMemo(() => layOutStates(names, ways), [names, ways]);
+  const layout = width === null ? null : inSpace(layouts, spaceIn(width));
+  const drawn = useMemo(() => layout && draw(layout), [layout]);
+  const shown = useMemo(
+    () =>
+      layout && width !== null && names.length > 0 ? view(layout, width) : null,
+    [layout, width, names]
   );
-  if (graph.names.length === 0) return null;
+  if (names.length === 0) return null;
 
   return (
     <section className="space-y-3">
       <h3 className="font-semibold">States this run went through</h3>
-      <div ref={boxRef} style={{ height: drawn?.height ?? LOWEST }}>
-        {drawn && (
+      <div ref={boxRef} style={{ height: shown?.height ?? LOWEST }}>
+        {drawn && shown && (
           <ReactFlow
-            // A graph that has grown, or stands in another width, is fitted
-            // into the view again.
-            key={JSON.stringify(drawn.viewport)}
             nodes={drawn.nodes}
             edges={drawn.edges}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             nodesDraggable={false}
             nodesConnectable={false}
-            defaultViewport={drawn.viewport}
-            minZoom={MIN_ZOOM}
+            nodesFocusable={false}
+            edgesFocusable={false}
+            disableKeyboardA11y
+            // The wheel scrolls the page.
+            zoomOnScroll={false}
+            preventScrolling={false}
+            defaultViewport={shown.atFirst}
+            minZoom={Math.min(0.5, shown.whole.zoom)}
             colorMode="dark"
             className="rounded-lg [--xy-background-color:var(--color-surface-canvas)]"
           >
             <Background color="#333" gap={16} />
             <Controls showInteractive={false} showFitView={false}>
-              <WholeGraphButton viewport={drawn.viewport} />
+              <WholeGraphButton viewport={shown.whole} />
             </Controls>
+            <KeepInView atFirst={shown.atFirst} whole={shown.whole} />
           </ReactFlow>
         )}
       </div>
+      {shown?.isLargerThanBox && (
+        <p className="text-sm text-text-secondary">
+          This graph is larger than its box. Drag it to see the rest.
+        </p>
+      )}
+      {ways.length > 0 && (
+        <details className="text-sm">
+          <summary className="w-fit cursor-pointer text-text-secondary">
+            The arrows as text
+          </summary>
+          <ul className="mt-2 list-inside list-disc space-y-1">
+            {ways.map((way) => (
+              <li key={JSON.stringify([way.from, way.to])}>{wordsOf(way)}</li>
+            ))}
+          </ul>
+        </details>
+      )}
     </section>
   );
 }

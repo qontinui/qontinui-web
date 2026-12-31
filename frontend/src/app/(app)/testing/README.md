@@ -82,6 +82,8 @@ A run did its job when it ended as completed and none of its steps failed. `runV
 - **From the steps of one run**: The states they name, in the States tab above the list of states
 - **Arrows**: How often a way was gone, and how many of these steps failed: "3 times, 1 failed"
 - **Not there** when no step recorded a state
+- **Always readable**: It begins at 80 % of its size or more. A larger graph begins at its first state, and the reader drags it
+- **As text**: A folded list below it names every arrow
 
 ### Comparison of two runs
 

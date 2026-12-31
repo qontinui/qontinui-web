@@ -73,7 +73,7 @@ function place<W extends Way>(
     return {
       ...way,
       points:
-        way.from === way.to ? points : passRows(points, states, direction),
+        way.from === way.to ? points : passRows(points, way, states, direction),
       label: { x: x!, y: y! },
     };
   });
@@ -83,19 +83,26 @@ function place<W extends Way>(
 /**
  * dagre leads an arrow through the middle of each row of states, and slantwise
  * from there, which can cut the corner of a high state. This leads it straight
- * past the whole row first.
+ * past the whole row first. It begins and ends at the sides that face each
+ * other, where dagre may end it above or below a state.
  */
 function passRows(
   points: Point[],
+  { from, to }: Way,
   states: PlacedState[],
   direction: Direction
 ): Point[] {
   const along = direction === "TB" ? "y" : "x";
-  const extents = states.map(({ x, y, height }) => {
+  const extents = states.map(({ name, x, y, height }) => {
     const start = { x, y }[along];
-    return { start, end: start + (direction === "TB" ? height : STATE_WIDTH) };
+    const end = start + (direction === "TB" ? height : STATE_WIDTH);
+    return { name, start, end };
   });
   const isForward = points.at(-1)![along] > points[0]![along];
+  const sideOf = (state: string, isAhead: boolean) => {
+    const { start, end } = extents.find(({ name }) => name === state)!;
+    return isAhead === isForward ? end : start;
+  };
 
   const led = points.flatMap((point, index) => {
     // The states of a row have one middle, so the largest spans all of them.
@@ -110,8 +117,9 @@ function passRows(
       [along]: side,
     }));
     const [into, outOf] = isForward ? sides : sides.reverse();
-    if (index === 0) return [point, outOf!];
-    if (index === points.length - 1) return [into!, point];
+    if (index === 0) return [{ ...point, [along]: sideOf(from, true) }, outOf!];
+    if (index === points.length - 1)
+      return [into!, { ...point, [along]: sideOf(to, false) }];
     return [into!, outOf!];
   });
   // Two points in one place would leave the arrowhead without a direction.
@@ -170,30 +178,47 @@ export const scaleIn = (
   space: { width: number; height: number }
 ) => Math.min(1, space.width / graph.width, space.height / graph.height);
 
+/** The states in both directions. Neither depends on the space they get. */
+export function layOutStates<W extends Way>(names: string[], ways: W[]) {
+  return {
+    across: place(names, ways, "LR"),
+    down: place(names, ways, "TB"),
+  };
+}
+
 /**
- * From left to right or from top to bottom, whichever can be drawn larger in
- * the space. When both are equally large, it is the lower one.
+ * The direction that can be drawn larger in the space. When both are equally
+ * large, it is the lower one.
  */
-export function layOutStates<W extends Way>(
-  names: string[],
-  ways: W[],
+export function inSpace<W extends Way>(
+  { across, down }: ReturnType<typeof layOutStates<W>>,
   space: { width: number; height: number }
 ): StateGraphLayout<W> {
-  const across = place(names, ways, "LR");
-  const down = place(names, ways, "TB");
   const difference = scaleIn(across, space) - scaleIn(down, space);
   if (difference !== 0) return difference > 0 ? across : down;
   return across.height <= down.height ? across : down;
 }
+
+/**
+ * So many pixels before and after a corner the line begins and ends to round
+ * it. More of them would lead it into the state that it goes round.
+ */
+const ROUNDING = 8;
 
 /** The line through the points, with its corners rounded. */
 export function linePath(points: Point[]): string {
   const [first, ...rest] = points;
   const last = rest.at(-1);
   if (!first || !last) return "";
+  const near = (corner: Point, other: Point) => {
+    const length = Math.hypot(other.x - corner.x, other.y - corner.y);
+    const share = Math.min(ROUNDING / length, 1 / 2);
+    return `${corner.x + (other.x - corner.x) * share} ${corner.y + (other.y - corner.y) * share}`;
+  };
   const corners = rest.slice(0, -1).map((corner, index) => {
+    const before = points[index]!;
     const next = rest[index + 1]!;
-    return `Q ${corner.x} ${corner.y} ${(corner.x + next.x) / 2} ${(corner.y + next.y) / 2}`;
+    return `L ${near(corner, before)} Q ${corner.x} ${corner.y} ${near(corner, next)}`;
   });
   return [`M ${first.x} ${first.y}`, ...corners, `L ${last.x} ${last.y}`].join(
     " "
