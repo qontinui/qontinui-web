@@ -457,10 +457,12 @@ class SyncCoordinatorImpl {
     }
 
     const loaded = await this.editor.reload({ discardEditsUpTo: localVersion });
+    // The content was replaced only if the project was opened anew. It is not
+    // with an edit made meanwhile, whatever a lock makes of the state.
     if (
       !loaded ||
-      this.opened?.projectId !== opened.projectId ||
-      this.isInConflict()
+      this.opened === opened ||
+      this.opened?.projectId !== opened.projectId
     ) {
       this.unkeep(dropped);
       return "failed";
@@ -561,10 +563,26 @@ class SyncCoordinatorImpl {
       return;
     }
     if (!this.versionTracker.isDirty()) return this.takeServerVersion();
-    // With a save unanswered the newer version can be that save. Its next try,
-    // which is already on its way, finds out.
     if (this.unanswered.length === 0) {
       this.reportConflict(this.versionTracker.getServerVersion()!);
+      return;
+    }
+    // With a save unanswered the newer version can be that save. Its next try,
+    // which is already on its way, finds out. After a refusal there is none.
+    if (this.failure?.kind !== "refused") return;
+    const { opened, failure } = this;
+    const server = await fetchServerProject(opened.projectId);
+    if (!server || this.opened !== opened || this.failure !== failure) return;
+    if (this.writing || this.reloading || this.stateMachine.isLocked()) return;
+    if (
+      this.unanswered.some((sent) =>
+        sameConfiguration(server.configuration, sent)
+      )
+    ) {
+      this.unanswered = [];
+      this.versionTracker.rebase(server.version);
+    } else {
+      this.reportConflict(server.version);
     }
   }
 
@@ -947,7 +965,10 @@ class SyncCoordinatorImpl {
     if (now.projectId !== projectId || now.activeLockId !== activeLockId) {
       return;
     }
-    if (lock) this.holdLock(lock, LOCK_REREAD_MS);
+    if (lock === "no-project") {
+      // Deleted, or not this user's any more: the next save says so.
+      this.endLock(this.versionTracker.getServerVersion()!);
+    } else if (lock) this.holdLock(lock, LOCK_REREAD_MS);
     else if (server) this.endLock(server.version);
     else this.askAboutLock(LOCK_REREAD_MS);
   }

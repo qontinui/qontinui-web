@@ -439,6 +439,23 @@ describe("a lock whose time runs out", () => {
     expect(server.puts).toHaveLength(1);
   });
 
+  it.each([403, 404])(
+    "of a project that is gone (%i): ends, and the save says why",
+    async (gone) => {
+      edit("mine");
+      await acquire();
+      server.lockStatus = gone;
+      server.nextPuts.push(async () => json(gone));
+      await wait(LOCK_S * 1_000 + 6_000);
+      expect(server.puts).toHaveLength(1);
+      expect(status()).toMatchObject({
+        lock: null,
+        hasUnsavedEdits: true,
+        failure: { kind: "refused" },
+      });
+    }
+  );
+
   it("that is still held is waited for again", async () => {
     await acquire();
     server.lock = {
@@ -595,6 +612,33 @@ describe("the echo of an own save", () => {
     expect(server.puts).toHaveLength(2);
   });
 
+  it.each([
+    ["theirs", "conflict"],
+    ["mine", "error"],
+  ])(
+    "after a lost answer and a refusal: %s is recognised",
+    async (name, state) => {
+      server.nextPuts.push(async () => json(502));
+      server.nextPuts.push(async () => json(422));
+      edit("mine");
+      await wait(2_000);
+      edit("mine, refused");
+      await wait(6_000);
+      expect(status().failure?.kind).toBe("refused");
+      changeElsewhere(name);
+      await announce();
+      await wait(1_000);
+      expect(status().state).toBe(state);
+      expect(server.puts).toHaveLength(2);
+      if (name === "theirs") return;
+      await sync.saveNow();
+      expect(server.puts[2]).toMatchObject({
+        expected: "5",
+        body: content("mine, refused"),
+      });
+    }
+  );
+
   it("of a rename: is ignored", async () => {
     let renamed = (_: { version: number }) => {};
     const writing = sync.writeAlongside(
@@ -703,7 +747,31 @@ describe("the choice in a conflict", () => {
     await wait(1_000);
     expect(await loading).toBe("failed");
     expect(editor.configuration).toEqual(content("mine, later"));
-    expect(status().state).toBe("conflict");
+    expect(status()).toMatchObject({ state: "conflict", dropped: null });
+    expect(kept()).toEqual([]);
+  });
+
+  it("an edit and a lock while theirs is loaded: not said to be done", async () => {
+    await conflict();
+    const loading = sync.loadServerVersion();
+    await wait(50);
+    edit("mine, later");
+    await acquire();
+    await wait(1_000);
+    expect(await loading).toBe("failed");
+    expect(editor.configuration).toEqual(content("mine, later"));
+    expect(status().dropped).toBeNull();
+  });
+
+  it("a lock while theirs is loaded: done all the same", async () => {
+    await conflict();
+    const loading = sync.loadServerVersion();
+    await wait(50);
+    await acquire();
+    await wait(1_000);
+    expect(await loading).toBe("done");
+    expect(editor.configuration).toEqual(content("theirs"));
+    expect(status().dropped).toMatchObject({ whose: "mine" });
   });
 
   it("keep mine, and theirs changes again: asks again", async () => {

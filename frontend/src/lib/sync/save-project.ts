@@ -150,13 +150,14 @@ export async function fetchServerProject(
 /** The lock on the project now, null without one; undefined when unreadable. */
 export async function fetchActiveLock(
   projectId: string
-): Promise<ActiveLock | null | undefined> {
+): Promise<ActiveLock | "no-project" | null | undefined> {
   try {
     const response = await httpClient.fetch(
       `${ApiConfig.API_BASE_URL}/api/v1/projects/${projectId}/sync-lock`,
       // The coordinator asks again.
       { maxRetries: 0 }
     );
+    if (response.status === 403 || response.status === 404) return "no-project";
     if (!response.ok) return undefined;
     const lock = (await response.json()) as
       | components["schemas"]["ActiveLockInfo"]
