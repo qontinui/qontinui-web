@@ -822,7 +822,14 @@ class RemoteTerminalRelay:
     async def _detach_target(
         self, session: _SourceSession, att: _Attachment, terminal_id: str | None
     ) -> None:
-        """Tell the PTY owner to unbind the grant. Best effort: it may be gone."""
+        """Tell the PTY owner to unbind the grant. Best effort: it may be gone.
+
+        Not sent again when nobody received it. The grant then stays bound until
+        it expires, 15 minutes at most, which only wastes output: no input comes
+        in without a new attach. A late detach would do more harm, because the
+        source presents the same grant again to attach again, and the target
+        would unbind that.
+        """
         if att.kind != KIND_ATTACH or att.end_only:
             # An end-only grant never asked the target to bind anything, and a
             # detach racing its own ``terminal_end`` is noise at best.
