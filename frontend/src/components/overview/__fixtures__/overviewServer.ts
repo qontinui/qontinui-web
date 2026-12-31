@@ -26,6 +26,7 @@ import {
   SLUG,
   reportRead,
   reportView,
+  stopAt,
 } from "../blocks/__fixtures__/reportView";
 
 export interface SentRequest {
@@ -53,6 +54,8 @@ const RESOURCES = [
   "cost_categories",
   "success_metrics",
   "metric_text",
+  "reports",
+  "report_snapshots",
 ];
 
 const page = (
@@ -291,6 +294,16 @@ const ROLLUP = {
   unavailable: [],
 };
 
+/** The report's one stop, as the stops list serves it. */
+const STOP = {
+  ...stopAt(1),
+  report_id: REPORT_ID,
+  withdrawn: false,
+  withdrawn_at: null,
+  withdrawn_reason: null,
+  withheld: [],
+};
+
 const list = (items: object[]) => ({
   items,
   total: items.length,
@@ -373,6 +386,37 @@ function answer(
       return list([reportRead()]);
     case `GET overview/reports/${REPORT_ID}/view`:
       return reportView();
+    case `GET overview/reports/${REPORT_ID}`:
+      return {
+        item: reportRead({ version: 2, body_md: BODY }),
+        can_edit: true,
+      };
+    case `PATCH overview/reports/${REPORT_ID}`:
+    case `POST overview/reports/${REPORT_ID}/versions/1/revert`:
+      return { item: reportRead({ version: 3 }), can_edit: true };
+    case `GET overview/reports/${REPORT_ID}/versions`:
+      return {
+        current_version: 2,
+        versions: [2, 1].map((version) => ({
+          version,
+          title: "Earlier title",
+          created_at: "2026-11-01T00:00:00Z",
+          created_by: null,
+        })),
+      };
+    case `GET overview/reports/${REPORT_ID}/versions/1`:
+      return {
+        version: 1,
+        title: "Earlier title",
+        summary: "Earlier summary.",
+        body_md: "Earlier text.",
+        created_at: "2026-11-01T00:00:00Z",
+        created_by: null,
+      };
+    case "GET overview/report-snapshots":
+      return list([STOP]);
+    case `PATCH overview/report-snapshots/${STOP.id}`:
+      return { item: { ...STOP, version: 2, withdrawn: true } };
     case "GET overview/estimates":
       return list([ESTIMATE]);
     case "GET overview/estimates/e1":

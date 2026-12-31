@@ -518,10 +518,14 @@ export async function revertPage<T>(
 }
 
 /** A report's saved versions, newest first. */
-export async function fetchReportVersions<T>(reportId: string): Promise<T> {
+export async function fetchReportVersions<T>(
+  reportId: string,
+  { pin }: RequestOptions = {}
+): Promise<T> {
   const response = await send(
     "GET",
-    `${OVERVIEW_API}/reports/${encodeURIComponent(reportId)}/versions`
+    `${OVERVIEW_API}/reports/${encodeURIComponent(reportId)}/versions`,
+    { pin }
   );
   if (!response.ok) throw await readError(response);
   return (await response.json()) as T;
@@ -530,11 +534,13 @@ export async function fetchReportVersions<T>(reportId: string): Promise<T> {
 /** One version of a report, with its text. */
 export async function fetchReportVersion<T>(
   reportId: string,
-  version: number
+  version: number,
+  { pin }: RequestOptions = {}
 ): Promise<T> {
   const response = await send(
     "GET",
-    `${OVERVIEW_API}/reports/${encodeURIComponent(reportId)}/versions/${version}`
+    `${OVERVIEW_API}/reports/${encodeURIComponent(reportId)}/versions/${version}`,
+    { pin }
   );
   if (!response.ok) throw await readError(response);
   return (await response.json()) as T;
@@ -545,12 +551,13 @@ export async function fetchReportVersion<T>(
 export async function revertReport<T>(
   reportId: string,
   version: number,
-  current: number
+  current: number,
+  { pin }: RequestOptions = {}
 ): Promise<T> {
   const response = await send(
     "POST",
     `${OVERVIEW_API}/reports/${encodeURIComponent(reportId)}/versions/${version}/revert`,
-    { ifMatch: current, source: "ui" }
+    { ifMatch: current, source: "ui", pin }
   );
   if (!response.ok) throw await refusal<T>(response);
   return ((await response.json()) as ResourceItem<T>).item;

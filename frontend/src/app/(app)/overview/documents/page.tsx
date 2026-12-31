@@ -114,7 +114,7 @@ export default function DocumentsPage() {
       >
         Progress reports, with a timeline of how things changed, are on{" "}
         <Link
-          href="/overview/reports"
+          href={`${basePath}/reports`}
           className="text-primary underline-offset-4 hover:underline"
         >
           Reports

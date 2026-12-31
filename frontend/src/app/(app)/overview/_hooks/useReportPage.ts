@@ -10,12 +10,16 @@
  * else, and neither is ever shown as the other.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { fetchReportView } from "@/components/overview/editing/api";
 import {
   useResourceList,
   useResourceRecord,
 } from "@/components/overview/editing/useResource";
+import {
+  useOverviewPin,
+  usePinnedState,
+} from "@/components/overview/view-context";
 import { slugify } from "@/components/overview/wiki-links";
 import {
   failureOf,
@@ -123,28 +127,34 @@ export type ReportViewState =
  * last view until the new one lands (so the page does not flash); a refresh
  * that FAILS is an error, never the last view, which would show a stop
  * somebody has since withdrawn. `retry` reads again and settles once it has.
+ * Read from the project the view pins; a new pin starts over.
  */
 export function useReportView(
   reportId: string | null,
   { hold, refreshKey }: { hold: boolean; refreshKey: unknown }
 ) {
-  const [held, setHeld] = useState<{
+  const pin = useOverviewPin();
+  const [held, setHeld] = usePinnedState<{
     id: string;
     result: ReportViewState;
-  } | null>(null);
+  } | null>(pin, null);
   // Which read is the latest: an answer to an earlier one, however late it
   // lands, never replaces what a later read showed.
   const latest = useRef(0);
-  const read = useCallback(async (id: string) => {
-    const request = (latest.current += 1);
-    let result: ReportViewState;
-    try {
-      result = { state: "ready", view: await fetchReportView<ReportView>(id) };
-    } catch (err) {
-      result = failureOf(err);
-    }
-    if (request === latest.current) setHeld({ id, result });
-  }, []);
+  const read = useCallback(
+    async (id: string) => {
+      const request = (latest.current += 1);
+      let result: ReportViewState;
+      try {
+        const view = await fetchReportView<ReportView>(id, { pin });
+        result = { state: "ready", view };
+      } catch (err) {
+        result = failureOf(err);
+      }
+      if (request === latest.current) setHeld({ id, result });
+    },
+    [pin, setHeld]
+  );
   useEffect(() => {
     if (hold || reportId === null) return;
     void read(reportId);
