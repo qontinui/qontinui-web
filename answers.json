@@ -1,271 +1,39 @@
 {
  "schema": "lane-resolution-answers/1",
- "reviewer": "code-reviewer-web2854-conflict3-round2",
- "arm": "code-reviewer",
+ "reviewer": "",
+ "arm": "",
  "answers": {
-  "c171fb9210987725": {
-   "verdict": "accept",
-   "landed_needs": "The comment records why the data row moved to the process twin (2.12.0) and why the test row names the test-evidence model (2.13.0), and the version is the highest one, 2.13.0.",
-   "lane_needs": "The comment records that the descriptions of queue and merge_train now say which queue they mean (entry 2.9.0), without raising the version.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "none: no test reads the $comment, and frontend/src/app/(app)/digital-twin/_lib/twin-plans.test.ts only asks for a version of at least 2.2 (with the comment and the version of the merge base at 288612273, all 794 Twin map tests I ran still passed)"
+  "3216b82036667bbb": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
   },
-  "ccc6cbcba51f1199": {
-   "verdict": "accept",
-   "landed_needs": "The page takes its 30 s row clock and the label that ticks by itself from ../_shared/agoClock, so the rows are not redrawn every second.",
-   "lane_needs": "The page takes its health colour from prsHealthLevel, so a status nobody knows turns it amber and never green.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "frontend/src/app/(app)/admin/coord/prs/page.clock.test.tsx (\"the 1 s label clock never redraws the rows; the 30 s one does\"): it fails without either side's import"
+  "dd0e0834c94072a9": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
   },
-  "3ff41961a318b92d": {
-   "verdict": "accept",
-   "landed_needs": "fetchVerificationMetrics takes HttpOptions, so an overview view can name its project on the request.",
-   "lane_needs": "The names of the refusal-origin header come from lib/errors/response-headers, which the HTTP client can import too, and are no longer defined in this file.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "frontend/src/lib/api/operations/coordVerification.test.ts for the lane's import (5 of 14 fail without it); the landed one is a type only, and npm run type-check notices its loss (TS2304)"
+  "74be59f2e839ce2d": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
   },
-  "3f07c809d4f76018": {
-   "verdict": "accept",
-   "landed_needs": "Since 25e7de8ff a subscribe keeps trying for as long as Redis is away and then ends as a timeout, so a command that was never sent needs a type of its own to be told from a silent runner.",
-   "lane_needs": "relay_http takes the errors of a dispatch from app.services.runner, so the type that says nothing was sent must be importable there.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "backend/tests/test_device_bridge_runner_proxy_relay.py::test_a_redis_that_is_away_is_not_a_runner_that_is_silent (without this import 59 of the 101 tests in the three dispatch files fail)"
-  },
-  "0bf7f73a36904a3f": {
-   "verdict": "accept",
-   "landed_needs": "25e7de8ff added RunnerResponseLostError for a dispatch that lost its Redis connection while it waited, and did not export it because its callers only needed the timeout it is a kind of.",
-   "lane_needs": "relay_http must answer a lost response as a failure of Redis and not of the runner, so it has to import that type from app.services.runner.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "backend/tests/test_device_bridge_runner_proxy_relay.py::test_a_redis_that_is_away_is_not_a_runner_that_is_silent (without this import 59 of the 101 tests in the three dispatch files fail)"
-  },
-  "b8fb4ac5982fe0b5": {
-   "verdict": "accept",
-   "landed_needs": "The landed commit does not touch this list; the entry belongs to the import of item 4, which its change made necessary.",
-   "lane_needs": "The lane lists every dispatch error that the package exports, as it did for RunnerDispatchBusError.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "none: no test reads __all__ (all 101 tests of the three dispatch files pass without the entry); ruff check notices it, F401 at backend/app/services/runner/__init__.py:5"
-  },
-  "5ece1fa6b4d685ab": {
-   "verdict": "accept",
-   "landed_needs": "The landed commit does not touch this list; the entry belongs to the import of item 5, the type that commit added.",
-   "lane_needs": "The lane lists every dispatch error that the package exports, as it did for RunnerDispatchBusError.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "none: no test reads __all__ (all 101 tests of the three dispatch files pass without the entry); ruff check notices it, F401 at backend/app/services/runner/__init__.py:9"
-  },
-  "f4b78f8ebfa241d9": {
-   "verdict": "accept",
-   "landed_needs": "The publish sits inside the timeout block that covers subscribe, publish and wait, so a line before it needs that block's indentation.",
-   "lane_needs": "From the publish on, a failure must say that the command may have left, so the flag is set right before the publish.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "backend/tests/services/runner/test_dispatch_and_wait.py::test_a_redis_failure_says_whether_the_request_can_have_been_sent"
-  },
-  "f94f6aca7474bbd9": {
-   "verdict": "accept",
-   "landed_needs": "RedisConnectionError is what a lost connection raises, and it ends the wait as a lost response.",
-   "lane_needs": "RedisError is the base class of RunnerDispatchBusError and, with OSError, what the dispatch turns into it.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "backend/tests/services/runner/test_dispatch_and_wait.py::test_a_connection_lost_during_the_wait_is_a_lost_response for the landed import, backend/tests/services/runner/test_dispatch_and_wait.py::test_a_redis_failure_says_whether_the_request_can_have_been_sent for the lane's"
-  },
-  "4cf10714f3e4c35d": {
-   "verdict": "accept",
-   "landed_needs": "RunnerResponseLostError tells a response that Redis may have lost from a runner that did not answer, and stays a kind of timeout for the callers that answer 504.",
-   "lane_needs": "A failure of Redis is told from a silent runner and says whether the command can have been sent: RunnerDispatchBusError does so for an error, and RunnerCommandNotSentError for a subscription that Redis did not accept in time.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "backend/tests/test_redis_subscriptions_survive.py::test_a_dispatch_fails_at_once_when_its_subscription_reconnected for the landed class, backend/tests/services/runner/test_dispatch_and_wait.py::test_a_redis_failure_says_whether_the_request_can_have_been_sent for the lane's and backend/tests/services/runner/test_dispatch_and_wait.py::test_a_subscription_redis_does_not_accept_was_not_sent for the new one"
-  },
-  "8749787907c82a6e": {
-   "verdict": "accept",
-   "landed_needs": "The docstring says what a caller gets when Redis does not accept the subscription, when the connection is lost during the wait and when Redis fails while publishing.",
-   "lane_needs": "The docstring names RunnerDispatchBusError for a failing Redis and says that may_have_been_sent tells whether the command can have left.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "none: it is a docstring; I ran the dispatch with a stand-in Redis that went away before the subscribe, at the publish and during the wait, and each time the error that the text names came out"
-  },
-  "ce0a89e691d3923c": {
-   "verdict": "accept",
-   "landed_needs": "The subscription comes from the subscriber client, and the deadline starts before the subscribe, so the subscribe counts against the timeout.",
-   "lane_needs": "may_have_been_sent starts as False, because nothing is published up to and including the subscribe.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "backend/tests/test_redis_subscriptions_survive.py::test_every_subscription_comes_from_the_subscriber_client for the landed lines, backend/tests/services/runner/test_dispatch_and_wait.py::test_a_redis_failure_says_whether_the_request_can_have_been_sent for the lane's"
-  },
-  "f0ea7916b249e35a": {
-   "verdict": "accept",
-   "landed_needs": "asyncio.timeout covers subscribe and wait, and the subscribe goes through the shared helper with a bound of its own, because the subscriber client retries for as long as Redis is away.",
-   "lane_needs": "In this block the lane adds only the line that sets may_have_been_sent before the publish, which the result carries as item 8 (command_relay.py:299).",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "backend/tests/test_redis_subscriptions_survive.py::test_subscribing_and_listening_go_through_the_shared_helpers for the landed lines, backend/tests/services/runner/test_dispatch_and_wait.py::test_a_redis_failure_says_whether_the_request_can_have_been_sent for the lane's"
-  },
-  "eef5cbde7ada65e0": {
-   "verdict": "accept",
-   "landed_needs": "The wait reads with get_message under one deadline, a lost or renewed Redis connection ends it at once as RunnerResponseLostError, and running out of time ends it as RunnerCommandTimeoutError.",
-   "lane_needs": "A failure of Redis becomes an error that says whether the command can have been sent, so the runner is not blamed for it; for a Redis that is away, which now ends as a timeout, the two checks in the TimeoutError arm do that.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "backend/tests/services/runner/test_dispatch_and_wait.py::test_a_redis_failure_says_whether_the_request_can_have_been_sent, backend/tests/services/runner/test_dispatch_and_wait.py::test_a_subscription_redis_does_not_accept_was_not_sent and backend/tests/services/runner/test_dispatch_and_wait.py::test_a_wait_that_ends_while_redis_is_away_is_a_lost_response for the lane's arms, backend/tests/services/runner/test_dispatch_and_wait.py::test_a_connection_lost_during_the_wait_is_a_lost_response and backend/tests/test_redis_subscriptions_survive.py::test_a_dispatch_fails_at_once_when_its_subscription_reconnected for the landed wait (each fails when its branch is taken out)"
-  },
-  "1b18ceca30f0cf90": {
-   "verdict": "accept",
-   "landed_needs": "The relay still needs RunnerCommandTimeoutError for a runner that does not answer, and since 25e7de8ff a Redis that is away ends as a kind of that error too.",
-   "lane_needs": "The relay needs every type that means a failure of Redis, so that it can answer relay_bus_unavailable for it.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "backend/tests/test_device_bridge_runner_proxy_relay.py::test_a_redis_that_is_away_is_not_a_runner_that_is_silent"
-  },
-  "84205b6c47c73559": {
-   "verdict": "accept",
-   "landed_needs": "The log must tell a lost response from a silent runner, for which the landed commit put the text of the error into the timeout line; that line keeps it, and bus_failed logs the type and the text of the two cases taken out of it.",
-   "lane_needs": "A Redis that is away must be answered as 502 relay_bus_unavailable with the right reached_runner, and never as a runner that did not respond in time.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "backend/tests/test_device_bridge_runner_proxy_relay.py::test_a_redis_that_is_away_is_not_a_runner_that_is_silent (one of its four cases fails without the first arm, two without the second)"
-  },
-  "6b48d58d00ad2d3a": {
-   "verdict": "accept",
-   "landed_needs": "Since the landed change a Redis that is away during the wait shows only in the state of the connection, so the stand-in subscription needs a connection, which this import builds.",
-   "lane_needs": "The lane's tests of the dispatch keep running on that stand-in subscription.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "backend/tests/services/runner/test_dispatch_and_wait.py::test_dispatch_and_wait_timeout"
-  },
-  "0cf9359969131c23": {
-   "verdict": "accept",
-   "landed_needs": "Since the landed change a subscription that Redis does not accept ends as a timeout, which needs a test that expects the new type.",
-   "lane_needs": "The test file imports the type by which it proves that such a command was not sent.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "backend/tests/services/runner/test_dispatch_and_wait.py::test_a_subscription_redis_does_not_accept_was_not_sent"
-  },
-  "2c8e7f24e57588ca": {
-   "verdict": "accept",
-   "landed_needs": "A connection lost during the wait is a RunnerResponseLostError, which the test file must import to assert it.",
-   "lane_needs": "The error types the lane's tests import, RunnerDispatchBusError among them, stay imported.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "backend/tests/services/runner/test_dispatch_and_wait.py::test_a_connection_lost_during_the_wait_is_a_lost_response"
-  },
-  "ce123d01e43ccb75": {
-   "verdict": "accept",
-   "landed_needs": "A wait that runs out while the connection is up stays a plain RunnerCommandTimeoutError, which the stand-in says with is_connected=True.",
-   "lane_needs": "A wait that runs out while the connection is down is a failure of Redis, which the stand-in must be able to show.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "backend/tests/services/runner/test_dispatch_and_wait.py::test_dispatch_and_wait_timeout and backend/tests/services/runner/test_dispatch_and_wait.py::test_a_wait_that_ends_while_redis_is_away_is_a_lost_response (both fail without the line)"
-  },
-  "da59aed5bfb570e5": {
-   "verdict": "accept",
-   "landed_needs": "A RedisConnectionError out of the wait is a RunnerResponseLostError now, so it can no longer be among the errors that become a RunnerDispatchBusError.",
-   "lane_needs": "Each step of the dispatch is still tested with an error of Redis and with an OSError for whether the command can have been sent; only the wait takes another RedisError.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "backend/tests/services/runner/test_dispatch_and_wait.py::test_a_redis_failure_says_whether_the_request_can_have_been_sent"
-  },
-  "372ee923e56c9c0c": {
-   "verdict": "accept",
-   "landed_needs": "A connection lost during the wait ends the dispatch as RunnerResponseLostError, and a runner that is silent on a healthy connection stays a plain timeout.",
-   "lane_needs": "A dispatch that failed because of Redis says so, and says when nothing was sent, also where the failure shows only as a timeout.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "backend/tests/services/runner/test_dispatch_and_wait.py::test_a_subscription_redis_does_not_accept_was_not_sent, backend/tests/services/runner/test_dispatch_and_wait.py::test_a_connection_lost_during_the_wait_is_a_lost_response and backend/tests/services/runner/test_dispatch_and_wait.py::test_a_wait_that_ends_while_redis_is_away_is_a_lost_response (they are this text; each fails when its branch is taken out of the dispatch)"
-  },
-  "65b0e9a9f5618387": {
-   "verdict": "accept",
-   "landed_needs": "The test of item 26 takes Redis away and brings it back in the middle of the landed wait, for which it needs a task and an event.",
-   "lane_needs": "The test proves through the real dispatch that the proxy does not blame the runner for a Redis that is away.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "backend/tests/test_device_bridge_runner_proxy_relay.py::test_a_redis_that_is_away_is_not_a_runner_that_is_silent"
-  },
-  "1ce24c83b8446fd4": {
-   "verdict": "accept",
-   "landed_needs": "The test of item 26 takes the landed subscriber client from RedisConfig and shortens the landed limit of a subscribe in redis_pubsub.",
-   "lane_needs": "The test checks the typed answer of the proxy with the real Redis clients pointed at a stand-in server, and not with a mocked error.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "backend/tests/test_device_bridge_runner_proxy_relay.py::test_a_redis_that_is_away_is_not_a_runner_that_is_silent"
-  },
-  "ac01acaf4741a008": {
-   "verdict": "accept",
-   "landed_needs": "The test of item 26 runs the landed dispatch (CommandRelayService with a subscriber client) against the stand-in Redis, which the landed commit taught to stop and start again.",
-   "lane_needs": "The two error types that the lane's tests import stay imported.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "backend/tests/test_device_bridge_runner_proxy_relay.py::test_a_redis_that_is_away_is_not_a_runner_that_is_silent for the new names, backend/tests/test_device_bridge_runner_proxy_relay.py::test_relay_failure_after_the_lookup_is_typed for the lane's"
-  },
-  "72cf51d0c3233730": {
-   "verdict": "accept",
-   "landed_needs": "A Redis that is away before the subscribe, during the wait or for the whole wait ends a dispatch as a kind of timeout, and a silent runner still ends it as a plain one.",
-   "lane_needs": "The proxy answers 502 relay_bus_unavailable with the right reached_runner for a Redis that is away, and 504 runner_reply_timeout only for a silent runner.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "backend/tests/test_device_bridge_runner_proxy_relay.py::test_a_redis_that_is_away_is_not_a_runner_that_is_silent (it is this text; it fails when either arm of the relay or either check of the dispatch is taken out)"
-  },
-  "b0c8c0baf979b723": {
-   "verdict": "accept",
-   "landed_needs": "The baseline records the landed fall to 725 and its reason, five by-id 404s that became one beside three new 422s.",
-   "lane_needs": "The baseline records the lane's fall by six, the bare answers of the runner proxy that now carry a refusal.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "backend/tests/test_refusal_ratchet.py::test_bare_refusal_count_matches_baseline"
-  },
-  "1fee23564aa4bd45": {
-   "verdict": "accept",
-   "landed_needs": "The entries 2.12.0 and 2.13.0 for the data and test rows stay, and the version stays the highest one, 2.13.0.",
-   "lane_needs": "The comment records the new planned row observer_calibration (entry 2.10.0), without raising the version.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "none: no test reads the $comment, and frontend/src/app/(app)/digital-twin/_lib/twin-plans.test.ts only asks for a version of at least 2.2 (with the comment and the version of the merge base at cb43806aa, all 795 Twin map tests I ran still passed)"
-  },
-  "1193a2cf845ae232": {
-   "verdict": "accept",
-   "landed_needs": "The entries 2.12.0 and 2.13.0 for the data and test rows stay, and the version is never below 2.13.0.",
-   "lane_needs": "The comment records the new planned row written_claims (entry 2.14.0), and the version rises to 2.14.0.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "none: no test reads the $comment, and frontend/src/app/(app)/digital-twin/_lib/twin-plans.test.ts only asks for a version of at least 2.2 (with the comment and the version of the merge base at 6b12f45b3, all 795 Twin map tests I ran still passed)"
-  },
-  "efb82721c4ec6eb8": {
-   "verdict": "accept",
-   "landed_needs": "The data row belongs to the process twin now, so the environment twin has one part fewer, 28 instead of 29.",
-   "lane_needs": "The new published_parity row belongs to the environment twin, so its count rises by one.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "frontend/src/app/(app)/digital-twin/_lib/twin-aspects.test.ts (\"counts live probes answering, averages their coverage and names the oldest reading\")"
-  },
-  "14f7069b006bb57d": {
-   "verdict": "accept",
-   "landed_needs": "The config takes the time limit from ciTimeouts.ts and names it on stderr in CI.",
-   "lane_needs": "LOCAL_WORKER_CAP holds the cap of 24 workers for large build boxes.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "frontend/src/test/asyncUtilTimeout.test.ts, like every vitest run: without either constant the config does not load"
-  },
-  "c0677902b03f02c2": {
-   "verdict": "accept",
-   "landed_needs": "testTimeout and hookTimeout come from ciTimeouts.ts, 60 s in CI and 20 s locally.",
-   "lane_needs": "maxWorkers is 24 on a machine with more than 24 cores and vitest's default elsewhere, and VITEST_MAX_WORKERS still overrides it.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "frontend/src/test/asyncUtilTimeout.test.ts under CI=1 for the landed limits; no test reads maxWorkers, so I resolved the config instead (24 on this box, 3 with VITEST_MAX_WORKERS=3)"
-  },
-  "13aea57fc51d8f37": {
-   "verdict": "accept",
-   "landed_needs": "The checksum covers the dispatch role testbed, which a64b7099c added to the operations routes.",
-   "lane_needs": "The checksum covers the two route descriptions that the lane commit changes (a route switched off in coord, and 503 dial_unreadable).",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "backend/tests/test_operations_route_table.py::test_operations_openapi_digest (it computes the checksum from the app; it passed at c51ae294e, which carries this line, and at 87b80cd7e)"
+  "35d61e00d31a520d": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
   }
  }
 }
