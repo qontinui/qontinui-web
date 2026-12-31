@@ -18,6 +18,7 @@ from app.config.redis_config import get_redis
 from app.db.session import AsyncSessionLocal
 from app.models.device import Device
 from app.models.user import User
+from app.services.runner.runner_send import NOT_SENT_MESSAGES, RunnerSend
 from app.services.runner_websocket_manager import get_runner_websocket_manager
 from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS, reject
 
@@ -127,8 +128,8 @@ async def websocket_runner_chat_endpoint(
                     "content": message.content,
                     "timestamp": utc_now().isoformat(),
                 }
-                sent = await manager.send_chat(runner_id, msg_to_runner)
-                if sent:
+                sent = await manager.try_send_chat(runner_id, msg_to_runner)
+                if sent is RunnerSend.SENT:
                     await websocket.send_json(
                         {
                             "type": f"{message.type}_sent",
@@ -139,7 +140,7 @@ async def websocket_runner_chat_endpoint(
                     await websocket.send_json(
                         {
                             "type": "error",
-                            "message": "Runner is not connected.",
+                            "message": NOT_SENT_MESSAGES[sent],
                         }
                     )
             except BENIGN_SEND_EXCEPTIONS:

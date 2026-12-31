@@ -31,6 +31,14 @@ class RunnerSend(Enum):
         return self in (RunnerSend.NOT_CONNECTED, RunnerSend.REDIS_UNREACHABLE)
 
 
+#: What the sender of a message is told when it did not certainly arrive.
+NOT_SENT_MESSAGES = {
+    RunnerSend.NOT_CONNECTED: "Runner is not connected.",
+    RunnerSend.REDIS_UNREACHABLE: "The runner cannot be reached right now.",
+    RunnerSend.FAILED: "This may not have reached the runner.",
+}
+
+
 async def publish_to_runner(
     redis: aioredis.Redis, runner_id: str, channel: str, message: dict[str, Any]
 ) -> RunnerSend:

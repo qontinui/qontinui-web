@@ -20,7 +20,7 @@ from app.db.session import AsyncSessionLocal
 from app.models.device import Device
 from app.models.user import User
 from app.services.runner import user_session_end
-from app.services.runner.runner_send import RunnerSend
+from app.services.runner.runner_send import NOT_SENT_MESSAGES, RunnerSend
 from app.services.runner_websocket_manager import get_runner_websocket_manager
 from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS, reject
 
@@ -32,13 +32,6 @@ logger = structlog.get_logger(__name__)
 # cannot supply its own ``origin``.
 ORIGIN_USER_SESSION = "user_session"
 _STAMPED_TYPES = frozenset({"terminal_end", "terminal_close", "terminal_input"})
-
-# What the phone is told when a message did not certainly reach the runner.
-_NOT_SENT = {
-    RunnerSend.NOT_CONNECTED: "Runner is not connected.",
-    RunnerSend.REDIS_UNREACHABLE: "The runner cannot be reached right now.",
-    RunnerSend.FAILED: "This may not have reached the runner.",
-}
 
 # Typed connect-time rejection codes (carried in the close reason's prefix and
 # as ``code`` in the error frame; see ``safe_send.reject``).
@@ -218,7 +211,7 @@ async def websocket_runner_terminal_endpoint(
                     await websocket.send_json(
                         {
                             "type": "error",
-                            "message": _NOT_SENT[sent],
+                            "message": NOT_SENT_MESSAGES[sent],
                             "request_id": message.request_id,
                         }
                     )

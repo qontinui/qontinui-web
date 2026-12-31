@@ -20,6 +20,7 @@ from app.api.deps import get_async_db, get_current_active_user_async
 from app.config.redis_config import get_redis
 from app.models.device import Device
 from app.models.user import User as UserModel
+from app.services.runner.runner_send import NOT_SENT_MESSAGES, RunnerSend
 from app.services.runner_websocket_manager import get_runner_websocket_manager
 
 logger = structlog.get_logger(__name__)
@@ -80,12 +81,12 @@ async def send_chat_message(
         "timestamp": utc_now().isoformat(),
     }
 
-    sent = await manager.send_chat(runner_id, chat_msg)
+    sent = await manager.try_send_chat(runner_id, chat_msg)
 
-    if not sent:
+    if sent is not RunnerSend.SENT:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Runner is not connected",
+            detail=NOT_SENT_MESSAGES[sent],
         )
 
     logger.info(
@@ -117,11 +118,11 @@ async def list_running_tasks(
     manager = await get_runner_websocket_manager(redis_client)
 
     list_msg = {"type": "chat_list_running", "timestamp": utc_now().isoformat()}
-    sent = await manager.send_chat(runner_id, list_msg)
-    if not sent:
+    sent = await manager.try_send_chat(runner_id, list_msg)
+    if sent is not RunnerSend.SENT:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Runner is not connected",
+            detail=NOT_SENT_MESSAGES[sent],
         )
 
     logger.info(
@@ -157,11 +158,11 @@ async def create_chat_session(
         "task_name": body.task_name,
         "timestamp": utc_now().isoformat(),
     }
-    sent = await manager.send_chat(runner_id, create_msg)
-    if not sent:
+    sent = await manager.try_send_chat(runner_id, create_msg)
+    if sent is not RunnerSend.SENT:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Runner is not connected",
+            detail=NOT_SENT_MESSAGES[sent],
         )
 
     logger.info(
