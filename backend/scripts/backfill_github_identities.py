@@ -1,24 +1,25 @@
 #!/usr/bin/env python3
 """Backfill ``auth.users.github_user_id`` / ``github_login`` from Cognito.
 
-Identity-contract I1, **permanent** post-deploy backfill job.
+Identity-contract I1, a **repair** job that is run by hand.
 
 Why this exists
 ===============
 The ``github_id_01`` migration ships an inline data backfill, but that
 backfill is *fail-open in the migrator container* — which ships only
-alembic + sqlalchemy, NOT the app (no ``app.services``, no Cognito-admin
-task role). So the migrator path imports ``app.services.cognito_admin``,
+alembic + sqlalchemy, NOT the app (no ``app.services``, no AWS credential
+that can call Cognito's admin API). So the migrator path imports ``app.services.cognito_admin``,
 fails the import, and returns early. And the "it runs when the full app
 applies migrations" assumption is FALSE: the app never re-runs an
 already-applied migration. Net effect observed on prod 2026-06-10:
 ``github_user_id`` stayed NULL for every user for two days despite live
 Cognito GitHub links, and the identity resolver had zero data.
 
-This script is the durable fix. It runs from the **web image** (which has
-``app.services.cognito_admin`` + the Cognito-admin task role the migrator
-lacks) as a one-off Fargate task after each deploy (see
-``.github/workflows/deploy-web.yml`` → "Backfill GitHub identities").
+This script fills those rows. Run it by hand inside the **web container**,
+which has ``app.services.cognito_admin`` and the access key of the web IAM
+user, whose policy allows the two Cognito calls below. No deploy runs it, and
+none needs to: linking a GitHub account writes the id itself
+(``app/api/v1/endpoints/auth/identities.py``).
 
 What it does
 ============
@@ -43,9 +44,8 @@ Safety posture
   link) skips that user and continues. Mirrors the migration's posture so
   a single user can never wedge the job.
 * **Fail-open overall (default)** — a total Cognito outage logs loudly and
-  exits 0 so a transient blip never reds a deploy. Pass ``--strict`` to
-  exit non-zero when there were unresolved candidates (e.g. for a manual
-  remediation run where you WANT a red signal).
+  exits 0; run it again later. Pass ``--strict`` to exit non-zero when there
+  were unresolved candidates, so that the caller sees them.
 
 Run it::
 
