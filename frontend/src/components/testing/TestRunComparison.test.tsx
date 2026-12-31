@@ -98,7 +98,7 @@ describe("two runs that were read", () => {
       screen.getAllByRole("list").map((one) => one.getAttribute("aria-label"))
     ).toEqual(["Broke", "Still fails", "Repaired"]);
     const [pay, ship] = within(list("Broke")!).getAllByRole("listitem");
-    expect(pay).toHaveTextContent("Pay (click)");
+    expect(pay).toHaveTextContent("Pay (Click)");
     expect(pay).toHaveTextContent("No button");
     expect(pay).not.toHaveTextContent("New in the later run");
     expect(ship).toHaveTextContent("New in the later run");
@@ -113,11 +113,11 @@ describe("two runs that were read", () => {
   it.each([
     [
       {},
-      "The later run did not reach 2 steps. The first of them is “Pay (click)”.",
+      "The later run did not reach 2 steps. The first of them is “Pay (Click)”.",
     ],
     [
       { status: "running" } as const,
-      "The later run has not reached 2 steps yet. The first of them is “Pay (click)”.",
+      "The later run has not reached 2 steps yet. The first of them is “Pay (Click)”.",
     ],
   ])("say where the later run ended: %j", async (said, sentence) => {
     compare(

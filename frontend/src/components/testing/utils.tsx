@@ -267,6 +267,12 @@ export function formatCoverage({
   };
 }
 
+/** The kind of a step as a reader sees it: "go_to_state" is "Go to state". */
+export function formatStepKind(kind: string): string {
+  const words = kind.replaceAll("_", " ").replace(/^ai /, "AI ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 export function getActionIcon(step: ActionStep): React.ReactNode {
   switch (step.action_type) {
     case "click":

@@ -3,7 +3,7 @@
 import { Compass, Route, RefreshCw, CheckCircle2, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import type { ExecutionStep } from "@/types/integration-testing";
-import { resolveName, getActionIcon } from "../utils";
+import { formatStepKind, resolveName, getActionIcon } from "../utils";
 
 interface StepDetailsProps {
   step: ExecutionStep;
@@ -31,7 +31,7 @@ export function StepDetails({ step, nameMap }: StepDetailsProps) {
       case "path_calculation":
         return `Path to ${resolveName(step.target_state, nameMap)}`;
       case "action":
-        return `${step.action_type.toUpperCase()}: ${step.action_name}`;
+        return `${formatStepKind(step.action_type)}: ${step.action_name}`;
       case "state_update":
         return "State Update";
     }

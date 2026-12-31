@@ -14,7 +14,11 @@ import {
   RUN_ID,
 } from "@/test/executionApiFixture";
 
-import { describeGoingRun, describeStateGraph } from "@/test/runPageCases";
+import {
+  describeGoingRun,
+  describeRunDetails,
+  describeStateGraph,
+} from "@/test/runPageCases";
 import { NO_STATE } from "@/components/testing/utils";
 
 const address = vi.hoisted(() => ({ projectId: "project-1", runId: "" }));
@@ -23,9 +27,11 @@ const browser = vi.hoisted(() => ({
   projects: {} as { data?: { id: string }[]; error: Error | null },
   selectedProject: null as string | null,
 }));
+const push = vi.hoisted(() => vi.fn());
 const toast = vi.hoisted(() => ({ error: vi.fn() }));
 
 vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push }),
   useParams: () => address,
   useSearchParams: () => new URLSearchParams(),
 }));
@@ -113,6 +119,9 @@ function openPage(runId = RUN_ID) {
 const openTab = async (name: RegExp) =>
   userEvent.click(await screen.findByRole("tab", { name }));
 
+const buttons = () =>
+  screen.getAllByRole("button").map(({ textContent }) => textContent);
+
 const tryAgain = () => screen.getByRole("button", { name: "Try again" });
 
 const rowsOf = (list: "Steps" | "States" | "Deficiencies") =>
@@ -124,12 +133,14 @@ const failedStepLine = () =>
 beforeEach(() => {
   api.reset();
   toast.error.mockReset();
+  push.mockReset();
   browser.projects = { data: [{ id: "project-1" }], error: null };
   browser.selectedProject = "project-1";
 });
 
 describeGoingRun(() => openPage());
-describeStateGraph(() => openPage(), "Coverage");
+describeStateGraph(() => openPage());
+describeRunDetails(() => openPage());
 
 it("calls its steps by one name, in the tab and above the list", async () => {
   record();
@@ -172,8 +183,22 @@ it("leaves out what was not recorded instead of naming it", async () => {
   expect(step).toHaveTextContent("Durationnot recorded, or under 1ms");
   await openTab(/^Deficiencies/);
   expect(rowsOf("Deficiencies")[0]).not.toHaveTextContent("State:");
-  await openTab(/^Coverage$/);
+  await openTab(/^States$/);
   expect(await screen.findByText(NO_STATE)).toBeVisible();
+});
+
+it.each([
+  ["a run", () => record()],
+  ["a run that is not there", () => {}],
+])("leads from %s back to the runs of the project", async (_what, given) => {
+  given();
+  openPage();
+
+  await userEvent.click(await screen.findByRole("button", { name: "Back" }));
+
+  expect(push).toHaveBeenCalledExactlyOnceWith(
+    "/projects/project-1/testing/runs"
+  );
 });
 
 describe("while something is still read", () => {
@@ -183,7 +208,7 @@ describe("while something is still read", () => {
     openPage();
 
     expect(screen.getByText(/^Loading/)).toBeVisible();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(buttons()).toEqual(["Back"]);
   });
 
   it("shows the run with its own counts before its lists are there", async () => {
@@ -218,7 +243,7 @@ describe("a run that cannot be shown", () => {
     expect(
       screen.getByRole("link", { name: "Back to the runs" })
     ).toHaveAttribute("href", "/projects/project-1/testing/runs");
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(buttons()).toEqual(["Back"]);
     expect(screen.queryByRole("tab")).not.toBeInTheDocument();
   });
 
@@ -354,7 +379,7 @@ describe("the summary of a run", () => {
       )
     ).toBeVisible();
     expect(failedStepLine()).toHaveTextContent(
-      "First failed step: 4 of 4, Submit order (click): Element not found"
+      "First failed step: 4 of 4, Submit order (Click): Element not found"
     );
     expect(screen.getByText("Completed")).toHaveClass("text-red-300");
   });
@@ -381,7 +406,7 @@ describe("the summary of a run", () => {
     expect(await screen.findByText("No answer for 60 s")).toBeVisible();
     expect(screen.getByText("Timed out")).toBeVisible();
     expect(
-      screen.getByText(/The last recorded step is 1, Open cart \(click\)/)
+      screen.getByText(/The last recorded step is 1, Open cart \(Click\)/)
     ).toBeVisible();
   });
 
@@ -427,11 +452,11 @@ describe("the list of steps", () => {
 
     const rows = rowsOf("Steps");
     expect(rows.map((row) => row.textContent)).toEqual([
-      expect.stringMatching(/^1Succeeded\s*Open cart\s*click/),
-      expect.stringMatching(/^2skipped\s*Enter voucher\s*type/),
-      expect.stringMatching(/^3found nothing\s*Find banner\s*find/),
-      expect.stringMatching(/^4Failed\s*Submit order\s*click/),
-      expect.stringMatching(/^5pending\s*Close cart\s*click/),
+      expect.stringMatching(/^1Succeeded\s*Open cart\s*Click/),
+      expect.stringMatching(/^2skipped\s*Enter voucher\s*Type/),
+      expect.stringMatching(/^3found nothing\s*Find banner\s*Find/),
+      expect.stringMatching(/^4Failed\s*Submit order\s*Click/),
+      expect.stringMatching(/^5pending\s*Close cart\s*Click/),
     ]);
     expect(
       rows.map((row) => /\b(red|green)\b/.exec(row.className)?.[0] ?? "neutral")
@@ -479,7 +504,7 @@ describe("the coverage of a run", () => {
   it("is a share of all states when their number was recorded", async () => {
     record({ coverage: recorded(8, 10) });
     openPage();
-    await openTab(/^Coverage$/);
+    await openTab(/^States$/);
 
     expect(await screen.findByText("80.0%")).toBeVisible();
     expect(screen.getByText("8 / 10 states")).toBeVisible();
@@ -496,7 +521,7 @@ describe("the coverage of a run", () => {
       durations.map((duration_ms) => ({ duration_ms }))
     );
     openPage();
-    await openTab(/^Coverage$/);
+    await openTab(/^States$/);
     await screen.findByRole("list", { name: "States" });
 
     const [state] = rowsOf("States");
@@ -509,7 +534,7 @@ describe("the coverage of a run", () => {
   ])("has no percentage when %s", async (_cause, coverage, visited) => {
     record({ coverage });
     openPage();
-    await openTab(/^Coverage$/);
+    await openTab(/^States$/);
 
     expect(
       await screen.findByText(`States visited: ${visited} (total not recorded)`)
@@ -529,7 +554,7 @@ describe("the coverage of a run", () => {
     record({ coverage });
     listFails("actions");
     openPage();
-    await openTab(/^Coverage$/);
+    await openTab(/^States$/);
 
     expect(await screen.findByText("Couldn’t load the steps.")).toBeVisible();
     expect(

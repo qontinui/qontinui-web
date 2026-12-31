@@ -16,6 +16,7 @@ import {
   Image as ImageIcon,
 } from "lucide-react";
 import type { ExecutionStep, ActionStep } from "@/types/integration-testing";
+import { formatStepKind } from "./utils";
 
 interface ActionTimelineProps {
   steps: ExecutionStep[];
@@ -398,7 +399,7 @@ function getStepTitle(step: ExecutionStep, index: number): string {
     case "path_calculation":
       return `${prefix}Path to ${step.target_state}`;
     case "action":
-      return `${prefix}${step.action_type.toUpperCase()} - ${step.action_name}`;
+      return `${prefix}${formatStepKind(step.action_type)} - ${step.action_name}`;
     case "state_update":
       return `${prefix}State Update (+${step.activated_states.length}/-${step.deactivated_states.length})`;
   }
@@ -411,7 +412,7 @@ function getStepLabel(step: ExecutionStep): string {
     case "path_calculation":
       return `Path to ${step.target_state}`;
     case "action":
-      return step.action_name || step.action_type.toUpperCase();
+      return step.action_name || formatStepKind(step.action_type);
     case "state_update":
       return "State Update";
   }

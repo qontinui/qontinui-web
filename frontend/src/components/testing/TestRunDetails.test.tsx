@@ -76,7 +76,7 @@ describe("a run that was read", () => {
       )
     ).toBeInTheDocument();
     expect(screen.getByText(/^First failed step/)).toHaveTextContent(
-      "First failed step: 4 of 5, Submit order (click): Element not found"
+      "First failed step: 4 of 5, Submit order (Click): Element not found"
     );
     // A run that ended with a failed step: not a green word on its own.
     expect(screen.getByText("Completed").className).toMatch(/red/);
@@ -179,7 +179,7 @@ describe("a run that was read", () => {
 
     await waitFor(() => expect(rows()).toHaveLength(2));
     expect(rows()[0]).toHaveTextContent("Button overlaps the total");
-    expect(rows()[0]).toHaveTextContent("critical");
+    expect(rows()[0]).toHaveTextContent("Critical");
   });
 
   it("leaves out what was not recorded instead of naming it", async () => {
@@ -195,7 +195,7 @@ describe("a run that was read", () => {
     await openTab("Deficiencies");
     await waitFor(() => expect(rows()[0]).toHaveTextContent("Issue 1"));
     expect(rows()[0]).not.toHaveTextContent("State:");
-    await openTab("State Coverage");
+    await openTab("States");
     expect(await screen.findByText(NO_STATE)).toBeInTheDocument();
   });
 
@@ -247,7 +247,7 @@ describe("the coverage of a run", () => {
     api.record({ coverage: recorded }, STEPS);
     showRun();
     await stepsAreRead();
-    await openTab("State Coverage");
+    await openTab("States");
 
     const tab = within(screen.getByRole("tabpanel"));
     for (const text of texts) expect(tab.getByText(text)).toBeInTheDocument();
@@ -275,7 +275,7 @@ describe("the coverage of a run", () => {
     );
     showRun();
     await screen.findByText("Order a book");
-    await openTab("State Coverage");
+    await openTab("States");
 
     await waitFor(() => expect(rows()[0]).toHaveTextContent("Cart"));
     const [state] = rows();
@@ -287,7 +287,7 @@ describe("the coverage of a run", () => {
     failList("/actions");
     showRun();
     await screen.findByText("Order a book");
-    await openTab("State Coverage");
+    await openTab("States");
 
     const tab = within(screen.getByRole("tabpanel"));
     expect(await tab.findByText("Couldn’t load the steps.")).toBeVisible();
@@ -382,7 +382,7 @@ describe("a run on the page whose next reading fails", () => {
 describe("a run with a list that cannot be read", () => {
   it.each([
     ["/actions", "the steps", "Steps"],
-    ["/actions", "the steps", "State Coverage"],
+    ["/actions", "the steps", "States"],
     ["/issues", "the deficiencies", "Deficiencies"],
   ])(
     "keeps the rest when %s fails, and says so for %s under %s",

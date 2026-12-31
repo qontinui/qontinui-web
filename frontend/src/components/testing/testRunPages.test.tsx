@@ -38,7 +38,11 @@ vi.mock("@/contexts/automation-context", () => ({
   useAutomation: () => ({ projectId: null, states: [] }),
 }));
 
-import { describeGoingRun, describeStateGraph } from "@/test/runPageCases";
+import {
+  describeGoingRun,
+  describeRunDetails,
+  describeStateGraph,
+} from "@/test/runPageCases";
 import TestRunPage from "@/app/(app)/testing/runs/[id]/page";
 
 beforeEach(() => {
@@ -56,10 +60,8 @@ describe("/testing/runs/[id]", () => {
   const header = () => within(screen.getByRole("banner"));
 
   describeGoingRun(() => renderWithQueries(<TestRunPage />));
-  describeStateGraph(
-    () => renderWithQueries(<TestRunPage />),
-    "State Coverage"
-  );
+  describeStateGraph(() => renderWithQueries(<TestRunPage />));
+  describeRunDetails(() => renderWithQueries(<TestRunPage />));
 
   it("shows the run in a browser that remembers no project", async () => {
     api.record();

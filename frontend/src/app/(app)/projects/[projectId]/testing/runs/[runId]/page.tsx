@@ -5,8 +5,8 @@ export const dynamic = "force-dynamic";
 import { useRef, type Ref } from "react";
 import { useParams } from "next/navigation";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ExportRunButton } from "@/components/testing/ExportRunButton";
 import { RunLoadFailure } from "@/components/testing/RunLoadFailure";
+import { RunPageHeader } from "@/components/testing/RunPageHeader";
 import { useTestRun } from "@/hooks/useTesting";
 import type { QueryRead } from "@/hooks/use-query-read";
 import type {
@@ -31,15 +31,11 @@ export default function TestRunDetailPage() {
 
   const { run, steps, deficiencies } = useTestRun(runId);
   const nameRef = useRef<HTMLDivElement>(null);
+  const runsHref = `/projects/${projectId}/testing/runs`;
 
   return (
     <div className="h-[calc(100vh-44px)] flex flex-col bg-background overflow-hidden">
-      <header className="flex items-center justify-between px-6 py-3 border-b border-border shrink-0">
-        <h1 className="text-lg font-semibold text-foreground">
-          Test Run Details
-        </h1>
-        {run.data && <ExportRunButton runId={runId} />}
-      </header>
+      <RunPageHeader runId={runId} run={run.data} runsHref={runsHref} />
 
       <main className="flex-1 overflow-y-auto p-6">
         <div className="space-y-6">
@@ -54,7 +50,7 @@ export default function TestRunDetailPage() {
           <RunLoadFailure
             what="this run"
             runIds={[runId]}
-            runsHref={`/projects/${projectId}/testing/runs`}
+            runsHref={runsHref}
             read={run}
             focusAfterwards={nameRef}
           />
@@ -100,7 +96,7 @@ function RunDetails({
       <Tabs defaultValue="steps" className="w-full">
         <TabsList>
           <TabsTrigger value="steps">Steps</TabsTrigger>
-          <TabsTrigger value="coverage">Coverage</TabsTrigger>
+          <TabsTrigger value="states">States</TabsTrigger>
           <TabsTrigger value="deficiencies">
             Deficiencies ({run.deficiencies_found})
           </TabsTrigger>
@@ -110,7 +106,7 @@ function RunDetails({
           <TimelineTab steps={steps} />
         </TabsContent>
 
-        <TabsContent value="coverage">
+        <TabsContent value="states">
           <CoverageTab run={run} steps={steps} />
         </TabsContent>
 

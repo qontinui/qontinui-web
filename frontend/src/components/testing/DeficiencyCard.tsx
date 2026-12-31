@@ -6,7 +6,6 @@ import { AlertTriangle, ChevronDown, ChevronUp } from "lucide-react";
 import { toast } from "sonner";
 
 import { LoadFailureWithRetry } from "@/components/overview/LoadFailureWithRetry";
-import { Badge } from "@/components/ui/badge";
 import {
   Collapsible,
   CollapsibleContent,
@@ -27,25 +26,9 @@ import type {
   DeficiencyStatus,
 } from "@/services/testing-service";
 
-import {
-  DEFICIENCY_SEVERITY_WORDS,
-  DEFICIENCY_STATUS_WORDS,
-} from "./deficiency-words";
+import { DEFICIENCY_STATUS_WORDS } from "./deficiency-words";
+import { DeficiencyBadges } from "./DeficiencyBadges";
 
-const PLAIN = "bg-surface-raised/20 text-text-muted border-border-default/30";
-const SEVERITY_COLORS: Record<DeficiencySeverity, string> = {
-  critical: "bg-red-500/20 text-red-400 border-red-500/30",
-  high: "bg-orange-500/20 text-orange-400 border-orange-500/30",
-  medium: "bg-yellow-500/20 text-yellow-400 border-yellow-500/30",
-  low: "bg-blue-500/20 text-blue-400 border-blue-500/30",
-  info: PLAIN,
-};
-const STATUS_COLORS: Record<DeficiencyStatus, string> = {
-  open: "bg-red-500/20 text-red-400 border-red-500/30",
-  in_progress: "bg-blue-500/20 text-blue-400 border-blue-500/30",
-  resolved: "bg-green-500/20 text-green-400 border-green-500/30",
-  wont_fix: PLAIN,
-};
 const ICON_COLORS: Record<DeficiencySeverity, string> = {
   critical: "text-red-400",
   high: "text-red-400",
@@ -65,7 +48,7 @@ export function DeficiencyCard({
   onStatusChanged,
 }: DeficiencyCardProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const { severity, status, title } = deficiency;
+  const { severity, title } = deficiency;
   const Chevron = isOpen ? ChevronUp : ChevronDown;
 
   return (
@@ -90,12 +73,7 @@ export function DeficiencyCard({
                 </CollapsibleTrigger>
               </h3>
               <div className="flex items-center gap-2 shrink-0">
-                <Badge className={SEVERITY_COLORS[severity]}>
-                  {DEFICIENCY_SEVERITY_WORDS[severity]}
-                </Badge>
-                <Badge className={STATUS_COLORS[status]}>
-                  {DEFICIENCY_STATUS_WORDS[status]}
-                </Badge>
+                <DeficiencyBadges deficiency={deficiency} />
                 <Chevron className="w-4 h-4 text-text-muted" />
               </div>
             </div>

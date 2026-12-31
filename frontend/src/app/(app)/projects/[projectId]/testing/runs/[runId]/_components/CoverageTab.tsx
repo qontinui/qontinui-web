@@ -37,7 +37,7 @@ export function CoverageTab({ run, steps }: CoverageTabProps) {
   return (
     <Card className="bg-muted border-border">
       <CardHeader>
-        <CardTitle ref={titleRef}>State Coverage Summary</CardTitle>
+        <CardTitle ref={titleRef}>States</CardTitle>
         {coverage && (
           <p className="flex items-baseline gap-3 text-sm">
             {coverage.percentage && (

@@ -22,7 +22,7 @@ import type {
   CoverageGap,
   ReliabilityInsight,
 } from "@/types/integration-testing";
-import { resolveName } from "../utils";
+import { formatStepKind, resolveName } from "../utils";
 
 // -----------------------------------------------------------------------------
 // Insight Section (collapsible wrapper)
@@ -182,7 +182,9 @@ function StochasticityWarningCard({
           <h4 className="font-medium text-white">
             {warning.pattern_name
               ? resolveName(warning.pattern_name, nameMap)
-              : warning.action_type || "Unknown Pattern"}
+              : warning.action_type
+                ? formatStepKind(warning.action_type)
+                : "Unknown Pattern"}
           </h4>
           <div className="text-xs text-text-muted mt-1">
             {warningTypeLabels[warning.warning_type] || warning.warning_type}

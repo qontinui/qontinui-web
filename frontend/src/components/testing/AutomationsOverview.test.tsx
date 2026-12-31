@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AutomationSummary } from "@/services/automation-overview";
 import { api, renderWithQueries } from "@/test/executionApiFixture";
+import { textIsWiderThanItsPlace } from "@/test/textWidth";
 
 vi.mock(
   "@/services/service-factory",
@@ -206,7 +207,7 @@ describe("seven automations of which two need someone", () => {
     expect(
       row("Order import").getByText("The button was not there").closest("p")
     ).toHaveTextContent(
-      "First failed step: 3 of 12, Pay (click): The button was not there"
+      "First failed step: 3 of 12, Pay (Click): The button was not there"
     );
     expect(row("Order import").getByText("11 hours ago")).toBeInTheDocument();
     expect(
@@ -497,10 +498,10 @@ it("shows a name of 200 characters whole", async () => {
 
 it("shows the beginning of a long error, and all of it on request", async () => {
   const error = `The button was not there ${"x".repeat(1000)} the end`;
+  textIsWiderThanItsPlace();
   show([failedAt("Order import", error)]);
 
   const text = await screen.findByText(/^The button was not there/);
-  expect(text.textContent!.length).toBeLessThan(250);
   expect(text.closest("p")).toHaveClass("line-clamp-2");
 
   await userEvent.click(screen.getByRole("button", { name: "Show more" }));
@@ -671,7 +672,7 @@ describe("the steps that fail", () => {
 
     const list = await screen.findByRole("list", { name: "Steps that fail" });
     const [pay, logIn] = within(list).getAllByRole("listitem");
-    expect(pay).toHaveTextContent(/Pay \(click\)/);
+    expect(pay).toHaveTextContent(/Pay \(Click\)/);
     expect(pay).toHaveTextContent(/Order import/);
     expect(pay).toHaveTextContent(/in 4 of 10 runs/);
     expect(pay).toHaveTextContent(/No button/);
@@ -719,7 +720,7 @@ describe("the steps that fail", () => {
       show([didItsJob("One")]);
 
       const list = await screen.findByRole("list", { name: "Steps that fail" });
-      expect(within(list).getAllByText(/^Step \d+ \(click\)$/)).toHaveLength(
+      expect(within(list).getAllByText(/^Step \d+ \(Click\)$/)).toHaveLength(
         50
       );
       expect(screen.queryAllByText(/There are more\./)).toHaveLength(

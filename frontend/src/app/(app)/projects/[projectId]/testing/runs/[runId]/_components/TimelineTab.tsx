@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { StepMark } from "@/components/testing/StepMark";
+import { formatStepKind } from "@/components/testing/utils";
 import type { QueryRead } from "@/hooks/use-query-read";
 import { cn } from "@/lib/utils";
 import { stepOutcome } from "@/services/test-run-steps";
@@ -103,7 +104,7 @@ function StepRow({ step, number }: StepRowProps) {
           <div className="mb-1 font-medium text-sm">{step.action_name}</div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-secondary">
             <Badge variant="outline" className="text-xs">
-              {step.action_type}
+              {formatStepKind(step.action_type)}
             </Badge>
             {/* The API sends 0 for a duration that nobody recorded. */}
             {step.duration_ms > 0 && <span>{step.duration_ms}ms</span>}
@@ -141,7 +142,7 @@ function StepRow({ step, number }: StepRowProps) {
               <div className="text-xs text-text-secondary mb-1">
                 Action Type
               </div>
-              <div className="text-sm">{step.action_type}</div>
+              <div className="text-sm">{formatStepKind(step.action_type)}</div>
             </div>
             <div className="min-w-0">
               <div className="text-xs text-text-secondary mb-1">Duration</div>

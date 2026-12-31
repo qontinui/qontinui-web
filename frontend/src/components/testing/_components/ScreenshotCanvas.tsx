@@ -6,7 +6,7 @@ import type {
   ActionAnimation,
   HighlightRegion,
 } from "@/types/integration-testing";
-import { getActionIcon } from "../utils";
+import { formatStepKind, getActionIcon } from "../utils";
 
 interface ScreenshotWithOverlayProps {
   screenshotUrl: string;
@@ -182,7 +182,7 @@ export function ScreenshotPlaceholder({ step }: ScreenshotPlaceholderProps) {
       case "action":
         return {
           icon: getActionIcon(step),
-          title: `${step.action_type.toUpperCase()}: ${step.action_name}`,
+          title: `${formatStepKind(step.action_type)}: ${step.action_name}`,
           description: step.result.success
             ? "Action completed successfully"
             : `Failed: ${step.result.error_message || "Unknown error"}`,

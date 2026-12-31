@@ -33,10 +33,44 @@ const steps = () =>
 const wait = (seconds: number) =>
   act(() => vi.advanceTimersByTimeAsync(seconds * 1000));
 
+const openTab = async (name: string | RegExp) =>
+  userEvent.click(await screen.findByRole("tab", { name }));
+
+/** The words for what a run found, and for the kinds of its steps. */
+export function describeRunDetails(open: () => void) {
+  it("names the severity and the status of a deficiency as the list does", async () => {
+    api.record(
+      {},
+      [{}],
+      [
+        { title: "Total is wrong", severity: "high", status: "open" },
+        { title: "Logo is missing", severity: "low", status: "resolved" },
+      ]
+    );
+    open();
+    await openTab(/^Deficiencies/);
+
+    const list = await screen.findByRole("list", { name: "Deficiencies" });
+    const [wrong, missing] = within(list).getAllByRole("listitem");
+    expect(within(wrong!).getByText("High")).toBeInTheDocument();
+    expect(within(wrong!).getByText("Open")).toBeInTheDocument();
+    expect(within(missing!).getByText("Low")).toBeInTheDocument();
+    expect(within(missing!).getByText("Resolved")).toBeInTheDocument();
+  });
+
+  it("names the kind of a step in words", async () => {
+    api.record({}, [{ action_type: "go_to_state" }, { action_type: "custom" }]);
+    open();
+
+    const list = await screen.findByRole("list", { name: "Steps" });
+    const [first, second] = within(list).getAllByRole("listitem");
+    expect(within(first!).getByText("Go to state")).toBeInTheDocument();
+    expect(within(second!).getByText("Custom")).toBeInTheDocument();
+  });
+}
+
 /** The graph stands in the tab that lists the states, and nowhere else. */
-export function describeStateGraph(open: () => void, statesTab: string) {
-  const openTab = async (name: string) =>
-    userEvent.click(await screen.findByRole("tab", { name }));
+export function describeStateGraph(open: () => void) {
   const graph = () =>
     screen.queryByRole("heading", { name: "States this run went through" });
 
@@ -55,7 +89,7 @@ export function describeStateGraph(open: () => void, statesTab: string) {
         screen.getByRole("main").textContent!.endsWith(lastRow.textContent!)
       ).toBe(true);
 
-      await openTab(statesTab);
+      await openTab("States");
 
       expect(graph()).toBeInTheDocument();
       expect(
@@ -79,7 +113,7 @@ export function describeStateGraph(open: () => void, statesTab: string) {
       api.failsWith = (path) =>
         path.endsWith("/actions") ? NO_CONNECTION_MESSAGE : undefined;
       open();
-      await openTab(statesTab);
+      await openTab("States");
 
       expect(
         await screen.findByText("Couldn’t load the steps.")

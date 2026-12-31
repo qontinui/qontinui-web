@@ -71,7 +71,7 @@ A run did its job when it ended as completed and none of its steps failed. `runV
 
 - **Comprehensive Overview**: Status, how the steps ended, the first failed step with its reason, duration, deficiencies
 - **Steps**: Every step of the run with status and timing
-- **State Coverage**: Coverage of the run, the graph of its states, per-state visit counts and success rates
+- **States**: Coverage of the run, the graph of its states, per-state visit counts and success rates
 - **Deficiencies**: All deficiencies found during the run
 - **Error Messages**: The error of each failed step, or why the run stopped
 - **Failed Reads**: What could not be read and why, with a button to read it again
@@ -79,7 +79,7 @@ A run did its job when it ended as completed and none of its steps failed. `runV
 
 ### 3. State Graph Visualization
 
-- **From the steps of one run**: The states they name, in the State Coverage tab above the list of states
+- **From the steps of one run**: The states they name, in the States tab above the list of states
 - **Arrows**: How often a way was gone, and how many of these steps failed: "3 times, 1 failed"
 - **Not there** when no step recorded a state
 
@@ -128,7 +128,7 @@ What a list does with its rows when another page is read, a read fails or a page
 **Features:**
 
 - Overview card: status, how the steps ended, duration, deficiencies
-- Tabbed interface (Steps, State Coverage, Deficiencies)
+- Tabbed interface (Steps, States, Deficiencies)
 - Every step with its status, duration and error
 - State coverage statistics
 - Deficiency list

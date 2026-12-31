@@ -162,7 +162,7 @@ describe.each([
     expect(run.getByText("1 failed of 12")).toBeInTheDocument();
     expect(run.getByText("2 deficiencies")).toBeInTheDocument();
     expect(run.getByText("No button").closest("p")).toHaveTextContent(
-      "First failed step: 2 of 12, Pay (click): No button"
+      "First failed step: 2 of 12, Pay (Click): No button"
     );
     expect(run.getByText("Completed").className).toMatch(/red/);
     expect(document.body).not.toHaveTextContent(/%|Coverage|Success/);

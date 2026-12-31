@@ -8,7 +8,7 @@ import { FAILING_STEPS_SHOWN, useFailingSteps } from "@/hooks/useTesting";
 import type { FailingStep } from "@/services/automation-overview";
 
 import { Explanation } from "./RunOutcome";
-import { formatRunTime } from "./utils";
+import { formatRunTime, formatStepKind } from "./utils";
 
 interface FailingStepsProps {
   projectId: string;
@@ -112,7 +112,7 @@ function StepRow({
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <span className="min-w-48 flex-1 [overflow-wrap:anywhere]">
           <span className="text-base font-medium">
-            {step.action_name} ({step.action_type})
+            {step.action_name} ({formatStepKind(step.action_type)})
           </span>{" "}
           <span className="text-muted-foreground">{step.workflow_name}</span>
         </span>

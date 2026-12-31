@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { plural } from "./utils";
+import { formatStepKind, plural } from "./utils";
 import { countStepOutcomes, firstFailedStep } from "@/services/test-run-steps";
 import type {
   ListedTestRun,
@@ -22,17 +22,8 @@ export const NO_REASON = "No reason was recorded.";
 const FIRST_LINES = 3;
 const FIRST_CHARACTERS = 300;
 
-/** The same for a row of a list, where the sentence shares the two lines. */
-const FIRST_LINES_IN_ROW = 2;
-const FIRST_CHARACTERS_IN_ROW = 160;
-/** So much of the reason is always there, however long the step's name is. */
-const FEWEST_CHARACTERS_IN_ROW = 60;
-
-const shorten = (text: string, length: number) =>
-  text.length > length ? `${text.slice(0, length).trimEnd()}…` : text;
-
 const nameOf = (step: TransitionResult) =>
-  `${step.action_name} (${step.action_type})`;
+  `${step.action_name} (${formatStepKind(step.action_type)})`;
 
 /** Every way a step can end, so that the numbers add up to all steps. */
 function describeOutcomes(steps: TransitionResult[]): string {
@@ -102,7 +93,7 @@ export function listedReason(
   const own = run.error_message?.trim();
   const failed = run.first_failed_step;
   if (failed && !(run.status === "cancelled" && own)) {
-    const text = `First failed step: ${failed.number} of ${run.steps.total}, ${failed.name} (${failed.type})`;
+    const text = `First failed step: ${failed.number} of ${run.steps.total}, ${failed.name} (${formatStepKind(failed.type)})`;
     const reason = failed.error_message?.trim();
     if (reason) return { text: `${text}:`, reason };
     return own
@@ -113,58 +104,117 @@ export function listedReason(
   return STOPPED.includes(run.status) ? { text: "", reason: NO_REASON } : null;
 }
 
-/** A sentence and its reason. A long reason shows its beginning until opened. */
-export function Explanation({
-  text,
-  reason,
-  inRow = false,
-}: Reason & {
+interface ExplanationProps extends Reason {
   /** At most two lines, with the button beside them. */
   inRow?: boolean;
-}) {
+}
+
+/** A sentence and its reason. A long reason shows its beginning until opened. */
+export function Explanation({ inRow, ...reason }: ExplanationProps) {
+  return inRow ? <RowReason {...reason} /> : <PageReason {...reason} />;
+}
+
+function PageReason({ text, reason }: Reason) {
   const [isOpen, setIsOpen] = useState(false);
-  const shortText = inRow ? shorten(text, 100) : text;
   const beginning = reason
     .split("\n")
-    .slice(0, inRow ? FIRST_LINES_IN_ROW : FIRST_LINES)
+    .slice(0, FIRST_LINES)
     .join("\n")
-    .slice(
-      0,
-      inRow
-        ? Math.max(
-            FEWEST_CHARACTERS_IN_ROW,
-            FIRST_CHARACTERS_IN_ROW - shortText.length
-          )
-        : FIRST_CHARACTERS
-    );
-  const isLong = beginning !== reason || shortText !== text;
-  const isCut = beginning !== reason && !isOpen;
+    .slice(0, FIRST_CHARACTERS);
+  const isLong = beginning !== reason;
 
   return (
-    <div className={cn(inRow && "flex items-start gap-3")}>
-      <p
-        className={cn(
-          inRow && "min-w-0 break-words",
-          inRow && isLong && !isOpen && "line-clamp-2"
-        )}
-      >
-        {isOpen ? text : shortText}{" "}
+    <div>
+      <p>
+        {text}{" "}
         <span className="whitespace-pre-wrap break-words">
-          {isCut ? `${beginning.trimEnd()}…` : reason}
+          {isLong && !isOpen ? `${beginning.trimEnd()}…` : reason}
         </span>
       </p>
       {isLong && (
-        <Button
-          variant="link"
-          size="sm"
-          className={cn("px-0", inRow && "h-6 shrink-0")}
-          aria-expanded={isOpen}
-          onClick={() => setIsOpen(!isOpen)}
-        >
-          {isOpen ? "Show less" : "Show more"}
-        </Button>
+        <MoreButton isOpen={isOpen} onClick={() => setIsOpen(!isOpen)} />
       )}
     </div>
+  );
+}
+
+/** Here the width of the row decides how much of the two there is to see. */
+function RowReason({ text, reason }: Reason) {
+  const [isOpen, setIsOpen] = useState(false);
+  const linesRef = useRef<HTMLParagraphElement>(null);
+  const textRef = useRef<HTMLSpanElement>(null);
+  const [isCut, setIsCut] = useState(false);
+  useLayoutEffect(() => {
+    // Open, it shows everything, and keeps the button that closes it.
+    if (isOpen) return;
+    const elements = [linesRef.current, textRef.current].filter(
+      (element) => element !== null
+    );
+    const measure = () =>
+      setIsCut(
+        elements.some(
+          (element) =>
+            element.scrollHeight > element.clientHeight ||
+            element.scrollWidth > element.clientWidth
+        )
+      );
+    measure();
+    const observer = new ResizeObserver(measure);
+    for (const element of elements) observer.observe(element);
+    return () => observer.disconnect();
+  }, [isOpen, text, reason]);
+
+  return (
+    <div className="flex items-start gap-3">
+      <p
+        ref={linesRef}
+        className={cn("min-w-0 break-words", !isOpen && "line-clamp-2")}
+      >
+        {text && (
+          <>
+            {/* At most one of the lines, so that the reason has the other. */}
+            <span
+              ref={textRef}
+              className={cn(
+                !isOpen && "inline-block max-w-full truncate align-bottom"
+              )}
+            >
+              {text}
+            </span>{" "}
+          </>
+        )}
+        <span className="whitespace-pre-wrap break-words">{reason}</span>
+      </p>
+      {isCut && (
+        <MoreButton
+          isOpen={isOpen}
+          onClick={() => setIsOpen(!isOpen)}
+          className="h-6 shrink-0"
+        />
+      )}
+    </div>
+  );
+}
+
+function MoreButton({
+  isOpen,
+  onClick,
+  className,
+}: {
+  isOpen: boolean;
+  onClick: () => void;
+  className?: string;
+}) {
+  return (
+    <Button
+      variant="link"
+      size="sm"
+      className={cn("px-0", className)}
+      aria-expanded={isOpen}
+      onClick={onClick}
+    >
+      {isOpen ? "Show less" : "Show more"}
+    </Button>
   );
 }
 

@@ -6,11 +6,20 @@ import {
   formatRunDuration,
   formatRunTime,
   formatSince,
+  formatStepKind,
   isLate,
   isUnused,
   runVerdict,
   usualPause,
 } from "./utils";
+
+it.each([
+  ["go_to_state", "Go to state"],
+  ["custom", "Custom"],
+  ["ai_prompt", "AI prompt"],
+])("reads the step kind %s as %s", (kind, words) => {
+  expect(formatStepKind(kind)).toBe(words);
+});
 
 describe("the coverage of a run", () => {
   it("is a percentage and a share of the states when the total was recorded", () => {

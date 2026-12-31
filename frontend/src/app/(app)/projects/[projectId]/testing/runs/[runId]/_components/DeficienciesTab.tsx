@@ -8,7 +8,7 @@ import {
   CardTitle,
   CardDescription,
 } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { DeficiencyBadges } from "@/components/testing/DeficiencyBadges";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { CheckCircle2, AlertTriangle } from "lucide-react";
 import type { QueryRead } from "@/hooks/use-query-read";
@@ -47,30 +47,14 @@ export function DeficienciesTab({ deficiencies }: DeficienciesTabProps) {
                       key={deficiency.id}
                       className="p-4 rounded-lg bg-background/50 border border-red-500/30"
                     >
-                      <div className="flex items-start justify-between mb-3">
+                      <div className="flex items-start justify-between gap-4 mb-3">
                         <div className="flex min-w-0 items-center gap-2">
                           <AlertTriangle className="w-5 h-5 text-red-400 flex-shrink-0" />
                           <span className="min-w-0 font-medium">
                             {deficiency.title}
                           </span>
                         </div>
-                        <Badge
-                          variant={
-                            deficiency.severity === "critical" ||
-                            deficiency.severity === "high"
-                              ? "destructive"
-                              : "outline"
-                          }
-                          className={
-                            deficiency.severity === "medium"
-                              ? "bg-yellow-500/20 text-yellow-400 border-yellow-500/30"
-                              : deficiency.severity === "low"
-                                ? "bg-blue-500/20 text-blue-400 border-blue-500/30"
-                                : ""
-                          }
-                        >
-                          {deficiency.severity}
-                        </Badge>
+                        <DeficiencyBadges deficiency={deficiency} />
                       </div>
                       <p className="text-sm text-muted-foreground mb-3">
                         {deficiency.description}

@@ -1,13 +1,14 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { textIsWiderThanItsPlace } from "@/test/textWidth";
 import type {
   TestRunOverview,
   TransitionResult,
 } from "@/services/testing-service";
 
-import { RunOutcome } from "./RunOutcome";
+import { Explanation, RunOutcome } from "./RunOutcome";
 
 const run = (fields: Partial<TestRunOverview> = {}): TestRunOverview => ({
   id: "run-1",
@@ -70,7 +71,7 @@ describe("how the steps of a run ended", () => {
 
     expect(outcome(run(), steps)).toEqual([
       "499 succeeded, 1 failed, 1 skipped, of 501 steps",
-      "First failed step: 437 of 501, Submit order (click): Element not found",
+      "First failed step: 437 of 501, Submit order (Click): Element not found",
     ]);
   });
 
@@ -85,7 +86,7 @@ describe("how the steps of a run ended", () => {
 
     expect(outcome(run({ status: "running" }), steps)).toEqual([
       "0 succeeded, 2 failed, 1 skipped, 1 image search found nothing, 1 pending, of 5 steps",
-      "First failed step: 3 of 5, Pay (click). No reason was recorded.",
+      "First failed step: 3 of 5, Pay (Click). No reason was recorded.",
     ]);
   });
 
@@ -100,7 +101,7 @@ describe("how the steps of a run ended", () => {
 
     expect(outcome(run(), steps)).toEqual([
       "1 succeeded, 1 failed, of 2 steps",
-      "First failed step: 2 of 2, Find banner (find). No reason was recorded.",
+      "First failed step: 2 of 2, Find banner (Find). No reason was recorded.",
     ]);
   });
 
@@ -119,7 +120,7 @@ describe("how the steps of a run ended", () => {
 
     expect(outcome(stopped, steps)).toEqual([
       "0 succeeded, 1 failed, of 1 step",
-      "First failed step: 1 of 1, Pay (click): No button",
+      "First failed step: 1 of 1, Pay (Click): No button",
       "The run stopped with: The window was closed",
     ]);
     expect(outcome(stopped)).toEqual([
@@ -137,7 +138,7 @@ describe("how the steps of a run ended", () => {
 
     expect(outcome(stopped, steps)).toEqual([
       "0 succeeded, 1 failed, of 1 step",
-      "First failed step: 1 of 1, Pay (click). No reason was recorded for it. The run stopped with: The window was closed",
+      "First failed step: 1 of 1, Pay (Click). No reason was recorded for it. The run stopped with: The window was closed",
     ]);
   });
 
@@ -183,13 +184,13 @@ describe.each(["failed", "timeout", "cancelled"] as const)(
 
       expect(outcome(stopped, [look, last])).toEqual([
         "1 succeeded, 0 failed, 1 image search found nothing, of 2 steps",
-        "No step is marked as failed. The last recorded step is 2, Open cart (click). The run stopped with: The application closed",
+        "No step is marked as failed. The last recorded step is 2, Open cart (Click). The run stopped with: The application closed",
       ]);
     });
 
     it("says that it recorded no reason", () => {
       expect(outcome(run({ status }), [last])[1]).toBe(
-        "No step is marked as failed. The last recorded step is 1, Open cart (click). No reason was recorded."
+        "No step is marked as failed. The last recorded step is 1, Open cart (Click). No reason was recorded."
       );
     });
 
@@ -287,5 +288,62 @@ describe("a long error", () => {
     );
 
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+});
+
+describe("a reason in a row of a list", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const TEXT = `First failed step: 4 of 4, ${"Save ".repeat(40)}(Click):`;
+  const REASON = `Could not post ${"x".repeat(1000)} the end`;
+  const showRow = () =>
+    render(<Explanation inRow text={TEXT} reason={REASON} />).container;
+
+  it("has nothing to open where all of it fits", () => {
+    const row = showRow();
+
+    expect(row).toHaveTextContent(`${TEXT} ${REASON}`);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("is cut by its width, whatever it holds, and can be opened", async () => {
+    textIsWiderThanItsPlace();
+    const row = showRow();
+    // No character is taken out: the browser decides what has room.
+    expect(row).toHaveTextContent(`${TEXT} ${REASON}`);
+    expect(row.querySelector("p")).toHaveClass("line-clamp-2");
+    // A long name leaves the second line to the reason.
+    expect(screen.getByText(TEXT)).toHaveClass("truncate");
+
+    await userEvent.click(screen.getByRole("button", { name: "Show more" }));
+
+    expect(row.querySelector("p")).not.toHaveClass("line-clamp-2");
+    expect(screen.getByText(TEXT)).not.toHaveClass("truncate");
+    await userEvent.click(screen.getByRole("button", { name: "Show less" }));
+    expect(row.querySelector("p")).toHaveClass("line-clamp-2");
+  });
+
+  it("can be opened as soon as its place becomes too narrow", () => {
+    let measure = () => {};
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          measure = callback;
+        }
+        observe() {}
+        disconnect() {}
+      }
+    );
+    showRow();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+
+    textIsWiderThanItsPlace();
+    act(() => measure());
+
+    expect(
+      screen.getByRole("button", { name: "Show more" })
+    ).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 });

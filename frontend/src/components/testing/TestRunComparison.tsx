@@ -21,6 +21,7 @@ import { RunStatusBadge } from "./RunStatusBadge";
 import {
   formatRunTime,
   formatStepCount,
+  formatStepKind,
   isGoing,
   plural,
   runVerdict,
@@ -166,7 +167,8 @@ function Steps({
             {plural(notReached.length, "step")}
             {isGoing(later.status) && " yet"}.{" "}
             {notReached.length === 1 ? "It is" : "The first of them is"} “
-            {firstMissing.action_name} ({firstMissing.action_type})”.
+            {firstMissing.action_name} (
+            {formatStepKind(firstMissing.action_type)})”.
           </p>
         )}
         {notCompared > 0 && (
@@ -201,7 +203,7 @@ function StepList({
     >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="min-w-0 break-words font-medium">
-          {step.action_name} ({step.action_type})
+          {step.action_name} ({formatStepKind(step.action_type)})
         </span>
         <span className="text-sm text-text-muted">
           step {number} of the later run

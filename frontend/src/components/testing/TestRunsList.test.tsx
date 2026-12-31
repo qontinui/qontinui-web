@@ -16,6 +16,7 @@ import {
   renderWithQueries,
   RUN_ID,
 } from "@/test/executionApiFixture";
+import { textIsWiderThanItsPlace } from "@/test/textWidth";
 
 const push = vi.hoisted(() => vi.fn());
 const toast = vi.hoisted(() => ({ error: vi.fn() }));
@@ -153,7 +154,7 @@ describe("the list of runs", () => {
     const run = await row("Order a book");
     expect(run.getByText("1 failed of 501")).toBeInTheDocument();
     expect(run.getByText("No button").closest("p")).toHaveTextContent(
-      "First failed step: 2 of 501, Pay (click): No button"
+      "First failed step: 2 of 501, Pay (Click): No button"
     );
     expect(run.getByText("Completed").className).toMatch(/red/);
   });
@@ -240,6 +241,7 @@ describe("the list of runs", () => {
 
   it("opens a run by a click on its row, but not on what the row holds", async () => {
     api.record({ status: "failed", error_message: "x".repeat(1000) });
+    textIsWiderThanItsPlace();
     showList();
     const run = await row("Order a book");
 

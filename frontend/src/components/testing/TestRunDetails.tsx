@@ -23,6 +23,7 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AlertTriangle } from "lucide-react";
 import { format } from "date-fns";
+import { DeficiencyBadges } from "./DeficiencyBadges";
 import { RunLoadFailure } from "./RunLoadFailure";
 import { RunOutcome } from "./RunOutcome";
 import { RunStatusBadge } from "./RunStatusBadge";
@@ -32,6 +33,7 @@ import { StillGoing } from "./StillGoing";
 import {
   formatCoverage,
   formatRunDuration,
+  formatStepKind,
   NO_STATE,
   runVerdict,
   STATE_EXPLANATION,
@@ -83,7 +85,7 @@ export function TestRunDetails({ runId }: TestRunDetailsProps) {
           <Tabs defaultValue="steps" className="w-full">
             <TabsList className="bg-surface-raised/50 border border-border-subtle/50">
               <TabsTrigger value="steps">Steps</TabsTrigger>
-              <TabsTrigger value="coverage">State Coverage</TabsTrigger>
+              <TabsTrigger value="states">States</TabsTrigger>
               <TabsTrigger value="deficiencies">Deficiencies</TabsTrigger>
             </TabsList>
 
@@ -93,9 +95,9 @@ export function TestRunDetails({ runId }: TestRunDetailsProps) {
               </Panel>
             </TabsContent>
 
-            <TabsContent value="coverage">
+            <TabsContent value="states">
               <Panel
-                title="State Coverage"
+                title="States"
                 description={STATE_EXPLANATION}
                 head={<CoverageHead run={run.data} steps={steps.data} />}
                 what="the steps"
@@ -256,7 +258,7 @@ function StepList({ steps }: { steps: TransitionResult[] }) {
                 {step.action_name}
               </span>
               <Badge variant="outline" className="text-xs">
-                {step.action_type}
+                {formatStepKind(step.action_type)}
               </Badge>
             </div>
             <div className="flex flex-wrap items-center gap-x-4 text-sm text-text-muted">
@@ -367,26 +369,14 @@ function DeficiencyRows({ deficiencies }: { deficiencies: Deficiency[] }) {
           key={deficiency.id}
           className="p-4 rounded-lg bg-surface-canvas/50 border border-red-500/30"
         >
-          <div className="flex items-start justify-between mb-3">
+          <div className="flex items-start justify-between gap-4 mb-3">
             <div className="flex items-center gap-2 min-w-0">
               <AlertTriangle className="w-5 h-5 shrink-0 text-red-400" />
               <span className="font-medium min-w-0 break-words">
                 {deficiency.title}
               </span>
             </div>
-            <Badge
-              className={
-                deficiency.severity === "critical"
-                  ? "bg-red-500/20 text-red-400 border-red-500/30"
-                  : deficiency.severity === "high"
-                    ? "bg-orange-500/20 text-orange-400 border-orange-500/30"
-                    : deficiency.severity === "medium"
-                      ? "bg-yellow-500/20 text-yellow-400 border-yellow-500/30"
-                      : "bg-blue-500/20 text-blue-400 border-blue-500/30"
-              }
-            >
-              {deficiency.severity}
-            </Badge>
+            <DeficiencyBadges deficiency={deficiency} />
           </div>
           <p className="text-sm text-text-muted mb-2 break-words">
             {deficiency.description}

@@ -2,19 +2,16 @@
 
 export const dynamic = "force-dynamic";
 
-import { useRouter, useParams } from "next/navigation";
-import { Button } from "@/components/ui/button";
+import { useParams } from "next/navigation";
 import { TestRunDetails } from "@/components/testing/TestRunDetails";
-import { ExportRunButton } from "@/components/testing/ExportRunButton";
+import { RunPageHeader } from "@/components/testing/RunPageHeader";
 import { useTestRunOverview } from "@/hooks/useTesting";
-import { ArrowLeft } from "lucide-react";
 
 /**
  * Not inside `RequireProject`: the run says which project it belongs to, and
  * the gate would hide why a run cannot be read.
  */
 export default function TestRunDetailPage() {
-  const router = useRouter();
   const params = useParams();
   const runId = params.id as string;
 
@@ -22,30 +19,16 @@ export default function TestRunDetailPage() {
 
   return (
     <div className="h-[calc(100vh-44px)] flex flex-col bg-background overflow-hidden">
-      <header className="flex items-center justify-between px-6 py-3 border-b border-border shrink-0">
-        <div className="flex items-center gap-3">
-          <Button
-            variant="ghost"
-            size="sm"
-            // Without a project in its address the list shows no run.
-            onClick={() =>
-              router.push(
-                run
-                  ? `/testing/runs?project=${encodeURIComponent(run.project_id)}`
-                  : "/testing/runs"
-              )
-            }
-            data-testid="testing-page-run-details-back-btn"
-          >
-            <ArrowLeft className="w-4 h-4 mr-1" />
-            Back
-          </Button>
-          <h1 className="text-lg font-semibold text-foreground">
-            Test Run Details
-          </h1>
-        </div>
-        {run && <ExportRunButton runId={runId} />}
-      </header>
+      <RunPageHeader
+        runId={runId}
+        run={run}
+        // Without a project in its address the list shows no run.
+        runsHref={
+          run
+            ? `/testing/runs?project=${encodeURIComponent(run.project_id)}`
+            : "/testing/runs"
+        }
+      />
 
       <main className="flex-1 overflow-y-auto p-6">
         <TestRunDetails runId={runId} />

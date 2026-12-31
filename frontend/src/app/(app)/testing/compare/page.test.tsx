@@ -150,7 +150,7 @@ describe("two runs alone in the address", () => {
 
     const [row, ...others] = await rowsOf("Broke");
     expect(others).toEqual([]);
-    expect(row).toHaveTextContent("Open cart (click)");
+    expect(row).toHaveTextContent("Open cart (Click)");
     expect(row).toHaveTextContent("No button");
     expect(row).not.toHaveTextContent("New in the later run");
     expect(
