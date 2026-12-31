@@ -384,15 +384,21 @@ async def test_the_session_list_says_when_nobody_received_the_query(
     assert answer == {"sessions": [], "runner_connected": False}
 
 
+@pytest.mark.parametrize("fault", ["cut off", "Redis is down"])
 async def test_the_session_list_says_when_the_query_failed(
     redis: StandInRedis,
     manager: RunnerWebSocketManager,
     monkeypatch: pytest.MonkeyPatch,
+    fault: str,
 ) -> None:
     manager.registry.register_runner(str(RUNNER), runner_socket())
-    manager._chat_relay._redis = MagicMock(
-        publish=AsyncMock(side_effect=ConnectionError("cut off"))
-    )
+    if fault == "cut off":
+        manager._chat_relay._redis = MagicMock(
+            publish=AsyncMock(side_effect=ConnectionError(fault))
+        )
+    else:
+        manager._chat_relay._redis = await RedisConfig.get_send_once_client()
+        redis.stop()
     monkeypatch.setattr(chat_sessions, "get_redis", AsyncMock())
     monkeypatch.setattr(
         chat_sessions, "get_runner_websocket_manager", AsyncMock(return_value=manager)
