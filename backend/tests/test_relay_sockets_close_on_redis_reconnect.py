@@ -28,7 +28,6 @@ from app.config.redis_config import RedisConfig
 from app.core import redis_pubsub
 from app.core.config import settings
 from app.services.runner import user_session_end
-from app.services.runner.remote_relay import end as relay_end
 from app.services.runner.remote_terminal_relay import RemoteTerminalRelay
 from app.services.runner_websocket_manager import RunnerWebSocketManager
 from tests._stand_in_redis import StandInRedis, stand_in_redis
@@ -149,13 +148,15 @@ async def runner_connects(
 
 @asynccontextmanager
 async def opened(kind: str) -> AsyncIterator[tuple[Client, asyncio.Task[None]]]:
-    client = Client()
-    endpoint: Any = (
-        runner_chat_ws.websocket_runner_chat_endpoint
-        if kind == "chat"
-        else runner_terminal_ws.websocket_runner_terminal_endpoint
-    )
-    running = asyncio.create_task(endpoint(client, RUNNER))
+    client: Any = Client()
+    if kind == "chat":
+        running = asyncio.create_task(
+            runner_chat_ws.websocket_runner_chat_endpoint(client, RUNNER)
+        )
+    else:
+        running = asyncio.create_task(
+            runner_terminal_ws.websocket_runner_terminal_endpoint(client, RUNNER)
+        )
     try:
         await until(lambda: "connected" in client.types(), "connected")
         yield client, running
@@ -296,13 +297,12 @@ END = {"type": "terminal_end", "session_id": "s", "request_id": "e"}
 async def test_the_close_waits_for_a_pending_end(
     redis: StandInRedis,
     manager: RunnerWebSocketManager,
-    monkeypatch: pytest.MonkeyPatch,
     outcome: str,
 ) -> None:
     """The runner's remote end asks once and never reconnects."""
-    if outcome == "expired":
-        monkeypatch.setattr(relay_end, "PENDING_END_TTL_SECONDS", 8)
     await runner_connects(redis, manager, runner_socket())
+    subscriber = await RedisConfig.get_subscriber_client()
+    subscriptions = subscriber.connection_pool._in_use_connections
 
     async with opened("terminal") as (client, running):
         await until(lambda: redis.subscriber_count(TERMINAL) == 1, "subscribed")
@@ -310,8 +310,10 @@ async def test_the_close_waits_for_a_pending_end(
         await until(lambda: len(user_session_end._pending) == 1, "the end is pending")
 
         await restart(redis)
-        await until(lambda: redis.subscriber_count(COMMANDS) == 1, "runner is back")
-        await asyncio.sleep(0.5)
+        # The phone's listener gives up its subscription once it is back. The
+        # runner's stays.
+        assert len(subscriptions) == 2
+        await until(lambda: len(subscriptions) == 1, "the phone's listener ended")
         assert client.closed is None, "closed before the end was settled"
 
         if outcome == "answered":
@@ -321,6 +323,9 @@ async def test_the_close_waits_for_a_pending_end(
                 USER.id,
                 MagicMock(refresh_ttl=AsyncMock(), get_websocket=lambda _: None),
             )
+        else:
+            [(key, entry)] = user_session_end._pending.items()
+            user_session_end._expire(key, entry)
         await until(lambda: client.closed is not None, "closed")
         await until(running.done, "the endpoint returned")
 
