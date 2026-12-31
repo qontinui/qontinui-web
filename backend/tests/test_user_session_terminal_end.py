@@ -22,6 +22,7 @@ from starlette.websockets import WebSocketDisconnect, WebSocketState
 from app.api.v1.endpoints import devices_ws, runner_terminal_ws
 from app.services.runner import user_session_end
 from app.services.runner.remote_relay.protocol import INPUT_FORWARD_RELAY_OWNED_KEYS
+from app.services.runner.runner_send import RunnerSend
 
 FIXTURE = json.loads(
     (
@@ -68,9 +69,11 @@ class _Manager:
     async def disconnect_mobile_terminal(self, *a: Any) -> None:
         pass
 
-    async def send_terminal(self, runner_id: Any, msg: dict[str, Any]) -> bool:
+    async def try_send_terminal(
+        self, runner_id: Any, msg: dict[str, Any]
+    ) -> RunnerSend:
         self.forwarded.append(msg)
-        return True
+        return RunnerSend.SENT
 
 
 def _patch(
@@ -207,14 +210,14 @@ async def test_terminal_ended_reaches_the_asking_socket_not_the_remote_relay(
         await devices_ws._route_device_message(other, device_id, "u", dm)
         publish.assert_awaited_once_with(device_id, other)
 
-    orig = manager.send_terminal
+    orig = manager.try_send_terminal
 
-    async def _send(runner_id: Any, msg: dict[str, Any]) -> bool:
-        ok = await orig(runner_id, msg)
+    async def _send(runner_id: Any, msg: dict[str, Any]) -> RunnerSend:
+        sent = await orig(runner_id, msg)
         await _answer_mid_flight()
-        return ok
+        return sent
 
-    manager.send_terminal = _send  # type: ignore[method-assign]
+    manager.try_send_terminal = _send  # type: ignore[method-assign]
     await _run(asker, device_id)
     assert {
         "type": "terminal_ended",
@@ -287,17 +290,39 @@ async def test_failed_send_releases_only_the_callers_entry():
 
 
 @pytest.mark.asyncio
-async def test_failed_send_releases_the_entry_end_to_end(monkeypatch):
+@pytest.mark.parametrize("sent", [s for s in RunnerSend if s.can_repeat])
+async def test_an_end_that_was_not_sent_releases_the_entry(monkeypatch, sent):
     manager = _patch(monkeypatch, owned=True)
 
-    async def _fail(_rid: Any, _msg: dict[str, Any]) -> bool:
-        return False
+    released = []
 
-    manager.send_terminal = _fail  # type: ignore[method-assign]
-    ws = _WS([{"type": "terminal_end", "session_id": "s", "request_id": "r"}])
+    class _Asker(_WS):
+        async def receive_json(self) -> dict[str, Any]:
+            released.append(user_session_end._pending == {})
+            return await super().receive_json()
+
+    manager.try_send_terminal = AsyncMock(return_value=sent)  # type: ignore[method-assign]
+    ws = _Asker([{"type": "terminal_end", "session_id": "s", "request_id": "r"}])
     await _run(ws)
-    assert user_session_end._pending == {}
-    assert ws.sent[-1]["message"] == "Runner is not connected."
+    assert released == [True, True], "released before the socket went away"
+    assert ws.sent[-1]["type"] == "error"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("sent", "message"),
+    [
+        (RunnerSend.NOT_CONNECTED, "Runner is not connected."),
+        (RunnerSend.REDIS_UNREACHABLE, "The runner cannot be reached right now."),
+        (RunnerSend.FAILED, "This may not have reached the runner."),
+    ],
+)
+async def test_the_phone_is_told_what_became_of_its_input(monkeypatch, sent, message):
+    manager = _patch(monkeypatch, owned=True)
+    manager.try_send_terminal = AsyncMock(return_value=sent)  # type: ignore[method-assign]
+    ws = _WS([{"type": "terminal_input", "terminal_id": "t", "data": "bHMK"}])
+    await _run(ws)
+    assert ws.sent[-1]["message"] == message
 
 
 @pytest.mark.asyncio

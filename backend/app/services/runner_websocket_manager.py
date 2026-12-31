@@ -803,6 +803,13 @@ class RunnerWebSocketManager:
         rid = _rid(runner_id)
         return await self._terminal_relay.send_terminal_to_runner(rid, message)
 
+    async def try_send_terminal(
+        self, runner_id: UUID | str, message: dict[str, Any]
+    ) -> RunnerSend:
+        """:meth:`send_terminal`, saying why a message was not sent."""
+        rid = _rid(runner_id)
+        return await self._terminal_relay.try_send_terminal_to_runner(rid, message)
+
     async def publish_command_response(
         self, runner_id: UUID | str, response: dict[str, Any]
     ) -> None:
