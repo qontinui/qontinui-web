@@ -1,8 +1,16 @@
 import { cleanup, render } from "@testing-library/react";
-import { StrictMode } from "react";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { useRouter } from "next/navigation";
+import { StrictMode, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useLeaveGuard } from "./use-leave-guard";
+import {
+  guardUnload,
+  leaveUnasked,
+  mayLeave,
+  useGuardedRouter,
+  useLeaveGuard,
+} from "./use-leave-guard";
 
 function Guarded({
   active,
@@ -281,4 +289,109 @@ describe("the leave guard with a dialog of the page's own", () => {
     await settle();
     expect(navigate).toHaveBeenCalledWith("/library?a=1#b");
   });
+});
+
+describe("the leave guard on a button's way out", () => {
+  const real = {
+    push: vi.fn(),
+    replace: vi.fn(),
+    back: vi.fn(),
+    forward: vi.fn(),
+    refresh: vi.fn(),
+    prefetch: vi.fn(),
+  } as unknown as NonNullable<React.ContextType<typeof AppRouterContext>>;
+  let router: ReturnType<typeof useRouter>;
+  /** The guarded router above, a button that uses it below. */
+  function Shell({ children }: { children: ReactNode }) {
+    return (
+      <AppRouterContext.Provider value={useGuardedRouter()}>
+        {children}
+      </AppRouterContext.Provider>
+    );
+  }
+  function Button() {
+    router = useRouter();
+    return null;
+  }
+  const show = (guarded: ReactNode) =>
+    render(
+      <AppRouterContext.Provider value={real}>
+        <Shell>
+          <Button />
+          {guarded}
+        </Shell>
+      </AppRouterContext.Provider>
+    );
+  beforeEach(() => {
+    vi.mocked(real.push).mockClear();
+    vi.mocked(real.replace).mockClear();
+  });
+
+  it.each(["push", "replace"] as const)("asks on %s", (way) => {
+    show(<Guarded active message="Unsaved." />);
+    confirm.mockReturnValue(false);
+    router[way]("/overview");
+    expect(confirm).toHaveBeenCalledWith("Unsaved.");
+    expect(real[way]).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    router[way]("/overview", { scroll: false });
+    expect(real[way]).toHaveBeenCalledWith("/overview", { scroll: false });
+  });
+
+  it("asks nothing without unsaved work, or on the page's own address", () => {
+    const { unmount } = show(<Guarded active={false} />);
+    router.push("/overview");
+    unmount();
+    show(<Guarded active />);
+    router.replace("/overview/team/edit?tab=2");
+    leaveUnasked(() => router.push("/login"));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(real.push).toHaveBeenCalledTimes(2);
+    expect(real.replace).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks in the page's own way, once", async () => {
+    const ask = vi.fn(async () => false);
+    const options = {
+      ask,
+      navigate: (href: string) => router.push(href),
+      staysHere: (url: URL) => url.pathname.startsWith("/overview/"),
+    };
+    function Page() {
+      useLeaveGuard(true, "Leave?", options);
+      return null;
+    }
+    show(<Page />);
+    router.push("/overview/team");
+    expect(ask).not.toHaveBeenCalled();
+    router.push("/build");
+    await vi.waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+    expect(real.push).toHaveBeenCalledTimes(1);
+    expect(await mayLeave()).toBe(false);
+
+    ask.mockResolvedValue(true);
+    router.push("/build");
+    await vi.waitFor(() =>
+      expect(real.push).toHaveBeenCalledWith("/build", undefined)
+    );
+    expect(ask).toHaveBeenCalledTimes(3);
+    expect(confirm).not.toHaveBeenCalled();
+  });
+});
+
+it("closing the tab and signing out ask on every page while edits wait elsewhere", async () => {
+  let unsaved = true;
+  guardUnload(() => unsaved);
+  const close = () => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  expect(close()).toBe(true);
+  confirm.mockReturnValue(false);
+  expect(await mayLeave()).toBe(false);
+  unsaved = false;
+  expect(close()).toBe(false);
+  expect(await mayLeave()).toBe(true);
+  expect(confirm).toHaveBeenCalledTimes(1);
 });

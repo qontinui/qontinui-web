@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useAuth } from "@/contexts/auth-context";
 import { useSidebar } from "@/contexts/sidebar-context";
+import { leaveUnasked, mayLeave } from "@/hooks/use-leave-guard";
 import { useProductMode } from "@/contexts/product-mode-context";
 import { toast } from "sonner";
 import { useSlotComponent } from "@/lib/extension-slots";
@@ -90,8 +91,9 @@ const UnifiedSidebarContent: React.FC<UnifiedSidebarProps> = ({
   } = useSidebarOrganizations();
 
   const handleLogout = useCallback(async () => {
-    logout();
-    router.push("/");
+    if (!(await mayLeave())) return;
+    void logout();
+    leaveUnasked(() => router.push("/"));
     toast.success("Logged out successfully");
   }, [logout, router]);
 

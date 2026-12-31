@@ -1,6 +1,6 @@
 /**
  * What the sync status of the automation builder says, as plain data: one save
- * line, and below it a notice for each thing that waits or needs an answer.
+ * line, and beside it a notice for what waits or needs an answer.
  */
 
 import type { LoadingState } from "@/lib/project";
@@ -67,6 +67,7 @@ export function describeSync({
   loading,
   localUnreadable,
   requestedProjectId,
+  onlyInThisTab,
   now,
 }: {
   status: SyncStatus;
@@ -75,6 +76,8 @@ export function describeSync({
   localUnreadable: boolean;
   /** The project the page was asked for, before the load of it starts. */
   requestedProjectId: string | null;
+  /** Whether no copy of the unsaved edits could be written. */
+  onlyInThisTab: boolean;
   now: Date;
 }): SyncView {
   if (loading === "saving-current") return { kind: "switching" };
@@ -113,7 +116,7 @@ export function describeSync({
           : kind === "offline"
             ? "wait-online"
             : "try-again",
-      kept: keptText(status.keptLocally),
+      kept: keptText(!onlyInThisTab),
     };
   }
   if (status.state === "saving") return { kind: "saving", text: "Saving…" };
@@ -126,65 +129,102 @@ export function describeSync({
   };
 }
 
-export function describeNotices(status: SyncStatus, now: Date): SyncNotice[] {
+/**
+ * The notices that are due now. They share one line with the save line, so one
+ * that can wait does so until the more urgent one is dealt with.
+ */
+export function describeNotices(
+  status: SyncStatus,
+  onlyInThisTab: boolean,
+  now: Date
+): SyncNotice[] {
   const { lock, dropped, updatedElsewhereAt } = status;
-  const inConflict = status.state === "conflict";
-  const notices: SyncNotice[] = [];
+  const kept = (text: string) => (onlyInThisTab ? keptText(false) : text);
   if (lock) {
     const what =
       lock.operation === "import_states"
         ? "An import is running"
-        : "Another change to this project is running";
+        : "Another change is running";
+    return [
+      {
+        id: "lock",
+        text:
+          `${what} until about ${savedTime(lock.expiresAt, now)}. ` +
+          kept(
+            "Your edits are kept. They are saved when it ends, or you are asked."
+          ),
+        problem: true,
+        actions: [],
+      },
+    ];
+  }
+  if (status.state === "conflict") {
+    return [
+      {
+        id: "conflict",
+        problem: true,
+        ...(status.unownedWork
+          ? {
+              text: "This computer has work saved under this project's name.",
+              actions: [
+                { action: "keep-mine", label: "Use it" },
+                { action: "load-other", label: "Keep the server's version" },
+              ],
+            }
+          : {
+              text: `Changed elsewhere. ${kept("The version you do not choose is kept.")}`,
+              actions: [
+                { action: "keep-mine", label: "Keep mine" },
+                { action: "load-other", label: "Load the other version" },
+              ],
+            }),
+      },
+    ];
+  }
+  if (status.failure && status.hasUnsavedEdits) {
+    if (status.failure.kind !== "locked") return [];
+    return [
+      {
+        id: "locked",
+        text: `Someone else has locked this project. ${kept("Your edits are kept.")}`,
+        problem: true,
+        actions: [{ action: "try-again", label: "Try again" }],
+      },
+    ];
+  }
+  if (status.reloadFailed) {
+    return [
+      {
+        id: "reload-failed",
+        text: "Changed elsewhere. The newer version could not be loaded.",
+        problem: true,
+        actions: [{ action: "check-again", label: "Try again" }],
+      },
+    ];
+  }
+  if (status.leftoverWork) {
+    return [
+      {
+        id: "leftover",
+        text: "Another tab left unsaved work in this project.",
+        problem: false,
+        actions: [
+          { action: "use-leftover", label: "Use it" },
+          { action: "keep-current", label: "Keep the current version" },
+        ],
+      },
+    ];
+  }
+  const notices: SyncNotice[] = [];
+  if (updatedElsewhereAt) {
     notices.push({
-      id: "lock",
-      text:
-        `${what}, expected to end by ${savedTime(lock.expiresAt, now)}. ` +
-        "Your edits are kept and will be saved, or you will be asked, when it ends.",
-      problem: true,
+      id: "updated",
+      text: `Updated: changed elsewhere at ${savedTime(updatedElsewhereAt, now)}`,
+      problem: false,
       actions: [],
     });
-  } else if (status.failure?.kind === "locked" && status.hasUnsavedEdits) {
-    notices.push({
-      id: "locked",
-      text: "Someone else has locked this project. Your edits are kept.",
-      problem: true,
-      actions: [{ action: "try-again", label: "Try again" }],
-    });
   }
-  // The choice has to wait for a lock: neither version can be saved now.
-  if (inConflict && !lock) {
-    notices.push({
-      id: "conflict",
-      problem: true,
-      ...(status.unownedWork
-        ? {
-            text: "This computer has work saved under this project's name.",
-            actions: [
-              { action: "keep-mine", label: "Use it" },
-              { action: "load-other", label: "Keep the server's version" },
-            ],
-          }
-        : {
-            text: "This project changed elsewhere. The version you do not choose is kept on this computer.",
-            actions: [
-              { action: "keep-mine", label: "Keep mine" },
-              { action: "load-other", label: "Load the other version" },
-            ],
-          }),
-    });
-  }
-  if (status.leftoverWork && !inConflict && !lock) {
-    notices.push({
-      id: "leftover",
-      text: "Another tab left unsaved work in this project.",
-      problem: false,
-      actions: [
-        { action: "use-leftover", label: "Use it" },
-        { action: "keep-current", label: "Keep the current version" },
-      ],
-    });
-  }
-  if (dropped && !inConflict && !lock) {
+  if (dropped) {
     notices.push({
       id: "dropped",
       text: `${dropped.whose === "mine" ? "Your" : "The other"} version is kept on this computer.`,
@@ -193,22 +233,6 @@ export function describeNotices(status: SyncStatus, now: Date): SyncNotice[] {
         { action: "restore", label: "Restore" },
         { action: "delete-kept", label: "Delete it" },
       ],
-    });
-  }
-  if (updatedElsewhereAt) {
-    notices.push({
-      id: "updated",
-      text: `Updated: this project changed elsewhere at ${savedTime(updatedElsewhereAt, now)}`,
-      problem: false,
-      actions: [],
-    });
-  }
-  if (status.reloadFailed && !inConflict && !lock) {
-    notices.push({
-      id: "reload-failed",
-      text: "This project changed elsewhere. The newer version could not be loaded.",
-      problem: true,
-      actions: [{ action: "check-again", label: "Try again" }],
     });
   }
   return notices;

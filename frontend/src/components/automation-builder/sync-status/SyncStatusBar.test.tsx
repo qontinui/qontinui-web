@@ -27,6 +27,7 @@ const h = vi.hoisted(() => ({
     keepLocalEdits: vi.fn(),
     loadServerVersion: vi.fn(),
     restoreDropped: vi.fn(),
+    countDropped: vi.fn(),
     deleteDropped: vi.fn(),
     useLeftover: vi.fn(),
     declineLeftover: vi.fn(),
@@ -97,6 +98,11 @@ const seen = () => {
   copy.querySelector('[role="status"]')?.remove();
   return copy.textContent;
 };
+/** Let the time pass after which a missing copy is said. */
+const waitForCopy = () =>
+  act(async () => {
+    vi.advanceTimersByTime(1_000);
+  });
 const heard = () => screen.getByRole("status").textContent;
 const button = (name: string) => screen.getByRole("button", { name });
 
@@ -234,15 +240,22 @@ describe("when a save failed", () => {
       failure("signed_out", "you are signed out"),
       "Not saved: you are signed out.Sign in",
     ],
-  ])("says why, what helps, and whether the edits are safe", (status, text) => {
-    render(<SyncStatusBar />);
-    set({ ...status, keptLocally: true });
-    expect(seen()).toBe(text + "Your changes are kept on this computer.");
-    set({ keptLocally: false });
-    expect(seen()).toBe(
-      text + "These changes are only in this tab. Keep it open."
-    );
-  });
+  ])(
+    "says why, what helps, and whether the edits are safe",
+    async (status, text) => {
+      vi.useFakeTimers({ now: new Date(2026, 11, 31, 18, 0) });
+      render(<SyncStatusBar />);
+      set({ ...status, keptLocally: true });
+      expect(seen()).toBe(text + "Your changes are kept on this computer.");
+      // Every edit is without a copy for a moment.
+      set({ keptLocally: false });
+      expect(seen()).toBe(text + "Your changes are kept on this computer.");
+      await waitForCopy();
+      expect(seen()).toBe(
+        text + "These changes are only in this tab. Keep it open."
+      );
+    }
+  );
 
   it("Try again saves", () => {
     render(<SyncStatusBar />);
@@ -293,8 +306,7 @@ describe("when a save failed", () => {
 
 describe("a conflict", () => {
   const conflict = { state: "conflict", hasUnsavedEdits: true } as const;
-  const CONFLICT =
-    "This project changed elsewhere. The version you do not choose is kept on this computer.";
+  const CONFLICT = "Changed elsewhere. The version you do not choose is kept.";
 
   it("shows the choice, and never Saved", () => {
     render(<SyncStatusBar />);
@@ -353,9 +365,20 @@ describe("a conflict", () => {
     );
   });
 
-  it("warns when the edits are only in this tab", () => {
+  it("does not go on about a change that was heard of before", () => {
+    render(<SyncStatusBar />);
+    set({ ...conflict, updatedElsewhereAt: SAVED_AT });
+    expect(seen()).toBe(
+      `Not saved yet${CONFLICT}Keep mineLoad the other version`
+    );
+  });
+
+  it("warns when the edits are only in this tab", async () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 31, 18, 0) });
     render(<SyncStatusBar />);
     set({ ...conflict, keptLocally: false });
+    expect(seen()).not.toContain("only in this tab");
+    await waitForCopy();
     expect(seen()).toContain("These changes are only in this tab.");
   });
 
@@ -388,12 +411,29 @@ describe("a conflict", () => {
     fireEvent.click(button("Restore"));
     await waitFor(() => expect(h.toast).toHaveBeenCalledTimes(1));
     expect(h.sync.restoreDropped).toHaveBeenCalledTimes(1);
+  });
 
+  it.each([
+    [1, "Delete it", "1 version of “My project” is kept on this computer."],
+    [3, "Delete all 3", "3 versions of “My project” are kept on this computer"],
+  ])("Delete it asks first: %i kept", async (count, label, text) => {
+    render(<SyncStatusBar />);
+    set({ dropped: { id: "d", whose: "mine" } });
+    h.sync.countDropped.mockResolvedValue({ upTo: "d", count });
     h.sync.deleteDropped.mockResolvedValue(true);
-    await waitFor(() => expect(button("Delete it")).toBeEnabled());
     fireEvent.click(button("Delete it"));
-    await waitFor(() => expect(h.sync.deleteDropped).toHaveBeenCalledTimes(1));
-    expect(h.toast).toHaveBeenCalledTimes(1);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain(text);
+    expect(dialog.textContent).toContain("This cannot be undone.");
+    fireEvent.click(button("Cancel"));
+    await waitFor(() => expect(button("Delete it")).toBeEnabled());
+    expect(h.sync.deleteDropped).not.toHaveBeenCalled();
+
+    fireEvent.click(button("Delete it"));
+    await screen.findByRole("alertdialog");
+    fireEvent.click(button(label));
+    await waitFor(() => expect(h.sync.deleteDropped).toHaveBeenCalledWith("d"));
+    expect(h.toast).not.toHaveBeenCalled();
   });
 });
 
@@ -441,7 +481,27 @@ describe("a lock", () => {
     lock: { operation, expiresAt: new Date(2026, 11, 31, 18, 40) },
   });
   const KEPT =
-    ", expected to end by 18:40. Your edits are kept and will be saved, or you will be asked, when it ends.";
+    " until about 18:40. Your edits are kept. They are saved when it ends, or you are asked.";
+
+  it("says once, and not for a moment only, that no copy is kept", async () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 31, 18, 0) });
+    render(<SyncStatusBar />);
+    set({ ...lock("import_states"), hasUnsavedEdits: true });
+    for (let edit = 0; edit < 5; edit++) {
+      set({ keptLocally: false });
+      await act(async () => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(seen()).toBe(`Not saved yetAn import is running${KEPT}`);
+      set({ keptLocally: true });
+    }
+    set({ keptLocally: false });
+    await waitForCopy();
+    expect(seen()).toBe(
+      "Not saved yetAn import is running until about 18:40. " +
+        "These changes are only in this tab. Keep it open."
+    );
+  });
 
   it("says what is running and until when, and hides what must wait", () => {
     render(<SyncStatusBar />);
@@ -453,9 +513,7 @@ describe("a lock", () => {
       failure("server", "the server had a problem"),
     ]) {
       set({ ...waiting, ...lock("restore_version") });
-      expect(seen()).toBe(
-        `Not saved yetAnother change to this project is running${KEPT}`
-      );
+      expect(seen()).toBe(`Not saved yetAnother change is running${KEPT}`);
     }
   });
 
@@ -475,7 +533,7 @@ describe("a version made elsewhere", () => {
   it("says when it was loaded", () => {
     render(<SyncStatusBar />);
     set({ updatedElsewhereAt: SAVED_AT });
-    const text = "Updated: this project changed elsewhere at 14:32";
+    const text = "Updated: changed elsewhere at 14:32";
     expect(seen()).toBe(`Saved 14:32${text}`);
     expect(heard()).toBe(text);
   });
@@ -484,7 +542,7 @@ describe("a version made elsewhere", () => {
     render(<SyncStatusBar />);
     set({ reloadFailed: true });
     expect(seen()).toBe(
-      "Saved 14:32This project changed elsewhere. The newer version could not be loaded.Try again"
+      "Saved 14:32Changed elsewhere. The newer version could not be loaded.Try again"
     );
     fireEvent.click(button("Try again"));
     expect(h.sync.checkVersion).toHaveBeenCalledTimes(1);

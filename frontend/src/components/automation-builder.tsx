@@ -26,7 +26,13 @@ import { Button } from "@/components/ui/button";
  *
  * Single Responsibility: Render the project name header with edit functionality.
  */
-function ProjectHeader({ projectId }: { projectId: string | null }) {
+function ProjectHeader({
+  projectId,
+  failed,
+}: {
+  projectId: string | null;
+  failed: boolean;
+}) {
   const { projectName } = useAutomation();
 
   const {
@@ -39,6 +45,17 @@ function ProjectHeader({ projectId }: { projectId: string | null }) {
     setEditedName,
     handleKeyDown,
   } = useProjectNameEditor({ projectId });
+
+  // The store has no name then, or that of the project before.
+  if (failed) {
+    return (
+      <div className="px-6 py-4 border-b border-border-default">
+        <h1 className="text-xl font-semibold text-text-muted">
+          Project not loaded
+        </h1>
+      </div>
+    );
+  }
 
   return (
     <div className="flex items-center justify-between px-6 py-4 border-b border-border-default">
@@ -118,7 +135,7 @@ function LoadingOverlay() {
  */
 function AutomationBuilderContent() {
   // Project loading from URL
-  const { projectId, isLoading, error } = useProjectLoader();
+  const { projectId, isLoading, error, loadingContext } = useProjectLoader();
 
   projectLogger.debug("AutomationBuilder", "Render", {
     projectId,
@@ -132,7 +149,10 @@ function AutomationBuilderContent() {
       {isLoading && <LoadingOverlay />}
 
       {/* Project Name Header */}
-      <ProjectHeader projectId={projectId} />
+      <ProjectHeader
+        projectId={projectId}
+        failed={loadingContext.state === "error"}
+      />
 
       {/* Workflow Editor */}
       <div className="flex-1 min-h-0">

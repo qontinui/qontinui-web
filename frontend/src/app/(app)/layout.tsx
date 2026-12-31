@@ -1,6 +1,7 @@
 "use client";
 
 import React, { Suspense, useEffect } from "react";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import nextDynamic from "next/dynamic";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
@@ -23,6 +24,7 @@ import { MobileTopBar } from "@/components/navigation/MobileTopBar";
 // The modules, not the barrel: the shell is on every authenticated page.
 import { OperatorOnly } from "@/components/presentation/OperatorOnly";
 import { PresentationShell } from "@/components/presentation/PresentationShell";
+import { useGuardedRouter } from "@/hooks/use-leave-guard";
 import { cn } from "@/lib/utils";
 
 // Dynamic imports with ssr:false to avoid hydration mismatches
@@ -238,6 +240,15 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** Every page and menu below asks before it leaves unsaved work. */
+function GuardedNavigation({ children }: { children: React.ReactNode }) {
+  return (
+    <AppRouterContext.Provider value={useGuardedRouter()}>
+      {children}
+    </AppRouterContext.Provider>
+  );
+}
+
 export default function AppLayout({
   children,
 }: Readonly<{
@@ -245,24 +256,25 @@ export default function AppLayout({
 }>) {
   return (
     <AppAuthGate>
-      {/* Providers the composed cloud build contributes, mounted around the
+      <GuardedNavigation>
+        {/* Providers the composed cloud build contributes, mounted around the
           whole authenticated tree. No-op in OSS-only builds. This sits OUTSIDE
           the OSS `OrganizationProvider` because the two supply DIFFERENT
           context objects — cloud-control's components read cloud-control's
           context, OSS components read the stub — and both must be present in a
           composed build. See `components/CloudProviders.tsx`. */}
-      <CloudProviders>
-        <OrganizationProvider>
-          <RealtimeConnectionsProvider>
-            <ActiveRunnerProvider>
-              <TenantProvider>
-                <SidebarProvider>
-                  <ProductModeProvider>
-                    <AdvancedAutomationProvider>
-                      <AutomationProvider>
-                        <TabStateProvider>
-                          <AppInitializer>
-                            {/* Radix Tooltip.Root (our `Tooltip`) throws
+        <CloudProviders>
+          <OrganizationProvider>
+            <RealtimeConnectionsProvider>
+              <ActiveRunnerProvider>
+                <TenantProvider>
+                  <SidebarProvider>
+                    <ProductModeProvider>
+                      <AdvancedAutomationProvider>
+                        <AutomationProvider>
+                          <TabStateProvider>
+                            <AppInitializer>
+                              {/* Radix Tooltip.Root (our `Tooltip`) throws
                           "must be used within TooltipProvider" at render under
                           @radix-ui/react-tooltip's Provider invariant. Mount a
                           single app-shell-level provider so every authenticated
@@ -270,27 +282,30 @@ export default function AppLayout({
                           renders a Tooltip without its own local provider (e.g.
                           /operations via CiRepoStrip/FleetOverview) crashes
                           into the ErrorBoundary and shows no content. */}
-                            <TooltipProvider>
-                              {/* The presentation lens's mode for the whole
+                              <TooltipProvider>
+                                {/* The presentation lens's mode for the whole
                                   shell, enabled on a lens-tree route, so the
                                   sidebar beside a lens page is in the page's
                                   mode (plan
                                   2026-10-23-console-presentation-spaces). */}
-                              <PresentationShell>
-                                <AppLayoutContent>{children}</AppLayoutContent>
-                              </PresentationShell>
-                            </TooltipProvider>
-                          </AppInitializer>
-                        </TabStateProvider>
-                      </AutomationProvider>
-                    </AdvancedAutomationProvider>
-                  </ProductModeProvider>
-                </SidebarProvider>
-              </TenantProvider>
-            </ActiveRunnerProvider>
-          </RealtimeConnectionsProvider>
-        </OrganizationProvider>
-      </CloudProviders>
+                                <PresentationShell>
+                                  <AppLayoutContent>
+                                    {children}
+                                  </AppLayoutContent>
+                                </PresentationShell>
+                              </TooltipProvider>
+                            </AppInitializer>
+                          </TabStateProvider>
+                        </AutomationProvider>
+                      </AdvancedAutomationProvider>
+                    </ProductModeProvider>
+                  </SidebarProvider>
+                </TenantProvider>
+              </ActiveRunnerProvider>
+            </RealtimeConnectionsProvider>
+          </OrganizationProvider>
+        </CloudProviders>
+      </GuardedNavigation>
     </AppAuthGate>
   );
 }

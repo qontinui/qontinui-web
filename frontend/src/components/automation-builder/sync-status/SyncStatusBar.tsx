@@ -19,7 +19,11 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { useLeaveGuard } from "@/hooks/use-leave-guard";
+import {
+  guardUnload,
+  leaveUnasked,
+  useLeaveGuard,
+} from "@/hooks/use-leave-guard";
 import { getProjectLoader, type LoadingContext } from "@/lib/project";
 import {
   syncCoordinator,
@@ -39,8 +43,18 @@ import {
 
 const BUILDER_PATH = "/automation-builder";
 
-const ROW = "flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1 px-6 py-1";
-const PROBLEM = "bg-warning/10 text-foreground";
+// The edits outlive this page: they are tried again on the next one too.
+// "Sign in" has asked already.
+guardUnload(
+  () =>
+    syncCoordinator.hasUnsavedEdits() && window.location.pathname !== "/login"
+);
+
+const GROUP = "flex flex-wrap items-center gap-x-3 gap-y-1";
+
+/** How long no copy may be on the disk before it is said. One is written within
+ *  a moment of an edit. */
+const COPY_DUE_MS = 1_000;
 
 /** How long leaving waits for a running save before it asks. */
 const SAVE_BEFORE_ASKING_MS = 3_000;
@@ -121,6 +135,20 @@ function sayThatItFailed(choice: Choice): void {
   }
 }
 
+/** Whether it has been so for that long. */
+function useLasting(is: boolean, ms: number): boolean {
+  const [lasting, setLasting] = useState(false);
+  useEffect(() => {
+    if (!is) return;
+    const timer = setTimeout(() => setLasting(true), ms);
+    return () => {
+      clearTimeout(timer);
+      setLasting(false);
+    };
+  }, [is, ms]);
+  return is && lasting;
+}
+
 /** What a screen reader hears: a failure, each notice, and the end of trouble. */
 function useAnnouncement(view: SyncView, notices: SyncNotice[]): string {
   const [announcement, setAnnouncement] = useState("");
@@ -160,24 +188,30 @@ export function SyncStatusBar() {
   const projectName = useAutomationStore((state) => state.projectName);
   const storeProjectId = useAutomationStore((state) => state.projectId);
 
+  const noCopy = status.hasUnsavedEdits && !status.keptLocally;
+  const noCopyForLong = useLasting(noCopy, COPY_DUE_MS);
+  const onlyInThisTab = noCopy && (status.storageRefused || noCopyForLong);
+
   const now = new Date();
   const view = describeSync({
     status,
     loading: loading.state,
     localUnreadable: loading.localUnreadable,
     requestedProjectId: searchParams?.get("project") ?? storeProjectId,
+    onlyInThisTab,
     now,
   });
-  const notices = status.projectId === null ? [] : describeNotices(status, now);
+  const notices =
+    status.projectId === null
+      ? []
+      : describeNotices(status, onlyInThisTab, now);
   const announcement = useAnnouncement(view, notices);
-  // A copy is written within a moment of an edit, so this is said only where
-  // the save will not follow just as soon, or no copy ever can. A failed save
-  // says it by itself.
-  const onlyInThisTab =
-    status.hasUnsavedEdits &&
-    !status.keptLocally &&
+  const hasProblem = isProblem(view) || notices.some(({ problem }) => problem);
+  // A failed save and the notices say it by themselves.
+  const warnOfNoCopy =
+    onlyInThisTab &&
     view.kind !== "failed" &&
-    (status.storageRefused || notices.some(({ problem }) => problem));
+    (notices.length === 0 || status.unownedWork);
 
   const [busy, setBusy] = useState(false);
   const run = async (action: () => Promise<unknown>) => {
@@ -227,7 +261,7 @@ export function SyncStatusBar() {
     if (!(await syncCoordinator.keepLocally()) && !(await askToLeave())) return;
     const query = searchParams?.toString();
     const here = `${pathname ?? BUILDER_PATH}${query ? `?${query}` : ""}`;
-    router.push(`/login?next=${encodeURIComponent(here)}`);
+    leaveUnasked(() => router.push(`/login?next=${encodeURIComponent(here)}`));
   };
 
   // Kept while the dialog closes, so that its words stay until it is gone.
@@ -245,14 +279,27 @@ export function SyncStatusBar() {
     }
   };
   const [confirmingServer, setConfirmingServer] = useState(false);
-  const deleteKept = async () => {
-    if (await syncCoordinator.deleteDropped()) return;
+  // What "Delete it" would delete. It stays while the dialog closes.
+  const [toDelete, setToDelete] = useState({ upTo: "", count: 1 });
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const sayNotDeleted = () =>
     toast.error("The kept version could not be deleted");
+  const askToDelete = async () => {
+    const kept = await syncCoordinator.countDropped();
+    if (!kept) {
+      sayNotDeleted();
+      return;
+    }
+    setToDelete(kept);
+    setConfirmingDelete(true);
+  };
+  const deleteKept = async () => {
+    if (!(await syncCoordinator.deleteDropped(toDelete.upTo))) sayNotDeleted();
   };
   const act = (action: NoticeAction) => {
     if (action === "try-again") return syncCoordinator.saveNow();
     if (action === "check-again") return syncCoordinator.checkVersion();
-    if (action === "delete-kept") return deleteKept();
+    if (action === "delete-kept") return askToDelete();
     return choose(action);
   };
 
@@ -263,24 +310,28 @@ export function SyncStatusBar() {
     <div
       data-ui-bridge-id="automation-builder-sync-status"
       data-sync-state={view.kind}
-      className="shrink-0 border-b border-border-default text-sm text-text-muted"
+      // One line for all of it, so that the page below does not move.
+      className={cn(
+        GROUP,
+        "min-h-10 shrink-0 border-b border-border-default px-6 py-1 text-sm text-text-muted",
+        hasProblem && "bg-warning/10 text-foreground"
+      )}
     >
-      <div className={cn(ROW, isProblem(view) && PROBLEM)}>
+      <div className={GROUP}>
         {showName && (
-          <span className="max-w-xs truncate font-medium text-foreground">
+          <span className="max-w-32 truncate font-medium text-foreground">
             {projectName}
           </span>
         )}
         <span data-ui-bridge-id="automation-builder-sync-status-text">
           {lineText(view)}
         </span>
-        {onlyInThisTab && <span>{keptText(false)}</span>}
+        {warnOfNoCopy && <span>{keptText(false)}</span>}
 
         {view.kind === "load-failed" && loading.projectId && (
           <Button
             size="sm"
-            variant="outline"
-            className="h-6"
+            className="h-7"
             data-ui-bridge-id="automation-builder-sync-status-load-again"
             onClick={() =>
               void loader.load(loading.projectId!, { force: true })
@@ -292,8 +343,7 @@ export function SyncStatusBar() {
         {view.kind === "load-failed" && view.canOpenServer && (
           <Button
             size="sm"
-            variant="outline"
-            className="h-6"
+            className="h-7"
             data-ui-bridge-id="automation-builder-sync-status-open-server"
             onClick={() => setConfirmingServer(true)}
           >
@@ -306,8 +356,7 @@ export function SyncStatusBar() {
             {view.action === "sign-in" && (
               <Button
                 size="sm"
-                variant="outline"
-                className="h-6"
+                className="h-7"
                 data-ui-bridge-id="automation-builder-sync-status-sign-in"
                 onClick={() => void signIn()}
               >
@@ -320,8 +369,7 @@ export function SyncStatusBar() {
             {view.action === "try-again" && (
               <Button
                 size="sm"
-                variant="outline"
-                className="h-6"
+                className="h-7"
                 disabled={busy || status.state === "saving"}
                 data-ui-bridge-id="automation-builder-sync-status-try-again"
                 onClick={() => void run(() => syncCoordinator.saveNow())}
@@ -338,15 +386,15 @@ export function SyncStatusBar() {
         <div
           key={id}
           data-ui-bridge-id={`automation-builder-sync-status-${id}`}
-          className={cn(ROW, problem && PROBLEM)}
+          className={GROUP}
         >
           <span>{text}</span>
           {actions.map(({ action, label }) => (
             <Button
               key={action}
               size="sm"
-              variant="outline"
-              className="h-6"
+              variant={problem ? "default" : "outline"}
+              className="h-7"
               disabled={busy || status.state === "saving"}
               data-ui-bridge-id={`automation-builder-sync-status-${action}`}
               onClick={() => void run(() => act(action))}
@@ -382,6 +430,32 @@ export function SyncStatusBar() {
               }}
             >
               Open the server&apos;s version
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={confirmingDelete} onOpenChange={setConfirmingDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {toDelete.count === 1
+                ? "Delete the kept version?"
+                : `Delete ${toDelete.count} kept versions?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {toDelete.count === 1
+                ? `1 version of “${projectName}” is kept on this computer.`
+                : `${toDelete.count} versions of “${projectName}” are kept on this computer, all from choices you made earlier.`}{" "}
+              This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void run(deleteKept)}>
+              {toDelete.count === 1
+                ? "Delete it"
+                : `Delete all ${toDelete.count}`}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

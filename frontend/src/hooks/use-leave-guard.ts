@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useContext, useEffect, useMemo, useRef } from "react";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 
 /**
  * Warn before the page is left with unsaved work, by every route a reader
@@ -9,6 +10,8 @@ import { useEffect, useRef } from "react";
  * - close/reload — the browser's own prompt (it writes its own words);
  * - an in-app link — a confirm, since the App Router never unloads the page
  *   and so the browser does not prompt;
+ * - `router.push` and `router.replace`, from a button or a menu — the same
+ *   confirm, from the router that `useGuardedRouter` gives the app's tree;
  * - the browser's back button — a `popstate` cannot be cancelled, so while
  *   any guard is armed the page sits one history entry deep (a copy of the
  *   current entry, marked as ours). Back lands on the page's own entry, the
@@ -85,6 +88,8 @@ let guardedHref: string | null = null;
 let leaving = false;
 /** Set while a page's own dialog is open, so it opens once. */
 let asking = false;
+/** Set while `leaveUnasked` runs. */
+let unasked = false;
 
 /** Ask through the page's dialog, then leave by `leave`. */
 async function askThenLeave(ask: () => Promise<boolean>, leave: () => void) {
@@ -125,6 +130,87 @@ function pushGuardEntry() {
     window.location.href
   );
   guardedHref = window.location.href;
+}
+
+/** Go somewhere without a question: it was asked, or nothing is lost. */
+export function leaveUnasked(leave: () => void) {
+  const before = unasked;
+  unasked = true;
+  try {
+    leave();
+  } finally {
+    unasked = before;
+  }
+}
+
+/** Ask, for a way out that is not a trip to another page, such as signing out.
+ *  True at once when nothing is unsaved. */
+export async function mayLeave(): Promise<boolean> {
+  const guard = armed();
+  let leave = false;
+  if (!guard) {
+    if (!isUnsavedElsewhere()) return true;
+    leave = window.confirm("Some of your changes are not saved. Go on?");
+  } else if (guard.options) {
+    await askThenLeave(guard.options.ask, () => {
+      leave = true;
+    });
+  } else {
+    leave = window.confirm(guard.message);
+  }
+  if (leave) startLeaving();
+  return leave;
+}
+
+/** Whether something unsaved stays behind although its page is left. */
+const unsavedElsewhere = new Set<() => boolean>();
+const isUnsavedElsewhere = () =>
+  [...unsavedElsewhere].some((unsaved) => unsaved());
+
+/** Ask before the tab is closed or reloaded while `unsaved` holds, on whatever
+ *  page of the app that is, from now on. */
+export function guardUnload(unsaved: () => boolean) {
+  if (typeof window === "undefined") return;
+  if (unsavedElsewhere.size === 0) {
+    window.addEventListener("beforeunload", (event) => {
+      if (isUnsavedElsewhere()) askToUnload(event);
+    });
+  }
+  unsavedElsewhere.add(unsaved);
+}
+
+/** The router for everything a page's guard has to hear of. */
+export function useGuardedRouter() {
+  const router = useContext(AppRouterContext);
+  return useMemo(() => {
+    if (!router) return router;
+    const guarded =
+      (go: typeof router.push): typeof router.push =>
+      (href, options) => {
+        const guard = unasked ? undefined : armed();
+        const url = new URL(href, window.location.href);
+        if (
+          !guard ||
+          // The page's own address, whatever it writes into it
+          (url.origin === window.location.origin &&
+            (url.pathname === window.location.pathname ||
+              guard.options?.staysHere?.(url)))
+        ) {
+          go(href, options);
+        } else if (guard.options) {
+          void askThenLeave(guard.options.ask, () =>
+            leaveUnasked(() => go(href, options))
+          );
+        } else if (window.confirm(guard.message)) {
+          go(href, options);
+        }
+      };
+    return {
+      ...router,
+      push: guarded(router.push),
+      replace: guarded(router.replace),
+    };
+  }, [router]);
 }
 
 /** Make sure a guard entry is on top while something is armed. */
@@ -186,7 +272,11 @@ function onPopState(event: PopStateEvent) {
 }
 
 function onBeforeUnload(event: BeforeUnloadEvent) {
-  if (!armed() || leaving) return;
+  if (armed()) askToUnload(event);
+}
+
+function askToUnload(event: BeforeUnloadEvent) {
+  if (leaving) return;
   event.preventDefault();
   event.returnValue = "";
 }
@@ -220,7 +310,7 @@ function onClick(event: MouseEvent) {
     event.stopPropagation();
     void askThenLeave(ask, () => {
       if (inApp) {
-        navigate(url.pathname + url.search + url.hash);
+        leaveUnasked(() => navigate(url.pathname + url.search + url.hash));
       } else {
         startLeaving();
         window.location.assign(url.href);
