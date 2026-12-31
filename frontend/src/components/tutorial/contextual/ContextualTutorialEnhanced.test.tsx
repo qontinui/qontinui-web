@@ -79,6 +79,19 @@ describe("ContextualTutorialEnhanced", () => {
     vi.restoreAllMocks();
   });
 
+  it("does not finish the last step from the keyboard while its condition is not met", async () => {
+    registerTutorialCondition(CONDITION, () => false);
+    openAt(gatedTutorial(), 2);
+    render(<ContextualTutorialEnhanced />);
+
+    await act(async () => {
+      fireEvent.keyDown(document.body, { key: "Enter" });
+    });
+
+    expect(store().completedTutorials).toEqual([]);
+    expect(screen.getByText("Condition not met")).toBeTruthy();
+  });
+
   describe("while a step's condition is pending", () => {
     it("advances once the condition is met on the step the user is still on", async () => {
       const condition = deferred<boolean>();
