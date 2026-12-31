@@ -1,0 +1,3 @@
+# Read by lane.sh, the plan-lane tool in qontinui-dev-notes (its README, "The ratchet set").
+# `sum <regex>` names lists of `<path> <count>` rows whose counts may not add up to more.
+sum ^backend/tests/\.bare-refusals-allowlist$

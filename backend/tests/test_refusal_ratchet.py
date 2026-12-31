@@ -16,10 +16,15 @@ still constructed OUTSIDE it, as a free-text sentence only:
   (a route that returns its body by hand nests the envelope there — see
   ``app.core.refusal``).
 
-The count must EQUAL :data:`BASELINE`. Above it, a new free-text refusal was
-added — build it with ``refusal_error`` instead. Below it, a conversion
-landed and the baseline is stale — lower :data:`BASELINE` to the new count in
-the same change, so the floor it guards moves down with it.
+The count of each file must EQUAL its row in ``.bare-refusals-allowlist``; a file
+without a row has none. Above its row, a new free-text refusal was added: build
+it with ``refusal_error`` instead. Below it, a conversion landed: lower the row
+in the same change, by hand or with the command below. The reason for a change
+belongs in its commit message, not in this file.
+
+``python -m tests.test_refusal_ratchet``, run in ``backend/``, writes the list
+from the tree. It refuses a larger sum, so a row can rise only when others fall
+by at least as much in the same change (code that moved to another file).
 
 Detection is syntactic (``ast``), and says so rather than claiming more. NOT
 counted: a string held in a variable and passed as ``detail=name``; a
@@ -27,94 +32,41 @@ counted: a string held in a variable and passed as ``detail=name``; a
 imported under an alias, or a subclass whose name does not end in
 ``HTTPException``.
 
-The baseline is exact, so a PR that lands between another's measurement and
-its merge and changes the count turns this red on ``main`` until one of them
-re-measures. That is the ratchet working, not flaking.
+The rows are exact and stand apart, each followed by an empty line, and a row
+stays when it reaches zero. So git merges two changes to different rows without
+a conflict. When a new row does conflict, take either side of the list and run
+the command. Two changes that lower the same row to the same number still merge
+cleanly to a wrong row; this test then names it on the merged tree.
 """
 
 from __future__ import annotations
 
 import ast
+import sys
 from collections import Counter
 from pathlib import Path
 
-#: The exact count on the head that introduced this ratchet (848 on the
-#: ``origin/main`` it was measured against, 04d134535, before the D2
-#: conversions on the same change). Lower it when a conversion lands; never
-#: raise it.
-#: 795 (from 800), plan 2026-10-30-memory-session-scope-clamp-trusts-an-unproven-
-#: caller-session: five memory 404s (by-id, graph, supersede, hold, delete) now
-#: pass ``_RECORD_NOT_FOUND_IN_TENANT``, a module constant this syntactic
-#: detector does not count. That is NOT a conversion: those refusals are still
-#: free text, and the by-id detail is a coord wire contract, so moving them to
-#: ``refusal_error`` belongs in its own change. The PR's two NEW refusals
-#: (``_refuse_withheld_scopes``, ``_withheld_duplicate_conflict``) do use
-#: ``refusal_error``.
-#: 789 (from 795), plan 2026-11-06-verification-stores-nothing-writes-are-
-#: deleted-and-their-open-write-doors-close Phase 2: the six bare refusals of
-#: ``endpoints/historical.py`` left with the file when every
-#: ``/api/v1/testing/historical`` route was deleted. A deletion, not a
-#: conversion.
-#: 788 (from 789), plan 2026-11-08-save-per-tab-runner-session-lists-on-sessions-
-#: page-kept-14-days: the runner HTTP relay moved out of
-#: ``endpoints/device_bridge_ws.py`` into ``app/services/runner_relay.py``. That
-#: is NOT a conversion: the 413 "request body exceeds relay size cap" refusal is
-#: still free text, but it now reaches the response through
-#: ``InvalidRequest.detail``, a dataclass attribute this syntactic detector does
-#: not count (device_bridge_ws.py 8 -> 7, runner_relay.py 0). Moving it to
-#: ``refusal_error`` belongs in its own change.
-#: 785 (from 788), f69c1a00c: the three bare refusals of the deleted
-#: mock-execute and PDF report routes. A deletion, not a conversion.
-#: 782 (from 785), plan 2026-11-19-design-surface-defects-and-stale-records-
-#: found-by-the-design-loop-study Phase 2: the three bare refusals of the
-#: design-policy routes left with them when the routes were deleted (the
-#: design_policies table itself is dropped by a later revision, once this
-#: code removal is deployed). A deletion, not a conversion. (Measured as 786 from
-#: 789 on #2324's own base; rebased onto main's 785 by its adoption.)
-#: 779 (from 782), 2026-12-19, plan 2026-12-07-the-factory-arq-path-enqueues-
-#: into-a-queue-nothing-reads Phase 2: the three bare refusals of
-#: ``endpoints/auth/verification.py`` left with the file when the
-#: device-verification routes were deleted. A deletion, not a conversion.
-#: 753 (from 779), plan 2026-11-06-verification-stores-nothing-writes-are-
-#: deleted-and-their-open-write-doors-close Phase 3: the 26 bare refusals of the deleted
-#: writer-less testing store (``endpoints/testing/deps.py`` 4,
-#: ``query_endpoints.py`` 1, ``runner_endpoints.py`` 2, ``visual_baselines.py``
-#: 11, ``visual_comparison.py`` 8) left with their files. A deletion, not a
-#: conversion.
-#: 740 (from 753), the post-merge follow-up of qontinui-web#2001 (adopts
-#: #2155): ``runs_drift`` moved to ``refusal_error``, and the unmounted
-#: ``rag_export`` route module was deleted.
-#: 739 (from 740), plan 2026-09-22-the-plan-corpus-has-no-tenant-axis-so-a-
-#: multi-bound-device-cannot-scope-its-plans: the missing-``tenant_id`` 401 of
-#: ``GET /devices/me`` moved into ``DeviceTokenContext.tenant_claim`` and is now
-#: built with ``refusal_error``. A conversion. (The malformed-``tenant_id`` 401
-#: the same change adds beside it is typed from the start, so it never counts.)
-#: 729 (from 739), plan 2026-12-23-web-models-realigned-with-the-migrated-
-#: schema Phase 3 (adopts qontinui-web#2738): the bare refusals of the deleted
-#: ``endpoints/state_machine_configs.py`` (5), ``endpoints/known_issues.py``
-#: (1) and ``services/known_issue_service.py`` (4) left with their files. A
-#: deletion, not a conversion.
-#: 726 (from 729), plan 2026-12-23-web-models-realigned-with-the-migrated-
-#: schema Phase 2: nine copies of the task-run 404 and 403 in
-#: ``endpoints/task_runs.py`` became the two in ``_owned_task_run_id``, and four
-#: new bare refusals came in (``endpoints/error_monitor.py`` 1 and the
-#: ``services/task_run`` modules 3). A de-duplication, not a conversion.
-#: 725 (from 726), plan 2026-12-26-unified-workflow-service-followups Phases
-#: 1-3: the five by-id 404s of ``endpoints/unified_workflows.py`` became the
-#: one in ``services/unified_workflow_service.py``, and three new 422s came in
-#: (that module 1, ``services/workflow_definition.py`` 2). A de-duplication,
-#: not a conversion.
-#: Lowered again for the marketplace request fix: the f-string refusal of
-#: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``
-#: gained one. This count did not read them; they were later moved to
-#: ``refusal_error``, which does not change it.
-#: Lowered for the unreadable Cognito key set on the identity-link route, which now
-#: answers a typed, retryable refusal.
-#: Lowered for the deleted ``auth/devices.py``: its two bare refusals left with
-#: the file. A deletion, not a conversion.
-BASELINE = 721
-
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
+ALLOWLIST = Path(__file__).resolve().parent / ".bare-refusals-allowlist"
+ROW_PREFIX = "backend/app/"
+COMMAND = "python -m tests.test_refusal_ratchet"
+
+HEADER = f"""\
+# Free-text error responses under backend/app, one row per file:
+# `<repo-relative path> <count>`. tests/test_refusal_ratchet.py says what counts
+# and requires each count to equal its row; a file without a row has none.
+#
+# The SUM of the rows must never go up. A row may go up only when others fall by
+# at least as much in the same change, because code moved to another file. The
+# command refuses a larger sum, and so does the release of a plan lane. A row
+# raised by hand in any other pull request is for its reviewer to refuse.
+# A row stays when it reaches zero, and an empty line follows each row: that is
+# what lets git merge two changes to different rows without a conflict.
+#
+# Written by `{COMMAND}`, run in backend/. After a
+# conflict here, take either side of this file and run it.
+
+"""
 
 _EXEMPT_CLASSES = frozenset({"RefusalHTTPException"})
 
@@ -222,20 +174,104 @@ def count_bare_refusals(root: Path = APP_DIR) -> Counter[str]:
     return per_file
 
 
-def test_bare_refusal_count_matches_baseline() -> None:
-    per_file = count_bare_refusals()
-    total = sum(per_file.values())
-    worst = ", ".join(f"{f}={n}" for f, n in per_file.most_common(5))
-    assert total <= BASELINE, (
-        f"{total - BASELINE} new free-text error response(s) under app/ "
-        f"(count {total} > baseline {BASELINE}). Build operator-facing "
-        "refusals with app.core.refusal.refusal_error, which requires a typed "
-        f"next action. Largest files: {worst}"
+class AllowlistError(Exception):
+    """The list cannot be read, or the command refuses to write it."""
+
+
+def rows_of_tree(root: Path = APP_DIR) -> Counter[str]:
+    """The free-text count per file, under the names the list uses."""
+    return Counter(
+        {
+            ROW_PREFIX + Path(name).as_posix(): count
+            for name, count in count_bare_refusals(root).items()
+        }
     )
-    assert total == BASELINE, (
-        f"The count fell to {total} (baseline {BASELINE}): the baseline is "
-        f"stale. Lower BASELINE in {Path(__file__).name} to {total} in this "
-        "change so the ratchet holds the new floor."
+
+
+def parse_rows(text: str) -> Counter[str]:
+    rows: Counter[str] = Counter()
+    for line in text.splitlines():
+        if not line or line.startswith("#"):
+            continue
+        path, _, count = line.rpartition(" ")
+        if not (path.startswith(ROW_PREFIX) and count.isascii() and count.isdecimal()):
+            raise AllowlistError(f"`{line}` is not a row `{ROW_PREFIX}<path> <count>`")
+        if path in rows:
+            raise AllowlistError(f"two rows name `{path}`")
+        rows[path] = int(count)
+    return rows
+
+
+def read_rows(allowlist: Path = ALLOWLIST) -> Counter[str]:
+    if not allowlist.is_file():
+        raise AllowlistError(f"{allowlist.name} is missing")
+    return parse_rows(allowlist.read_bytes().decode())
+
+
+def render_rows(tree: Counter[str], rows: Counter[str]) -> str:
+    """The list for ``tree``. The files in ``rows`` keep a row, also at zero."""
+    paths = sorted(tree.keys() | rows.keys())
+    return HEADER + "".join(f"{path} {tree[path]}\n\n" for path in paths)
+
+
+def mismatches(tree: Counter[str], rows: Counter[str]) -> list[str]:
+    """One message for each file whose count differs from its row."""
+    found = []
+    for path in sorted(tree.keys() | rows.keys()):
+        count, allowed = tree[path], rows[path]
+        if count > allowed:
+            found.append(
+                f"{path}: {count} free-text error response(s), its row allows "
+                f"{allowed}. Build operator-facing refusals with "
+                "app.core.refusal.refusal_error, which requires a typed next "
+                "action. If the answer only moved here from another file, run "
+                f"`{COMMAND}` in backend/."
+            )
+        elif count < allowed:
+            found.append(
+                f"{path}: {count} free-text error response(s), its row still says "
+                f"{allowed}. Lower it in this change so the ratchet holds the new "
+                f"floor: write `{path} {count}`, or run `{COMMAND}` in backend/."
+            )
+    return found
+
+
+def write_rows(allowlist: Path = ALLOWLIST, root: Path = APP_DIR) -> None:
+    """Write the list from the tree, or change nothing and say why."""
+    tree = rows_of_tree(root)
+    rows: Counter[str] = Counter()
+    if allowlist.exists():
+        try:
+            rows = read_rows(allowlist)
+        except (AllowlistError, UnicodeDecodeError) as error:
+            raise AllowlistError(
+                f"{allowlist.name} cannot be read: {error}. Take one side of the "
+                "list first, then run this again."
+            ) from error
+        if tree.total() > rows.total():
+            above = ", ".join(
+                f"{path} ({rows[path]} -> {tree[path]})"
+                for path in sorted(tree)
+                if tree[path] > rows[path]
+            )
+            raise AllowlistError(
+                f"the sum would rise from {rows.total()} to {tree.total()}. Build "
+                f"the new refusals with refusal_error. Above their rows: {above}"
+            )
+    else:
+        print(f"No list found: writing a first one, its sum is {tree.total()}.")
+    allowlist.write_bytes(render_rows(tree, rows).encode())
+
+
+def test_every_file_matches_its_row() -> None:
+    found = mismatches(rows_of_tree(), read_rows())
+    assert not found, "\n".join(found)
+
+
+def test_the_list_is_what_the_command_writes() -> None:
+    expected = render_rows(rows_of_tree(), read_rows())
+    assert ALLOWLIST.read_bytes().decode() == expected, (
+        f"{ALLOWLIST.name} is not what `{COMMAND}` writes. Run it in backend/."
     )
 
 
@@ -282,3 +318,10 @@ JSONResponse(status_code=503, content={"detail": "down", REFUSAL_KEY: {}})
 JSONResponse(status_code=503, content={"detail": "down", "refusal": {}})
 """
     assert _count_source(source, tmp_path) == 0
+
+
+if __name__ == "__main__":
+    try:
+        write_rows()
+    except AllowlistError as error:
+        sys.exit(f"Nothing written: {error}")
