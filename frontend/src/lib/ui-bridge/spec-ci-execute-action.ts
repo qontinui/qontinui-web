@@ -2,9 +2,9 @@
  * The element action behind Spec CI's `executeAction`.
  *
  * It goes through the bridge's HTTP control surface on the same origin, which
- * relays it to the registered element in the relay's primary tab. Only
- * signed-in specs have transitions today, and they share one page, so that is
- * this one.
+ * relays it to the registered element in the relay's primary tab. That is this
+ * one: the harness waits until the relay names this tab as its primary
+ * (tests/spec-ci/relay-consent.ts).
  *
  * An action the page refuses or fails still answers HTTP 200: the relay reports
  * it as `success: false`, with a `code` (such as `UB-ELEM-BLOCKED` for a covered
