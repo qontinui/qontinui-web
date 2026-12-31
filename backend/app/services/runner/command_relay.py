@@ -14,7 +14,7 @@ from fastapi import WebSocket
 from redis import asyncio as aioredis
 from redis.exceptions import ConnectionError as RedisConnectionError
 
-from app.core.redis_pubsub import listen, release_pubsub, subscribe
+from app.core.redis_pubsub import ReconnectWatch, listen, release_pubsub, subscribe
 from app.services.runner.connection_registry import WebSocketConnectionRegistry
 from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS
 
@@ -232,7 +232,7 @@ class CommandRelayService:
         # Subscribe BEFORE publishing to avoid losing a fast response.
         pubsub = self._subscriber.pubsub()
         deadline = time.monotonic() + timeout_s
-        confirmed = False
+        watch = ReconnectWatch()
         try:
             # Covers the subscribe too, which has a shorter bound of its own.
             async with asyncio.timeout(timeout_s):
@@ -270,14 +270,10 @@ class CommandRelayService:
                         ) from e
                     if msg is None:
                         continue
-                    if msg.get("type") == "subscribe":
-                        if confirmed:
-                            # Waiting out the timeout for a response that may
-                            # already have been missed would only hide that.
-                            raise RunnerResponseLostError(
-                                runner_id, request_id, timeout_s
-                            )
-                        confirmed = True
+                    if watch.reconnected(msg):
+                        # Waiting out the timeout for a response that may already
+                        # have been missed would only hide that.
+                        raise RunnerResponseLostError(runner_id, request_id, timeout_s)
                     if msg.get("type") != "message":
                         continue
                     try:

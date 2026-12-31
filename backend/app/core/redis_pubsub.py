@@ -108,6 +108,29 @@ async def subscribe(pubsub: PubSub, *channels: str) -> None:
         raise
 
 
+class ReconnectWatch:
+    """Tells a subscription's repeat confirmation from its first one.
+
+    Redis confirms every channel again after a reconnect. That is the only sign
+    that messages may have been missed.
+    """
+
+    def __init__(self) -> None:
+        self._confirmed: set[Any] = set()
+
+    def reconnected(self, message: dict[str, Any]) -> bool:
+        """Whether ``message`` is the first sign of a reconnect."""
+        if message["type"] != "subscribe":
+            return False
+        channel = message.get("channel")
+        if channel in self._confirmed:
+            # Starting over makes several channels report one reconnect once.
+            self._confirmed = {channel}
+            return True
+        self._confirmed.add(channel)
+        return False
+
+
 async def listen(pubsub: PubSub) -> AsyncIterator[dict[str, Any]]:
     """Yield from an open subscription, however often it has to reconnect.
 
@@ -116,8 +139,8 @@ async def listen(pubsub: PubSub) -> AsyncIterator[dict[str, Any]]:
     ``PubSub.listen`` with an error. Listening again reconnects and resubscribes.
     Closing the subscriber client is what ends it.
 
-    Redis does not queue for a subscriber that is away. A reconnect shows as a
-    second ``subscribe`` message for the same channel.
+    Redis does not queue for a subscriber that is away. ``ReconnectWatch`` tells
+    when that may have happened.
     """
     backoff = ReconnectBackoff()
     failures = 0

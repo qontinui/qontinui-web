@@ -31,7 +31,7 @@ from app.api.deps import accept_ws, get_current_user_from_ws, resolve_ws_bearer
 from app.api.v1.endpoints.devices import devices_to_wire
 from app.config.redis_config import RedisConfig
 from app.core.config import settings
-from app.core.redis_pubsub import listen, release_pubsub, subscribe
+from app.core.redis_pubsub import ReconnectWatch, listen, release_pubsub, subscribe
 from app.crud import runner_crud
 from app.websockets.auth_failure import classify_ws_auth_failure
 from app.websockets.safe_send import (
@@ -149,24 +149,22 @@ async def _until_disconnected(websocket: WebSocket) -> None:
 async def _forward_status(websocket: WebSocket, pubsub: PubSub, user_id: UUID) -> None:
     """Forward the user's status events to the page until either side ends."""
     channel = f"runner:status:updates:{user_id}"
-    confirmed = False
+    watch = ReconnectWatch()
 
     try:
         await subscribe(pubsub, channel)
         async for message in listen(pubsub):
             if websocket.client_state != WebSocketState.CONNECTED:
                 break
-            if message["type"] == "subscribe":
-                if confirmed:
-                    # Redis reconnected, and events may have been missed. The page
-                    # reconnects on a close and gets a fresh snapshot.
-                    await safe_close(
-                        websocket,
-                        status.WS_1012_SERVICE_RESTART,
-                        reason="Redis reconnected",
-                    )
-                    break
-                confirmed = True
+            if watch.reconnected(message):
+                # Events may have been missed. The page reconnects on a close and
+                # gets a fresh snapshot.
+                await safe_close(
+                    websocket,
+                    status.WS_1012_SERVICE_RESTART,
+                    reason="Redis reconnected",
+                )
+                break
             if message["type"] == "message":
                 try:
                     data = json.loads(message["data"])
