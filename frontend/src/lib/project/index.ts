@@ -30,6 +30,8 @@ export type {
   ProjectLoaderService,
   ProjectData,
   ProjectLoaderConfig,
+  LoadOptions,
+  SwitchResult,
 } from "./project-loader";
 
 // State machine
@@ -47,6 +49,5 @@ export {
   validateProjectId,
   extractProjectIdFromUrl,
   resolveProjectId,
-  projectIdsDiffer,
 } from "./project-validator";
 export type { ValidationResult } from "./project-validator";

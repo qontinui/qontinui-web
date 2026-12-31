@@ -156,15 +156,3 @@ export function resolveProjectId(options: {
     source: "none",
   };
 }
-
-/**
- * Check if two project IDs are different (for determining if save is needed)
- */
-export function projectIdsDiffer(
-  id1: string | null,
-  id2: string | null
-): boolean {
-  if (id1 === null && id2 === null) return false;
-  if (id1 === null || id2 === null) return true;
-  return id1.trim() !== id2.trim();
-}

@@ -11,7 +11,7 @@
  * - React Context uses this bridge to provide the same interface
  */
 
-import { useCallback, useRef } from "react";
+import { useCallback } from "react";
 import { useAutomationStore } from "@/stores/automation";
 import type {
   AutomationContextType,
@@ -28,9 +28,6 @@ export function useAutomationBridge(): AutomationContextType {
   // Get the store - this subscribes to changes
   const store = useAutomationStore();
 
-  // Track immediate save time (for race condition prevention)
-  const lastImmediateSaveRef = useRef<number>(0);
-
   // Wrap addTransition to return a Promise for backward compatibility
   // The store version is synchronous, but the context interface expected Promise
   const addTransitionAsync = useCallback(
@@ -39,17 +36,6 @@ export function useAutomationBridge(): AutomationContextType {
     },
     [store]
   );
-
-  // Provide the getLastImmediateSaveTime function
-  const getLastImmediateSaveTime = useCallback(() => {
-    return lastImmediateSaveRef.current;
-  }, []);
-
-  // Wrap triggerSave to track immediate save time
-  const triggerSave = useCallback(() => {
-    lastImmediateSaveRef.current = Date.now();
-    store.triggerSave();
-  }, [store]);
 
   // Wrap loadConfiguration to accept unknown (context interface) and cast to Record
   const loadConfiguration = useCallback(
@@ -112,10 +98,6 @@ export function useAutomationBridge(): AutomationContextType {
     updateStateLocationActionHistory: store.updateStateLocationActionHistory,
     updateStateRegionActionHistory: store.updateStateRegionActionHistory,
 
-    // Auto-save
-    lastSaved: store.lastSaved,
-    triggerSave,
-
     // Categories
     categories: store.categories,
     addCategory: store.addCategory,
@@ -146,8 +128,5 @@ export function useAutomationBridge(): AutomationContextType {
     // Backend loading control
     isLoadingFromBackend: store.isLoadingFromBackend,
     setIsLoadingFromBackend: store.setIsLoadingFromBackend,
-
-    // Immediate save tracking
-    getLastImmediateSaveTime,
   };
 }

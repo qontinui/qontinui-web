@@ -1,0 +1,296 @@
+"use client";
+
+/**
+ * The save line at the top of every automation-builder page: is what I just
+ * changed saved, and if not, why, is it safe, and what do I do?
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { useLeaveGuard } from "@/hooks/use-leave-guard";
+import { getProjectLoader, type LoadingContext } from "@/lib/project";
+import { syncCoordinator, type SyncStatus } from "@/lib/sync";
+import { cn } from "@/lib/utils";
+import { useAutomationStore } from "@/stores/automation";
+import { describeSync, keptText, type SyncView } from "./sync-view";
+
+const BUILDER_PATH = "/automation-builder";
+
+/** How long leaving waits for a running save before it asks. */
+const SAVE_BEFORE_ASKING_MS = 3_000;
+
+const LINES = {
+  loading: "Loading project…",
+  switching: "Saving before switching…",
+  "no-project": "No project open. Changes here are not saved.",
+  "load-failed":
+    "This project could not be loaded. Changes here will not be saved.",
+  conflict: "This project changed elsewhere.",
+} as const;
+
+const isProblem = (view: SyncView) =>
+  view.kind === "failed" ||
+  view.kind === "conflict" ||
+  view.kind === "load-failed";
+
+/** What a screen reader hears: a failure, and the end of one. */
+function useAnnouncement(view: SyncView): string {
+  const [announcement, setAnnouncement] = useState("");
+  const hadProblem = useRef(false);
+  const problem = isProblem(view);
+  const text = "text" in view ? view.text : LINES[view.kind];
+  const settled = view.kind === "saved";
+  useEffect(() => {
+    if (problem) {
+      hadProblem.current = true;
+      setAnnouncement(text);
+    } else if (hadProblem.current && settled) {
+      hadProblem.current = false;
+      setAnnouncement(text);
+    }
+  }, [problem, settled, text]);
+  return announcement;
+}
+
+export function SyncStatusBar() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const loader = getProjectLoader();
+  const [status, setStatus] = useState<SyncStatus>(() =>
+    syncCoordinator.getStatus()
+  );
+  const [loading, setLoading] = useState<LoadingContext>(() =>
+    loader.getContext()
+  );
+  useEffect(() => syncCoordinator.subscribe(setStatus), []);
+  useEffect(() => loader.subscribe(setLoading), [loader]);
+  const projectName = useAutomationStore((state) => state.projectName);
+  const storeProjectId = useAutomationStore((state) => state.projectId);
+
+  const view = describeSync({
+    status,
+    loading: loading.state,
+    requestedProjectId: searchParams?.get("project") ?? storeProjectId,
+    now: new Date(),
+  });
+  const announcement = useAnnouncement(view);
+
+  const [busy, setBusy] = useState(false);
+  const run = async (action: () => Promise<unknown>) => {
+    setBusy(true);
+    try {
+      await action();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Leaving with unsaved edits
+  const [leaveAnswer, setLeaveAnswer] = useState<
+    ((leave: boolean) => void) | null
+  >(null);
+  const askToLeave = useCallback(
+    () =>
+      new Promise<boolean>((resolve) => {
+        setLeaveAnswer(() => (leave: boolean) => {
+          setLeaveAnswer(null);
+          resolve(leave);
+        });
+      }),
+    []
+  );
+  const guard = useMemo(
+    () => ({
+      // Saved within a moment, there is nothing left to ask about.
+      ask: async () =>
+        (await Promise.race([
+          syncCoordinator.saveNow(),
+          new Promise<false>((resolve) =>
+            setTimeout(() => resolve(false), SAVE_BEFORE_ASKING_MS)
+          ),
+        ])) || askToLeave(),
+      navigate: (href: string) => router.push(href),
+      staysHere: (url: URL) =>
+        url.pathname === BUILDER_PATH ||
+        url.pathname.startsWith(`${BUILDER_PATH}/`),
+    }),
+    [askToLeave, router]
+  );
+  useLeaveGuard(status.hasUnsavedEdits, "Leave without saving?", guard);
+
+  const signIn = async () => {
+    // Signing in leaves the page: the edits must be in the local copy first.
+    if (!(await syncCoordinator.keepLocally()) && !(await askToLeave())) return;
+    const query = searchParams?.toString();
+    const here = `${pathname ?? BUILDER_PATH}${query ? `?${query}` : ""}`;
+    router.push(`/login?next=${encodeURIComponent(here)}`);
+  };
+
+  const [confirmingLoad, setConfirmingLoad] = useState(false);
+  const loadOther = async () => {
+    setConfirmingLoad(false);
+    if (!(await syncCoordinator.loadServerVersion())) {
+      toast.error("The other version could not be loaded", {
+        description: "Your changes are still here.",
+      });
+    }
+  };
+
+  // The main page shows the project's name in its own header.
+  const showName = status.projectId !== null && pathname !== BUILDER_PATH;
+
+  return (
+    <div
+      data-ui-bridge-id="automation-builder-sync-status"
+      data-sync-state={view.kind}
+      className={cn(
+        "flex min-h-8 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border-default px-6 py-1 text-sm text-text-muted",
+        isProblem(view) && "bg-warning/10 text-foreground"
+      )}
+    >
+      {showName && (
+        <span className="max-w-xs truncate font-medium text-foreground">
+          {projectName}
+        </span>
+      )}
+      <span data-ui-bridge-id="automation-builder-sync-status-text">
+        {"text" in view ? view.text : LINES[view.kind]}
+      </span>
+
+      {view.kind === "load-failed" && loading.projectId && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-6"
+          data-ui-bridge-id="automation-builder-sync-status-load-again"
+          onClick={() => void loader.load(loading.projectId!, { force: true })}
+        >
+          Load again
+        </Button>
+      )}
+
+      {view.kind === "failed" && (
+        <>
+          {view.action === "sign-in" && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-6"
+              data-ui-bridge-id="automation-builder-sync-status-sign-in"
+              onClick={() => void signIn()}
+            >
+              Sign in
+            </Button>
+          )}
+          {view.action === "wait-online" && (
+            <span>Saves when you are back online.</span>
+          )}
+          {view.action === "try-again" && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-6"
+              disabled={busy || status.state === "saving"}
+              data-ui-bridge-id="automation-builder-sync-status-try-again"
+              onClick={() => void run(() => syncCoordinator.saveNow())}
+            >
+              Try again
+            </Button>
+          )}
+          <span>{view.kept}</span>
+        </>
+      )}
+
+      {view.kind === "conflict" && (
+        <>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-6"
+            disabled={busy}
+            data-ui-bridge-id="automation-builder-sync-status-keep-mine"
+            onClick={() =>
+              void run(async () => {
+                if (await syncCoordinator.keepLocalEdits()) return;
+                if (syncCoordinator.getStatus().state === "conflict") {
+                  toast.error("Your version is not saved yet", {
+                    description: "Choose again in a moment.",
+                  });
+                }
+              })
+            }
+          >
+            Keep mine
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-6"
+            disabled={busy}
+            data-ui-bridge-id="automation-builder-sync-status-load-other"
+            onClick={() => setConfirmingLoad(true)}
+          >
+            Load the other version
+          </Button>
+        </>
+      )}
+
+      <span role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </span>
+
+      <AlertDialog open={confirmingLoad} onOpenChange={setConfirmingLoad}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Load the other version?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Your unsaved edits in “{projectName}” are lost.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void run(loadOther)}>
+              Load the other version
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={leaveAnswer !== null}
+        onOpenChange={(open) => {
+          if (!open) leaveAnswer?.(false);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Leave without saving?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Your latest changes in “{projectName}” are not saved.{" "}
+              {keptText(status.keptLocally)}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Stay</AlertDialogCancel>
+            <AlertDialogAction onClick={() => leaveAnswer?.(true)}>
+              Leave without saving
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}

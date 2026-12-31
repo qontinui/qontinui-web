@@ -1,58 +1,57 @@
 /**
  * Project Loader Service
  *
- * Core logic for loading projects from backend.
- * Uses state machine for predictable transitions.
+ * Opens a project: it saves the one that is open, fetches the other, decides
+ * between the server's content and the copy on this computer
+ * (`decideOpen`), and hands the result to the store and to the sync.
  *
- * INTEGRATION WITH SYNC SYSTEM:
- * - Uses SyncCoordinator's state machine to coordinate reloads
- * - Updates VersionTracker after loading to track server version
- * - Cancels pending changes via ChangeTracker when force=true
+ * The store's project, the loaded project and the sync's project are set here,
+ * together, and nowhere else. After a failed load none of them is set, so
+ * nothing can be saved into a project that was never read.
  */
 
 import { projectService } from "@/services/service-factory";
-import { useAutomationStore } from "@/stores/automation";
-import { syncCoordinator } from "@/lib/sync";
-import { debounceManager } from "@/lib/sync/debounce-manager";
-import { projectLogger } from "@/lib/project-logger";
 import {
-  stateRepository,
-  workflowRepository,
-  transitionRepository,
-  imageRepository,
-} from "@/lib/repositories";
+  persistProjectRows,
+  resetStore,
+  useAutomationStore,
+} from "@/stores/automation";
+import { hydrateFromIndexedDB } from "@/stores/automation/middleware/persistence";
+import { syncCoordinator } from "@/lib/sync";
+import { startAutomationEditTracking } from "@/lib/sync/automation-edit-tracking";
+import {
+  decideOpen,
+  readProjectCopy,
+  sameConfiguration,
+  type Configuration,
+  type OpenDecision,
+  type ProjectCopy,
+} from "@/lib/sync/local-copy";
+import { projectLogger } from "@/lib/project-logger";
 import {
   createLoadingStateMachine,
   type LoadingStateMachine,
   type LoadingContext,
   type StateListener,
 } from "./loading-state-machine";
-import { validateProjectId, projectIdsDiffer } from "./project-validator";
+import { validateProjectId } from "./project-validator";
 
 /**
  * Project data structure from backend
  */
 export interface ProjectData {
-  id: string | number;
+  id: string;
   name: string;
   /** Server version for optimistic concurrency control */
   version: number;
-  configuration: {
-    workflows?: unknown[];
-    states?: unknown[];
-    transitions?: unknown[];
-    images?: unknown[];
-    categories?: string[];
-    settings?: unknown;
-  } | null;
+  configuration: Configuration | null;
+  updatedAt: Date | null;
 }
 
 /**
  * Project loader configuration
  */
 export interface ProjectLoaderConfig {
-  /** Whether to save current project before loading new one */
-  saveBeforeLoad: boolean;
   /** Maximum retries on error */
   maxRetries: number;
   /** Delay between retries (ms) */
@@ -60,10 +59,26 @@ export interface ProjectLoaderConfig {
 }
 
 const DEFAULT_CONFIG: ProjectLoaderConfig = {
-  saveBeforeLoad: true,
   maxRetries: 2,
   retryDelay: 1000,
 };
+
+export interface LoadOptions {
+  /** Fetch the project even when it is loaded, and prefer the server's. */
+  force?: boolean;
+  /** Drop unsaved edits of this project. Only ever on the user's word. */
+  discardLocalEdits?: boolean;
+}
+
+/** `reason` is a sentence to show. */
+export type SwitchResult = { ok: true } | { ok: false; reason: string };
+
+type LocalContent = Pick<
+  ProjectCopy,
+  "baseVersion" | "dirty" | "configuration"
+> & { legacy?: boolean };
+
+const NOT_LOADED = "The project could not be loaded.";
 
 /**
  * Project Loader Service
@@ -72,10 +87,19 @@ class ProjectLoaderService {
   private stateMachine: LoadingStateMachine;
   private config: ProjectLoaderConfig;
   private loadedProjectId: string | null = null;
+  /** The load that is running. One at a time; the next one waits. */
+  private running: { key: string; result: Promise<SwitchResult> } | null = null;
 
   constructor(config: Partial<ProjectLoaderConfig> = {}) {
     this.stateMachine = createLoadingStateMachine();
     this.config = { ...DEFAULT_CONFIG, ...config };
+    syncCoordinator.setEditor({
+      getProjectId: () => useAutomationStore.getState().projectId,
+      getConfiguration: () => useAutomationStore.getState().getConfiguration(),
+      reload: ({ discardLocalEdits }) =>
+        this.reload({ force: true, discardLocalEdits }),
+    });
+    startAutomationEditTracking();
   }
 
   /**
@@ -100,506 +124,283 @@ class ProjectLoaderService {
   }
 
   /**
-   * Check if currently loading
+   * Load a project whose address is already open. The project that was open is
+   * saved first; when that fails, its edits must at least be in the local copy.
    */
-  isLoading(): boolean {
-    return this.stateMachine.isLoading();
+  async load(projectId: string, options: LoadOptions = {}): Promise<boolean> {
+    return (await this.run(projectId, { ...options, mustSave: false })).ok;
   }
 
   /**
-   * Check if a project is already loaded
+   * Switch to another project before its address is opened. The current one
+   * stays open when its edits cannot be saved or the other cannot be loaded.
    */
-  isProjectLoaded(projectId: string): boolean {
-    return this.loadedProjectId === projectId && this.stateMachine.isLoaded();
+  async switchTo(projectId: string): Promise<SwitchResult> {
+    return this.run(projectId, { mustSave: true });
   }
 
   /**
-   * Load a project by ID
+   * Load the current project again
    */
-  async load(
+  async reload(options: LoadOptions = { force: true }): Promise<boolean> {
+    if (!this.loadedProjectId) return false;
+    return this.load(this.loadedProjectId, options);
+  }
+
+  /** The project is gone (deleted): close it if it is the loaded one. */
+  forget(projectId: string): void {
+    if (this.loadedProjectId !== projectId) return;
+    this.close();
+    this.stateMachine.send({ type: "RESET" });
+  }
+
+  private async run(
+    requestedId: string,
+    options: LoadOptions & { mustSave: boolean }
+  ): Promise<SwitchResult> {
+    const projectId = requestedId.trim();
+    const key = JSON.stringify([
+      projectId,
+      !!options.force,
+      !!options.discardLocalEdits,
+    ]);
+    while (this.running) {
+      if (this.running.key === key) return this.running.result;
+      await this.running.result;
+    }
+    if (!options.force && this.loadedProjectId === projectId) {
+      return { ok: true };
+    }
+    const result = this.open(projectId, options).finally(() => {
+      this.running = null;
+    });
+    this.running = { key, result };
+    return result;
+  }
+
+  private async open(
     projectId: string,
-    options: { force?: boolean; currentProjectId?: string | null } = {}
-  ): Promise<boolean> {
-    const { force = false, currentProjectId = null } = options;
-
-    // Validate project ID
-    const validation = validateProjectId(projectId);
-    if (!validation.isValid) {
-      projectLogger.warn("ProjectLoader", "Invalid project ID", {
-        projectId,
-        error: validation.error,
-      });
-      return false;
-    }
-
-    const normalizedId = validation.projectId!;
-
-    // Skip if already loaded (unless forced)
-    if (!force && this.isProjectLoaded(normalizedId)) {
-      projectLogger.debug("ProjectLoader", "Project already loaded", {
-        projectId: normalizedId,
-      });
-      return true;
-    }
-
-    // Skip if already loading
-    if (this.isLoading()) {
-      projectLogger.warn("ProjectLoader", "Load already in progress", {
-        projectId: normalizedId,
-        currentState: this.getContext().state,
-      });
-      return false;
-    }
-
+    {
+      force = false,
+      discardLocalEdits = false,
+      mustSave,
+    }: LoadOptions & { mustSave: boolean }
+  ): Promise<SwitchResult> {
+    const previousId = this.loadedProjectId;
+    const reloading = previousId === projectId;
     projectLogger.projectLoader("Starting project load", {
-      projectId: normalizedId,
+      projectId,
+      previousId,
       force,
-      currentProjectId,
     });
 
-    // Start state machine
-    this.stateMachine.send({ type: "LOAD", projectId: normalizedId });
+    /** Whether the project that is left can be left without losing an edit. */
+    const canLeave = async (): Promise<boolean> => {
+      const settled = () =>
+        !syncCoordinator.hasUnsavedEdits() ||
+        (!mustSave && syncCoordinator.getStatus().keptLocally);
+      if (previousId === null || reloading) return true;
+      if (await syncCoordinator.saveNow()) return true;
+      if (!mustSave) await syncCoordinator.keepLocally();
+      return settled();
+    };
+    const stay = (reason: string): SwitchResult => {
+      this.stateMachine.send({ type: "STAYED", projectId: previousId! });
+      return { ok: false, reason };
+    };
 
+    this.stateMachine.send({ type: "LOAD", projectId });
+    this.stateMachine.send({
+      type: "VALIDATED",
+      projectId,
+      previousProjectId: previousId,
+    });
+
+    const hadConflict = reloading
+      ? (await syncCoordinator.beginReload()).hadConflict
+      : false;
+    if (!(await canLeave())) return stay(this.whyNotSaved());
+    this.stateMachine.send({ type: "CURRENT_SAVED" });
+
+    let server: ProjectData;
+    let local: LocalContent | null = null;
     try {
-      // Validation phase
-      this.stateMachine.send({
-        type: "VALIDATED",
-        projectId: normalizedId,
-        previousProjectId: currentProjectId,
-      });
-
-      // Save current project if needed
-      // When force=true, skip saving because we want backend data to take precedence
-      // (e.g., after importing states from Web Extraction, the backend has the imported states
-      // and we don't want to overwrite them with the old Zustand store data)
-      if (
-        !force &&
-        this.config.saveBeforeLoad &&
-        projectIdsDiffer(currentProjectId, normalizedId)
-      ) {
-        await this.saveCurrentProject(currentProjectId);
-      } else {
-        this.stateMachine.send({ type: "SKIP_SAVE" });
-      }
-
-      // Flush pending debounced saves before fetching from backend.
-      // IMPORTANT: Skip this when force=true - we want backend data to take precedence
-      // (e.g., after importing states, backend has the imported states and we don't
-      // want to overwrite them with the old local data)
-      if (!force) {
-        projectLogger.projectLoader("Flushing pending saves before fetch", {
-          projectId: normalizedId,
-        });
-        await debounceManager.flushAll();
-        await syncCoordinator.saveNow();
-      } else {
-        projectLogger.projectLoader(
-          "Skipping flush/save before fetch (force=true, backend data takes precedence)",
-          { projectId: normalizedId }
-        );
-        // Cancel any pending debounced saves to prevent race conditions
-        debounceManager.cancelAll();
-        // Cancel pending changes in the new ChangeTracker
-        syncCoordinator.getChangeTracker().cancel();
-        // CRITICAL: Transition to reloading state to block saves
-        // This prevents the event-driven sync from saving old data
-        syncCoordinator.setLoadingFromBackend(true);
-        useAutomationStore.getState().setIsLoadingFromBackend(true);
-      }
-
-      // Fetch from backend
-      const projectData = await this.fetchProject(normalizedId);
-      this.stateMachine.send({ type: "FETCHED", projectData });
-
-      // Hydrate store
-      // When force=true (e.g., after importing states), prefer backend data over IndexedDB
-      await this.hydrateStore(projectData, { preferBackend: force });
-      this.stateMachine.send({ type: "HYDRATED" });
-
-      // Mark as loaded
-      this.loadedProjectId = normalizedId;
-
-      projectLogger.projectLoader("Project load completed", {
-        projectId: normalizedId,
-        projectName: projectData.name,
-      });
-
-      return true;
+      server = await this.fetchProject(projectId);
+      if (!reloading) local = await this.readLocal(server);
     } catch (error) {
-      const errorMessage =
-        error instanceof Error ? error.message : "Unknown error";
       projectLogger.error("ProjectLoader", "Project load failed", {
-        projectId: normalizedId,
-        error: errorMessage,
-      });
-
-      // Reset loading flag if we set it earlier (when force=true)
-      if (force) {
-        syncCoordinator.setLoadingFromBackend(false);
-        useAutomationStore.getState().setIsLoadingFromBackend(false);
-      }
-
-      this.stateMachine.send({ type: "ERROR", error: errorMessage });
-
-      // Retry if configured
-      const context = this.getContext();
-      if (context.retryCount < this.config.maxRetries) {
-        projectLogger.info("ProjectLoader", "Retrying load", {
-          attempt: context.retryCount + 1,
-          maxRetries: this.config.maxRetries,
-        });
-        await this.delay(this.config.retryDelay);
-        this.stateMachine.send({ type: "RETRY" });
-        return this.load(normalizedId, { force: true, currentProjectId });
-      }
-
-      return false;
-    }
-  }
-
-  /**
-   * Save current project before loading new one
-   */
-  private async saveCurrentProject(
-    currentProjectId: string | null
-  ): Promise<void> {
-    if (!currentProjectId) {
-      this.stateMachine.send({ type: "SKIP_SAVE" });
-      return;
-    }
-
-    projectLogger.projectLoader("Saving current project before load", {
-      projectId: currentProjectId,
-    });
-
-    try {
-      const store = useAutomationStore.getState();
-      const config = store.getConfiguration();
-
-      const hasData =
-        ((config.workflows as unknown[])?.length ?? 0) > 0 ||
-        ((config.states as unknown[])?.length ?? 0) > 0 ||
-        ((config.transitions as unknown[])?.length ?? 0) > 0 ||
-        ((config.images as unknown[])?.length ?? 0) > 0;
-
-      if (hasData) {
-        await projectService.updateProject(currentProjectId, {
-          configuration: config,
-        });
-        projectLogger.projectLoader("Current project saved", {
-          projectId: currentProjectId,
-        });
-      } else {
-        projectLogger.projectLoader("Skipping save - config empty", {
-          projectId: currentProjectId,
-        });
-      }
-
-      this.stateMachine.send({ type: "CURRENT_SAVED" });
-    } catch (error) {
-      // Log but don't fail - saving current is best effort
-      projectLogger.error("ProjectLoader", "Failed to save current project", {
-        projectId: currentProjectId,
+        projectId,
         error: error instanceof Error ? error.message : "Unknown error",
       });
-      this.stateMachine.send({ type: "SKIP_SAVE" });
+      if (reloading) {
+        syncCoordinator.endReload({ conflict: hadConflict });
+        return stay(NOT_LOADED);
+      }
+      if (previousId !== null && mustSave) return stay(NOT_LOADED);
+      if (!(await canLeave())) return stay(this.whyNotSaved());
+      return this.fail();
     }
+
+    // Edits can have been made while the project was fetched.
+    if (reloading && !discardLocalEdits && syncCoordinator.hasUnsavedEdits()) {
+      const mine = useAutomationStore.getState().getConfiguration();
+      if (!sameConfiguration(mine, server.configuration)) {
+        if (server.version === syncCoordinator.getBaseVersion()) {
+          syncCoordinator.endReload({ conflict: false });
+        } else {
+          syncCoordinator.reportConflict(server.version);
+        }
+        this.stateMachine.send({ type: "STAYED", projectId });
+        return { ok: true };
+      }
+    }
+    if (!(await canLeave())) return stay(this.whyNotSaved());
+
+    if (discardLocalEdits || (force && local?.baseVersion && !local.dirty)) {
+      local = null;
+    }
+    this.stateMachine.send({ type: "FETCHED" });
+    try {
+      await this.hydrate(server, local, decideOpen(server, local));
+    } catch (error) {
+      projectLogger.error("ProjectLoader", "Project not readable", {
+        projectId,
+        error: error instanceof Error ? error.message : "Unknown error",
+      });
+      return this.fail();
+    }
+    this.stateMachine.send({ type: "HYDRATED" });
+    return { ok: true };
   }
 
   /**
-   * Fetch project from backend
+   * Replace the store's content and open the project in the sync. No timer,
+   * event or answer can run between the two, so nothing of the project before
+   * is ever tracked, saved or copied as this one's.
    */
-  private async fetchProject(projectId: string): Promise<ProjectData> {
-    projectLogger.projectLoader("Fetching project from backend", { projectId });
-
-    const project = await projectService.getProject(projectId);
-
-    projectLogger.projectLoader("Project fetched", {
-      projectId: project.id,
-      projectName: project.name,
-      version: project.version,
-      hasConfiguration: !!project.configuration,
-    });
-
-    return {
-      id: project.id,
-      name: project.name,
-      version: project.version,
-      configuration: project.configuration as ProjectData["configuration"],
-    };
-  }
-
-  /**
-   * Hydrate the Zustand store with project data
-   *
-   * IMPORTANT: This function prefers IndexedDB data when it exists, UNLESS
-   * preferBackend is true (e.g., after importing states from Web Extraction).
-   * This prevents data loss when local changes haven't been synced to backend yet.
-   * The flow is:
-   * 1. If preferBackend is true, use backend data and update IndexedDB
-   * 2. Otherwise, check if IndexedDB has data for this project
-   * 3. If yes, use IndexedDB data (it has the latest local changes)
-   * 4. If no, use backend data (first time loading this project in this browser)
-   *
-   * SYNC INTEGRATION:
-   * - Updates the version tracker with the server version after loading
-   * - This enables optimistic concurrency control for subsequent saves
-   */
-  private async hydrateStore(
-    projectData: ProjectData,
-    options: { preferBackend?: boolean } = {}
+  private async hydrate(
+    server: ProjectData,
+    local: LocalContent | null,
+    decision: OpenDecision
   ): Promise<void> {
-    const { preferBackend = false } = options;
-
-    projectLogger.projectLoader("Hydrating store", {
-      projectId: projectData.id,
-      projectName: projectData.name,
-      version: projectData.version,
-      preferBackend,
-    });
+    if (this.loadedProjectId !== server.id) syncCoordinator.closeProject();
+    const configuration =
+      decision.source === "copy" ? local!.configuration : server.configuration;
 
     const store = useAutomationStore.getState();
-    const backendConfig = projectData.configuration || {};
+    await store.loadConfiguration({ ...configuration, name: server.name });
+    store.setProjectName(server.name);
+    store.setProjectId(server.id);
+    this.loadedProjectId = server.id;
+    syncCoordinator.openProject({
+      projectId: server.id,
+      baseVersion: decision.baseVersion,
+      serverVersion: server.version,
+      dirty: decision.dirty,
+      conflict: decision.conflict,
+      savedAt: server.updatedAt,
+    });
 
-    // Set loading flag to prevent auto-save during hydration
-    store.setIsLoadingFromBackend(true);
-    syncCoordinator.setLoadingFromBackend(true);
-
-    try {
-      // If preferBackend is true, skip IndexedDB check and use backend data directly
-      // This is used after operations like importing states where backend has newer data
-      if (preferBackend) {
-        projectLogger.projectLoader("Using backend data (preferBackend=true)", {
-          projectId: projectData.id,
-          backendStates: (backendConfig.states as unknown[])?.length ?? 0,
-          backendWorkflows: (backendConfig.workflows as unknown[])?.length ?? 0,
-        });
-
-        // Clear existing IndexedDB data for this project to avoid stale data
-        await Promise.all([
-          stateRepository.deleteByProject(projectData.name),
-          workflowRepository.deleteByProject(projectData.name),
-          transitionRepository.deleteByProject(projectData.name),
-          imageRepository.deleteByProject(projectData.name),
-        ]);
-
-        await store.loadConfiguration({
-          name: projectData.name,
-          workflows: backendConfig.workflows,
-          states: backendConfig.states,
-          transitions: backendConfig.transitions,
-          images: backendConfig.images,
-          categories: backendConfig.categories,
-          settings: backendConfig.settings,
-        });
-
-        // Save backend data to IndexedDB for future local persistence
-        await this.saveToIndexedDB(projectData.name, backendConfig);
-
-        // Update project metadata
-        store.setProjectName(projectData.name);
-        store.setProjectId(String(projectData.id));
-
-        // Update version tracker with server version
-        syncCoordinator.updateServerVersion(projectData.version, true);
-
-        projectLogger.projectLoader("Store hydrated from backend", {
-          projectId: projectData.id,
-          version: projectData.version,
-        });
-        return;
-      }
-
-      // Check if IndexedDB has data for this project
-      // If it does, prefer it over backend data to preserve local changes
-      const [localStates, localWorkflows, localTransitions, localImages] =
-        await Promise.all([
-          stateRepository.getByProject(projectData.name),
-          workflowRepository.getByProject(projectData.name),
-          transitionRepository.getByProject(projectData.name),
-          imageRepository.getByProject(projectData.name),
-        ]);
-
-      const hasLocalData =
-        localStates.length > 0 ||
-        localWorkflows.length > 0 ||
-        localTransitions.length > 0 ||
-        localImages.length > 0;
-
-      if (hasLocalData) {
-        // Use IndexedDB data - it has the latest local changes
-        projectLogger.projectLoader(
-          "Using IndexedDB data (has local changes)",
-          {
-            projectId: projectData.id,
-            localStates: localStates.length,
-            localWorkflows: localWorkflows.length,
-            localTransitions: localTransitions.length,
-            localImages: localImages.length,
-          }
-        );
-
-        await store.loadConfiguration({
-          name: projectData.name,
-          workflows: localWorkflows,
-          states: localStates,
-          transitions: localTransitions,
-          images: localImages,
-          categories: backendConfig.categories,
-          settings: backendConfig.settings,
-        });
-      } else {
-        // No local data - use backend data and save to IndexedDB
-        projectLogger.projectLoader("Using backend data (no local data)", {
-          projectId: projectData.id,
-          backendStates: (backendConfig.states as unknown[])?.length ?? 0,
-          backendWorkflows: (backendConfig.workflows as unknown[])?.length ?? 0,
-        });
-
-        await store.loadConfiguration({
-          name: projectData.name,
-          workflows: backendConfig.workflows,
-          states: backendConfig.states,
-          transitions: backendConfig.transitions,
-          images: backendConfig.images,
-          categories: backendConfig.categories,
-          settings: backendConfig.settings,
-        });
-
-        // Save backend data to IndexedDB for future local persistence
-        const projectName = projectData.name;
-        const states = (backendConfig.states as unknown[]) ?? [];
-        const workflows = (backendConfig.workflows as unknown[]) ?? [];
-        const transitions = (backendConfig.transitions as unknown[]) ?? [];
-        const images = (backendConfig.images as unknown[]) ?? [];
-
-        for (const state of states) {
-          await stateRepository.save({
-            ...(state as Record<string, unknown>),
-            projectName,
-          } as Parameters<typeof stateRepository.save>[0]);
-        }
-        for (const workflow of workflows) {
-          await workflowRepository.save({
-            ...(workflow as Record<string, unknown>),
-            projectName,
-          } as Parameters<typeof workflowRepository.save>[0]);
-        }
-        for (const transition of transitions) {
-          await transitionRepository.save({
-            ...(transition as Record<string, unknown>),
-            projectName,
-          } as Parameters<typeof transitionRepository.save>[0]);
-        }
-        for (const image of images) {
-          await imageRepository.save({
-            ...(image as Record<string, unknown>),
-            projectName,
-          } as Parameters<typeof imageRepository.save>[0]);
-        }
-
-        projectLogger.projectLoader("Backend data saved to IndexedDB", {
-          projectId: projectData.id,
-          statesSaved: states.length,
-          workflowsSaved: workflows.length,
-        });
-      }
-
-      // Update project metadata
-      store.setProjectName(projectData.name);
-      store.setProjectId(String(projectData.id));
-
-      // Update version tracker with server version
-      // This enables optimistic concurrency control for saves
-      syncCoordinator.updateServerVersion(projectData.version, true);
-
-      projectLogger.projectLoader("Store hydrated", {
-        projectId: projectData.id,
-        version: projectData.version,
-        source: hasLocalData ? "IndexedDB" : "backend",
+    persistProjectRows().catch((error: unknown) => {
+      projectLogger.warn("ProjectLoader", "Browse rows not written", {
+        projectId: server.id,
+        error: error instanceof Error ? error.message : "Unknown error",
       });
-    } finally {
-      // Clear loading flag after a brief delay to ensure state updates complete
-      setTimeout(() => {
-        store.setIsLoadingFromBackend(false);
-        syncCoordinator.setLoadingFromBackend(false);
-      }, 100);
-    }
-  }
-
-  /**
-   * Save configuration data to IndexedDB
-   */
-  private async saveToIndexedDB(
-    projectName: string,
-    config: ProjectData["configuration"]
-  ): Promise<void> {
-    const states = (config?.states as unknown[]) ?? [];
-    const workflows = (config?.workflows as unknown[]) ?? [];
-    const transitions = (config?.transitions as unknown[]) ?? [];
-    const images = (config?.images as unknown[]) ?? [];
-
-    for (const state of states) {
-      await stateRepository.save({
-        ...(state as Record<string, unknown>),
-        projectName,
-      } as Parameters<typeof stateRepository.save>[0]);
-    }
-    for (const workflow of workflows) {
-      await workflowRepository.save({
-        ...(workflow as Record<string, unknown>),
-        projectName,
-      } as Parameters<typeof workflowRepository.save>[0]);
-    }
-    for (const transition of transitions) {
-      await transitionRepository.save({
-        ...(transition as Record<string, unknown>),
-        projectName,
-      } as Parameters<typeof transitionRepository.save>[0]);
-    }
-    for (const image of images) {
-      await imageRepository.save({
-        ...(image as Record<string, unknown>),
-        projectName,
-      } as Parameters<typeof imageRepository.save>[0]);
-    }
-
-    projectLogger.projectLoader("Data saved to IndexedDB", {
-      projectName,
-      statesSaved: states.length,
-      workflowsSaved: workflows.length,
-      transitionsSaved: transitions.length,
-      imagesSaved: images.length,
+    });
+    projectLogger.projectLoader("Store hydrated", {
+      projectId: server.id,
+      version: server.version,
+      ...decision,
     });
   }
 
-  /**
-   * Reset the loader state
-   */
-  reset(): void {
-    this.stateMachine.send({ type: "RESET" });
+  /** No project is loaded now, and the store holds nothing of one. */
+  private close(): void {
+    if (this.loadedProjectId !== null) resetStore();
     this.loadedProjectId = null;
+    syncCoordinator.closeProject();
   }
 
-  /**
-   * Force reload current project
-   */
-  async reload(): Promise<boolean> {
-    const currentId = this.loadedProjectId;
-    if (!currentId) {
-      projectLogger.warn("ProjectLoader", "No project to reload");
-      return false;
+  private fail(): SwitchResult {
+    this.close();
+    this.stateMachine.send({ type: "ERROR", error: NOT_LOADED });
+    return { ok: false, reason: NOT_LOADED };
+  }
+
+  private whyNotSaved(): string {
+    const { state, failure } = syncCoordinator.getStatus();
+    if (state === "conflict") {
+      return "This project changed elsewhere. Choose which version to keep first.";
     }
-
-    this.loadedProjectId = null;
-    return this.load(currentId, { force: true });
+    return failure
+      ? `Not saved: ${failure.reason}.`
+      : "The changes in this project are not saved yet.";
   }
 
   /**
-   * Helper to delay execution
+   * Fetch project from backend, and try again when that fails
    */
-  private delay(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
+  private async fetchProject(projectId: string): Promise<ProjectData> {
+    const validation = validateProjectId(projectId);
+    if (!validation.isValid) throw new Error(validation.error ?? "Invalid ID");
+
+    for (let retries = 0; ; retries++) {
+      try {
+        const project = await projectService.getProject(projectId);
+        const updatedAt = new Date(project.updated_at);
+        return {
+          id: projectId,
+          name: project.name,
+          version: project.version,
+          configuration: project.configuration ?? null,
+          updatedAt: Number.isNaN(updatedAt.getTime()) ? null : updatedAt,
+        };
+      } catch (error) {
+        if (retries >= this.config.maxRetries) throw error;
+        await new Promise((resolve) =>
+          setTimeout(resolve, this.config.retryDelay)
+        );
+      }
+    }
+  }
+
+  /**
+   * What this computer holds of the project. Without a copy record, the browse
+   * rows can still hold edits from before copies had a version.
+   */
+  private async readLocal(server: ProjectData): Promise<LocalContent | null> {
+    try {
+      const copy = await readProjectCopy(server.id);
+      if (copy) return copy;
+
+      const rows = await hydrateFromIndexedDB(server.name);
+      const ofThisProject = <T extends object>(items: T[] | undefined): T[] =>
+        (items ?? []).flatMap((item) => {
+          const { projectId: owner, ...content } = item as T & {
+            projectId?: string | null;
+          };
+          return owner == null || owner === server.id ? [content as T] : [];
+        });
+      const kept = {
+        workflows: ofThisProject(rows.workflows),
+        states: ofThisProject(rows.states),
+        transitions: ofThisProject(rows.transitions),
+        images: ofThisProject(rows.images),
+      };
+      if (Object.values(kept).every((items) => items.length === 0)) return null;
+      const serverScreenshots = server.configuration?.screenshots;
+      const configuration = { ...server.configuration, ...kept };
+      if (!Array.isArray(serverScreenshots) || serverScreenshots.length === 0) {
+        Object.assign(configuration, { screenshots: rows.screenshots ?? [] });
+      }
+      return { baseVersion: null, dirty: true, configuration, legacy: true };
+    } catch (error) {
+      projectLogger.warn("ProjectLoader", "Local copy not readable", {
+        projectId: server.id,
+        error: error instanceof Error ? error.message : "Unknown error",
+      });
+      return null;
+    }
   }
 }
 

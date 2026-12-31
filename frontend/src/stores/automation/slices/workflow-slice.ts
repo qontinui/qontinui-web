@@ -35,7 +35,6 @@ export const createWorkflowSlice: StateCreator<
     set((state) => {
       state.workflows.push(workflow);
     });
-    get().triggerSave();
   },
 
   updateWorkflow: (workflow) => {
@@ -49,7 +48,6 @@ export const createWorkflowSlice: StateCreator<
         state.workflows[index] = workflow;
       }
     });
-    get().triggerSave();
   },
 
   deleteWorkflow: (workflowId) => {
@@ -59,7 +57,6 @@ export const createWorkflowSlice: StateCreator<
     });
     // Clean up transitions that reference this workflow
     get().removeWorkflowFromTransitions(workflowId);
-    get().triggerSave();
   },
 
   deleteWorkflows: (workflowIds) => {
@@ -75,6 +72,5 @@ export const createWorkflowSlice: StateCreator<
     workflowIds.forEach((workflowId) => {
       get().removeWorkflowFromTransitions(workflowId);
     });
-    get().triggerSave();
   },
 });

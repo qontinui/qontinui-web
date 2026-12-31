@@ -23,6 +23,9 @@ export type EntityType =
   | "state"
   | "transition"
   | "image"
+  | "screenshot"
+  | "schedule"
+  | "category"
   | "settings"
   | "context";
 
@@ -66,9 +69,9 @@ const DEFAULT_CONFIG: ChangeTrackerConfig = {
 };
 
 /**
- * Flush callback type
+ * Flush callback type. False means that the changes are still unsaved.
  */
-export type FlushCallback = (changes: ChangeEvent[]) => Promise<void>;
+export type FlushCallback = (changes: ChangeEvent[]) => Promise<boolean>;
 
 /**
  * Change tracker status
@@ -92,6 +95,9 @@ export type StatusListener = (status: ChangeTrackerStatus) => void;
 class ChangeTrackerImpl {
   private config: ChangeTrackerConfig;
   private pendingChanges: ChangeEvent[] = [];
+  /** Changes since the last flush. `pendingChanges` also holds those that a
+   *  refused flush gave back, and they must not make every edit flush. */
+  private changesSinceFlush = 0;
   private debounceTimeout: NodeJS.Timeout | null = null;
   private maxDelayTimeout: NodeJS.Timeout | null = null;
   private fallbackInterval: NodeJS.Timeout | null = null;
@@ -140,15 +146,18 @@ class ChangeTrackerImpl {
     }
 
     this.pendingChanges.push(event);
+    this.changesSinceFlush++;
 
     // Record first change time for max delay calculation
     if (this.firstChangeAt === null) {
       this.firstChangeAt = Date.now();
+    }
+    if (this.maxDelayTimeout === null) {
       this.startMaxDelayTimer();
     }
 
     // Check if we should force flush due to max pending changes
-    if (this.pendingChanges.length >= this.config.maxPendingChanges) {
+    if (this.changesSinceFlush >= this.config.maxPendingChanges) {
       projectLogger.debug(
         "ChangeTracker",
         "Max pending changes reached, flushing",
@@ -156,7 +165,7 @@ class ChangeTrackerImpl {
           count: this.pendingChanges.length,
         }
       );
-      this.flushNow();
+      void this.flushNow();
       return;
     }
 
@@ -180,41 +189,42 @@ class ChangeTrackerImpl {
   }
 
   /**
-   * Force immediate flush
+   * Force immediate flush. False when the changes are still unsaved; they stay
+   * pending, whether the flush was refused or threw.
    */
-  async flushNow(): Promise<void> {
-    if (this.pendingChanges.length === 0) {
-      return;
-    }
-
+  async flushNow(): Promise<boolean> {
     this.cancelDebounceTimer();
     this.cancelMaxDelayTimer();
+    if (this.pendingChanges.length === 0) return true;
 
-    const changes = [...this.pendingChanges];
+    const changes = this.pendingChanges;
     this.pendingChanges = [];
+    this.changesSinceFlush = 0;
     this.firstChangeAt = null;
     this.lastFlushAt = new Date();
-
     this.notifyListeners();
 
-    if (this.onFlush) {
-      projectLogger.debug("ChangeTracker", "Flushing changes", {
-        count: changes.length,
+    if (!this.onFlush) return true;
+    projectLogger.debug("ChangeTracker", "Flushing changes", {
+      count: changes.length,
+    });
+
+    let flushed = false;
+    try {
+      flushed = await this.onFlush(changes);
+    } catch (error) {
+      projectLogger.error("ChangeTracker", "Flush failed", {
+        error: error instanceof Error ? error.message : "Unknown error",
+        changeCount: changes.length,
       });
-      try {
-        await this.onFlush(changes);
-      } catch (error) {
-        projectLogger.error("ChangeTracker", "Flush failed", {
-          error: error instanceof Error ? error.message : "Unknown error",
-          changeCount: changes.length,
-        });
-        // Re-add changes on failure so they can be retried
-        this.pendingChanges = [...changes, ...this.pendingChanges];
-        this.firstChangeAt = changes[0]?.timestamp ?? null;
-        this.notifyListeners();
-        throw error;
-      }
     }
+    if (!flushed) {
+      this.pendingChanges = [...changes, ...this.pendingChanges];
+      // An edit made during the flush has its own timers running.
+      this.firstChangeAt ??= changes[0]?.timestamp ?? null;
+      this.notifyListeners();
+    }
+    return flushed;
   }
 
   /**
@@ -224,6 +234,7 @@ class ChangeTrackerImpl {
     this.cancelDebounceTimer();
     this.cancelMaxDelayTimer();
     this.pendingChanges = [];
+    this.changesSinceFlush = 0;
     this.firstChangeAt = null;
     this.notifyListeners();
 
@@ -322,11 +333,7 @@ class ChangeTrackerImpl {
 
     this.debounceTimeout = setTimeout(() => {
       this.debounceTimeout = null;
-      this.flushNow().catch((error) => {
-        projectLogger.error("ChangeTracker", "Debounce flush failed", {
-          error,
-        });
-      });
+      void this.flushNow();
     }, this.config.debounceDelay);
   }
 
@@ -343,11 +350,7 @@ class ChangeTrackerImpl {
     this.maxDelayTimeout = setTimeout(() => {
       this.maxDelayTimeout = null;
       projectLogger.debug("ChangeTracker", "Max delay reached, flushing");
-      this.flushNow().catch((error) => {
-        projectLogger.error("ChangeTracker", "Max delay flush failed", {
-          error,
-        });
-      });
+      void this.flushNow();
     }, this.config.maxDelay);
   }
 
@@ -368,11 +371,7 @@ class ChangeTrackerImpl {
       this.fallbackInterval = setInterval(() => {
         if (this.pendingChanges.length > 0 && !this.isPaused) {
           projectLogger.debug("ChangeTracker", "Fallback interval triggered");
-          this.flushNow().catch((error) => {
-            projectLogger.error("ChangeTracker", "Fallback flush failed", {
-              error,
-            });
-          });
+          void this.flushNow();
         }
       }, this.config.fallbackInterval);
     }

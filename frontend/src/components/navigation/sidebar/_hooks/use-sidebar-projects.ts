@@ -11,11 +11,7 @@ const logger = createLogger("UnifiedSidebar");
 export function useSidebarProjects(propProjectId?: string | null) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const {
-    projectId: contextProjectId,
-    setProjectId: setContextProjectId,
-    setProjectName,
-  } = useAutomation();
+  const { projectId: contextProjectId } = useAutomation();
   const { data: projects = [], isLoading: projectsLoading } = useProjects();
   const createProject = useCreateProject();
 
@@ -26,26 +22,19 @@ export function useSidebarProjects(propProjectId?: string | null) {
 
   const handleProjectChange = useCallback(
     async (newProjectId: string) => {
-      const loader = getProjectLoader();
-      const success = await loader.load(newProjectId, {
-        currentProjectId: contextProjectId,
-      });
-
-      if (!success) {
-        toast.error("Failed to load project");
+      // It saves the open project first, and stays there if that fails.
+      const result = await getProjectLoader().switchTo(newProjectId);
+      if (!result.ok) {
+        toast.error("The project was not switched", {
+          description: result.reason,
+        });
         return;
-      }
-
-      const newProject = projects.find((p) => p.id === newProjectId);
-      setContextProjectId(newProjectId);
-      if (newProject) {
-        setProjectName(newProject.name);
       }
       const url = new URL(window.location.href);
       url.searchParams.set("project", newProjectId);
       router.push(url.pathname + url.search);
     },
-    [contextProjectId, projects, setContextProjectId, setProjectName, router]
+    [router]
   );
 
   const handleCreateProject = useCallback(async () => {
@@ -55,8 +44,8 @@ export function useSidebarProjects(propProjectId?: string | null) {
         description: "A new automation workflow",
         configuration: {},
       });
-      handleProjectChange(newProject.id);
       toast.success("Project created successfully");
+      await handleProjectChange(newProject.id);
     } catch (error: unknown) {
       logger.error("Failed to create project:", error);
       toast.error(

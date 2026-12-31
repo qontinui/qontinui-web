@@ -14,7 +14,7 @@ export const createSettingsSlice: StateCreator<
   [["zustand/immer", never]],
   [],
   SettingsSlice
-> = (set, get) => ({
+> = (set) => ({
   // Initial state
   settings: DEFAULT_PROJECT_SETTINGS,
 
@@ -36,6 +36,5 @@ export const createSettingsSlice: StateCreator<
         ...partialSettings,
       };
     });
-    get().triggerSave();
   },
 });

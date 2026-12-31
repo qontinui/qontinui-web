@@ -45,7 +45,6 @@ export const createStateSlice: StateCreator<
       };
       state.states.push(stateToAdd);
     });
-    get().triggerSave();
   },
 
   updateState: (updatedState) => {
@@ -59,7 +58,6 @@ export const createStateSlice: StateCreator<
         state.states[index] = updatedState;
       }
     });
-    get().triggerSave();
   },
 
   updateStateWithIdChange: (oldId, newState) => {
@@ -90,8 +88,6 @@ export const createStateSlice: StateCreator<
     if (result.idChanged && result.affectedTransitions.length > 0) {
       get().updateStateReferencesInTransitions(oldId, newState.id);
     }
-
-    get().triggerSave();
   },
 
   deleteState: (stateId) => {
@@ -105,7 +101,6 @@ export const createStateSlice: StateCreator<
 
     // Clean up transitions referencing this state (handled by cross-entity middleware)
     get().removeStateFromTransitions(stateId);
-    get().triggerSave();
   },
 
   batchUpdateStateMonitors: (stateIds, monitors) => {
@@ -124,7 +119,6 @@ export const createStateSlice: StateCreator<
         }
       });
     });
-    get().triggerSave();
   },
 
   // Action history updates
@@ -216,7 +210,5 @@ export const createStateSlice: StateCreator<
         }
       );
     });
-
-    get().triggerSave();
   },
 });

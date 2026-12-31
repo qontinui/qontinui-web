@@ -10,7 +10,6 @@ export function useProject() {
   // State
   const projectName = useAutomationStore((s) => s.projectName);
   const projectId = useAutomationStore((s) => s.projectId);
-  const lastSaved = useAutomationStore((s) => s.lastSaved);
   const isLoadingFromBackend = useAutomationStore(
     (s) => s.isLoadingFromBackend
   );
@@ -22,7 +21,6 @@ export function useProject() {
   const setIsLoadingFromBackend = useAutomationStore(
     (s) => s.setIsLoadingFromBackend
   );
-  const triggerSave = useAutomationStore((s) => s.triggerSave);
   const renameProject = useAutomationStore((s) => s.renameProject);
   const addCategory = useAutomationStore((s) => s.addCategory);
   const deleteCategory = useAutomationStore((s) => s.deleteCategory);
@@ -31,7 +29,6 @@ export function useProject() {
     // State
     projectName,
     projectId,
-    lastSaved,
     isLoadingFromBackend,
     categories,
 
@@ -39,7 +36,6 @@ export function useProject() {
     setProjectName,
     setProjectId,
     setIsLoadingFromBackend,
-    triggerSave,
     renameProject,
     addCategory,
     deleteCategory,

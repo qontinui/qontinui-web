@@ -1,5 +1,5 @@
 import React from "react";
-import { Upload, Download, Camera, Loader2, CheckCircle } from "lucide-react";
+import { Upload, Download, Camera, Loader2 } from "lucide-react";
 import { Screenshot } from "../../../types/Screenshot";
 import { MonitorInfo } from "../types";
 import {
@@ -13,7 +13,6 @@ import { MonitorMenu } from "./MonitorMenu";
 import { ExportMenu } from "./ExportMenu";
 
 interface ScreenshotToolbarProps {
-  saveStatus: "idle" | "saved";
   selectedScreenshot: Screenshot | null;
   zoomMode: "fit" | "original";
   onZoomToggle: () => void;
@@ -37,7 +36,6 @@ interface ScreenshotToolbarProps {
 }
 
 export const ScreenshotToolbar: React.FC<ScreenshotToolbarProps> = ({
-  saveStatus,
   selectedScreenshot,
   zoomMode,
   onZoomToggle,
@@ -61,12 +59,6 @@ export const ScreenshotToolbar: React.FC<ScreenshotToolbarProps> = ({
       <div className="flex items-center justify-between w-full">
         {/* Upload and Capture buttons */}
         <div className="flex items-center gap-2">
-          {saveStatus === "saved" && (
-            <div className="flex items-center gap-1 text-xs text-brand-success">
-              <CheckCircle className="w-4 h-4" />
-              <span>Saved</span>
-            </div>
-          )}
           <UploadButton onClick={() => fileInputRef.current?.click()}>
             <Upload className="w-4 h-4" />
             Upload Screenshots

@@ -13,7 +13,7 @@ export const createContextSlice: StateCreator<
   [["zustand/immer", never]],
   [],
   ContextsSlice
-> = (set, get) => ({
+> = (set) => ({
   // Initial state
   contexts: [],
 
@@ -35,7 +35,6 @@ export const createContextSlice: StateCreator<
     set((state) => {
       state.contexts.push(context);
     });
-    get().triggerSave();
   },
 
   updateContext: (context) => {
@@ -49,7 +48,6 @@ export const createContextSlice: StateCreator<
         state.contexts[index] = context;
       }
     });
-    get().triggerSave();
   },
 
   deleteContext: (contextId) => {
@@ -57,6 +55,5 @@ export const createContextSlice: StateCreator<
     set((state) => {
       state.contexts = state.contexts.filter((c) => c.id !== contextId);
     });
-    get().triggerSave();
   },
 });

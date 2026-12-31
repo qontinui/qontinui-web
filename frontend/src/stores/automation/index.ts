@@ -38,6 +38,11 @@ import {
 } from "@/lib/repositories";
 import { screenshotDB } from "@/lib/screenshot-db";
 import { projectLogger } from "@/lib/project-logger";
+import { withoutTracking } from "@/lib/sync/tracking-suppression";
+import {
+  DEFAULT_PROJECT_NAME,
+  defaultConfigurationFields,
+} from "./configuration";
 import type { Workflow } from "@/lib/action-schema/action-types";
 
 // Legacy pattern type for migration (patterns with embedded image data)
@@ -260,22 +265,34 @@ function migratePatternImages(
 }
 
 /**
+ * Whose rows a persist writes. The per-entity stores are a browse index over
+ * every project on this computer (workflow-viz, the export dialog). They are
+ * keyed by project name, and two projects can share a name, so each row also
+ * carries its project's id. The copy that protects unsaved edits is a separate
+ * one, `lib/sync/local-copy.ts`.
+ */
+interface RowOwner {
+  projectName: string;
+  projectId: string | null;
+}
+
+/**
  * Schedule a debounced persist operation
  */
 function schedulePersist<T>(
   key: string,
   data: T[],
-  projectName: string,
-  persistFn: (data: T[], projectName: string) => Promise<void>
+  owner: RowOwner,
+  persistFn: (data: T[], owner: RowOwner) => Promise<void>
 ): void {
   if (debounceTimers[key]) {
     clearTimeout(debounceTimers[key]);
   }
 
   debounceTimers[key] = setTimeout(async () => {
-    if (projectName) {
+    if (owner.projectName) {
       try {
-        await persistFn(data, projectName);
+        await persistFn(data, owner);
         projectLogger.debug("Persistence", `Persisted ${key}`, {
           count: data.length,
         });
@@ -405,24 +422,32 @@ export const useAutomationStore = create<AutomationStore>()(
             }
           }
 
-          set((state) => {
-            if (config.name) state.projectName = config.name as string;
-            if (workflows) state.workflows = workflows;
-            if (states) state.states = states;
-            if (transitions) state.transitions = transitions;
-            if (images) state.images = images;
-            if (config.screenshots)
+          // Every field is replaced: a field this configuration does not have
+          // gets its default, never what the previous project held.
+          const defaults = defaultConfigurationFields();
+          withoutTracking(() =>
+            set((state) => {
+              state.projectName =
+                (config.name as string | undefined) || DEFAULT_PROJECT_NAME;
+              state.workflows = workflows ?? defaults.workflows;
+              state.states = states ?? defaults.states;
+              state.transitions = transitions ?? defaults.transitions;
+              state.images = images ?? defaults.images;
               state.screenshots =
-                config.screenshots as AutomationStore["screenshots"];
-            if (config.schedules)
+                (config.screenshots as AutomationStore["screenshots"]) ??
+                defaults.screenshots;
               state.schedules =
-                config.schedules as AutomationStore["schedules"];
-            if (config.settings)
-              state.settings = config.settings as AutomationStore["settings"];
-            if (categories) state.categories = categories;
-            if (config.contexts)
-              state.contexts = config.contexts as AutomationStore["contexts"];
-          });
+                (config.schedules as AutomationStore["schedules"]) ??
+                defaults.schedules;
+              state.settings =
+                (config.settings as AutomationStore["settings"]) ??
+                defaults.settings;
+              state.categories = categories ?? defaults.categories;
+              state.contexts =
+                (config.contexts as AutomationStore["contexts"]) ??
+                defaults.contexts;
+            })
+          );
 
           notifyRemovedSearchMode(changedImageNames);
 
@@ -469,60 +494,87 @@ export const useAutomationStore = create<AutomationStore>()(
 // Persistence helpers using Repository pattern
 async function persistWorkflows(
   workflows: Workflow[],
-  projectName: string
+  owner: RowOwner
 ): Promise<void> {
   // Delete existing and replace with new (full replacement strategy)
-  await workflowRepository.deleteByProject(projectName);
+  await workflowRepository.deleteByProject(owner.projectName);
   await Promise.all(
-    workflows.map((w) => workflowRepository.add({ ...w, projectName }))
+    workflows.map((w) => workflowRepository.add({ ...w, ...owner }))
   );
 }
 
 async function persistStates(
   states: AutomationStore["states"],
-  projectName: string
+  owner: RowOwner
 ): Promise<void> {
-  await stateRepository.deleteByProject(projectName);
-  await Promise.all(
-    states.map((s) => stateRepository.add({ ...s, projectName }))
-  );
+  await stateRepository.deleteByProject(owner.projectName);
+  await Promise.all(states.map((s) => stateRepository.add({ ...s, ...owner })));
 }
 
 async function persistTransitions(
   transitions: AutomationStore["transitions"],
-  projectName: string
+  owner: RowOwner
 ): Promise<void> {
-  await transitionRepository.deleteByProject(projectName);
+  await transitionRepository.deleteByProject(owner.projectName);
   await Promise.all(
-    transitions.map((t) => transitionRepository.add({ ...t, projectName }))
+    transitions.map((t) => transitionRepository.add({ ...t, ...owner }))
   );
 }
 
 async function persistImages(
   images: AutomationStore["images"],
-  projectName: string
+  owner: RowOwner
 ): Promise<void> {
-  await imageRepository.deleteByProject(projectName);
-  await Promise.all(
-    images.map((i) => imageRepository.add({ ...i, projectName }))
-  );
+  await imageRepository.deleteByProject(owner.projectName);
+  await Promise.all(images.map((i) => imageRepository.add({ ...i, ...owner })));
 }
 
 async function persistScreenshots(
   screenshots: AutomationStore["screenshots"],
-  projectName: string
+  owner: RowOwner
 ): Promise<void> {
-  const existing = await screenshotDB.getByProject(projectName);
+  const existing = await screenshotDB.getByProject(owner.projectName);
   await Promise.all(existing.map((s) => screenshotDB.delete(s.id)));
   await Promise.all(
     screenshots.map((s) =>
       screenshotDB.add({
         ...s,
-        projectName,
+        projectName: owner.projectName,
         uploadedAt: s.uploadedAt || new Date(),
       })
     )
   );
+}
+
+const rowOwner = (state: AutomationStore): RowOwner => ({
+  projectName: state.projectName,
+  projectId: state.projectId,
+});
+
+/**
+ * The project whose rows may be rewritten: the last one that was loaded. Until
+ * a load has succeeded, the rows on disk can hold edits that never reached the
+ * server, and an edit made in the still empty store must not replace them.
+ */
+let rowsProjectId: string | null = null;
+
+const mayPersistRows = (state: AutomationStore): boolean =>
+  !state.isLoadingFromBackend &&
+  !!state.projectName &&
+  state.projectId !== null &&
+  state.projectId === rowsProjectId;
+
+/** Rewrite the loaded project's browse rows from what the store holds. */
+export async function persistProjectRows(): Promise<void> {
+  const state = useAutomationStore.getState();
+  rowsProjectId = state.projectId;
+  const owner = rowOwner(state);
+  await Promise.all([
+    persistWorkflows(state.workflows, owner),
+    persistStates(state.states, owner),
+    persistTransitions(state.transitions, owner),
+    persistImages(state.images, owner),
+  ]);
 }
 
 // Set up subscriptions for persistence (only runs in browser)
@@ -533,11 +585,11 @@ if (typeof window !== "undefined") {
     (workflows, prevWorkflows) => {
       if (workflows === prevWorkflows) return;
       const state = useAutomationStore.getState();
-      if (state.isLoadingFromBackend || !state.projectName) return;
+      if (!mayPersistRows(state)) return;
       schedulePersist(
         "workflows",
         workflows,
-        state.projectName,
+        rowOwner(state),
         persistWorkflows
       );
     }
@@ -549,13 +601,13 @@ if (typeof window !== "undefined") {
     (states, prevStates) => {
       if (states === prevStates) return;
       const state = useAutomationStore.getState();
-      if (state.isLoadingFromBackend || !state.projectName) return;
-      // Skip persistence if store's projectName is still the default "Untitled Project"
+      if (!mayPersistRows(state)) return;
+      // Skip persistence if store's projectName is still the default
       // This prevents data from being persisted with the wrong projectName
       if (
-        state.projectName === "Untitled Project" &&
+        state.projectName === DEFAULT_PROJECT_NAME &&
         states.some(
-          (s) => s.projectName && s.projectName !== "Untitled Project"
+          (s) => s.projectName && s.projectName !== DEFAULT_PROJECT_NAME
         )
       ) {
         projectLogger.debug(
@@ -568,7 +620,7 @@ if (typeof window !== "undefined") {
         );
         return;
       }
-      schedulePersist("states", states, state.projectName, persistStates);
+      schedulePersist("states", states, rowOwner(state), persistStates);
     }
   );
 
@@ -578,11 +630,11 @@ if (typeof window !== "undefined") {
     (transitions, prevTransitions) => {
       if (transitions === prevTransitions) return;
       const state = useAutomationStore.getState();
-      if (state.isLoadingFromBackend || !state.projectName) return;
+      if (!mayPersistRows(state)) return;
       schedulePersist(
         "transitions",
         transitions,
-        state.projectName,
+        rowOwner(state),
         persistTransitions
       );
     }
@@ -594,13 +646,13 @@ if (typeof window !== "undefined") {
     (images, prevImages) => {
       if (images === prevImages) return;
       const state = useAutomationStore.getState();
-      if (state.isLoadingFromBackend || !state.projectName) return;
-      // Skip persistence if store's projectName is still the default "Untitled Project"
+      if (!mayPersistRows(state)) return;
+      // Skip persistence if store's projectName is still the default
       // This prevents data from being persisted with the wrong projectName
       if (
-        state.projectName === "Untitled Project" &&
+        state.projectName === DEFAULT_PROJECT_NAME &&
         images.some(
-          (i) => i.projectName && i.projectName !== "Untitled Project"
+          (i) => i.projectName && i.projectName !== DEFAULT_PROJECT_NAME
         )
       ) {
         projectLogger.debug(
@@ -613,7 +665,7 @@ if (typeof window !== "undefined") {
         );
         return;
       }
-      schedulePersist("images", images, state.projectName, persistImages);
+      schedulePersist("images", images, rowOwner(state), persistImages);
     }
   );
 
@@ -623,11 +675,11 @@ if (typeof window !== "undefined") {
     (screenshots, prevScreenshots) => {
       if (screenshots === prevScreenshots) return;
       const state = useAutomationStore.getState();
-      if (state.isLoadingFromBackend || !state.projectName) return;
+      if (!mayPersistRows(state)) return;
       schedulePersist(
         "screenshots",
         screenshots,
-        state.projectName,
+        rowOwner(state),
         persistScreenshots
       );
     }
@@ -646,14 +698,16 @@ export async function hydrateStore(projectName: string): Promise<void> {
     const data = await hydrateFromIndexedDB(projectName);
     const migrated = data.states && dropRemovedSearchMode(data.states);
 
-    useAutomationStore.setState((state) => {
-      state.projectName = projectName;
-      if (data.workflows) state.workflows = data.workflows;
-      if (migrated) state.states = migrated.states;
-      if (data.transitions) state.transitions = data.transitions;
-      if (data.images) state.images = data.images;
-      if (data.screenshots) state.screenshots = data.screenshots;
-    });
+    withoutTracking(() =>
+      useAutomationStore.setState((state) => {
+        state.projectName = projectName;
+        if (data.workflows) state.workflows = data.workflows;
+        if (migrated) state.states = migrated.states;
+        if (data.transitions) state.transitions = data.transitions;
+        if (data.images) state.images = data.images;
+        if (data.screenshots) state.screenshots = data.screenshots;
+      })
+    );
 
     if (migrated) notifyRemovedSearchMode(migrated.changedImageNames);
 
@@ -668,25 +722,15 @@ export async function hydrateStore(projectName: string): Promise<void> {
  */
 export function resetStore(): void {
   projectLogger.info("AutomationStore", "resetStore");
-  useAutomationStore.setState((state) => {
-    state.projectName = "Untitled Project";
-    state.projectId = null;
-    state.lastSaved = null;
-    state.isLoadingFromBackend = false;
-    state.workflows = [];
-    state.states = [];
-    state.transitions = [];
-    state.images = [];
-    state.screenshots = [];
-    state.schedules = [];
-    state.executionRecords = [];
-    state.categories = [
-      { name: "Main", automationEnabled: true },
-      { name: "Incoming Transitions", automationEnabled: false },
-      { name: "Outgoing Transitions", automationEnabled: false },
-    ];
-    state.contexts = [];
-  });
+  withoutTracking(() =>
+    useAutomationStore.setState((state) => {
+      Object.assign(state, defaultConfigurationFields());
+      state.projectName = DEFAULT_PROJECT_NAME;
+      state.projectId = null;
+      state.isLoadingFromBackend = false;
+      state.executionRecords = [];
+    })
+  );
 }
 
 // Re-export types

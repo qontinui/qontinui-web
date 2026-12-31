@@ -1,18 +1,13 @@
 /**
  * Project Slice
  *
- * Manages project metadata: name, ID, save state, categories.
+ * Manages project metadata: name, ID, categories.
  */
 
 import type { StateCreator } from "zustand";
-import type { AutomationStore, ProjectSlice, Category } from "../types";
+import type { AutomationStore, ProjectSlice } from "../types";
+import { DEFAULT_CATEGORIES, DEFAULT_PROJECT_NAME } from "../configuration";
 import { projectLogger } from "@/lib/project-logger";
-
-const DEFAULT_CATEGORIES: Category[] = [
-  { name: "Main", automationEnabled: true },
-  { name: "Incoming Transitions", automationEnabled: false },
-  { name: "Outgoing Transitions", automationEnabled: false },
-];
 
 // Helper to get initial project ID from localStorage (browser only)
 function getInitialProjectId(): string | null {
@@ -22,8 +17,8 @@ function getInitialProjectId(): string | null {
 
 // Helper to get initial project name from localStorage (browser only)
 function getInitialProjectName(): string {
-  if (typeof window === "undefined") return "Untitled Project";
-  return localStorage.getItem("qontinui-project-name") || "Untitled Project";
+  if (typeof window === "undefined") return DEFAULT_PROJECT_NAME;
+  return localStorage.getItem("qontinui-project-name") || DEFAULT_PROJECT_NAME;
 }
 
 export const createProjectSlice: StateCreator<
@@ -35,7 +30,6 @@ export const createProjectSlice: StateCreator<
   // Initial state - restore from localStorage if available
   projectName: getInitialProjectName(),
   projectId: getInitialProjectId(),
-  lastSaved: null,
   isLoadingFromBackend: false,
   categories: [...DEFAULT_CATEGORIES],
 
@@ -66,32 +60,10 @@ export const createProjectSlice: StateCreator<
     }
   },
 
-  setLastSaved: (timestamp) => {
-    set((state) => {
-      state.lastSaved = timestamp;
-    });
-    // Sync to localStorage
-    if (typeof window !== "undefined") {
-      if (timestamp === null) {
-        localStorage.removeItem("qontinui-lastSaved");
-      } else {
-        localStorage.setItem("qontinui-lastSaved", timestamp);
-      }
-    }
-  },
-
   setIsLoadingFromBackend: (loading) => {
     projectLogger.debug("ProjectSlice", "setIsLoadingFromBackend", { loading });
     set((state) => {
       state.isLoadingFromBackend = loading;
-    });
-  },
-
-  triggerSave: () => {
-    const timestamp = new Date().toISOString();
-    projectLogger.debug("ProjectSlice", "triggerSave", { timestamp });
-    set((state) => {
-      state.lastSaved = timestamp;
     });
   },
 
@@ -122,9 +94,6 @@ export const createProjectSlice: StateCreator<
         s.projectName = newName;
       });
     });
-
-    // Trigger save to persist
-    get().triggerSave();
   },
 
   addCategory: (categoryName) => {

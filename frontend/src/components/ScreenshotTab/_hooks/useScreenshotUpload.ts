@@ -18,7 +18,6 @@ interface UseScreenshotUploadOptions {
   }) => void;
   selectedScreenshot: Screenshot | null;
   setSelectedScreenshot: (s: Screenshot | null) => void;
-  handleAutoSave: () => void;
 }
 
 export function useScreenshotUpload({
@@ -27,7 +26,6 @@ export function useScreenshotUpload({
   addScreenshot,
   selectedScreenshot,
   setSelectedScreenshot,
-  handleAutoSave,
 }: UseScreenshotUploadOptions) {
   const [uploadingFiles, setUploadingFiles] = useState<UploadingImage[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -119,8 +117,6 @@ export function useScreenshotUpload({
         addScreenshot(screenshot);
 
         toast.success(`${file.name} uploaded successfully`);
-
-        handleAutoSave();
 
         if (!selectedScreenshot) {
           const img = new window.Image();

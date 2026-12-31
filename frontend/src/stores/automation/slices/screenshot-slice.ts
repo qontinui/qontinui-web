@@ -8,6 +8,7 @@ import type { StateCreator } from "zustand";
 import type { AutomationStore, ScreenshotSlice } from "../types";
 import { projectLogger } from "@/lib/project-logger";
 import { apiClient } from "@/lib/api-client";
+import { withoutTracking } from "@/lib/sync/tracking-suppression";
 
 export const createScreenshotSlice: StateCreator<
   AutomationStore,
@@ -39,7 +40,6 @@ export const createScreenshotSlice: StateCreator<
         projectName: state.projectName,
       });
     });
-    get().triggerSave();
   },
 
   updateScreenshot: (screenshot) => {
@@ -52,7 +52,6 @@ export const createScreenshotSlice: StateCreator<
         state.screenshots[index] = screenshot;
       }
     });
-    get().triggerSave();
   },
 
   deleteScreenshot: (screenshotId) => {
@@ -63,7 +62,6 @@ export const createScreenshotSlice: StateCreator<
         state.screenshots.splice(index, 1);
       }
     });
-    get().triggerSave();
   },
 
   syncScreenshotsFromBackend: async (projectId) => {
@@ -110,9 +108,11 @@ export const createScreenshotSlice: StateCreator<
           }
         });
 
-        set((state) => {
-          state.screenshots = mergedScreenshots;
-        });
+        withoutTracking(() =>
+          set((state) => {
+            state.screenshots = mergedScreenshots;
+          })
+        );
 
         projectLogger.info(
           "ScreenshotSlice",

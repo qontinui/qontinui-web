@@ -86,10 +86,7 @@ export function useProjectNameEditor({
     });
 
     try {
-      // Update in context (localStorage + IndexedDB)
-      await renameProject(trimmedName);
-
-      // Update on backend if we have a project ID
+      // The server first: when it refuses, nothing here has changed.
       if (projectId) {
         await updateProject.mutateAsync({
           id: projectId,
@@ -99,6 +96,7 @@ export function useProjectNameEditor({
           projectId,
         });
       }
+      await renameProject(trimmedName);
 
       toast.success("Project renamed");
       setIsEditing(false);

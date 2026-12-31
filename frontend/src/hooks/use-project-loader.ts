@@ -39,8 +39,8 @@ export function useProjectLoader(): UseProjectLoaderResult {
     loader.getContext()
   );
 
-  // Track if we've already triggered a load for this URL
-  const lastLoadedUrlRef = useRef<string | null>(null);
+  // What this effect last asked for, so it asks once per address
+  const lastRequestRef = useRef<string | null>(null);
 
   // Extract project ID and force-reload flag from URL
   const projectIdFromUrl = searchParams?.get("project") || null;
@@ -59,7 +59,8 @@ export function useProjectLoader(): UseProjectLoaderResult {
 
       // Show toast on error
       if (context.state === "error" && context.error) {
-        toast.error("Failed to load project");
+        // One toast, however many components of the page use this hook
+        toast.error("Failed to load project", { id: "project-load-failed" });
       }
     });
 
@@ -78,13 +79,9 @@ export function useProjectLoader(): UseProjectLoaderResult {
       return;
     }
 
-    // Skip if we already loaded this URL (unless forceBackend is set)
-    if (lastLoadedUrlRef.current === projectIdToLoad && !forceBackend) {
-      projectLogger.debug("ProjectLoader", "Already loaded this project", {
-        projectIdToLoad,
-      });
-      return;
-    }
+    const request = `${projectIdToLoad}|${forceBackend}`;
+    if (lastRequestRef.current === request) return;
+    lastRequestRef.current = request;
 
     projectLogger.urlHandler("Triggering project load", {
       projectIdToLoad,
@@ -92,21 +89,14 @@ export function useProjectLoader(): UseProjectLoaderResult {
       forceBackend,
     });
 
-    // Mark as loading this URL
-    lastLoadedUrlRef.current = projectIdToLoad;
-
-    // Load the project (force backend data when ?forceBackend=true is in URL)
-    loader.load(projectIdToLoad, {
-      currentProjectId: contextProjectId,
-      force: forceBackend,
-    });
+    // forceBackend=true in the URL: the server's version is the newer one
+    void loader.load(projectIdToLoad, { force: forceBackend });
   }, [projectIdFromUrl, contextProjectId, loader, forceBackend]);
 
   // Manual reload function
   const reloadProject = useCallback(async () => {
     const projectIdToReload = projectIdFromUrl || contextProjectId;
     if (projectIdToReload) {
-      lastLoadedUrlRef.current = null;
       await loader.load(projectIdToReload, { force: true });
     }
   }, [projectIdFromUrl, contextProjectId, loader]);

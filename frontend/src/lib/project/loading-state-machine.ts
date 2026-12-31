@@ -6,8 +6,8 @@
  *
  * State Flow:
  * IDLE → VALIDATING → SAVING_CURRENT → FETCHING → HYDRATING → LOADED
- *                                                     ↓
- *                                                   ERROR → IDLE
+ *                           ↓              ↓          ↓
+ *                         LOADED (the project before it stays), or ERROR
  */
 
 import { projectLogger } from "@/lib/project-logger";
@@ -38,8 +38,6 @@ export interface LoadingContext {
   error: string | null;
   /** Timestamp when current state was entered */
   stateEnteredAt: number;
-  /** Number of retries attempted */
-  retryCount: number;
 }
 
 /**
@@ -49,11 +47,11 @@ export type LoadingEvent =
   | { type: "LOAD"; projectId: string }
   | { type: "VALIDATED"; projectId: string; previousProjectId: string | null }
   | { type: "CURRENT_SAVED" }
-  | { type: "SKIP_SAVE" }
-  | { type: "FETCHED"; projectData: unknown }
+  | { type: "FETCHED" }
   | { type: "HYDRATED" }
   | { type: "ERROR"; error: string }
-  | { type: "RETRY" }
+  /** The project that was loaded before stays, as it was. */
+  | { type: "STAYED"; projectId: string }
   | { type: "RESET" };
 
 /**
@@ -67,8 +65,8 @@ export type StateListener = (context: LoadingContext) => void;
 const VALID_TRANSITIONS: Record<LoadingState, LoadingState[]> = {
   idle: ["validating"],
   validating: ["saving-current", "fetching", "error", "idle"],
-  "saving-current": ["fetching", "error"],
-  fetching: ["hydrating", "error"],
+  "saving-current": ["fetching", "loaded", "error"],
+  fetching: ["hydrating", "loaded", "error"],
   hydrating: ["loaded", "error"],
   loaded: ["validating", "idle"],
   error: ["idle", "validating"],
@@ -84,24 +82,15 @@ class LoadingStateMachine {
     previousProjectId: null,
     error: null,
     stateEnteredAt: Date.now(),
-    retryCount: 0,
   };
 
   private listeners: Set<StateListener> = new Set();
-  private projectData: unknown = null;
 
   /**
    * Get current context
    */
   getContext(): LoadingContext {
     return { ...this.context };
-  }
-
-  /**
-   * Get fetched project data (only valid in hydrating/loaded states)
-   */
-  getProjectData(): unknown {
-    return this.projectData;
   }
 
   /**
@@ -149,7 +138,6 @@ class LoadingStateMachine {
         break;
 
       case "CURRENT_SAVED":
-      case "SKIP_SAVE":
         if (this.canTransition("fetching")) {
           this.transition("fetching");
         }
@@ -157,14 +145,13 @@ class LoadingStateMachine {
 
       case "FETCHED":
         if (this.canTransition("hydrating")) {
-          this.projectData = event.projectData;
           this.transition("hydrating");
         }
         break;
 
       case "HYDRATED":
         if (this.canTransition("loaded")) {
-          this.transition("loaded", { retryCount: 0 });
+          this.transition("loaded");
         }
         break;
 
@@ -174,13 +161,10 @@ class LoadingStateMachine {
         }
         break;
 
-      case "RETRY":
-        if (
-          this.context.state === "error" &&
-          this.canTransition("validating")
-        ) {
-          this.transition("validating", {
-            retryCount: this.context.retryCount + 1,
+      case "STAYED":
+        if (this.canTransition("loaded")) {
+          this.transition("loaded", {
+            projectId: event.projectId,
             error: null,
           });
         }
@@ -191,9 +175,7 @@ class LoadingStateMachine {
           projectId: null,
           previousProjectId: null,
           error: null,
-          retryCount: 0,
         });
-        this.projectData = null;
         break;
     }
 

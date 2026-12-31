@@ -65,7 +65,6 @@ export function AutomationProviderV2({ children }: AutomationProviderProps) {
       automationBridge.settings,
       automationBridge.schedules,
       automationBridge.executionRecords,
-      automationBridge.lastSaved,
       automationBridge.isLoadingFromBackend,
     ]
   );

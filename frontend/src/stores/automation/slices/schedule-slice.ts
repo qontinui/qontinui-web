@@ -39,7 +39,6 @@ export const createScheduleSlice: StateCreator<
         projectName: state.projectName,
       });
     });
-    get().triggerSave();
   },
 
   updateSchedule: (schedule) => {
@@ -50,7 +49,6 @@ export const createScheduleSlice: StateCreator<
         state.schedules[index] = schedule;
       }
     });
-    get().triggerSave();
   },
 
   deleteSchedule: (scheduleId) => {
@@ -62,7 +60,6 @@ export const createScheduleSlice: StateCreator<
         (r) => r.scheduleId !== scheduleId
       );
     });
-    get().triggerSave();
   },
 
   // Execution records

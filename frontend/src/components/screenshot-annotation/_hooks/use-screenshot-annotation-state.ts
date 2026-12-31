@@ -7,17 +7,12 @@ import {
 } from "../../../types/Screenshot";
 import { State } from "../../../contexts/automation-context/types";
 import { useAutomation } from "../../../contexts/automation-context";
-import { useDebouncedCallback } from "../../../hooks/use-debounced-callback";
 import { useScreenshotCapture } from "../../common/_hooks/useScreenshotCapture";
 import { useAnnotationOperations } from "./use-annotation-operations";
 import { toast } from "sonner";
 
 export function useScreenshotAnnotationState(states: State[]) {
-  const {
-    screenshots: projectScreenshots,
-    addScreenshot,
-    triggerSave,
-  } = useAutomation();
+  const { screenshots: projectScreenshots, addScreenshot } = useAutomation();
 
   // Core annotation state
   const [screenshots, setScreenshots] = useState<Screenshot[]>([]);
@@ -38,29 +33,6 @@ export function useScreenshotAnnotationState(states: State[]) {
   // File upload/project screenshot refs
   const fileInputRef = useRef<HTMLInputElement>(null);
   const screenshotSelectorTriggerRef = useRef<HTMLButtonElement>(null);
-
-  // Auto-save state
-  const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved">(
-    "idle"
-  );
-  const saveStatusTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-
-  // Debounced auto-save function (2.5 second delay)
-  const [debouncedSave] = useDebouncedCallback(() => {
-    setSaveStatus("saving");
-    triggerSave();
-
-    // Show "Saved" status for 2 seconds
-    if (saveStatusTimeoutRef.current) {
-      clearTimeout(saveStatusTimeoutRef.current);
-    }
-    saveStatusTimeoutRef.current = setTimeout(() => {
-      setSaveStatus("saved");
-      saveStatusTimeoutRef.current = setTimeout(() => {
-        setSaveStatus("idle");
-      }, 2000);
-    }, 100);
-  }, 2500);
 
   // File upload handler: reads file as base64, validates, and adds to automation context
   const handleFileUpload = useCallback(
@@ -154,8 +126,7 @@ export function useScreenshotAnnotationState(states: State[]) {
       setActiveLocationTab,
       setShowRegionPanel,
       setShowLocationPanel,
-    },
-    debouncedSave
+    }
   );
 
   // Sync local screenshots with project screenshots
@@ -299,7 +270,6 @@ export function useScreenshotAnnotationState(states: State[]) {
     setActiveRegionTab,
     activeLocationTab,
     setActiveLocationTab,
-    saveStatus,
 
     // Capture state (from common hook)
     isCapturing: capture.isCapturing,

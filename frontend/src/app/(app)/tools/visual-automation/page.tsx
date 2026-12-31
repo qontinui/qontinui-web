@@ -38,11 +38,7 @@ interface Project {
 }
 
 export default function VisualAutomationDashboard() {
-  const {
-    projectId: contextProjectId,
-    setProjectId,
-    setProjectName,
-  } = useAutomation();
+  const { projectId: contextProjectId } = useAutomation();
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -110,10 +106,8 @@ export default function VisualAutomationDashboard() {
         configuration: {},
       });
       setShowCreateDialog(false);
-      setProjectId(newProject.id);
-      setProjectName(name);
-      router.push(`/tools/visual-automation?project=${newProject.id}`);
       toast.success("Project created");
+      await openProject(newProject.id);
     } catch (error: unknown) {
       const msg =
         error instanceof Error ? error.message : "Failed to create project";
@@ -122,22 +116,20 @@ export default function VisualAutomationDashboard() {
     }
   };
 
-  const handleSelectProject = async (
-    projectId: string,
-    projectName: string
-  ) => {
-    const loader = getProjectLoader();
-    const success = await loader.load(projectId, {
-      currentProjectId: contextProjectId,
-    });
-    if (!success) {
-      toast.error("Failed to load project");
-      return;
+  /** Whether it was opened: the open project is saved first, and stays open
+   *  when that fails. */
+  const openProject = async (projectId: string): Promise<boolean> => {
+    const result = await getProjectLoader().switchTo(projectId);
+    if (!result.ok) {
+      toast.error("The project was not opened", { description: result.reason });
+      return false;
     }
-    setProjectId(projectId);
-    setProjectName(projectName);
     router.push(`/tools/visual-automation?project=${projectId}`);
-    toast.success("Project selected");
+    return true;
+  };
+
+  const handleSelectProject = async (projectId: string) => {
+    if (await openProject(projectId)) toast.success("Project selected");
   };
 
   const handleUpdateProjectName = async (
@@ -368,9 +360,7 @@ export default function VisualAutomationDashboard() {
                       <div className="flex items-center gap-2">
                         <Button
                           size="sm"
-                          onClick={() =>
-                            handleSelectProject(project.id, project.name)
-                          }
+                          onClick={() => handleSelectProject(project.id)}
                           className={`flex-1 ${
                             isSelected
                               ? "bg-brand-primary/30 text-brand-primary border border-brand-primary/50"

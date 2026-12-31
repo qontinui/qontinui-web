@@ -64,8 +64,7 @@ function layOverExisting<T extends { id: string; referenceImageId?: string }>(
 export function useAnnotationOperations(
   states: State[],
   stateValues: AnnotationStateValues,
-  stateSetters: AnnotationStateSetters,
-  debouncedSave: () => void
+  stateSetters: AnnotationStateSetters
 ) {
   const {
     screenshots: projectScreenshots,
@@ -280,7 +279,6 @@ export function useAnnotationOperations(
     }
 
     // Trigger auto-save
-    debouncedSave();
   };
 
   const handleLocationCreate = async (location: ScreenshotLocation) => {
@@ -313,7 +311,6 @@ export function useAnnotationOperations(
     }
 
     // Trigger auto-save
-    debouncedSave();
   };
 
   const handleRegionUpdate = async (updatedRegion: ScreenshotRegion) => {
@@ -352,7 +349,6 @@ export function useAnnotationOperations(
     }
 
     // Trigger auto-save
-    debouncedSave();
   };
 
   const handleRegionDelete = async (regionId: string) => {
@@ -436,7 +432,6 @@ export function useAnnotationOperations(
     }
 
     // Trigger auto-save
-    debouncedSave();
   };
 
   const handleLocationUpdate = async (updatedLocation: ScreenshotLocation) => {
@@ -472,7 +467,6 @@ export function useAnnotationOperations(
     }
 
     // Trigger auto-save
-    debouncedSave();
   };
 
   const handleLocationDelete = async (locationId: string) => {
@@ -519,7 +513,6 @@ export function useAnnotationOperations(
     }
 
     // Trigger auto-save
-    debouncedSave();
   };
 
   const handleStateAssociation = async (stateIds: string[]) => {
@@ -539,7 +532,6 @@ export function useAnnotationOperations(
     await persistScreenshotToContext(updatedScreenshot);
 
     // Trigger auto-save
-    debouncedSave();
   };
 
   return {

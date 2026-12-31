@@ -10,48 +10,15 @@
  * - ChangeTracker: Event-driven sync (debounce-based instead of timer)
  * - SyncWebSocketClient: Real-time lock notifications from backend
  *
- * USAGE:
- * ```typescript
- * import { syncCoordinator } from "@/lib/sync";
+ * - automation-edit-tracking: Turns edits of the automation store into changes
+ * - local-copy: The copy of each project on this computer
+ * - save-project: One save, and why it failed
  *
- * // Initialize coordinator with auth token for WebSocket
- * syncCoordinator.initialize({
- *   projectId: "xxx",
- *   enabled: true,
- *   authToken: "jwt-token",
- * });
- *
- * // Register save function (now includes version handling)
- * syncCoordinator.registerSaveFunction(async (expectedVersion) => {
- *   const result = await api.saveProject(data, expectedVersion);
- *   return {
- *     success: result.ok,
- *     newVersion: result.version,
- *     isConflict: result.status === 409,
- *     serverVersion: result.serverVersion,
- *   };
- * });
- *
- * // Register reload function
- * syncCoordinator.registerReloadFunction(async () => {
- *   const project = await api.getProject(projectId);
- *   return { version: project.version };
- * });
- *
- * // Track changes (replaces scheduleSave)
- * syncCoordinator.trackChange({
- *   entityType: "state",
- *   entityId: "abc",
- *   changeType: "update",
- *   timestamp: Date.now(),
- * });
- *
- * // Subscribe to sync status
- * const unsubscribe = syncCoordinator.subscribe((status) => {
- *   console.log("Sync state:", status.state);
- *   console.log("Is locked:", status.state === "locked");
- * });
- * ```
+ * WHO DRIVES IT:
+ * The project loader opens and closes the project (`openProject`,
+ * `closeProject`), and the edit tracking reports the edits. Every write of a
+ * project's configuration goes through `syncCoordinator.saveNow()`; any other
+ * write to an open project goes through `writeAlongside()`.
  */
 
 // Core coordinator
@@ -60,9 +27,8 @@ export type {
   SyncStatus,
   SyncCoordinatorConfig,
   SyncStatusListener,
-  SaveFunction,
-  ReloadFunction,
-  ConfigurationGetter,
+  SyncedEditor,
+  OpenedProject,
 } from "./sync-coordinator";
 
 // State machine
@@ -107,10 +73,6 @@ export type {
   SyncWebSocketConfig,
   SyncWebSocketClient,
 } from "./sync-websocket";
-
-// Legacy exports (for backward compatibility)
-export { debounceManager, DEBOUNCE_TIMERS } from "./debounce-manager";
-export type { DebounceConfig } from "./debounce-manager";
 
 export { conflictResolver } from "./conflict-resolver";
 export type {

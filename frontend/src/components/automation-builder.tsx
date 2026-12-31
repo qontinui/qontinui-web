@@ -8,7 +8,6 @@
  *
  * Hooks used (each with single responsibility):
  * - useProjectLoader: Load project from URL/backend
- * - useProjectAutoSave: Handle auto-saving
  * - useProjectNameEditor: Handle inline name editing
  */
 
@@ -16,7 +15,6 @@ import { Suspense } from "react";
 import { AutomationBuilder as UnifiedAutomationBuilder } from "@/components/automation-builder/AutomationBuilder";
 import { useAutomation } from "@/contexts/automation-context";
 import { useProjectLoader } from "@/hooks/use-project-loader";
-import { useProjectAutoSave } from "@/hooks/use-project-auto-save";
 import { useProjectNameEditor } from "@/hooks/use-project-name-editor";
 import { projectLogger } from "@/lib/project-logger";
 import { Pencil, Check, X, Loader2 } from "lucide-react";
@@ -29,7 +27,7 @@ import { Button } from "@/components/ui/button";
  * Single Responsibility: Render the project name header with edit functionality.
  */
 function ProjectHeader({ projectId }: { projectId: string | null }) {
-  const { projectName, lastSaved } = useAutomation();
+  const { projectName } = useAutomation();
 
   const {
     isEditing,
@@ -94,11 +92,6 @@ function ProjectHeader({ projectId }: { projectId: string | null }) {
             <Pencil className="h-4 w-4 text-text-muted opacity-0 group-hover:opacity-100 transition-opacity" />
           </div>
         )}
-        {lastSaved && (
-          <span className="text-sm text-text-muted">
-            Last saved: {new Date(lastSaved).toLocaleTimeString()}
-          </span>
-        )}
       </div>
     </div>
   );
@@ -131,12 +124,6 @@ function AutomationBuilderContent() {
     projectId,
     isLoading,
     hasError: !!error,
-  });
-
-  // Auto-save functionality
-  useProjectAutoSave({
-    projectId,
-    enabled: !isLoading && projectId !== null,
   });
 
   return (

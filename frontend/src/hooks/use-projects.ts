@@ -26,6 +26,8 @@
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { projectService } from "@/services/service-factory";
+import { getProjectLoader } from "@/lib/project";
+import { syncCoordinator } from "@/lib/sync";
 import {
   parseApi,
   ProjectsArraySchema,
@@ -122,7 +124,8 @@ export function useCreateProject() {
 }
 
 /**
- * Hook to update an existing project
+ * Hook to update an existing project's details, such as its name. The
+ * configuration is not one of them: `syncCoordinator.saveNow()` saves it.
  *
  * Features:
  * - Optimistic updates (UI updates immediately before server confirms)
@@ -138,9 +141,12 @@ export function useUpdateProject() {
       data,
     }: {
       id: string;
-      data: Partial<Project>;
+      data: Omit<Partial<Project>, "configuration">;
     }) => {
-      const result = await projectService.updateProject(id, data);
+      // This raises the project's version, which an open editor builds on.
+      const result = await syncCoordinator.writeAlongside(id, () =>
+        projectService.updateProject(id, data)
+      );
       return parseApi(ProjectSchema, result, "update project");
     },
     // Optimistic update
@@ -222,7 +228,8 @@ export function useDeleteProject() {
       }
     },
     // Refetch on success
-    onSuccess: () => {
+    onSuccess: (_data, id) => {
+      getProjectLoader().forget(id);
       queryClient.invalidateQueries({ queryKey: projectKeys.lists() });
     },
   });

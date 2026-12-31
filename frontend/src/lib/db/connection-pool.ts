@@ -7,6 +7,7 @@
  * DATABASES:
  * - qontinui-project-db: Workflows, states, transitions, images
  * - qontinui-screenshots-db: Screenshot cache
+ * - qontinui-project-copies-db: The local copy of each opened project
  * - qontinui-page-state-db: Page UI state
  */
 
@@ -127,6 +128,13 @@ export const DATABASE_CONFIGS = {
         ],
       },
     ],
+  },
+  PROJECT_COPIES: {
+    // Its own database: adding a store to PROJECT would raise that database's
+    // version, and an upgrade waits for every tab that still has it open.
+    name: "qontinui-project-copies-db",
+    version: 1,
+    stores: [{ name: "project-copies", keyPath: "projectId", indexes: [] }],
   },
   PAGE_STATE: {
     name: "qontinui-page-state-db",
@@ -542,6 +550,10 @@ export async function getProjectDBConnection(): Promise<IDBDatabase> {
 
 export async function getScreenshotsDBConnection(): Promise<IDBDatabase> {
   return connectionPool.getConnection(DATABASE_CONFIGS.SCREENSHOTS);
+}
+
+export async function getProjectCopiesDBConnection(): Promise<IDBDatabase> {
+  return connectionPool.getConnection(DATABASE_CONFIGS.PROJECT_COPIES);
 }
 
 export async function getPageStateDBConnection(): Promise<IDBDatabase> {

@@ -86,7 +86,6 @@ export const createTransitionSlice: StateCreator<
         projectName: state.projectName,
       });
     });
-    get().triggerSave();
     return true; // Return true to indicate transition was added
   },
 
@@ -100,7 +99,6 @@ export const createTransitionSlice: StateCreator<
         state.transitions[index] = transition;
       }
     });
-    get().triggerSave();
   },
 
   deleteTransition: (transitionId) => {
@@ -142,8 +140,6 @@ export const createTransitionSlice: StateCreator<
         }
       });
     }
-
-    get().triggerSave();
   },
 
   // Cross-entity helpers
@@ -199,6 +195,5 @@ export const createTransitionSlice: StateCreator<
         }))
         .filter((t) => t.workflows.length > 0);
     });
-    get().triggerSave();
   },
 });

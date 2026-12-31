@@ -6,7 +6,8 @@
  * and enable conditional updates.
  *
  * Version Strategy:
- * - localVersion: Incremented on every local change
+ * - localVersion: The edit revision. Incremented on every local change and never
+ *   lowered, so a save can tell whether an edit was made while it ran
  * - serverVersion: Last known server version (from API responses)
  * - baseVersion: Version when data was last loaded from server
  *
@@ -20,7 +21,7 @@ import { projectLogger } from "@/lib/project-logger";
  * Version state
  */
 export interface VersionState {
-  /** Local version - incremented on every local change */
+  /** Edit revision - incremented on every local change, never lowered */
   localVersion: number;
   /** Last known server version */
   serverVersion: number | null;
@@ -40,14 +41,6 @@ export interface CanSaveResult {
   reason?: "not_dirty" | "no_base_version" | "stale" | "version_mismatch";
   serverVersion?: number;
   baseVersion?: number;
-}
-
-/**
- * Version update from server
- */
-export interface ServerVersionUpdate {
-  version: number;
-  isReload: boolean; // True if this is from a full reload, false if from a save response
 }
 
 /**
@@ -94,7 +87,7 @@ class VersionTrackerImpl {
   }
 
   /**
-   * Mark as clean (changes were saved)
+   * Mark as clean, whatever was edited (the lock path discards edits)
    */
   markClean(): void {
     this.state = {
@@ -106,41 +99,72 @@ class VersionTrackerImpl {
   }
 
   /**
-   * Update server version after successful save
+   * The server confirmed a save that carried the edits up to `revision`. An
+   * edit made since then is still unsaved, so it stays dirty.
    */
-  updateServerVersion(version: number): void {
+  confirmSave(version: number, revision: number): void {
     this.state = {
       ...this.state,
-      serverVersion: version,
-      baseVersion: version, // After save, base = server
-      dirty: false,
+      serverVersion: Math.max(version, this.state.serverVersion ?? version),
+      baseVersion: version,
+      dirty: this.state.localVersion !== revision,
       lastUpdatedAt: new Date(),
     };
     this.notifyListeners();
 
-    projectLogger.debug("VersionTracker", "Server version updated (save)", {
+    projectLogger.debug("VersionTracker", "Save confirmed", {
       version,
+      revision,
       localVersion: this.state.localVersion,
     });
   }
 
   /**
-   * Update versions after reload from server
+   * This client's own write of something other than the configuration (a
+   * rename) made `version`. The edits stay as unsaved as they were.
+   *
+   * Such a write raises the version by one. Any other step means that somebody
+   * else wrote in between, so the base stays and the next save is a conflict.
    */
-  updateFromReload(version: number): void {
+  acceptOwnWrite(version: number): void {
+    const own =
+      this.state.baseVersion !== null && version === this.state.baseVersion + 1;
     this.state = {
       ...this.state,
-      localVersion: version, // Reset local to server version
       serverVersion: version,
-      baseVersion: version,
-      dirty: false,
+      baseVersion: own ? version : this.state.baseVersion,
       lastUpdatedAt: new Date(),
     };
     this.notifyListeners();
+  }
 
-    projectLogger.debug("VersionTracker", "Versions updated (reload)", {
-      version,
-    });
+  /**
+   * Keep the local edits over `version`, the server's, on the next save.
+   */
+  rebase(version: number): void {
+    this.state = {
+      ...this.state,
+      serverVersion: version,
+      baseVersion: version,
+      lastUpdatedAt: new Date(),
+    };
+    this.notifyListeners();
+  }
+
+  /**
+   * A project was opened: what it is built on, and whether it holds edits.
+   */
+  open(opened: {
+    baseVersion: number | null;
+    serverVersion: number;
+    dirty: boolean;
+  }): void {
+    this.state = {
+      ...this.state,
+      ...opened,
+      lastUpdatedAt: new Date(),
+    };
+    this.notifyListeners();
   }
 
   /**
@@ -172,11 +196,9 @@ class VersionTrackerImpl {
       return { canSave: false, reason: "not_dirty" };
     }
 
-    // No base version - first save or just reloaded
+    // Without a base version the server cannot check what a save replaces
     if (this.state.baseVersion === null) {
-      // Allow save if we have dirty changes but no base version yet
-      // This can happen on first project creation
-      return { canSave: true };
+      return { canSave: false, reason: "no_base_version" };
     }
 
     // Check if our base is still current

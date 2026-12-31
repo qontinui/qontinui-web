@@ -6,15 +6,17 @@
  * coordinating between frontend edits and backend operations.
  *
  * State Flow:
- * IDLE ←→ EDITING ←→ SAVING → IDLE
+ * IDLE ←→ EDITING ←→ SAVING → IDLE, or EDITING when an edit was made meanwhile
  *   ↓        ↓          ↓
  *   └→ RELOADING ←──────┘
  *   ↓        ↓
  *   └→ LOCKED ─→ RELOADING
  *   ↓
- *   └→ CONFLICT → IDLE/RELOADING
+ *   └→ CONFLICT → EDITING (keep mine) / RELOADING (load the other version)
  *   ↓
- *   └→ ERROR → IDLE
+ *   └→ ERROR → SAVING (the next try)
+ *
+ * Opening a project (PROJECT_OPENED) sets the state from any other one.
  */
 
 import { projectLogger } from "@/lib/project-logger";
@@ -68,11 +70,25 @@ export type SyncEvent =
   | { type: "USER_EDIT" }
   | { type: "SAVE_REQUESTED" }
   | { type: "SAVE_STARTED"; version: number }
-  | { type: "SAVE_COMPLETED"; newVersion: number }
-  | { type: "SAVE_REJECTED"; serverVersion: number }
+  | { type: "SAVE_COMPLETED"; newVersion: number; pendingChanges: boolean }
+  | { type: "SAVE_REJECTED"; serverVersion: number | null }
   | { type: "RELOAD_REQUESTED"; force?: boolean }
   | { type: "RELOAD_STARTED" }
-  | { type: "RELOAD_COMPLETED"; version: number }
+  | {
+      /** A project was opened or reloaded, with or without unsaved edits. */
+      type: "PROJECT_OPENED";
+      projectId: string;
+      version: number;
+      pendingChanges: boolean;
+      conflict: boolean;
+      savedAt: Date | null;
+    }
+  | {
+      /** A reload changed nothing: go on as before it. */
+      type: "RELOAD_ABANDONED";
+      pendingChanges: boolean;
+      conflict: boolean;
+    }
   | { type: "LOCK_ACQUIRED"; lockId: string; operation: string; userId: string }
   | { type: "LOCK_RELEASED"; lockId: string; newVersion?: number }
   | {
@@ -86,8 +102,7 @@ export type SyncEvent =
       version: number;
     }
   | { type: "ERROR"; error: string }
-  | { type: "RESET" }
-  | { type: "SET_PROJECT"; projectId: string };
+  | { type: "RESET" };
 
 /**
  * State listener callback
@@ -98,14 +113,21 @@ export type SyncStateListener = (context: SyncContext) => void;
  * Valid state transitions
  */
 const VALID_TRANSITIONS: Record<SyncState, SyncState[]> = {
-  idle: ["editing", "reloading", "locked", "error"],
-  editing: ["saving", "reloading", "locked", "idle", "error"],
-  saving: ["idle", "conflict", "error", "reloading", "locked"],
-  reloading: ["idle", "editing", "error", "locked"],
+  idle: ["editing", "saving", "reloading", "locked", "conflict", "error"],
+  editing: ["saving", "reloading", "locked", "idle", "conflict", "error"],
+  saving: ["idle", "editing", "conflict", "error", "reloading", "locked"],
+  reloading: ["idle", "editing", "conflict", "error", "locked"],
   locked: ["reloading", "idle", "error"],
-  conflict: ["idle", "reloading", "saving", "error"],
-  error: ["idle", "editing", "reloading"],
+  conflict: ["idle", "editing", "reloading", "saving", "error"],
+  error: ["idle", "editing", "saving", "reloading", "locked", "conflict"],
 };
+
+/** Where a project with or without unsaved edits rests. */
+const restingState = (event: {
+  pendingChanges: boolean;
+  conflict: boolean;
+}): SyncState =>
+  event.conflict ? "conflict" : event.pendingChanges ? "editing" : "idle";
 
 /**
  * Initial context
@@ -162,18 +184,6 @@ class SyncStateMachineImpl {
     const previousState = this.context.state;
 
     switch (event.type) {
-      case "SET_PROJECT":
-        // Can set project from any state - resets to idle
-        this.transition("idle", {
-          projectId: event.projectId,
-          localVersion: 0,
-          serverVersion: null,
-          baseVersion: null,
-          pendingChanges: false,
-          error: null,
-        });
-        break;
-
       case "USER_EDIT":
         // User made a local change
         if (this.context.state === "idle" || this.context.state === "editing") {
@@ -181,16 +191,14 @@ class SyncStateMachineImpl {
             localVersion: this.context.localVersion + 1,
             pendingChanges: true,
           });
-        } else if (this.context.state === "locked") {
-          // Can't edit while locked - log warning
-          projectLogger.warn(
-            "SyncStateMachine",
-            "Edit blocked - operation in progress",
-            {
-              operation: this.context.activeOperation,
-              lockId: this.context.activeLockId,
-            }
-          );
+        } else {
+          // Kept in every other state too; it is saved when that state ends.
+          this.context = {
+            ...this.context,
+            localVersion: this.context.localVersion + 1,
+            pendingChanges: true,
+          };
+          this.notifyListeners();
         }
         break;
 
@@ -210,10 +218,10 @@ class SyncStateMachineImpl {
 
       case "SAVE_COMPLETED":
         if (this.context.state === "saving") {
-          this.transition("idle", {
+          this.transition(event.pendingChanges ? "editing" : "idle", {
             serverVersion: event.newVersion,
             baseVersion: event.newVersion,
-            pendingChanges: false,
+            pendingChanges: event.pendingChanges,
             lastSyncedAt: new Date(),
             error: null,
           });
@@ -244,15 +252,24 @@ class SyncStateMachineImpl {
         }
         break;
 
-      case "RELOAD_COMPLETED":
+      case "PROJECT_OPENED":
+        this.transition(restingState(event), {
+          projectId: event.projectId,
+          serverVersion: event.version,
+          baseVersion: event.conflict ? null : event.version,
+          pendingChanges: event.pendingChanges,
+          lastSyncedAt: event.savedAt,
+          activeLockId: null,
+          activeOperation: null,
+          lockOwnerId: null,
+          error: null,
+        });
+        break;
+
+      case "RELOAD_ABANDONED":
         if (this.context.state === "reloading") {
-          this.transition("idle", {
-            serverVersion: event.version,
-            baseVersion: event.version,
-            localVersion: event.version, // Reset local to match server
-            pendingChanges: false,
-            lastSyncedAt: new Date(),
-            error: null,
+          this.transition(restingState(event), {
+            pendingChanges: event.pendingChanges,
           });
         }
         break;
@@ -308,8 +325,9 @@ class SyncStateMachineImpl {
             // Accept server version - reload
             this.transition("reloading");
           } else {
-            // Local wins or merge - go back to idle, ready to save
-            this.transition("idle", {
+            // Local wins or merge - ready to save
+            this.transition("editing", {
+              pendingChanges: true,
               serverVersion: event.version,
               baseVersion: event.version,
             });
@@ -391,12 +409,11 @@ class SyncStateMachineImpl {
   }
 
   /**
-   * Check if saves are blocked (locked, reloading, or conflict)
+   * Check if saves are blocked (locked, reloading, or conflict). An error does
+   * not block: a save is its way out.
    */
   isSaveBlocked(): boolean {
-    return ["locked", "reloading", "conflict", "error"].includes(
-      this.context.state
-    );
+    return ["locked", "reloading", "conflict"].includes(this.context.state);
   }
 
   /**

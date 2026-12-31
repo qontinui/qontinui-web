@@ -93,16 +93,13 @@ export interface ProjectSlice {
   // State
   projectName: string;
   projectId: string | null;
-  lastSaved: string | null;
   isLoadingFromBackend: boolean;
   categories: Category[];
 
   // Actions
   setProjectName: (name: string) => void;
   setProjectId: (id: string | null) => void;
-  setLastSaved: (timestamp: string | null) => void;
   setIsLoadingFromBackend: (loading: boolean) => void;
-  triggerSave: () => void;
   renameProject: (newName: string) => Promise<void>;
   addCategory: (category: string) => void;
   deleteCategory: (category: string) => void;

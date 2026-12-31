@@ -1,13 +1,12 @@
 "use client";
 
 import React from "react";
-import { MousePointer, Square, Eye, Loader2, Check } from "lucide-react";
+import { MousePointer, Square, Eye } from "lucide-react";
 import { SelectionMode } from "../../../types/Screenshot";
 import { Badge } from "@/components/ui/badge";
 
 interface AnnotationToolbarProps {
   screenshotCount: number;
-  saveStatus: "idle" | "saving" | "saved";
   selectionMode: SelectionMode;
   showRegionPanel: boolean;
   showLocationPanel: boolean;
@@ -18,7 +17,6 @@ interface AnnotationToolbarProps {
 
 const AnnotationToolbar: React.FC<AnnotationToolbarProps> = ({
   screenshotCount,
-  saveStatus,
   selectionMode,
   showRegionPanel,
   showLocationPanel,
@@ -36,18 +34,6 @@ const AnnotationToolbar: React.FC<AnnotationToolbarProps> = ({
         >
           {screenshotCount} screenshot{screenshotCount !== 1 ? "s" : ""}
         </Badge>
-        {saveStatus === "saving" && (
-          <div className="flex items-center gap-1 text-xs text-text-muted">
-            <Loader2 className="w-3 h-3 animate-spin" />
-            <span>Saving...</span>
-          </div>
-        )}
-        {saveStatus === "saved" && (
-          <div className="flex items-center gap-1 text-xs text-brand-success">
-            <Check className="w-3 h-3" />
-            <span>Saved</span>
-          </div>
-        )}
       </div>
 
       <div className="flex items-center gap-1 bg-surface-canvas rounded p-1">

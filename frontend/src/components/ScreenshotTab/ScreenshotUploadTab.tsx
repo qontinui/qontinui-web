@@ -7,7 +7,6 @@ import {
 import { useAutomation } from "../../contexts/automation-context";
 import { State } from "../../contexts/automation-context/types";
 import { ImageUploadProgress } from "@/components/ImageUploadProgress";
-import { useAutoSave } from "./_hooks/useAutoSave";
 import { useScreenshotSync } from "./_hooks/useScreenshotSync";
 import { useScreenshotEditing } from "./_hooks/useScreenshotEditing";
 import { useScreenshotUpload } from "./_hooks/useScreenshotUpload";
@@ -32,7 +31,6 @@ const ScreenshotUploadTab: React.FC<ScreenshotUploadTabProps> = ({
     deleteScreenshot: removeScreenshot,
     projectName,
     projectId,
-    triggerSave,
   } = useAutomation();
 
   const [selectedScreenshot, setSelectedScreenshot] =
@@ -40,7 +38,6 @@ const ScreenshotUploadTab: React.FC<ScreenshotUploadTabProps> = ({
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [zoomMode, setZoomMode] = useState<"fit" | "original">("fit");
 
-  const { saveStatus, handleAutoSave } = useAutoSave(triggerSave);
   const screenshots = useScreenshotSync(projectScreenshots);
   const editing = useScreenshotEditing();
 
@@ -51,7 +48,6 @@ const ScreenshotUploadTab: React.FC<ScreenshotUploadTabProps> = ({
       addScreenshot,
       selectedScreenshot,
       setSelectedScreenshot,
-      handleAutoSave,
     });
 
   const capture = useScreenshotCapture({
@@ -60,7 +56,6 @@ const ScreenshotUploadTab: React.FC<ScreenshotUploadTabProps> = ({
     addScreenshot,
     setSelectedScreenshot,
     setUploadingFiles,
-    handleAutoSave,
   });
 
   const handleDeleteScreenshot = (screenshotId: string) => {
@@ -70,7 +65,6 @@ const ScreenshotUploadTab: React.FC<ScreenshotUploadTabProps> = ({
         screenshots.find((s) => s.id !== screenshotId) || null
       );
     }
-    handleAutoSave();
   };
 
   const handleSaveEdit = () => {
@@ -114,7 +108,6 @@ const ScreenshotUploadTab: React.FC<ScreenshotUploadTabProps> = ({
       <ImageUploadProgress uploads={uploadingFiles} />
 
       <ScreenshotToolbar
-        saveStatus={saveStatus}
         selectedScreenshot={selectedScreenshot}
         zoomMode={zoomMode}
         onZoomToggle={() =>

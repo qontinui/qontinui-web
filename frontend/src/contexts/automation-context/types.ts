@@ -461,10 +461,6 @@ export interface AutomationContextType {
     actionHistory: ActionHistory
   ) => void;
 
-  // Auto-save
-  lastSaved: string | null;
-  triggerSave: () => void;
-
   // Category management
   categories: Category[];
   addCategory: (category: string) => void;
@@ -495,7 +491,4 @@ export interface AutomationContextType {
   // Backend loading control - prevents race conditions
   isLoadingFromBackend: boolean;
   setIsLoadingFromBackend: (loading: boolean) => void;
-
-  // Immediate save tracking - for preventing auto-save race conditions
-  getLastImmediateSaveTime: () => number;
 }

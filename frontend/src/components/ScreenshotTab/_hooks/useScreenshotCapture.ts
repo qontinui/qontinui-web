@@ -19,7 +19,6 @@ interface UseScreenshotCaptureOptions {
   }) => void;
   setSelectedScreenshot: (s: Screenshot | null) => void;
   setUploadingFiles: React.Dispatch<React.SetStateAction<UploadingImage[]>>;
-  handleAutoSave: () => void;
 }
 
 export function useScreenshotCapture({
@@ -28,7 +27,6 @@ export function useScreenshotCapture({
   addScreenshot,
   setSelectedScreenshot,
   setUploadingFiles,
-  handleAutoSave,
 }: UseScreenshotCaptureOptions) {
   const target = useRunnerTarget();
   const [isCapturing, setIsCapturing] = useState(false);
@@ -144,8 +142,6 @@ export function useScreenshotCapture({
       };
 
       addScreenshot(screenshot);
-
-      handleAutoSave();
 
       const img = new window.Image();
       img.onload = () => {

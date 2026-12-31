@@ -44,7 +44,6 @@ export const createImageSlice: StateCreator<
         projectName: image.projectName || state.projectName,
       });
     });
-    get().triggerSave();
   },
 
   updateImage: (image) => {
@@ -55,7 +54,6 @@ export const createImageSlice: StateCreator<
         state.images[index] = image;
       }
     });
-    get().triggerSave();
   },
 
   deleteImage: (imageId) => {
@@ -66,7 +64,6 @@ export const createImageSlice: StateCreator<
         state.images.splice(index, 1);
       }
     });
-    get().triggerSave();
   },
 
   updateImageUsage: (imageId, usage) => {

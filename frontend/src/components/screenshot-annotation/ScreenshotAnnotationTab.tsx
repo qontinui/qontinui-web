@@ -28,7 +28,6 @@ const ScreenshotAnnotationTab: React.FC<ScreenshotAnnotationTabProps> = ({
     setActiveRegionTab,
     activeLocationTab,
     setActiveLocationTab,
-    saveStatus,
     isCapturing,
     showMonitorMenu,
     runnerMonitors,
@@ -57,7 +56,6 @@ const ScreenshotAnnotationTab: React.FC<ScreenshotAnnotationTabProps> = ({
       {/* Mode Toolbar */}
       <AnnotationToolbar
         screenshotCount={screenshots.length}
-        saveStatus={saveStatus}
         selectionMode={selectionMode}
         showRegionPanel={showRegionPanel}
         showLocationPanel={showLocationPanel}

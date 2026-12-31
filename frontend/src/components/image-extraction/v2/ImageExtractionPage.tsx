@@ -17,7 +17,6 @@ import { createLogger } from "@/lib/logger";
 const log = createLogger("ImageExtractionPage");
 import { toast } from "sonner";
 import { useAutomation } from "@/contexts/automation-context";
-import { useAutomationStore } from "@/stores/automation";
 import { useImageExtraction } from "@/hooks/use-image-extraction";
 import { ScreenshotPanel } from "./ScreenshotPanel";
 import { ExtractionSettingsPanel } from "./ExtractionSettingsPanel";
@@ -31,8 +30,7 @@ import {
 } from "@/lib/extraction-placement";
 import { prepareStateImageCreation } from "@/lib/state-image-creator";
 import { createImageAsset, findImageByData } from "@/lib/image-library-utils";
-import { projectService } from "@/services/service-factory";
-import { projectLogger } from "@/lib/project-logger";
+import { syncCoordinator } from "@/lib/sync";
 
 export const ImageExtractionPage: React.FC = () => {
   const {
@@ -66,57 +64,8 @@ export const ImageExtractionPage: React.FC = () => {
     updateMaskInResult,
   } = useImageExtraction();
 
-  const { states, addState, updateState, images, addImage, projectId } =
-    useAutomation();
+  const { states, addState, updateState, images, addImage } = useAutomation();
   const [isExtracting, setIsExtracting] = useState(false);
-
-  // Helper to save configuration to backend immediately
-  // Uses Zustand store's getConfiguration to get the LATEST state
-  // (not a stale closure-captured version from React state)
-  const saveToBackendImmediately = useCallback(async () => {
-    if (!projectId) {
-      projectLogger.debug(
-        "ImageExtraction",
-        "No projectId - skipping backend save"
-      );
-      return;
-    }
-
-    try {
-      // Longer delay to ensure Zustand store updates have propagated
-      await new Promise((resolve) => setTimeout(resolve, 500));
-
-      // IMPORTANT: Get configuration from Zustand store, not React context
-      // This ensures we get the latest state including newly added states/images
-      const config = useAutomationStore.getState().getConfiguration();
-      const statesArray = config.states as
-        | { id: string; name: string }[]
-        | undefined;
-      const imagesArray = config.images as unknown[] | undefined;
-
-      const stateNames = statesArray?.map((s) => s.name) ?? [];
-      log.debug("saveToBackendImmediately - state names:", stateNames);
-
-      projectLogger.debug("ImageExtraction", "Saving to backend immediately", {
-        projectId,
-        stateCount: statesArray?.length ?? 0,
-        stateNames,
-        imageCount: imagesArray?.length ?? 0,
-      });
-
-      await projectService.updateProject(projectId, { configuration: config });
-
-      projectLogger.info("ImageExtraction", "Backend save complete", {
-        projectId,
-      });
-    } catch (error) {
-      projectLogger.error("ImageExtraction", "Backend save failed", {
-        projectId,
-        error: error instanceof Error ? error.message : "Unknown error",
-      });
-      // Don't throw - this is a best-effort save, local data is still persisted
-    }
-  }, [projectId]);
 
   // Handle extraction with loading state
   const handleExtractClick = useCallback(async () => {
@@ -278,7 +227,7 @@ export const ImageExtractionPage: React.FC = () => {
         });
 
         // Save to backend immediately to prevent data loss on navigation
-        await saveToBackendImmediately();
+        await syncCoordinator.saveNow();
 
         toast.success(
           isNewImage
@@ -333,7 +282,7 @@ export const ImageExtractionPage: React.FC = () => {
           log.debug("Creating new state with StateImage");
           await addState(result.targetState);
           // Save to backend immediately to prevent data loss on navigation
-          await saveToBackendImmediately();
+          await syncCoordinator.saveNow();
           toast.success(`Created new state: ${result.targetState.name}`);
         } else if (result.action === "update-state" && result.targetState) {
           log.debug(
@@ -342,7 +291,7 @@ export const ImageExtractionPage: React.FC = () => {
           );
           await updateState(result.targetState);
           // Save to backend immediately to prevent data loss on navigation
-          await saveToBackendImmediately();
+          await syncCoordinator.saveNow();
           toast.success(`Added StateImage to ${result.targetState.name}`);
         }
       }
@@ -364,7 +313,6 @@ export const ImageExtractionPage: React.FC = () => {
     updateState,
     closeSaveDialog,
     clearExtractedResult,
-    saveToBackendImmediately,
   ]);
 
   // Show loading state while hydrating
