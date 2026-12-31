@@ -92,6 +92,17 @@ describe("waitForQuietCount on the page's registry", () => {
     await expect(result).rejects.toThrow(/could not be read/);
   });
 
+  it("names the last state it read, not the read the deadline cut off", async () => {
+    const result = waitForQuietCount<RegistryReading>({
+      read: () =>
+        new Promise((resolve) => setTimeout(() => resolve(injectedOnly), 20)),
+      countOf: pageRegistryCount,
+      describe: (reading) => describePageRegistryTimeout("login", reading),
+      deadline: new Deadline(300),
+    });
+    await expect(result).rejects.toThrow(/never became global/);
+  });
+
   it("reads again after a navigation tore the page down", async () => {
     const clock = fakeClock();
     const reading = await waitForQuietCount<RegistryReading>({

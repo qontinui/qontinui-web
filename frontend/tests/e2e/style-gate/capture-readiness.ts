@@ -83,7 +83,7 @@ export async function within<T>(
  * Read until `countOf` has returned the same non-zero count for `quietMs`, then
  * return the last reading. `read` returns `null` when the page could not be
  * read, and `countOf` when it is not in a state worth counting. On expiry,
- * throws `describe(lastReading)`; a read still unanswered then counts as `null`.
+ * throws `describe` of the last reading there was, `null` if there was none.
  */
 export async function waitForQuietCount<T>(options: {
   read: () => Promise<T | null>;
@@ -97,10 +97,12 @@ export async function waitForQuietCount<T>(options: {
   const quietMs = options.quietMs ?? QUIET_MS;
   const clock = options.clock ?? REAL_CLOCK;
 
+  let last: T | null = null;
   let stableCount = 0;
   let stableSince = 0;
   for (;;) {
     const reading = await within(read(), deadline.remaining());
+    if (reading !== null) last = reading;
     const count = (reading !== null ? countOf(reading) : null) ?? 0;
     if (count === 0 || count !== stableCount) {
       stableCount = count;
@@ -108,7 +110,7 @@ export async function waitForQuietCount<T>(options: {
     } else if (reading !== null && clock.now() - stableSince >= quietMs) {
       return reading;
     }
-    if (deadline.expired()) throw new Error(describe(reading));
+    if (deadline.expired()) throw new Error(describe(last));
     await clock.sleep(POLL_MS);
   }
 }
@@ -138,7 +140,7 @@ export function describePageRegistryTimeout(
   if (reading === null) {
     return (
       `[style-gate] CAPTURE-UNAVAILABLE — route "${routeId}": the page could ` +
-      `not be read when the time ran out.`
+      `not be read in time.`
     );
   }
   const owner = reading.pageRegistryIsGlobal
