@@ -5,49 +5,49 @@
   "code-reviewer"
  ],
  "repo": "qontinui/qontinui-web",
- "onto": "870a368e02fc3c76895a10310a10298f3665cd7f",
- "head": "ff7bdff0c31ff07855c543d86fdd46bb607417f5",
+ "onto": "77fc30574dc4f542754d1ccfe73f37cd746b2b38",
+ "head": "7a84a9dd17e614ea4928ae1bbc1f0bf70c211644",
  "released_head": "50837f01acb3dc067aab3b57bc2fe7efae2207b7",
  "commits": [
   {
    "released": "d0e84a3ab2039dcdb025c5bba9363749e08b06be",
    "stem": "2026-12-26-push-devices-route-shadowed-and-sentry-filter-drops-by-text",
-   "resolved": "f6822871fb0474615fb365cb7877d56a0cf2c3c4"
+   "resolved": "7257d61876859f882a2918851171bae762739c09"
   },
   {
    "released": "9062aa56370f10126526e648f68b5bace11ea7ee",
    "stem": "2026-12-26-push-devices-route-shadowed-and-sentry-filter-drops-by-text",
-   "resolved": "35ebd236234f0ab559c1bc458424c3944c2f2591"
+   "resolved": "ec61959af8e3a779f505e9d79f49c84189679c3a"
   },
   {
    "released": "b8eedb1d2b097ac3012e6deafcfcf29170a0131f",
    "stem": "2026-12-26-push-devices-route-shadowed-and-sentry-filter-drops-by-text",
-   "resolved": "2e7c825c778287cd267db1b99a79ba8d5d158100"
+   "resolved": "0ceab90797b8fc10dcfb9ff46a4495444bf281f6"
   },
   {
    "released": "03078610d71149b4253edda662c6958b5ee662e5",
    "stem": "2026-12-26-batch-2782-follow-ups-push-token-logs-reprobe-timeout-down-v-wording",
-   "resolved": "6c54f8ee518ae870d70a89669887f6489418f427"
+   "resolved": "ea92f87bc91e77f2c6d3baa35b90ce2730197374"
   },
   {
    "released": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
    "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
-   "resolved": "7fb727de9ae84a521903a633e884580393e6abf1"
+   "resolved": "3cfc00b19fce448ab609c948a50246c5caf83916"
   },
   {
    "released": "005a5c9275ff41277e7963b21f81921e1a946b7a",
    "stem": "2026-12-27-slow-image-decodes-and-capture-session-delete-keys",
-   "resolved": "8e76a8ca724a9151573b8c6277c7c3ae253b9aba"
+   "resolved": "5ad1446b20884712cff585c872091ba1b7e1ac53"
   },
   {
    "released": "4ad0e576a1290b12b8322f10a7a223581a262024",
    "stem": "2026-12-26-a-find-waits-for-its-target-as-long-as-its-timeout-says",
-   "resolved": "3902ea4248be880a11264a9af37b512b579be98b"
+   "resolved": "92b9f42807bfb43411d7f34a383307dbed148e4d"
   },
   {
    "released": "50837f01acb3dc067aab3b57bc2fe7efae2207b7",
    "stem": "2026-12-29-the-download-pages-carry-a-visitor-to-a-connected-runner",
-   "resolved": "ff7bdff0c31ff07855c543d86fdd46bb607417f5"
+   "resolved": "7a84a9dd17e614ea4928ae1bbc1f0bf70c211644"
   }
  ],
  "tools_commit": "unknown",
@@ -62,7 +62,7 @@
    "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
    "path": "backend/app/services/execution_screenshot_service.py",
    "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
-   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "resolved_commit": "3cfc00b19fce448ab609c948a50246c5caf83916",
    "line": 13,
    "above": "from uuid import UUID\n\nimport structlog\n",
    "below": "\n# Import schemas from qontinui-schemas\nfrom qontinui_schemas.api.execution import ExecutionScreenshotResponse, ScreenshotType\n",
@@ -88,7 +88,7 @@
    "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
    "path": "backend/app/services/execution_screenshot_service.py",
    "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
-   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "resolved_commit": "3cfc00b19fce448ab609c948a50246c5caf83916",
    "line": 138,
    "above": "        # Generate and upload thumbnail (200px max)\n        thumbnail_url = None\n        try:\n",
    "below": "            thumb_buffer = io.BytesIO()\n            save_png(thumb, thumb_buffer)\n            thumb_buffer.seek(0)\n",
@@ -114,7 +114,7 @@
    "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
    "path": "backend/app/services/screenshot_storage_service.py",
    "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
-   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "resolved_commit": "3cfc00b19fce448ab609c948a50246c5caf83916",
    "line": 14,
    "above": "\nimport structlog\nfrom fastapi import HTTPException, UploadFile, status\n",
    "below": "from sqlalchemy import select\nfrom sqlalchemy.ext.asyncio import AsyncSession\nfrom sqlalchemy.orm import selectinload\n",
@@ -140,7 +140,7 @@
    "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
    "path": "backend/app/utils/png_save.py",
    "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
-   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "resolved_commit": "3cfc00b19fce448ab609c948a50246c5caf83916",
    "line": 66,
    "above": "\n\ndef save_png(image: Image.Image, output: BytesIO) -> None:\n",
    "below": "",
@@ -166,7 +166,7 @@
    "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
    "path": "backend/tests/test_upload_image_decode.py",
    "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
-   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "resolved_commit": "3cfc00b19fce448ab609c948a50246c5caf83916",
    "line": 27,
    "above": "\nimport httpx\nimport pytest\n",
    "below": "from qontinui_schemas.api.execution import ScreenshotType\nfrom starlette.datastructures import Headers\n\n",
@@ -192,7 +192,7 @@
    "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
    "path": "backend/tests/test_upload_image_decode.py",
    "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
-   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "resolved_commit": "3cfc00b19fce448ab609c948a50246c5caf83916",
    "line": 60,
    "above": "from app.services.session_repository import SessionRepository\nfrom app.services.storage_service import StorageService\nfrom app.services.template_matcher_service import TemplateMatcherService\n",
    "below": "\nFIXTURES = Path(__file__).parent / \"fixtures\" / \"image_decode\"\n\n",
@@ -218,7 +218,7 @@
    "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
    "path": "backend/tests/test_upload_image_decode.py",
    "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
-   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "resolved_commit": "3cfc00b19fce448ab609c948a50246c5caf83916",
    "line": 233,
    "above": "    assert png_values(data) == DEEP_VALUES\n\n\n",
    "below": "    repository = AsyncMock()\n    repository.create.side_effect = lambda db, screenshot: screenshot\n    screenshot = await ExecutionScreenshotService(\n",
@@ -244,7 +244,7 @@
    "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
    "path": "backend/tests/test_upload_image_decode.py",
    "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
-   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "resolved_commit": "3cfc00b19fce448ab609c948a50246c5caf83916",
    "line": 246,
    "above": "        sequence_number=1,\n        screenshot_type=ScreenshotType.MANUAL,\n        captured_at=datetime.now(UTC),\n",
    "below": "    )\n    assert screenshot.thumbnail_url is not None\n    return screenshot.thumbnail_url\n",
@@ -270,7 +270,7 @@
    "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
    "path": "backend/tests/test_upload_image_decode.py",
    "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
-   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "resolved_commit": "3cfc00b19fce448ab609c948a50246c5caf83916",
    "line": 250,
    "above": "        height=height,\n        content=content,\n    )\n",
    "below": "\n\nasync def capture_thumbnail(content: bytes, monkeypatch: pytest.MonkeyPatch) -> str:\n",
@@ -296,7 +296,7 @@
    "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
    "path": "backend/tests/test_upload_image_decode.py",
    "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
-   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "resolved_commit": "3cfc00b19fce448ab609c948a50246c5caf83916",
    "line": 254,
    "above": "    return screenshot.thumbnail_url\n\n\n",
    "below": "    session = SimpleNamespace(id=uuid4(), project_id=uuid4())\n    monkeypatch.setattr(SessionRepository, \"get_by_id\", AsyncMock(return_value=session))\n    monkeypatch.setattr(StorageService, \"track_upload\", AsyncMock())\n",
@@ -322,7 +322,7 @@
    "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
    "path": "backend/tests/test_upload_image_decode.py",
    "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
-   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "resolved_commit": "3cfc00b19fce448ab609c948a50246c5caf83916",
    "line": 266,
    "above": "        session_id=session.id,\n        user_id=uuid4(),\n        sequence_number=1,\n",
    "below": "    )\n    assert screenshot.thumbnail_url is not None\n    return screenshot.thumbnail_url\n",
@@ -348,7 +348,7 @@
    "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
    "path": "backend/tests/test_upload_image_decode.py",
    "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
-   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "resolved_commit": "3cfc00b19fce448ab609c948a50246c5caf83916",
    "line": 268,
    "above": "        sequence_number=1,\n        file=UploadFile(io.BytesIO(content), filename=\"shot.png\"),\n    )\n",
    "below": "\n\n@pytest.mark.asyncio\n",
@@ -374,7 +374,7 @@
    "stem": "2026-12-26-cap-image-pixels-before-pillow-decodes-uploads",
    "path": "backend/tests/test_upload_image_decode.py",
    "released_commit": "7c3b91b84a5aaa9ac0d7e4ffaeeb71d690a50d0f",
-   "resolved_commit": "7fb727de9ae84a521903a633e884580393e6abf1",
+   "resolved_commit": "3cfc00b19fce448ab609c948a50246c5caf83916",
    "line": 302,
    "above": "    detected = await TemplateMatcherService.detect_with_api(wide_image(), {})\n    assert detected == ([], True)\n    [png] = sent\n",
    "below": "",
