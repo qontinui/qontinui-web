@@ -1,4 +1,3 @@
-import React from "react";
 import { useLayoutPreview } from "./_hooks/use-layout-preview";
 import { PreviewControls } from "./_components/PreviewControls";
 import { PreviewCanvasArea } from "./_components/PreviewCanvasArea";

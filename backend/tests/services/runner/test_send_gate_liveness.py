@@ -76,8 +76,7 @@ def _redis() -> MagicMock:
     redis.publish = AsyncMock(return_value=1)
     pubsub = MagicMock()
     pubsub.subscribe = AsyncMock()
-    pubsub.unsubscribe = AsyncMock()
-    pubsub.close = AsyncMock()
+    pubsub.aclose = AsyncMock()
     pubsub.get_message = AsyncMock(return_value=None)
     redis.pubsub = MagicMock(return_value=pubsub)
     return redis
@@ -140,19 +139,19 @@ async def test_gate_admits_a_live_socket() -> None:
 
 
 async def _send_chat(registry: Any, redis: Any) -> bool:
-    return await ChatRelayService(redis, registry).send_chat_to_runner(
+    return await ChatRelayService(redis, redis, registry).send_chat_to_runner(
         RUNNER, {"type": "chat_message", "content": "hi"}
     )
 
 
 async def _send_terminal(registry: Any, redis: Any) -> bool:
-    return await TerminalRelayService(redis, registry).send_terminal_to_runner(
+    return await TerminalRelayService(redis, redis, registry).send_terminal_to_runner(
         RUNNER, {"type": "terminal_input", "data": "ls\n"}
     )
 
 
 async def _send_command(registry: Any, redis: Any) -> bool:
-    return await CommandRelayService(redis, registry).send_command_to_runner(
+    return await CommandRelayService(redis, redis, registry).send_command_to_runner(
         RUNNER, {"type": "command", "command": "ping"}
     )
 
@@ -203,7 +202,7 @@ async def test_dispatch_refuses_a_stale_registration_before_subscribing() -> Non
     """A stale target is a 503 at once, never a ``timeout_s`` wait ending in a 504."""
     registry = _registry_with(_dead_socket())
     redis = _redis()
-    relay = CommandRelayService(redis, registry)
+    relay = CommandRelayService(redis, redis, registry)
 
     with structlog.testing.capture_logs() as logs:
         with pytest.raises(RunnerNotConnectedError) as exc_info:
@@ -240,7 +239,7 @@ async def test_dispatch_refuses_a_stale_registration_before_subscribing() -> Non
 async def test_send_command_skips_the_gate_when_told_the_socket_is_elsewhere() -> None:
     registry = _registry_with(_dead_socket())
     redis = _redis()
-    relay = CommandRelayService(redis, registry)
+    relay = CommandRelayService(redis, redis, registry)
 
     with structlog.testing.capture_logs() as logs:
         sent = await relay.send_command_to_runner(
@@ -262,7 +261,7 @@ async def test_dispatch_skips_the_gate_when_told_the_socket_is_elsewhere() -> No
             "data": json.dumps({"type": "command_response", "request_id": "rid-x"}),
         }
     )
-    relay = CommandRelayService(redis, registry)
+    relay = CommandRelayService(redis, redis, registry)
 
     with structlog.testing.capture_logs() as logs:
         result = await relay.dispatch_and_wait(

@@ -9,6 +9,7 @@
 
 import { Newsreader } from "next/font/google";
 import { OverviewShell } from "./_components/OverviewShell";
+import { TeamOverviewViewProvider } from "./_components/TeamOverviewViewProvider";
 
 // The overview reads like a project brief, not an operator console: page and
 // section headings are set in a text serif, body copy stays in the app's Geist.
@@ -25,7 +26,9 @@ export default function OverviewLayout({
 }) {
   return (
     <div className={`${newsreader.variable} h-full`}>
-      <OverviewShell>{children}</OverviewShell>
+      <TeamOverviewViewProvider>
+        <OverviewShell>{children}</OverviewShell>
+      </TeamOverviewViewProvider>
     </div>
   );
 }

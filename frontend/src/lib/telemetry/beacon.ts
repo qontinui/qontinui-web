@@ -871,7 +871,7 @@ function installFetchWrapper(installed: BeaconState): void {
     }
   };
   installed.wrappedFetch = wrapped;
-  window.fetch = wrapped;
+  setGlobal("fetch", wrapped);
 }
 
 /**
@@ -910,6 +910,22 @@ function requestUrlOf(input: RequestInfo | URL): string {
 }
 
 // --- install / teardown ------------------------------------------------------
+
+/**
+ * Set a global the beacon wraps. A script on the page may have made it
+ * read-only, or given it by a getter alone. Then it stays as it is, and the
+ * beacon does without what it would have seen there.
+ */
+function setGlobal<K extends "fetch" | "onerror">(
+  name: K,
+  value: (typeof window)[K]
+): void {
+  try {
+    window[name] = value;
+  } catch {
+    // Locked: see above.
+  }
+}
 
 function withOwnLimits(target: TelemetryTarget): TargetState {
   return {
@@ -980,7 +996,7 @@ export function installBeacon(): boolean {
     }
     return false;
   };
-  window.onerror = installed.onError;
+  setGlobal("onerror", installed.onError);
 
   // unhandledrejection
   const rejectionListener = (ev: PromiseRejectionEvent) => {
@@ -1023,8 +1039,9 @@ export function installBeacon(): boolean {
   if (inhouseState) {
     startPageSignals(shownRoute, (signal) => {
       if (isOptedOut()) return; // it may have flipped since install
-      // The page_view goes out at once, from an effect of the root layout. No
-      // error boundary stands around that one, so a throw would blank the page.
+      // The page_view goes out at once, from whatever installs the beacon. That can
+      // be an effect of the opt-out control, inside the app's own error boundary,
+      // where a throw would put the error card in the app's place.
       try {
         transmitTo(
           inhouseState,
@@ -1044,13 +1061,15 @@ export function installBeacon(): boolean {
  * wrapped. Switching reporting off does this on a live page, where other code
  * may have wrapped the same globals since, as the UI Bridge SDK and the dev
  * logger wrap ``fetch``. Then ours is inside theirs, and restoring would
- * discard theirs, so it stays where it is and passes everything through.
+ * discard theirs, so it stays where it is and passes everything through. So does
+ * ours in a global that a script has locked since.
  */
 export function uninstallBeacon(): void {
   if (!state) return;
   stopPageSignals();
   if (typeof window !== "undefined") {
-    if (window.fetch === state.wrappedFetch) window.fetch = state.prevFetch;
+    if (window.fetch === state.wrappedFetch)
+      setGlobal("fetch", state.prevFetch);
     if (state.prevOnRejection)
       window.removeEventListener("unhandledrejection", state.prevOnRejection);
     if (state.cspListener)
@@ -1062,7 +1081,8 @@ export function uninstallBeacon(): void {
       window.removeEventListener("pagehide", state.pageHideListener);
     if (state.pageShowListener)
       window.removeEventListener("pageshow", state.pageShowListener);
-    if (window.onerror === state.onError) window.onerror = state.prevOnError;
+    if (window.onerror === state.onError)
+      setGlobal("onerror", state.prevOnError);
   }
   state = null;
 }

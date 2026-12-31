@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
 import {
   Dialog,
   DialogClose,
@@ -17,10 +17,13 @@ import {
   NAVIGATION_ONLY_PROPS,
   OperatorOnly,
   Provenance,
+  WITHHELD,
+  namesSecurityAdvisory,
   usePresentationMode,
 } from "@/components/presentation";
 import { useBrowserOnline } from "../_hooks/useBrowserOnline";
 import { useSubspaceRaw } from "../_hooks/useSubspaceRaw";
+import { useTwinWords } from "../_hooks/useTwinWords";
 import {
   drawerRawReading,
   drawerSummary,
@@ -32,7 +35,6 @@ import { drawerStatusAsOf, presentDrawerStatus } from "../_lib/drawer-status";
 import { inLifecycleOrder, stageInfo, twinPlantInfo } from "../_lib/lifecycle";
 import type { ProbeAttempt } from "../_lib/probe-read";
 import { pageAccessLabel, upperFirst } from "../_lib/status-presentation";
-import { FIDELITY_SOURCE } from "../_lib/twin-aspects";
 import { askTheTwinQuestion, useTwinNavigation } from "../_lib/twin-navigation";
 import { workUnitHref } from "../_lib/twin-plans";
 import type { ResolvedSubspace } from "../_lib/types";
@@ -52,6 +54,11 @@ interface SubspaceDetailProps {
    */
   probe: ProbeAttempt;
   onOpenChange: (open: boolean) => void;
+  /**
+   * Where the focus goes on close when the element that had it at opening has
+   * left the page: the index passes its control, its pressed entry being gone.
+   */
+  fallbackFocusRef?: RefObject<HTMLElement | null>;
 }
 
 function Field({ label, value }: { label: string; value: ReactNode }) {
@@ -123,7 +130,8 @@ function SummaryLine({ line }: { line: DrawerLine }) {
  * For all rows it shows the twin and lifecycle stages, the backing coord tool
  * / observer module, the research doc and, while the row is still being
  * built, the plan building it — a link to that plan's work unit (plain text
- * while presenting, until that page can be presented: `LensLink`).
+ * while presenting, until that page can be presented: `LensLink`; and no name
+ * at all when it is about a security advisory, as in the page's plan list).
  *
  * In presentation mode (plan `2026-10-23-console-presentation-spaces` D3.2)
  * the drawer keeps only navigation: "Ask the Twin about this" leads to a
@@ -135,8 +143,10 @@ export function SubspaceDetail({
   row,
   probe,
   onOpenChange,
+  fallbackFocusRef,
 }: SubspaceDetailProps) {
   const { presenting } = usePresentationMode();
+  const words = useTwinWords();
   const readsRaw = !!row && row.liveProbed && row.doorShape !== "envelope";
   const rawQuery = useSubspaceRaw(row?.id ?? null, readsRaw);
   // Why that read may be unmade: react-query makes none while this browser
@@ -153,10 +163,36 @@ export function SubspaceDetail({
   // (`SubspaceDetailActions.tsx`), so the drawer holds no registration for a
   // button it is not showing.
   const navigation = useTwinNavigation();
-  // Close the drawer, then go. (The drawer has no DialogTrigger, so Radix
-  // returns focus nowhere on close and the destination keeps it.)
+  // The drawer has no DialogTrigger for Radix to give the focus back to, so
+  // it remembers what had the focus when it opened and returns it itself.
+  const openerRef = useRef<Element | null>(null);
+  // Closed by a button that leads elsewhere: the page moves the focus there
+  // (`TwinNavigation`).
+  const leftRef = useRef(false);
+  const rememberOpener = () => {
+    openerRef.current = document.activeElement;
+    leftRef.current = false;
+  };
+  const returnFocus = (event: Event) => {
+    event.preventDefault();
+    const taken =
+      document.activeElement !== null &&
+      document.activeElement !== document.body;
+    if (leftRef.current || taken) return;
+    const opener = openerRef.current;
+    const target =
+      opener instanceof HTMLElement &&
+      opener !== document.body &&
+      opener.isConnected
+        ? opener
+        : fallbackFocusRef?.current;
+    // It was in view when it was pressed, so the page stays where it is.
+    target?.focus({ preventScroll: true });
+  };
+  // Close the drawer, then go.
   const navigate = (go: (nav: NonNullable<typeof navigation>) => void) => {
     if (!navigation) return;
+    leftRef.current = true;
     onOpenChange(false);
     go(navigation);
   };
@@ -165,23 +201,29 @@ export function SubspaceDetail({
   // The drawer's own read, by what its LATEST attempt did — a failed refetch
   // keeps react-query's data, and that is a retained reading, not an answer.
   const own = ownReadOf(readsRaw, rawQuery, online, row.doorShape);
-  const style = presentDrawerStatus(row, {
-    probe,
-    ownReadAnswered: ownReadAnswered(own),
-  });
-  const summary = drawerSummary({ row, probe, own, presenting });
+  const style = presentDrawerStatus(
+    row,
+    { probe, ownReadAnswered: ownReadAnswered(own) },
+    words
+  );
+  const summary = drawerSummary({ row, probe, own, presenting, words });
   const reading = summary?.reading ?? null;
   // An envelope door's Summary IS the probe's answer, already dated by the
   // probe: a second, identical chip under the Status would add nothing.
   const statusAsOf =
-    reading?.source === FIDELITY_SOURCE.probe
+    reading?.source === words.sources.probe
       ? undefined
       : drawerStatusAsOf(row, probe);
   const rawReading = drawerRawReading(own);
 
   return (
     <Dialog open={!!row} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg" showCloseButton={false}>
+      <DialogContent
+        className="max-w-lg"
+        showCloseButton={false}
+        onOpenAutoFocus={rememberOpener}
+        onCloseAutoFocus={returnFocus}
+      >
         {/* The shared close button, marked navigation-only: closing the
             drawer changes only what is displayed. */}
         <DialogClose
@@ -197,12 +239,18 @@ export function SubspaceDetail({
               data-testid="digital-twin-drawer-status-dot"
               className={`size-2.5 rounded-full ${style.dot}`}
             />
-            <span className="capitalize">{row.id.replace(/_/g, " ")}</span>
-            <span className="font-mono text-sm text-muted-foreground">
-              {row.symbol}
+            <span className={words.parts.nameClassName}>
+              {words.parts.name(row.id)}
             </span>
+            <OperatorOnly>
+              <span className="font-mono text-sm text-muted-foreground">
+                {row.symbol}
+              </span>
+            </OperatorOnly>
           </DialogTitle>
-          <DialogDescription>{row.description}</DialogDescription>
+          <DialogDescription>
+            {words.parts.sentence(row.id, row.description)}
+          </DialogDescription>
         </DialogHeader>
 
         <div className="max-h-[70vh] overflow-y-auto pr-1 text-sm">
@@ -255,7 +303,7 @@ export function SubspaceDetail({
           {statusAsOf !== undefined && (
             <Provenance
               persistent
-              source={FIDELITY_SOURCE.probe}
+              source={words.sources.probe}
               asOf={statusAsOf}
               className="mb-2"
               data-testid="digital-twin-drawer-status-provenance"
@@ -268,13 +316,15 @@ export function SubspaceDetail({
               .map((stage) => stageInfo(stage).label)
               .join(", ")}
           />
-          <Field label="Tier" value={`Tier ${row.tier}`} />
-          <Field label="Layer" value={row.layer} />
-          <Field label="Research status" value={row.research_status} />
+          <OperatorOnly>
+            <Field label="Tier" value={`Tier ${row.tier}`} />
+            <Field label="Layer" value={row.layer} />
+            <Field label="Research status" value={row.research_status} />
+          </OperatorOnly>
           {/* What the row's query_kind + ask_via mean HERE — the raw
               query_kind reads `parameterized` even for a tool coord's own
               catalog lists as kind `snapshot`. */}
-          <Field label="On this page" value={pageAccessLabel(row)} />
+          <Field label="On this page" value={pageAccessLabel(row, words)} />
           {/* Act on that answer: the drawer closes and the page goes there.
               Only where the row really is askable — `not-on-this-page` and
               claim-only rows get no button. A `system-tenant` row keeps its
@@ -342,43 +392,56 @@ export function SubspaceDetail({
             </OperatorOnly>
           )}
 
-          <Separator className="my-2" />
-          <Field
-            label="coord tool"
-            value={
-              row.coord_query_tool ? (
-                <code className="text-xs">{row.coord_query_tool}</code>
-              ) : (
-                "—"
-              )
-            }
-          />
-          <Field
-            label="Observer"
-            value={
-              row.observer_module ? (
-                <code className="text-xs">{row.observer_module}</code>
-              ) : (
-                "—"
-              )
-            }
-          />
-          <Field
-            label="Research"
-            value={<code className="text-xs">{row.research_doc}</code>}
-          />
+          {/* The codes behind the row: the operator's alone. */}
+          <OperatorOnly>
+            <Separator className="my-2" />
+            <Field
+              label="coord tool"
+              value={
+                row.coord_query_tool ? (
+                  <code className="text-xs">{row.coord_query_tool}</code>
+                ) : (
+                  "—"
+                )
+              }
+            />
+            <Field
+              label="Observer"
+              value={
+                row.observer_module ? (
+                  <code className="text-xs">{row.observer_module}</code>
+                ) : (
+                  "—"
+                )
+              }
+            />
+            <Field
+              label="Research"
+              value={<code className="text-xs">{row.research_doc}</code>}
+            />
+          </OperatorOnly>
+          {row.plan && presenting && <Separator className="my-2" />}
           {row.plan && (
             <Field
-              label="Planned in"
+              label={words.drawer.plannedIn}
               value={
-                <LensLink
-                  href={workUnitHref(row.plan)}
-                  data-testid="digital-twin-drawer-plan-link"
-                  className="font-mono text-xs text-primary underline-offset-4 hover:underline"
-                  textClassName="font-mono text-xs"
-                >
-                  {row.plan}
-                </LensLink>
+                presenting && namesSecurityAdvisory(row.plan) ? (
+                  <span
+                    data-testid="digital-twin-drawer-plan-withheld"
+                    data-redacted="true"
+                  >
+                    name {WITHHELD}
+                  </span>
+                ) : (
+                  <LensLink
+                    href={workUnitHref(row.plan)}
+                    data-testid="digital-twin-drawer-plan-link"
+                    className="font-mono text-xs text-primary underline-offset-4 hover:underline"
+                    textClassName="font-mono text-xs"
+                  >
+                    {row.plan}
+                  </LensLink>
+                )
               }
             />
           )}

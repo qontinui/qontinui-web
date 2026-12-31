@@ -84,14 +84,16 @@ test.describe("Marketplace Page", () => {
     await page.goto(`/marketplace${TEST_PROJECT_QS}`);
     await page.waitForLoadState("domcontentloaded");
 
-    // Wait for packages to load: bounded wait for the empty state or the
-    // card grid, tolerated — the reads below keep their shape.
-    await page
-      .getByText("No packages found")
-      .or(page.locator('[class*="grid"]'))
-      .first()
-      .waitFor({ state: "visible", timeout: PAGE_DATA_TIMEOUT })
-      .catch(() => null);
+    // The page shows a grid (loading skeletons, then cards) or the empty state.
+    // One waiting assertion over both: two separate reads can straddle the swap
+    // from skeletons to the empty state and see neither.
+    await expect(
+      page
+        .getByText("No packages found")
+        .or(page.locator('[class*="grid"]'))
+        .filter({ visible: true })
+        .first()
+    ).toBeVisible({ timeout: PAGE_DATA_TIMEOUT });
 
     await page.screenshot({
       path: "test-results/pages-marketplace-packages.png",
@@ -102,20 +104,6 @@ test.describe("Marketplace Page", () => {
     // or loading skeleton cards
     const pageContent = await page.content();
     expect(pageContent).not.toContain("Internal Server Error");
-
-    // At least the tab content area should be rendered
-    const hasPackages = await page
-      .getByText("No packages found")
-      .isVisible()
-      .catch(() => false);
-    const hasCards = await page
-      .locator('[class*="grid"]')
-      .first()
-      .isVisible()
-      .catch(() => false);
-
-    // Either empty state or grid should be present
-    expect(hasPackages || hasCards).toBe(true);
   });
 
   test("can switch between tabs", async ({ page }) => {

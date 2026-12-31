@@ -1,4 +1,3 @@
-import React from "react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -21,9 +20,9 @@ import {
 } from "@qontinui/workflow-utils";
 import type {
   LogSourceSelection,
-  ModelOverrideConfig,
   ModelOverrides,
 } from "@/types/unified-workflow";
+import { applyPhaseOverride, hasPhaseOverrides } from "../../phaseOverrides";
 import type { SettingRenderProps } from "./types";
 
 function NameInput({ workflow, updateWorkflow }: SettingRenderProps) {
@@ -134,9 +133,7 @@ function ModelSelect({
           id="sp-model"
           className={selectClass}
           value={workflow.model ?? ""}
-          onChange={(e) =>
-            updateWorkflow({ model: e.target.value || undefined })
-          }
+          onChange={(e) => updateWorkflow({ model: e.target.value || null })}
         >
           {models.map((opt) => (
             <option key={opt.value} value={opt.value}>
@@ -149,9 +146,7 @@ function ModelSelect({
           className="bg-zinc-800 border-zinc-700 text-zinc-200 text-sm"
           placeholder="Default"
           value={workflow.model ?? ""}
-          onChange={(e) =>
-            updateWorkflow({ model: e.target.value || undefined })
-          }
+          onChange={(e) => updateWorkflow({ model: e.target.value || null })}
         />
       )}
     </div>
@@ -179,7 +174,9 @@ function LogSourceSelect({
         )}
         onChange={(e) =>
           updateWorkflow({
-            logSourceSelection: parseLogSourceValue(e.target.value),
+            // Not undefined: the server keeps the stored choice for a missing key.
+            logSourceSelection:
+              parseLogSourceValue(e.target.value) ?? "default",
           })
         }
       >
@@ -347,10 +344,7 @@ function ResolvedModelPreview({ workflow }: SettingRenderProps) {
 function PerPhaseModelSelect({ workflow, updateWorkflow }: SettingRenderProps) {
   const overrides: ModelOverrides =
     (workflow.modelOverrides as ModelOverrides) ?? {};
-  const hasOverrides = MODEL_OVERRIDE_PHASES.some((phase) => {
-    const cfg = overrides[phase.key as keyof ModelOverrides];
-    return cfg?.provider || cfg?.model;
-  });
+  const hasOverrides = hasPhaseOverrides(overrides);
   const currentPreset = detectPreset(overrides);
 
   const updatePhaseOverride = (
@@ -358,22 +352,9 @@ function PerPhaseModelSelect({ workflow, updateWorkflow }: SettingRenderProps) {
     field: "provider" | "model",
     value: string
   ) => {
-    const current = { ...overrides };
-    const phaseCfg: ModelOverrideConfig = {
-      ...(current[phaseKey as keyof ModelOverrides] ?? {}),
-    };
-    if (value) {
-      phaseCfg[field] = value;
-    } else {
-      delete phaseCfg[field];
-    }
-    if (!phaseCfg.provider && !phaseCfg.model) {
-      delete current[phaseKey as keyof ModelOverrides];
-    } else {
-      (current as Record<string, ModelOverrideConfig>)[phaseKey] = phaseCfg;
-    }
+    // Send `{}` for an empty result: an omitted key keeps the stored overrides.
     updateWorkflow({
-      modelOverrides: Object.keys(current).length > 0 ? current : undefined,
+      modelOverrides: applyPhaseOverride(overrides, phaseKey, field, value),
     });
   };
 
@@ -381,12 +362,7 @@ function PerPhaseModelSelect({ workflow, updateWorkflow }: SettingRenderProps) {
     if (presetId === "custom") return;
     const preset = MODEL_PRESETS.find((p) => p.id === presetId);
     if (preset) {
-      updateWorkflow({
-        modelOverrides:
-          Object.keys(preset.overrides).length > 0
-            ? preset.overrides
-            : undefined,
-      });
+      updateWorkflow({ modelOverrides: preset.overrides });
     }
   };
 
@@ -455,7 +431,7 @@ function PerPhaseModelSelect({ workflow, updateWorkflow }: SettingRenderProps) {
             {hasOverrides && (
               <button
                 type="button"
-                onClick={() => updateWorkflow({ modelOverrides: undefined })}
+                onClick={() => updateWorkflow({ modelOverrides: {} })}
                 className="h-7 px-2 text-[11px] text-zinc-400 hover:text-red-400 border border-zinc-700 rounded hover:border-red-500/30 transition-colors"
               >
                 Reset
@@ -484,9 +460,6 @@ function PerPhaseModelSelect({ workflow, updateWorkflow }: SettingRenderProps) {
                   value={provider}
                   onChange={(e) => {
                     updatePhaseOverride(phase.key, "provider", e.target.value);
-                    if (e.target.value !== provider) {
-                      updatePhaseOverride(phase.key, "model", "");
-                    }
                   }}
                 >
                   <option value="">Inherit</option>

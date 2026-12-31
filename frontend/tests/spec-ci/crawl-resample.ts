@@ -14,9 +14,9 @@
  *
  * - Only a Playwright `errors.TimeoutError` is eligible (D2). A session-lost
  *   /login bounce is the run-level auth signal, an `allowNavFail` route is
- *   waived, and any other navigation error (a crash, `net::ERR_*`) is not "the
- *   host was slow". Those gate on the first visit exactly as before. The visit
- *   records the error CLASS as `navErrorKind`, so nothing here parses message
+ *   waived, and any other navigation error (`net::ERR_*`) is not "the host was
+ *   slow". Those gate on the first visit. A renderer crash is repeated at once,
+ *   within the visit (live-page.ts), and gates if it recurs. The visit records the error CLASS as `navErrorKind`, so nothing here parses message
  *   text, and a reworded Playwright message cannot widen or narrow the set.
  * - The re-visit starts at least RESAMPLE_MIN_SEPARATION_MS after the route's
  *   first attempt ended (D1). The pass sleeps once, measured from the LAST
@@ -48,6 +48,8 @@
  * the sleep and the clock.
  */
 
+import { findingGates } from "./capture-attribution";
+
 /** Minimum gap between a route's first-attempt end and its re-visit (D1). */
 export const RESAMPLE_MIN_SEPARATION_MS = 180_000;
 /** At most this many first-pass timeouts are re-visited (D4). */
@@ -69,7 +71,7 @@ export interface ServerFindingLike {
   method: string;
 }
 
-/** The statuses confirmGatewayPersistence (run-spec-ci.ts) re-probes. */
+/** The statuses confirmGatewayPersistence (gateway-reprobe.ts) re-probes. */
 export const GATEWAY_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
 
 /**
@@ -153,7 +155,10 @@ export interface RouteFindings {
  * artifacts, folded into the run-level session-lost guard instead.
  */
 export function routeFindings(r: RouteFindingsInput): RouteFindings {
-  if (r.sessionLost) return { console: 0, server: 0, health: 0, total: 0 };
+  // Waived findings were subtracted before they reached `unwaived*`.
+  if (!findingGates({ waived: false, sessionLost: r.sessionLost })) {
+    return { console: 0, server: 0, health: 0, total: 0 };
+  }
   const console = r.unwaivedConsoleErrors.length;
   const server = r.unwaivedServerErrors.length;
   const health = r.healthFail ? 1 : 0;

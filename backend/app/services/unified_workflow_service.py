@@ -3,37 +3,46 @@ Service for Unified Workflow business logic.
 
 Handles workflow CRUD, duplication, import/export, and response mapping.
 
-Losslessness contract
-----------------------
-``POST`` / ``PUT /api/v1/unified-workflows`` is a lossless round-trip for the
-full canonical ``UnifiedWorkflow`` (~58 camelCase fields). The complete
-incoming object is stored verbatim in ``UnifiedWorkflow.definition`` (JSONB).
+What is stored
+--------------
+``POST`` / ``PUT /api/v1/unified-workflows`` keep every field of the canonical
+``UnifiedWorkflow`` and any field web does not know, in ``UnifiedWorkflow.definition``
+(JSONB). :mod:`app.services.workflow_definition` gives each field one name, drops a
+null that the runner refuses, and answers 422 for a workflow it could not parse.
 The typed ORM columns (``name``, ``setup_steps``, ``provider``, ...) are a
 *derived denormalized index* projected from ``definition`` via the single
 :func:`_project_definition_to_columns` function; dispatch + list/search read
-those columns. The columns are never set independently of ``definition`` — they
-are always re-derived, so the two cannot drift.
+those columns. The runner updates the columns and never ``definition``, so a read
+takes a field that has a column from the column: see :func:`_stored_definition`.
 
-The request body is a permissive ``dict[str, Any]`` (canonical camelCase),
-**not** the generated ``qontinui_schemas`` ``UnifiedWorkflow`` Pydantic type:
-that generated type declares ``model_config = ConfigDict(extra="forbid")``,
-so it would *reject* any field outside its 58 declared keys (breaking
-losslessness for future/runner-specific fields) and its typed step-union
-fields would re-tag / normalize step JSON on re-serialization. Storing the raw
-dict guarantees nothing is dropped or mutated.
+The request body is a ``dict``, not the generated ``UnifiedWorkflow`` model. That model
+refuses unknown fields, and storing its output would rewrite the steps. It only
+validates: what is stored is what was sent, cleaned.
 """
 
+import json
 from datetime import datetime
 from typing import Any
 from uuid import UUID
 
 import structlog
-from fastapi import HTTPException
+from fastapi import HTTPException, status
 from pydantic import BaseModel
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.driver_errors import UNIQUE_VIOLATION, sqlstate
+from app.models.organization import PermissionLevel
+from app.models.task_run import TaskRun
 from app.models.unified_workflow import UnifiedWorkflow
 from app.repositories.unified_workflow import UnifiedWorkflowRepository
+from app.services.workflow_access import get_accessible_workflow
+from app.services.workflow_definition import (
+    canonical_keys,
+    clean_definition,
+    validate_definition,
+)
+from app.utils.permission_utils import check_project_permission
 
 logger = structlog.get_logger(__name__)
 
@@ -62,7 +71,8 @@ _COLUMN_SOURCES: dict[str, tuple[str, Any]] = {
     "verification_steps": ("verificationSteps", []),
     "agentic_steps": ("agenticSteps", []),
     "completion_steps": ("completionSteps", []),
-    "max_iterations": ("maxIterations", 10),
+    # None means no cap, to the runner too.
+    "max_iterations": ("maxIterations", None),
     "timeout_seconds": ("timeoutSeconds", None),
     "provider": ("provider", None),
     "model": ("model", None),
@@ -83,36 +93,20 @@ _COLUMN_SOURCES: dict[str, tuple[str, Any]] = {
     "stop_on_failure": ("stopOnFailure", False),
     "approval_gate": ("approvalGate", False),
     "reflection_mode": ("reflectionMode", True),
-    "constraint_overrides": ("constraintOverrides", None),
-    "model_overrides": ("modelOverrides", None),
-}
-
-# Columns whose stored value must never be NULL (the model declares them
-# NOT NULL). When the canonical key is present but explicitly null, fall back
-# to the column default so we never violate the constraint.
-_NON_NULLABLE_COLUMN_DEFAULTS: dict[str, Any] = {
-    "description": "",
-    "category": "general",
-    "tags": [],
-    "setup_steps": [],
-    "verification_steps": [],
-    "agentic_steps": [],
-    "completion_steps": [],
-    "max_iterations": 10,
-    "skip_ai_summary": False,
-    "log_watch_enabled": True,
-    "health_check_enabled": True,
-    "health_check_urls": [],
-    "preflight_check_enabled": True,
-    "log_source_selection": "default",
-    "context_ids": [],
-    "disabled_context_ids": [],
-    "auto_include_contexts": True,
-    "enable_sweep": False,
-    "max_sweep_iterations": 5,
-    "stop_on_failure": False,
-    "approval_gate": False,
-    "reflection_mode": True,
+    "constraint_overrides": ("constraintOverrides", {}),
+    "model_overrides": ("modelOverrides", {}),
+    "completion_prompts_first": ("completionPromptsFirst", False),
+    "is_favorite": ("isFavorite", False),
+    "ai_reviewed": ("aiReviewed", True),
+    "strict_cwd": ("strictCwd", False),
+    "enforce_token_budget": ("enforceTokenBudget", False),
+    "flow_control_json": ("flowControlJson", None),
+    "phase_timeouts_json": ("phaseTimeoutsJson", None),
+    "tool_tags": ("toolTags", []),
+    "dependency_graph": ("dependencyGraph", None),
+    "cost_annotations": ("costAnnotations", None),
+    "quality_report": ("qualityReport", None),
+    "acceptance_criteria": ("acceptanceCriteria", None),
 }
 
 
@@ -120,8 +114,8 @@ def _project_definition_to_columns(definition: dict[str, Any]) -> dict[str, Any]
     """Project the canonical (camelCase) workflow onto typed ORM column kwargs.
 
     This is the ONE place camelCase->snake_case translation happens. It is
-    called from both create and update so the denormalized columns are always
-    a faithful derivation of ``definition`` and the two cannot drift.
+    called from both create and update, so web's own writes keep the two in step.
+    The runner writes only the columns: see :func:`_stored_definition`.
 
     ``name`` is intentionally not included here — it is required and handled by
     the callers directly so a missing/empty name is a hard validation error
@@ -129,11 +123,7 @@ def _project_definition_to_columns(definition: dict[str, Any]) -> dict[str, Any]
     """
     columns: dict[str, Any] = {}
     for column, (canonical_key, default) in _COLUMN_SOURCES.items():
-        value = definition.get(canonical_key, default)
-        # Honour explicit null on NOT NULL columns by substituting the default.
-        if value is None and column in _NON_NULLABLE_COLUMN_DEFAULTS:
-            value = _NON_NULLABLE_COLUMN_DEFAULTS[column]
-        columns[column] = value
+        columns[column] = definition.get(canonical_key, default)
     return columns
 
 
@@ -175,41 +165,40 @@ def _iso(value: datetime | None) -> str | None:
 def _columns_to_definition(workflow: UnifiedWorkflow) -> dict[str, Any]:
     """Reconstruct a canonical (camelCase) object from the typed columns.
 
-    Inverse of :func:`_project_definition_to_columns` — the single mapping is
-    reused so the two never disagree. Used as the read fallback for rows whose
-    ``definition`` blob is empty: rows that pre-date the ``definition`` column
-    (their data lives only in the typed columns) and any row written by a path
-    that bypasses this service. Without it those rows would read back as an
-    empty canonical object, dropping their name/steps/settings on every GET.
+    Inverse of :func:`_project_definition_to_columns`. The runner writes only the
+    columns, so they are all that some rows have.
     """
     canonical: dict[str, Any] = {"name": workflow.name}
-    for column, (canonical_key, _default) in _COLUMN_SOURCES.items():
-        canonical[canonical_key] = getattr(workflow, column)
+    for column, (canonical_key, default) in _COLUMN_SOURCES.items():
+        value = getattr(workflow, column)
+        canonical[canonical_key] = default if value is None else value
     return canonical
 
 
-def _model_to_response(workflow: UnifiedWorkflow) -> dict[str, Any]:
-    """Return the lossless canonical workflow for a stored row.
+def _stored_definition(workflow: UnifiedWorkflow) -> dict[str, Any]:
+    """The canonical workflow a row holds: its ``definition`` under its columns.
 
-    The response is the stored ``definition`` layered over a column-derived
-    reconstruction, then augmented with server-authoritative fields. Layering
-    ``definition`` on top of :func:`_columns_to_definition` means service-written
-    rows return their lossless blob verbatim (it wins key-for-key and carries the
-    ~24 fields that have no column), while pre-``definition`` rows (empty blob)
-    still return a faithful canonical object rebuilt from the typed columns —
-    without this fallback they would read back empty. Server fields overwrite any
-    stale copies in ``definition`` so the authoritative values always win.
-
-    Timestamps are surfaced in both camelCase (``createdAt``) and the
-    ``modified_at`` casing the canonical TS type declares for last-modified.
-    ``created_at`` / ``modified_at`` snake_case aliases are also included for
-    consumers that read the legacy shape.
+    The columns win because the runner updates them and leaves ``definition`` as it
+    was. ``definition`` adds the fields this model has no column for.
     """
-    # Reconstruct from columns, then overlay the lossless blob (blob wins where
-    # present; columns fill rows whose blob is empty). Copy so we never mutate
-    # the ORM-attached dict.
-    response: dict[str, Any] = _columns_to_definition(workflow)
-    response.update(workflow.definition or {})
+    stored = workflow.definition if isinstance(workflow.definition, dict) else {}
+    return clean_definition(
+        {
+            **canonical_keys(stored),
+            **_columns_to_definition(workflow),
+        }
+    )
+
+
+def _model_to_response(workflow: UnifiedWorkflow) -> dict[str, Any]:
+    """Return the canonical workflow for a stored row.
+
+    The server-authoritative fields overwrite any stale copies in the stored
+    definition.
+
+    Each field has one name, because the runner refuses an object that holds two.
+    """
+    response = _stored_definition(workflow)
 
     created_at = _iso(workflow.created_at)
     modified_at = _iso(workflow.updated_at)
@@ -225,14 +214,6 @@ def _model_to_response(workflow: UnifiedWorkflow) -> dict[str, Any]:
             "projectId": str(workflow.project_id) if workflow.project_id else None,
             "createdAt": created_at,
             "modified_at": modified_at,
-            # Legacy snake_case aliases for older consumers.
-            "created_by_user_id": (
-                str(workflow.created_by_user_id)
-                if workflow.created_by_user_id
-                else None
-            ),
-            "project_id": str(workflow.project_id) if workflow.project_id else None,
-            "created_at": created_at,
         }
     )
     return response
@@ -241,6 +222,83 @@ def _model_to_response(workflow: UnifiedWorkflow) -> dict[str, Any]:
 # =============================================================================
 # Service
 # =============================================================================
+
+
+def _uuid(value: Any, field: str) -> UUID | None:
+    """A UUID from a request body, where null and ``""`` both mean none."""
+    if value is None or value == "":
+        return None
+    try:
+        return UUID(str(value))
+    except ValueError as e:
+        raise HTTPException(
+            status_code=422, detail=f"Workflow '{field}' must be a UUID."
+        ) from e
+
+
+def _pop_project_id(definition: dict[str, Any]) -> UUID | None:
+    """Take the project out of ``definition``: it is stored in its own column."""
+    legacy = definition.pop("project_id", None)
+    return _uuid(definition.pop("projectId", None) or legacy, "projectId")
+
+
+async def _load(
+    db: AsyncSession, workflow_id: UUID, user_id: UUID, *, lock: bool = False
+) -> UnifiedWorkflow:
+    workflow = await get_accessible_workflow(db, workflow_id, user_id, lock=lock)
+    if workflow is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Workflow not found: {workflow_id}",
+        )
+    return workflow
+
+
+async def _forget_unknown_task_run(
+    db: AsyncSession, definition: dict[str, Any], user_id: UUID
+) -> None:
+    """Drop a reference to a task run that only the runner, or another user, has.
+
+    The column is a foreign key, so the workflow could not be saved with the first,
+    and keeping the second would say that the run exists.
+    """
+    task_run_id = definition.get("generatedByTaskRunId")
+    if task_run_id is not None and not await db.scalar(
+        select(TaskRun.id).where(
+            TaskRun.id == task_run_id,
+            or_(
+                TaskRun.created_by_user_id == user_id,
+                TaskRun.created_by_user_id.is_(None),
+            ),
+        )
+    ):
+        definition["generatedByTaskRunId"] = None
+
+
+def _changed(patch: dict[str, Any], stored: dict[str, Any]) -> dict[str, Any]:
+    """The fields of ``patch`` that differ from ``stored``.
+
+    Compared as JSON, because Python takes ``1`` and ``true`` for the same value.
+    """
+    return {
+        key: value
+        for key, value in patch.items()
+        if key not in stored
+        or json.dumps(value, sort_keys=True) != json.dumps(stored[key], sort_keys=True)
+    }
+
+
+async def _project_if_editable(
+    db: AsyncSession, project_id: UUID | None, user_id: UUID
+) -> UUID | None:
+    """The project for a copy: none where the user may not edit it."""
+    if project_id is None:
+        return None
+    try:
+        await check_project_permission(db, project_id, user_id, PermissionLevel.EDIT)
+    except HTTPException:
+        return None
+    return project_id
 
 
 class UnifiedWorkflowService:
@@ -271,27 +329,31 @@ class UnifiedWorkflowService:
     ) -> dict[str, Any]:
         """Create a new unified workflow from a canonical (camelCase) payload.
 
-        The full incoming object is stored verbatim in ``definition``; the
+        The full incoming object is stored in ``definition``; the
         typed columns are derived from it via
         :func:`_project_definition_to_columns`. Server-authoritative fields
         (``created_by_user_id``, ``project_id``, optional client-supplied
         ``id`` for runner migration) are applied on top.
         """
-        # Store the complete canonical object losslessly. Copy so later server
-        # field handling never mutates the caller's dict.
-        definition: dict[str, Any] = dict(data)
+        definition = canonical_keys(data)
         name = self._validate_name(definition)
 
         # Server-authoritative / non-canonical fields are routed to columns and
         # must not pollute the stored canonical definition.
-        client_id = definition.pop("project_id", None)
-        project_id = definition.pop("projectId", None) or client_id
-        supplied_id = definition.get("id") or None
+        project_id = _pop_project_id(definition)
+        supplied_id = _uuid(definition.get("id"), "id")
+        definition = clean_definition(definition)
+        validate_definition(definition)
+        await _forget_unknown_task_run(db, definition, user_id)
+        if project_id is not None:
+            await check_project_permission(
+                db, project_id, user_id, PermissionLevel.EDIT
+            )
 
         workflow = UnifiedWorkflow(
-            id=UUID(supplied_id) if supplied_id else None,
+            id=supplied_id,
             created_by_user_id=user_id,
-            project_id=UUID(project_id) if project_id else None,
+            project_id=project_id,
             name=name,
             definition=definition,
             **_project_definition_to_columns(definition),
@@ -302,7 +364,7 @@ class UnifiedWorkflowService:
             await db.commit()
         except Exception as e:
             await db.rollback()
-            if "duplicate" in str(e).lower() or "unique" in str(e).lower():
+            if sqlstate(e) == UNIQUE_VIOLATION:
                 raise HTTPException(
                     status_code=409,
                     detail=f"Workflow with ID {supplied_id} already exists",
@@ -327,33 +389,41 @@ class UnifiedWorkflowService:
     ) -> dict[str, Any]:
         """Update a workflow by merging a canonical (camelCase) patch.
 
-        The incoming patch is shallow-merged into the stored ``definition``
-        (incoming top-level keys overwrite). The merged ``definition`` is
-        written back and ALL typed columns are re-derived from it via
-        :func:`_project_definition_to_columns`. Typed columns are never set
-        independently of ``definition`` so the two cannot drift.
+        The incoming patch is shallow-merged into the stored workflow
+        (incoming top-level keys overwrite). The result is written to
+        ``definition``, and ALL typed columns are re-derived from it via
+        :func:`_project_definition_to_columns`. An unowned workflow becomes the
+        caller's.
         """
-        workflow = await self.repo.get_by_id(db, workflow_id)
-        if not workflow:
-            raise ValueError(f"Workflow not found: {workflow_id}")
+        workflow = await _load(db, workflow_id, user_id, lock=True)
 
-        patch: dict[str, Any] = dict(data)
+        patch = canonical_keys(data)
 
         # Pull server-authoritative / non-canonical fields out of the patch.
         project_id_set = "projectId" in patch or "project_id" in patch
-        project_id = patch.pop("projectId", None)
-        legacy_project_id = patch.pop("project_id", None)
-        if project_id is None:
-            project_id = legacy_project_id
+        project_id = _pop_project_id(patch)
+        # A client sends the whole workflow back, so an unchanged project must not
+        # stop a user who can no longer edit it from saving.
+        if project_id is not None and project_id != workflow.project_id:
+            await check_project_permission(
+                db, project_id, user_id, PermissionLevel.EDIT
+            )
 
         # Shallow-merge the patch into the stored canonical definition. Assign a
         # fresh dict (not in-place mutation) so SQLAlchemy flags the JSONB column
         # dirty and persists the change.
-        merged: dict[str, Any] = dict(workflow.definition or {})
-        merged.update(patch)
+        stored = _stored_definition(workflow)
+        merged = {**stored, **patch}
 
         # Validate the post-merge name (a partial update must not erase it).
         name = self._validate_name(merged)
+        # Only what changes: clients send the whole workflow back, and a bad field
+        # stored earlier must not block another edit.
+        validate_definition({"name": name, **_changed(clean_definition(patch), stored)})
+        # After the merge, so that a null resets the stored field.
+        merged = clean_definition(merged)
+        if "generatedByTaskRunId" in patch:
+            await _forget_unknown_task_run(db, merged, user_id)
 
         workflow.definition = merged
         workflow.name = name
@@ -361,7 +431,9 @@ class UnifiedWorkflowService:
             setattr(workflow, column, value)
 
         if project_id_set:
-            workflow.project_id = UUID(project_id) if project_id else None
+            workflow.project_id = project_id
+        if workflow.created_by_user_id is None:
+            workflow.created_by_user_id = user_id
 
         updated = await self.repo.update(db, workflow)
         await db.commit()
@@ -382,9 +454,7 @@ class UnifiedWorkflowService:
         user_id: UUID,
     ) -> None:
         """Delete a unified workflow."""
-        workflow = await self.repo.get_by_id(db, workflow_id)
-        if not workflow:
-            raise ValueError(f"Workflow not found: {workflow_id}")
+        workflow = await _load(db, workflow_id, user_id, lock=True)
 
         await self.repo.delete(db, workflow)
         await db.commit()
@@ -399,11 +469,10 @@ class UnifiedWorkflowService:
         self,
         db: AsyncSession,
         workflow_id: UUID,
+        user_id: UUID,
     ) -> dict[str, Any]:
         """Get a unified workflow by ID."""
-        workflow = await self.repo.get_by_id(db, workflow_id)
-        if not workflow:
-            raise ValueError(f"Workflow not found: {workflow_id}")
+        workflow = await _load(db, workflow_id, user_id)
         return _model_to_response(workflow)
 
     async def list_workflows(
@@ -424,8 +493,16 @@ class UnifiedWorkflowService:
             offset=offset,
             limit=limit,
         )
+        items = [_model_to_response(w) for w in workflows]
+        # Runners that sync from this list insert another copy of every workflow each
+        # time they start, once they can parse it. The second name for ``createdAt``
+        # keeps the list unreadable to them. Delete it only when web can refuse
+        # runners without the fix in plan
+        # 2026-12-26-runner-workflow-sync-keeps-web-ids-and-unsent-edits.
+        for item in items:
+            item["created_at"] = item["createdAt"]
         return UnifiedWorkflowListResponse(
-            items=[_model_to_response(w) for w in workflows],
+            items=items,
             pagination=Pagination(
                 total=total,
                 limit=limit,
@@ -476,11 +553,9 @@ class UnifiedWorkflowService:
         the copy, drops the original id, and re-derives the typed columns via
         the shared projection.
         """
-        original = await self.repo.get_by_id(db, workflow_id)
-        if not original:
-            raise ValueError(f"Workflow not found: {workflow_id}")
+        original = await _load(db, workflow_id, user_id)
 
-        definition: dict[str, Any] = dict(original.definition or {})
+        definition = _stored_definition(original)
         # New row: drop the cloned id and bump the name.
         definition.pop("id", None)
         new_name = f"{original.name} (copy)"
@@ -488,7 +563,7 @@ class UnifiedWorkflowService:
 
         clone = UnifiedWorkflow(
             created_by_user_id=user_id,
-            project_id=original.project_id,
+            project_id=await _project_if_editable(db, original.project_id, user_id),
             name=new_name,
             definition=definition,
             **_project_definition_to_columns(definition),
@@ -510,11 +585,10 @@ class UnifiedWorkflowService:
         self,
         db: AsyncSession,
         workflow_id: UUID,
+        user_id: UUID,
     ) -> dict[str, Any]:
         """Export a workflow as the lossless canonical object."""
-        workflow = await self.repo.get_by_id(db, workflow_id)
-        if not workflow:
-            raise ValueError(f"Workflow not found: {workflow_id}")
+        workflow = await _load(db, workflow_id, user_id)
 
         return _model_to_response(workflow)
 
@@ -527,8 +601,12 @@ class UnifiedWorkflowService:
         """Import a workflow from exported canonical data.
 
         The whole exported object is treated as the canonical definition. The
-        original id is dropped so a fresh row is created.
+        original id is dropped so a fresh row is created, and so is a project the
+        user may not edit: the file may be another user's.
         """
-        definition: dict[str, Any] = dict(data)
+        definition = canonical_keys(data)
         definition.pop("id", None)
+        definition["projectId"] = await _project_if_editable(
+            db, _pop_project_id(definition), user_id
+        )
         return await self.create_workflow(db, definition, user_id)

@@ -1,4 +1,3 @@
-import React from "react";
 import { Play } from "lucide-react";
 import type { TransitionAnimationState } from "@/types/transition-animation";
 import type { ActionAnimationConfig } from "@/types/transition-animation";

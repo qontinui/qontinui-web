@@ -18,6 +18,8 @@
 
 import { httpStatusOf } from "@/components/admin/coord/httpStatus";
 import type { RawVerdictResponse } from "./types";
+import { operatorWords } from "./words/operator";
+import type { TwinWords } from "./words/types";
 
 /**
  * The sub-space whose raw read carries the twin's self-fidelity report. The
@@ -28,6 +30,8 @@ export const FIDELITY_SUBSPACE = "twin_fidelity";
 
 /** The report's numbers the header shows; `null` is UNKNOWN. */
 export interface FidelityReportView {
+  /** How many sub-spaces the self-check covered (coord's `total`). */
+  total: number | null;
   observabilityRate: number | null;
   blindCount: number | null;
   honestyViolations: number | null;
@@ -99,24 +103,21 @@ export function fidelityReadAt(
  */
 export function readFidelity(
   query: FidelityQueryState,
-  nowMs: number
+  nowMs: number,
+  words: TwinWords = operatorWords
 ): FidelityRead {
   if (query.isLoading) return { kind: "loading" };
   if (query.isError) {
     const status = httpStatusOf(query.error);
     if (status === 403) return { kind: "internal" };
     if (status === 404) {
-      return {
-        kind: "unknown",
-        reason: "coord serves no twin-fidelity read on the twin door yet",
-      };
+      return { kind: "unknown", reason: words.selfCheck.notServed };
     }
     return {
       kind: "unknown",
-      reason:
-        status === null
-          ? "the twin-fidelity read failed"
-          : `the twin-fidelity read failed (HTTP ${status})`,
+      reason: words.selfCheck.failed(
+        status === null ? "" : ` (HTTP ${status})`
+      ),
     };
   }
 
@@ -124,25 +125,21 @@ export function readFidelity(
   // (it makes none while this browser is offline). coord was not asked, so
   // it did not "return no report".
   if (query.data === undefined) {
-    return {
-      kind: "unknown",
-      reason:
-        "no read of coord's twin-fidelity report has answered, and none is in flight",
-    };
+    return { kind: "unknown", reason: words.selfCheck.unread };
   }
   const report = query.data.verdict as Record<string, unknown> | undefined;
   if (!report || typeof report !== "object") {
-    return { kind: "unknown", reason: "coord returned no report" };
+    return { kind: "unknown", reason: words.selfCheck.noReport };
   }
   if (report.observed === false) {
     const reason =
       typeof report.reason === "string" && report.reason !== ""
         ? report.reason
-        : "no fidelity report has been computed yet";
-    return { kind: "unknown", reason };
+        : null;
+    return { kind: "unknown", reason: words.selfCheck.notObserved(reason) };
   }
   if (!REPORT_FIELDS.some((field) => field in report)) {
-    return { kind: "unknown", reason: "coord returned no report" };
+    return { kind: "unknown", reason: words.selfCheck.noReport };
   }
 
   let ageSeconds = finiteNumber(report.age_seconds);
@@ -159,6 +156,7 @@ export function readFidelity(
   return {
     kind: "report",
     report: {
+      total: finiteNumber(report.total),
       observabilityRate: finiteNumber(report.observability_rate),
       blindCount: finiteNumber(report.blind_count),
       honestyViolations: finiteNumber(report.honesty_violations),
@@ -240,6 +238,49 @@ export function reportSubspaces(
   return out;
 }
 
+/**
+ * The ids of the rows `isOne` holds for, in the report's order. `null` when
+ * they cannot be named, because the report carries no rows, or their number is
+ * not `count`: names that do not add up to the number beside them would
+ * contradict it.
+ */
+function namesBehind(
+  data: RawVerdictResponse | undefined,
+  count: number | null,
+  isOne: (row: SubspaceFidelityView) => boolean
+): string[] | null {
+  const rows = reportSubspaces(data);
+  if (rows === null || count === null || count === 0) return null;
+  const ids = [...rows.values()].filter(isOne).map((row) => row.subspace);
+  return ids.length === count ? ids : null;
+}
+
+/** The parts behind the honesty-violations count. */
+export function honestyViolators(
+  data: RawVerdictResponse | undefined,
+  count: number | null
+): string[] | null {
+  return namesBehind(data, count, (row) => row.honest === false);
+}
+
+/**
+ * coord's sample of decisions. The report judges its honesty as one more row,
+ * and leaves it out of the blind count and its total.
+ */
+const DECISION_ROW = "decision";
+
+/** The parts behind the self-check's blind count. */
+export function selfCheckBlind(
+  data: RawVerdictResponse | undefined,
+  count: number | null
+): string[] | null {
+  return namesBehind(
+    data,
+    count,
+    (row) => row.observed === false && row.subspace !== DECISION_ROW
+  );
+}
+
 /** A count, or UNKNOWN for `null`. */
 export function formatCount(value: number | null): string {
   return value === null ? "UNKNOWN" : String(value);
@@ -251,21 +292,26 @@ export function formatCount(value: number | null): string {
  * coord's served `age_seconds`, or this page's arithmetic over `computed_at`.
  */
 export function reportAgeText(
-  report: Pick<FidelityReportView, "ageSeconds" | "ageSource">
+  report: Pick<FidelityReportView, "ageSeconds" | "ageSource">,
+  words: TwinWords = operatorWords
 ): string {
   if (report.ageSeconds === null || report.ageSource === null) {
     return "report age UNKNOWN";
   }
-  const age = formatAge(report.ageSeconds);
-  return report.ageSource === "served"
-    ? `report ${age} as of its read (age served by coord)`
-    : `report ${age} as of its read (from its computed_at)`;
+  return words.selfCheck.reportAge(
+    formatAge(report.ageSeconds, words),
+    report.ageSource
+  );
 }
 
 /** A report age in words, or UNKNOWN for `null`. */
-export function formatAge(seconds: number | null): string {
+export function formatAge(
+  seconds: number | null,
+  words: TwinWords = operatorWords
+): string {
   if (seconds === null) return "UNKNOWN";
-  if (seconds < 60) return `${seconds}s old`;
-  if (seconds < 3600) return `${Math.round(seconds / 60)}m old`;
-  return `${Math.round(seconds / 3600)}h old`;
+  const { age } = words.selfCheck;
+  if (seconds < 60) return age(seconds, "seconds");
+  if (seconds < 3600) return age(Math.round(seconds / 60), "minutes");
+  return age(Math.round(seconds / 3600), "hours");
 }

@@ -4,7 +4,6 @@
  * Grid of predefined colors for folder customization.
  */
 
-import React from "react";
 import { X } from "lucide-react";
 import { Button } from "../../ui/button";
 import { FOLDER_COLORS } from "../folder-tree-utils";

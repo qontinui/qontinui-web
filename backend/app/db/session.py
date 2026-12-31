@@ -11,6 +11,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
+from app.db.driver_errors import install_driver_error_scrub
 
 #: Every engine leaves a statement's bound values out of the text of the
 #: errors it raises (and out of ``echo``). That text is logged (``error=str(e)``
@@ -18,15 +19,16 @@ from app.core.config import settings
 #: can bind a credential: a redeem looks its pair code up by value, so a
 #: database failure mid-redeem would otherwise print a code that is still
 #: redeemable. The setting reaches no further than SQLAlchemy's rendering of
-#: the bound values. The same ERROR line's ``path``, like every request log
-#: line's, still names a redeem's code (Sentry's filters scrub it there; the log
-#: keeps it), and the error's text still carries the driver's own message, in
-#: which a unique violation's DETAIL names the key's value.
+#: the bound values; it does not touch the driver's own message.
+#: ``tests/test_db_session_hides_parameters.py`` holds every engine the backend
+#: creates to this option, Alembic's and the operator scripts' included.
 HIDE_PARAMETERS = True
 
 # Sync engine only for Alembic migrations and init_db
 database_url_str = str(settings.DATABASE_URL)
 sync_engine = create_engine(database_url_str, hide_parameters=HIDE_PARAMETERS)
+# The driver's own message, which HIDE_PARAMETERS does not reach, is withheld here.
+install_driver_error_scrub(sync_engine)
 
 # Export as 'engine' for Alembic
 engine = sync_engine
@@ -118,6 +120,7 @@ async_engine = create_async_engine(
     connect_args=connect_args,
     hide_parameters=HIDE_PARAMETERS,
 )
+install_driver_error_scrub(async_engine)
 
 # Log pool configuration on startup
 
@@ -170,6 +173,7 @@ def run_db_task_in_fresh_loop[T](
             connect_args=connect_args,
             hide_parameters=HIDE_PARAMETERS,
         )
+        install_driver_error_scrub(engine)
         try:
             maker = async_sessionmaker(
                 engine, class_=AsyncSession, expire_on_commit=False

@@ -21,6 +21,10 @@
  * which project it answers for (`confirmProject`). The save itself names this
  * page's project, so a token refresh that rebuilds the request mid-save keeps
  * it, and the backend refuses a save naming a project the caller is not in.
+ *
+ * In a view that pins its project (a customer's workspace) every request names
+ * the project, so the stored selection says nothing about the answer: the pin
+ * is compared with this page's project instead.
  */
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
@@ -35,7 +39,8 @@ import {
   isRefusal,
 } from "@/components/overview/editing/api";
 import { useCanEdit } from "@/components/overview/editing/permissions";
-import { readActiveTenantId } from "@/services/http-client";
+import { useOverviewPin } from "@/components/overview/view-context";
+import { readActiveTenantId, type ProjectPin } from "@/services/http-client";
 import {
   SETTINGS,
   fetchSettings,
@@ -64,21 +69,33 @@ const READ_MOVED =
   "Another tab has selected a different project, so this page can't show this one's base currency. Reload this page to see the project that is selected now.";
 
 /** Refuses unless the server, asked now, answers for `projectId`. */
-async function confirmProject(projectId: string | null) {
-  const { tenant_id: answering } = await fetchCatalog();
+async function confirmProject(
+  projectId: string | null,
+  pin: ProjectPin | undefined
+) {
+  const { tenant_id: answering } = await fetchCatalog({ pin });
   if (answering !== projectId) throw new ProjectMoved();
+}
+
+/** The project a request made now goes to: the pinned one, else the stored
+ *  selection (`null` when the browser reports none). */
+function requestProject(pin: ProjectPin | undefined): string | null {
+  return pin ? pin.tenant : readActiveTenantId();
 }
 
 /** The settings of `projectId`, or a refusal if the selection moved around the
  *  read. An unreadable selection (`null`) answers for the caller's home project
  *  and is let through here: showing it is harmless, and a save refuses it. */
-async function readSettingsOf(projectId: string | null) {
+async function readSettingsOf(
+  projectId: string | null,
+  pin: ProjectPin | undefined
+) {
   const elsewhere = () => {
-    const selected = readActiveTenantId();
+    const selected = requestProject(pin);
     return selected !== null && selected !== projectId;
   };
   if (elsewhere()) throw new ProjectMoved();
-  const settings = await fetchSettings();
+  const settings = await fetchSettings({ pin });
   if (elsewhere()) throw new ProjectMoved();
   return settings;
 }
@@ -101,6 +118,7 @@ export function BaseCurrency({
    *  whatever else shows or uses it should read it again. */
   onChanged: () => void;
 }) {
+  const pin = useOverviewPin();
   const canEdit = useCanEdit(SETTINGS);
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
   /** The code being typed; `null` when the form is closed. */
@@ -119,7 +137,7 @@ export function BaseCurrency({
   useEffect(() => {
     if (hold) return;
     let live = true;
-    readSettingsOf(projectId).then(
+    readSettingsOf(projectId, pin).then(
       (settings) => live && setLoaded({ state: "ready", settings }),
       (err: unknown) =>
         live &&
@@ -132,7 +150,7 @@ export function BaseCurrency({
     return () => {
       live = false;
     };
-  }, [hold, projectId, readAttempt]);
+  }, [hold, projectId, readAttempt, pin]);
 
   useEffect(() => {
     if (loaded.state === "ready" && owedChange.current) {
@@ -215,7 +233,7 @@ export function BaseCurrency({
 
   /** Why a save must not be sent now, if it must not. */
   const saveRefusal = () => {
-    const selected = readActiveTenantId();
+    const selected = requestProject(pin);
     if (selected === null || projectId === null) return PROJECT_UNKNOWN;
     return selected === projectId ? null : PROJECT_MOVED;
   };
@@ -227,8 +245,8 @@ export function BaseCurrency({
     whenUnread: (err: unknown) => void
   ): Promise<OverviewSettings | null> => {
     try {
-      await confirmProject(projectId);
-      const fresh = await readSettingsOf(projectId);
+      await confirmProject(projectId, pin);
+      const fresh = await readSettingsOf(projectId, pin);
       setLoaded({ state: "ready", settings: fresh });
       if (fresh.base_currency !== settings.base_currency) onChanged();
       return fresh;
@@ -313,7 +331,7 @@ export function BaseCurrency({
     setError(null);
     setNotice(null);
     try {
-      await confirmProject(projectId);
+      await confirmProject(projectId, pin);
     } catch (err) {
       setError(
         err instanceof ProjectMoved
@@ -332,7 +350,9 @@ export function BaseCurrency({
       return;
     }
     try {
-      const saved = await saveBaseCurrency(settings, code, projectId);
+      const saved = await saveBaseCurrency(settings, code, {
+        pin: { tenant: projectId },
+      });
       setLoaded({ state: "ready", settings: saved });
       close();
       setNotice(

@@ -148,7 +148,7 @@ import structlog
 from qontinui_schemas.common import utc_now
 from redis import asyncio as aioredis
 
-from app.config.redis_config import get_redis
+from app.config.redis_config import RedisConfig, get_redis
 from app.services.coord_jwks import coord_jwks_client
 from app.services.runner.remote_relay.end import EndCoordinator
 from app.services.runner.remote_relay.grants import GrantAuthorizer
@@ -265,8 +265,13 @@ __all__ = [
 class RemoteTerminalRelay:
     """Broker between a SOURCE device socket and a TARGET device's terminals."""
 
-    def __init__(self, redis_client: aioredis.Redis | None = None) -> None:
+    def __init__(
+        self,
+        redis_client: aioredis.Redis | None = None,
+        subscriber_client: aioredis.Redis | None = None,
+    ) -> None:
         self._redis = redis_client
+        self._subscriber = subscriber_client
         # id(websocket) -> session. The socket object is the identity: one
         # device may reconnect (new socket, same device_id) while the old
         # session is still tearing down.
@@ -291,6 +296,11 @@ class RemoteTerminalRelay:
         if self._redis is None:
             self._redis = await get_redis()
         return self._redis
+
+    async def _get_subscriber(self) -> aioredis.Redis:
+        if self._subscriber is None:
+            self._subscriber = await RedisConfig.get_subscriber_client()
+        return self._subscriber
 
     def spawn_background(self, coro: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
         """Run ``coro`` as a task the relay holds until it finishes.

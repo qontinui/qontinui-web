@@ -97,8 +97,9 @@ from app.api.deps import (
     get_current_user_from_ws,
     resolve_ws_bearer,
 )
-from app.config.redis_config import get_redis
+from app.config.redis_config import RedisConfig, get_redis
 from app.core.config import settings
+from app.core.redis_pubsub import listen, release_pubsub, subscribe
 from app.core.refusal import (
     REFUSAL_KEY,
     GlossaryTerm,
@@ -123,6 +124,7 @@ from app.services.runner_relay import (
     is_browser_provenance_header as _is_browser_provenance_header,
 )
 from app.services.runner_relay import relay_request_id, validate_proxy_path
+from app.websockets.auth_failure import classify_ws_auth_failure
 from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS, reject, safe_close
 
 router = APIRouter()
@@ -328,6 +330,15 @@ async def device_bridge_device_endpoint(
         try:
             user = await get_current_user_from_ws(token)
         except Exception as e:
+            if failure := classify_ws_auth_failure(e):
+                logger.error("device_bridge_device_auth_failed", **failure.log_fields)
+                await reject(
+                    websocket,
+                    failure.message,
+                    failure.code,
+                    reason=failure.reason,
+                )
+                return
             logger.error("device_bridge_device_auth_failed", error=str(e))
             await reject(websocket, "Authentication failed.")
             return
@@ -387,14 +398,15 @@ async def device_bridge_device_endpoint(
         )
 
         # --- Subscribe to runner→device pub/sub channel ---
-        pubsub = redis_client.pubsub()
+        subscriber = await RedisConfig.get_subscriber_client()
+        pubsub = subscriber.pubsub()
         device_ch = service.device_channel(user_id, device_id)
-        await pubsub.subscribe(device_ch)
+        await subscribe(pubsub, device_ch)
 
         # Background task: forward Redis messages to the device WebSocket
         async def _forward_to_device() -> None:
             try:
-                async for msg in pubsub.listen():
+                async for msg in listen(pubsub):
                     if msg["type"] != "message":
                         continue
                     try:
@@ -498,13 +510,9 @@ async def device_bridge_device_endpoint(
             except asyncio.CancelledError:
                 pass
 
-        # Unsubscribe pub/sub
+        # Give the pub/sub connection back to the pool
         if pubsub:
-            try:
-                await pubsub.unsubscribe()
-                await pubsub.close()
-            except Exception:
-                pass
+            await release_pubsub(pubsub)
 
         # Remove device from Redis
         if service and user and device_id:
@@ -545,7 +553,8 @@ async def device_bridge_tunnel_endpoint(
     which the runner receives via the runner_channel pub/sub.
 
     Errors:
-        - 1008 Policy Violation: auth failure or device not connected.
+        - 1008 Policy Violation: token refused or device not connected.
+        - 1013 Try Again Later: the token could not be checked.
     """
     if not settings.REDIS_ENABLED:
         # safe_close also covers the pre-accept (CONNECTING) state — a client
@@ -576,6 +585,15 @@ async def device_bridge_tunnel_endpoint(
         try:
             user = await get_current_user_from_ws(token)
         except Exception as e:
+            if failure := classify_ws_auth_failure(e):
+                logger.error("device_bridge_tunnel_auth_failed", **failure.log_fields)
+                await reject(
+                    websocket,
+                    failure.message,
+                    failure.code,
+                    reason=failure.reason,
+                )
+                return
             logger.error("device_bridge_tunnel_auth_failed", error=str(e))
             await reject(websocket, "Authentication failed.")
             return
@@ -616,14 +634,15 @@ async def device_bridge_tunnel_endpoint(
         )
 
         # --- Subscribe to device→runner pub/sub channel ---
-        pubsub = redis_client.pubsub()
+        subscriber = await RedisConfig.get_subscriber_client()
+        pubsub = subscriber.pubsub()
         runner_ch = service.runner_channel(user_id, device_id)
-        await pubsub.subscribe(runner_ch)
+        await subscribe(pubsub, runner_ch)
 
         # Background task: forward device responses to the runner WebSocket
         async def _forward_to_runner() -> None:
             try:
-                async for msg in pubsub.listen():
+                async for msg in listen(pubsub):
                     if msg["type"] != "message":
                         continue
                     try:
@@ -727,13 +746,9 @@ async def device_bridge_tunnel_endpoint(
             except asyncio.CancelledError:
                 pass
 
-        # Unsubscribe pub/sub
+        # Give the pub/sub connection back to the pool
         if pubsub:
-            try:
-                await pubsub.unsubscribe()
-                await pubsub.close()
-            except Exception:
-                pass
+            await release_pubsub(pubsub)
 
         # Remove tunnel entry from Redis
         if service and user:
@@ -865,9 +880,9 @@ async def runner_proxy(
     # caller's most recent runner wherever it runs, and falls back to 9876 —
     # so without this gate any signed-in user could drive a co-located
     # runner. That includes ``PATCH /apps/{app_id}`` and ``POST /apps``, which
-    # write the shared ``project.apps`` build and start commands the auto-fresh
-    # engine executes on fleet machines: the same write ``fleet_targets.py``
-    # gates on ``require_admin`` (coord finding
+    # write that runner's own ``project.apps`` build and start commands, which
+    # its auto-fresh engine executes: the same write ``fleet_targets.py`` gates
+    # on ``require_admin`` (coord finding
     # ``b27adf71-4de5-49bc-ad89-7a8acd372035``). The relay arm above stays
     # open to every user: it reaches only a runner the caller owns, and only
     # the routes that runner relays (``relay_path_policy.rs``).

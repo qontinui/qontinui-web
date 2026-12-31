@@ -136,6 +136,17 @@ describe("TokenStorage.purgeStaleSession", () => {
     expect(hasMarkerCookie()).toBe(false);
   });
 
+  it("keeps an EXPIRED token that a stored refresh token can renew", () => {
+    sessionStorage.setItem(SESSION_ACCESS_TOKEN_KEY, "expired-access-token");
+    sessionStorage.setItem("auth_bearer_refresh_token", "refresh-token");
+    localStorage.setItem(AUTHENTICATED_KEY, "true");
+    localStorage.setItem(TOKEN_EXPIRY_KEY, String(Date.now() - 60 * 1000));
+    const storage = new TokenStorage();
+
+    expect(storage.purgeStaleSession()).toBe(false);
+    expect(storage.getRefreshToken()).toBe("refresh-token");
+  });
+
   it("(e) does NOT purge in same-origin (cookie-backed) mode, even with marker + no token", () => {
     // Same-origin / local-dev sessions are backed by the HttpOnly refresh cookie,
     // so a missing sessionStorage Bearer is normal and recoverable. The gate must

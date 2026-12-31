@@ -341,6 +341,8 @@ describe("poolRowStatus — colour means who must act", () => {
         pool({ ...over, open_alerts: [alertFx("ci_job_queue_stalled")] })
       );
       expect(s.kind).toBe("alert_contradicted");
+      // A current verdict adds nothing after the closing bracket.
+      expect(s.reason).toMatch(/eligibility eligible\)$/);
       expect(s.attention).toBe("waiting");
       expect(s.label).toBe("alert open · reading clear");
       expect(s.reason).toContain("fired 2026-10-03T09:00:00Z");
@@ -429,6 +431,17 @@ describe("poolRowStatus — colour means who must act", () => {
       expect(starved.reason).toContain("not current");
     }
   );
+
+  it("a disproved stall says why eligibility reads unknown when the verdict aged out", () => {
+    const s = poolRowStatus(
+      pool({
+        eligibility_observed_at: null,
+        open_alerts: [alertFx("ci_job_queue_stalled")],
+      })
+    );
+    expect(s.kind).toBe("alert_contradicted");
+    expect(s.reason).toContain("eligibility reading is not current");
+  });
 
   it("an eligibility verdict coord could not resolve is not blamed on age", () => {
     const s = poolRowStatus(

@@ -6,11 +6,13 @@ undeletable. The rest of the suite cannot see that: its database is built with
 ``Base.metadata.create_all``, which gives every model exactly the columns it
 maps. These tests run the same deletes on a database built by the alembic
 chain, which is the shape production has.
+
+``migrated_url`` (conftest) builds that database through ``tests/_alembic_harness.py``.
+The CI shard splitter reads that name to weigh this file as a migration test.
 """
 
 from __future__ import annotations
 
-import os
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
@@ -18,13 +20,11 @@ from unittest.mock import Mock, patch
 
 import httpx
 import pytest
-import pytest_asyncio
 from fastapi import Depends
 from sqlalchemy import create_engine, inspect, select, text
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Mapper, RelationshipProperty
 from sqlalchemy.orm.interfaces import ONETOMANY
-from sqlalchemy.pool import NullPool
 
 from app.api.deps import (
     get_async_db,
@@ -35,6 +35,7 @@ from app.api.v1.endpoints import projects as projects_endpoint
 from app.api.v1.endpoints import users as users_endpoint
 from app.crud import project as project_crud
 from app.crud.user import delete_user
+from app.crud.variable import delete_variable
 from app.main import app
 from app.models.ai_prompt import AIPromptTemplate
 from app.models.audit_log import AuditLog
@@ -63,43 +64,17 @@ from app.models.storage_usage import StorageUsage
 from app.models.training_job import TrainingJob
 from app.models.ui_bridge_state import UIBridgeStateConfig
 from app.models.user import User
+from app.models.workflow_variable import (
+    VariableHistory,
+    VariableScope,
+    WorkflowVariable,
+)
 from app.repositories.action_execution import ActionExecutionRepository
 from app.repositories.execution_run import ExecutionRunRepository
 from app.services.execution_run_service import ExecutionRunService
 from app.services.storage_service import StorageService
-from tests._alembic_harness import (
-    admin_database_url,
-    backend_root,
-    can_connect,
-    ephemeral_database,
-    run_alembic,
-)
 
 SessionFactory = async_sessionmaker[AsyncSession]
-
-
-@pytest.fixture(scope="module")
-def migrated_url() -> Iterator[str]:
-    """A throwaway database at the alembic heads, shared by this module."""
-    if not can_connect(admin_database_url()):
-        reason = "needs a reachable Postgres to build a database with alembic"
-        if os.environ.get("CI") == "true":
-            pytest.fail(reason)
-        pytest.skip(reason)
-    with ephemeral_database(admin_database_url(), "deletes_migrated") as (_, url):
-        run_alembic(backend_root(), url, "upgrade", "heads")
-        yield url
-
-
-@pytest_asyncio.fixture
-async def session_factory(migrated_url: str) -> AsyncIterator[SessionFactory]:
-    engine = create_async_engine(
-        migrated_url.replace("postgresql://", "postgresql+asyncpg://"),
-        poolclass=NullPool,
-    )
-    # ``expire_on_commit=False`` is the application's own session setting.
-    yield async_sessionmaker(engine, expire_on_commit=False)
-    await engine.dispose()
 
 
 class _NoDirectories:
@@ -182,13 +157,19 @@ async def _add(factory: SessionFactory, *rows: object) -> None:
         await db.commit()
 
 
-def _lock(project: Project, user: User) -> ProjectLock:
+def _lock(
+    project: Project,
+    user: User,
+    *,
+    resource_id: str = "r",
+    expires_in: timedelta = timedelta(minutes=5),
+) -> ProjectLock:
     return ProjectLock(
         project_id=project.id,
         user_id=user.id,
         resource_type="project",
-        resource_id="r",
-        expires_at=datetime.now(UTC) + timedelta(minutes=5),
+        resource_id=resource_id,
+        expires_at=datetime.now(UTC) + expires_in,
     )
 
 
@@ -347,6 +328,50 @@ async def test_a_project_that_was_shared_locked_commented_and_trained_is_deleted
     await _delete_project(session_factory, project)
 
     for row in rows:
+        assert not await _exists(session_factory, type(row), row.id), type(row)
+
+
+async def _add_workflow_variable(
+    session_factory: SessionFactory, project: Project
+) -> WorkflowVariable:
+    variable = WorkflowVariable(
+        id=uuid.uuid4().hex,
+        project_id=project.id,
+        name="v",
+        scope=VariableScope.GLOBAL,
+        history=[VariableHistory(old_value=1, new_value=2)],
+    )
+    await _add(session_factory, variable)
+    return variable
+
+
+@pytest.mark.asyncio
+async def test_a_project_is_deleted_with_its_workflow_variables(
+    session_factory: SessionFactory,
+) -> None:
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    variable = await _add_workflow_variable(session_factory, project)
+
+    await _delete_project(session_factory, project)
+
+    for row in (variable, variable.history[0]):
+        assert not await _exists(session_factory, type(row), row.id), type(row)
+
+
+@pytest.mark.asyncio
+async def test_a_workflow_variable_is_deleted_with_its_history(
+    session_factory: SessionFactory,
+) -> None:
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    variable = await _add_workflow_variable(session_factory, project)
+
+    async with session_factory() as session:
+        stored = await session.get_one(WorkflowVariable, variable.id)
+        await delete_variable(session, stored)
+
+    for row in (variable, variable.history[0]):
         assert not await _exists(session_factory, type(row), row.id), type(row)
 
 
@@ -586,10 +611,20 @@ def storage(monkeypatch: pytest.MonkeyPatch) -> _RecordingStorage:
     return recording
 
 
-async def _delete_over_http(
-    factory: SessionFactory, path: str, user: User
+async def _request_over_http(
+    factory: SessionFactory,
+    method: str,
+    path: str,
+    user: User,
+    body: dict[str, object] | None = None,
+    *,
+    raise_app_exceptions: bool = True,
 ) -> httpx.Response:
-    """``DELETE path`` on the real app, signed in as ``user``."""
+    """``method path`` on the real app, signed in as ``user``.
+
+    With ``raise_app_exceptions=False`` an unhandled error is answered with the
+    app's own 500, as a server does, instead of being raised into the test.
+    """
 
     async def _db() -> AsyncIterator[AsyncSession]:
         async with factory() as db:
@@ -607,9 +642,19 @@ async def _delete_over_http(
     }
     with patch.dict(app.dependency_overrides, overrides):
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://test"
+            transport=httpx.ASGITransport(
+                app=app, raise_app_exceptions=raise_app_exceptions
+            ),
+            base_url="http://test",
         ) as client:
-            return await client.delete(path)
+            return await client.request(method, path, json=body)
+
+
+async def _delete_over_http(
+    factory: SessionFactory, path: str, user: User
+) -> httpx.Response:
+    """``DELETE path`` on the real app, signed in as ``user``."""
+    return await _request_over_http(factory, "DELETE", path, user)
 
 
 @pytest.mark.asyncio
@@ -745,6 +790,231 @@ async def test_refused_project_delete_keeps_the_images_and_names_the_table(
     assert refusal["next_action"]["kind"] == "fix_request"
     assert storage.deleted == []
     assert await _exists(session_factory, Project, project.id)
+
+
+def _project_lock(
+    project: Project, holder: User, *, expires_in: timedelta = timedelta(minutes=5)
+) -> ProjectLock:
+    """The lock the project routes look up: the one on the project itself."""
+    return _lock(project, holder, resource_id=str(project.id), expires_in=expires_in)
+
+
+@pytest.mark.asyncio
+async def test_project_locked_by_another_user_is_not_deleted(
+    session_factory: SessionFactory, storage: _RecordingStorage
+) -> None:
+    owner = await _add_user(session_factory)
+    holder = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner, ["a"])
+    await _add(session_factory, _project_lock(project, holder))
+
+    response = await _delete_over_http(
+        session_factory, f"/api/v1/projects/{project.id}", owner
+    )
+
+    assert response.status_code == 423, response.text
+    body = response.json()
+    assert body["error"] == "RESOURCE_LOCKED"
+    assert body["message"] == "Project is currently locked by another user"
+    assert body["lock_info"]["locked_by_id"] == str(holder.id)
+    assert await _exists(session_factory, Project, project.id)
+    assert storage.deleted == []
+
+
+@pytest.mark.asyncio
+async def test_a_locked_project_refuses_update_and_delete_alike(
+    session_factory: SessionFactory, storage: _RecordingStorage
+) -> None:
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    await _add(
+        session_factory, _project_lock(project, await _add_user(session_factory))
+    )
+    path = f"/api/v1/projects/{project.id}"
+
+    update = await _request_over_http(
+        session_factory, "PUT", path, owner, {"name": "renamed"}
+    )
+    delete = await _delete_over_http(session_factory, path, owner)
+
+    assert (update.status_code, delete.status_code) == (423, 423), delete.text
+    update_body, delete_body = update.json(), delete.json()
+    for body in (update_body, delete_body):
+        del body["timestamp"]
+    assert delete_body == update_body
+
+
+@pytest.mark.asyncio
+async def test_a_users_own_lock_does_not_hide_another_users(
+    session_factory: SessionFactory, storage: _RecordingStorage
+) -> None:
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    holder = await _add_user(session_factory)
+    # Two commits, so the owner's own lock is the first row stored.
+    await _add(session_factory, _project_lock(project, owner))
+    await _add(session_factory, _project_lock(project, holder))
+
+    response = await _delete_over_http(
+        session_factory, f"/api/v1/projects/{project.id}", owner
+    )
+
+    assert response.status_code == 423, response.text
+    assert response.json()["lock_info"]["locked_by_id"] == str(holder.id)
+    assert await _exists(session_factory, Project, project.id)
+
+
+@pytest.mark.asyncio
+async def test_an_expired_lock_does_not_hide_a_live_one(
+    session_factory: SessionFactory, storage: _RecordingStorage
+) -> None:
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    gone, holder = [await _add_user(session_factory) for _ in range(2)]
+    await _add(
+        session_factory,
+        _project_lock(project, gone, expires_in=timedelta(minutes=-1)),
+        _project_lock(project, holder),
+    )
+
+    response = await _delete_over_http(
+        session_factory, f"/api/v1/projects/{project.id}", owner
+    )
+
+    assert response.status_code == 423, response.text
+    assert response.json()["lock_info"]["locked_by_id"] == str(holder.id)
+    assert await _exists(session_factory, Project, project.id)
+
+
+@pytest.mark.asyncio
+async def test_expired_locks_do_not_block_a_project_delete(
+    session_factory: SessionFactory, storage: _RecordingStorage
+) -> None:
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    holders = [await _add_user(session_factory) for _ in range(2)]
+    await _add(
+        session_factory,
+        *(
+            _project_lock(project, holder, expires_in=timedelta(minutes=-1))
+            for holder in holders
+        ),
+    )
+
+    response = await _delete_over_http(
+        session_factory, f"/api/v1/projects/{project.id}", owner
+    )
+
+    assert response.status_code == 200, response.text
+    assert not await _exists(session_factory, Project, project.id)
+
+
+@pytest.mark.asyncio
+async def test_a_users_own_lock_does_not_block_their_project_delete(
+    session_factory: SessionFactory, storage: _RecordingStorage
+) -> None:
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    await _add(session_factory, _project_lock(project, owner))
+
+    response = await _delete_over_http(
+        session_factory, f"/api/v1/projects/{project.id}", owner
+    )
+
+    assert response.status_code == 200, response.text
+    assert not await _exists(session_factory, Project, project.id)
+
+
+@pytest.mark.asyncio
+async def test_a_user_without_access_is_not_told_about_a_lock(
+    session_factory: SessionFactory, storage: _RecordingStorage
+) -> None:
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    await _add(session_factory, _project_lock(project, owner))
+
+    response = await _delete_over_http(
+        session_factory,
+        f"/api/v1/projects/{project.id}",
+        await _add_user(session_factory),
+    )
+
+    assert response.status_code == 404, response.text
+    assert "lock_info" not in response.json()
+    assert await _exists(session_factory, Project, project.id)
+
+
+@pytest.fixture
+def failing_lock_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The lock row is read, then judging it raises."""
+    monkeypatch.setattr(
+        ProjectLock, "is_expired", Mock(side_effect=RuntimeError("lock check failed"))
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("failing_lock_check")
+async def test_a_failed_lock_check_deletes_nothing(
+    session_factory: SessionFactory, storage: _RecordingStorage
+) -> None:
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner, ["a"])
+    holder = await _add_user(session_factory)
+    await _add(session_factory, _project_lock(project, holder))
+
+    response = await _request_over_http(
+        session_factory,
+        "DELETE",
+        f"/api/v1/projects/{project.id}",
+        owner,
+        raise_app_exceptions=False,
+    )
+
+    assert response.status_code == 500, response.text
+    assert await _exists(session_factory, Project, project.id)
+    assert storage.deleted == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("failing_lock_check")
+async def test_a_failed_lock_check_updates_nothing(
+    session_factory: SessionFactory,
+) -> None:
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    holder = await _add_user(session_factory)
+    await _add(session_factory, _project_lock(project, holder))
+
+    response = await _request_over_http(
+        session_factory,
+        "PUT",
+        f"/api/v1/projects/{project.id}",
+        owner,
+        {"name": "renamed"},
+    )
+
+    assert response.status_code == 500, response.text
+    assert "lock check failed" not in response.text
+    async with session_factory() as db:
+        name = await db.scalar(select(Project.name).where(Project.id == project.id))
+    assert name == project.name
+
+
+@pytest.mark.parametrize(
+    ("path", "method", "refusals"),
+    [
+        ("/api/v1/projects/{project_id}", "delete", {"409", "423"}),
+        ("/api/v1/projects/{project_id}", "put", {"409", "423"}),
+        ("/api/v1/users/{user_id}", "delete", {"409"}),
+    ],
+    ids=["project-delete", "project-update", "user-delete"],
+)
+def test_a_route_declares_the_refusals_it_answers(
+    path: str, method: str, refusals: set[str]
+) -> None:
+    operation = app.openapi()["paths"][path][method]
+
+    assert refusals <= set(operation["responses"])
 
 
 @pytest.mark.asyncio

@@ -12,7 +12,6 @@ const mocks = vi.hoisted(() => ({
   tenantsError: null as string | null,
   listResource: vi.fn(),
   getResource: vi.fn(),
-  fetchForecast: vi.fn(),
   schedule: { data: null, loading: false, error: null } as {
     data: unknown;
     loading: boolean;
@@ -36,10 +35,6 @@ vi.mock("@/components/overview/editing/api", async (importOriginal) => ({
 vi.mock("../_hooks/useSchedule", () => ({
   useSchedule: () => ({ ...mocks.schedule, refresh: async () => {} }),
 }));
-vi.mock("../_lib/timeline-api", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  fetchForecast: mocks.fetchForecast,
-}));
 
 import {
   envelope,
@@ -57,7 +52,6 @@ beforeEach(() => {
   mocks.schedule = { data: null, loading: false, error: null };
   mocks.listResource.mockReset();
   mocks.getResource.mockReset();
-  mocks.fetchForecast.mockReset();
 });
 afterEach(cleanup);
 
@@ -69,10 +63,9 @@ describe("the Timeline page", () => {
     expect(byId("overview.schedule.chart.phase.F2.state")?.textContent).toBe(
       "In progress"
     );
-    // Derived only: the typed read paths are not touched at all.
+    // Derived only: no authored resource is read at all.
     expect(mocks.listResource).not.toHaveBeenCalled();
     expect(mocks.getResource).not.toHaveBeenCalled();
-    expect(mocks.fetchForecast).not.toHaveBeenCalled();
   });
 
   it("offers no entry control and no entered-value or disagreement text", () => {

@@ -26,13 +26,6 @@ because ``get_runner_websocket_manager`` returns it whenever it is set.
 ``get_redis()`` needs no patch: ``redis.asyncio.from_url`` builds a pool
 without connecting, and the fake manager never touches the client.
 
-**pgvector.** ``tests/conftest.py`` skips the ``project.domain_knowledge`` and
-``project.ui_bridge_state_domain_knowledge`` tables when ``CREATE EXTENSION
-vector`` fails. Every route that eager-loads ``UIBridgeState.domain_knowledge_refs``
-(or cascades a delete through it) needs those tables, so those tests carry
-``needs_pgvector`` and SKIP — with the reason — instead of erroring. CI's
-Postgres is ``pgvector/pgvector:pg16``, so nothing skips there.
-
 **Coverage is asserted, not hoped for.** Every request made through
 ``make_client`` records the ``(method, path)`` of the route that served it;
 the last test enumerates the routes of the REAL app whose endpoint lives in
@@ -59,7 +52,7 @@ import pytest_asyncio
 import structlog
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -129,8 +122,6 @@ EXPECTED_ROUTES: frozenset[tuple[str, str]] = frozenset(
 
 # (method, route path) of every route a recording client reached.
 _EXERCISED: set[tuple[str, str]] = set()
-# Node ids of tests skipped for want of pgvector (the coverage test reports them).
-_PGVECTOR_SKIPS: list[str] = []
 
 
 # =============================================================================
@@ -184,35 +175,6 @@ def make_client(async_db_session: AsyncSession) -> ClientFactory:
         )
 
     return _factory
-
-
-# =============================================================================
-# pgvector gate — the same condition conftest's table build uses
-# =============================================================================
-
-
-@pytest_asyncio.fixture()
-async def _require_pgvector(
-    request: pytest.FixtureRequest, async_db_session: AsyncSession
-) -> None:
-    """Skip, loudly, when conftest could not enable pgvector.
-
-    conftest builds the vector-dependent tables iff ``CREATE EXTENSION vector``
-    succeeded, so "the extension is installed in this database" is the same
-    predicate it branched on.
-    """
-    row = await async_db_session.execute(
-        text("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
-    )
-    if row.scalar_one_or_none() is None:
-        _PGVECTOR_SKIPS.append(request.node.nodeid)
-        pytest.skip(
-            "pgvector unavailable: tests/conftest.py skipped project.domain_knowledge "
-            "and project.ui_bridge_state_domain_knowledge, which this route loads"
-        )
-
-
-needs_pgvector = pytest.mark.usefixtures("_require_pgvector")
 
 
 # =============================================================================
@@ -534,7 +496,6 @@ async def test_config_of_another_project_is_404(
     assert resp.json() == {"detail": "State configuration not found"}
 
 
-@needs_pgvector
 async def test_get_config_includes_states_with_knowledge(
     make_client: ClientFactory,
     async_db_session: AsyncSession,
@@ -564,7 +525,6 @@ async def test_get_config_includes_states_with_knowledge(
     assert all(s["domain_knowledge"] == [] for s in body["states"])
 
 
-@needs_pgvector
 async def test_delete_config_cascades_its_states(
     make_client: ClientFactory,
     async_db_session: AsyncSession,
@@ -599,7 +559,6 @@ async def test_delete_config_cascades_its_states(
 # =============================================================================
 
 
-@needs_pgvector
 async def test_states_list_get_patch(
     make_client: ClientFactory,
     async_db_session: AsyncSession,
@@ -663,7 +622,6 @@ async def test_states_list_get_patch(
         assert missing_patch.json() == {"detail": "State not found"}
 
 
-@needs_pgvector
 async def test_link_unlink_knowledge_ordering_and_errors(
     make_client: ClientFactory,
     async_db_session: AsyncSession,
@@ -745,7 +703,6 @@ async def test_link_unlink_knowledge_ordering_and_errors(
 # =============================================================================
 
 
-@needs_pgvector
 async def test_domain_knowledge_crud_and_global_visibility(
     make_client: ClientFactory,
     async_db_session: AsyncSession,
@@ -1049,7 +1006,6 @@ async def test_export_shape_including_runtime_metadata_fields(
     }
 
 
-@needs_pgvector
 async def test_full_includes_states_knowledge_and_transitions(
     make_client: ClientFactory,
     async_db_session: AsyncSession,
@@ -1648,9 +1604,5 @@ async def test_every_route_is_exercised(request: pytest.FixtureRequest) -> None:
         "dist", "no"
     ) not in ("loadfile", "loadscope", "loadgroup"):
         pytest.skip("coverage needs the whole module in one xdist worker")
-    if _PGVECTOR_SKIPS:
-        pytest.skip(
-            f"coverage incomplete: {len(_PGVECTOR_SKIPS)} pgvector test(s) skipped"
-        )
     missing = sorted(_module_routes() - _EXERCISED)
     assert not missing, f"routes no behavioural test reached: {missing}"

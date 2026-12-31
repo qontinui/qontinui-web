@@ -69,7 +69,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_async_db, get_current_active_user_async
 from app.api.strict_query import StrictQueryRoute
-from app.api.v1.endpoints.memory import MemoryPrincipal, get_memory_tenant
+from app.api.v1.endpoints.memory import get_memory_tenant
 from app.api.v1.endpoints.operations import (
     ACTIVE_TENANT_HEADER,
     _effective_tenant_roles,
@@ -103,6 +103,7 @@ from app.schemas.taste import (
     TasteSource,
 )
 from app.services.coord_identity import get_coord_identity
+from app.services.memory_principal import MemoryPrincipal
 from app.services.taste_calibration import (
     PoolImage,
     declared_direction,

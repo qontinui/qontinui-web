@@ -190,7 +190,7 @@ jobs:
         # graph up->down->up on pg16. The pgvector-bundled image rather than
         # stock postgres:16 is required because the squashed initial schema
         # creates `vector` columns (see backend-ci.yml for the full rationale).
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30 # released: 2026-12-08 pinned: 2026-12-24
         env:
           POSTGRES_USER: test_user
           POSTGRES_PASSWORD: test_password
@@ -254,7 +254,7 @@ jobs:
           pg-major: 16
 
       # Both backend pyproject.toml and frontend package.json have path
-      # deps on these five sibling repos. Without this clone, `pip
+      # deps on these sibling repos (cloud-control at its pin). Without this clone, `pip
       # install -e .` and `npm ci` fail with ENOENT.
       - name: Clone sibling dependencies
         id: siblings
@@ -264,21 +264,21 @@ jobs:
           set -euo pipefail
           for spec in \
             "qontinui/qontinui-schemas" \
-            "qontinui/qontinui" \
             "qontinui/ui-bridge" \
             "qontinui/qontinui-workflow-ui" \
             "qontinui/qontinui-workflow-utils" \
             "qontinui/qontinui-navigation" \
-            "qontinui/qontinui-cloud-control" \
           ; do
             repo_name="${spec#*/}"
             target="../${repo_name}"
             echo "::group::Cloning ${spec} → ${target}"
+            rm -rf "${target}"
             git clone --depth 1 \
               "https://x-access-token:${GH_TOKEN}@github.com/${spec}.git" \
               "${target}"
             echo "::endgroup::"
           done
+          bash .github/scripts/cloud-control-pin.sh --clone ../qontinui-cloud-control
 
       - name: Set up Python
         id: setup_python
@@ -1018,14 +1018,6 @@ jobs:
           COGNITO_USER_POOL_ID: spec-ci-local-pool
           COGNITO_ISSUER: http://127.0.0.1:8770
           COGNITO_ALLOWED_AUDIENCES: spec-ci-local
-          # Authenticate the backend's GitHub Releases fetch
-          # (backend/app/api/v1/endpoints/releases.py reads GITHUB_TOKEN and
-          # sends it as a Bearer). Shared Actions runner IPs exhaust the 60/hr
-          # anonymous api.github.com limit, silently degrading the release
-          # payload to an empty asset list and timing out download-page
-          # assertions (runs 29859706423 + 29696362417). The token lifts the
-          # limit to 5000/hr; read-only, public-repo metadata only.
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         # Self-describing on purpose: the changed-specs lane is read off CI by
         # a session that cannot run Playwright locally, so the log names the
         # mode, the file list, the exact command and the exit code.

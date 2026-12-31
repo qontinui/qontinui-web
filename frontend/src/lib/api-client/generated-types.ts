@@ -468,6 +468,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/download-analytics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Download Analytics
+         * @description Get runner download analytics.
+         *
+         *     Returns aggregated download statistics including:
+         *     - Total downloads and unique downloaders
+         *     - Downloads by country, platform, browser
+         *     - Daily download trends
+         *     - UTM campaign attribution
+         *
+         *     Query params:
+         *         - days: Number of days to look back (default 30)
+         */
+        get: operations["api_v1_admin_download_analytics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/health/blacklist": {
         parameters: {
             query?: never;
@@ -1396,33 +1425,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/analytics/metrics": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get User Metrics
-         * @description Get detailed metrics for the current user
-         *
-         *     Query params:
-         *         - metric_type: Filter by metric type (api_call, project_created, etc.)
-         *         - days: Number of days to look back (default 7)
-         *
-         *     Returns:
-         *         List of metrics with timestamps and values
-         */
-        get: operations["api_v1_analytics_metrics_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/analytics/summary": {
         parameters: {
             query?: never;
@@ -1432,13 +1434,10 @@ export interface paths {
         };
         /**
          * Get Analytics Summary
-         * @description Get a comprehensive analytics summary for the current user
+         * @description Get what the current user created over a period, plus their totals
          *
          *     Query params:
-         *         - days: Number of days to look back (default 30)
-         *
-         *     Returns:
-         *         Summary of all metrics including API calls, projects, states, images, etc.
+         *         - days: Number of days to look back (1 to 3650, default 30)
          */
         get: operations["api_v1_analytics_summary_get"];
         put?: never;
@@ -1458,13 +1457,7 @@ export interface paths {
         };
         /**
          * Get Usage Analytics
-         * @description Get current user's usage analytics
-         *
-         *     Returns:
-         *         - api_calls_today: Number of API calls made today
-         *         - projects_count: Total number of projects
-         *         - storage_used: Total storage used in bytes
-         *         - last_active: Timestamp of last activity
+         * @description Get the current user's project count and storage used.
          */
         get: operations["api_v1_analytics_usage_get"];
         put?: never;
@@ -5378,8 +5371,7 @@ export interface paths {
          * @description Set the caller's auto-enrollment policy, creating the row on first write.
          *
          *     ``target_environment_id`` must be an environment the caller OWNS. The
-         *     column carries no FK (it is a soft reference, matching
-         *     ``machines.environment_id``), so nothing at the database level stops a
+         *     column carries no FK (it is a soft reference), so nothing at the database level stops a
          *     foreign or dangling id from being stored — and the engine already treats
          *     one defensively, falling back to the single-environment rule. That defence
          *     is a backstop for rows written before this route existed, not a licence to
@@ -6245,7 +6237,7 @@ export interface paths {
         };
         /**
          * List Connections
-         * @description Return the device-connection audit log for the current user.
+         * @description Return one page of the current user's device-connection audit log.
          */
         get: operations["api_v1_devices_connections_get"];
         put?: never;
@@ -6305,6 +6297,24 @@ export interface paths {
          *
          *     Declared before ``GET /{device_id}`` so ``me`` is never captured as a
          *     device-id path parameter.
+         *
+         *     The tenant read is
+         *     :attr:`~app.api.deps.DeviceTokenContext.tenant_claim` — the
+         *     401-on-missing, VERBATIM accessor — rather than a hand-rolled
+         *     ``claims.get``. Two postures are in play and this route wants the looser
+         *     one on BOTH axes:
+         *
+         *     * **missing -> 401** is right here and only here: the tenant IS the answer
+         *       this route owes, so a token that asserts none leaves it nothing to
+         *       return. A recorder that files the tenant as one fact among others takes
+         *       ``tenant_id_optional`` and records ``unknown`` instead.
+         *     * **malformed -> returned anyway.** The claim is echoed as the token
+         *       spelled it, never parsed and never normalised. This route stores
+         *       nothing, so a tenant that is not a UUID is none of its business, and
+         *       ``test_device_identity_endpoint`` pins exactly that ("sourced from
+         *       claims ... verbatim, not derived") with non-UUID values.
+         *
+         *     Plan ``2026-09-22-the-plan-corpus-has-no-tenant-axis-...``.
          */
         get: operations["api_v1_devices_me_get"];
         put?: never;
@@ -6521,8 +6531,12 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Unregister Push Device
-         * @description Deactivate a push device (e.g., on logout).
+         * Unregister Push Device By Path
+         * @deprecated
+         * @description Deactivate a push device by a token in the path.
+         *
+         *     Deprecated: the token reaches every log that records a URL. Use
+         *     ``POST /unregister-push``. Kept for app builds that predate it.
          */
         delete: operations["api_v1_devices_push_devices_push_token_delete"];
         options?: never;
@@ -6570,6 +6584,34 @@ export interface paths {
          *     devices are candidates is decided by coord from the forwarded bearer.
          */
         post: operations["api_v1_devices_resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/unregister-push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unregister Push Device
+         * @description Deactivate a push notification token, whoever registered it.
+         *
+         *     Holding the token is the authority, so no user credential is needed and one
+         *     that is sent is ignored: a phone must be able to finish a sign-out after its
+         *     session is gone. A holder can already send notifications to the phone, and
+         *     the app registers again at its next signed-in start.
+         *
+         *     Mobile clients call this on logout. The token travels in the body, so no
+         *     proxy or access log records it. An unknown token answers 200 too.
+         */
+        post: operations["api_v1_devices_unregister_push_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8555,9 +8597,8 @@ export interface paths {
          * List Apps
          * @description List registered apps + their fleet-fresh config. Platform admins only.
          *
-         *     ``project.apps`` is not user-partitioned (it is the runner-local app
-         *     registry mirrored on shared Postgres), so this returns every registered
-         *     app, build and start commands included — which is why it is gated on
+         *     Returns every app in this backend's database, whoever registered it, build
+         *     and start commands included — which is why it is gated on
          *     :func:`require_admin` rather than on any signed-in user.
          */
         get: operations["api_v1_fleet_apps_get"];
@@ -8590,9 +8631,9 @@ export interface paths {
          *     are cleared by sending a blank value (empty or whitespace-only).
          *
          *     Gated on :func:`require_admin`: a stored command is executed by the
-         *     auto-fresh engine on every fleet machine that auto-freshes this app, and
-         *     ``project.apps`` is shared across tenants. The refusal comes from the
-         *     dependency, before this body reads or touches the row.
+         *     auto-fresh engine on every machine whose runner uses this database and
+         *     auto-freshes this app. The refusal comes from the dependency, before this
+         *     body reads or touches the row.
          */
         patch: operations["api_v1_fleet_apps_app_id_patch"];
         trace?: never;
@@ -9171,77 +9212,6 @@ export interface paths {
          * @description Update an existing detected issue.
          */
         patch: operations["api_v1_issues_issue_id_patch"];
-        trace?: never;
-    };
-    "/api/v1/known-issues": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List known issues */
-        get: operations["api_v1_known_issues_get"];
-        put?: never;
-        /** Create a known issue */
-        post: operations["api_v1_known_issues_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/known-issues/stats": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get known issue stats */
-        get: operations["api_v1_known_issues_stats_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/known-issues/{issue_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get a known issue */
-        get: operations["api_v1_known_issues_issue_id_get"];
-        /** Update a known issue */
-        put: operations["api_v1_known_issues_issue_id_put"];
-        post?: never;
-        /** Delete a known issue */
-        delete: operations["api_v1_known_issues_issue_id_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/known-issues/{issue_id}/resolve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Resolve a known issue */
-        post: operations["api_v1_known_issues_issue_id_resolve_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/api/v1/library/api-requests": {
@@ -11569,6 +11539,51 @@ export interface paths {
          * @description Update a composition rule. Body forwarded verbatim. Tenant-admin only.
          */
         patch: operations["api_v1_operations_coord_composition_rules_composition_rule_id_patch"];
+        trace?: never;
+    };
+    "/api/v1/operations/coord/dependency-advisories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Coord Dependency Advisories
+         * @description Proxy coord's ``GET /coord/dependency-advisories`` (tenant-scoped).
+         *
+         *     Response shape is coord-authored and passed through untouched::
+         *
+         *         {"available": true,
+         *          "census": [{"repo", "ecosystem", "sha", "db_commit",
+         *                      "state": "clean|vulnerable|not_applicable|unknown",
+         *                      "reason", "advisory_count", "observed_at", "age_secs",
+         *                      "advisories": [{"advisory_id", "package", "version",
+         *                                      "patched": [...], "severity", "ignored",
+         *                                      "first_seen_at", "last_seen_at",
+         *                                      "resolved_at"}]}],
+         *          "truncated": bool}
+         *
+         *     ``truncated`` is true when coord capped the census list, so it holds more
+         *     census rows than it sent. A repo with no census row is ABSENT from ``census`` — the caller renders
+         *     an empty list as "no census recorded yet" (UNKNOWN), never as clean.
+         *
+         *     Error answers pass through verbatim, status and JSON body, for the same
+         *     reason as :func:`get_fleet_worktree_slots`. Coord's companion route lands
+         *     after this one: a coord build without it answers 404, and the route is
+         *     specified to answer
+         *     ``503 {"error": "dependency_advisories_surface_unavailable", ...}`` until
+         *     its migration applies, which the section names specifically rather than as
+         *     a generic proxy failure. ``repo`` is forwarded only when set,
+         *     so an absent filter reaches coord as absent.
+         */
+        get: operations["api_v1_operations_coord_dependency_advisories_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/operations/coord/devices/pair-start": {
@@ -19320,6 +19335,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/invitations/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline Invitation
+         * @description Decline an invitation, expired or not. Its row is deleted.
+         */
+        post: operations["api_v1_organizations_invitations_decline_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/invitations/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Invitation
+         * @description Show the invited person their invitation, whatever state it is in.
+         */
+        post: operations["api_v1_organizations_invitations_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{organization_id}": {
         parameters: {
             query?: never;
@@ -19367,6 +19422,26 @@ export interface paths {
          */
         post: operations["api_v1_organizations_organization_id_invitations_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organization_id}/invitations/{invitation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Cancel Invitation
+         * @description Cancel an invitation nobody has accepted. Requires admin role.
+         */
+        delete: operations["api_v1_organizations_organization_id_invitations_invitation_id_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -19628,29 +19703,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/overview/estimates/{estimate_id}/forecast": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read Forecast
-         * @description Where the delivery stands against the plan: the current phase, the next
-         *     gate, the forecast finish and its slip. Computed on read against today
-         *     (UTC); readable by any member. A figure that cannot be produced is null
-         *     and named in ``unavailable``, never 0.
-         */
-        get: operations["api_v1_overview_estimates_estimate_id_forecast_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/overview/estimates/{estimate_id}/rollup": {
         parameters: {
             query?: never;
@@ -19792,43 +19844,6 @@ export interface paths {
         head?: never;
         /** Update Intent Documents */
         patch: operations["api_v1_overview_intent_documents_record_id_patch"];
-        trace?: never;
-    };
-    "/api/v1/overview/milestones": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Milestones */
-        get: operations["api_v1_overview_milestones_get"];
-        put?: never;
-        /** Create Milestones */
-        post: operations["api_v1_overview_milestones_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/overview/milestones/{record_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Milestones */
-        get: operations["api_v1_overview_milestones_record_id_get"];
-        put?: never;
-        post?: never;
-        /** Delete Milestones */
-        delete: operations["api_v1_overview_milestones_record_id_delete"];
-        options?: never;
-        head?: never;
-        /** Update Milestones */
-        patch: operations["api_v1_overview_milestones_record_id_patch"];
         trace?: never;
     };
     "/api/v1/overview/objectives": {
@@ -19979,41 +19994,6 @@ export interface paths {
         head?: never;
         /** Update Pages */
         patch: operations["api_v1_overview_pages_record_id_patch"];
-        trace?: never;
-    };
-    "/api/v1/overview/phase-progress": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Phase Progress */
-        get: operations["api_v1_overview_phase_progress_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/overview/phase-progress/{record_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Phase Progress */
-        get: operations["api_v1_overview_phase_progress_record_id_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Update Phase Progress */
-        patch: operations["api_v1_overview_phase_progress_record_id_patch"];
         trace?: never;
     };
     "/api/v1/overview/recurring-costs": {
@@ -20516,7 +20496,8 @@ export interface paths {
         /**
          * Read Summary
          * @description Per-vendor freshness and figures, the unattributed Costs-ledger
-         *     bucket, the series, totals and alerts.
+         *     bucket, the series, totals and alerts. ``view=amortized`` spreads a
+         *     recurring cost longer than a month over the months it covers.
          */
         get: operations["api_v1_overview_spend_summary_get"];
         put?: never;
@@ -20660,6 +20641,18 @@ export interface paths {
          *     a byte-identical re-post answers ``changed=false`` with
          *     ``X-Artifact-Unchanged: true``; a corrected ``status`` against a stored
          *     body answers ``changed=true`` and no header, with the version untouched.
+         *
+         *     **``tenant_id`` / ``tenant_source`` are NOT in that list, deliberately.**
+         *     They are not ordinary payload metadata: they are resolved from the
+         *     CREDENTIAL (:func:`_resolve_tenant`), and a write that asserts no tenant
+         *     PRESERVES what the row already holds rather than overwriting it with
+         *     ``unknown`` (:func:`~app.crud.work_artifact._settle_tenant`). Absence of
+         *     evidence is not evidence of absence, so an unattributed re-scan cannot
+         *     blank a recorded tenant — nor clear a contested flag.
+         *
+         *     A request that omits ``intent_refs`` keeps the stored list, whether or not
+         *     the body changed; ``[]`` clears it and ``null`` is a 422. Every other
+         *     metadata field is replaced by the request, omitted or not.
          */
         post: operations["api_v1_plan_library_post"];
         delete?: never;
@@ -20846,6 +20839,47 @@ export interface paths {
          *     refuses to resolve on its own (it 409s rather than pick a winner). Grouping
          *     by ``(kind, slug)`` structurally cannot see these, which is why they are
          *     reported separately rather than folded into ``groups``.
+         *
+         *     ``contested_tenants`` — ONE row that two coord tenants both wrote,
+         *     stamped ``tenant_source = "ambiguous"`` at the upsert that collided. Their
+         *     plans fused onto one identity bucket because the corpus had no tenant axis
+         *     and every route derives its scope from the operator's PERSONAL
+         *     organization. Reported under its own key, never folded into ``groups``: a
+         *     digest divergence is one document captured twice and is disposed of by
+         *     picking a winner, while this is one row two tenants both claim (their
+         *     copies may even be byte-identical) and picking a winner takes it from the
+         *     other. Plan
+         *     ``2026-09-22-the-plan-corpus-has-no-tenant-axis-...`` Phase 3; this is the
+         *     measurement Phase 4's identity re-key is gated on.
+         *
+         *     Note it is a ROW list and not a group list, and the reason is the whole
+         *     shape of the defect: ``uq_work_artifacts_identity`` is unique over
+         *     ``(organization, kind, slug, source_repo)``, so two tenants' copies of one
+         *     stem cannot coexist as two rows to be grouped. They overwrite in turn. The
+         *     collision is caught at the WRITE or not at all.
+         *
+         *     ⚠️ **Read ``tenant_unattributed_count`` before reading an empty
+         *     ``contested_tenants`` as clean.** A corpus not yet re-pushed under the
+         *     Phase 2 write path is entirely ``unknown``: no write has asserted a tenant,
+         *     so no write can have contested one, and the list is empty for want of DATA
+         *     rather than for want of collisions — UNKNOWN, never a clean bill of health.
+         *     ``contested_tenant_total`` is the unclipped count beside the clipped list,
+         *     for the same reason: a truncation nobody is told about would defeat a
+         *     report whose entire job is "an absence is not a verdict".
+         *
+         *     ⚠️ **``declared`` names the tenant on the writing CREDENTIAL, not a proven
+         *     owner of the plan.** A multi-bound device that pushes every plan under one
+         *     default credential fuses its tenants' plans as ``declared`` and never
+         *     contests a row. So an empty list with ``tenant_unattributed_count`` at 0
+         *     is still not sufficient to open the Phase 4 re-key while such a pusher
+         *     exists.
+         *
+         *     ⚠️ **A latched row has no settling door yet.** Once ``ambiguous``, a row
+         *     stays so: no write can clear it (a push from ONE of the contesting tenants
+         *     is byte-indistinguishable from the push that raised the flag), and this
+         *     change ships no ``PATCH .../tenant``. Settling a contest is a content
+         *     judgement and lands with Phase 4's disposition work; until then the flag
+         *     is a durable finding, which is what a gate needs it to be.
          */
         get: operations["api_v1_plan_library_divergent_get"];
         put?: never;
@@ -20864,7 +20898,55 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
+        /**
+         * Correct a recorded edge's relation/to_id/note in place, keeping the old claim
+         * @description Replace a recorded edge's claim: ``relation``, ``to_id``, ``note``.
+         *
+         *     A full replace: all three keys are required (``null`` is a value). The
+         *     edge's identity (``id``, ``from_id``, ``created_at``, ``created_by``) never
+         *     moves. ``source`` becomes ``"corrected"``; ``corrected_at`` /
+         *     ``corrected_by`` / ``corrected_reason`` record this correction and
+         *     ``corrected_replaced`` keeps every claim corrections replaced, oldest first,
+         *     so nothing is silently rewritten. Restating the stored claim
+         *     is an idempotent replay: 200 with ``changed: false``, nothing written, the
+         *     request's ``reason`` NOT recorded.
+         *
+         *     Validated like ``POST /{artifact_id}/edges``: a null ``to_id`` only for
+         *     ``spawned_followup``, whose ``note`` must not be blank, and no self-edge
+         *     (422 each).
+         *
+         *     **A follow-up's note is its identity**, so changing the note (or making
+         *     another relation a follow-up) is refused when ANY follow-up of the same
+         *     source already records that note, whatever its state or owner. A correction
+         *     that keeps the note and only moves the owner is refused when the new owner
+         *     already holds the finding, or when it would leave a second open copy.
+         *
+         *     A follow-up's anchors, size class and closure stay on the row. An edge that
+         *     BECOMES an open follow-up has none of them, and is listed unanchored and
+         *     unclassified until ``PUT /plan-library/edges/{edge_id}/anchors`` sets them.
+         *     A follow-up that carries any of them cannot become another relation.
+         *
+         *     **The old claim is free again.** A writer that re-posts it records it as a
+         *     new edge: a follow-up's former note would be a second open follow-up.
+         *
+         *     **A ``depends_on`` the runner's plan scanner derived** from a plan's
+         *     ``Depends-On:`` header can be posted again by a later scan. A correction that
+         *     changes ``relation`` or ``to_id`` moves this row off that triple, so the
+         *     re-post records the original claim as a second edge: edit the header first.
+         *
+         *     * **404**: no such edge in the caller's organization, or ``to_id`` names no
+         *       artifact the caller can see.
+         *     * **409 ``edge_correction_conflict``**: another edge (``existing_edge_id``)
+         *       already records the new claim.
+         *     * **409 ``edge_correction_refused``**: the edge is a follow-up carrying a
+         *       closure, anchors or a size class that the new relation cannot hold, or a
+         *       resolved follow-up being given an owner.
+         *     * **409 ``edge_changed_concurrently``**: another writer changed the edge
+         *       while this one was being applied. Re-read it and retry. This covers the
+         *       request only: a change made between YOUR read and this request is not
+         *       detected, so read the edge just before correcting it.
+         */
+        put: operations["api_v1_plan_library_edges_edge_id_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -20928,6 +21010,9 @@ export interface paths {
          *       resolution; reopen it
          *       (``POST /plan-library/edges/{edge_id}/resolution``) first if an
          *       artifact should own it instead.
+         *
+         *     A WRONG claim is corrected with ``PUT /plan-library/edges/{edge_id}``, which
+         *     keeps the claim it replaced.
          */
         patch: operations["api_v1_plan_library_edges_edge_id_patch"];
         trace?: never;
@@ -21332,11 +21417,12 @@ export interface paths {
          *     and ``total`` counts the stems from this page's start.
          *
          *     **Cost.** Coord's list is walked at most once per
-         *     :data:`_RECONCILE_UNITS_TTL_S` per caller identity, and
+         *     :data:`~app.services.plan_library.coord_probe._RECONCILE_UNITS_TTL_S` per caller identity, and
          *     ``work_unit_population_age_s`` states how old the walk behind this answer
          *     is. Axis C is always read live. Full rows are built for the page only; the
-         *     facets tally the rest (:func:`_tally_off_page`). Every response carries its
-         *     per-stage timing in a ``Server-Timing`` header, and the same numbers go to
+         *     facets tally the rest
+         *     (:func:`~app.services.plan_library.reconciliation._tally_off_page`). Every
+         *     response carries its per-stage timing in a ``Server-Timing`` header, and the same numbers go to
          *     the ``plan_library.reconciliation_timing`` log event. The document read and
          *     the coord walk run together, so those two stages overlap.
          */
@@ -21725,6 +21811,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/project-proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Project Proposals
+         * @description The stored proposals, newest first (superusers only).
+         *
+         *     A row whose ``notified_at`` is null was not mailed to the team yet: the
+         *     send failed, or the hourly bound on these emails was reached. The next
+         *     hourly email about waiting proposals takes it up.
+         */
+        get: operations["api_v1_project_proposals_get"];
+        put?: never;
+        /**
+         * Submit Project Proposal
+         * @description Take one project proposal from a visitor, without authentication.
+         *
+         *     The row is committed before anything else happens, and the answer does not
+         *     wait for the email to the team or depend on it.
+         *
+         *     ``website`` is a honeypot. A submission that fills it gets the same answer,
+         *     with a reference that names nothing, so that the program behind it learns
+         *     nothing; it is neither stored nor mailed.
+         *
+         *     A repeat with a ``submission_id`` that is stored already, sent because the
+         *     first answer got lost, gets that first answer again.
+         */
+        post: operations["api_v1_project_proposals_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects": {
         parameters: {
             query?: never;
@@ -21796,6 +21920,7 @@ export interface paths {
          * @description Delete a project.
          *
          *     Requires admin permission on the project (typically only owner has this).
+         *     A project locked by another user is not deleted.
          */
         delete: operations["api_v1_projects_project_id_delete"];
         options?: never;
@@ -23679,58 +23804,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{project_id}/state-machine-configs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Configs
-         * @description List state machine configs for a project.
-         */
-        get: operations["api_v1_projects_project_id_state_machine_configs_get"];
-        put?: never;
-        /**
-         * Create Config
-         * @description Create a new state machine config.
-         */
-        post: operations["api_v1_projects_project_id_state_machine_configs_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/state-machine-configs/{config_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Config
-         * @description Get a state machine config by ID.
-         */
-        get: operations["api_v1_projects_project_id_state_machine_configs_config_id_get"];
-        /**
-         * Update Config
-         * @description Update a state machine config.
-         */
-        put: operations["api_v1_projects_project_id_state_machine_configs_config_id_put"];
-        post?: never;
-        /**
-         * Delete Config
-         * @description Delete a state machine config.
-         */
-        delete: operations["api_v1_projects_project_id_state_machine_configs_config_id_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/projects/{project_id}/sync-lock": {
         parameters: {
             query?: never;
@@ -24798,10 +24871,11 @@ export interface paths {
         };
         /**
          * Download Latest Runner
-         * @description 302-redirect to the best matching installer in the latest release.
+         * @description 302-redirect to the verified installer.
          *
-         *     Public, no auth. Used directly as the ``href`` for download buttons so the
-         *     URL is permanent and version-free.
+         *     Public, no auth. Used as the ``href`` of download buttons, so the URL is
+         *     permanent and version-free. ``kind`` and ``arch`` are preferences: the one
+         *     verified Windows installer is handed out whatever they say.
          */
         get: operations["api_v1_releases_runner_download_get"];
         put?: never;
@@ -24821,12 +24895,37 @@ export interface paths {
         };
         /**
          * Get Latest Runner Release
-         * @description Return metadata + classified installer assets for the latest release.
+         * @description The newest verified release and its installer.
          *
-         *     Public, no auth. The download page renders the version and per-platform
-         *     buttons from this payload instead of hardcoding a version.
+         *     Public, no auth. Always 200: a public page must not turn an upstream outage
+         *     into a server error, so an unavailable release is stated in the body.
          */
         get: operations["api_v1_releases_runner_latest_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/releases/runner/updater/latest.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Runner Updater Manifest
+         * @description The Tauri updater manifest for the newest version-bound release.
+         *
+         *     Public, no auth. Only a release whose signature carries ``version:`` is
+         *     announced: runners that require a signed version refuse any other. 503 rather than 204 when
+         *     there is none, because 204 tells the updater "you are up to date" while a
+         *     503 sends it to its next endpoint.
+         */
+        get: operations["api_v1_releases_runner_updater_latest_json_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -25210,29 +25309,6 @@ export interface paths {
         get: operations["api_v1_screenshots_path_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/search/semantic-search": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Cross Entity Semantic Search
-         * @description Search across multiple entity types using semantic similarity.
-         *
-         *     Computes a MiniLM embedding of the query text, then searches across
-         *     the requested entity types using pgvector cosine similarity.
-         */
-        post: operations["api_v1_search_semantic_search_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -26055,7 +26131,7 @@ export interface paths {
         put?: never;
         /**
          * Create a new task run
-         * @description Create a new task run. Called by runner when starting a task.
+         * @description Create a new task run. Called by runner when starting a task. Posting a run you already own returns it.
          */
         post: operations["api_v1_task_runs_post"];
         delete?: never;
@@ -26235,7 +26311,7 @@ export interface paths {
         put?: never;
         /**
          * Sync findings
-         * @description Sync a batch of findings. Creates new or updates existing based on signature_hash.
+         * @description Sync a batch of findings. Creates new or updates existing based on signature_hash or id.
          */
         post: operations["api_v1_task_runs_task_run_id_findings_post"];
         delete?: never;
@@ -26976,8 +27052,8 @@ export interface paths {
          * Create a workflow
          * @description Create a workflow from a full canonical (camelCase) ``UnifiedWorkflow``.
          *
-         *     The complete payload is stored losslessly; no field is dropped. Returns the
-         *     canonical object augmented with server-authoritative fields.
+         *     Every field is kept, unknown ones included. A workflow the runner could not parse
+         *     is a 422. Returns the canonical object with the fields the server sets.
          */
         post: operations["api_v1_unified_workflows_post"];
         delete?: never;
@@ -29532,6 +29608,44 @@ export interface components {
             max_contour_area?: number | null;
             /** Min Contour Area */
             min_contour_area?: number | null;
+        };
+        /**
+         * AnalyticsSummary
+         * @description What the user created in a period, and what they have in total.
+         */
+        AnalyticsSummary: {
+            /**
+             * Images Uploaded
+             * @description Images uploaded in the period
+             */
+            images_uploaded: number;
+            /** Period Days */
+            period_days: number;
+            /**
+             * Period End
+             * Format: date-time
+             */
+            period_end: string;
+            /**
+             * Period Start
+             * Format: date-time
+             */
+            period_start: string;
+            /**
+             * Projects Created
+             * @description Projects created in the period
+             */
+            projects_created: number;
+            /**
+             * Total Projects
+             * @description Total number of projects owned
+             */
+            total_projects: number;
+            /**
+             * Total Storage Bytes
+             * @description Total storage used, in bytes
+             */
+            total_storage_bytes: number;
         };
         /**
          * AnchoredTo
@@ -33215,8 +33329,11 @@ export interface components {
              * @default view
              */
             permission_level: string;
-            /** Project Id */
-            project_id: number;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
             /** User Id */
             user_id?: string | null;
             /**
@@ -34035,6 +34152,55 @@ export interface components {
              * @enum {string}
              */
             type: "content";
+        };
+        /**
+         * ContestedTenantRow
+         * @description One artifact whose tenancy is CONTESTED — two tenants wrote the same row.
+         *
+         *     A THIRD failure class, structurally distinct from both siblings above and
+         *     reported under its own key.
+         *
+         *     **Why a row and not a group.** ``uq_work_artifacts_identity`` is UNIQUE
+         *     over ``(organization, kind, slug, source_repo)``, so two tenants' copies
+         *     of one stem CANNOT coexist as two rows — they arrive as two writes to ONE
+         *     row, in turn, each overwriting the last. That is why the fusion was
+         *     silent, and why no query over the stored corpus could find it: the
+         *     evidence is destroyed by the act. The collision is therefore detected at
+         *     the WRITE and recorded as ``tenant_source = "ambiguous"``.
+         *
+         *     A :class:`DivergentGroup` is one document captured twice and is disposed
+         *     of by picking a winner; this is one row two tenants both claim, and
+         *     picking a winner takes it from the other. Never fold them. The two copies
+         *     may have been byte-identical: the flag records the shared identity, not
+         *     that a body was overwritten.
+         *
+         *     ``tenant_id`` is the tenant that wrote LAST — the same writer that won the
+         *     body. It is reported so the row is identifiable, NOT as an answer to
+         *     "whose is this": ``tenant_source: "ambiguous"`` is that answer, and it
+         *     says the question is open.
+         *
+         *     Plan
+         *     ``2026-09-22-the-plan-corpus-has-no-tenant-axis-so-a-multi-bound-device-cannot-scope-its-plans``
+         *     Phase 3. This is the measurement Phase 4's identity re-key is gated on.
+         */
+        ContestedTenantRow: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Slug */
+            slug: string;
+            /** Source Repo */
+            source_repo: string | null;
+            /** Tenant Id */
+            tenant_id: string | null;
+            /** Tenant Source */
+            tenant_source: string;
+            /** Updated At */
+            updated_at: string;
         };
         /**
          * ContextConfirm
@@ -35646,10 +35812,7 @@ export interface components {
             created_at: string;
             /** Git Checkpoint */
             git_checkpoint: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
+            /** Id */
             id: string;
             /** Iteration */
             iteration: number;
@@ -36047,6 +36210,18 @@ export interface components {
          */
         DetectionStrategyType: "edge_based" | "contour_based" | "color_segmentation" | "flood_fill" | "gradient_based" | "template_match" | "fixed_size";
         /**
+         * DeviceConnectionHistoryResponse
+         * @description One page of the device connections audit log.
+         *
+         *     ``total`` counts every row matching the filters, not the rows in the page.
+         */
+        DeviceConnectionHistoryResponse: {
+            /** Connections */
+            connections: components["schemas"]["DeviceConnectionResponse"][];
+            /** Total */
+            total: number;
+        };
+        /**
          * DeviceConnectionResponse
          * @description Slim response shape for one row in the device connections audit log.
          */
@@ -36106,7 +36281,7 @@ export interface components {
             /** Hostname */
             hostname?: string | null;
             machine_key: components["schemas"]["DeviceMachineKeyPosture"];
-            /** @description The operator authorization awaiting the runner, or null. */
+            /** @description The newest operator authorization the runner has not redeemed, or null. It has lapsed once expires_at is past. */
             pending_redeem?: components["schemas"]["PendingRedeemPosture"] | null;
         };
         /**
@@ -37078,7 +37253,7 @@ export interface components {
              * Dispatch Role
              * @enum {string}
              */
-            dispatch_role: "workhorse" | "bench" | "ci_node";
+            dispatch_role: "workhorse" | "testbed" | "ci_node" | "bench";
             /**
              * Force
              * @default false
@@ -37164,6 +37339,10 @@ export interface components {
          * @description All divergence groups visible to the caller.
          */
         DivergentResponse: {
+            /** Contested Tenant Total */
+            contested_tenant_total: number;
+            /** Contested Tenants */
+            contested_tenants?: components["schemas"]["ContestedTenantRow"][];
             /** Groups */
             groups: components["schemas"]["DivergentGroup"][];
             /**
@@ -37173,6 +37352,8 @@ export interface components {
             kind_fork_total: number;
             /** Kind Forks */
             kind_forks?: components["schemas"]["KindForkGroup"][];
+            /** Tenant Unattributed Count */
+            tenant_unattributed_count: number;
             /** Total */
             total: number;
         };
@@ -37202,6 +37383,10 @@ export interface components {
             source_repo: string | null;
             /** Status */
             status: string;
+            /** Tenant Id */
+            tenant_id: string | null;
+            /** Tenant Source */
+            tenant_source: string;
             /** Title */
             title: string;
             /** Updated At */
@@ -37335,6 +37520,74 @@ export interface components {
              * @enum {string}
              */
             verdict: "met" | "missed" | "unknown";
+        };
+        /**
+         * EdgeChangedConcurrentlyBody
+         * @description Another writer changed the edge while the correction was being applied.
+         */
+        EdgeChangedConcurrentlyBody: {
+            /**
+             * Edge Id
+             * Format: uuid
+             */
+            edge_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            error: "edge_changed_concurrently";
+            /** Message */
+            message: string;
+        };
+        /**
+         * EdgeCorrectionConflict
+         * @description The body of a 409 from ``PUT /plan-library/edges/{edge_id}``.
+         */
+        EdgeCorrectionConflict: {
+            /** Detail */
+            detail: components["schemas"]["EdgeCorrectionConflictBody"] | components["schemas"]["EdgeCorrectionRefusedBody"] | components["schemas"]["EdgeChangedConcurrentlyBody"];
+        };
+        /**
+         * EdgeCorrectionConflictBody
+         * @description Another edge already records the corrected claim.
+         */
+        EdgeCorrectionConflictBody: {
+            /**
+             * Edge Id
+             * Format: uuid
+             * @description The edge the correction named; unchanged.
+             */
+            edge_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            error: "edge_correction_conflict";
+            /**
+             * Existing Edge Id
+             * @description The edge that already records the claim; null when the database refused the write and no such edge could be named.
+             */
+            existing_edge_id: string | null;
+            /** Message */
+            message: string;
+        };
+        /**
+         * EdgeCorrectionRefusedBody
+         * @description The edge's follow-up state cannot be held by the corrected claim.
+         */
+        EdgeCorrectionRefusedBody: {
+            /**
+             * Edge Id
+             * Format: uuid
+             */
+            edge_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            error: "edge_correction_refused";
+            /** Message */
+            message: string;
         };
         /**
          * EditCommandHistoryResponse
@@ -40825,10 +41078,7 @@ export interface components {
             created_at: string;
             /** Git Checkpoint */
             git_checkpoint: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
+            /** Id */
             id: string;
             /** Iteration */
             iteration: number;
@@ -41610,15 +41860,6 @@ export interface components {
             changed: boolean;
             followup: components["schemas"]["OpenFollowup"];
         };
-        /** ForecastUnavailable */
-        ForecastUnavailable: {
-            /** Detail */
-            detail: string;
-            /** Figure */
-            figure: string;
-            /** Reason */
-            reason: string;
-        };
         /** ForecastValue */
         ForecastValue: {
             current_phase?: components["schemas"]["SchedulePhaseRef"] | null;
@@ -41805,20 +42046,6 @@ export interface components {
              * @description Step IDs that the gate requires
              */
             required_step_ids?: string[];
-        };
-        /** GateRef */
-        GateRef: {
-            /** Code */
-            code: string;
-            /** Criteria */
-            criteria: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Name */
-            name: string;
         };
         /**
          * GateRejectRequest
@@ -42613,10 +42840,11 @@ export interface components {
          */
         InstallRequest: {
             /**
-             * Package Id
-             * @description Package ID to install
+             * Project Id
+             * Format: uuid
+             * @description Project to install the package into
              */
-            package_id: number;
+            project_id: string;
             /**
              * Version Id
              * @description Specific version ID (optional, defaults to latest)
@@ -42638,8 +42866,11 @@ export interface components {
             package_name: string;
             /** Package Version */
             package_version: string;
-            /** Project Id */
-            project_id: number;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
             /** Status */
             status: string;
             /** Version Id */
@@ -42772,7 +43003,10 @@ export interface components {
         };
         /**
          * InvitationAccept
-         * @description Schema for accepting an invitation.
+         * @description An invitation token, as the preview, accept and decline routes take it.
+         *
+         *     It travels in the body because it is a credential: a URL is written to
+         *     access logs and browser history.
          */
         InvitationAccept: {
             /**
@@ -42780,6 +43014,63 @@ export interface components {
              * @description Invitation token from email
              */
             token: string;
+        };
+        /**
+         * InvitationAcceptResponse
+         * @description The new membership, and the organization it is in.
+         */
+        InvitationAcceptResponse: {
+            /**
+             * Avatar Url
+             * @description Member avatar URL
+             */
+            avatar_url?: string | null;
+            /**
+             * Email
+             * @description Member email
+             */
+            email?: string | null;
+            /**
+             * Full Name
+             * @description Member full name
+             */
+            full_name?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Invited By */
+            invited_by?: string | null;
+            /** Joined At */
+            joined_at: string;
+            /** Last Active At */
+            last_active_at?: string | null;
+            organization: components["schemas"]["OrganizationResponse"];
+            /**
+             * Organization Id
+             * Format: uuid
+             */
+            organization_id: string;
+            /** Permissions */
+            permissions?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Role
+             * @description Member role: owner, admin, member, viewer, helper
+             */
+            role: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /**
+             * Username
+             * @description Member username
+             */
+            username?: string | null;
         };
         /**
          * InvitationCreate
@@ -42804,6 +43095,80 @@ export interface components {
             role: string;
         };
         /**
+         * InvitationPreviewResponse
+         * @description What the invited person sees before answering an invitation.
+         */
+        InvitationPreviewResponse: {
+            /** Accepted At */
+            accepted_at?: string | null;
+            /** Created At */
+            created_at: string;
+            /**
+             * Email
+             * Format: email
+             * @description Email address to invite
+             */
+            email: string;
+            /**
+             * Email Sent
+             * @description Whether the invitation email was handed to the mail service. Null on a response that sent no email.
+             */
+            email_sent?: boolean | null;
+            /** Expires At */
+            expires_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Invited By */
+            invited_by?: string | null;
+            /**
+             * Inviter Email
+             * @description Email of inviter
+             */
+            inviter_email?: string | null;
+            /**
+             * Inviter Username
+             * @description Username of inviter
+             */
+            inviter_username?: string | null;
+            /**
+             * Is Accepted
+             * @description Whether invitation was accepted
+             */
+            is_accepted: boolean;
+            /**
+             * Is Expired
+             * @description Whether invitation has expired
+             */
+            is_expired: boolean;
+            organization: components["schemas"]["OrganizationResponse"];
+            /**
+             * Organization Id
+             * Format: uuid
+             */
+            organization_id: string;
+            /**
+             * Organization Name
+             * @description Organization name
+             */
+            organization_name?: string | null;
+            /**
+             * Role
+             * @description Role to assign: admin, member, viewer, helper
+             * @default member
+             */
+            role: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "accepted" | "expired";
+            /** Token */
+            token: string;
+        };
+        /**
          * InvitationResponse
          * @description Schema for invitation response.
          */
@@ -42818,6 +43183,11 @@ export interface components {
              * @description Email address to invite
              */
             email: string;
+            /**
+             * Email Sent
+             * @description Whether the invitation email was handed to the mail service. Null on a response that sent no email.
+             */
+            email_sent?: boolean | null;
             /** Expires At */
             expires_at: string;
             /**
@@ -43325,260 +43695,6 @@ export interface components {
             variants: components["schemas"]["DivergentVariant"][];
         };
         /**
-         * KnownIssueCreate
-         * @description Request to create a known issue.
-         */
-        KnownIssueCreate: {
-            /**
-             * Category
-             * @default other
-             */
-            category: string;
-            /**
-             * Confidence
-             * @default 0.5
-             */
-            confidence: number;
-            /** Description */
-            description: string;
-            /** Detection Config */
-            detection_config?: {
-                [key: string]: unknown;
-            };
-            /**
-             * Detection Method
-             * @default ai_judgment
-             */
-            detection_method: string;
-            /** Last Checked At */
-            last_checked_at?: string | null;
-            /** Last Detected At */
-            last_detected_at?: string | null;
-            /** Pattern Template Id */
-            pattern_template_id?: string | null;
-            /**
-             * Provenance
-             * @default manual
-             */
-            provenance: string;
-            /** Reproduction Context */
-            reproduction_context?: string | null;
-            /** Scope Tags */
-            scope_tags?: string[];
-            /**
-             * Scope Type
-             * @default global
-             */
-            scope_type: string;
-            /** Scope Value */
-            scope_value?: string | null;
-            /**
-             * Severity
-             * @default medium
-             */
-            severity: string;
-            /** Source Finding Ids */
-            source_finding_ids?: string[];
-            /** Source Task Run Id */
-            source_task_run_id?: string | null;
-            /**
-             * Status
-             * @default active
-             */
-            status: string;
-            /**
-             * Times Checked
-             * @default 0
-             */
-            times_checked: number;
-            /**
-             * Times Detected
-             * @default 1
-             */
-            times_detected: number;
-            /** Title */
-            title: string;
-            /** Trigger Conditions */
-            trigger_conditions?: unknown[];
-            /** Verification Hint */
-            verification_hint?: string | null;
-            /** Verification Step Template */
-            verification_step_template?: {
-                [key: string]: unknown;
-            } | null;
-        };
-        /**
-         * KnownIssueListResponse
-         * @description Paginated list of known issues.
-         */
-        KnownIssueListResponse: {
-            /** Items */
-            items: components["schemas"]["KnownIssueResponse"][];
-            /** Pagination */
-            pagination: {
-                [key: string]: unknown;
-            };
-        };
-        /**
-         * KnownIssueResponse
-         * @description Response for a known issue.
-         */
-        KnownIssueResponse: {
-            /** Category */
-            category: string;
-            /** Confidence */
-            confidence: number;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /**
-             * Created By User Id
-             * Format: uuid
-             */
-            created_by_user_id: string;
-            /** Description */
-            description: string;
-            /** Detection Config */
-            detection_config: {
-                [key: string]: unknown;
-            };
-            /** Detection Method */
-            detection_method: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Last Checked At */
-            last_checked_at: string | null;
-            /** Last Detected At */
-            last_detected_at: string | null;
-            /**
-             * Organization Id
-             * Format: uuid
-             */
-            organization_id: string;
-            /** Pattern Template Id */
-            pattern_template_id: string | null;
-            /** Provenance */
-            provenance: string;
-            /** Reproduction Context */
-            reproduction_context: string | null;
-            /** Resolved At */
-            resolved_at: string | null;
-            /** Scope Tags */
-            scope_tags: string[];
-            /** Scope Type */
-            scope_type: string;
-            /** Scope Value */
-            scope_value: string | null;
-            /** Severity */
-            severity: string;
-            /** Source Finding Ids */
-            source_finding_ids: string[];
-            /** Source Task Run Id */
-            source_task_run_id: string | null;
-            /** Status */
-            status: string;
-            /** Times Checked */
-            times_checked: number;
-            /** Times Detected */
-            times_detected: number;
-            /** Title */
-            title: string;
-            /** Trigger Conditions */
-            trigger_conditions: unknown[];
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
-            /** Verification Hint */
-            verification_hint: string | null;
-            /** Verification Step Template */
-            verification_step_template: {
-                [key: string]: unknown;
-            } | null;
-        };
-        /**
-         * KnownIssueStats
-         * @description Aggregated stats for known issues.
-         */
-        KnownIssueStats: {
-            /** By Category */
-            by_category: {
-                [key: string]: number;
-            };
-            /** By Severity */
-            by_severity: {
-                [key: string]: number;
-            };
-            /** By Status */
-            by_status: {
-                [key: string]: number;
-            };
-            /** Total */
-            total: number;
-        };
-        /**
-         * KnownIssueUpdate
-         * @description Request to update a known issue. All fields optional.
-         */
-        KnownIssueUpdate: {
-            /** Category */
-            category?: string | null;
-            /** Confidence */
-            confidence?: number | null;
-            /** Description */
-            description?: string | null;
-            /** Detection Config */
-            detection_config?: {
-                [key: string]: unknown;
-            } | null;
-            /** Detection Method */
-            detection_method?: string | null;
-            /** Last Checked At */
-            last_checked_at?: string | null;
-            /** Last Detected At */
-            last_detected_at?: string | null;
-            /** Pattern Template Id */
-            pattern_template_id?: string | null;
-            /** Provenance */
-            provenance?: string | null;
-            /** Reproduction Context */
-            reproduction_context?: string | null;
-            /** Scope Tags */
-            scope_tags?: string[] | null;
-            /** Scope Type */
-            scope_type?: string | null;
-            /** Scope Value */
-            scope_value?: string | null;
-            /** Severity */
-            severity?: string | null;
-            /** Source Finding Ids */
-            source_finding_ids?: string[] | null;
-            /** Source Task Run Id */
-            source_task_run_id?: string | null;
-            /** Status */
-            status?: string | null;
-            /** Times Checked */
-            times_checked?: number | null;
-            /** Times Detected */
-            times_detected?: number | null;
-            /** Title */
-            title?: string | null;
-            /** Trigger Conditions */
-            trigger_conditions?: unknown[] | null;
-            /** Verification Hint */
-            verification_hint?: string | null;
-            /** Verification Step Template */
-            verification_step_template?: {
-                [key: string]: unknown;
-            } | null;
-        };
-        /**
          * LLMCostSummary
          * @description Aggregate LLM cost summary for an execution run.
          */
@@ -43684,6 +43800,51 @@ export interface components {
              * @enum {string}
              */
             shape: "structured" | "prose_only" | "unreadable_block" | "rows_not_recorded" | "rows_unread";
+        };
+        /** LatestRunnerRelease */
+        LatestRunnerRelease: {
+            /**
+             * Assets
+             * @default []
+             */
+            assets: components["schemas"]["RunnerReleaseAsset"][];
+            /** Authenticode */
+            authenticode?: boolean | null;
+            /** Available */
+            available: boolean;
+            /** Checked At */
+            checked_at?: string | null;
+            /** Html Url */
+            html_url?: string | null;
+            /** Name */
+            name?: string | null;
+            /**
+             * Platforms
+             * @default []
+             */
+            platforms: ("windows" | "macos" | "linux")[];
+            /**
+             * Prerelease
+             * @default false
+             */
+            prerelease: boolean;
+            /**
+             * Previous
+             * @default []
+             */
+            previous: components["schemas"]["PreviousRunnerRelease"][];
+            /** Published At */
+            published_at?: string | null;
+            /** Reason */
+            reason?: ("verification_pending" | "github_unreachable" | "no_verified_release" | "verified_release_withdrawn" | "no_version_bound_release" | "high_water_unavailable" | "verification_store_unavailable" | "no_trusted_key" | "asset_changed" | "asset_recheck_failed") | null;
+            /** Sha256 */
+            sha256?: string | null;
+            /** Tag */
+            tag?: string | null;
+            /** Verified */
+            verified: boolean;
+            /** Version */
+            version?: string | null;
         };
         /**
          * LearnedWorkflowResponse
@@ -45524,108 +45685,6 @@ export interface components {
              */
             type: "migration";
         };
-        /** MilestoneCreate */
-        MilestoneCreate: {
-            /** Completed Date */
-            completed_date?: string | null;
-            /**
-             * Description
-             * @default
-             */
-            description: string;
-            /**
-             * Kind
-             * @default milestone
-             * @enum {string}
-             */
-            kind: "milestone" | "pilot" | "first_value" | "other";
-            /** Phase Id */
-            phase_id?: string | null;
-            /**
-             * Status
-             * @default planned
-             * @enum {string}
-             */
-            status: "planned" | "in_progress" | "done" | "at_risk";
-            /**
-             * Target Date
-             * Format: date
-             */
-            target_date: string;
-            /** Title */
-            title: string;
-        };
-        /**
-         * MilestoneRead
-         * @description One milestone on the Timeline. Gates are phases, not milestones, so they
-         *     are never duplicated here.
-         */
-        MilestoneRead: {
-            /** Completed Date */
-            completed_date: string | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Created By */
-            created_by: string | null;
-            /** Description */
-            description: string;
-            /** Id */
-            id: string;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "milestone" | "pilot" | "first_value" | "other";
-            /** Phase Code */
-            phase_code: string | null;
-            /** Phase Id */
-            phase_id: string | null;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "planned" | "in_progress" | "done" | "at_risk";
-            /**
-             * Target Date
-             * Format: date
-             */
-            target_date: string;
-            /** Title */
-            title: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
-            /** Updated By */
-            updated_by: string | null;
-            /** Version */
-            version: number;
-        };
-        /**
-         * MilestoneUpdate
-         * @description Every field optional — an absent field is left alone. The done/date rule
-         *     is checked on the milestone as it will be (by the store).
-         */
-        MilestoneUpdate: {
-            /** Completed Date */
-            completed_date?: string | null;
-            /** Description */
-            description?: string | null;
-            /** Kind */
-            kind?: ("milestone" | "pilot" | "first_value" | "other") | null;
-            /** Phase Id */
-            phase_id?: string | null;
-            /** Status */
-            status?: ("planned" | "in_progress" | "done" | "at_risk") | null;
-            /** Target Date */
-            target_date?: string | null;
-            /** Title */
-            title?: string | null;
-        };
         /** MilestoneView */
         MilestoneView: {
             /** Decision Record */
@@ -45644,28 +45703,6 @@ export interface components {
             shown_by: string;
             status: components["schemas"]["Resolved_Literal__met____not_met____not_confirmed___"];
             target_date: components["schemas"]["Resolved_date_"];
-        };
-        /** MilestonesItem */
-        MilestonesItem: {
-            /** Can Edit */
-            can_edit: boolean;
-            item: components["schemas"]["MilestoneRead"];
-        };
-        /** MilestonesList */
-        MilestonesList: {
-            /** Can Edit */
-            can_edit: boolean;
-            /** Degraded */
-            degraded?: string | null;
-            /** Items */
-            items: components["schemas"]["MilestoneRead"][];
-            /** Total */
-            total: number;
-            /**
-             * Withheld
-             * @default false
-             */
-            withheld: boolean;
         };
         /** MilestonesSection */
         MilestonesSection: {
@@ -46067,7 +46104,7 @@ export interface components {
                 [key: string]: unknown;
             } | null;
             /** Project Id */
-            project_id?: number | null;
+            project_id?: string | null;
             /**
              * Project Name
              * @description Project name if applicable
@@ -47863,143 +47900,12 @@ export interface components {
             /** Value */
             value: number;
         };
-        /** PhaseForecast */
-        PhaseForecast: {
-            /** Code */
-            code: string;
-            /** Finish Slip Days */
-            finish_slip_days: number | null;
-            /** Forecast End */
-            forecast_end: string | null;
-            /** Forecast Start */
-            forecast_start: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Name */
-            name: string;
-            /** Start Slip Days */
-            start_slip_days: number | null;
-            /**
-             * State
-             * @enum {string}
-             */
-            state: "not_started" | "in_progress" | "done";
-        };
-        /** PhaseProgressItem */
-        PhaseProgressItem: {
-            /** Can Edit */
-            can_edit: boolean;
-            item: components["schemas"]["PhaseProgressRead"];
-        };
-        /** PhaseProgressList */
-        PhaseProgressList: {
-            /** Can Edit */
-            can_edit: boolean;
-            /** Degraded */
-            degraded?: string | null;
-            /** Items */
-            items: components["schemas"]["PhaseProgressRead"][];
-            /** Total */
-            total: number;
-            /**
-             * Withheld
-             * @default false
-             */
-            withheld: boolean;
-        };
-        /**
-         * PhaseProgressRead
-         * @description What actually happened in one phase: its actual dates and its gate's
-         *     outcome — the ``phase_progress`` resource. ``id`` is the phase's id.
-         *
-         *     The plan fields beside them (code, name, planned dates, the gate's
-         *     criteria) are the estimate's, served here so a reader of progress needs
-         *     no second request. They are read-only on this resource and ``version``
-         *     does not cover them: it moves when PROGRESS is written, never when the
-         *     estimate's plan is.
-         */
-        PhaseProgressRead: {
-            /** Actual End */
-            actual_end: string | null;
-            /** Actual Start */
-            actual_start: string | null;
-            /** Code */
-            code: string;
-            /**
-             * Estimate Id
-             * Format: uuid
-             */
-            estimate_id: string;
-            /** Gate Criteria */
-            gate_criteria: string;
-            /** Gate Decided At */
-            gate_decided_at: string | null;
-            /** Gate Notes */
-            gate_notes: string;
-            /**
-             * Gate Status
-             * @enum {string}
-             */
-            gate_status: "pending" | "passed" | "failed" | "waived";
-            /** Id */
-            id: string;
-            /** Name */
-            name: string;
-            /** Planned End */
-            planned_end: string | null;
-            /** Planned Start */
-            planned_start: string | null;
-            /** Sort Order */
-            sort_order: number;
-            /** Updated At */
-            updated_at: string | null;
-            /** Updated By */
-            updated_by: string | null;
-            /** Version */
-            version: number;
-        };
-        /**
-         * PhaseProgressUpdate
-         * @description Every field optional — an absent field is left alone; ``null`` clears a
-         *     date. The rules (a phase ends on or after it starts, and only once it has
-         *     started; a gate has a decision date exactly when it has been decided) are
-         *     checked on the phase AS IT WILL BE, so a write may change one field
-         *     without restating the others.
-         */
-        PhaseProgressUpdate: {
-            /** Actual End */
-            actual_end?: string | null;
-            /** Actual Start */
-            actual_start?: string | null;
-            /** Gate Decided At */
-            gate_decided_at?: string | null;
-            /** Gate Notes */
-            gate_notes?: string | null;
-            /** Gate Status */
-            gate_status?: ("pending" | "passed" | "failed" | "waived") | null;
-        };
         /** PhaseRead */
         PhaseRead: {
-            /** Actual End */
-            actual_end: string | null;
-            /** Actual Start */
-            actual_start: string | null;
             /** Code */
             code: string;
             /** Gate Criteria */
             gate_criteria: string;
-            /** Gate Decided At */
-            gate_decided_at: string | null;
-            /** Gate Notes */
-            gate_notes: string;
-            /**
-             * Gate Status
-             * @enum {string}
-             */
-            gate_status: "pending" | "passed" | "failed" | "waived";
             /**
              * Id
              * Format: uuid
@@ -48017,18 +47923,6 @@ export interface components {
             stated_working_weeks: string | null;
             /** Tasks */
             tasks: components["schemas"]["PhaseTaskRead"][];
-        };
-        /** PhaseRef */
-        PhaseRef: {
-            /** Code */
-            code: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Name */
-            name: string;
         };
         /**
          * PhaseResultIngestRequest
@@ -48187,9 +48081,8 @@ export interface components {
          * @description A phase as the PLAN states it.
          *
          *     Progress (actual dates, the gate's outcome) is not part of it: it is
-         *     written through ``phase_progress``, with its own version, so the estimate
-         *     editor and the Timeline can never overwrite each other's fields. A content
-         *     write naming a progress field is refused rather than half-applied.
+         *     derived, never typed in. A content write naming a progress field is
+         *     refused rather than half-applied.
          */
         PhaseWrite: {
             /** Code */
@@ -48914,6 +48807,19 @@ export interface components {
              */
             screenshot_id: string;
         };
+        /** PreviousRunnerRelease */
+        PreviousRunnerRelease: {
+            /** Asset Name */
+            asset_name: string;
+            /** Notes Url */
+            notes_url: string;
+            /** Published At */
+            published_at: string | null;
+            /** Sha256 */
+            sha256: string;
+            /** Version */
+            version: string;
+        };
         /** PriceTierRead */
         PriceTierRead: {
             /**
@@ -49377,6 +49283,76 @@ export interface components {
             packages: components["schemas"]["InstalledPackageRead"][];
             /** Total */
             total: number;
+        };
+        /**
+         * ProjectProposalCreate
+         * @description What the sign-up page sends. A key it does not name is refused.
+         */
+        ProjectProposalCreate: {
+            /** Company */
+            company?: string | null;
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /** Name */
+            name: string;
+            /** Proposal */
+            proposal: string;
+            /** Submission Id */
+            submission_id?: string | null;
+            /**
+             * Website
+             * @default
+             */
+            website: string;
+        };
+        /**
+         * ProjectProposalPage
+         * @description One page of stored proposals, newest first.
+         */
+        ProjectProposalPage: {
+            /** Items */
+            items: components["schemas"]["ProjectProposalRow"][];
+            /**
+             * Next Before
+             * @description Pass back as `?before=` for the next, older page. Null when there is none.
+             */
+            next_before: string | null;
+        };
+        /**
+         * ProjectProposalReceipt
+         * @description What the visitor is told: the code to quote and when it arrived.
+         */
+        ProjectProposalReceipt: {
+            /** Received At */
+            received_at: string;
+            /** Reference */
+            reference: string;
+        };
+        /**
+         * ProjectProposalRow
+         * @description One stored proposal, as a superuser reads it.
+         */
+        ProjectProposalRow: {
+            /** Company */
+            company: string | null;
+            /** Email */
+            email: string;
+            /** Name */
+            name: string;
+            /**
+             * Notified At
+             * @description When the team's email went out; null when it did not.
+             */
+            notified_at: string | null;
+            /** Proposal */
+            proposal: string;
+            /** Received At */
+            received_at: string;
+            /** Reference */
+            reference: string;
         };
         /**
          * ProjectScreenshotUpdate
@@ -49929,6 +49905,11 @@ export interface components {
          * @description Schema for registering a push device token.
          */
         PushDeviceRegister: {
+            /**
+             * Client Build
+             * @description Build number of the calling app (Android versionCode)
+             */
+            client_build?: number | null;
             /** Device Name */
             device_name?: string | null;
             /**
@@ -49960,6 +49941,14 @@ export interface components {
             updated_at: string;
             /** User Id */
             user_id: string;
+        };
+        /**
+         * PushDeviceUnregister
+         * @description Schema for deactivating a push device token.
+         */
+        PushDeviceUnregister: {
+            /** Push Token */
+            push_token: string;
         };
         /**
          * QontinuiSettings
@@ -52039,14 +52028,6 @@ export interface components {
             /** Dispatched */
             dispatched: boolean;
         };
-        /**
-         * ResolveRequest
-         * @description Request body for resolving an issue.
-         */
-        ResolveRequest: {
-            /** Resolution Notes */
-            resolution_notes?: string | null;
-        };
         /** ResolvedOutcome */
         ResolvedOutcome: {
             /**
@@ -52835,6 +52816,54 @@ export interface components {
             last_connected_at_ms?: number | null;
             /** Last Error */
             last_error?: string | null;
+        };
+        /** RunnerReleaseAsset */
+        RunnerReleaseAsset: {
+            /**
+             * Arch
+             * @enum {string}
+             */
+            arch: "x64" | "arm64" | "unknown";
+            /** Content Type */
+            content_type: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "msi" | "exe" | "dmg" | "appimage" | "deb";
+            /** Name */
+            name: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "windows" | "macos" | "linux";
+            /** Sha256 */
+            sha256: string;
+            /** Signature Url */
+            signature_url: string;
+            /** Size */
+            size: number;
+            /** Url */
+            url: string;
+        };
+        /** RunnerReleaseUnavailable */
+        RunnerReleaseUnavailable: {
+            /**
+             * Available
+             * @default false
+             * @constant
+             */
+            available: false;
+            /** Checked At */
+            checked_at?: string | null;
+            /** Message */
+            message: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "verification_pending" | "github_unreachable" | "no_verified_release" | "verified_release_withdrawn" | "no_version_bound_release" | "high_water_unavailable" | "verification_store_unavailable" | "no_trusted_key" | "asset_changed" | "asset_recheck_failed";
         };
         /**
          * RunnerStatus
@@ -54110,27 +54139,53 @@ export interface components {
             users_with_multiple_devices: number;
         };
         /**
-         * SemanticSearchResultItem
-         * @description A single semantic search result.
+         * SemanticSearchRequest
+         * @description Request for semantic search.
          */
-        SemanticSearchResultItem: {
-            /** Description */
-            description?: string | null;
-            /** Entity Type */
-            entity_type: string;
+        SemanticSearchRequest: {
             /**
-             * Id
-             * Format: uuid
+             * Limit
+             * @description Max results to return
+             * @default 20
              */
-            id: string;
-            /** Metadata */
-            metadata?: {
-                [key: string]: unknown;
-            } | null;
-            /** Similarity */
-            similarity: number;
-            /** Title */
-            title: string;
+            limit: number;
+            /**
+             * Min Similarity
+             * @description Minimum similarity threshold. CLIP text-to-image similarities typically range from 0.15-0.35, so 0.2 is a reasonable default.
+             * @default 0.2
+             */
+            min_similarity: number;
+            /**
+             * Query
+             * @description Search query text
+             */
+            query: string;
+            /**
+             * State Filter
+             * @description Filter by state ID
+             */
+            state_filter?: string | null;
+        };
+        /**
+         * SemanticSearchResponse
+         * @description Response from semantic search.
+         */
+        SemanticSearchResponse: {
+            /**
+             * Query
+             * @description The original search query
+             */
+            query: string;
+            /**
+             * Results
+             * @description List of search results
+             */
+            results: components["schemas"]["SearchResultItem"][];
+            /**
+             * Total Found
+             * @description Total number of results found
+             */
+            total_found: number;
         };
         /** SeriesPoint */
         SeriesPoint: {
@@ -55978,6 +56033,11 @@ export interface components {
             unattributed: components["schemas"]["UnattributedSummary"] | null;
             /** Vendors */
             vendors: components["schemas"]["VendorSummary"][];
+            /**
+             * View
+             * @enum {string}
+             */
+            view: "charged" | "amortized";
         };
         /** StakeholderReportRead */
         StakeholderReportRead: {
@@ -56349,113 +56409,6 @@ export interface components {
             state_ids?: string[];
             /** Target Workflow Id */
             target_workflow_id?: string | null;
-        };
-        /**
-         * StateMachineConfigCreate
-         * @description Schema for creating a state machine config.
-         */
-        StateMachineConfigCreate: {
-            /**
-             * Configuration
-             * @description Full builder state: {states, transitions, fingerprintDetails}
-             */
-            configuration: {
-                [key: string]: unknown;
-            };
-            /** Description */
-            description?: string | null;
-            /** Name */
-            name: string;
-            /** Tags */
-            tags?: string[];
-        };
-        /**
-         * StateMachineConfigListResponse
-         * @description Paginated list of configs.
-         */
-        StateMachineConfigListResponse: {
-            /** Configs */
-            configs: components["schemas"]["StateMachineConfigSummary"][];
-            /** Has More */
-            has_more: boolean;
-            /** Limit */
-            limit: number;
-            /** Offset */
-            offset: number;
-            /** Total */
-            total: number;
-        };
-        /**
-         * StateMachineConfigResponse
-         * @description Full config response.
-         */
-        StateMachineConfigResponse: {
-            /** Configuration */
-            configuration: {
-                [key: string]: unknown;
-            };
-            /** Created At */
-            created_at: string;
-            /**
-             * Created By
-             * Format: uuid
-             */
-            created_by: string;
-            /** Description */
-            description: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Name */
-            name: string;
-            /**
-             * Project Id
-             * Format: uuid
-             */
-            project_id: string;
-            /** Tags */
-            tags: string[];
-            /** Updated At */
-            updated_at: string;
-            /** Version */
-            version: string;
-        };
-        /**
-         * StateMachineConfigSummary
-         * @description Lightweight config summary for list views.
-         */
-        StateMachineConfigSummary: {
-            /** Description */
-            description: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Name */
-            name: string;
-            /** Tags */
-            tags: string[];
-            /** Updated At */
-            updated_at: string;
-        };
-        /**
-         * StateMachineConfigUpdate
-         * @description Schema for updating a state machine config.
-         */
-        StateMachineConfigUpdate: {
-            /** Configuration */
-            configuration?: {
-                [key: string]: unknown;
-            } | null;
-            /** Description */
-            description?: string | null;
-            /** Name */
-            name?: string | null;
-            /** Tags */
-            tags?: string[] | null;
         };
         /**
          * StateMachineExport
@@ -59067,50 +59020,6 @@ export interface components {
             timestamp: string;
         };
         /**
-         * TimelineForecast
-         * @description Where an estimate's delivery stands against its plan, computed on read
-         *     (``app.services.overview_forecast`` documents the model). A figure the
-         *     forecast cannot produce is ``None`` and named in ``unavailable`` — never 0.
-         */
-        TimelineForecast: {
-            /** Calendar Weeks */
-            calendar_weeks: string | null;
-            current_phase: components["schemas"]["PhaseRef"] | null;
-            /**
-             * Estimate Id
-             * Format: uuid
-             */
-            estimate_id: string;
-            /** Estimate Version */
-            estimate_version: number;
-            /** Forecast Finish */
-            forecast_finish: string | null;
-            next_gate: components["schemas"]["GateRef"] | null;
-            next_phase: components["schemas"]["PhaseRef"] | null;
-            /** Phases */
-            phases: components["schemas"]["PhaseForecast"][];
-            /** Planned Finish */
-            planned_finish: string | null;
-            /** Planned Start */
-            planned_start: string | null;
-            /**
-             * Position
-             * @enum {string}
-             */
-            position: "no_phases" | "not_started" | "in_progress" | "between_phases" | "finished";
-            /** Slip Days */
-            slip_days: number | null;
-            /**
-             * Today
-             * Format: date
-             */
-            today: string;
-            /** Unavailable */
-            unavailable: components["schemas"]["ForecastUnavailable"][];
-            /** Working Weeks */
-            working_weeks: string | null;
-        };
-        /**
          * TimingInfo
          * @description Precise timing information for an event.
          */
@@ -60390,10 +60299,11 @@ export interface components {
          */
         UninstallRequest: {
             /**
-             * Package Id
-             * @description Package ID to uninstall
+             * Project Id
+             * Format: uuid
+             * @description Project to uninstall the package from
              */
-            package_id: number;
+            project_id: string;
         };
         /** UnitRef */
         UnitRef: {
@@ -60463,6 +60373,26 @@ export interface components {
          * @enum {string}
          */
         UpdateStrategyEnum: "pull_only" | "pull_build";
+        /** UpdaterManifest */
+        UpdaterManifest: {
+            /** Notes */
+            notes: string;
+            /** Platforms */
+            platforms: {
+                [key: string]: components["schemas"]["UpdaterPlatform"];
+            };
+            /** Pub Date */
+            pub_date?: string | null;
+            /** Version */
+            version: string;
+        };
+        /** UpdaterPlatform */
+        UpdaterPlatform: {
+            /** Signature */
+            signature: string;
+            /** Url */
+            url: string;
+        };
         /**
          * UploadIntent
          * @description Ask for where to put one blob. ``tier`` is the RECORD's tier; a
@@ -60544,6 +60474,22 @@ export interface components {
         UploadVerify: {
             /** Key */
             key: string;
+        };
+        /**
+         * UsageSummary
+         * @description What the user currently has.
+         */
+        UsageSummary: {
+            /**
+             * Projects Count
+             * @description Total number of projects owned
+             */
+            projects_count: number;
+            /**
+             * Storage Used
+             * @description Total storage used, in bytes
+             */
+            storage_used: number;
         };
         /**
          * UserPreferences
@@ -61762,7 +61708,7 @@ export interface components {
         };
         /**
          * WorkArtifactDetail
-         * @description Single-artifact read: body + full version log + edges BOTH ways.
+         * @description Single-artifact read: body + version log (metadata only) + edges BOTH ways.
          *
          *     ``coord`` carries the linked work unit and its PR citations, with the same
          *     honesty flags ``/candidates`` uses — see :class:`CandidateCoordLink`. It is
@@ -61827,6 +61773,10 @@ export interface components {
             /** Status */
             status: string;
             status_currency: components["schemas"]["StatusCurrency"];
+            /** Tenant Id */
+            tenant_id: string | null;
+            /** Tenant Source */
+            tenant_source: string;
             /** Title */
             title: string;
             /** Updated At */
@@ -61851,6 +61801,85 @@ export interface components {
              * Format: uuid
              */
             to_id: string;
+        };
+        /**
+         * WorkArtifactEdgeCorrect
+         * @description Replace a recorded edge's claim: ``relation`` / ``to_id`` / ``note``.
+         *
+         *     ``PUT /plan-library/edges/{edge_id}``. A FULL replace: ``to_id`` and
+         *     ``note`` are required keys (``null`` is a value), so an omitted one is a 422
+         *     and never silently clears a target or a note. ``reason`` is required and
+         *     must not be blank.
+         */
+        WorkArtifactEdgeCorrect: {
+            /** Note */
+            note: string | null;
+            /** Reason */
+            reason: string;
+            /**
+             * Relation
+             * @enum {string}
+             */
+            relation: "produced_report" | "feeds" | "authored_plan" | "supersedes" | "depends_on" | "spawned_followup" | "refutes" | "derives_from" | "refines" | "implements" | "verifies" | "traces_to";
+            /** To Id */
+            to_id: string | null;
+        };
+        /**
+         * WorkArtifactEdgeCorrected
+         * @description ``PUT /plan-library/edges/{edge_id}``'s answer: the edge as stored, plus
+         *     whether THIS request wrote it.
+         *
+         *     ``changed: false`` is an idempotent replay: the stored claim already equalled
+         *     the request, nothing was written, and the request's ``reason`` was NOT
+         *     recorded.
+         */
+        WorkArtifactEdgeCorrected: {
+            /** Changed */
+            changed: boolean;
+            /** Corrected At */
+            corrected_at?: string | null;
+            /** Corrected By */
+            corrected_by?: string | null;
+            /** Corrected Reason */
+            corrected_reason?: string | null;
+            /** Corrected Replaced */
+            corrected_replaced?: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Created At */
+            created_at: string;
+            /** Created By */
+            created_by: string | null;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "outgoing" | "incoming";
+            followup?: components["schemas"]["FollowupFacts"] | null;
+            /**
+             * From Id
+             * Format: uuid
+             */
+            from_id: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Note */
+            note: string | null;
+            /** Peer Kind */
+            peer_kind?: string | null;
+            /** Peer Slug */
+            peer_slug?: string | null;
+            /** Peer Title */
+            peer_title?: string | null;
+            /** Relation */
+            relation: string;
+            /** Source */
+            source?: "corrected" | null;
+            /** To Id */
+            to_id: string | null;
         };
         /**
          * WorkArtifactEdgeCreate
@@ -61900,6 +61929,16 @@ export interface components {
          * @description One provenance edge, with the far end's identity denormalized in.
          */
         WorkArtifactEdgeRead: {
+            /** Corrected At */
+            corrected_at?: string | null;
+            /** Corrected By */
+            corrected_by?: string | null;
+            /** Corrected Reason */
+            corrected_reason?: string | null;
+            /** Corrected Replaced */
+            corrected_replaced?: {
+                [key: string]: unknown;
+            }[] | null;
             /** Created At */
             created_at: string;
             /** Created By */
@@ -61930,6 +61969,8 @@ export interface components {
             peer_title?: string | null;
             /** Relation */
             relation: string;
+            /** Source */
+            source?: "corrected" | null;
             /** To Id */
             to_id: string | null;
         };
@@ -62093,6 +62134,10 @@ export interface components {
             /** Status */
             status: string;
             status_currency: components["schemas"]["StatusCurrency"];
+            /** Tenant Id */
+            tenant_id: string | null;
+            /** Tenant Source */
+            tenant_source: string;
             /** Title */
             title: string;
             /** Updated At */
@@ -62104,7 +62149,8 @@ export interface components {
          * WorkArtifactUpsert
          * @description Upsert payload. Identity is ``(kind, slug, source_repo)`` + the
          *     server-derived organization — those three fields are the natural key,
-         *     everything else is content or metadata that the upsert overwrites.
+         *     everything else is content or metadata that the upsert overwrites, with
+         *     one exception: a request that omits ``intent_refs`` keeps the stored list.
          *
          *     NOTE the absence of ``organization_id``. See the module docstring.
          */
@@ -62166,8 +62212,9 @@ export interface components {
          *     ``changed`` says whether THIS request moved anything on the head row —
          *     the body (a version bump and a snapshot) or only its metadata (``title``,
          *     ``status``, ``repos``, ``intent_refs``, ``work_unit_slug``,
-         *     ``authored_at``, ``source_path``, ``captured_by``; no version bump). A byte-identical
-         *     re-post is the "304-equivalent" the plan asks for: ``changed=False``, the
+         *     ``authored_at``, ``source_path``, ``captured_by``; no version bump). An
+         *     omitted ``intent_refs`` keeps the stored list, so it never moves. A
+         *     byte-identical re-post is the "304-equivalent" the plan asks for: ``changed=False``, the
          *     ``X-Artifact-Unchanged: true`` header and an ``ETag`` of the digest. A
          *     literal HTTP 304 is not used because 304 must carry no body and the
          *     caller still wants the current row back — notably ``current_version``,
@@ -62182,11 +62229,11 @@ export interface components {
         };
         /**
          * WorkArtifactVersionRead
-         * @description One immutable revision snapshot.
+         * @description One immutable revision snapshot's metadata, never its body.
+         *
+         *     One snapshot's body is served by ``GET /{id}/export?version_number=N``.
          */
         WorkArtifactVersionRead: {
-            /** Body */
-            body: string;
             /** Change Description */
             change_description: string | null;
             /** Content Sha256 */
@@ -62925,55 +62972,6 @@ export interface components {
              */
             size_bytes: number;
         };
-        /**
-         * SemanticSearchRequest
-         * @description Request payload for cross-entity semantic search.
-         */
-        app__schemas__semantic_search__SemanticSearchRequest: {
-            /**
-             * Entities
-             * @description Entity types to search across
-             * @default [
-             *       "execution_issue",
-             *       "domain_knowledge",
-             *       "project_embedding"
-             *     ]
-             */
-            entities: string[];
-            /**
-             * Limit
-             * @default 20
-             */
-            limit: number;
-            /**
-             * Min Similarity
-             * @default 0.5
-             */
-            min_similarity: number;
-            /**
-             * Project Id
-             * @description Optional project filter
-             */
-            project_id?: string | null;
-            /** Query Text */
-            query_text: string;
-            /** Severity Filter */
-            severity_filter?: string | null;
-            /** Status Filter */
-            status_filter?: string | null;
-        };
-        /**
-         * SemanticSearchResponse
-         * @description Response for cross-entity semantic search.
-         */
-        app__schemas__semantic_search__SemanticSearchResponse: {
-            /** Query Text */
-            query_text: string;
-            /** Results */
-            results: components["schemas"]["SemanticSearchResultItem"][];
-            /** Total Results */
-            total_results: number;
-        };
         /** Screenshot */
         app__schemas__snapshot__Screenshot: {
             /** Active States */
@@ -63154,55 +63152,6 @@ export interface components {
              * @description Total items
              */
             total: number;
-        };
-        /**
-         * SemanticSearchRequest
-         * @description Request for semantic search.
-         */
-        qontinui_schemas__api__rag__SemanticSearchRequest: {
-            /**
-             * Limit
-             * @description Max results to return
-             * @default 20
-             */
-            limit: number;
-            /**
-             * Min Similarity
-             * @description Minimum similarity threshold. CLIP text-to-image similarities typically range from 0.15-0.35, so 0.2 is a reasonable default.
-             * @default 0.2
-             */
-            min_similarity: number;
-            /**
-             * Query
-             * @description Search query text
-             */
-            query: string;
-            /**
-             * State Filter
-             * @description Filter by state ID
-             */
-            state_filter?: string | null;
-        };
-        /**
-         * SemanticSearchResponse
-         * @description Response from semantic search.
-         */
-        qontinui_schemas__api__rag__SemanticSearchResponse: {
-            /**
-             * Query
-             * @description The original search query
-             */
-            query: string;
-            /**
-             * Results
-             * @description List of search results
-             */
-            results: components["schemas"]["SearchResultItem"][];
-            /**
-             * Total Found
-             * @description Total number of results found
-             */
-            total_found: number;
         };
         /**
          * DiscoveredState
@@ -63741,6 +63690,37 @@ export interface operations {
                 "application/json": components["schemas"]["OverlordLabelRequest"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_admin_download_analytics_get: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -65261,38 +65241,6 @@ export interface operations {
             };
         };
     };
-    api_v1_analytics_metrics_get: {
-        parameters: {
-            query?: {
-                metric_type?: string | null;
-                days?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     api_v1_analytics_summary_get: {
         parameters: {
             query?: {
@@ -65310,7 +65258,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AnalyticsSummary"];
                 };
             };
             /** @description Validation Error */
@@ -65339,7 +65287,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["UsageSummary"];
                 };
             };
         };
@@ -73693,7 +73641,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DeviceConnectionResponse"][];
+                    "application/json": components["schemas"]["DeviceConnectionHistoryResponse"];
                 };
             };
             /** @description Validation Error */
@@ -74027,6 +73975,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeviceResolveResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_devices_unregister_push_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushDeviceUnregister"];
+            };
+        };
+        responses: {
+            /** @description Push device deactivated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -75743,7 +75724,7 @@ export interface operations {
                     "application/json": components["schemas"]["PhaseResultResponse"];
                 };
             };
-            /** @description No device-token bearer, or one this backend would not accept. The body names WHICH failure it was — an expired token, a not-yet-valid one (clock drift), a token minted by a different coord, or a verification failure with no single cause worth naming. */
+            /** @description No device-token bearer, or one this backend would not accept. The body names WHICH failure it was — an expired token, a not-yet-valid one (clock drift), a token this backend's coord did not issue, or a verification failure with no single cause worth naming. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -78352,237 +78333,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DetectedIssueResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_known_issues_get: {
-        parameters: {
-            query?: {
-                /** @description Filter by status */
-                status?: string | null;
-                /** @description Filter by category */
-                category?: string | null;
-                /** @description Filter by severity */
-                severity?: string | null;
-                /** @description Filter by scope type */
-                scope_type?: string | null;
-                /** @description Filter by scope value */
-                scope_value?: string | null;
-                /** @description Filter by provenance */
-                provenance?: string | null;
-                /** @description Search title and description */
-                search?: string | null;
-                /** @description Pagination offset */
-                offset?: number;
-                /** @description Pagination limit */
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["KnownIssueListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_known_issues_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["KnownIssueCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["KnownIssueResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_known_issues_stats_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["KnownIssueStats"];
-                };
-            };
-        };
-    };
-    api_v1_known_issues_issue_id_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                issue_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["KnownIssueResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_known_issues_issue_id_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                issue_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["KnownIssueUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["KnownIssueResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_known_issues_issue_id_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                issue_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_known_issues_issue_id_resolve_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                issue_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["ResolveRequest"] | null;
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["KnownIssueResponse"];
                 };
             };
             /** @description Validation Error */
@@ -81706,6 +81456,38 @@ export interface operations {
                 };
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_operations_coord_dependency_advisories_get: {
+        parameters: {
+            query?: {
+                repo?: string | null;
+                include_resolved?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -90121,6 +89903,70 @@ export interface operations {
             };
         };
     };
+    api_v1_organizations_invitations_decline_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationAccept"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_organizations_invitations_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationAccept"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     api_v1_organizations_organization_id_get: {
         parameters: {
             query?: never;
@@ -90273,6 +90119,36 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["InvitationResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_organizations_organization_id_invitations_invitation_id_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+                invitation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -90935,37 +90811,6 @@ export interface operations {
             };
         };
     };
-    api_v1_overview_estimates_estimate_id_forecast_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                estimate_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TimelineForecast"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     api_v1_overview_estimates_estimate_id_rollup_get: {
         parameters: {
             query?: never;
@@ -91371,160 +91216,6 @@ export interface operations {
             };
         };
     };
-    api_v1_overview_milestones_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MilestonesList"];
-                };
-            };
-        };
-    };
-    api_v1_overview_milestones_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "Idempotency-Key"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MilestoneCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MilestonesItem"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_overview_milestones_record_id_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                record_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MilestonesItem"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_overview_milestones_record_id_delete: {
-        parameters: {
-            query?: never;
-            header?: {
-                "If-Match"?: string | null;
-            };
-            path: {
-                record_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_overview_milestones_record_id_patch: {
-        parameters: {
-            query?: never;
-            header?: {
-                "If-Match"?: string | null;
-            };
-            path: {
-                record_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MilestoneUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MilestonesItem"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     api_v1_overview_objectives_get: {
         parameters: {
             query?: never;
@@ -91814,94 +91505,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PagesItem"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_overview_phase_progress_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PhaseProgressList"];
-                };
-            };
-        };
-    };
-    api_v1_overview_phase_progress_record_id_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                record_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PhaseProgressItem"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_overview_phase_progress_record_id_patch: {
-        parameters: {
-            query?: never;
-            header?: {
-                "If-Match"?: string | null;
-            };
-            path: {
-                record_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PhaseProgressUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PhaseProgressItem"];
                 };
             };
             /** @description Validation Error */
@@ -93084,6 +92687,7 @@ export interface operations {
                 to?: string | null;
                 vendor?: string | null;
                 group_by?: "day" | "month" | "scope" | "sku";
+                view?: "charged" | "amortized";
             };
             header?: never;
             path?: never;
@@ -93388,6 +92992,10 @@ export interface operations {
                 work_unit_slug?: string | null;
                 /** @description Exact match on the artifact's OWN slug — part of its identity, never null, written by every door (the scanner writes the file stem). Distinct from `work_unit_slug`, the nullable soft link; `q` does not search identifiers. */
                 slug?: string | null;
+                /** @description Exact match on the coord tenant this artifact belongs to. NARROWS within your organization; it never widens access. Absent = today's behaviour (every tenant), which is NOT the same as `tenant_source=unknown` — see that filter. */
+                tenant_id?: string | null;
+                /** @description Exact match on HOW the tenant was established (`declared`, `derived_repo`, `derived_sole_binding`, `ambiguous`, `unknown`). The door for the UNATTRIBUTED population, which a `tenant_id` filter cannot name because those rows carry a NULL tenant. */
+                tenant_source?: ("declared" | "derived_repo" | "derived_sole_binding" | "ambiguous" | "unknown") | null;
                 /** @description Exact member of intent_refs[] — a served coord Intent citation such as success_metric/<name>. Not resolved; a citation no artifact carries simply returns an empty page. */
                 intent_ref?: string | null;
                 /** @description Exact match on a specification artifact's stable ID (e.g. REQ-0042). At most one row per organization. */
@@ -93549,6 +93157,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DivergentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_plan_library_edges_edge_id_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                edge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkArtifactEdgeCorrect"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkArtifactEdgeCorrected"];
+                };
+            };
+            /** @description The edge, or the artifact ``to_id`` names, is not in the caller's organization scope. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanLibraryNotFound"];
+                };
+            };
+            /** @description Nothing was written. ``detail.error`` names the condition that held: ``edge_correction_conflict`` (another edge, ``existing_edge_id``, already records the new claim), ``edge_correction_refused`` (the follow-up's closure, anchors or size class cannot be held by the new claim) or ``edge_changed_concurrently`` (re-read the edge and retry). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EdgeCorrectionConflict"];
                 };
             };
             /** @description Validation Error */
@@ -94264,6 +93925,86 @@ export interface operations {
             };
         };
     };
+    api_v1_project_proposals_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Return proposals older than the one with this reference. Use the previous response's `next_before` to paginate. */
+                before?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectProposalPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_project_proposals_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectProposalCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectProposalReceipt"];
+                };
+            };
+            /** @description The body is over 128 KiB (project_proposal_too_large). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many proposals from this address; see Retry-After. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     api_v1_projects_get: {
         parameters: {
             query?: {
@@ -94522,11 +94263,10 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "detail": {
-                     *         "current_version": 6,
-                     *         "expected_version": 5,
-                     *         "message": "Version conflict: project was modified"
-                     *       }
+                     *       "current_version": 6,
+                     *       "error": "CONFLICT",
+                     *       "expected_version": 5,
+                     *       "message": "Version conflict: project was modified"
                      *     }
                      */
                     "application/json": unknown;
@@ -94539,6 +94279,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Project is locked by another user; nothing was changed */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "RESOURCE_LOCKED",
+                     *       "lock_info": {
+                     *         "expires_at": "2026-01-01T12:00:00+00:00",
+                     *         "lock_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                     *         "locked_by": "user@example.com",
+                     *         "locked_by_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+                     *         "resource_id": "550e8400-e29b-41d4-a716-446655440000",
+                     *         "resource_type": "project"
+                     *       },
+                     *       "message": "Project is currently locked by another user"
+                     *     }
+                     */
+                    "application/json": unknown;
                 };
             };
         };
@@ -94610,6 +94373,32 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
+            /** @description Rows in another table still depend on the project; nothing was removed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "CONFLICT",
+                     *       "message": "Project was not deleted: rows in ai_prompt_templates still depend on it. Nothing was removed.",
+                     *       "refusal": {
+                     *         "code": "conflict",
+                     *         "detail": "Project was not deleted: rows in ai_prompt_templates still depend on it. Nothing was removed.",
+                     *         "discriminator": "delete_blocked_by_dependents",
+                     *         "glossary_terms": [],
+                     *         "next_action": {
+                     *           "kind": "fix_request"
+                     *         },
+                     *         "observed_at": "2026-01-01T12:00:00+00:00",
+                     *         "source": "web_backend"
+                     *       }
+                     *     }
+                     */
+                    "application/json": unknown;
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -94617,6 +94406,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Project is locked by another user; nothing was changed */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "RESOURCE_LOCKED",
+                     *       "lock_info": {
+                     *         "expires_at": "2026-01-01T12:00:00+00:00",
+                     *         "lock_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                     *         "locked_by": "user@example.com",
+                     *         "locked_by_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+                     *         "resource_id": "550e8400-e29b-41d4-a716-446655440000",
+                     *         "resource_type": "project"
+                     *       },
+                     *       "message": "Project is currently locked by another user"
+                     *     }
+                     */
+                    "application/json": unknown;
                 };
             };
         };
@@ -97481,7 +97293,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["qontinui_schemas__api__rag__SemanticSearchRequest"];
+                "application/json": components["schemas"]["SemanticSearchRequest"];
             };
         };
         responses: {
@@ -97491,7 +97303,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["qontinui_schemas__api__rag__SemanticSearchResponse"];
+                    "application/json": components["schemas"]["SemanticSearchResponse"];
                 };
             };
             /** @description Validation Error */
@@ -98008,173 +97820,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["StateMachineExport-Output"];
                 };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_projects_project_id_state_machine_configs_get: {
-        parameters: {
-            query?: {
-                limit?: number;
-                offset?: number;
-            };
-            header?: never;
-            path: {
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StateMachineConfigListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_projects_project_id_state_machine_configs_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["StateMachineConfigCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StateMachineConfigResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_projects_project_id_state_machine_configs_config_id_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-                config_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StateMachineConfigResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_projects_project_id_state_machine_configs_config_id_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-                config_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["StateMachineConfigUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StateMachineConfigResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_projects_project_id_state_machine_configs_config_id_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-                config_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -100200,13 +99845,11 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            200: {
+            302: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": unknown;
-                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -100215,6 +99858,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Nothing verified can be handed out; `reason` says why. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunnerReleaseUnavailable"];
                 };
             };
         };
@@ -100234,7 +99886,36 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["LatestRunnerRelease"];
+                };
+            };
+        };
+    };
+    api_v1_releases_runner_updater_latest_json_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdaterManifest"];
+                };
+            };
+            /** @description Nothing verified can be handed out; `reason` says why. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunnerReleaseUnavailable"];
                 };
             };
         };
@@ -100990,39 +100671,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_search_semantic_search_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["app__schemas__semantic_search__SemanticSearchRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["app__schemas__semantic_search__SemanticSearchResponse"];
                 };
             };
             /** @description Validation Error */
@@ -102559,8 +102207,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                task_run_id: string;
                 automation_id: string;
+                task_run_id: string;
             };
             cookie?: never;
         };
@@ -102664,8 +102312,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                task_run_id: string;
                 question_id: string;
+                task_run_id: string;
             };
             cookie?: never;
         };
@@ -102773,8 +102421,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                task_run_id: string;
                 finding_id: string;
+                task_run_id: string;
             };
             cookie?: never;
         };
@@ -102809,8 +102457,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                task_run_id: string;
                 finding_id: string;
+                task_run_id: string;
             };
             cookie?: never;
         };
@@ -102911,8 +102559,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                task_run_id: string;
                 session_number: number;
+                task_run_id: string;
             };
             cookie?: never;
         };
@@ -102947,8 +102595,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                task_run_id: string;
                 checkpoint_id: string;
+                task_run_id: string;
             };
             cookie?: never;
         };
@@ -105070,6 +104718,32 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Rows in another table still depend on the user; nothing was removed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "CONFLICT",
+                     *       "message": "User was not deleted: rows in organizations still depend on it. Nothing was removed.",
+                     *       "refusal": {
+                     *         "code": "conflict",
+                     *         "detail": "User was not deleted: rows in organizations still depend on it. Nothing was removed.",
+                     *         "discriminator": "delete_blocked_by_dependents",
+                     *         "glossary_terms": [],
+                     *         "next_action": {
+                     *           "kind": "fix_request"
+                     *         },
+                     *         "observed_at": "2026-01-01T12:00:00+00:00",
+                     *         "source": "web_backend"
+                     *       }
+                     *     }
+                     */
                     "application/json": unknown;
                 };
             };

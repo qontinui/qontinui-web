@@ -279,6 +279,7 @@ async def test_dispatch_timeout_is_504_and_logs_the_prefixed_event() -> None:
         {
             "event": "pfx_timeout",
             "log_level": "error",
+            "error": f"runner {runner.id} did not respond to request r within 30.0s",
             "runner_id": str(runner.id),
             "request_id": str(request_id),
         }
@@ -311,6 +312,7 @@ async def test_dispatch_timeout_carries_the_callers_extra_log_fields() -> None:
         {
             "event": "background_removal_timeout",
             "log_level": "error",
+            "error": f"runner {runner.id} did not respond to request r within 30.0s",
             "runner_id": str(runner.id),
             "request_id": str(request_id),
             "timeout_s": 30.0,

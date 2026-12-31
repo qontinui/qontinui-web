@@ -30,6 +30,19 @@ export {
 
 const MICROS_PER_UNIT = 1_000_000;
 
+/** An amount beside its limit, to the cent. One under a cent is said to be:
+ *  against a zero limit "$0" would read as nothing spent. */
+export function spentText(
+  micros: number | null,
+  currency: string
+): string | null {
+  const underACent = micros !== null && micros > 0 && micros < 10_000;
+  const text = formatMicros(underACent ? 10_000 : micros, currency, {
+    maximumFractionDigits: 2,
+  });
+  return underACent ? `less than ${text}` : text;
+}
+
 // ---------------------------------------------------------------------------
 // Dates (billing days are UTC days)
 // ---------------------------------------------------------------------------
@@ -293,7 +306,8 @@ export function combinedText(
     maximumFractionDigits: 2,
   });
   if (amount === null) return { text: null, partial };
-  if (!partial) return { text: amount, partial: false };
+  if (!partial)
+    return { text: spentText(combined.knownMicros, currency), partial: false };
   const notes: string[] = [];
   if (combined.missing.length > 0)
     notes.push(
@@ -303,7 +317,13 @@ export function combinedText(
     notes.push(
       `${joinNames(combined.incomplete.map((v) => v.name))} may be incomplete`
     );
-  return { text: `at least ${amount} (${notes.join("; ")})`, partial: true };
+  // A floor under a cent would read "at least $0", as if nothing were spent.
+  const known = combined.knownMicros;
+  const floor =
+    known !== null && known > 0 && known < 10_000
+      ? `more than ${formatMicros(0, currency, { maximumFractionDigits: 2 })}`
+      : `at least ${amount}`;
+  return { text: `${floor} (${notes.join("; ")})`, partial: true };
 }
 
 /** Where a combined figure came from, as a provenance line. */

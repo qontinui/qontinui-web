@@ -9,7 +9,6 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     JSON,
     Boolean,
@@ -21,6 +20,7 @@ from sqlalchemy import (
     Text,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -163,7 +163,7 @@ class UIBridgeStateConfig(Base):
 
     # Raw discovery result (for reference)
     discovery_result: Mapped[dict] = mapped_column(
-        JSON, default=dict, nullable=False, server_default="{}"
+        JSONB, default=dict, nullable=False, server_default="{}"
     )
 
     # Timestamps
@@ -313,14 +313,7 @@ class DomainKnowledge(Base):
 
     # Tags for categorization and search
     tags: Mapped[list] = mapped_column(
-        JSON, default=list, nullable=False, server_default="[]"
-    )
-
-    # Embedding vector for semantic search (384-dim MiniLM-L6-v2)
-    content_embedding = mapped_column(
-        Vector(384),
-        nullable=True,
-        comment="384-dim MiniLM embedding of the knowledge content",
+        JSONB, default=list, nullable=False, server_default="[]"
     )
 
     # Timestamps

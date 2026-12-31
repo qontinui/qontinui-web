@@ -1,4 +1,3 @@
-import React from "react";
 import type { UiBridgeStep } from "@/types/unified-workflow";
 import type { StepUpdateHandler } from "./step-config-types";
 

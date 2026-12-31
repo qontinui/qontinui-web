@@ -7,7 +7,6 @@
  * Used in State Visualization and Transition Visualization.
  */
 
-import React from "react";
 import { Button } from "@/components/ui/button";
 import {
   Tooltip,

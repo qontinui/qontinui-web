@@ -64,6 +64,7 @@ from app.crud.device_crud import (
     DeviceIsCiRunnerError,
     drop_ci_runner_capability,
 )
+from app.db.driver_errors import violated_constraint
 from app.db.session import AsyncSessionLocal
 from app.services import devenv_auto_enroll
 from app.services.coord_jwks import (
@@ -669,7 +670,7 @@ async def _register_socket_unguarded(
         # is live by construction (it just registered), so refuse. Any OTHER
         # integrity failure is not a duplicate and must not be reported as one.
         await db.rollback()
-        if _LIVE_KEY_INDEX not in str(exc.orig if exc.orig is not None else exc):
+        if violated_constraint(exc) != _LIVE_KEY_INDEX:
             raise
         logger.warning(
             "devices_ws_instance_key_conflict",
@@ -828,16 +829,16 @@ async def websocket_device_unified_endpoint(websocket: WebSocket) -> None:
             failure=type(exc).__name__,
         )
         # A device WS handshake is terminal: nothing downstream reinterprets
-        # this rejection, so a foreign-issuer arm here really is a
+        # this rejection, so a coord kid in the foreign-issuer arm really is a
         # deployment-wiring bug and earns its own alarm. (The same arm is a
         # routine non-event in `memory`, which uses a rejection merely to
         # discriminate Cognito bearers — which is why this alarm lives at
         # the terminal callers and not inside `verify_token`.)
-        if isinstance(exc, CoordTokenForeignIssuerError):
+        if isinstance(exc, CoordTokenForeignIssuerError) and exc.names_a_coord_key:
             logger.warning(
                 "coord_identity_mismatch",
                 coord_url=exc.coord_url,
-                token_kid=exc.token_kid,
+                presented_kid=exc.token_kid,
                 served_kids=exc.served_kids,
                 note=(
                     "runner presented a token minted by a different coord "

@@ -107,9 +107,7 @@ export function noBrowserResponse(path: string): Response {
  * Compile a UI_BRIDGE_ROUTES entry (e.g. `/control/element/:id/state`) to an
  * anchored regex matching concrete request paths. Mirrors the SDK's
  * `findMatchingRoute` so we stay byte-compatible with what the SDK accepts —
- * if the SDK would match, so do we; if it wouldn't, neither do we. One
- * exception: SDKs before ui-bridge#768 do not encode segments, so an id
- * holding a `/` matches here and can still get the SDK's own 404.
+ * if the SDK would match, so do we; if it wouldn't, neither do we.
  */
 function compileRouteRegex(routePath: string): RegExp {
   const source = routePath

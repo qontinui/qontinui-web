@@ -162,6 +162,27 @@ describe("what a click does", () => {
     expect(control()).not.toBeChecked();
   });
 
+  it("off, where a script has locked window.fetch and window.onerror since: stops this page and saves the setting", () => {
+    render(<TelemetryOptOutToggle />);
+    expect(__isInstalledForTests()).toBe(true); // the control did that
+    const unlock = (["fetch", "onerror"] as const).map((name) => {
+      const own = Object.getOwnPropertyDescriptor(window, name)!;
+      Object.defineProperty(window, name, {
+        configurable: true,
+        writable: false,
+        value: window[name],
+      });
+      return () => Object.defineProperty(window, name, own);
+    });
+
+    fireEvent.click(control());
+    unlock.forEach((restore) => restore());
+    window.onerror = null; // the beacon had to leave its own there
+    expect(window.localStorage.getItem(OPT_OUT_KEY)).toBe("1");
+    expect(__isInstalledForTests()).toBe(false);
+    expect(stateText()).toBe(LOCAL);
+  });
+
   it("on: removes the setting and reports from this page again", () => {
     window.localStorage.setItem(OPT_OUT_KEY, "1");
     expect(installBeacon()).toBe(false);

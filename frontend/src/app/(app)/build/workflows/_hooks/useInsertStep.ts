@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import * as workflowApi from "@/lib/api/unified-workflows";
 import { parseInsertStepParam } from "@/lib/insert-into-workflow";
 import type { UnifiedStep, UnifiedWorkflow } from "@/types/unified-workflow";
+import { NEW_WORKFLOW } from "@/types/unified-workflow";
 import { toast } from "sonner";
 
 export function useInsertStep(
@@ -43,12 +44,7 @@ export function useInsertStep(
         setIsCreatingForInsert(true);
         try {
           const newWorkflow = await workflowApi.createWorkflow({
-            name: "New Workflow",
-            description: "",
-            setupSteps: [],
-            verificationSteps: [],
-            agenticSteps: [],
-            completionSteps: [],
+            ...NEW_WORKFLOW,
           });
           setSelectedWorkflow(newWorkflow);
         } catch {

@@ -1,4 +1,3 @@
-import React from "react";
 import { SkillMetadata } from "./SkillMetadata";
 import type { MySkillsListProps } from "./types";
 

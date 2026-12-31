@@ -41,6 +41,8 @@ from app.spend.ledger import (
     UNATTRIBUTED_LABEL,
     Ledger,
     SpendRow,
+    SpendView,
+    VendorMonth,
     attribute,
     load_ledger,
     vendor_index,
@@ -167,7 +169,10 @@ class VendorSummary(BaseModel):
     expected_lag_hours: int | None
     provenance: str
     month_to_date_micros: int | None
+    #: The rule's monthly ceiling; ``0`` is a ceiling, not the absence of one.
     ceiling_micros: int | None
+    #: Of a zero ceiling, which has no percentage: 100 once anything is spent,
+    #: 0 while nothing is.
     ceiling_pct: float | None
     #: The month-to-date amount ``ceiling_pct`` is computed from: connector
     #: rows only, through the rule's product filter. ``null`` with the pct.
@@ -252,6 +257,10 @@ class SpendSummary(BaseModel):
     model_config = ConfigDict(serialize_by_alias=True)
 
     currency: str
+    #: How a recurring cost longer than a month lands in the figures:
+    #: ``charged`` whole on its due date, ``amortized`` evenly over the months
+    #: it covers. Echoes the request.
+    view: SpendView
     from_: date = Field(
         validation_alias=AliasChoices("from_", "from"), serialization_alias="from"
     )
@@ -283,6 +292,14 @@ def _provenance(vendor: Vendor, fresh: Freshness, has_ledger: bool) -> str:
 
 def _matches(product: str | None, product_filter: list[str] | None) -> bool:
     return not product_filter or (product is not None and product in product_filter)
+
+
+def _ceiling_pct(basis: int, ceiling: int) -> float:
+    """The share of a ceiling spent. A zero ceiling has no share: any spend is
+    over it (100) and none is within it (0)."""
+    if ceiling == 0:
+        return 100.0 if basis > 0 else 0.0
+    return round(basis * 100 / ceiling, 1)
 
 
 def _window(
@@ -367,6 +384,27 @@ async def _line_item_day_totals(
         )
         for vid, day, source, product, net in (await db.execute(stmt)).all()
     ]
+
+
+async def _line_item_months(
+    db: AsyncSession, tenant_id: UUID, vendor_ids: list[UUID], start: date, end: date
+) -> set[VendorMonth]:
+    """The vendor-months with any provider line item, for every month that
+    ``[start, end]`` touches — the WHOLE month, so a window opening mid-month
+    does not miss the lines before it."""
+    if not vendor_ids:
+        return set()
+    rows = await db.execute(
+        select(SpendLineItem.vendor_id, SpendLineItem.period_start)
+        .where(
+            SpendLineItem.tenant_id == tenant_id,
+            SpendLineItem.vendor_id.in_(vendor_ids),
+            SpendLineItem.period_start >= month_bounds(start)[0],
+            SpendLineItem.period_start <= month_bounds(end)[1],
+        )
+        .distinct()
+    )
+    return {(vid, day.replace(day=1)) for vid, day in rows.all()}
 
 
 async def _foreign_line_item_days(
@@ -532,6 +570,7 @@ async def build_summary(
     vendor_id: UUID | None,
     group_by: GroupBy,
     now: datetime,
+    view: SpendView = "charged",
 ) -> SpendSummary:
     today = now.astimezone(UTC).date()
     every_vendor = list(
@@ -563,8 +602,19 @@ async def build_summary(
     load_end = max(end, today)
     # Attribution reads EVERY vendor, so filtering to one never re-homes the
     # money another vendor's name claims.
-    ledger: Ledger = await load_ledger(
-        db, tenant_id, every_vendor, start=load_start, end=load_end, today=today
+    entered: Ledger = await load_ledger(
+        db,
+        tenant_id,
+        every_vendor,
+        start=load_start,
+        end=load_end,
+        today=today,
+        view=view,
+    )
+    # One source per vendor and month: what the provider reported, else what
+    # was entered. One-time entries always count.
+    ledger = entered.without_covered(
+        await _line_item_months(db, tenant_id, ids, load_start, load_end)
     )
     fresh = await vendor_freshness(
         db,
@@ -590,11 +640,9 @@ async def build_summary(
         await _foreign_line_item_days(db, tenant_id, ids, load_start, load_end)
     ).items():
         foreign_days[vid] |= days
-    for owner, day in ledger.foreign_on:
+    for owner, day, _source in ledger.foreign_on:
         foreign_days[owner].add(day)
-    other_currency = {o for o in ledger.foreign if o is not None} | {
-        o for o, days in foreign_days.items() if o is not None and days
-    }
+    other_currency = {o for o, days in foreign_days.items() if o is not None and days}
 
     yesterday = today - timedelta(days=1)
     range_end = end if end < today else today
@@ -665,7 +713,7 @@ async def build_summary(
         mtd = window(month_start, today)
         pct: float | None = None
         basis: int | None = None
-        if mtd is not None and ceiling:
+        if mtd is not None and ceiling is not None:
             # A ceiling reads connector-reported spend for its own vendor,
             # through the rule's product filter (decisions 8 and 12): a yearly
             # renewal entered on the Costs page never moves it.
@@ -676,7 +724,7 @@ async def build_summary(
                 and month_start <= r.day <= today
                 and _matches(r.product, rule.product_filter if rule else None)
             )
-            pct = round(basis * 100 / ceiling, 1)
+            pct = _ceiling_pct(basis, ceiling)
         if window(start, range_end) is None or vendor.id in other_currency:
             unknown.append(vendor.name)
         summaries.append(
@@ -706,7 +754,9 @@ async def build_summary(
                 ceiling_pct=pct,
                 ceiling_basis_micros=basis,
                 ceiling_product_filter=(
-                    (rule.product_filter or None) if rule and ceiling else None
+                    (rule.product_filter or None)
+                    if rule and ceiling is not None
+                    else None
                 ),
                 today_micros=window(today, today),
                 yesterday_micros=window(yesterday, yesterday),
@@ -734,7 +784,7 @@ async def build_summary(
             awaiting=uawaiting | foreign_days.get(None, set()),
         )
 
-        foreign = None in ledger.foreign
+        foreign = bool(foreign_days.get(None))
         if uwindow(start, range_end) is None or foreign:
             unknown.append(UNATTRIBUTED_LABEL)
         unattributed = UnattributedSummary(
@@ -781,6 +831,7 @@ async def build_summary(
 
     return SpendSummary(
         currency=SUMMARY_CURRENCY,
+        view=view,
         from_=start,
         to=end,
         generated_at=now,

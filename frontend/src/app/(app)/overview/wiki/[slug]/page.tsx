@@ -12,6 +12,10 @@ import { LoadFailure } from "@/components/overview/LoadFailure";
 import { ChangeLogPanel } from "@/components/overview/editing/ChangeLogPanel";
 import { useFocusAfterRender } from "@/components/overview/editing/focus";
 import { useCanEdit } from "@/components/overview/editing/permissions";
+import {
+  useOverviewBasePath,
+  useOverviewHref,
+} from "@/components/overview/view-context";
 import { DocumentProvenanceLine } from "../../_components/DocumentProvenance";
 import { NewPageForm } from "../../_components/NewPageForm";
 import { PageBody, useWikiLinkOptions } from "../../_components/PageBody";
@@ -22,9 +26,10 @@ import { pageHref } from "../../_lib/pages";
 import { slugify, wikiHref } from "@/components/overview/wiki-links";
 
 function BackToIndex() {
+  const href = useOverviewHref("/wiki");
   return (
     <Link
-      href="/overview/wiki"
+      href={href}
       className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
       data-ui-bridge-id="overview.wiki-page.back"
     >
@@ -57,7 +62,9 @@ function WikiPageView() {
   const slug = segment(params.slug);
   const createTitle = useSearchParams().get("create");
   const router = useRouter();
-  const { projectId, hold, tenantsError, viewerId } = useOverviewProject();
+  const basePath = useOverviewBasePath();
+  const { projectId, hold, tenantsError, unresolved, viewerId } =
+    useOverviewProject();
   const canEdit = useCanEdit("pages");
   const { state, replace, save } = usePage(
     { kind: "wiki", slug },
@@ -80,15 +87,19 @@ function WikiPageView() {
   useEffect(() => {
     if (canonical && canonical !== slug) {
       router.replace(
-        wikiHref(canonical, createTitle ? { title: createTitle } : undefined)
+        wikiHref(
+          canonical,
+          basePath,
+          createTitle ? { title: createTitle } : undefined
+        )
       );
     }
-  }, [canonical, slug, createTitle, router]);
+  }, [canonical, slug, createTitle, router, basePath]);
 
   if (tenantsError) {
     return (
       <LoadFailure
-        what="the list of projects"
+        what={unresolved}
         message={tenantsError}
         uiBridgeId="overview.wiki-page.tenants.error"
       />
@@ -129,7 +140,7 @@ function WikiPageView() {
                   if (page.slug === canonical) replace(page);
                   // Replace, not push: the address already names this page
                   // (or, renamed in the form, the one it now names).
-                  router.replace(pageHref(page));
+                  router.replace(pageHref(page, basePath));
                 }}
                 uiBridgeId="overview.wiki-page.create"
               />

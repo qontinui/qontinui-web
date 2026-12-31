@@ -84,7 +84,33 @@ from pathlib import Path
 #: 740 (from 753), the post-merge follow-up of qontinui-web#2001 (adopts
 #: #2155): ``runs_drift`` moved to ``refusal_error``, and the unmounted
 #: ``rag_export`` route module was deleted.
-BASELINE = 740
+#: 739 (from 740), plan 2026-09-22-the-plan-corpus-has-no-tenant-axis-so-a-
+#: multi-bound-device-cannot-scope-its-plans: the missing-``tenant_id`` 401 of
+#: ``GET /devices/me`` moved into ``DeviceTokenContext.tenant_claim`` and is now
+#: built with ``refusal_error``. A conversion. (The malformed-``tenant_id`` 401
+#: the same change adds beside it is typed from the start, so it never counts.)
+#: 729 (from 739), plan 2026-12-23-web-models-realigned-with-the-migrated-
+#: schema Phase 3 (adopts qontinui-web#2738): the bare refusals of the deleted
+#: ``endpoints/state_machine_configs.py`` (5), ``endpoints/known_issues.py``
+#: (1) and ``services/known_issue_service.py`` (4) left with their files. A
+#: deletion, not a conversion.
+#: 726 (from 729), plan 2026-12-23-web-models-realigned-with-the-migrated-
+#: schema Phase 2: nine copies of the task-run 404 and 403 in
+#: ``endpoints/task_runs.py`` became the two in ``_owned_task_run_id``, and four
+#: new bare refusals came in (``endpoints/error_monitor.py`` 1 and the
+#: ``services/task_run`` modules 3). A de-duplication, not a conversion.
+#: 725 (from 726), plan 2026-12-26-unified-workflow-service-followups Phases
+#: 1-3: the five by-id 404s of ``endpoints/unified_workflows.py`` became the
+#: one in ``services/unified_workflow_service.py``, and three new 422s came in
+#: (that module 1, ``services/workflow_definition.py`` 2). A de-duplication,
+#: not a conversion.
+#: Lowered again for the marketplace request fix: the f-string refusal of
+#: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``
+#: gained one. This count does not read them. That is NOT a conversion: those
+#: refusals are still free text.
+#: Lowered for the unreadable Cognito key set on the identity-link route, which now
+#: answers a typed, retryable refusal.
+BASELINE = 723
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 

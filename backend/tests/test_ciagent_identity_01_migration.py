@@ -69,7 +69,6 @@ from tests._alembic_harness import (
     comment_body_from_source,
     declared_parent_revision_id,
     declared_parent_revision_ids,
-    destructive_words_outside_downgrade,
     ephemeral_database,
     index_state,
     invalidate_index,
@@ -81,6 +80,7 @@ from tests._alembic_harness import (
     statement_shape,
     upgrade_execute_calls,
 )
+from tests._e6_mirror import destructive_words_outside_downgrade
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "scripts" / "ci"))
@@ -512,12 +512,9 @@ def test_the_drop_guard_reads_the_upgrade_path_as_dropping_nothing() -> None:
 
 
 def test_nothing_outside_downgrade_carries_a_destructive_token() -> None:
-    """coord's alembic re-point refuses (E6) a destructive token in code outside
-    ``downgrade()``, comment bodies included. An f-string with a string inside a
-    replacement field makes E6 scan the raw text, prose included, which the
-    harness scan skips; the revision carries no f-string at all, so none can."""
-    tree = ast.parse(_revision_source(), filename=str(_revision_path()))
-    assert not any(isinstance(node, ast.JoinedStr) for node in ast.walk(tree))
+    """coord's alembic re-point (E6) refuses a destructive token outside
+    ``downgrade()``. Read by the shared mirror, which
+    ``test_alembic_harness_revision_scans.py`` pins per token form."""
     assert destructive_words_outside_downgrade(_revision_source()) == []
 
 

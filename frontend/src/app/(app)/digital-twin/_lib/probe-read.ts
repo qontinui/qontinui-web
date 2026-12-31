@@ -19,7 +19,7 @@
  * An answer in which coord refused EVERY reading ({@link ProbeRead}
  * `restricted`) is an answer, not silence, so {@link probeUnread} does not
  * cover it. But no observer was read in it either, so its live-probed rows
- * resolve `unknown` as well, naming that ({@link RESTRICTED_REASON}). Each of
+ * resolve `unknown` as well, naming that (`probe.restricted`). Each of
  * their cells says `restricted`, and a refused row's own meaning — a
  * Qontinui-internal or admin-only sub-space, the others unaffected
  * (`status-presentation.ts`) — is false of an answer that refused them all.
@@ -39,6 +39,8 @@ import type {
   SubspacesProbeResponse,
   TwinCatalogResponse,
 } from "./types";
+import { operatorWords } from "./words/operator";
+import type { TwinWords } from "./words/types";
 
 /** The fields of the probe query (react-query's result) a read is built from. */
 export interface ProbeQuery {
@@ -56,14 +58,18 @@ export interface ProbeQuery {
   readonly online: boolean;
 }
 
-/** The probe as the views read it. */
+/**
+ * The probe as the views read it. Its reasons are worded for the reader
+ * {@link probeReadOf} was given the words of, so every consumer prints them as
+ * they are.
+ */
 export interface ProbeRead {
   /**
    * Every manifest row joined with coord's catalog and the probe
    * (`resolveSubspaces`). While the probe holds no reading, every
    * live-probed row is `unknown`, with the reason; so is every one while
    * coord refuses every reading (`restricted`), with
-   * {@link RESTRICTED_REASON}.
+   * `probe.restricted`.
    */
   readonly rows: readonly ResolvedSubspace[];
   /** The probe failed and no earlier answer is held. */
@@ -126,22 +132,6 @@ export interface ProbeSilence {
 }
 
 /**
- * Why a twin's live readings are missing when coord refused every one of
- * them (`restricted`): the reason its probe figures give (`twin-aspects.ts`),
- * its live-probed parts carry ({@link probeReadOf}), and the views' access
- * notice gives while presenting (`TwinAccessRestricted`). True whatever made
- * coord refuse them all.
- */
-export const RESTRICTED_REASON =
-  "coord does not share the twin's live readings with this workspace";
-
-/** What each token of the backend's degraded probe answer means, in words. */
-const DEGRADED_CAUSE: Readonly<Record<string, string>> = {
-  coord_unavailable: "coord could not be reached",
-  catalog_unavailable: "coord's catalog of live probes could not be read",
-};
-
-/**
  * Why a probe answer flagged `degraded` holds no reading, or `null` when the
  * answer is not degraded.
  *
@@ -155,15 +145,16 @@ const DEGRADED_CAUSE: Readonly<Record<string, string>> = {
  * read), or a token this page does not know, names no cause.
  */
 export function probeDegradedReason(
-  data: Pick<SubspacesProbeResponse, "degraded" | "subspaces"> | undefined
+  data: Pick<SubspacesProbeResponse, "degraded" | "subspaces"> | undefined,
+  words: TwinWords = operatorWords
 ): string | null {
   if (data?.degraded !== true) return null;
   const cause = data.subspaces
-    .map((cell) => (cell.error ? DEGRADED_CAUSE[cell.error] : undefined))
-    .find((words) => words !== undefined);
-  return cause
-    ? `coord's live probe could not be made: ${cause}`
-    : "coord's live probe could not be made";
+    .map((cell) =>
+      cell.error ? words.probe.notMadeCause[cell.error] : undefined
+    )
+    .find((text) => text !== undefined);
+  return words.probe.notMade(cause);
 }
 
 /**
@@ -178,12 +169,11 @@ export function probeDegradedReason(
  * is the one cause this page can see, so it is named only when it holds.
  */
 export function probeUnansweredReason(
-  query: Pick<ProbeQuery, "data" | "isError" | "isLoading" | "online">
+  query: Pick<ProbeQuery, "data" | "isError" | "isLoading" | "online">,
+  words: TwinWords = operatorWords
 ): string | null {
   if (query.data || query.isError || query.isLoading) return null;
-  return query.online
-    ? "coord's live probe has not answered, and no read of it is in flight"
-    : "coord's live probe has not answered: this browser is offline";
+  return words.probe.unanswered(query.online);
 }
 
 /**
@@ -198,11 +188,12 @@ export function probeUnread(
   probe: Pick<
     ProbeRead,
     "failed" | "error" | "degraded" | "unanswered" | "asOf" | "failedAt"
-  >
+  >,
+  words: TwinWords = operatorWords
 ): ProbeSilence | null {
   if (probe.failed) {
     return {
-      reason: `coord's live probe could not be read${statusSuffix(probe.error)}`,
+      reason: words.probe.unread(statusSuffix(probe.error)),
       asOf: probe.failedAt,
     };
   }
@@ -222,25 +213,26 @@ const at = (ms: number): number | null => (ms > 0 ? ms : null);
  * The probe query, joined with coord's catalog, as the views read it. While
  * the probe holds no reading ({@link probeUnread}) its rows carry that, so no
  * view can draw a status or a count from a stand-in cell. While coord refuses
- * every reading, its rows carry {@link RESTRICTED_REASON}, so no part claims
+ * every reading, its rows carry `probe.restricted`, so no part claims
  * the reason a refusal of that part alone would have.
  */
 export function probeReadOf(
   query: ProbeQuery,
-  catalog?: TwinCatalogResponse
+  catalog?: TwinCatalogResponse,
+  words: TwinWords = operatorWords
 ): ProbeRead {
   const read = {
     failed: query.isError && !query.data,
     refreshFailed: query.isError && !!query.data,
     error: query.error,
-    degraded: probeDegradedReason(query.data),
-    unanswered: probeUnansweredReason(query),
+    degraded: probeDegradedReason(query.data, words),
+    unanswered: probeUnansweredReason(query, words),
     restricted: allProbesRestricted(query.data),
     declared: declaredProbes(catalog) !== null,
     asOf: at(query.dataUpdatedAt),
     failedAt: at(query.errorUpdatedAt),
   };
-  const silence = probeUnread(read);
+  const silence = probeUnread(read, words);
   return {
     ...read,
     rows: resolveSubspaces(
@@ -249,7 +241,7 @@ export function probeReadOf(
       catalog,
       // Either way no observer was read, so no live row has a status of its
       // own: the probe holds no reading, or coord refused every one.
-      silence?.reason ?? (read.restricted ? RESTRICTED_REASON : null)
+      silence?.reason ?? (read.restricted ? words.probe.restricted : null)
     ),
   };
 }

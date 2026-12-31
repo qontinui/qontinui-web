@@ -17,7 +17,7 @@ export function useSubspaceRaw(subspaceId: string | null, enabled: boolean) {
     queryKey: ["digital-twin", "raw", subspaceId],
     queryFn: () =>
       httpClient.get<RawVerdictResponse>(
-        `/api/v1/digital-twin/subspace/${subspaceId}/raw`,
+        `/api/v1/digital-twin/subspace/${subspaceId}/raw`
       ),
     enabled: enabled && !!subspaceId,
     staleTime: 30_000,

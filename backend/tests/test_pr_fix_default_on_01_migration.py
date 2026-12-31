@@ -34,7 +34,7 @@ What is asserted, and why each one can break silently:
 
 Substrate comes from ``_alembic_harness``: an ephemeral database inside the
 test Postgres, skipped when none is reachable. A skip proves nothing — point it
-at a live instance with ``QONTINUI_TEST_PG=host:port`` / ``DATABASE_URL``.
+at a live instance with ``QONTINUI_TEST_PG=host:port``.
 """
 
 from __future__ import annotations

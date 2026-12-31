@@ -113,13 +113,17 @@ jobs:
     # job-level timeout ends the job `cancelled` with no report, which
     # is a worse red than the one the re-sample removes. Keep in step with
     # JOB_TIMEOUT_MINUTES in the timeout-explainer step below.
-    timeout-minutes: 70
+    # 70 -> 110: of the 40 latest completed runs on 2026-12-24, four were
+    # cancelled at 70 min mid-crawl with no test failed, the slowest passing
+    # job took 66 min and the slowest build 3215 s (main went red this way:
+    # run 51489450791 attempt 2).
+    timeout-minutes: 110
 
     services:
       postgres:
         # pgvector-bundled PG16 — same image backend-ci uses; alembic
         # migrations materialize Vector columns and need the extension.
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30 # released: 2026-12-08 pinned: 2026-12-24
         env:
           POSTGRES_USER: test_user
           POSTGRES_PASSWORD: test_password
@@ -141,7 +145,7 @@ jobs:
         ports:
           - 5432:5432
       redis:
-        image: redis:7-alpine
+        image: valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66 # released: 2026-12-05 pinned: 2026-12-24
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 10s
@@ -227,25 +231,16 @@ jobs:
 
       # ── Backend stack (hermetic) ─────────────────────────────────────────
 
-      # backend/pyproject.toml has path deps on ../../qontinui-schemas and
-      # ../../qontinui; qontinui-cloud-control is installed editable. Same
+      # backend/pyproject.toml has a path dep on ../../qontinui-schemas;
+      # qontinui-cloud-control is installed editable, at its pin. Same
       # clone set as e2e-tests.yml's backend-tests job.
       - name: Clone backend Python sibling deps
         id: siblings
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          for spec in \
-            "qontinui/qontinui-schemas" \
-            "qontinui/qontinui" \
-            "qontinui/qontinui-cloud-control" \
-          ; do
-            repo_name="${spec#*/}"
-            git clone --depth 1 \
-              "https://x-access-token:${GH_TOKEN}@github.com/${spec}.git" \
-              "../${repo_name}"
-          done
+          rm -rf ../qontinui-schemas
+          git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git ../qontinui-schemas
+          bash .github/scripts/cloud-control-pin.sh --clone ../qontinui-cloud-control
 
       - name: Set up Python
         id: setup_python
@@ -353,8 +348,9 @@ jobs:
           # and backend.log was still configuring middleware at 15:33:32), so
           # a 60s wait gave up on a backend that was about to answer, and the
           # job then died later as an unrelated-looking curl exit 7.
+          # 180s -> 420s: on 2026-12-24 slow hosts missed 180s twice.
           python "$GITHUB_WORKSPACE/scripts/ci/wait_for_http.py" \
-            --url http://127.0.0.1:8000/health --deadline-s 180 \
+            --url http://127.0.0.1:8000/health --deadline-s 420 \
             --label backend --pid "$backend_pid" --log backend.log
 
       # Mirror prod ci-bot's privileges: the admin-surface specs (/admin,
@@ -750,6 +746,16 @@ jobs:
           fi
           npx playwright install chromium
 
+      # Late 5xx and console findings are attributed to the document that issued
+      # them (tests/spec-ci/capture-attribution.ts). That rests on Chromium
+      # delivering `framenavigated` before the new document's requests, which
+      # this checks in the real browser through the production listeners. It
+      # fails on a mis-stamp, and when the late case never occurred.
+      - name: Issuing-document order probe
+        timeout-minutes: 2
+        working-directory: ./frontend
+        run: npx tsx tests/spec-ci/issuing-order-probe.ts
+
       - name: Build frontend
         working-directory: ./frontend
         run: npm run build
@@ -764,7 +770,7 @@ jobs:
           frontend_pid=$!
           echo "FRONTEND_PID=$frontend_pid" >> "$GITHUB_ENV"
           python "$GITHUB_WORKSPACE/scripts/ci/wait_for_http.py" \
-            --url http://localhost:3001/login --deadline-s 60 --expect 200,307 \
+            --url http://localhost:3001/login --deadline-s 240 --expect 200,307 \
             --label frontend --pid "$frontend_pid" --log frontend.log
 
       - name: Run Spec CI
@@ -845,10 +851,10 @@ jobs:
             jq -r '.specs[] | select(.matchOutcome != "full_match") | "- \(.specId) (\(.matchOutcome), matchRate=\(.matchRate))"' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
             echo "" >> "$GITHUB_STEP_SUMMARY"
             echo "Specs with critical console errors:" >> "$GITHUB_STEP_SUMMARY"
-            jq -r '.specs[] | select((.consoleErrors // []) | length > 0) | .specId as $s | .consoleErrors[] | "- \($s) [\(.level)] \(.text)"' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
+            jq -r '.specs[] | select((.consoleErrors // []) | length > 0) | .specId as $s | .consoleErrors[] | "- \($s)\(if (.specId // $s) != $s then " (issued by \(.specId))" else "" end) [\(.level)] \(.text)"' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
             echo "" >> "$GITHUB_STEP_SUMMARY"
             echo "Specs with same-origin HTTP-5xx:" >> "$GITHUB_STEP_SUMMARY"
-            jq -r '.specs[] | select((.serverErrors // []) | length > 0) | .specId as $s | .serverErrors[] | "- \($s) [\(.method) \(.status)] \(.url)"' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
+            jq -r '.specs[] | select((.serverErrors // []) | length > 0) | .specId as $s | .serverErrors[] | "- \($s)\(if (.specId // $s) != $s then " (issued by \(.specId))" else "" end) [\(.method) \(.status)] \(.url)"' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
             echo "" >> "$GITHUB_STEP_SUMMARY"
             echo "Specs with failing API assertions:" >> "$GITHUB_STEP_SUMMARY"
             jq -r '.specs[] | select((.apiAssertions // []) | length > 0) | .specId as $s | .apiAssertions[] | select(.passed == false) | "- \($s) [\(.endpoint)] \(.error // (.assertionResults[] | select(.passed == false) | .reason))"' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
@@ -857,7 +863,7 @@ jobs:
             jq -r 'def outcome: if .navigatedOk then "ok" elif .sessionLost then "SESSION-LOST" else "NAV-FAIL" end; if .crawl.resample == null then "- n/a (report predates re-sample)" else (.crawl.routes[]? | if .resampled == true then "- \(.route): first=\(.attempts[0] | outcome)(\(.attempts[0].durationMs)ms @\(.attempts[0].startedAt)) second=\(.attempts[1] | outcome)(\(.attempts[1].durationMs)ms @\(.attempts[1].startedAt))" elif .resampleSkippedReason != null then "- \(.route): not re-sampled (\(.resampleSkippedReason)); gates on its first visit" else empty end) end' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
             echo "" >> "$GITHUB_STEP_SUMMARY"
             echo "Crawl routes with GATING findings (NEW, post-waiver):" >> "$GITHUB_STEP_SUMMARY"
-            jq -r '.crawl.routes[]? | select(((.unwaivedConsoleErrors // []) | length > 0) or ((.unwaivedServerErrors // []) | length > 0) or (.healthFail == true)) | .route as $r | ((.unwaivedConsoleErrors[]? | "- \($r) console [\(.level)] \(.text)"), (.unwaivedServerErrors[]? | "- \($r) server [\(.method) \(.status)] \(.url)"), (if .healthFail then (if .resampled == true and ((.attempts // []) | length) == 2 then "- \($r) health: navigation failed on both attempts (\(.attempts[0].error) @\(.attempts[0].startedAt); \(.attempts[1].error) @\(.attempts[1].startedAt))" else "- \($r) health: navigation failed (\(.error))" end) else empty end))' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
+            jq -r 'def issuer($r): "crawl:\($r)" as $own | if (.specId // $own) != $own then " (issued by \(.specId))" else "" end; .crawl.routes[]? | select(((.unwaivedConsoleErrors // []) | length > 0) or ((.unwaivedServerErrors // []) | length > 0) or (.healthFail == true)) | .route as $r | ((.unwaivedConsoleErrors[]? | "- \($r)\(issuer($r)) console [\(.level)] \(.text)"), (.unwaivedServerErrors[]? | "- \($r)\(issuer($r)) server [\(.method) \(.status)] \(.url)"), (if .healthFail then (if .resampled == true and ((.attempts // []) | length) == 2 then "- \($r) health: navigation failed on both attempts (\(.attempts[0].error) @\(.attempts[0].startedAt); \(.attempts[1].error) @\(.attempts[1].startedAt))" else "- \($r) health: navigation failed (\(.error))" end) else empty end))' frontend/spec-ci-report.json >> "$GITHUB_STEP_SUMMARY" || true
           fi
 
       # ----------------------------------------------------------------------
@@ -910,7 +916,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           JOB_STATUS: ${{ job.status }}
           # declared at this job's `timeout-minutes`.
-          JOB_TIMEOUT_MINUTES: '70'
+          JOB_TIMEOUT_MINUTES: '110'
           EXTERNAL_CANCEL_NOTE: >-
             this workflow's `concurrency:` block sets `cancel-in-progress` from the expression `github.event_name == 'pull_request' && github.run_attempt == 1`, so whether GitHub auto-supersedes is decided per run and cannot be stated as fixed here - on a first-attempt pull_request run a newer push to the same PR supersedes it (and a reopen supersedes the same-head run it re-does); every other run (push, schedule, dispatch, any re-run) is alone in a per-run group and is never auto-superseded or reaped while pending, so a manual cancel or coord's merge train reaping a merge-candidate/* ref are the remaining external causes
           # `<step name>|<outcome>|<conclusion>` per apt-dependent step in this

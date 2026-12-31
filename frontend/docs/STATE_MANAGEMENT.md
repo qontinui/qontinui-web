@@ -119,10 +119,6 @@ function ProjectList() {
   - Execution events stream
   - Execution variables
 
-- Properties panel (`properties-panel-store.ts`)
-  - Selected action ID
-  - Panel visibility
-
 - Onboarding state (`onboarding-store.ts`)
   - Tutorial progress
   - Dismissed tips

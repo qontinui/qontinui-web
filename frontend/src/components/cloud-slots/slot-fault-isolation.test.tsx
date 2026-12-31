@@ -19,8 +19,8 @@
  * and `useAuth`, "leaving the assertion testing the mocks". Extracted, they
  * are importable on their own, so containment is asserted by rendering a
  * throwing slot rather than by scanning source text for an `<ErrorBoundary>`
- * tag — a scan that could not tell a truthy `fallback` from a falsy one, and
- * the falsy one is what renders the full-page error card.
+ * tag — a scan that could not tell a boundary with a `fallback` from one
+ * without, and the one without is what renders the full-page error card.
  *
  * Contract under test, for each slot:
  *   - renders nothing when the slot is empty (OSS-only)
@@ -112,7 +112,7 @@ describe.each(CASES)("$name", ({ Slot: Wrapper, slotName }) => {
 
     // The host tree is intact and the boundary rendered nothing visible — in
     // particular NOT the full-page "Something went wrong" card, which is what
-    // a falsy `fallback` would have produced.
+    // a boundary without a `fallback` would have produced.
     expect(screen.getByTestId("host-sibling")).toBeInTheDocument();
     expect(screen.queryByText("Something went wrong")).not.toBeInTheDocument();
 

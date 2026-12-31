@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef } from "react";
+import { useRef } from "react";
 import { RefreshCw, Info } from "lucide-react";
 import { useSemanticAnalysisBridge } from "@/stores/page-state";
 

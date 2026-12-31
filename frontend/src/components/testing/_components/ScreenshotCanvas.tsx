@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { Image as ImageIcon, Compass, Route, RefreshCw } from "lucide-react";
 import type {
   ExecutionStep,

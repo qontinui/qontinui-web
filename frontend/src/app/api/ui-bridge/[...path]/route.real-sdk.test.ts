@@ -482,6 +482,45 @@ describe("route.ts + the real SDK: GET query values are typed, and a repeated ke
   );
 });
 
+describe("route.ts + the real SDK, gate off: an element id holding a slash", () => {
+  beforeEach(() => {
+    dispatched.length = 0;
+    vi.stubEnv("UI_BRIDGE_REQUIRE_AUTH", "");
+    __setRedisClientForTest(makeMockRedis().client);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    __setRedisClientForTest(undefined);
+  });
+
+  it("dispatches the action under the whole id", async () => {
+    // Next decodes each segment, so the id arrives as ONE segment holding its
+    // slashes. `send()` splits its path on `/` and cannot express that.
+    const res = await route.POST(
+      new NextRequest(
+        "http://localhost/api/ui-bridge/control/element/nav-%2Fadmin%2Fcoord%2Fci/action",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: '{"action":"click"}',
+        }
+      ),
+      {
+        params: Promise.resolve({
+          path: ["control", "element", "nav-/admin/coord/ci", "action"],
+        }),
+      }
+    );
+    expect(res.status).toBe(200);
+    expect(dispatched).toHaveLength(1);
+    expect(dispatched[0]).toMatchObject({
+      action: "executeElementAction",
+      payload: { id: "nav-/admin/coord/ci" },
+    });
+  });
+});
+
 describe("the installed SDK's Next handler reads request bodies only through its JSON body reader", () => {
   // `route.ts` refuses, under the gate, a body the SDK's reader would refuse,
   // exempting no route, because the SDK reads no body any other way. Since

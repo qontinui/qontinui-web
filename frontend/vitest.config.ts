@@ -2,8 +2,10 @@ import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import fs from "fs";
 import path from "path";
+import { isCi, testTimeouts } from "./src/test/ciTimeouts";
 import { presentationReadiness } from "./src/test/readinessReporter";
 import { ShardSequencer } from "./src/test/shardSequencer";
+import { timeoutRecord } from "./src/test/timeoutReporter";
 
 // Mirror of the switch in `next.config.mjs`: the optional
 // `@qontinui/cloud-control` overlay is present (composed cloud build) or it is
@@ -27,12 +29,24 @@ const cloudAliasTarget = path.resolve(
     : "./src/cloud-absent"
 );
 
+// A test's and a hook's limit: 60 s under CI, 20 s locally (ciTimeouts.ts).
+const { testMs } = testTimeouts(process.env);
+if (isCi(process.env)) {
+  // Names the limit that governed the run in each CI shard's log. On stderr,
+  // so it cannot corrupt a report written to stdout.
+  process.stderr.write(
+    `[vitest.config] CI timeouts: test=${testMs}ms hook=${testMs}ms\n`
+  );
+}
+
 export default defineConfig({
   // `presentationReadiness()` arms the end-of-run step that fails a run which
   // executes the readiness test without proving every presentation-ready
   // route (src/test/readinessEvidence.ts). It adds its reporter after the
   // command line's are resolved, so `--reporter` cannot drop it.
-  plugins: [react(), presentationReadiness()],
+  // `timeoutRecord()` adds, the same way, the reporter that counts the tests
+  // and hooks lost to their time limit (src/test/timeoutReporter.ts).
+  plugins: [react(), presentationReadiness(), timeoutRecord()],
   // Vitest 4.x bundles rolldown-vite internally; its transformer is oxc, not esbuild.
   // @vitejs/plugin-react 4.x only wires JSX into esbuild, so .tsx files fail to parse
   // under vitest without this explicit oxc JSX config.
@@ -48,9 +62,12 @@ export default defineConfig({
     // Heavy component test files (e.g. workflow-canvas/auto-layout, nodes) do the
     // same work but wall-clock-slower under parallel CPU contention, so vitest's
     // 5s DEFAULT testTimeout flakes them on full-suite runs while they pass in
-    // isolation. 20s absorbs the contention slowdown; a real hang still fails.
-    testTimeout: 20_000,
-    hookTimeout: 20_000,
+    // isolation. 20s absorbs that locally. A loaded CI host is slower still,
+    // and picks its victim by load, not by the test, so CI's limit is 60s for
+    // every test that sets none of its own, rather than a longer one per
+    // victim. A real hang still fails.
+    testTimeout: testMs,
+    hookTimeout: testMs,
     setupFiles: ["./src/test/setup.ts"],
     include: [
       "src/**/*.{test,spec}.{ts,tsx}",

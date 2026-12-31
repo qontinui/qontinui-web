@@ -21,9 +21,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api.deps import get_async_db
-from app.api.v1.endpoints.memory import MemoryPrincipal, get_memory_tenant, router
+from app.api.v1.endpoints.memory import get_memory_tenant, router
 from app.core import bounded_read
 from app.services import memory_store
+from app.services.memory_principal import MemoryPrincipal
 from app.services.memory_vectors import EMBEDDING_DIM, EMBEDDING_MODEL_TAG
 
 META_KEYS = {

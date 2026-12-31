@@ -23,6 +23,7 @@ import {
 } from "@/components/overview/editing/EditableSection";
 import type { SaveResult } from "@/components/overview/editing/useResource";
 import { bodyWithoutLeadHeading, type IntentDocument } from "../../_lib/intent";
+import { useOverviewPin } from "@/components/overview/view-context";
 import { saveMetricText } from "../../_lib/metric-text-api";
 import {
   baselineLine,
@@ -185,6 +186,7 @@ export function MetricCard({
   /** The card's title level under the group it sits in. */
   headingLevel?: 3 | 4;
 }) {
+  const pin = useOverviewPin();
   const Heading = headingLevel === 3 ? "h3" : "h4";
   const base = `overview.objectives.metric.${metric.name}`;
   // The prose as last saved from this card; the server's copy otherwise.
@@ -335,7 +337,7 @@ export function MetricCard({
           validate={requireText}
           onSave={async (text, version) => {
             const result = asEditable(
-              await saveMetricText(metric.name, text, version)
+              await saveMetricText(metric.name, text, version, { pin })
             );
             if (result.ok) setRecord(result.item);
             return result;

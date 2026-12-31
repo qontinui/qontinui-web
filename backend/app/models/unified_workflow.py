@@ -9,15 +9,43 @@ source of truth in PostgreSQL. The runner maintains a local cache for offline
 execution.
 """
 
+import json
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, DateTime, Integer, String, Text, text
+import structlog
+from sqlalchemy import BigInteger, Boolean, DateTime, Dialect, Text, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import TypeDecorator
 
 from app.db.base import Base
+
+logger = structlog.get_logger(__name__)
+
+
+class JsonText(TypeDecorator[Any]):
+    """JSON in a ``text`` column, read as the runner reads it.
+
+    An empty string and text that is not JSON both read as none.
+    """
+
+    impl = Text
+    cache_ok = True
+
+    def process_bind_param(self, value: Any, dialect: Dialect) -> str | None:
+        return None if value is None else json.dumps(value)
+
+    def process_result_value(self, value: str | None, dialect: Dialect) -> Any:
+        if not value:
+            return None
+        try:
+            return json.loads(value)
+        except ValueError:
+            logger.warning("Workflow column does not hold JSON", length=len(value))
+            return None
 
 
 class UnifiedWorkflow(Base):
@@ -27,6 +55,9 @@ class UnifiedWorkflow(Base):
     Stores the full workflow configuration including all four phases of steps,
     execution settings, and context configuration. Step data is stored as
     opaque JSONB — the runner validates step structure at execution time.
+
+    The runner owns the table. It writes the typed columns and never
+    ``definition``, so where both hold a field the column is the current one.
     """
 
     __tablename__ = "unified_workflows"
@@ -53,28 +84,28 @@ class UnifiedWorkflow(Base):
 
     # Workflow identity
     name: Mapped[str] = mapped_column(
-        String(255),
+        Text,
         nullable=False,
     )
 
-    description: Mapped[str] = mapped_column(
+    description: Mapped[str | None] = mapped_column(
         Text,
-        nullable=False,
+        nullable=True,
         server_default=text("''"),
         default="",
     )
 
-    category: Mapped[str] = mapped_column(
-        String(100),
-        nullable=False,
+    category: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
         server_default=text("'general'"),
         default="general",
         index=True,
     )
 
-    tags: Mapped[list] = mapped_column(
+    tags: Mapped[list | None] = mapped_column(
         JSONB,
-        nullable=False,
+        nullable=True,
         server_default=text("'[]'::jsonb"),
         default=list,
     )
@@ -86,59 +117,58 @@ class UnifiedWorkflow(Base):
         server_default=text("'{}'::jsonb"),
         default=dict,
         comment="Full canonical UnifiedWorkflow payload (camelCase, ~58 fields). "
-        "Lossless source of truth; the typed columns above are a "
-        "denormalized index derived from this for dispatch/list queries.",
+        "The only home of a field this model has no column for. For the others the column "
+        "is right: the runner writes columns and never this.",
     )
 
     # Workflow steps — stored as opaque JSONB arrays
-    setup_steps: Mapped[list] = mapped_column(
+    setup_steps: Mapped[list | None] = mapped_column(
         JSONB,
-        nullable=False,
+        nullable=True,
         server_default=text("'[]'::jsonb"),
         default=list,
     )
 
-    verification_steps: Mapped[list] = mapped_column(
+    verification_steps: Mapped[list | None] = mapped_column(
         JSONB,
-        nullable=False,
+        nullable=True,
         server_default=text("'[]'::jsonb"),
         default=list,
     )
 
-    agentic_steps: Mapped[list] = mapped_column(
+    agentic_steps: Mapped[list | None] = mapped_column(
         JSONB,
-        nullable=False,
+        nullable=True,
         server_default=text("'[]'::jsonb"),
         default=list,
     )
 
-    completion_steps: Mapped[list] = mapped_column(
+    completion_steps: Mapped[list | None] = mapped_column(
         JSONB,
-        nullable=False,
+        nullable=True,
         server_default=text("'[]'::jsonb"),
         default=list,
     )
 
     # Execution settings
-    max_iterations: Mapped[int] = mapped_column(
-        Integer,
-        nullable=False,
-        server_default=text("10"),
-        default=10,
+    max_iterations: Mapped[int | None] = mapped_column(
+        BigInteger,
+        nullable=True,
+        comment="NULL means no cap",
     )
 
     timeout_seconds: Mapped[int | None] = mapped_column(
-        Integer,
+        BigInteger,
         nullable=True,
     )
 
     provider: Mapped[str | None] = mapped_column(
-        String(100),
+        Text,
         nullable=True,
     )
 
     model: Mapped[str | None] = mapped_column(
-        String(100),
+        Text,
         nullable=True,
     )
 
@@ -150,59 +180,59 @@ class UnifiedWorkflow(Base):
     )
 
     # Log and health check settings
-    log_watch_enabled: Mapped[bool] = mapped_column(
+    log_watch_enabled: Mapped[bool | None] = mapped_column(
         Boolean,
-        nullable=False,
+        nullable=True,
         server_default=text("true"),
         default=True,
     )
 
-    health_check_enabled: Mapped[bool] = mapped_column(
+    health_check_enabled: Mapped[bool | None] = mapped_column(
         Boolean,
-        nullable=False,
+        nullable=True,
         server_default=text("true"),
         default=True,
     )
 
-    health_check_urls: Mapped[list] = mapped_column(
+    health_check_urls: Mapped[list | None] = mapped_column(
         JSONB,
-        nullable=False,
+        nullable=True,
         server_default=text("'[]'::jsonb"),
         default=list,
     )
 
-    preflight_check_enabled: Mapped[bool] = mapped_column(
+    preflight_check_enabled: Mapped[bool | None] = mapped_column(
         Boolean,
-        nullable=False,
+        nullable=True,
         server_default=text("true"),
         default=True,
     )
 
-    log_source_selection: Mapped[dict | str] = mapped_column(
+    log_source_selection: Mapped[dict | str | None] = mapped_column(
         JSONB,
-        nullable=False,
+        nullable=True,
         server_default=text("'\"default\"'::jsonb"),
         default="default",
     )
 
     # Context settings
-    context_ids: Mapped[list] = mapped_column(
+    context_ids: Mapped[list | None] = mapped_column(
         JSONB,
-        nullable=False,
+        nullable=True,
         server_default=text("'[]'::jsonb"),
         default=list,
     )
 
-    disabled_context_ids: Mapped[list] = mapped_column(
+    disabled_context_ids: Mapped[list | None] = mapped_column(
         JSONB,
-        nullable=False,
+        nullable=True,
         server_default=text("'[]'::jsonb"),
         default=list,
     )
 
-    auto_include_contexts: Mapped[bool] = mapped_column(
+    auto_include_contexts: Mapped[bool | None] = mapped_column(
         Boolean,
-        nullable=False,
+        nullable=True,
         server_default=text("true"),
         default=True,
     )
@@ -213,16 +243,16 @@ class UnifiedWorkflow(Base):
     )
 
     # Completion sweep configuration
-    enable_sweep: Mapped[bool] = mapped_column(
+    enable_sweep: Mapped[bool | None] = mapped_column(
         Boolean,
-        nullable=False,
+        nullable=True,
         server_default=text("false"),
         default=False,
     )
 
-    max_sweep_iterations: Mapped[int] = mapped_column(
-        Integer,
-        nullable=False,
+    max_sweep_iterations: Mapped[int | None] = mapped_column(
+        BigInteger,
+        nullable=True,
         server_default=text("5"),
         default=5,
     )
@@ -235,25 +265,25 @@ class UnifiedWorkflow(Base):
         comment="JSON array of WorkflowStage objects for multi-stage execution",
     )
 
-    stop_on_failure: Mapped[bool] = mapped_column(
+    stop_on_failure: Mapped[bool | None] = mapped_column(
         Boolean,
-        nullable=False,
+        nullable=True,
         server_default=text("false"),
         default=False,
         comment="Whether to stop execution if a stage fails verification",
     )
 
-    approval_gate: Mapped[bool] = mapped_column(
+    approval_gate: Mapped[bool | None] = mapped_column(
         Boolean,
-        nullable=False,
+        nullable=True,
         server_default=text("false"),
         default=False,
         comment="Whether to pause for human approval before agentic phase",
     )
 
-    reflection_mode: Mapped[bool] = mapped_column(
+    reflection_mode: Mapped[bool | None] = mapped_column(
         Boolean,
-        nullable=False,
+        nullable=True,
         server_default=text("true"),
         default=True,
         comment="Whether to enable reflection mode during AI iterations",
@@ -273,9 +303,64 @@ class UnifiedWorkflow(Base):
         comment="Per-phase model/provider overrides keyed by phase name",
     )
 
+    # Fields the runner also writes. JsonText columns hold JSON as text.
+    completion_prompts_first: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=text("false"),
+        default=False,
+    )
+
+    is_favorite: Mapped[bool | None] = mapped_column(
+        Boolean,
+        nullable=True,
+        server_default=text("false"),
+        default=False,
+    )
+
+    ai_reviewed: Mapped[bool | None] = mapped_column(
+        Boolean,
+        nullable=True,
+        server_default=text("true"),
+        default=True,
+    )
+
+    strict_cwd: Mapped[bool | None] = mapped_column(
+        Boolean,
+        nullable=True,
+        server_default=text("false"),
+        default=False,
+    )
+
+    enforce_token_budget: Mapped[bool | None] = mapped_column(
+        Boolean,
+        nullable=True,
+        server_default=text("false"),
+        default=False,
+    )
+
+    flow_control_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    phase_timeouts_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    tool_tags: Mapped[list | None] = mapped_column(
+        JsonText,
+        nullable=True,
+        server_default=text("'[]'"),
+        default=list,
+    )
+
+    dependency_graph: Mapped[Any | None] = mapped_column(JsonText, nullable=True)
+
+    cost_annotations: Mapped[Any | None] = mapped_column(JsonText, nullable=True)
+
+    quality_report: Mapped[Any | None] = mapped_column(JsonText, nullable=True)
+
+    acceptance_criteria: Mapped[Any | None] = mapped_column(JsonText, nullable=True)
+
     # Provenance
     generated_by_task_run_id: Mapped[str | None] = mapped_column(
-        String(255),
+        Text,
         nullable=True,
         comment="Task run ID that generated this workflow (e.g. error-fix generator)",
     )

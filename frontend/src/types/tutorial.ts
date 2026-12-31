@@ -10,7 +10,7 @@
 
 /**
  * Tutorial display modes
- * - overlay: Full-screen modal with sidebar navigation (original mode)
+ * - overlay: The store's default mode; no component renders it today
  * - contextual: Embedded in-page tutorial with tooltips and spotlights
  * - hybrid: Combination of both modes, switching as needed
  */
@@ -92,11 +92,6 @@ export interface ValidationFeedback {
 }
 
 /**
- * Highlight types for contextual tutorials
- */
-export type HighlightType = "spotlight" | "border" | "pulse" | "arrow";
-
-/**
  * Tooltip position relative to target element
  */
 export type TooltipPosition = "top" | "bottom" | "left" | "right" | "center";
@@ -113,9 +108,6 @@ export type ValidationType = "action" | "state" | "input" | "custom";
 export interface TargetElement {
   /** CSS selector or data-tutorial-id attribute to find the element */
   selector: string;
-
-  /** Type of visual highlighting to apply */
-  highlightType: HighlightType;
 
   /** Position of the tooltip relative to the target */
   position: TooltipPosition;
@@ -161,62 +153,6 @@ export interface StepValidation {
 
   /** Optional flag to allow skipping validation */
   optional?: boolean;
-}
-
-/**
- * Tutorial trigger configuration
- * Defines when and how tutorials should be automatically started
- */
-export interface TutorialTriggers {
-  /** Auto-start on first page load */
-  automatic?: boolean;
-
-  /** Can be manually started from help menu */
-  manual?: boolean;
-
-  /** Contextual triggers based on user actions or page state */
-  contextual?: {
-    /** Event that triggers the tutorial */
-    event: string;
-
-    /** Condition function (stored as string) */
-    condition: string;
-  }[];
-}
-
-/**
- * Workflow integration configuration
- * Controls how tutorials interact with actual workflow editing
- */
-export interface WorkflowIntegration {
-  /** Allow real editing during tutorial (vs. read-only demo) */
-  enableRealEditing: boolean;
-
-  /** Pre-populate with sample data */
-  provideSampleData: boolean;
-
-  /** Validate user actions match tutorial expectations */
-  validateUserActions: boolean;
-
-  /** Optional sample data to use */
-  sampleData?: Record<string, unknown>;
-
-  /** Optional cleanup function after tutorial */
-  cleanup?: boolean;
-}
-
-/**
- * Step actions for setup and teardown
- */
-export interface StepActions {
-  /** Function to run before step is shown */
-  before?: string;
-
-  /** Function to run after step is completed */
-  after?: string;
-
-  /** Whether to automatically execute the action (for demos) */
-  autoExecute?: boolean;
 }
 
 /**
@@ -354,9 +290,6 @@ export interface TutorialStep {
   /** Optional additional details text */
   details?: string;
 
-  /** Optional keyboard shortcuts for this step */
-  shortcuts?: string[];
-
   /** Optional path to a screenshot image for this step */
   screenshot?: string;
 
@@ -393,9 +326,6 @@ export interface TutorialStep {
 
   /** Optional validation for interactive steps */
   validation?: StepValidation;
-
-  /** Optional setup/teardown actions */
-  actions?: StepActions;
 
   /** Optional action instruction string to display to user */
   action?: string;
@@ -471,12 +401,6 @@ export interface Tutorial {
 
   /** Optional target page/route for contextual tutorials */
   targetPage?: string;
-
-  /** Optional trigger configuration */
-  triggers?: TutorialTriggers;
-
-  /** Optional workflow integration settings */
-  workflowIntegration?: WorkflowIntegration;
 
   /** Optional complete automation configuration resulting from following the tutorial */
   finalProject?: Record<string, unknown>;
@@ -692,13 +616,6 @@ export function isDifficultyLevel(value: unknown): value is DifficultyLevel {
  */
 export function isTutorialMode(value: unknown): value is TutorialMode {
   return ["overlay", "contextual", "hybrid"].includes(value as string);
-}
-
-/**
- * Type guard to check if a value is a valid HighlightType
- */
-export function isHighlightType(value: unknown): value is HighlightType {
-  return ["spotlight", "border", "pulse", "arrow"].includes(value as string);
 }
 
 /**

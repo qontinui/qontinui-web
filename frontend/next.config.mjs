@@ -3,6 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import bundleAnalyzer from '@next/bundle-analyzer';
 import { resolveUpstream, rewriteDestination } from './config/backend-rewrite.mjs';
+import { PROXY_MAX_BODY_BYTES } from './config/proxy-body-limit.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -94,6 +95,9 @@ const hideDevOverlays = process.env.NEXT_PUBLIC_HIDE_DEV_OVERLAYS === '1';
 const nextConfig = {
   output: 'standalone',
   ...(hideDevOverlays ? { devIndicators: false } : {}),
+  // `next dev` refuses hot reload and error-overlay requests from a page opened
+  // at any host but localhost and those named here.
+  allowedDevOrigins: ['127.0.0.1'],
   // Inlined into the client bundle, and it wins over the same name in the
   // build's environment: a page is told the path exactly when this build's
   // rewrite below has somewhere to send it.
@@ -222,6 +226,14 @@ const nextConfig = {
         destination: 'https://qontinui.io/:path*',
         permanent: true,
       },
+      // The documentation pages described the earlier GUI automation product and
+      // were removed on 2026-12-27 (operator). Old links and search results
+      // land on the home page. Not permanent, so the address can be used again.
+      {
+        source: '/docs/:path*',
+        destination: '/',
+        permanent: false,
+      },
       // Phase 4B: /runners/fleet was folded into /runners (single page,
       // tabbed Online + Sessions + Auth Tokens).
       {
@@ -349,10 +361,16 @@ const nextConfig = {
       // docs/composed-cloud-build.md.
     ]
   },
-  eslint: {
-    // Warning: This allows production builds to successfully complete even if
-    // your project has ESLint errors.
-    ignoreDuringBuilds: true,
+  // `next dev` would otherwise write an untracked AGENTS.md here, leaving every
+  // checkout that runs it dirty. A `next build` that an agent runs would fail
+  // once, with an upgrade prompt, when this Next version has a known advisory.
+  // Upgrades of this app go through a plan and the npm audit gate.
+  agentRules: false,
+  experimental: {
+    agentUpgrade: false,
+    // Next.js cuts a longer /api request body to 10 MB by default, without an
+    // error. See config/proxy-body-limit.mjs.
+    proxyClientMaxBodySize: PROXY_MAX_BODY_BYTES,
   },
   typescript: {
     // Warning: This allows production builds to successfully complete even if

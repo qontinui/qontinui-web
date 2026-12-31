@@ -183,7 +183,7 @@ class VersionRead(VersionBase):
 class InstallRequest(BaseModel):
     """Schema for installing a package to a project."""
 
-    package_id: int = Field(..., description="Package ID to install")
+    project_id: UUID = Field(..., description="Project to install the package into")
     version_id: int | None = Field(
         None, description="Specific version ID (optional, defaults to latest)"
     )
@@ -195,7 +195,7 @@ class InstallResponse(BaseModel):
     id: int
     package_id: int
     version_id: int
-    project_id: int
+    project_id: UUID
     status: str
     installed_at: IsoDatetime
     package_name: str
@@ -207,7 +207,7 @@ class InstallResponse(BaseModel):
 class UninstallRequest(BaseModel):
     """Schema for uninstalling a package."""
 
-    package_id: int = Field(..., description="Package ID to uninstall")
+    project_id: UUID = Field(..., description="Project to uninstall the package from")
 
 
 # ===== Rating Schemas =====

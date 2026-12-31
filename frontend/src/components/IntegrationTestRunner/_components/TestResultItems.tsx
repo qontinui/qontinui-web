@@ -1,4 +1,3 @@
-import React from "react";
 import type { TestResult, AssertionResult } from "@/lib/runner-client";
 
 function AssertionResultItem({ assertion }: { assertion: AssertionResult }) {

@@ -5,7 +5,7 @@
  * grouped by workflow with clickable links to navigate to problematic workflows.
  */
 
-import React, { useMemo } from "react";
+import { useMemo } from "react";
 import {
   Dialog,
   DialogContent,

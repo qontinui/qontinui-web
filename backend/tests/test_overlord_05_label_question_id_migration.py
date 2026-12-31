@@ -43,6 +43,7 @@ from tests._alembic_harness import (
     column_comment,
     column_info,
     comment_body_from_source,
+    constraint_state,
     declared_parent_revision_id,
     ephemeral_database,
     index_definition,
@@ -279,20 +280,6 @@ def _relayed(tid: uuid.UUID, qid: uuid.UUID | None) -> dict[str, object]:
     }
 
 
-def _constraint_count(engine: Engine) -> int:
-    count = scalar(
-        engine,
-        """
-            SELECT count(*) FROM pg_constraint
-             WHERE conname = :name
-               AND conrelid = 'coord.overlord_interventions'::regclass
-            """,
-        name=_CHECK,
-    )
-    assert isinstance(count, int), f"pg_constraint count was {count!r}, not an int"
-    return count
-
-
 def _assert_present(engine: Engine) -> None:
     info = column_info(engine, _TABLE, _COLUMN)
     assert info is not None, "label_question_id missing after upgrade"
@@ -301,7 +288,7 @@ def _assert_present(engine: Engine) -> None:
     assert is_nullable == "YES"
     assert default is None, default
     assert column_comment(engine, _TABLE, _COLUMN) == _expected_comment()
-    assert _constraint_count(engine) == 1
+    assert constraint_state(engine, _TABLE, _CHECK) is not None
     valid, unique, predicate = index_state(engine, _INDEX)
     assert valid and unique, (valid, unique)
     assert predicate == "(label_question_id IS NOT NULL)", predicate
@@ -310,7 +297,7 @@ def _assert_present(engine: Engine) -> None:
 
 def _assert_absent(engine: Engine) -> None:
     assert column_info(engine, _TABLE, _COLUMN) is None
-    assert _constraint_count(engine) == 0
+    assert constraint_state(engine, _TABLE, _CHECK) is None
     assert not index_exists(engine, _INDEX)
 
 

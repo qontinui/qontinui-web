@@ -109,8 +109,9 @@ SPEC_FRONT_END_PLAN: Final = "2026-10-09-spec-front-end-of-the-software-factory"
 JUNK_ROW_PLAN: Final = (
     "2026-09-12-plan-library-has-no-delete-so-a-junk-row-is-permanent"
 )
-#: Owns the plan-library edge retract/correct verbs (qontinui-web #1459).
-EDGE_CORRECTION_PLAN: Final = (
+#: Owns the plan-library edge RETRACT verb (its Phase 5); the correct verb is
+#: ``PUT /plan-library/edges/{edge_id}``.
+EDGE_RETRACTION_PLAN: Final = (
     "2026-09-20-a-recorded-delivery-scope-is-permanent-so-a-mis-declared-"
     "phase-is-uncorrectable"
 )
@@ -205,6 +206,8 @@ STORES: Final[dict[str, Store]] = {
         states=("never_held", "held", "released"),
         terminal=("held", "released"),
     ),
+    # A plan-library provenance edge. Nothing automatic moves it.
+    "plan_library_edges": Store(states=("live",), terminal=("live",)),
     # A plan-library follow-up's closure state (plan
     # 2026-10-10-small-followups-are-recorded-but-nothing-burns-them-down D1).
     # ``open`` and ``fixing`` are not terminal: the reconcile moves ``fixing``
@@ -233,10 +236,10 @@ STORES: Final[dict[str, Store]] = {
         states=("pending", "labelled"),
         terminal=("pending", "labelled"),
     ),
-    # An overview record (a page, an estimate, a milestone, a file, a phase's
-    # progress). Nothing automatic moves either state: a live record rests
-    # until somebody edits it, and a deleted one is gone from its table, with
-    # its last full read shape kept in ``overview.change_log.before``.
+    # An overview record (a page, an estimate, a file). Nothing automatic
+    # moves either state: a live record rests until somebody edits it, and a
+    # deleted one is gone from its table, with its last full read shape kept
+    # in ``overview.change_log.before``.
     "overview_records": Store(
         states=("live", "deleted"),
         terminal=("live", "deleted"),
@@ -344,6 +347,10 @@ _FOLLOWUP_RESOLUTION_VERB = Verb(
     verb=_FOLLOWUP_RESOLUTION,
     admits=("open", "fixing", "fixed", "already_fixed", "dismissed"),
 )
+#: An edge's claim (relation, target, note) is corrected in place, the replaced
+#: claim kept on the row (``corrected_replaced``).
+_EDGE = f"{_V1}/plan-library/edges/{{edge_id}}"
+_EDGE_CORRECT_VERB = Verb(verb=f"PUT {_EDGE}", admits=("live",))
 _MEMORY_DELETE = f"DELETE {_V1}/memory/records/{{memory_id}}"
 _IMAGE_ASSETS = f"{_V1}/image-assets"
 _SLOT_CANDIDATES = f"{_IMAGE_ASSETS}/slot-candidates"
@@ -508,32 +515,42 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
             ),
         ),
     ),
+    # A wrong relation, target or note is corrected in place; an edge that
+    # should not exist at all still has no verb, and neither has a follow-up
+    # whose own facts tie it to that relation (retract and re-post is the fix).
     ("POST", f"{_V1}/plan-library/{{artifact_id}}/edges"): Evidence(
         closed_fields=("relation", "size_class"),
-        correction=Gap(
-            tracked_by=EDGE_CORRECTION_PLAN,
-            what=(
-                "a recorded provenance edge (e.g. a wrong relation — "
-                "'supersedes' where 'spawned_followup' or 'depends_on' was "
-                "meant) cannot be retracted or corrected on main; the "
-                "PUT/DELETE /plan-library/edges/{edge_id} verbs are "
-                "qontinui-web #1459. Read GET /plan-library/vocabulary BEFORE "
-                "writing"
+        store="plan_library_edges",
+        correction=_EDGE_CORRECT_VERB,
+        aspects=(
+            (
+                "an edge that should not exist, or a follow-up of the wrong relation",
+                Gap(
+                    tracked_by=EDGE_RETRACTION_PLAN,
+                    what=(
+                        "a provenance edge that should never have been recorded "
+                        "cannot be retracted, and a spawned_followup carrying "
+                        "anchors, a size class or a closure cannot be corrected "
+                        "to another relation. Read GET /plan-library/vocabulary BEFORE "
+                        "writing"
+                    ),
+                ),
             ),
         ),
     ),
-    ("PATCH", f"{_V1}/plan-library/edges/{{edge_id}}"): Evidence(
+    # Re-claiming for a different artifact stays a 409 here (silently
+    # re-pointing would erase the first claim); the PUT corrects a wrong claim
+    # and records the one it replaced.
+    ("PATCH", _EDGE): Evidence(
         closed_fields=(),
-        correction=Gap(
-            tracked_by=EDGE_CORRECTION_PLAN,
-            what=(
-                "a claim on an open spawned_followup: re-claiming to a "
-                "different artifact is a 409 by design (silently re-pointing "
-                "would erase the first claim), and no verb retracts a wrong "
-                "claim on main; the edge correct/retract verbs are "
-                "qontinui-web #1459"
-            ),
-        ),
+        store="plan_library_edges",
+        correction=_EDGE_CORRECT_VERB,
+    ),
+    # A wrong correction is corrected by another; each keeps the one before it.
+    ("PUT", _EDGE): Evidence(
+        closed_fields=("relation",),
+        store="plan_library_edges",
+        correction=_EDGE_CORRECT_VERB,
     ),
     ("PUT", f"{_V1}/plan-library/edges/{{edge_id}}/anchors"): Evidence(
         closed_fields=("size_class", "size_class_source"),
@@ -968,25 +985,13 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
         deletion=Gap(
             tracked_by=EVIDENCE_POSTURE_PLAN,
             what=(
-                "a wrongly deleted estimate's recorded progress and ids. The "
-                "change log keeps the whole graph, so a re-create restores the "
-                "plan, but its phases get new ids: the phase_progress recorded "
-                "against the old ones and the milestones it detached do not "
-                "come back"
+                "a wrongly deleted estimate's ids, and what earlier typed "
+                "progress left stored against its phases. The change log keeps "
+                "the plan's whole graph, so a re-create restores the plan, but "
+                "its phases get new ids: the old rows' progress columns go "
+                "with them, in no log, and a stored milestone that named one "
+                "stays untied"
             ),
-        ),
-    ),
-    **_overview_record_rows(
-        f"{_OVERVIEW}/milestones",
-        create=("kind", "status"),
-        update=("kind", "status"),
-        deletion=None,
-    ),
-    ("PATCH", f"{_OVERVIEW}/phase-progress/{{record_id}}"): Evidence(
-        closed_fields=("gate_status",),
-        store="overview_records",
-        correction=Verb(
-            verb=f"PATCH {_OVERVIEW}/phase-progress/{{record_id}}", admits=("live",)
         ),
     ),
     ("POST", f"{_OVERVIEW}/files"): Evidence(
@@ -1450,6 +1455,7 @@ def device_jwt_admitting_dependencies() -> frozenset[Callable[..., Any]]:
             deps.get_authenticated_device,
             deps.get_authenticated_device_user,
             deps.get_audit_actor_principal,
+            deps.get_audit_actor_context,
             deps.get_audit_actor_user,
             deps.get_audit_actor_user_id,
             deps.get_audit_actor_user_optional,

@@ -318,7 +318,8 @@ function Objectives({
 }
 
 export default function OverviewObjectivesPage() {
-  const { projectId, hold, tenantsError, viewerId } = useOverviewProject();
+  const { projectId, hold, tenantsError, unresolved, viewerId } =
+    useOverviewProject();
   // The served permission for the project on screen — never `isCoordAdmin`.
   const canEdit = useCanEdit("intent_documents");
   const { objectives } = useObjectives(projectId, hold);
@@ -345,7 +346,7 @@ export default function OverviewObjectivesPage() {
   if (tenantsError) {
     return (
       <LoadFailure
-        what="the list of projects"
+        what={unresolved}
         message={tenantsError}
         uiBridgeId="overview.objectives.tenants.error"
       />

@@ -147,8 +147,9 @@ async def update_user_me(
     # SELF-SERVICE: gated on ``get_current_active_user_async`` — any
     # authenticated user. ``update_user_self`` applies fastapi-users'
     # ``create_update_dict()``, which drops ``is_superuser`` / ``is_active`` /
-    # ``is_verified``. It previously shared the permissive helper with the
-    # superuser writer below, which let any caller self-promote via
+    # ``is_verified``, and ``UserUpdate`` drops ``email`` and ``username``. It
+    # previously shared the permissive helper with the superuser writer below,
+    # which let any caller self-promote via
     # ``PUT /api/v1/users/me {"is_superuser": true}``. Plan:
     # 2026-07-29-web-put-users-me-self-privilege-escalation.
     user = await update_user_self(db, current_user, user_update)
@@ -287,7 +288,39 @@ async def update_user_by_id(
     return user
 
 
-@router.delete("/{user_id}")
+@router.delete(
+    "/{user_id}",
+    responses={
+        409: {
+            "description": (
+                "Rows in another table still depend on the user; nothing was removed"
+            ),
+            "content": {
+                "application/json": {
+                    "example": {
+                        "error": "CONFLICT",
+                        "message": (
+                            "User was not deleted: rows in organizations "
+                            "still depend on it. Nothing was removed."
+                        ),
+                        "refusal": {
+                            "code": "conflict",
+                            "detail": (
+                                "User was not deleted: rows in organizations "
+                                "still depend on it. Nothing was removed."
+                            ),
+                            "discriminator": "delete_blocked_by_dependents",
+                            "glossary_terms": [],
+                            "next_action": {"kind": "fix_request"},
+                            "observed_at": "2026-01-01T12:00:00+00:00",
+                            "source": "web_backend",
+                        },
+                    }
+                }
+            },
+        },
+    },
+)
 async def delete_user_by_id(
     *,
     db: AsyncSession = Depends(get_async_db),

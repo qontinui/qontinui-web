@@ -5,7 +5,6 @@
  * inline editing, and context menu.
  */
 
-import React from "react";
 import {
   ChevronRight,
   ChevronDown,

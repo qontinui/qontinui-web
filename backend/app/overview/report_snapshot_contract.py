@@ -121,9 +121,6 @@ from app.services.text_scan import (
     normalize_for_scan,
 )
 
-#: The one schema id this contract describes.
-REPORT_SNAPSHOT_SCHEMA: Final = "report-snapshot/v1"
-
 #: The version of THIS contract and its scanners. A snapshot stores the
 #: version it was validated under; a read validates again any snapshot stored
 #: under another. BUMP IT on any change to the key set, a cap, a cross-field

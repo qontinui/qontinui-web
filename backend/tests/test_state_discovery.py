@@ -254,12 +254,10 @@ async def test_discover_states_with_input_events(async_db_session):
     await async_db_session.refresh(screenshot_0)
 
     # Input event at t=1 (within state 0)
-    # Note: AutomationInputEvent uses naive timestamps (part of partition key)
-    naive_base_time = base_time.replace(tzinfo=None)
     input_event = AutomationInputEvent(
         session_id=session.id,
         event_type=InputEventType.MOUSE_CLICKED,
-        timestamp=naive_base_time + timedelta(seconds=1),
+        timestamp=base_time + timedelta(seconds=1),
         mouse_x=100,
         mouse_y=200,
         mouse_button="left",

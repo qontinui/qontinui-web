@@ -2,8 +2,8 @@
  * An element id may contain a `/`. Next decodes each catch-all segment, so
  * such an id reaches the route as ONE segment holding a `/`; the route must
  * neither split it nor refuse it, and must hand the SDK the segments as they
- * came: from ui-bridge#768 on, the SDK's adapter encodes them itself. The SDK
- * is mocked here, so these tests say nothing about the installed release.
+ * came: the SDK's adapter encodes them itself. The SDK is mocked here;
+ * `route.real-sdk.test.ts` covers the installed release.
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";

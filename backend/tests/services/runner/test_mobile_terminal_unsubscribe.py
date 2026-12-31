@@ -53,8 +53,7 @@ def _make_manager() -> tuple[RunnerWebSocketManager, MagicMock]:
 
     pubsub = MagicMock()
     pubsub.subscribe = AsyncMock()
-    pubsub.unsubscribe = AsyncMock()
-    pubsub.close = AsyncMock()
+    pubsub.aclose = AsyncMock()
 
     async def _listen():  # pragma: no cover - the mobile listener idles here
         if False:
@@ -63,7 +62,7 @@ def _make_manager() -> tuple[RunnerWebSocketManager, MagicMock]:
     pubsub.listen = MagicMock(side_effect=_listen)
     redis.pubsub = MagicMock(return_value=pubsub)
 
-    return RunnerWebSocketManager(redis), redis
+    return RunnerWebSocketManager(redis, redis), redis
 
 
 def _live_runner_ws() -> MagicMock:

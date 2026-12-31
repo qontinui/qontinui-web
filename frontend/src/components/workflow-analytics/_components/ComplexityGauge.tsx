@@ -1,4 +1,3 @@
-import React from "react";
 import { RadialBarChart, RadialBar, ResponsiveContainer } from "recharts";
 import { getComplexityColor } from "../workflow-metrics-panel-utils";
 

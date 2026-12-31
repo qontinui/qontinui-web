@@ -20,7 +20,7 @@
  * - Monitor filter (all monitors vs only monitors with elements)
  */
 
-import React, { useState } from "react";
+import { useState } from "react";
 import { useMonitorCanvas } from "./useMonitorCanvas";
 import { MonitorFilter } from "./MonitorFilter";
 import { cn } from "@/lib/utils";
@@ -63,6 +63,7 @@ export function ActiveStatesCanvas({
   // Compute which monitors have elements (needed by useMonitorCanvas)
   const monitorsWithElements = useMonitorsWithElements(
     states,
+    monitors,
     mode,
     activeStateIds
   );

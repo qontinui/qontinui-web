@@ -496,6 +496,12 @@ async def _job_clipboard_cleanup() -> Any:
     return await cleanup_expired_clipboard()
 
 
+async def _job_project_proposal_notice() -> Any:
+    from app.services.project_proposal_notice import notify_team_of_waiting_proposals
+
+    return await notify_team_of_waiting_proposals()
+
+
 async def _job_client_telemetry_prune() -> Any:
     from app.services.client_telemetry_store import run_client_telemetry_prune
 
@@ -514,6 +520,12 @@ async def _job_saved_session_lists_cleanup() -> Any:
     )
 
     return await cleanup_expired_saved_session_lists()
+
+
+async def _job_pair_code_sweep() -> Any:
+    from app.jobs.pair_code_sweep import run_pair_code_sweep
+
+    return await run_pair_code_sweep()
 
 
 async def _job_render_log_retention() -> Any:
@@ -546,6 +558,12 @@ async def _job_followup_reconcile() -> Any:
     from app.jobs.followup_reconcile import run_followup_reconcile
 
     return await run_followup_reconcile()
+
+
+async def _job_runner_release_verify() -> Any:
+    from app.services.runner_releases import refresh_verified_releases
+
+    return await refresh_verified_releases()
 
 
 async def _job_spend_collect() -> Any:
@@ -732,6 +750,28 @@ def install_default_tasks(service: SchedulerService) -> None:
                 run_at_boot=True,
             )
         )
+    # Verify the runner's releases for the download page and the updater
+    # manifest (app.services.runner_releases). The advisory lock this scheduler
+    # takes per task is what keeps it to one verifying worker. Its results live
+    # in Redis, so without Redis there is nothing to run. Usually one GitHub
+    # call; a release not seen before is downloaded and hashed (~140 MB each,
+    # up to six on an empty Redis), hence the timeout. Kill switch:
+    # QONTINUI_SCHEDULER_RUNNER_RELEASE_VERIFY_ENABLED=0, which freezes the
+    # served release at the last verified one. Not in development (the literal
+    # value; production reports "staging"): a dev or CI boot must not download
+    # installers, so there the download page says no release was checked yet.
+    if settings.REDIS_ENABLED and settings.ENVIRONMENT != "development":
+        from app.services.runner_releases import REFRESH_INTERVAL_SECONDS
+
+        service.register(
+            ScheduledTask(
+                name="runner_release_verify",
+                coro=_job_runner_release_verify,
+                interval_seconds=REFRESH_INTERVAL_SECONDS,
+                timeout_seconds=1800.0,
+                run_at_boot=True,
+            )
+        )
     service.register(
         ScheduledTask(
             name="clipboard_cleanup",
@@ -757,6 +797,17 @@ def install_default_tasks(service: SchedulerService) -> None:
         ScheduledTask(
             name="saved_session_lists_cleanup",
             coro=_job_saved_session_lists_cleanup,
+            interval_seconds=3600.0,
+            run_at_boot=True,
+        )
+    )
+
+    # Pair codes that expired unredeemed. Hourly + at boot like the other
+    # cleanups; the sweep itself keeps each one a day past its expiry.
+    service.register(
+        ScheduledTask(
+            name="pair_code_sweep",
+            coro=_job_pair_code_sweep,
             interval_seconds=3600.0,
             run_at_boot=True,
         )
@@ -824,6 +875,21 @@ def install_default_tasks(service: SchedulerService) -> None:
             name="followup_reconcile",
             coro=_job_followup_reconcile,
             interval_seconds=900.0,
+            run_at_boot=True,
+        )
+    )
+
+    # Project proposals from the public sign-up page whose own email to the team
+    # did not go out (the send failed, the hourly bound was reached, or the
+    # process ended first): one email with all of them, at most once an hour.
+    # At :42 so it shares no tick with the sweeps above. run_at_boot because
+    # this backend redeploys more often than some cadences fire. Kill switch:
+    # QONTINUI_SCHEDULER_PROJECT_PROPOSAL_NOTICE_ENABLED=0.
+    service.register(
+        ScheduledTask(
+            name="project_proposal_notice",
+            coro=_job_project_proposal_notice,
+            cron="42 * * * *",
             run_at_boot=True,
         )
     )

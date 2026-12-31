@@ -97,6 +97,25 @@ async function fillNonDeviceRequirements(
   await user.type(screen.getByTestId("coord-spawn-initial-prompt"), "go");
 }
 
+/** Put a device id in the manual input the way an operator does: paste it.
+ *
+ *  Typing it costs one event and one render of the whole modal PER CHARACTER,
+ *  36 of them for a uuid, and more than half the cases here put one in place.
+ *  The case that is about keystrokes ("does not preserve surrounding
+ *  whitespace while typing") still types.
+ *
+ *  Checks that the id landed: a blank device is a valid, automatic spawn, so a
+ *  paste that did nothing would leave several cases green. */
+async function pasteDeviceId(
+  user: ReturnType<typeof userEvent.setup>,
+  input: HTMLElement,
+  id: string
+) {
+  await user.click(input);
+  await user.paste(id);
+  expect((input as HTMLInputElement).value).toBe(id);
+}
+
 function rosterOf(devices: unknown[]) {
   return {
     ok: true,
@@ -364,7 +383,7 @@ describe("SpawnModal manual device entry", () => {
 
     // ...and the guard is the ONLY thing holding it: a valid id releases it.
     await user.clear(input);
-    await user.type(input, DEVICE);
+    await pasteDeviceId(user, input, DEVICE);
     expect(screen.queryByTestId("coord-spawn-device-invalid")).toBeNull();
     expect(submit.disabled).toBe(false);
   });
@@ -379,13 +398,13 @@ describe("SpawnModal manual device entry", () => {
     )) as HTMLInputElement;
 
     // Hyphenated.
-    await user.type(input, DEVICE);
+    await pasteDeviceId(user, input, DEVICE);
     expect(screen.queryByTestId("coord-spawn-device-invalid")).toBeNull();
 
     // Simple 32-hex — coord's Uuid deserializer accepts it, so a
     // hyphens-only guard would reject input coord would happily take.
     await user.clear(input);
-    await user.type(input, DEVICE.replace(/-/g, ""));
+    await pasteDeviceId(user, input, DEVICE.replace(/-/g, ""));
     expect(screen.queryByTestId("coord-spawn-device-invalid")).toBeNull();
   });
 
@@ -429,7 +448,7 @@ describe("SpawnModal unanchored spawn", () => {
     ) as HTMLButtonElement;
     expect(submit.disabled).toBe(true);
 
-    await user.type(input, DEVICE);
+    await pasteDeviceId(user, input, DEVICE);
     await fillNonDeviceRequirements(user);
 
     // The whole point of Phase 1: no plan slug, no phase and no intent were
@@ -496,12 +515,12 @@ const ACCOUNTS = [
 ];
 
 /** Render with an empty device roster (so the manual input is armed) and
- *  type a valid device id, which is what makes the account section live. */
+ *  paste a valid device id, which is what makes the account section live. */
 async function renderWithDevice(user: ReturnType<typeof userEvent.setup>) {
   fetchMock.mockResolvedValue(rosterOf([]));
   renderModal();
   const input = await screen.findByTestId("coord-spawn-device-input");
-  await user.type(input, DEVICE);
+  await pasteDeviceId(user, input, DEVICE);
   return input;
 }
 
@@ -839,7 +858,7 @@ describe("SpawnModal account pin", () => {
     ).toMatch(/\.claude-gmail/);
 
     await user.clear(input);
-    await user.type(input, "00000000-0000-0000-0000-deadbeefcafe");
+    await pasteDeviceId(user, input, "00000000-0000-0000-0000-deadbeefcafe");
 
     expect(
       screen.getByTestId("coord-spawn-account-select").textContent
@@ -997,7 +1016,11 @@ describe("SpawnModal body guard", () => {
       "coord-spawn-submit"
     ) as HTMLButtonElement;
     // Fill everything coord actually requires; the prompt is already seeded.
-    await user.type(screen.getByTestId("coord-spawn-device-input"), DEVICE);
+    await pasteDeviceId(
+      user,
+      screen.getByTestId("coord-spawn-device-input"),
+      DEVICE
+    );
     await user.click(screen.getByTestId("coord-spawn-repo-qontinui-web"));
     expect(submit.disabled).toBe(true);
 
@@ -1103,7 +1126,7 @@ describe("SpawnModal body guard", () => {
     const submit = screen.getByTestId(
       "coord-spawn-submit"
     ) as HTMLButtonElement;
-    await user.type(input, DEVICE);
+    await pasteDeviceId(user, input, DEVICE);
     await fillNonDeviceRequirements(user);
     // No acknowledgement exists, so none can be required.
     expect(submit.disabled).toBe(false);

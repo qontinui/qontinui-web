@@ -68,8 +68,9 @@ from app.core.evidence_posture import (
 #: row. The seven at landing (2026-09-30):
 #:
 #: * ``POST /plan-library`` [kind] — the junk-row plan's soft-delete (#1545);
-#: * ``POST /plan-library/{artifact_id}/edges`` — the edge verbs (#1459);
-#: * ``PATCH /plan-library/edges/{edge_id}`` — the edge verbs (#1459);
+#: * ``POST /plan-library/{artifact_id}/edges`` — the edge RETRACT verb;
+#: * ``PATCH /plan-library/edges/{edge_id}`` — CLOSED (2026-12-27) by the correct
+#:   verb, ``PUT /plan-library/edges/{edge_id}``;
 #: * ``POST /session-repository`` [identity] — this plan;
 #: * ``POST /testing/runs``, ``…/deficiencies``, ``…/screenshots`` — this plan
 #:   (all three REMOVED with the route, plan
@@ -100,8 +101,9 @@ from app.core.evidence_posture import (
 #:   narrative's earlier versions and every snapshot's document, which cascade
 #:   with the report while the change log keeps neither, owned by that plan.
 #:
-#: Then -3 when the testing-runs store and its three Gaps were deleted.
-GAP_COUNT_PIN = 13
+#: Then -3 when the testing-runs store and its three Gaps were deleted, and -1
+#: when the plan-library edge gained its correct verb (retraction is still owed).
+GAP_COUNT_PIN = 12
 
 #: The number of declared closed fields whose schema serves no ``enum``.
 #: Same ratchet rules. At landing: ``POST /events/workflow`` ``event_type``;
@@ -169,6 +171,16 @@ def test_the_population_is_not_vacuous(
     # get_overview_access -> get_overview_principal).
     assert ("POST", "/api/v1/overview/files") in population
     assert len(population) >= 24, sorted(population)
+
+
+def test_the_plan_library_upsert_is_admitted_through_the_claims_dependency(
+    population: dict[tuple[str, str], frozenset[str]],
+) -> None:
+    """``POST /plan-library`` reads the device claims (its tenant axis) via
+    ``get_audit_actor_context``. That dependency must be in the admitting set,
+    or the upsert silently drops out of the population and loses its row."""
+    admitted_by = population.get(("POST", "/api/v1/plan-library"), frozenset())
+    assert "get_audit_actor_context" in admitted_by, sorted(admitted_by)
 
 
 def test_the_walk_recurses_through_a_wrapper_dependency() -> None:
@@ -360,6 +372,10 @@ _NOT_A_ROUTE_DEPENDENCY: dict[str, str] = {
     "app.api.v1.endpoints.devices.pending_redeem": (
         "a GET route (the runner's pending-redeem poll) — no write METHOD, so "
         "never in the population"
+    ),
+    "app.api.deps._resolve_actor_context": (
+        "the claims-carrying plain coroutine _resolve_actor_principal and "
+        "get_audit_actor_context delegate to; never a Depends()"
     ),
     "app.api.v1.endpoints.devices_ws.websocket_device_unified_endpoint": (
         "a WebSocket endpoint — no write METHOD, so never in the population"

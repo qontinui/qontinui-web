@@ -198,7 +198,6 @@ vi.mock(
       ],
       isRouteActive: () => false,
       handleNavigation: vi.fn(),
-      handleDocs: vi.fn(),
     }),
   })
 );

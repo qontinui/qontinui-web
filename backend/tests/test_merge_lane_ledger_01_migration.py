@@ -203,7 +203,7 @@ _TENANT = uuid.UUID("7c2e9a41-3b85-4d16-a0f7-58e1c4d9b263")
 
 _needs_pg = pytest.mark.skipif(
     not can_connect(admin_database_url()),
-    reason="test Postgres unreachable (set DATABASE_URL to a dev Postgres)",
+    reason="test Postgres unreachable (set QONTINUI_TEST_PG_DSN to a throwaway Postgres)",
 )
 
 

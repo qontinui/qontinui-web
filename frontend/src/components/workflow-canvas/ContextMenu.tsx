@@ -18,7 +18,7 @@
 
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { icons } from "./context-menu-icons";
 import { useContextMenu } from "./_hooks/use-context-menu";
 import type { ContextMenuItem, ContextMenuProps } from "./context-menu-types";

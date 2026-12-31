@@ -129,7 +129,7 @@ type NextContext = { params: Promise<{ path: string[] }> };
 /** An SDK route handler, as `createNextRouteHandlers` returns them. */
 type RouteHandler = (
   req: NextRequest,
-  ctx: { params: Record<string, string> }
+  ctx: { params: { path: string[] } }
 ) => Promise<Response>;
 
 type RelayMethod = "GET" | "POST" | "PUT" | "DELETE";
@@ -411,10 +411,8 @@ async function forwardToRelay(
     : bodyPreserved;
 
   const response = await handler(forwardRequest, {
-    // Handed over as they came: from ui-bridge#768 on, the SDK encodes the
-    // segments itself. Older releases join them raw, so there an id holding a
-    // `/` still gets the SDK's own 404; they also type the value as a string.
-    params: { path: segments as unknown as string },
+    // Handed over as they came: the SDK encodes the segments itself.
+    params: { path: segments },
   });
 
   // Relay-bus health surfacing (friction-2): the SDK's `/health` returns

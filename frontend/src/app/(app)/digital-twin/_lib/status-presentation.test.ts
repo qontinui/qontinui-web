@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { UNKNOWN_AMBER } from "@/components/console/statusRow";
 import { manifest } from "./resolve";
 import {
-  RESTRICTED_COUNT_MEANING,
   STATUS_STYLES,
   formatAgeWhenRead,
   formatRatio,
@@ -13,6 +12,7 @@ import {
   presentStatus,
   readingAge,
 } from "./status-presentation";
+import { operatorWords } from "./words/operator";
 
 describe("presentStatus", () => {
   it("sends a row to Ask the Twin only when Ask the Twin can call its tool", () => {
@@ -74,6 +74,12 @@ describe("presentStatus", () => {
       STATUS_STYLES.implemented
     );
   });
+
+  it("says a blind observer may have failed to read its source, not only that it is off", () => {
+    expect(presentStatus({ cellStatus: "blind" }).meaning).toBe(
+      "Observer answered but could not determine the state: disabled, unconfigured, out of date, or unable to read or judge its source."
+    );
+  });
 });
 
 describe("presentStatus — a partial or an error says which of its two answers the row's is", () => {
@@ -92,7 +98,7 @@ describe("presentStatus — a partial or an error says which of its two answers 
       metrics: metrics(0.6),
     });
     expect(graded.meaning).toBe(
-      "Coord's live probe found this observer answering, but with some dimensions unconfigured (coverage below 100%)."
+      "Coord's live probe found this observer answering, but from an incomplete or older reading (coverage below 100%)."
     );
     expect(graded.label).toBe("Partial");
     expect(graded.dot).toBe(STATUS_STYLES.partial.dot);
@@ -320,7 +326,9 @@ describe("STATUS_STYLES.restricted", () => {
   });
 
   it("gives the gauge's restricted count a plural tooltip", () => {
-    expect(RESTRICTED_COUNT_MEANING).toContain("these sub-spaces");
+    expect(operatorWords.matrix.restrictedMeaning).toContain(
+      "these sub-spaces"
+    );
   });
 });
 

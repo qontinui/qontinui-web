@@ -4,7 +4,6 @@
  * Grid of predefined icons for folder customization.
  */
 
-import React from "react";
 import { Folder, X } from "lucide-react";
 import { Button } from "../../ui/button";
 import { FOLDER_ICONS } from "../folder-tree-utils";

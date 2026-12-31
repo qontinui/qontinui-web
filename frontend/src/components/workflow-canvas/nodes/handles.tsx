@@ -5,7 +5,6 @@
  * Handles represent connection points where edges can attach to nodes.
  */
 
-import React from "react";
 import { Handle, Position, HandleProps } from "@xyflow/react";
 import { ActionType } from "@/lib/action-schema/action-types";
 

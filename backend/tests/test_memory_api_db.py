@@ -5,9 +5,8 @@ uses (``qontinui_test``, see ``tests/conftest.py``). Requires the
 pgvector extension — the ``coord.memory_records`` substrate is
 vector-typed by design (its migration hard-requires pgvector >= 0.5.0).
 When Postgres is unreachable or pgvector is unavailable, this module
-SKIPS (same graceful-degrade posture as conftest's vector-table
-handling); the pure-logic suites (rrf/redaction/auth/validation) still
-run everywhere.
+skips locally and FAILS in CI (``conftest.pgvector_test_engine``); the
+pure-logic suites (rrf/redaction/auth/validation) still run everywhere.
 
 The schema is created directly from test DDL mirroring the
 ``coord_memory_records`` migration (minus the FK to ``coord.tenants``,
@@ -49,20 +48,19 @@ from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
-    create_async_engine,
 )
-from sqlalchemy.pool import NullPool
 
 from app.api.deps import get_async_db
-from app.api.v1.endpoints.memory import MemoryPrincipal, get_memory_tenant, router
+from app.api.v1.endpoints.memory import get_memory_tenant, router
 from app.schemas.memory import (
     DEFAULT_QUERY_LIMIT,
     MAX_QUERY_LIMIT,
     RECENT_TITLES_SAMPLE,
 )
 from app.services import memory_store as store
+from app.services.memory_principal import MemoryPrincipal
 from app.services.memory_vectors import EMBEDDING_DIM, EMBEDDING_MODEL_TAG
-from tests.conftest import TEST_DATABASE_URL
+from tests.conftest import pgvector_test_engine
 
 # ---------------------------------------------------------------------------
 # Deterministic stub embedder standing in for the CLIENT's model — hashed
@@ -422,22 +420,10 @@ def _scalar(engine: AsyncEngine, sql: str, **params: Any) -> Any:
 
 
 @pytest.fixture(scope="module")
-def memory_engine() -> Generator[AsyncEngine, None, None]:
-    engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool, echo=False)
-    try:
-        _exec(engine, ["SELECT 1"])
-    except Exception as exc:  # pragma: no cover — infra-dependent
-        asyncio.run(engine.dispose())
-        pytest.skip(f"test PostgreSQL unavailable: {exc}")
-    try:
-        _exec(engine, ["CREATE EXTENSION IF NOT EXISTS vector"])
-    except Exception as exc:  # pragma: no cover — infra-dependent
-        asyncio.run(engine.dispose())
-        pytest.skip(f"pgvector unavailable in test PostgreSQL: {exc}")
-
-    _exec(engine, _SETUP_SQL)
-    yield engine
-    asyncio.run(engine.dispose())
+def memory_engine(
+    request: pytest.FixtureRequest,
+) -> Generator[AsyncEngine, None, None]:
+    yield from pgvector_test_engine(request, _SETUP_SQL)
 
 
 @pytest.fixture()
@@ -462,7 +448,7 @@ def db(memory_engine: AsyncEngine) -> Generator[AsyncEngine, None, None]:
 #: ``MemoryClient``, so a principal with no provenance makes every one of
 #: them write NULLs and assert nothing about the seam this change exists to
 #: create — the three ``user_id=principal.user_id, device_id=...`` arguments
-#: in ``endpoints/memory.py`` could be deleted outright and the whole suite
+#: in the write and supersede paths could be deleted outright and the whole suite
 #: would stay green. A real pair here is what lets
 #: ``TestProvenanceReachesTheRowThroughTheEndpoint`` below fail when they are.
 _FIXTURE_USER_ID = UUID("11111111-1111-4111-8111-111111111111")
@@ -1410,6 +1396,50 @@ class TestStorageEffects:
         assert password not in stored
         assert "[REDACTED:url_userinfo]" in stored
         assert "@db.internal:5432/app" in stored
+
+    def test_json_after_a_url_is_stored_unchanged(
+        self, mc: MemoryClient, db: AsyncEngine
+    ) -> None:
+        contents = [
+            '{"url":"http://localhost:8000/x","n":1,"email":"a@example.com"}',
+            "{'repo':'https://github.com','o':'b@example.com'}",
+        ]
+        write = mc.client.post(
+            "/api/v1/memory/records",
+            json={"records": [_record(content) for content in contents]},
+        )
+        for record, content in zip(write.json()["records"], contents, strict=True):
+            stored = _scalar(
+                db,
+                "SELECT content FROM coord.memory_records WHERE memory_id = :m",
+                m=record["memory_id"],
+            )
+            assert stored == content
+
+    def test_secret_shapes_are_redacted_before_storage(
+        self, mc: MemoryClient, db: AsyncEngine
+    ) -> None:
+        password = secrets.token_hex(12)
+        contents = [
+            f'Server=d;Pwd="x;{password}\\";P=1',
+            f'{{"password": "{password}"}}',
+            f"DB_PASSWORD={password}",
+            f"it was ghp_{password}{password}",
+        ]
+        write = mc.client.post(
+            "/api/v1/memory/records",
+            json={"records": [_record(content) for content in contents]},
+        )
+        records = write.json()["records"]
+        assert len(records) == len(contents)
+        for record in records:
+            stored = _scalar(
+                db,
+                "SELECT content FROM coord.memory_records WHERE memory_id = :m",
+                m=record["memory_id"],
+            )
+            assert password not in stored
+            assert "[REDACTED:" in stored
 
     def test_supersede_redacts_before_storage(
         self, mc: MemoryClient, db: AsyncEngine
@@ -6126,7 +6156,7 @@ class TestProvenanceReachesTheRowThroughTheEndpoint:
     `insert_records_batch` can persist the facets when handed them. That is
     not the guarantee this change exists to make. The guarantee is that the
     HANDLERS hand them over — three call sites in
-    `app/api/v1/endpoints/memory.py`, each deletable without a single
+    `services/memory_write.py` and `endpoints/memory.py`, each deletable without a single
     store-level test noticing. Until these tests existed the whole suite
     stayed green with all three removed, which made the one seam that can
     go silently NULL in production the one seam nothing covered.

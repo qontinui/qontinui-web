@@ -108,10 +108,8 @@ class _FakePubSub:
     async def subscribe(self, *channels: str) -> None:
         self.channels.extend(channels)
 
-    async def unsubscribe(self, *channels: str) -> None:
+    async def aclose(self) -> None:
         self.channels = []
-
-    async def close(self) -> None:
         self.closed = True
         self.close_count += 1
 
@@ -382,7 +380,7 @@ def redis() -> _FakeRedis:
 
 @pytest.fixture
 def relay(redis: _FakeRedis) -> RemoteTerminalRelay:
-    return RemoteTerminalRelay(redis_client=redis)
+    return RemoteTerminalRelay(redis_client=redis, subscriber_client=redis)
 
 
 # ---------------------------------------------------------------------------
@@ -834,7 +832,7 @@ async def test_registry_failure_is_a_typed_refusal_not_an_exception(
     fail: str,
 ) -> None:
     redis = _BrokenRedis(fail=fail)
-    relay = RemoteTerminalRelay(redis_client=redis)
+    relay = RemoteTerminalRelay(redis_client=redis, subscriber_client=redis)
     ws = _FakeWS()
     manager = _manager()
     claims = _claims()
@@ -2318,7 +2316,7 @@ async def _attached_to(
 async def test_listener_skips_unroutable_messages_and_keeps_routing() -> None:
     """A non-message, a non-object body or an unparseable one ends nothing."""
     redis = _RawRedis()
-    relay = RemoteTerminalRelay(redis_client=redis)
+    relay = RemoteTerminalRelay(redis_client=redis, subscriber_client=redis)
     ws = _FakeWS()
     manager = _manager()
     await _attached(relay, ws, manager, terminal_id="t1")
@@ -2349,10 +2347,38 @@ async def test_listener_skips_unroutable_messages_and_keeps_routing() -> None:
     assert pubsub.close_count == 1
 
 
+async def test_listener_that_reconnected_is_lost_like_a_dead_one() -> None:
+    """A repeated confirmation is a reconnect, so output may have been missed."""
+    redis = _RawRedis()
+    relay = RemoteTerminalRelay(redis_client=redis, subscriber_client=redis)
+    ws = _FakeWS()
+    manager = _manager()
+    claims = await _attached(relay, ws, manager, terminal_id="t1")
+    session = relay._sessions[id(ws)]
+    pubsub = redis.pubsubs[0]
+    (_, task) = session.listeners[TARGET_DEVICE]
+
+    # The first subscribe is confirmed once per channel.
+    for number, channel in enumerate(pubsub.channels, start=1):
+        pubsub.push({"type": "subscribe", "channel": channel, "data": number})
+    pubsub.push({"type": "message", "data": "not json"})
+    await _settle(pubsub.queue.empty)
+    assert not task.done()
+
+    pubsub.push({"type": "subscribe", "channel": pubsub.channels[0], "data": 1})
+    await _settle(lambda: pubsub.closed)
+
+    assert TARGET_DEVICE not in session.listeners
+    assert [
+        (error["code"], error["grant_jti"])
+        for error in ws.of_type("remote_terminal_error") + ws.of_type("error")
+    ] == [("listener_lost", claims["jti"])]
+
+
 async def test_listener_whose_stream_ends_cleanly_is_lost_like_a_dead_one() -> None:
     """``listen()`` returning (no exception) still tears its route down."""
     redis = _RawRedis()
-    relay = RemoteTerminalRelay(redis_client=redis)
+    relay = RemoteTerminalRelay(redis_client=redis, subscriber_client=redis)
     ws = _FakeWS()
     manager = _manager()
     claims = await _attached(relay, ws, manager, terminal_id="t1")
@@ -2372,6 +2398,21 @@ async def test_listener_whose_stream_ends_cleanly_is_lost_like_a_dead_one() -> N
     assert session.grants == {}
     assert redis.empty()
     await relay.release_source(ws)
+
+
+async def test_cancelled_pubsub_subscribe_closes_it(
+    relay: RemoteTerminalRelay, redis: _FakeRedis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pubsub = _FakePubSub()
+    monkeypatch.setattr(
+        pubsub, "subscribe", AsyncMock(side_effect=asyncio.CancelledError)
+    )
+    monkeypatch.setattr(redis, "pubsub", lambda: pubsub)
+
+    with pytest.raises(asyncio.CancelledError):
+        await _attach(relay, _FakeWS(), _manager(), _claims())
+
+    assert pubsub.closed is True
 
 
 async def test_failed_pubsub_subscribe_closes_it_and_is_a_typed_refusal(
@@ -2438,10 +2479,8 @@ async def test_pubsub_teardown_failures_are_swallowed(
     relay: RemoteTerminalRelay, redis: _FakeRedis, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pubsub = _FakePubSub()
-    unsubscribe = AsyncMock(side_effect=ConnectionError("gone"))
-    close = AsyncMock(side_effect=ConnectionError("gone"))
-    monkeypatch.setattr(pubsub, "unsubscribe", unsubscribe)
-    monkeypatch.setattr(pubsub, "close", close)
+    aclose = AsyncMock(side_effect=ConnectionError("gone"))
+    monkeypatch.setattr(pubsub, "aclose", aclose)
     monkeypatch.setattr(redis, "pubsub", lambda: pubsub)
     ws = _FakeWS()
     manager = _manager()
@@ -2453,8 +2492,7 @@ async def test_pubsub_teardown_failures_are_swallowed(
 
     assert task.cancelled()
     assert session.listeners == {}
-    unsubscribe.assert_awaited_once()
-    close.assert_awaited_once()
+    aclose.assert_awaited()
     # The runner-side unsubscribe still went out after the failed close.
     assert (
         manager.relay.send_command_to_runner.await_args.args[1]["type"]
@@ -2486,6 +2524,38 @@ async def test_failed_terminal_unsubscribe_is_swallowed(
     assert session.subscribed == set()
     assert session.listeners == {}
     assert redis.empty()
+
+
+async def test_a_failing_eviction_still_closes_the_lost_listener(
+    relay: RemoteTerminalRelay, redis: _FakeRedis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _FakeWS()
+    await _attached(relay, ws, _manager())
+    session = relay._sessions[id(ws)]
+    pubsub, task = session.listeners[TARGET_DEVICE]
+    monkeypatch.setattr(relay, "_evict", AsyncMock(side_effect=ValueError("bad frame")))
+
+    pubsub.push(ConnectionError("pubsub died"))
+    await asyncio.gather(task, return_exceptions=True)
+
+    assert pubsub.closed is True
+
+
+async def test_cancelling_the_stop_still_closes_the_listener(
+    relay: RemoteTerminalRelay, redis: _FakeRedis
+) -> None:
+    ws = _FakeWS()
+    await _attached(relay, ws, _manager())
+    session = relay._sessions[id(ws)]
+    pubsub, _ = session.listeners[TARGET_DEVICE]
+
+    stop = asyncio.create_task(relay.listeners._stop_listener(session, TARGET_DEVICE))
+    await asyncio.sleep(0)
+    stop.cancel()
+    await asyncio.gather(stop, return_exceptions=True)
+
+    assert stop.cancelled()
+    assert pubsub.closed is True
 
 
 async def test_listener_lost_evicts_only_that_targets_attachments(
@@ -2568,7 +2638,7 @@ def _manager_over(registry: Any, redis: _FakeRedis) -> Any:
     registry, and the defect was that it said True for a socket that was gone.
     """
     manager = _manager()
-    terminal = TerminalRelayService(redis, registry)
+    terminal = TerminalRelayService(redis, redis, registry)
     manager.send_terminal = AsyncMock(side_effect=terminal.send_terminal_to_runner)
     return manager
 
@@ -7074,7 +7144,7 @@ async def test_fresh_token_of_a_held_grant_takes_the_open_tab_path(
 async def test_fresh_end_claim_failure_is_typed_and_drops_nothing() -> None:
     """The claim itself raised: nothing was claimed, so nothing is released."""
     redis = _BrokenRedis(fail="set")
-    relay = RemoteTerminalRelay(redis_client=redis)
+    relay = RemoteTerminalRelay(redis_client=redis, subscriber_client=redis)
     ws = _FakeWS()
     manager = _manager()
     claims = _claims()

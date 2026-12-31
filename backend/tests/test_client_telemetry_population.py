@@ -46,6 +46,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_async_db
+from app.core.single_flight_cache import SingleFlight
 from app.middleware.rate_limit import user_limiter
 from app.services import coord_jwks
 from tests._alembic_harness import backend_root, load_revision_module
@@ -126,6 +127,8 @@ def coord_key(monkeypatch: pytest.MonkeyPatch) -> Ed25519PrivateKey:
     monkeypatch.setattr(verifier, "_jwks", None)
     monkeypatch.setattr(verifier, "_fetched_at", None)
     monkeypatch.setattr(verifier, "_forced_at", None)
+    monkeypatch.setattr(verifier, "_failure", None)
+    monkeypatch.setattr(verifier, "_flight", SingleFlight())
     return private
 
 

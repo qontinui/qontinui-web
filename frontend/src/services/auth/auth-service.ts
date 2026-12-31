@@ -1,8 +1,12 @@
 import { User } from "@/types/auth-types";
 import { TokenManager } from "./token-manager";
-import { TokenRefreshService } from "./token-refresh-service";
+import {
+  type RefreshOutcome,
+  TokenRefreshService,
+} from "./token-refresh-service";
 import { ApiConfig } from "../api-config";
 import { startCognitoLogout } from "./cognito-oauth";
+import { retryAfterMs, UserFetchError } from "./user-fetch-error";
 import { createLogger } from "@/lib/logger";
 
 const log = createLogger("AuthService");
@@ -88,8 +92,10 @@ export class AuthService {
       if (response.status !== 401) {
         log.error("getCurrentUser failed:", response.status);
       }
-      throw new Error(
-        `Failed to get user info: ${response.status} - ${errorText}`
+      throw new UserFetchError(
+        response.status,
+        errorText,
+        retryAfterMs(response.headers.get("Retry-After"))
       );
     }
 
@@ -101,6 +107,11 @@ export class AuthService {
    */
   async refreshAccessToken(): Promise<boolean> {
     return this.refreshService.refreshAccessToken();
+  }
+
+  /** Refresh, reporting whether a failure was a refusal or could not be asked. */
+  async refreshWithOutcome(): Promise<RefreshOutcome> {
+    return this.refreshService.refreshWithOutcome();
   }
 
   /**

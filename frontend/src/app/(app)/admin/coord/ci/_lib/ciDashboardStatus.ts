@@ -721,7 +721,7 @@ export function poolRowStatus(row: CiPoolWire): RowStatus<PoolKind> {
     return make(
       "alert_contradicted",
       "alert open · reading clear",
-      `${alertAgeText(firstDisproved)}; the current reading disproves it (${queue || "nothing queued"}, eligibility ${eligibility})`
+      `${alertAgeText(firstDisproved)}; the current reading disproves it (${queue || "nothing queued"}, eligibility ${eligibility})${ageReason ? ` — ${ageReason}` : ""}`
     );
   }
   if (

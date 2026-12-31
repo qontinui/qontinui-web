@@ -17,17 +17,23 @@
  * never blanks the other, and neither failure is shown as an empty project.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { fetchPlans, planRowsOf } from "@/lib/api/operations/coordPlans";
 import {
   PROJECT_STATE_ONE_SHOT_OPTIONS,
   fetchProjectState,
 } from "@/lib/api/operations/projectState";
 import { SHEPHERD_SLUG_PREFIX } from "@/app/(app)/admin/coord/work-units/plansHealth";
+import type { RequestOptions } from "@/components/overview/editing/api";
 import {
   useResourceList,
   type SaveResult,
 } from "@/components/overview/editing/useResource";
+import {
+  useOverviewPin,
+  usePinnedState,
+} from "@/components/overview/view-context";
+import { pinned } from "@/services/http-client";
 import {
   SUMMARY_INTENT_KINDS,
   positionsAfterMove,
@@ -38,7 +44,10 @@ import {
   type SummaryIntentKind,
   type Visibility,
 } from "../_lib/intent";
-import { parseProjectState } from "@/components/admin/coord/coordHomeStatus";
+import {
+  parseProjectState,
+  type ProjectStateView,
+} from "@/components/admin/coord/coordHomeStatus";
 import {
   progressFromOnTrack,
   recentlyFinishedFrom,
@@ -79,7 +88,9 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-async function loadRecentlyFinished(): Promise<RecentlyFinished | null> {
+async function loadRecentlyFinished({
+  pin,
+}: RequestOptions): Promise<RecentlyFinished | null> {
   const qs = new URLSearchParams({
     status: "shipped",
     order: "updated_desc",
@@ -87,7 +98,7 @@ async function loadRecentlyFinished(): Promise<RecentlyFinished | null> {
     exclude_slug_prefix: SHEPHERD_SLUG_PREFIX,
   });
   try {
-    const body = await fetchPlans(qs);
+    const body = await fetchPlans(qs, pinned(pin));
     // `planRowsOf` reads a body that carries neither row key as no rows, but
     // this list must tell "could not be read" from "nothing finished": a body
     // with no row key is the first, never the second.
@@ -110,14 +121,43 @@ async function loadRecentlyFinished(): Promise<RecentlyFinished | null> {
  * here is never retried — `httpClient`'s default would ask a coord that is
  * already slow up to four more times (see `projectState.ts`).
  */
-async function loadProgress(): Promise<ProgressReading> {
-  const [stateBody, finished] = await Promise.all([
-    fetchProjectState(PROJECT_STATE_ONE_SHOT_OPTIONS),
-    loadRecentlyFinished(),
-  ]);
-  const view = parseProjectState(stateBody);
+async function readProjectState({
+  pin,
+}: RequestOptions): Promise<ProjectStateView> {
+  const view = parseProjectState(
+    await fetchProjectState({
+      ...PROJECT_STATE_ONE_SHOT_OPTIONS,
+      ...pinned(pin),
+    })
+  );
   if (!view) throw new Error("the progress answer was not readable");
+  return view;
+}
+
+async function loadProgress(opts: RequestOptions): Promise<ProgressReading> {
+  const [view, finished] = await Promise.all([
+    readProjectState(opts),
+    loadRecentlyFinished(opts),
+  ]);
   return progressFromOnTrack(view.onTrack, finished);
+}
+
+/**
+ * The work counts alone — the same read, the same buckets — with when coord
+ * produced them. The `overview-kpi` work figures read through this, so a
+ * figure on a document and the Summary's panel can never count differently
+ * (plan `2026-11-07-interactive-stakeholder-reports-in-the-project-overview`
+ * D3).
+ */
+export async function loadWorkCounts(opts: RequestOptions = {}): Promise<{
+  reading: ProgressReading;
+  asOf: string | null;
+}> {
+  const view = await readProjectState(opts);
+  return {
+    reading: progressFromOnTrack(view.onTrack, null),
+    asOf: view.generatedAt,
+  };
 }
 
 /** Kind order is the page's section order; within a kind, reading order.
@@ -148,9 +188,10 @@ export function useSummaryData(tenantId: string | null, hold: boolean) {
     hold,
     reloadKey: tenantId,
   });
-  const [progress, setProgress] = useState<
+  const pin = useOverviewPin();
+  const [progress, setProgress] = usePinnedState<
     Loadable<{ reading: ProgressReading }>
-  >({
+  >(pin, {
     state: "loading",
   });
 
@@ -158,7 +199,7 @@ export function useSummaryData(tenantId: string | null, hold: boolean) {
     if (hold) return;
     let live = true;
     setProgress({ state: "loading" });
-    loadProgress().then(
+    loadProgress({ pin }).then(
       (reading) => live && setProgress({ state: "ready", reading }),
       (err) =>
         live && setProgress({ state: "error", message: errorMessage(err) })
@@ -166,7 +207,7 @@ export function useSummaryData(tenantId: string | null, hold: boolean) {
     return () => {
       live = false;
     };
-  }, [tenantId, hold]);
+  }, [tenantId, hold, pin, setProgress]);
 
   const intent: Loadable<IntentData> = useMemo(() => {
     const list = documents.list;

@@ -5,8 +5,8 @@
  * semantics they must reproduce exactly. Each test here pins one behaviour the
  * first cut of the split had lost:
  *
- * - `updateAction` deep-merges `config` (the property panel sends only the
- *   keys it changed).
+ * - `updateAction` deep-merges `config` (a caller sends only the keys that
+ *   it changes).
  * - Every walk over `workflow.connections[sourceId]` touches only the four
  *   connection-type keys (main / error / success / parallel), and only when
  *   the value is an array.

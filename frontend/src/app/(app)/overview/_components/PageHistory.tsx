@@ -18,6 +18,10 @@ import {
   fetchPageVersions,
   revertPage,
 } from "@/components/overview/editing/api";
+import {
+  useOverviewPin,
+  usePinnedState,
+} from "@/components/overview/view-context";
 import { formatRelativeTime } from "@/lib/time-utils";
 import type {
   PageRecord,
@@ -46,11 +50,18 @@ export function PageHistory({
   onRestored: (page: PageRecord) => void;
   uiBridgeId: string;
 }) {
+  const pin = useOverviewPin();
   const [open, setOpen] = useState(false);
-  const [versions, setVersions] = useState<Loadable<PageVersionList>>({
-    state: "loading",
-  });
-  const [shown, setShown] = useState<Loadable<PageVersionRecord> | null>(null);
+  const [versions, setVersions] = usePinnedState<Loadable<PageVersionList>>(
+    pin,
+    {
+      state: "loading",
+    }
+  );
+  const [shown, setShown] = usePinnedState<Loadable<PageVersionRecord> | null>(
+    pin,
+    null
+  );
   const [restoring, setRestoring] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const noticeRef = useRef<HTMLParagraphElement>(null);
@@ -77,7 +88,7 @@ export function PageHistory({
     if (!open) return;
     let live = true;
     setVersions({ state: "loading" });
-    fetchPageVersions<PageVersionList>(page.id).then(
+    fetchPageVersions<PageVersionList>(page.id, { pin }).then(
       (value) => live && setVersions({ state: "ready", value }),
       (err: unknown) =>
         live && setVersions({ state: "error", message: errorText(err) })
@@ -85,13 +96,13 @@ export function PageHistory({
     return () => {
       live = false;
     };
-  }, [open, page.id, page.version]);
+  }, [open, page.id, page.version, pin, setVersions]);
 
   const view = (version: number) => {
     const request = (viewing.current += 1);
     setNotice(null);
     setShown({ state: "loading" });
-    fetchPageVersion<PageVersionRecord>(page.id, version).then(
+    fetchPageVersion<PageVersionRecord>(page.id, version, { pin }).then(
       (value) =>
         request === viewing.current && setShown({ state: "ready", value }),
       (err: unknown) =>
@@ -107,7 +118,8 @@ export function PageHistory({
       const saved = await revertPage<PageRecord>(
         page.id,
         version,
-        page.version
+        page.version,
+        { pin }
       );
       onRestored(saved);
       closeVersion();
@@ -244,7 +256,9 @@ export function PageHistory({
                 </Button>
               </div>
               {shown.value.body_md.trim() ? (
-                <MarkdownView headingOffset={2}>
+                // A past version as it was written: a block fence shows its
+                // source, never today's data under an old version's name.
+                <MarkdownView headingOffset={2} liveBlocks={false}>
                   {shown.value.body_md}
                 </MarkdownView>
               ) : (

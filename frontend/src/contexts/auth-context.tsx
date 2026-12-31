@@ -1,6 +1,6 @@
 "use client";
 
-import React, {
+import {
   createContext,
   useContext,
   useState,
@@ -12,6 +12,11 @@ import { createLogger } from "@/lib/logger";
 import { isPublic } from "@/lib/public-routes";
 import { authService } from "@/services/service-factory";
 import { consumeDevLocalAuthToken } from "@/services/auth/dev-local-auth";
+import {
+  SIGN_IN_REFUSED_MESSAGE,
+  SIGN_IN_UNCHECKED_MESSAGE,
+  UserFetchError,
+} from "@/services/auth/user-fetch-error";
 import { User } from "@/types/auth-types";
 import { isCoordAdminUser } from "@/lib/coord-admin";
 import { pageStateDB } from "@/stores/page-state";
@@ -21,6 +26,12 @@ import { timeoutAbortReason } from "@/lib/abort-reasons";
 interface AuthContextType {
   user: User | null;
   loading: boolean;
+  /**
+   * Tokens are stored but the backend could not check them, so nobody is
+   * signed in and nobody was refused. `retrySignInCheck` asks again.
+   */
+  signInUnchecked: boolean;
+  retrySignInCheck: () => Promise<void>;
   /**
    * Convenience selector: true iff the current user can mutate the
    * coordination layer (coord tenant admin). Mutation controls on the
@@ -64,17 +75,20 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
  * So the bootstrap fetch is bounded: each attempt gets `BOOTSTRAP_USER_FETCH_
  * TIMEOUT_MS`, and a timed-out/transient-failed attempt is RETRIED (the
  * cookie-backed session is still valid — a timeout is "didn't answer in time",
- * not "unauthenticated"). A 401/403 is authoritative (not retried). After the
- * retry budget we give up so `loading` still resolves to false and the caller's
- * existing not-authenticated path runs, rather than spinning forever.
+ * not "unauthenticated"). An answer that names a `Retry-After` (a 503 while the
+ * backend cannot read Cognito's keys) is retried after that wait, unless it
+ * would end past `BOOTSTRAP_RETRY_WINDOW_MS`. A 401/403 is authoritative (not
+ * retried). After the retry budget we give up so `loading` still resolves to
+ * false; the stored tokens are kept and `signInUnchecked` is set, because only a
+ * 401/403, or Cognito refusing the refresh token, says they are no good.
  */
 const BOOTSTRAP_USER_FETCH_TIMEOUT_MS = 10_000;
 const BOOTSTRAP_USER_FETCH_MAX_ATTEMPTS = 3;
+const BOOTSTRAP_RETRY_WINDOW_MS = 30_000;
 
 /** True for an HTTP 401/403 thrown by `getCurrentUser` (authoritative — don't retry). */
 function isUnauthorizedError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err);
-  return /\b(401|403)\b/.test(msg);
+  return err instanceof UserFetchError && err.isRefusal;
 }
 
 // Cross-tab auth event types
@@ -87,10 +101,17 @@ type AuthBroadcastMessage =
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [signInUnchecked, setSignInUnchecked] = useState(false);
+  // Aborted on unmount, so an auth check that is still waiting ends there.
+  const lifetimeRef = useRef<AbortController | null>(null);
+  // Counts hosted sign-ins whose tokens were stored. A check that started
+  // before one was about the tokens it replaced, so its answer is dropped.
+  const signInCountRef = useRef(0);
   const channelRef = useRef<BroadcastChannel | null>(null);
   const hasAttemptedRestore = useRef(false);
 
   useEffect(() => {
+    lifetimeRef.current = new AbortController();
     checkAuth();
 
     // Initialize BroadcastChannel for cross-tab synchronization
@@ -191,6 +212,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       return () => {
         logger.debug("Cleaning up event listeners");
+        lifetimeRef.current?.abort();
+        // StrictMode mounts again with the same refs; let that mount probe.
+        hasAttemptedRestore.current = false;
         window.removeEventListener("session-expired", handleSessionExpired);
 
         // Close BroadcastChannel
@@ -230,9 +254,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    * bounded retry, so a stalled `/users/me` can't pin the app behind the
    * AuthLoadingShell forever (see BOOTSTRAP_USER_FETCH_* above). A 401/403 is
    * authoritative and re-thrown immediately; a timeout/transient error is
-   * retried. Throws the last error if every attempt fails (caller decides).
+   * retried, after the server's `Retry-After` when it sent one. Throws the last
+   * error if every attempt fails or `lifetime` aborts (caller decides).
    */
-  const getCurrentUserResilient = async (): Promise<User> => {
+  const getCurrentUserResilient = async (
+    lifetime?: AbortSignal
+  ): Promise<User> => {
+    const startedAt = Date.now();
     let lastErr: unknown;
     for (
       let attempt = 1;
@@ -246,12 +274,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         () => controller.abort(timeoutAbortReason()),
         BOOTSTRAP_USER_FETCH_TIMEOUT_MS
       );
+      const abortWithLifetime = () => controller.abort(lifetime?.reason);
+      lifetime?.addEventListener("abort", abortWithLifetime);
       try {
         return await authService.getCurrentUser(controller.signal);
       } catch (err) {
         lastErr = err;
         // 401/403 = authoritatively not-authenticated; retrying won't help.
-        if (isUnauthorizedError(err)) throw err;
+        if (isUnauthorizedError(err) || lifetime?.aborted) throw err;
         logger.warn(
           `getCurrentUser attempt ${attempt}/${BOOTSTRAP_USER_FETCH_MAX_ATTEMPTS} ` +
             `failed (timeout or transient); ${
@@ -263,6 +293,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         );
       } finally {
         clearTimeout(timer);
+        lifetime?.removeEventListener("abort", abortWithLifetime);
+      }
+      const waitMs =
+        lastErr instanceof UserFetchError ? lastErr.retryAfterMs : 0;
+      if (waitMs > 0 && attempt < BOOTSTRAP_USER_FETCH_MAX_ATTEMPTS) {
+        if (Date.now() - startedAt + waitMs > BOOTSTRAP_RETRY_WINDOW_MS) break;
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+        if (lifetime?.aborted) break;
       }
     }
     throw lastErr;
@@ -270,6 +308,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const checkAuth = async () => {
     logger.debug("Checking authentication...");
+    const lifetime = lifetimeRef.current?.signal;
+    const signInCount = signInCountRef.current;
+    const isStale = () =>
+      lifetime?.aborted || signInCountRef.current !== signInCount;
+    // The bearer may be past its expiry because Cognito could not be asked for
+    // a new one, so a 401 for it says nothing about the refresh token.
+    let refreshUnanswered = false;
     try {
       // Dev-local-auth handoff (dev-only, strictly gated). A tab seeded by the
       // /verify-web harness carries a token ONLY in localStorage (Playwright
@@ -316,25 +361,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         //     exactly what isAccessTokenExpired() reports as expired.
         if (authService.isAccessTokenExpired() || authService.isRefreshDue()) {
           logger.debug("Access token is spent, attempting refresh...");
-          const refreshSuccess = await authService.refreshAccessToken();
+          const outcome = await authService.refreshWithOutcome();
+          if (isStale()) return;
 
-          if (!refreshSuccess) {
-            logger.info("Token refresh failed, user needs to re-login");
+          if (outcome === "expired") {
+            logger.info("Token refresh refused, user needs to re-login");
+            setSignInUnchecked(false);
             // Background cleanup — clear local state only, do not redirect the
             // browser to the Cognito hosted-UI logout.
             void authService.logout(false);
             return;
           }
 
-          logger.debug("Token refresh successful");
+          refreshUnanswered = outcome === "transient";
+          logger.debug("Token refresh outcome:", outcome);
         }
 
         logger.debug("Fetching current user...");
-        const currentUser = await getCurrentUserResilient();
+        const currentUser = await getCurrentUserResilient(lifetime);
+        if (isStale()) return;
         logger.debug("Current user:", currentUser);
         setUser(currentUser);
+        setSignInUnchecked(false);
       } else {
         logger.debug("No valid auth token found");
+        setSignInUnchecked(false);
 
         // Cookie-based session restore: on a fresh load the in-memory tokens
         // and the `is_authenticated` flag are gone, but valid HttpOnly auth
@@ -348,7 +399,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             "Attempting cookie-based session restore via getCurrentUser..."
           );
           try {
-            const restoredUser = await getCurrentUserResilient();
+            const restoredUser = await getCurrentUserResilient(lifetime);
+            if (isStale()) return;
             logger.info(
               "Cookie-based session restore succeeded for user:",
               restoredUser.username
@@ -369,13 +421,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
     } catch (error) {
+      if (isStale()) return;
       logger.error("Auth check failed:", error);
-      // Background cleanup — clear local state only, no hosted-UI redirect.
-      void authService.logout(false);
+      // Only a 401/403 says the tokens are no good. Anything else (a 503, a
+      // timeout) means they were not checked, so they stay for the next check.
+      if (isUnauthorizedError(error) && !refreshUnanswered) {
+        setSignInUnchecked(false);
+        // Background cleanup — clear local state only, no hosted-UI redirect.
+        void authService.logout(false);
+      } else {
+        setSignInUnchecked(true);
+      }
     } finally {
-      logger.debug("Setting loading to false");
-      setLoading(false);
+      // An unmounted StrictMode pass must not end the live one's loading state.
+      if (!lifetime?.aborted) {
+        logger.debug("Setting loading to false");
+        setLoading(false);
+      }
     }
+  };
+
+  const retrySignInCheck = async () => {
+    setLoading(true);
+    await checkAuth();
   };
 
   const completeExternalLogin = async (tokens: {
@@ -390,6 +458,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // fields are best-effort (Cognito refresh tokens are opaque/optional, and
     // the app re-auths via the hosted UI rather than a password refresh
     // endpoint).
+    // Whoever was signed in before is not who these tokens are for.
+    signInCountRef.current += 1;
+    setUser(null);
+    authService.tokenManager.clearTokens();
     authService.tokenManager.setTokens({
       access_token: tokens.access_token,
       refresh_token: tokens.refresh_token ?? "",
@@ -399,8 +471,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     // Hydrate the user from the backend, which dual-accepts Cognito JWTs.
-    const loggedInUser = await authService.getCurrentUser();
+    let loggedInUser: User;
+    try {
+      loggedInUser = await getCurrentUserResilient();
+    } catch (error) {
+      if (isUnauthorizedError(error)) {
+        setSignInUnchecked(false);
+        void authService.logout(false);
+        throw new Error(SIGN_IN_REFUSED_MESSAGE, { cause: error });
+      }
+      // The tokens are good as far as anyone knows, so they stay, and /login
+      // offers to check them again.
+      setSignInUnchecked(true);
+      throw new Error(SIGN_IN_UNCHECKED_MESSAGE, { cause: error });
+    }
     setUser(loggedInUser);
+    setSignInUnchecked(false);
 
     // Broadcast the login to other tabs.
     if (channelRef.current) {
@@ -475,6 +561,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       value={{
         user,
         loading,
+        signInUnchecked,
+        retrySignInCheck,
         // Coord admins manage coordination; qontinui superusers (staff) are a
         // superset and keep the full access they had before the per-page gating.
         isCoordAdmin: isCoordAdminUser(user),
