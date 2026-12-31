@@ -8,8 +8,9 @@
  * - SyncStateMachine: Manages sync state transitions (idle, editing, saving, locked, etc.)
  * - VersionTracker: Optimistic concurrency control, and what is unsaved
  * - ChangeTracker: When to save (2s after the last edit, 30s at most)
- * - SyncWebSocketClient: Real-time lock notifications from backend
+ * - SyncWebSocketClient: Hears of locks and of versions made elsewhere
  * - local-copy: The copy on this computer
+ * - dropped-versions: What the user did not choose in a conflict
  *
  * KEY BEHAVIORS:
  * - It works for one project at a time, the one the project loader opened. With
@@ -17,9 +18,14 @@
  * - One save at a time. An edit made during a save is saved by the next one.
  * - A failed save is tried again: after growing waits, on the next edit, when
  *   the connection returns, and when the user asks.
- * - A version conflict (409) stops saving until the user chooses.
- * - When locked by backend operation: Pause local sync, discard pending changes
- * - When lock released: Auto-reload to get fresh data
+ * - A newer version on the server is loaded when nothing here is unsaved.
+ *   Otherwise it is a conflict: saving stops until the user chooses, and the
+ *   version not chosen is kept on this computer.
+ * - A lock pauses saving, and nothing else. When it ends, the version decides
+ *   as above.
+ * - News can be lost or late. So the version and the lock are compared on every
+ *   connect, and asked for when a lock's time runs out. A lock that cannot be
+ *   asked for still counts.
  */
 
 import { projectLogger } from "@/lib/project-logger";
@@ -34,20 +40,22 @@ import {
   createChangeTracker,
   type ChangeTracker,
   type ChangeEvent,
-  type ChangeTrackerConfig,
 } from "./change-tracker";
 import {
   createSyncWebSocketClient,
   type SyncWebSocketClient,
   type SyncWebSocketEvent,
+  type ActiveLock,
   type ConnectionState,
 } from "./sync-websocket";
+import { readDroppedVersion, writeDroppedVersion } from "./dropped-versions";
 import {
   sameConfiguration,
   writeProjectCopy,
   type Configuration,
 } from "./local-copy";
 import {
+  fetchActiveLock,
   fetchServerProject,
   projectUrl,
   saveProject,
@@ -71,21 +79,29 @@ export interface SyncStatus {
   lastSavedAt: Date | null;
   /** Why the last save failed; null again once one succeeds */
   failure: SaveFailure | null;
-  /** Active lock operation if locked */
-  activeOperation: string | null;
+  /** What holds the project, while something does. Saving waits for it. */
+  lock: { operation: string; expiresAt: Date } | null;
+  /** When a version made elsewhere was loaded, until the next own save */
+  updatedElsewhereAt: Date | null;
+  /** Whether a newer version exists that could not be loaded */
+  reloadFailed: boolean;
+  /** The version the user did not choose last, which can be restored */
+  dropped: DroppedVersion | null;
   /** WebSocket connection state */
   connectionState: ConnectionState;
 }
 
-/**
- * Configuration for the sync coordinator
- */
-export interface SyncCoordinatorConfig {
-  /** Auth token for WebSocket */
-  authToken: string | null;
-  /** Change tracker settings */
-  changeTracker?: Partial<ChangeTrackerConfig>;
+/** A version that was not chosen, as this session remembers it. */
+export interface DroppedVersion {
+  id: string;
+  whose: "mine" | "theirs";
 }
+
+/**
+ * What came of the user's choice. `not-kept`: the version not chosen could not
+ * be stored, so nothing was done; the user can choose again without a copy.
+ */
+export type ChoiceResult = "done" | "not-kept" | "failed";
 
 /**
  * Listener for sync status changes
@@ -97,11 +113,13 @@ export interface SyncedEditor {
   /** The project the editor holds now. */
   getProjectId: () => string | null;
   getConfiguration: () => Configuration;
+  /** Replace the whole content. It is not tracked as an edit. */
+  replaceConfiguration: (configuration: Configuration) => Promise<void>;
   /**
-   * Load the project from the server again. Unsaved edits are kept unless
-   * `discardLocalEdits`. False when that failed.
+   * Load the project from the server again. Unsaved edits are kept, except
+   * those up to the revision `discardEditsUpTo`. False when that failed.
    */
-  reload: (options: { discardLocalEdits: boolean }) => Promise<boolean>;
+  reload: (options: { discardEditsUpTo?: number }) => Promise<boolean>;
 }
 
 /** What the project loader opened. */
@@ -121,6 +139,15 @@ export interface OpenedProject {
 /** Waits between tries of a failed save; the last one repeats. */
 const RETRY_WAITS_MS = [5_000, 10_000, 20_000, 40_000, 60_000];
 
+/** The wait while another user holds the project's edit lock (423). */
+const RETRY_LOCKED_MS = 30_000;
+
+/** How long past its end a lock is waited for before it is asked about. */
+const LOCK_GRACE_MS = 5_000;
+
+/** The wait between two questions about the same lock. */
+const LOCK_REREAD_MS = 10_000;
+
 /** How long after an edit the local copy is written. */
 const COPY_DELAY_MS = 500;
 
@@ -134,7 +161,8 @@ class SyncCoordinatorImpl {
   // Listeners
   private listeners: Set<SyncStatusListener> = new Set();
 
-  private authToken: string | null = null;
+  /** Whose session the socket uses; null when nobody is signed in. */
+  private userId: string | null = null;
   private editor: SyncedEditor | null = null;
 
   /** The open project. A new object per open, so a late answer is told apart. */
@@ -146,6 +174,19 @@ class SyncCoordinatorImpl {
   private lastWrite: Promise<unknown> = Promise.resolve();
   /** What saves sent that got no clear answer: one of them may have landed. */
   private unanswered: Configuration[] = [];
+  /** A write to the server is running. What it answers decides, not the news. */
+  private writing = false;
+  /** The write is a save. */
+  private saving = false;
+  /** The loader is fetching the open project again. */
+  private reloading = false;
+  /** That was started here, for a newer version. */
+  private takingVersion = false;
+  private reloadFailed = false;
+  private updatedElsewhereAt: Date | null = null;
+  private dropped: DroppedVersion | null = null;
+  private lockTimer: ReturnType<typeof setTimeout> | null = null;
+
   private failedTries = 0;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -159,7 +200,9 @@ class SyncCoordinatorImpl {
   constructor() {
     this.stateMachine = createSyncStateMachine();
     this.versionTracker = createVersionTracker();
-    this.changeTracker = createChangeTracker();
+    // What cannot be saved now is saved by whatever ends the reason for it, so
+    // nothing is flushed again only because time passed.
+    this.changeTracker = createChangeTracker({ fallbackInterval: 0 });
     this.wsClient = createSyncWebSocketClient();
     this.changeTracker.setFlushCallback(() => this.save());
 
@@ -167,13 +210,12 @@ class SyncCoordinatorImpl {
   }
 
   /**
-   * Initialize the coordinator with configuration
+   * Start, for the signed-in user. Call it again when that changes: news of a
+   * project is only for who may read it.
    */
-  initialize(config: Partial<SyncCoordinatorConfig>): void {
-    if (config.authToken !== undefined) this.authToken = config.authToken;
-    if (config.changeTracker) {
-      this.changeTracker.updateConfig(config.changeTracker);
-    }
+  initialize({ userId }: { userId: string | null }): void {
+    if (this.userId !== userId) this.wsClient.disconnect();
+    this.userId = userId;
     this.start();
     this.connectSocket();
   }
@@ -194,12 +236,16 @@ class SyncCoordinatorImpl {
     this.stopTimers();
     this.changeTracker.cancel();
     this.opened = { projectId };
+    this.reloading = false;
+    this.reloadFailed = false;
+    if (switched) this.forgetProject();
     this.failure = null;
     this.failedTries = 0;
     this.unanswered = [];
     this.copiedRevision = null;
     this.lastSavedAt = savedAt;
     this.versionTracker.open({
+      again: !switched,
       baseVersion: project.baseVersion,
       serverVersion: project.serverVersion,
       dirty,
@@ -224,6 +270,8 @@ class SyncCoordinatorImpl {
     this.stopTimers();
     this.changeTracker.cancel();
     this.opened = null;
+    this.reloading = false;
+    this.forgetProject();
     this.failure = null;
     this.unanswered = [];
     this.copiedRevision = null;
@@ -282,33 +330,127 @@ class SyncCoordinatorImpl {
     });
   }
 
-  /** The user's answer to a conflict: these edits replace the server's. */
-  async keepLocalEdits(): Promise<boolean> {
+  /**
+   * The user's answer to a conflict: these edits replace the server's version,
+   * which is kept on this computer.
+   */
+  async keepLocalEdits({ withoutCopy = false } = {}): Promise<ChoiceResult> {
     const opened = this.opened;
-    if (!opened || this.stateMachine.getState() !== "conflict") return false;
-    let version = this.versionTracker.getServerVersion();
-    if (
-      version === null ||
-      version === this.versionTracker.getExpectedVersion()
-    ) {
-      // The server's version is not known: ask for it.
-      version = (await fetchServerProject(opened.projectId))?.version ?? null;
-      if (version === null || this.opened !== opened) return false;
-    }
+    if (!opened || !this.isInConflict()) return "failed";
+    const server = await fetchServerProject(opened.projectId);
+    if (!server) return "failed";
+    const dropped = await this.keepDropped(
+      "theirs",
+      server.version,
+      server.configuration ?? {}
+    );
+    if (this.opened !== opened || !this.isInConflict()) return "failed";
+    if (!dropped && !withoutCopy) return "not-kept";
+
+    this.dropped = dropped;
     this.failure = null;
-    this.versionTracker.rebase(version);
+    this.updatedElsewhereAt = null;
+    // Based on the version that was kept. One made since is a new conflict.
+    this.versionTracker.rebase(server.version);
     this.stateMachine.send({
       type: "CONFLICT_RESOLVED",
       resolution: "local",
-      version,
+      version: server.version,
     });
     void this.keepLocally();
-    return this.saveNow();
+    await this.saveNow();
+    return this.isInConflict() ? "failed" : "done";
   }
 
-  /** The user's answer to a conflict: drop these edits, take the server's. */
-  async loadServerVersion(): Promise<boolean> {
-    return (await this.editor?.reload({ discardLocalEdits: true })) ?? false;
+  /**
+   * The user's answer to a conflict: take the server's version. These edits are
+   * kept on this computer. An edit made meanwhile stops it, for it is not kept.
+   */
+  async loadServerVersion({ withoutCopy = false } = {}): Promise<ChoiceResult> {
+    const opened = this.opened;
+    if (!opened || !this.editor || !this.isInConflict()) return "failed";
+    const { localVersion, baseVersion } = this.versionTracker.getState();
+    const dropped = await this.keepDropped(
+      "mine",
+      baseVersion,
+      this.editor.getConfiguration()
+    );
+    if (this.opened !== opened || !this.isInConflict()) return "failed";
+    if (!dropped && !withoutCopy) return "not-kept";
+
+    const loaded = await this.editor.reload({ discardEditsUpTo: localVersion });
+    if (
+      !loaded ||
+      this.opened?.projectId !== opened.projectId ||
+      this.isInConflict()
+    ) {
+      return "failed";
+    }
+    this.dropped = dropped;
+    this.updatedElsewhereAt = null;
+    this.notifyListeners();
+    return "done";
+  }
+
+  /**
+   * Bring back the version that was not chosen. It is an edit like any other,
+   * and what it replaces is kept in its place.
+   */
+  async restoreDropped({ withoutCopy = false } = {}): Promise<ChoiceResult> {
+    const { opened, dropped } = this;
+    if (!opened || !dropped || !this.editor) return "failed";
+    const record = await readDroppedVersion(dropped.id).catch(() => null);
+    if (!record || this.opened !== opened) return "failed";
+    const { localVersion, baseVersion } = this.versionTracker.getState();
+    const replaced = await this.keepDropped(
+      dropped.whose === "mine" ? "theirs" : "mine",
+      baseVersion,
+      this.editor.getConfiguration()
+    );
+    if (
+      this.opened !== opened ||
+      this.versionTracker.getLocalVersion() !== localVersion ||
+      this.stateMachine.isSaveBlocked()
+    ) {
+      return "failed";
+    }
+    if (!replaced && !withoutCopy) return "not-kept";
+
+    this.dropped = replaced;
+    await this.editor.replaceConfiguration(record.configuration);
+    this.trackChange({
+      entityType: "settings",
+      entityId: "restored-version",
+      changeType: "update",
+      timestamp: Date.now(),
+    });
+    await this.saveNow();
+    return "done";
+  }
+
+  /**
+   * Compare the server's version with the one the content is built on, and do
+   * what follows from it. While something runs that will change either, this
+   * waits: whatever ends it compares again.
+   */
+  async checkVersion(): Promise<void> {
+    if (
+      !this.opened ||
+      this.writing ||
+      this.reloading ||
+      this.takingVersion ||
+      this.stateMachine.isLocked() ||
+      this.isInConflict() ||
+      !this.versionTracker.isStale()
+    ) {
+      return;
+    }
+    if (!this.versionTracker.isDirty()) return this.takeServerVersion();
+    // With a save unanswered the newer version can be that save. Its next try,
+    // which is already on its way, finds out.
+    if (this.unanswered.length === 0) {
+      this.reportConflict(this.versionTracker.getServerVersion()!);
+    }
   }
 
   /**
@@ -316,18 +458,20 @@ class SyncCoordinatorImpl {
    * until `openProject` or `endReload`. A running save ends first.
    */
   async beginReload(): Promise<{ hadConflict: boolean }> {
+    this.reloading = true;
     let write;
     do {
       write = this.lastWrite;
       await write;
     } while (write !== this.lastWrite);
-    const hadConflict = this.stateMachine.getState() === "conflict";
+    const hadConflict = this.isInConflict();
     this.stateMachine.send({ type: "RELOAD_STARTED" });
     return { hadConflict };
   }
 
   /** The reload left the content as it was: go on from there. */
   endReload({ conflict }: { conflict: boolean }): void {
+    this.reloading = false;
     const dirty = this.versionTracker.isDirty();
     this.stateMachine.send({
       type: "RELOAD_ABANDONED",
@@ -339,6 +483,7 @@ class SyncCoordinatorImpl {
 
   /** The server holds a newer version than the unsaved edits are built on. */
   reportConflict(serverVersion: number): void {
+    this.reloading = false;
     this.versionTracker.updateServerVersionExternal(serverVersion);
     this.stateMachine.send({
       type: "CONFLICT_DETECTED",
@@ -383,6 +528,11 @@ class SyncCoordinatorImpl {
     return this.versionTracker.getLocalVersion() === localVersion;
   }
 
+  /** Counts the edits. */
+  getEditRevision(): number {
+    return this.versionTracker.getLocalVersion();
+  }
+
   /** Whether edits are unsaved. */
   hasUnsavedEdits(): boolean {
     return this.opened !== null && this.versionTracker.isDirty();
@@ -418,7 +568,16 @@ class SyncCoordinatorImpl {
       keptLocally: !dirty || this.copiedRevision === localVersion,
       lastSavedAt: this.lastSavedAt,
       failure: this.failure,
-      activeOperation: context.activeOperation,
+      lock:
+        context.activeOperation !== null && context.lockExpiresAt !== null
+          ? {
+              operation: context.activeOperation,
+              expiresAt: context.lockExpiresAt,
+            }
+          : null,
+      updatedElsewhereAt: this.updatedElsewhereAt,
+      reloadFailed: this.reloadFailed,
+      dropped: this.dropped,
       connectionState: this.wsClient.getConnectionState(),
     };
   }
@@ -436,13 +595,26 @@ class SyncCoordinatorImpl {
     window.addEventListener("pagehide", () => this.handlePageHide());
     window.addEventListener("online", () => {
       if (this.failure) void this.saveNow();
+      else if (this.reloadFailed) void this.checkVersion();
     });
   }
 
   private connectSocket(): void {
-    if (!this.opened || !this.authToken) return;
-    this.wsClient.setAuthToken(this.authToken);
+    if (!this.opened || this.userId === null) return;
     this.wsClient.connect(this.opened.projectId);
+  }
+
+  private isInConflict(): boolean {
+    return this.stateMachine.getState() === "conflict";
+  }
+
+  /** What was known of the project that was open. */
+  private forgetProject(): void {
+    if (this.lockTimer) clearTimeout(this.lockTimer);
+    this.lockTimer = null;
+    this.reloadFailed = false;
+    this.updatedElsewhereAt = null;
+    this.dropped = null;
   }
 
   private stopTimers(): void {
@@ -487,90 +659,163 @@ class SyncCoordinatorImpl {
   }
 
   private handleWebSocketEvent(event: SyncWebSocketEvent): void {
+    projectLogger.info("SyncCoordinator", "Heard from the server", {
+      ...event,
+    });
     switch (event.type) {
+      case "CONNECTED":
+        this.versionTracker.updateServerVersionExternal(event.version);
+        if (event.activeLock) this.holdLock(event.activeLock);
+        // Released while nobody was listening.
+        else if (this.stateMachine.isLocked()) this.endLock(event.version);
+        else void this.checkVersion();
+        break;
+
       case "LOCK_ACQUIRED":
-        projectLogger.info("SyncCoordinator", "Lock acquired via WebSocket", {
-          lockId: event.lockId,
-          operation: event.operation,
-          userId: event.userId,
-        });
-
-        // Cancel pending changes - backend is authoritative
-        this.changeTracker.cancel();
-        this.versionTracker.markClean();
-
-        // Transition to locked state
-        this.stateMachine.send({
-          type: "LOCK_ACQUIRED",
-          lockId: event.lockId,
-          operation: event.operation,
-          userId: event.userId,
-        });
+        this.holdLock(event);
         break;
 
       case "LOCK_RELEASED":
-        projectLogger.info("SyncCoordinator", "Lock released via WebSocket", {
-          lockId: event.lockId,
-          newVersion: event.newVersion,
-        });
-
-        // Update server version
         this.versionTracker.updateServerVersionExternal(event.newVersion);
-
-        // Transition to reloading (will trigger reload)
-        this.stateMachine.send({
-          type: "LOCK_RELEASED",
-          lockId: event.lockId,
-          newVersion: event.newVersion,
-        });
-
-        // Auto-reload to get new data
-        void this.editor?.reload({ discardLocalEdits: false });
+        if (this.stateMachine.getContext().activeLockId === event.lockId) {
+          this.endLock(event.newVersion);
+        } else {
+          void this.checkVersion();
+        }
         break;
 
       case "VERSION_UPDATED":
-        projectLogger.debug(
-          "SyncCoordinator",
-          "Version updated via WebSocket",
-          {
-            version: event.version,
-            source: event.source,
-          }
-        );
-
-        // Update server version (but don't reload automatically)
         this.versionTracker.updateServerVersionExternal(event.version);
-        break;
-
-      case "CONFLICT":
-        projectLogger.warn(
-          "SyncCoordinator",
-          "Conflict detected via WebSocket",
-          {
-            localVersion: event.localVersion,
-            serverVersion: event.serverVersion,
-          }
-        );
-
-        this.stateMachine.send({
-          type: "CONFLICT_DETECTED",
-          localVersion: event.localVersion,
-          serverVersion: event.serverVersion,
-        });
+        void this.checkVersion();
         break;
 
       case "ERROR":
-        projectLogger.error("SyncCoordinator", "WebSocket error", {
-          message: event.message,
-        });
+        // The close that follows says what to do.
         break;
+    }
+  }
+
+  /** Something holds the project: saving waits until it ends. */
+  private holdLock(
+    { lockId, operation, expiresAt }: ActiveLock,
+    minimumWait = 0
+  ): void {
+    const end = new Date(expiresAt);
+    this.stateMachine.send({
+      type: "LOCK_ACQUIRED",
+      lockId,
+      operation,
+      expiresAt: end,
+    });
+    this.askAboutLock(
+      Math.max(end.getTime() + LOCK_GRACE_MS - Date.now(), minimumWait)
+    );
+  }
+
+  /** Its release can have been missed, or its owner can have crashed. */
+  private askAboutLock(wait: number): void {
+    if (this.lockTimer) clearTimeout(this.lockTimer);
+    this.lockTimer = setTimeout(() => void this.readLock(), wait);
+  }
+
+  private async readLock(): Promise<void> {
+    const { projectId, activeLockId } = this.stateMachine.getContext();
+    if (projectId === null || activeLockId === null) return;
+    const lock = await fetchActiveLock(projectId);
+    const server = lock === null ? await fetchServerProject(projectId) : null;
+    const now = this.stateMachine.getContext();
+    // The socket was faster.
+    if (now.projectId !== projectId || now.activeLockId !== activeLockId) {
+      return;
+    }
+    if (lock) this.holdLock(lock, LOCK_REREAD_MS);
+    else if (server) this.endLock(server.version);
+    else this.askAboutLock(LOCK_REREAD_MS);
+  }
+
+  private endLock(serverVersion: number): void {
+    const { activeLockId } = this.stateMachine.getContext();
+    if (activeLockId === null) return;
+    if (this.lockTimer) clearTimeout(this.lockTimer);
+    this.lockTimer = null;
+    this.versionTracker.updateServerVersionExternal(serverVersion);
+    const dirty = this.versionTracker.isDirty();
+    this.stateMachine.send({
+      type: "LOCK_RELEASED",
+      lockId: activeLockId,
+      to: this.saving
+        ? "saving"
+        : this.reloading
+          ? "reloading"
+          : dirty
+            ? "editing"
+            : "idle",
+    });
+    if (dirty) void this.saveNow();
+    else void this.checkVersion();
+  }
+
+  /** A newer version, and nothing unsaved here: load it. */
+  private async takeServerVersion(): Promise<void> {
+    const { projectId } = this.opened!;
+    const { baseVersion, serverVersion } = this.versionTracker.getState();
+    this.takingVersion = true;
+    try {
+      await this.editor?.reload({});
+    } finally {
+      this.takingVersion = false;
+    }
+    if (this.opened?.projectId !== projectId) return;
+    const now = this.versionTracker.getState();
+    // Asked again only for a version announced since, or by the user: neither a
+    // failure nor a server that answers with less than it announced may loop.
+    this.reloadFailed =
+      this.versionTracker.isStale() &&
+      !now.dirty &&
+      now.serverVersion === serverVersion;
+    if (!this.reloadFailed && now.baseVersion !== baseVersion) {
+      this.updatedElsewhereAt = new Date();
+    }
+    this.notifyListeners();
+    if (!this.reloadFailed) await this.checkVersion();
+  }
+
+  /** Store a version that is about to be replaced; null when that failed. */
+  private async keepDropped(
+    whose: DroppedVersion["whose"],
+    version: number | null,
+    configuration: Configuration
+  ): Promise<DroppedVersion | null> {
+    try {
+      const id = await writeDroppedVersion({
+        projectId: this.opened!.projectId,
+        version,
+        droppedAt: Date.now(),
+        configuration,
+      });
+      return { id, whose };
+    } catch (error) {
+      projectLogger.warn("SyncCoordinator", "Dropped version not kept", {
+        error: error instanceof Error ? error.message : "Unknown error",
+      });
+      return null;
     }
   }
 
   /** Run a write to the server after the ones already started. */
   private inTurn<T>(write: () => Promise<T>): Promise<T> {
-    const turn = this.lastWrite.then(write);
+    const turn = this.lastWrite.then(async () => {
+      this.writing = true;
+      try {
+        return await write();
+      } finally {
+        this.writing = false;
+      }
+    });
     this.lastWrite = turn.catch(() => undefined);
+    // News that came meanwhile, this write's own echo included, is compared
+    // with what the server answered.
+    void this.lastWrite.then(() => this.checkVersion());
     return turn;
   }
 
@@ -589,11 +834,12 @@ class SyncCoordinatorImpl {
       }
       const { canSave, reason } = this.versionTracker.canSave();
       const expectedVersion = this.versionTracker.getExpectedVersion();
-      if (!canSave || expectedVersion === null) {
+      // The newer version can be an earlier save of this editor whose answer was
+      // lost. The server's refusal then sorts it out.
+      const perhapsOwn = reason === "stale" && this.unanswered.length > 0;
+      if ((!canSave && !perhapsOwn) || expectedVersion === null) {
         const serverVersion = this.versionTracker.getServerVersion();
-        if (reason === "stale" && serverVersion !== null) {
-          this.reportConflict(serverVersion);
-        }
+        if (serverVersion !== null) this.reportConflict(serverVersion);
         return false;
       }
 
@@ -607,7 +853,12 @@ class SyncCoordinatorImpl {
         expectedVersion,
       };
       this.stateMachine.send({ type: "SAVE_STARTED", version: revision });
-      return this.send(opened, request, revision);
+      this.saving = true;
+      try {
+        return await this.send(opened, request, revision);
+      } finally {
+        this.saving = false;
+      }
     });
   }
 
@@ -666,8 +917,11 @@ class SyncCoordinatorImpl {
         this.failure = failure;
         this.stateMachine.send({ type: "ERROR", error: failure.reason });
         const wait =
-          RETRY_WAITS_MS[Math.min(this.failedTries, RETRY_WAITS_MS.length - 1)];
-        this.failedTries++;
+          failure.kind === "locked"
+            ? RETRY_LOCKED_MS
+            : RETRY_WAITS_MS[
+                Math.min(this.failedTries++, RETRY_WAITS_MS.length - 1)
+              ];
         this.retryTimer = setTimeout(() => void this.saveNow(), wait);
         projectLogger.error("SyncCoordinator", "Save failed", {
           ...failure,
@@ -682,6 +936,7 @@ class SyncCoordinatorImpl {
     this.failure = null;
     this.failedTries = 0;
     this.unanswered = [];
+    this.updatedElsewhereAt = null;
     this.lastSavedAt = new Date();
     this.versionTracker.confirmSave(version, revision);
     this.stateMachine.send({

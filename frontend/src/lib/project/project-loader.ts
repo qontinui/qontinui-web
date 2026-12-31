@@ -66,8 +66,11 @@ const DEFAULT_CONFIG: ProjectLoaderConfig = {
 export interface LoadOptions {
   /** Fetch the project even when it is loaded, and prefer the server's. */
   force?: boolean;
-  /** Drop unsaved edits of this project. Only ever on the user's word. */
-  discardLocalEdits?: boolean;
+  /**
+   * Drop the unsaved edits of this project up to this edit revision, and only
+   * ever on the user's word. With an edit made after it, nothing is dropped.
+   */
+  discardEditsUpTo?: number;
 }
 
 /** `reason` is a sentence to show. */
@@ -96,8 +99,13 @@ class ProjectLoaderService {
     syncCoordinator.setEditor({
       getProjectId: () => useAutomationStore.getState().projectId,
       getConfiguration: () => useAutomationStore.getState().getConfiguration(),
-      reload: ({ discardLocalEdits }) =>
-        this.reload({ force: true, discardLocalEdits }),
+      replaceConfiguration: (configuration) => {
+        const { projectName, loadConfiguration } =
+          useAutomationStore.getState();
+        return loadConfiguration({ ...configuration, name: projectName });
+      },
+      reload: ({ discardEditsUpTo }) =>
+        this.reload({ force: true, discardEditsUpTo }),
     });
     startAutomationEditTracking();
   }
@@ -143,8 +151,14 @@ class ProjectLoaderService {
    * Load the current project again
    */
   async reload(options: LoadOptions = { force: true }): Promise<boolean> {
-    if (!this.loadedProjectId) return false;
-    return this.load(this.loadedProjectId, options);
+    const projectId = this.loadedProjectId;
+    if (!projectId) return false;
+    const result = await this.run(projectId, {
+      ...options,
+      mustSave: false,
+      reloadOnly: true,
+    });
+    return result.ok;
   }
 
   /** The project is gone (deleted): close it if it is the loaded one. */
@@ -156,23 +170,32 @@ class ProjectLoaderService {
 
   private async run(
     requestedId: string,
-    options: LoadOptions & { mustSave: boolean }
+    options: LoadOptions & {
+      mustSave: boolean;
+      /** Not when another project was opened meanwhile. */
+      reloadOnly?: boolean;
+    }
   ): Promise<SwitchResult> {
     const projectId = requestedId.trim();
     const key = JSON.stringify([
       projectId,
       !!options.force,
-      !!options.discardLocalEdits,
+      options.discardEditsUpTo ?? null,
     ]);
     while (this.running) {
       if (this.running.key === key) return this.running.result;
       await this.running.result;
+    }
+    if (options.reloadOnly && this.loadedProjectId !== projectId) {
+      return { ok: false, reason: NOT_LOADED };
     }
     if (!options.force && this.loadedProjectId === projectId) {
       return { ok: true };
     }
     const result = this.open(projectId, options).finally(() => {
       this.running = null;
+      // The project can have changed again while it was fetched.
+      void syncCoordinator.checkVersion();
     });
     this.running = { key, result };
     return result;
@@ -182,7 +205,7 @@ class ProjectLoaderService {
     projectId: string,
     {
       force = false,
-      discardLocalEdits = false,
+      discardEditsUpTo,
       mustSave,
     }: LoadOptions & { mustSave: boolean }
   ): Promise<SwitchResult> {
@@ -242,7 +265,8 @@ class ProjectLoaderService {
     }
 
     // Edits can have been made while the project was fetched.
-    if (reloading && !discardLocalEdits && syncCoordinator.hasUnsavedEdits()) {
+    const discard = discardEditsUpTo === syncCoordinator.getEditRevision();
+    if (reloading && !discard && syncCoordinator.hasUnsavedEdits()) {
       const mine = useAutomationStore.getState().getConfiguration();
       if (!sameConfiguration(mine, server.configuration)) {
         if (server.version === syncCoordinator.getBaseVersion()) {
@@ -256,7 +280,7 @@ class ProjectLoaderService {
     }
     if (!(await canLeave())) return stay(this.whyNotSaved());
 
-    if (discardLocalEdits || (force && local?.baseVersion && !local.dirty)) {
+    if (force && local?.baseVersion && !local.dirty) {
       local = null;
     }
     this.stateMachine.send({ type: "FETCHED" });
@@ -328,7 +352,10 @@ class ProjectLoaderService {
   }
 
   private whyNotSaved(): string {
-    const { state, failure } = syncCoordinator.getStatus();
+    const { state, failure, lock } = syncCoordinator.getStatus();
+    if (lock) {
+      return "Another change to this project is running. The changes here are saved when it ends.";
+    }
     if (state === "conflict") {
       return "This project changed elsewhere. Choose which version to keep first.";
     }

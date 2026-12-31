@@ -8,6 +8,7 @@
  * - qontinui-project-db: Workflows, states, transitions, images
  * - qontinui-screenshots-db: Screenshot cache
  * - qontinui-project-copies-db: The local copy of each opened project
+ * - qontinui-dropped-versions-db: The versions not chosen in a conflict
  * - qontinui-page-state-db: Page UI state
  */
 
@@ -135,6 +136,12 @@ export const DATABASE_CONFIGS = {
     name: "qontinui-project-copies-db",
     version: 1,
     stores: [{ name: "project-copies", keyPath: "projectId", indexes: [] }],
+  },
+  DROPPED_VERSIONS: {
+    // Its own database, for the reason given above.
+    name: "qontinui-dropped-versions-db",
+    version: 1,
+    stores: [{ name: "dropped-versions", keyPath: "id", indexes: [] }],
   },
   PAGE_STATE: {
     name: "qontinui-page-state-db",
@@ -554,6 +561,10 @@ export async function getScreenshotsDBConnection(): Promise<IDBDatabase> {
 
 export async function getProjectCopiesDBConnection(): Promise<IDBDatabase> {
   return connectionPool.getConnection(DATABASE_CONFIGS.PROJECT_COPIES);
+}
+
+export async function getDroppedVersionsDBConnection(): Promise<IDBDatabase> {
+  return connectionPool.getConnection(DATABASE_CONFIGS.DROPPED_VERSIONS);
 }
 
 export async function getPageStateDBConnection(): Promise<IDBDatabase> {

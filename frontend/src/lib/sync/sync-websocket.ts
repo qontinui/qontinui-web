@@ -1,192 +1,112 @@
 /**
  * Sync WebSocket Client
  *
- * Manages WebSocket connection for real-time sync events.
- * Handles lock notifications, version updates, and conflict detection.
+ * Hears from the server what happens to the open project elsewhere: a lock, its
+ * release, a new version. The other end is `project_sync.py` and
+ * `sync_broadcast.py` in the backend; the types below are theirs.
  *
- * Features:
- * - Automatic reconnection with exponential backoff
- * - Event-based architecture for lock/version updates
- * - Connection state management
- * - Heartbeat/ping-pong for connection health
+ * It holds one socket, for one project, and keeps it alive:
+ * - A close is answered with a new try, after growing waits, without limit.
+ * - A refused token is refreshed once. Refused again, or refused for the
+ *   project, the client stops until it is asked to connect again.
+ * - The server sends a PING every 25 s. A socket that brings nothing for 60 s
+ *   is dead, and is replaced.
  */
 
 import { projectLogger } from "@/lib/project-logger";
 import { isEndpointUnresolved } from "@/lib/errors/endpoint-unresolved";
 import { ApiConfig } from "@/services/api-config";
+import { tokenManager, tokenRefreshService } from "@/services/service-factory";
 import { openBearerWebSocket } from "@/lib/ws-bearer";
 
-/**
- * WebSocket event types from server
- */
-export type SyncWebSocketEventType =
-  | "LOCK_ACQUIRED"
-  | "LOCK_RELEASED"
-  | "VERSION_UPDATED"
-  | "CONFLICT"
-  | "PING"
-  | "ERROR";
+/** The backend's route. `test_project_sync_client_route.py` compares it. */
+const SYNC_ROUTE = "/api/v1/ws/projects/{project_id}/sync";
 
-/**
- * WebSocket events from server
- */
+/** A backend operation that holds the project. */
+export interface ActiveLock {
+  lockId: string;
+  operation: string;
+  /** ISO time after which the lock no longer counts. */
+  expiresAt: string;
+}
+
+/** What the server reports. */
 export type SyncWebSocketEvent =
+  /** First on every connection: the version and lock at that moment. */
   | {
-      type: "LOCK_ACQUIRED";
-      lockId: string;
-      operation: string;
-      userId: string;
+      type: "CONNECTED";
+      projectId: string;
+      version: number;
+      activeLock: ActiveLock | null;
     }
+  | ({ type: "LOCK_ACQUIRED"; userId: string } & ActiveLock)
   | { type: "LOCK_RELEASED"; lockId: string; newVersion: number }
+  /** Any save, this client's own included. */
   | { type: "VERSION_UPDATED"; version: number; source: string }
-  | { type: "CONFLICT"; localVersion: number; serverVersion: number }
-  | { type: "PING" }
+  /** Words for the refusal that closes the socket next. */
   | { type: "ERROR"; message: string };
 
-/**
- * Client-to-server messages
- */
-export type SyncWebSocketMessage =
-  | { type: "PONG" }
-  | { type: "SUBSCRIBE"; projectId: string }
-  | { type: "UNSUBSCRIBE" };
+/** `PING` is answered here and reported to nobody. */
+type ServerMessage = SyncWebSocketEvent | { type: "PING" };
 
-/**
- * Connection state
- */
 export type ConnectionState =
   | "disconnected"
   | "connecting"
   | "connected"
   | "reconnecting"
-  | "error";
+  /** Refused for good: only `connect` starts it again. */
+  | "stopped";
 
-/**
- * Event handler type
- */
 export type SyncEventHandler = (event: SyncWebSocketEvent) => void;
-
-/**
- * Connection state handler type
- */
 export type ConnectionStateHandler = (state: ConnectionState) => void;
 
-/**
- * WebSocket client configuration
- */
-export interface SyncWebSocketConfig {
-  /**
-   * Base URL for WebSocket connection. Omitted ⇒ resolved at connect time by
-   * `ApiConfig.resolveWebSocketBaseUrl()` (never a dev-stack default in a
-   * published build).
-   */
-  baseUrl?: string;
-  /** Initial reconnect delay (ms) */
-  reconnectDelay: number;
-  /** Maximum reconnect delay (ms) */
-  maxReconnectDelay: number;
-  /** Reconnect backoff multiplier */
-  reconnectBackoff: number;
-  /** Maximum reconnect attempts (0 = unlimited) */
-  maxReconnectAttempts: number;
-  /** Ping interval for keepalive (ms) */
-  pingInterval: number;
-  /** Pong timeout - disconnect if no pong received (ms) */
-  pongTimeout: number;
-}
+const FIRST_RETRY_MS = 1_000;
+const LONGEST_RETRY_MS = 60_000;
+/** Two PINGs missed, and some. */
+const SILENCE_MS = 60_000;
 
-/**
- * Default configuration
- */
-const DEFAULT_CONFIG: SyncWebSocketConfig = {
-  reconnectDelay: 1000,
-  maxReconnectDelay: 30000,
-  reconnectBackoff: 1.5,
-  maxReconnectAttempts: 0, // Unlimited
-  pingInterval: 30000,
-  pongTimeout: 10000,
-};
+const TOKEN_REFUSED = ["authentication_failed", "authentication_required"];
+const PROJECT_REFUSED = ["invalid_project_id", "project_unavailable"];
 
-/**
- * Sync WebSocket Client implementation
- */
 class SyncWebSocketClientImpl {
-  private config: SyncWebSocketConfig;
-  private ws: WebSocket | null = null;
   private projectId: string | null = null;
+  private ws: WebSocket | null = null;
   private connectionState: ConnectionState = "disconnected";
-  private reconnectAttempts: number = 0;
-  private reconnectTimeout: NodeJS.Timeout | null = null;
-  private pingInterval: NodeJS.Timeout | null = null;
-  private pongTimeout: NodeJS.Timeout | null = null;
+  /** Tries since the server last sent CONNECTED. */
+  private failedTries = 0;
+  /** Whether the token was refreshed since then. */
+  private refreshedToken = false;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private silenceTimer: ReturnType<typeof setTimeout> | null = null;
   private eventHandlers: Set<SyncEventHandler> = new Set();
   private stateHandlers: Set<ConnectionStateHandler> = new Set();
-  private authToken: string | null = null;
-
-  constructor(config: Partial<SyncWebSocketConfig> = {}) {
-    this.config = { ...DEFAULT_CONFIG, ...config };
-  }
 
   /**
-   * Set authentication token
-   */
-  setAuthToken(token: string | null): void {
-    this.authToken = token;
-  }
-
-  /**
-   * Connect to WebSocket for a project
+   * Listen to a project from now on. Already doing so, it does nothing; after a
+   * stop it starts again.
    */
   connect(projectId: string): void {
-    if (this.projectId === projectId && this.connectionState === "connected") {
-      return; // Already connected to this project
-    }
-
-    // Disconnect from previous project if any
-    if (this.ws) {
-      this.disconnect();
-    }
-
+    const running =
+      this.connectionState !== "disconnected" &&
+      this.connectionState !== "stopped";
+    if (this.projectId === projectId && running) return;
+    this.dropSocket();
     this.projectId = projectId;
-    this.reconnectAttempts = 0;
-    this.doConnect();
+    this.failedTries = 0;
+    this.refreshedToken = false;
+    this.dial();
   }
 
-  /**
-   * Disconnect from WebSocket
-   */
   disconnect(): void {
-    this.clearTimers();
-
-    if (this.ws) {
-      this.ws.onclose = null; // Prevent reconnect
-      this.ws.close();
-      this.ws = null;
-    }
-
+    this.dropSocket();
     this.projectId = null;
     this.setConnectionState("disconnected");
-
-    projectLogger.debug("SyncWebSocket", "Disconnected");
   }
 
-  /**
-   * Get current connection state
-   */
   getConnectionState(): ConnectionState {
     return this.connectionState;
   }
 
-  /**
-   * Check if connected
-   */
-  isConnected(): boolean {
-    return this.connectionState === "connected";
-  }
-
-  /**
-   * Subscribe to sync events
-   */
   onEvent(handler: SyncEventHandler): () => void {
     this.eventHandlers.add(handler);
     return () => {
@@ -194,9 +114,6 @@ class SyncWebSocketClientImpl {
     };
   }
 
-  /**
-   * Subscribe to connection state changes
-   */
   onConnectionState(handler: ConnectionStateHandler): () => void {
     this.stateHandlers.add(handler);
     handler(this.connectionState);
@@ -207,186 +124,151 @@ class SyncWebSocketClientImpl {
 
   // Private methods
 
-  private doConnect(): void {
-    if (!this.projectId) return;
-
-    this.setConnectionState("connecting");
-
-    let url: string;
+  private dial(): void {
+    if (this.projectId === null) return;
+    this.setConnectionState(
+      this.failedTries === 0 && !this.refreshedToken
+        ? "connecting"
+        : "reconnecting"
+    );
+    let ws: WebSocket;
     try {
-      url = this.buildWebSocketUrl();
+      // The token is read on every try: it is renewed about once an hour.
+      ws = openBearerWebSocket(
+        ApiConfig.resolveWebSocketBaseUrl() +
+          SYNC_ROUTE.replace(
+            "{project_id}",
+            encodeURIComponent(this.projectId)
+          ),
+        tokenManager.getAccessToken()
+      );
     } catch (error) {
-      // A misconfigured deployment: retrying cannot fix it, so report the
-      // refusal (it names the variable to set) and stop.
-      if (!isEndpointUnresolved(error)) throw error;
-      projectLogger.error("SyncWebSocket", error.message, {
-        next_action: error.nextAction,
-      });
-      this.setConnectionState("error");
-      return;
-    }
-    projectLogger.debug("SyncWebSocket", "Connecting", { url });
-
-    try {
-      this.ws = openBearerWebSocket(url, this.authToken);
-      this.setupWebSocketHandlers();
-    } catch (error) {
-      projectLogger.error("SyncWebSocket", "Connection failed", {
+      projectLogger.error("SyncWebSocket", "Not dialled", {
         error: error instanceof Error ? error.message : "Unknown error",
       });
-      this.setConnectionState("error");
-      this.scheduleReconnect();
+      // A deployment without an address stays without one.
+      if (isEndpointUnresolved(error)) this.stop();
+      else this.retryLater();
+      return;
+    }
+    this.ws = ws;
+    ws.onmessage = (event) => this.handleMessage(event.data as string);
+    ws.onclose = ({ code, reason }) => {
+      projectLogger.info("SyncWebSocket", "Closed", { code, reason });
+      this.dropSocket();
+      this.handleClose(code, reason);
+    };
+    this.expectMessage();
+  }
+
+  /** What a close means. Its reason is `<code>: <text>`. */
+  private handleClose(code: number, reason: string): void {
+    const refusal = code === 1008 ? reason.split(":")[0]! : "";
+    if (PROJECT_REFUSED.includes(refusal)) this.stop();
+    else if (TOKEN_REFUSED.includes(refusal)) void this.retryWithFreshToken();
+    else this.retryLater();
+  }
+
+  private async retryWithFreshToken(): Promise<void> {
+    // Without a refresh token a refresh would end the session, and a socket
+    // that only brings news must not do that.
+    if (this.refreshedToken || !tokenManager.getRefreshToken()) {
+      this.stop();
+      return;
+    }
+    this.setConnectionState("reconnecting");
+    const projectId = this.projectId;
+    const outcome = await tokenRefreshService.refreshWithOutcome();
+    // Meanwhile it may have been told to leave, or to go elsewhere.
+    if (this.projectId !== projectId || this.ws || this.retryTimer) return;
+    if (outcome === "refreshed") {
+      this.refreshedToken = true;
+      this.dial();
+    } else if (outcome === "expired") {
+      this.stop();
+    } else {
+      this.retryLater();
     }
   }
 
-  private buildWebSocketUrl(): string {
-    // Convert http(s) to ws(s) if needed
-    let baseUrl = this.config.baseUrl ?? ApiConfig.resolveWebSocketBaseUrl();
-    if (baseUrl.startsWith("http://")) {
-      baseUrl = baseUrl.replace("http://", "ws://");
-    } else if (baseUrl.startsWith("https://")) {
-      baseUrl = baseUrl.replace("https://", "wss://");
-    }
-
-    return `${baseUrl}/ws/projects/${this.projectId}/sync`;
+  private retryLater(): void {
+    this.setConnectionState("reconnecting");
+    const longest = Math.min(
+      FIRST_RETRY_MS * 2 ** this.failedTries,
+      LONGEST_RETRY_MS
+    );
+    this.failedTries++;
+    // Between half and all of it, so that clients cut off together do not all
+    // come back together.
+    const wait = longest * (0.5 + Math.random() / 2);
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      this.dial();
+    }, wait);
   }
 
-  private setupWebSocketHandlers(): void {
-    if (!this.ws) return;
-
-    this.ws.onopen = () => {
-      projectLogger.info("SyncWebSocket", "Connected", {
-        projectId: this.projectId,
-      });
-      this.setConnectionState("connected");
-      this.reconnectAttempts = 0;
-      this.startPingInterval();
-    };
-
-    this.ws.onclose = (event) => {
-      projectLogger.info("SyncWebSocket", "Connection closed", {
-        code: event.code,
-        reason: event.reason,
-        wasClean: event.wasClean,
-      });
-      this.clearTimers();
-
-      if (this.projectId) {
-        // Only reconnect if we still have a project ID (not manually disconnected)
-        this.setConnectionState("reconnecting");
-        this.scheduleReconnect();
-      } else {
-        this.setConnectionState("disconnected");
-      }
-    };
-
-    this.ws.onerror = (error) => {
-      projectLogger.error("SyncWebSocket", "WebSocket error", {
-        error: error instanceof Event ? "WebSocket error event" : String(error),
-      });
-    };
-
-    this.ws.onmessage = (event) => {
-      this.handleMessage(event.data);
-    };
+  private stop(): void {
+    this.setConnectionState("stopped");
   }
 
   private handleMessage(data: string): void {
+    this.expectMessage();
+    let message: ServerMessage;
     try {
-      const message = JSON.parse(data) as SyncWebSocketEvent;
-
-      // Handle ping/pong internally
-      if (message.type === "PING") {
-        this.sendMessage({ type: "PONG" });
-        return;
-      }
-
-      // Reset pong timeout on any message
-      this.resetPongTimeout();
-
-      // Notify handlers
-      this.notifyEventHandlers(message);
-
-      projectLogger.debug("SyncWebSocket", "Message received", { message });
-    } catch (error) {
-      projectLogger.error("SyncWebSocket", "Failed to parse message", {
-        data,
-        error: error instanceof Error ? error.message : "Unknown error",
-      });
-    }
-  }
-
-  private sendMessage(message: SyncWebSocketMessage): void {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify(message));
-    }
-  }
-
-  private startPingInterval(): void {
-    this.clearTimers();
-
-    this.pingInterval = setInterval(() => {
-      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-        // Start pong timeout
-        this.pongTimeout = setTimeout(() => {
-          projectLogger.warn("SyncWebSocket", "Pong timeout, reconnecting");
-          this.ws?.close();
-        }, this.config.pongTimeout);
-      }
-    }, this.config.pingInterval);
-  }
-
-  private resetPongTimeout(): void {
-    if (this.pongTimeout) {
-      clearTimeout(this.pongTimeout);
-      this.pongTimeout = null;
-    }
-  }
-
-  private clearTimers(): void {
-    if (this.pingInterval) {
-      clearInterval(this.pingInterval);
-      this.pingInterval = null;
-    }
-    this.resetPongTimeout();
-    if (this.reconnectTimeout) {
-      clearTimeout(this.reconnectTimeout);
-      this.reconnectTimeout = null;
-    }
-  }
-
-  private scheduleReconnect(): void {
-    if (
-      this.config.maxReconnectAttempts > 0 &&
-      this.reconnectAttempts >= this.config.maxReconnectAttempts
-    ) {
-      projectLogger.error("SyncWebSocket", "Max reconnect attempts reached");
-      this.setConnectionState("error");
+      message = JSON.parse(data) as ServerMessage;
+    } catch {
+      projectLogger.error("SyncWebSocket", "Unreadable message");
       return;
     }
+    if (message.type === "PING") {
+      if (this.ws?.readyState === WebSocket.OPEN) {
+        this.ws.send(JSON.stringify({ type: "PONG" }));
+      }
+      return;
+    }
+    if (message.type === "CONNECTED") {
+      // Not when the socket opens: the server accepts it before it refuses it,
+      // and the waits would then never grow.
+      this.failedTries = 0;
+      this.refreshedToken = false;
+      this.setConnectionState("connected");
+    }
+    for (const handler of this.eventHandlers) {
+      try {
+        handler(message);
+      } catch (error) {
+        console.error("[SyncWebSocket] Error in event handler:", error);
+      }
+    }
+  }
 
-    const delay = Math.min(
-      this.config.reconnectDelay *
-        Math.pow(this.config.reconnectBackoff, this.reconnectAttempts),
-      this.config.maxReconnectDelay
-    );
+  /** Every message starts the wait for the next one anew. */
+  private expectMessage(): void {
+    if (this.silenceTimer) clearTimeout(this.silenceTimer);
+    this.silenceTimer = setTimeout(() => {
+      projectLogger.warn("SyncWebSocket", "No message for too long");
+      // Without waiting for the close to be answered: nobody may be there.
+      this.dropSocket();
+      this.retryLater();
+    }, SILENCE_MS);
+  }
 
-    projectLogger.debug("SyncWebSocket", "Scheduling reconnect", {
-      attempt: this.reconnectAttempts + 1,
-      delay,
-    });
-
-    this.reconnectTimeout = setTimeout(() => {
-      this.reconnectAttempts++;
-      this.doConnect();
-    }, delay);
+  /** Let go of the socket: whatever it still says is not heard. */
+  private dropSocket(): void {
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    if (this.silenceTimer) clearTimeout(this.silenceTimer);
+    this.retryTimer = null;
+    this.silenceTimer = null;
+    if (!this.ws) return;
+    this.ws.onmessage = null;
+    this.ws.onclose = null;
+    this.ws.close();
+    this.ws = null;
   }
 
   private setConnectionState(state: ConnectionState): void {
     if (this.connectionState === state) return;
-
     this.connectionState = state;
-
     for (const handler of this.stateHandlers) {
       try {
         handler(state);
@@ -395,25 +277,13 @@ class SyncWebSocketClientImpl {
       }
     }
   }
-
-  private notifyEventHandlers(event: SyncWebSocketEvent): void {
-    for (const handler of this.eventHandlers) {
-      try {
-        handler(event);
-      } catch (error) {
-        console.error("[SyncWebSocket] Error in event handler:", error);
-      }
-    }
-  }
 }
 
 /**
  * Create a new sync WebSocket client
  */
-export function createSyncWebSocketClient(
-  config?: Partial<SyncWebSocketConfig>
-): SyncWebSocketClientImpl {
-  return new SyncWebSocketClientImpl(config);
+export function createSyncWebSocketClient(): SyncWebSocketClientImpl {
+  return new SyncWebSocketClientImpl();
 }
 
 export type SyncWebSocketClient = SyncWebSocketClientImpl;

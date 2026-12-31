@@ -9,14 +9,18 @@
  * IDLE ←→ EDITING ←→ SAVING → IDLE, or EDITING when an edit was made meanwhile
  *   ↓        ↓          ↓
  *   └→ RELOADING ←──────┘
- *   ↓        ↓
- *   └→ LOCKED ─→ RELOADING
+ *   ↓
+ *   └→ LOCKED → whatever goes on when the lock ends
  *   ↓
  *   └→ CONFLICT → EDITING (keep mine) / RELOADING (load the other version)
  *   ↓
  *   └→ ERROR → SAVING (the next try)
  *
  * Opening a project (PROJECT_OPENED) sets the state from any other one.
+ *
+ * A lock can come at any moment, and it wins: while it is held the state is
+ * `locked`, and every other event only updates the context. LOCK_RELEASED names
+ * the state to go on with.
  */
 
 import { projectLogger } from "@/lib/project-logger";
@@ -55,8 +59,8 @@ export interface SyncContext {
   activeLockId: string | null;
   /** Description of locked operation */
   activeOperation: string | null;
-  /** User ID who acquired the lock */
-  lockOwnerId: string | null;
+  /** When the lock stops counting */
+  lockExpiresAt: Date | null;
   /** Error message if in error state */
   error: string | null;
   /** Timestamp when current state was entered */
@@ -72,7 +76,6 @@ export type SyncEvent =
   | { type: "SAVE_STARTED"; version: number }
   | { type: "SAVE_COMPLETED"; newVersion: number; pendingChanges: boolean }
   | { type: "SAVE_REJECTED"; serverVersion: number | null }
-  | { type: "RELOAD_REQUESTED"; force?: boolean }
   | { type: "RELOAD_STARTED" }
   | {
       /** A project was opened or reloaded, with or without unsaved edits. */
@@ -89,8 +92,17 @@ export type SyncEvent =
       pendingChanges: boolean;
       conflict: boolean;
     }
-  | { type: "LOCK_ACQUIRED"; lockId: string; operation: string; userId: string }
-  | { type: "LOCK_RELEASED"; lockId: string; newVersion?: number }
+  | {
+      type: "LOCK_ACQUIRED";
+      lockId: string;
+      operation: string;
+      expiresAt: Date;
+    }
+  | {
+      type: "LOCK_RELEASED";
+      lockId: string;
+      to: Exclude<SyncState, "locked" | "conflict" | "error">;
+    }
   | {
       type: "CONFLICT_DETECTED";
       localVersion: number;
@@ -117,10 +129,16 @@ const VALID_TRANSITIONS: Record<SyncState, SyncState[]> = {
   editing: ["saving", "reloading", "locked", "idle", "conflict", "error"],
   saving: ["idle", "editing", "conflict", "error", "reloading", "locked"],
   reloading: ["idle", "editing", "conflict", "error", "locked"],
-  locked: ["reloading", "idle", "error"],
-  conflict: ["idle", "editing", "reloading", "saving", "error"],
+  locked: ["idle", "editing", "saving", "reloading", "conflict", "error"],
+  conflict: ["idle", "editing", "reloading", "saving", "locked", "error"],
   error: ["idle", "editing", "saving", "reloading", "locked", "conflict"],
 };
+
+const NO_LOCK = {
+  activeLockId: null,
+  activeOperation: null,
+  lockExpiresAt: null,
+} satisfies Partial<SyncContext>;
 
 /** Where a project with or without unsaved edits rests. */
 const restingState = (event: {
@@ -143,7 +161,7 @@ function createInitialContext(): SyncContext {
     lastSyncedAt: null,
     activeLockId: null,
     activeOperation: null,
-    lockOwnerId: null,
+    lockExpiresAt: null,
     error: null,
     stateEnteredAt: Date.now(),
   };
@@ -217,7 +235,8 @@ class SyncStateMachineImpl {
         break;
 
       case "SAVE_COMPLETED":
-        if (this.context.state === "saving") {
+        // A save that was sent before a lock came still counts.
+        if (this.context.state === "saving" || this.isLocked()) {
           this.transition(event.pendingChanges ? "editing" : "idle", {
             serverVersion: event.newVersion,
             baseVersion: event.newVersion,
@@ -230,18 +249,9 @@ class SyncStateMachineImpl {
 
       case "SAVE_REJECTED":
         // Server rejected due to version conflict (409)
-        if (this.context.state === "saving") {
+        if (this.context.state === "saving" || this.isLocked()) {
           this.transition("conflict", {
             serverVersion: event.serverVersion,
-          });
-        }
-        break;
-
-      case "RELOAD_REQUESTED":
-        // Reload from backend requested
-        if (this.canTransition("reloading")) {
-          this.transition("reloading", {
-            pendingChanges: event.force ? false : this.context.pendingChanges,
           });
         }
         break;
@@ -259,15 +269,14 @@ class SyncStateMachineImpl {
           baseVersion: event.conflict ? null : event.version,
           pendingChanges: event.pendingChanges,
           lastSyncedAt: event.savedAt,
-          activeLockId: null,
-          activeOperation: null,
-          lockOwnerId: null,
+          // A reload of the same project does not end its lock.
+          ...(event.projectId !== this.context.projectId && NO_LOCK),
           error: null,
         });
         break;
 
       case "RELOAD_ABANDONED":
-        if (this.context.state === "reloading") {
+        if (this.context.state === "reloading" || this.isLocked()) {
           this.transition(restingState(event), {
             pendingChanges: event.pendingChanges,
           });
@@ -275,39 +284,19 @@ class SyncStateMachineImpl {
         break;
 
       case "LOCK_ACQUIRED":
-        // Backend operation started - pause all local sync
-        if (this.canTransition("locked")) {
-          this.transition("locked", {
-            activeLockId: event.lockId,
-            activeOperation: event.operation,
-            lockOwnerId: event.userId,
-            pendingChanges: false, // Discard pending changes - backend is authoritative
-          });
-          projectLogger.info("SyncStateMachine", "Lock acquired", {
-            lockId: event.lockId,
-            operation: event.operation,
-            userId: event.userId,
-          });
-        }
+        // Saving pauses. What is unsaved stays unsaved.
+        this.transition("locked", {
+          activeLockId: event.lockId,
+          activeOperation: event.operation,
+          lockExpiresAt: event.expiresAt,
+        });
+        projectLogger.info("SyncStateMachine", "Lock acquired", { ...event });
         break;
 
       case "LOCK_RELEASED":
-        // Backend operation completed - reload to get new state
-        if (this.context.state === "locked") {
-          const updates: Partial<SyncContext> = {
-            activeLockId: null,
-            activeOperation: null,
-            lockOwnerId: null,
-          };
-          if (event.newVersion !== undefined) {
-            updates.serverVersion = event.newVersion;
-          }
-          // Transition to reloading to fetch new data
-          this.transition("reloading", updates);
-          projectLogger.info("SyncStateMachine", "Lock released, reloading", {
-            lockId: event.lockId,
-            newVersion: event.newVersion,
-          });
+        if (this.context.activeLockId === event.lockId) {
+          this.transition(event.to, NO_LOCK);
+          projectLogger.info("SyncStateMachine", "Lock released", { ...event });
         }
         break;
 
@@ -362,13 +351,13 @@ class SyncStateMachineImpl {
   }
 
   /**
-   * Perform a state transition
+   * Perform a state transition; while a lock is held, only its updates.
    */
   private transition(to: SyncState, updates: Partial<SyncContext> = {}): void {
+    const context = { ...this.context, ...updates };
     this.context = {
-      ...this.context,
-      ...updates,
-      state: to,
+      ...context,
+      state: context.activeLockId === null ? to : "locked",
       stateEnteredAt: Date.now(),
     };
     this.notifyListeners();

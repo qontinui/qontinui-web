@@ -32,6 +32,7 @@ export {
   connectionPool,
   getProjectDBConnection,
   getProjectCopiesDBConnection,
+  getDroppedVersionsDBConnection,
   getScreenshotsDBConnection,
   getPageStateDBConnection,
   DATABASE_CONFIGS,

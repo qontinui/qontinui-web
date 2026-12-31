@@ -142,7 +142,7 @@ export function SyncStatusBar() {
   const [confirmingLoad, setConfirmingLoad] = useState(false);
   const loadOther = async () => {
     setConfirmingLoad(false);
-    if (!(await syncCoordinator.loadServerVersion())) {
+    if ((await syncCoordinator.loadServerVersion()) !== "done") {
       toast.error("The other version could not be loaded", {
         description: "Your changes are still here.",
       });
@@ -224,7 +224,7 @@ export function SyncStatusBar() {
             data-ui-bridge-id="automation-builder-sync-status-keep-mine"
             onClick={() =>
               void run(async () => {
-                if (await syncCoordinator.keepLocalEdits()) return;
+                if ((await syncCoordinator.keepLocalEdits()) === "done") return;
                 if (syncCoordinator.getStatus().state === "conflict") {
                   toast.error("Your version is not saved yet", {
                     description: "Choose again in a moment.",

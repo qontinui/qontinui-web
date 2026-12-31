@@ -5,6 +5,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeWebSocket } from "./fake-web-socket";
 import type { Configuration, ProjectCopy } from "./local-copy";
 // Loaded with the file, so that the first test does not wait for the whole graph
 // to be transformed. Each test then gets its own copies (`newPage`).
@@ -17,6 +18,7 @@ const PROJECT_B = "22222222-2222-4222-8222-222222222222";
 const disk = vi.hoisted(() => ({
   copies: new Map<string, unknown>(),
   rows: {} as Record<string, unknown[]>,
+  dropped: new Map<string, unknown>(),
   writable: true,
 }));
 
@@ -28,6 +30,15 @@ vi.mock("./local-copy", async (importOriginal) => ({
     if (!disk.writable) throw new Error("quota exceeded");
     disk.copies.set(copy.projectId, structuredClone(copy));
   },
+}));
+vi.mock("./dropped-versions", () => ({
+  writeDroppedVersion: async (dropped: { projectId: string }) => {
+    const id = `${dropped.projectId}:${disk.dropped.size}`;
+    disk.dropped.set(id, structuredClone({ ...dropped, id }));
+    return id;
+  },
+  readDroppedVersion: async (id: string) =>
+    structuredClone(disk.dropped.get(id) ?? null),
 }));
 vi.mock("@/stores/automation/middleware/persistence", () => ({
   hydrateFromIndexedDB: async () => structuredClone(disk.rows),
@@ -169,6 +180,7 @@ beforeEach(() => {
   localStorage.clear();
   disk.copies.clear();
   disk.rows = {};
+  disk.dropped.clear();
   disk.writable = true;
   server.puts = [];
   server.nextPuts = [];
@@ -599,7 +611,7 @@ describe("a 409", () => {
 
   it("keep mine: saves over the server's version", async () => {
     const page = await conflict();
-    expect(await page.sync.keepLocalEdits()).toBe(true);
+    expect(await page.sync.keepLocalEdits()).toBe("done");
     expect(server.puts[1]!.expected).toBe("7");
     expect(ids(server.projects.get(PROJECT_A)!.configuration)).toEqual([
       "a1",
@@ -609,7 +621,7 @@ describe("a 409", () => {
 
   it("load the other version: drops the edits and sends nothing", async () => {
     const page = await conflict();
-    expect(await page.sync.loadServerVersion()).toBe(true);
+    expect(await page.sync.loadServerVersion()).toBe("done");
     await settle();
     expect(ids(page.store.getState() as never)).toEqual(["theirs"]);
     expect(server.puts).toHaveLength(1);
@@ -623,9 +635,70 @@ describe("a 409", () => {
     server.getStatus = 500;
     const loading = page.sync.loadServerVersion();
     await settle(30_000);
-    expect(await loading).toBe(false);
+    expect(await loading).toBe("failed");
     expect(page.sync.getStatus().state).toBe("conflict");
     expect(ids(page.store.getState() as never)).toEqual(["a1", "mine"]);
+  });
+});
+
+describe("news of a version made elsewhere", () => {
+  /** With a socket, unlike the pages of the other tests. */
+  async function listeningPage() {
+    FakeWebSocket.all = [];
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+    const page = await newPage();
+    page.sync.initialize({ userId: "u1" });
+    await page.load(PROJECT_A);
+    return page;
+  }
+  const changeElsewhere = () => {
+    Object.assign(server.projects.get(PROJECT_A)!, {
+      version: 5,
+      configuration: { workflows: [workflow("theirs")] },
+    });
+    FakeWebSocket.last.receive({
+      type: "VERSION_UPDATED",
+      version: 5,
+      source: "save",
+    });
+  };
+
+  it("loads it into the store, and sends nothing", async () => {
+    const page = await listeningPage();
+    changeElsewhere();
+    await settle();
+    expect(ids(page.store.getState() as never)).toEqual(["theirs"]);
+    expect(page.sync.getStatus().updatedElsewhereAt).not.toBeNull();
+    await settle(120_000);
+    expect(server.puts).toEqual([]);
+  });
+
+  it("restores the version that was dropped, and saves it", async () => {
+    const page = await listeningPage();
+    page.edit("mine");
+    changeElsewhere();
+    await settle(0);
+    expect(page.sync.getStatus().state).toBe("conflict");
+    const loading = page.sync.loadServerVersion();
+    await settle();
+    expect(await loading).toBe("done");
+    expect(ids(page.store.getState() as never)).toEqual(["theirs"]);
+
+    expect(await page.sync.restoreDropped()).toBe("done");
+    expect(ids(page.store.getState() as never)).toEqual(["a1", "mine"]);
+    expect(server.puts).toHaveLength(1);
+    expect(server.puts[0]!.expected).toBe("5");
+    expect(ids(configurationSent(0))).toEqual(["a1", "mine"]);
+  });
+
+  it("does not bring back a project that is being left", async () => {
+    const page = await listeningPage();
+    const switching = page.loader.switchTo(PROJECT_B);
+    changeElsewhere();
+    await settle(30_000);
+    expect(await switching).toEqual({ ok: true });
+    expect(page.store.getState().projectId).toBe(PROJECT_B);
+    expect(page.loader.getLoadedProjectId()).toBe(PROJECT_B);
   });
 });
 
@@ -676,9 +749,9 @@ describe("closing the page", () => {
   it("listens once, and sends unsaved edits with the expected version", async () => {
     const listen = vi.spyOn(window, "addEventListener");
     const page = await newPage();
-    page.sync.initialize({ authToken: null });
+    page.sync.initialize({ userId: null });
     await page.load(PROJECT_A);
-    page.sync.initialize({ authToken: null });
+    page.sync.initialize({ userId: null });
     const handlers = listen.mock.calls
       .filter(([type]) => type === "pagehide")
       .map(([, handler]) => handler as () => void);
@@ -772,7 +845,7 @@ describe("the local copy", () => {
     expect(page.sync.getStatus().state).toBe("conflict");
     expect(ids(page.store.getState() as never)).toEqual(["copy"]);
     expect(server.puts).toEqual([]);
-    expect(await page.sync.keepLocalEdits()).toBe(true);
+    expect(await page.sync.keepLocalEdits()).toBe("done");
     expect(server.puts[0]!.expected).toBe("4");
   });
 

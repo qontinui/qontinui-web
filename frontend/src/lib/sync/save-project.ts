@@ -9,8 +9,10 @@ import {
 } from "@/services/service-factory";
 import { ApiConfig } from "@/services/api-config";
 import { NO_CONNECTION_MESSAGE } from "@/services/http-client";
+import type { components } from "@/lib/api-client/generated-types";
 import { readBackendError } from "@/lib/errors/backend-error-message";
 import type { Configuration } from "./local-copy";
+import type { ActiveLock } from "./sync-websocket";
 
 export type SaveFailureKind =
   | "offline"
@@ -142,5 +144,31 @@ export async function fetchServerProject(
     return { version, configuration: configuration ?? null };
   } catch {
     return null;
+  }
+}
+
+/** The lock on the project now, null without one; undefined when unreadable. */
+export async function fetchActiveLock(
+  projectId: string
+): Promise<ActiveLock | null | undefined> {
+  try {
+    const response = await httpClient.fetch(
+      `${ApiConfig.API_BASE_URL}/api/v1/projects/${projectId}/sync-lock`,
+      // The coordinator asks again.
+      { maxRetries: 0 }
+    );
+    if (!response.ok) return undefined;
+    const lock = (await response.json()) as
+      | components["schemas"]["ActiveLockInfo"]
+      | null;
+    return (
+      lock && {
+        lockId: lock.lock_id,
+        operation: lock.operation,
+        expiresAt: lock.expires_at,
+      }
+    );
+  } catch {
+    return undefined;
   }
 }

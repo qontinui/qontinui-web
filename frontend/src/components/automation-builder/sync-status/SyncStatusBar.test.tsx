@@ -255,7 +255,7 @@ describe("a 409", () => {
     expect(seen()).toBe(
       "This project changed elsewhere.Keep mineLoad the other version"
     );
-    h.sync.keepLocalEdits.mockResolvedValue(true);
+    h.sync.keepLocalEdits.mockResolvedValue("done");
     fireEvent.click(button("Keep mine"));
     expect(h.sync.keepLocalEdits).toHaveBeenCalledTimes(1);
   });
@@ -263,7 +263,7 @@ describe("a 409", () => {
   it("asks before it drops the edits", async () => {
     render(<SyncStatusBar />);
     set(conflict);
-    h.sync.loadServerVersion.mockResolvedValue(true);
+    h.sync.loadServerVersion.mockResolvedValue("done");
     fireEvent.click(button("Load the other version"));
     expect(h.sync.loadServerVersion).not.toHaveBeenCalled();
     const dialog = screen.getByRole("alertdialog");

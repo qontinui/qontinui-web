@@ -8,10 +8,11 @@
  * - SyncStateMachine: Manages sync state transitions (idle, editing, saving, locked, etc.)
  * - VersionTracker: Optimistic concurrency control with version vectors
  * - ChangeTracker: Event-driven sync (debounce-based instead of timer)
- * - SyncWebSocketClient: Real-time lock notifications from backend
+ * - SyncWebSocketClient: Hears of locks and of versions made elsewhere
  *
  * - automation-edit-tracking: Turns edits of the automation store into changes
  * - local-copy: The copy of each project on this computer
+ * - dropped-versions: What the user did not choose in a conflict
  * - save-project: One save, and why it failed
  *
  * WHO DRIVES IT:
@@ -25,10 +26,11 @@
 export { syncCoordinator } from "./sync-coordinator";
 export type {
   SyncStatus,
-  SyncCoordinatorConfig,
   SyncStatusListener,
   SyncedEditor,
   OpenedProject,
+  ChoiceResult,
+  DroppedVersion,
 } from "./sync-coordinator";
 
 // State machine
@@ -65,19 +67,10 @@ export type {
 // WebSocket client
 export { createSyncWebSocketClient } from "./sync-websocket";
 export type {
+  ActiveLock,
   SyncWebSocketEvent,
-  SyncWebSocketEventType,
   ConnectionState,
   SyncEventHandler,
   ConnectionStateHandler,
-  SyncWebSocketConfig,
   SyncWebSocketClient,
 } from "./sync-websocket";
-
-export { conflictResolver } from "./conflict-resolver";
-export type {
-  ConflictStrategy,
-  ConflictInfo,
-  ResolutionResult,
-  ConflictResolverConfig,
-} from "./conflict-resolver";

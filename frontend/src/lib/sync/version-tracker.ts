@@ -38,9 +38,7 @@ export interface VersionState {
  */
 export interface CanSaveResult {
   canSave: boolean;
-  reason?: "not_dirty" | "no_base_version" | "stale" | "version_mismatch";
-  serverVersion?: number;
-  baseVersion?: number;
+  reason?: "not_dirty" | "no_base_version" | "stale";
 }
 
 /**
@@ -87,25 +85,13 @@ class VersionTrackerImpl {
   }
 
   /**
-   * Mark as clean, whatever was edited (the lock path discards edits)
-   */
-  markClean(): void {
-    this.state = {
-      ...this.state,
-      dirty: false,
-      lastUpdatedAt: new Date(),
-    };
-    this.notifyListeners();
-  }
-
-  /**
    * The server confirmed a save that carried the edits up to `revision`. An
    * edit made since then is still unsaved, so it stays dirty.
    */
   confirmSave(version: number, revision: number): void {
     this.state = {
       ...this.state,
-      serverVersion: Math.max(version, this.state.serverVersion ?? version),
+      serverVersion: this.newest(version),
       baseVersion: version,
       dirty: this.state.localVersion !== revision,
       lastUpdatedAt: new Date(),
@@ -131,7 +117,7 @@ class VersionTrackerImpl {
       this.state.baseVersion !== null && version === this.state.baseVersion + 1;
     this.state = {
       ...this.state,
-      serverVersion: version,
+      serverVersion: this.newest(version),
       baseVersion: own ? version : this.state.baseVersion,
       lastUpdatedAt: new Date(),
     };
@@ -144,7 +130,7 @@ class VersionTrackerImpl {
   rebase(version: number): void {
     this.state = {
       ...this.state,
-      serverVersion: version,
+      serverVersion: this.newest(version),
       baseVersion: version,
       lastUpdatedAt: new Date(),
     };
@@ -152,9 +138,14 @@ class VersionTrackerImpl {
   }
 
   /**
-   * A project was opened: what it is built on, and whether it holds edits.
+   * A project was opened, or opened again: what it is built on, and whether it
+   * holds edits. A version heard of while it was fetched can be newer.
    */
-  open(opened: {
+  open({
+    again,
+    ...opened
+  }: {
+    again: boolean;
     baseVersion: number | null;
     serverVersion: number;
     dirty: boolean;
@@ -162,19 +153,23 @@ class VersionTrackerImpl {
     this.state = {
       ...this.state,
       ...opened,
+      serverVersion: again
+        ? this.newest(opened.serverVersion)
+        : opened.serverVersion,
       lastUpdatedAt: new Date(),
     };
     this.notifyListeners();
   }
 
   /**
-   * Update server version from external source (e.g., WebSocket notification)
+   * The server has this version, or a newer one: news can come late, so a known
+   * version is never lowered.
    */
   updateServerVersionExternal(version: number): void {
     const previousServerVersion = this.state.serverVersion;
     this.state = {
       ...this.state,
-      serverVersion: version,
+      serverVersion: this.newest(version),
       lastUpdatedAt: new Date(),
     };
     this.notifyListeners();
@@ -202,17 +197,7 @@ class VersionTrackerImpl {
     }
 
     // Check if our base is still current
-    if (
-      this.state.serverVersion !== null &&
-      this.state.baseVersion !== this.state.serverVersion
-    ) {
-      return {
-        canSave: false,
-        reason: "stale",
-        serverVersion: this.state.serverVersion,
-        baseVersion: this.state.baseVersion,
-      };
-    }
+    if (this.isStale()) return { canSave: false, reason: "stale" };
 
     return { canSave: true };
   }
@@ -226,13 +211,13 @@ class VersionTrackerImpl {
   }
 
   /**
-   * Check if local data is stale (server has newer version)
+   * Whether the server's version is another one than the content is built on
    */
   isStale(): boolean {
     if (this.state.baseVersion === null || this.state.serverVersion === null) {
       return false;
     }
-    return this.state.baseVersion < this.state.serverVersion;
+    return this.state.baseVersion !== this.state.serverVersion;
   }
 
   /**
@@ -281,6 +266,11 @@ class VersionTrackerImpl {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+
+  /** The newer of this version and the newest one known. */
+  private newest(version: number): number {
+    return Math.max(version, this.state.serverVersion ?? version);
   }
 
   /**
