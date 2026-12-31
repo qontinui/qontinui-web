@@ -1388,17 +1388,7 @@ async def _route_device_message(
     # id plus the end's ``request_id``, so a remote source's end (whose
     # minted id is in no user-session map) still reaches the remote relay.
     if msg_type == "terminal_ended":
-        asker = user_session_end.claim(device_id, msg.get("request_id"))
-        if asker is not None:
-            try:
-                await asker.send_json(msg)
-            except Exception as e:  # noqa: BLE001 - a dead asker must not end the loop
-                logger.warning(
-                    "devices_ws_user_session_end_reply_failed",
-                    device_id=str(device_id),
-                    error=str(e),
-                    error_type=type(e).__name__,
-                )
+        if await user_session_end.answer(device_id, msg):
             return
 
     # This device is a TARGET answering a remote attach: ``terminal_attached``

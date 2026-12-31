@@ -9,13 +9,13 @@ import json
 from typing import Any
 
 import structlog
-from fastapi import WebSocket
+from fastapi import WebSocket, status
 from redis import asyncio as aioredis
 
-from app.core.redis_pubsub import listen, release_pubsub, subscribe
+from app.core.redis_pubsub import ReconnectWatch, listen, release_pubsub, subscribe
 from app.services.runner.connection_registry import WebSocketConnectionRegistry
 from app.services.runner.runner_send import RunnerSend
-from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS
+from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS, safe_close
 
 logger = structlog.get_logger(__name__)
 
@@ -174,9 +174,15 @@ class ChatRelayService:
     async def _listen_for_responses(
         self, runner_id: str, mobile_websocket: WebSocket, listener_key: str
     ) -> None:
-        """Listen for responses from runner and forward to mobile."""
+        """Listen for responses from runner and forward to mobile.
+
+        Closes the socket when it ends by itself. What was published in the
+        meantime is lost, and the client connects again and asks for the state.
+        """
         channel = f"runner:chat_response:{runner_id}"
         pubsub = self._subscriber.pubsub()
+        watch = ReconnectWatch()
+        reason = "Redis subscription lost"
 
         try:
             await subscribe(pubsub, channel)
@@ -187,6 +193,9 @@ class ChatRelayService:
             )
 
             async for message in listen(pubsub):
+                if watch.reconnected(message):
+                    reason = "Redis reconnected"
+                    break
                 if message["type"] == "message":
                     try:
                         response = json.loads(message["data"])
@@ -217,6 +226,7 @@ class ChatRelayService:
                 "mobile_response_listener_cancelled",
                 runner_id=runner_id,
             )
+            raise
         except Exception as e:
             logger.error(
                 "mobile_response_listener_error",
@@ -225,3 +235,6 @@ class ChatRelayService:
             )
         finally:
             await release_pubsub(pubsub)
+        await safe_close(
+            mobile_websocket, status.WS_1012_SERVICE_RESTART, reason=reason
+        )

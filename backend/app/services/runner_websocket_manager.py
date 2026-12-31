@@ -44,6 +44,7 @@ from app.services.runner.chat_relay import ChatRelayService
 from app.services.runner.command_relay import CommandRelayService
 from app.services.runner.connection_registry import WebSocketConnectionRegistry
 from app.services.runner.event_publisher import RunnerEventPublisher
+from app.services.runner.runner_send import RunnerSend
 from app.services.runner.state_repository import RunnerStateRepository
 from app.services.runner.terminal_relay import TerminalRelayService
 from app.services.runner.terminal_subscription import TerminalSubscription
@@ -695,12 +696,14 @@ class RunnerWebSocketManager:
     async def connect_mobile_chat(
         self, runner_id: UUID | str, websocket: WebSocket, user_id: UUID
     ) -> bool:
-        """Register a mobile chat WebSocket."""
+        """Register a mobile chat WebSocket, also while its runner is away.
+
+        Returns whether the runner is connected.
+        """
         rid = _rid(runner_id)
-        if not self._registry.is_runner_connected(rid):
-            return False
+        runner_connected = self._registry.is_runner_connected(rid)
         await self._chat_relay.start_mobile_listener(rid, websocket)
-        return True
+        return runner_connected
 
     async def disconnect_mobile_chat(
         self, runner_id: UUID | str, websocket: WebSocket
@@ -718,8 +721,19 @@ class RunnerWebSocketManager:
         """
         rid = _rid(runner_id)
         runner_connected = self._registry.is_runner_connected(rid)
-        await self._terminal_relay.start_mobile_listener(rid, websocket)
-        subscription = TerminalSubscription(self, rid)
+        listening = asyncio.Event()
+        await self._terminal_relay.start_mobile_listener(rid, websocket, listening)
+
+        async def list_sessions() -> None:
+            # The phone asks once when it connects, and that may be before its
+            # runner can be reached. Without a request id it takes the answer as
+            # news.
+            await listening.wait()
+            await self._terminal_relay.send_terminal_to_runner(
+                rid, {"type": "terminal_list"}
+            )
+
+        subscription = TerminalSubscription(self, rid, on_counted=list_sessions)
         self._terminal_subscriptions[websocket] = subscription
         await subscription.start()
         return runner_connected
@@ -802,6 +816,13 @@ class RunnerWebSocketManager:
         """Send a chat message from mobile to runner."""
         rid = _rid(runner_id)
         return await self._chat_relay.send_chat_to_runner(rid, message)
+
+    async def try_send_chat(
+        self, runner_id: UUID | str, message: dict[str, Any]
+    ) -> RunnerSend:
+        """:meth:`send_chat`, saying why a message was not sent."""
+        rid = _rid(runner_id)
+        return await self._chat_relay.try_send_chat_to_runner(rid, message)
 
     async def send_terminal(
         self, runner_id: UUID | str, message: dict[str, Any]

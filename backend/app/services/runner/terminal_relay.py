@@ -9,13 +9,14 @@ import json
 from typing import Any
 
 import structlog
-from fastapi import WebSocket
+from fastapi import WebSocket, status
 from redis import asyncio as aioredis
 
-from app.core.redis_pubsub import listen, release_pubsub, subscribe
+from app.core.redis_pubsub import ReconnectWatch, listen, release_pubsub, subscribe
+from app.services.runner import user_session_end
 from app.services.runner.connection_registry import WebSocketConnectionRegistry
 from app.services.runner.runner_send import RunnerSend
-from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS
+from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS, safe_close
 
 logger = structlog.get_logger(__name__)
 
@@ -131,16 +132,21 @@ class TerminalRelayService:
             )
 
     async def start_mobile_listener(
-        self, runner_id: str, mobile_websocket: WebSocket
+        self,
+        runner_id: str,
+        mobile_websocket: WebSocket,
+        listening: asyncio.Event | None = None,
     ) -> asyncio.Task:
         """
         Start listening for responses from runner and forward to mobile.
 
-        Returns the listener task.
+        Sets ``listening`` once responses arrive. Returns the listener task.
         """
         listener_key = f"{runner_id}:{id(mobile_websocket)}"
         listener_task = asyncio.create_task(
-            self._listen_for_responses(runner_id, mobile_websocket, listener_key)
+            self._listen_for_responses(
+                runner_id, mobile_websocket, listener_key, listening
+            )
         )
         self._mobile_listeners[listener_key] = listener_task
         return listener_task
@@ -172,11 +178,21 @@ class TerminalRelayService:
             )
 
     async def _listen_for_responses(
-        self, runner_id: str, mobile_websocket: WebSocket, listener_key: str
+        self,
+        runner_id: str,
+        mobile_websocket: WebSocket,
+        listener_key: str,
+        listening: asyncio.Event | None = None,
     ) -> None:
-        """Listen for responses from runner and forward to mobile."""
+        """Listen for responses from runner and forward to mobile.
+
+        Closes the socket when it ends by itself. What was published in the
+        meantime is lost, and the client connects again and asks for the state.
+        """
         channel = f"runner:terminal_response:{runner_id}"
         pubsub = self._subscriber.pubsub()
+        watch = ReconnectWatch()
+        reason = "Redis subscription lost"
 
         try:
             await subscribe(pubsub, channel)
@@ -187,6 +203,11 @@ class TerminalRelayService:
             )
 
             async for message in listen(pubsub):
+                if watch.reconnected(message):
+                    reason = "Redis reconnected"
+                    break
+                if message["type"] == "subscribe" and listening:
+                    listening.set()
                 if message["type"] == "message":
                     try:
                         response = json.loads(message["data"])
@@ -225,3 +246,8 @@ class TerminalRelayService:
             )
         finally:
             await release_pubsub(pubsub)
+        # The runner's remote end asks for one end and never connects again.
+        await user_session_end.wait_until_settled(mobile_websocket)
+        await safe_close(
+            mobile_websocket, status.WS_1012_SERVICE_RESTART, reason=reason
+        )
