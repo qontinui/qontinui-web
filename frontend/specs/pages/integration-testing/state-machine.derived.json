@@ -2,7 +2,7 @@
   "version": "1.0",
   "id": "integration-testing",
   "name": "IntegrationTesting",
-  "description": "Integration Testing page for the qontinui-web app. This snapshot captured the project-gated empty state (no project selected this session): an onboarding panel prompting the operator to create a first project before the Integration Testing feature is available. Asserts the empty-state structure — heading, explanatory message, and the create-project call to action. (Spec CI now seeds a fixture project on the ci-bot account, so with no project selected via URL this page renders the 'No project selected' gate rather than the 'No projects yet' first-project gate; assertions updated to the project-exists-but-unselected card.)",
+  "description": "Integration Testing page for the qontinui-web app. Spec CI has a project on the ci-bot account and names none in the address, so this page shows the 'No project selected' gate: its heading, its explanation and the link 'Choose a Project'. This spec covers that gate.",
   "provenance": {
     "source": "ai-generated",
     "appId": "qontinui-web"
@@ -22,7 +22,7 @@
       "assertions": [
         {
           "id": "integration-testing-empty-heading-elem-0",
-          "description": "h4 'No projects yet' heading anchors the empty state.",
+          "description": "h4 'No project selected' heading anchors the empty state.",
           "category": "element-presence",
           "severity": "critical",
           "assertionType": "exists",
@@ -31,7 +31,7 @@
             "criteria": {
               "id": "heading-4-no-project-selected"
             },
-            "label": "No projects yet heading"
+            "label": "No project selected heading"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -39,7 +39,7 @@
         },
         {
           "id": "integration-testing-empty-heading-elem-1",
-          "description": "Heading text reads 'No projects yet' (role+text cross-check on the same h4).",
+          "description": "Heading text reads 'No project selected' (role+text cross-check on the same h4).",
           "category": "text-content",
           "severity": "warning",
           "assertionType": "exists",
@@ -111,7 +111,7 @@
             "criteria": {
               "id": "heading-4-no-project-selected"
             },
-            "label": "No projects yet heading"
+            "label": "No project selected heading"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -119,7 +119,7 @@
         },
         {
           "id": "integration-testing-empty-message-elem-2",
-          "description": "Create-project CTA is co-present beneath the message.",
+          "description": "Choose-project CTA is co-present beneath the message.",
           "category": "element-presence",
           "severity": "warning",
           "assertionType": "exists",
@@ -128,7 +128,7 @@
             "criteria": {
               "id": "link-choose-a-project"
             },
-            "label": "Create First Project link"
+            "label": "Choose a Project link"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -141,12 +141,12 @@
     },
     {
       "id": "integration-testing-empty-cta",
-      "name": "Create-project call to action",
-      "description": "Primary action that lets the operator leave the empty state by creating a first project.",
+      "name": "Choose-project call to action",
+      "description": "Primary action that lets the operator leave the gate by choosing a project.",
       "assertions": [
         {
           "id": "integration-testing-empty-cta-elem-0",
-          "description": "Create First Project link is present.",
+          "description": "Choose a Project link is present.",
           "category": "element-presence",
           "severity": "critical",
           "assertionType": "exists",
@@ -155,7 +155,7 @@
             "criteria": {
               "id": "link-choose-a-project"
             },
-            "label": "Create First Project link"
+            "label": "Choose a Project link"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -163,7 +163,7 @@
         },
         {
           "id": "integration-testing-empty-cta-elem-1",
-          "description": "Create First Project link is reachable by role+text.",
+          "description": "Choose a Project link is reachable by role+text.",
           "category": "text-content",
           "severity": "warning",
           "assertionType": "exists",
@@ -173,7 +173,7 @@
               "role": "link",
               "text": "Choose a Project"
             },
-            "label": "Create First Project by role+text"
+            "label": "Choose a Project by role+text"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -191,7 +191,7 @@
               "id": "link-choose-a-project",
               "role": "link"
             },
-            "label": "Create First Project link role"
+            "label": "Choose a Project link role"
           },
           "source": "ai-generated",
           "reviewed": false,

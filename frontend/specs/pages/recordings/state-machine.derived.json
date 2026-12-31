@@ -2,7 +2,7 @@
   "version": "1.0",
   "id": "recordings",
   "name": "Recordings",
-  "description": "Recordings page for the qontinui-web app. Recordings is project-gated: with no project selected the page renders a 'No projects yet' empty state prompting the operator to create their first project before recordings become available. This spec asserts that project-gated empty-state structure (heading, explanatory copy, and the create-first-project call-to-action). (Spec CI now seeds a fixture project on the ci-bot account, so with no project selected via URL this page renders the 'No project selected' gate rather than the 'No projects yet' first-project gate; assertions updated to the project-exists-but-unselected card.)",
+  "description": "Recordings page for the qontinui-web app. Spec CI has a project on the ci-bot account and names none in the address, so this page shows the 'No project selected' gate: its heading, its explanation and the link 'Choose a Project'. This spec covers that gate.",
   "provenance": {
     "source": "ai-generated",
     "appId": "qontinui-web"
@@ -18,11 +18,11 @@
     {
       "id": "recordings-empty-state",
       "name": "No project selected (empty state)",
-      "description": "Rendered when no project exists/selected. The recordings feature is gated behind project selection, so the page surfaces a create-first-project prompt instead of recording rows.",
+      "description": "Rendered when no project is selected. The recordings feature is gated behind project selection, so the page surfaces a prompt to choose a project instead of recording rows.",
       "assertions": [
         {
           "id": "recordings-empty-state-elem-0",
-          "description": "Empty-state heading 'No projects yet' anchors the gated view.",
+          "description": "Empty-state heading 'No project selected' anchors the gated view.",
           "category": "element-presence",
           "severity": "critical",
           "assertionType": "exists",
@@ -31,7 +31,7 @@
             "criteria": {
               "id": "heading-4-no-project-selected"
             },
-            "label": "No projects yet heading"
+            "label": "No project selected heading"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -39,7 +39,7 @@
         },
         {
           "id": "recordings-empty-state-elem-1",
-          "description": "Explanatory paragraph ties the gate to the Recordings feature ('Create your first project to access Recordings').",
+          "description": "Explanatory paragraph ties the gate to the Recordings feature ('Select or create a project under Visual Automation to access Recordings').",
           "category": "element-presence",
           "severity": "warning",
           "assertionType": "exists",
@@ -48,7 +48,7 @@
             "criteria": {
               "id": "content-paragraph-select-or-create-a-p-0"
             },
-            "label": "Create-first-project explanatory copy"
+            "label": "Select-a-project explanatory copy"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -56,7 +56,7 @@
         },
         {
           "id": "recordings-empty-state-elem-2",
-          "description": "Primary call-to-action link routes the operator to project creation.",
+          "description": "Primary call-to-action link leads the operator to the page that lists the projects.",
           "category": "element-presence",
           "severity": "critical",
           "assertionType": "exists",
@@ -65,7 +65,7 @@
             "criteria": {
               "id": "link-choose-a-project"
             },
-            "label": "Create First Project link"
+            "label": "Choose a Project link"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -78,7 +78,7 @@
     },
     {
       "id": "recordings-cta-label",
-      "name": "Create-first-project CTA label",
+      "name": "Select-a-project CTA label",
       "description": "Cross-checks the call-to-action link's role and visible label so a relabel or role regression on the gated empty state is caught.",
       "assertions": [
         {
@@ -92,7 +92,7 @@
             "criteria": {
               "id": "link-choose-a-project"
             },
-            "label": "Create First Project link"
+            "label": "Choose a Project link"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -100,7 +100,7 @@
         },
         {
           "id": "recordings-cta-label-elem-1",
-          "description": "CTA exposes link role with the 'Create First Project' accessible label (role+text cross-check).",
+          "description": "CTA exposes link role with the 'Choose a Project' accessible label (role+text cross-check).",
           "category": "accessibility",
           "severity": "warning",
           "assertionType": "exists",
@@ -110,7 +110,7 @@
               "role": "link",
               "text": "Choose a Project"
             },
-            "label": "Create First Project by role+text"
+            "label": "Choose a Project by role+text"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -118,7 +118,7 @@
         },
         {
           "id": "recordings-cta-label-elem-2",
-          "description": "Heading text reads 'No projects yet'.",
+          "description": "Heading text reads 'No project selected'.",
           "category": "text-content",
           "severity": "warning",
           "assertionType": "exists",
@@ -128,7 +128,7 @@
               "role": "heading",
               "text": "No project selected"
             },
-            "label": "No projects yet by role+text"
+            "label": "No project selected by role+text"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -190,7 +190,7 @@
             "criteria": {
               "id": "heading-4-no-project-selected"
             },
-            "label": "No projects yet heading"
+            "label": "No project selected heading"
           },
           "source": "ai-generated",
           "reviewed": false,

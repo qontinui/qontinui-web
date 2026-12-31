@@ -2,7 +2,7 @@
   "version": "1.0",
   "id": "captures",
   "name": "Captures",
-  "description": "The Captures page for the qontinui-web app surfaces screen captures and recorded artifacts scoped to the active project. When the workspace has no projects, the page renders a project-gated empty state directing the user to create their first project before Captures become available. This spec covers that empty (no-project) state, which is what the captured snapshot shows. (Spec CI now seeds a fixture project on the ci-bot account, so with no project selected via URL this page renders the 'No project selected' gate rather than the 'No projects yet' first-project gate; assertions updated to the project-exists-but-unselected card.)",
+  "description": "The Captures page for the qontinui-web app surfaces screen captures and recorded artifacts scoped to the active project. Spec CI has a project on the ci-bot account and names none in the address, so this page shows the 'No project selected' gate: its heading, its explanation and the link 'Choose a Project'. This spec covers that gate.",
   "provenance": {
     "source": "ai-generated",
     "appId": "qontinui-web"
@@ -16,12 +16,12 @@
   "states": [
     {
       "id": "captures-empty-state",
-      "name": "No projects empty state",
-      "description": "Project-gated empty state shown when the workspace has zero projects. The Captures feature is unavailable until a project exists.",
+      "name": "No project selected",
+      "description": "Shown when no project is chosen. The Captures feature is unavailable until one is.",
       "assertions": [
         {
           "id": "captures-empty-state-elem-0",
-          "description": "Empty-state heading 'No projects yet' is rendered.",
+          "description": "Empty-state heading 'No project selected' is rendered.",
           "category": "element-presence",
           "severity": "critical",
           "assertionType": "exists",
@@ -31,7 +31,7 @@
               "id": "heading-4-no-project-selected",
               "role": "heading"
             },
-            "label": "No projects yet heading"
+            "label": "No project selected heading"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -48,7 +48,7 @@
             "criteria": {
               "id": "content-paragraph-select-or-create-a-p-0"
             },
-            "label": "Create-first-project explanation"
+            "label": "Select-a-project explanation"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -79,12 +79,12 @@
     },
     {
       "id": "captures-call-to-action",
-      "name": "Create-project call to action",
-      "description": "Primary call-to-action that routes the user into project creation, which unlocks the Captures feature.",
+      "name": "Choose-project call to action",
+      "description": "Primary call-to-action that leads the user to the page that lists the projects, which unlocks the Captures feature.",
       "assertions": [
         {
           "id": "captures-call-to-action-elem-0",
-          "description": "Create First Project link is present as the primary action.",
+          "description": "Choose a Project link is present as the primary action.",
           "category": "element-presence",
           "severity": "critical",
           "assertionType": "exists",
@@ -94,7 +94,7 @@
               "id": "link-choose-a-project",
               "role": "link"
             },
-            "label": "Create First Project link"
+            "label": "Choose a Project link"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -112,7 +112,7 @@
               "id": "link-choose-a-project",
               "text": "Choose a Project"
             },
-            "label": "Create First Project label"
+            "label": "Choose a Project label"
           },
           "source": "ai-generated",
           "reviewed": false,

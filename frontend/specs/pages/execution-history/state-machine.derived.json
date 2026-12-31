@@ -2,7 +2,7 @@
   "version": "1.0",
   "id": "execution-history",
   "name": "ExecutionHistory",
-  "description": "Execution History page for the qontinui-web app. Shows past automation execution runs scoped to a project. In the captured snapshot no project exists yet, so the page renders its empty state: a 'No projects yet' prompt and a 'Create First Project' call to action. This spec covers that empty/onboarding state; the populated run-list view is not present in the snapshot and is therefore not asserted. (Spec CI now seeds a fixture project on the ci-bot account, so with no project selected via URL this page renders the 'No project selected' gate rather than the 'No projects yet' first-project gate; assertions updated to the project-exists-but-unselected card.)",
+  "description": "Execution History page for the qontinui-web app. Shows past automation execution runs scoped to a project. Spec CI has a project on the ci-bot account and names none in the address, so this page shows the 'No project selected' gate: its heading, its explanation and the link 'Choose a Project'. This spec covers that gate.",
   "provenance": {
     "source": "ai-generated",
     "appId": "qontinui-web"
@@ -17,12 +17,12 @@
   "states": [
     {
       "id": "execution-history-empty-state",
-      "name": "Empty state (no projects)",
-      "description": "Rendered when the account has no project; prompts the user to create one before any execution history can be shown.",
+      "name": "No project selected",
+      "description": "Rendered when no project is chosen; prompts the user to choose one before any execution history can be shown.",
       "assertions": [
         {
           "id": "execution-history-empty-state-elem-0",
-          "description": "Empty-state heading 'No projects yet'.",
+          "description": "Empty-state heading 'No project selected'.",
           "category": "element-presence",
           "severity": "critical",
           "assertionType": "exists",
@@ -32,7 +32,7 @@
               "id": "heading-4-no-project-selected",
               "role": "heading"
             },
-            "label": "No projects yet heading"
+            "label": "No project selected heading"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -57,7 +57,7 @@
         },
         {
           "id": "execution-history-empty-state-elem-2",
-          "description": "'Create First Project' call-to-action link.",
+          "description": "'Choose a Project' call-to-action link.",
           "category": "element-presence",
           "severity": "critical",
           "assertionType": "exists",
@@ -67,7 +67,7 @@
               "id": "link-choose-a-project",
               "role": "link"
             },
-            "label": "Create First Project link"
+            "label": "Choose a Project link"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -85,7 +85,7 @@
       "assertions": [
         {
           "id": "execution-history-empty-state-labels-elem-0",
-          "description": "Heading text reads 'No projects yet'.",
+          "description": "Heading text reads 'No project selected'.",
           "category": "text-content",
           "severity": "warning",
           "assertionType": "exists",
@@ -95,7 +95,7 @@
               "role": "heading",
               "text": "No project selected"
             },
-            "label": "No projects yet heading text"
+            "label": "No project selected heading text"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -113,7 +113,7 @@
               "role": "link",
               "text": "Choose a Project"
             },
-            "label": "Create First Project link text"
+            "label": "Choose a Project link text"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -144,11 +144,11 @@
     {
       "id": "execution-history-onboarding-cta",
       "name": "Onboarding call to action",
-      "description": "The actionable surface of the empty state — the create-project link and its surrounding prompt that let the user move past the empty state.",
+      "description": "The actionable surface of the empty state — the choose-project link and its surrounding prompt that let the user move past the empty state.",
       "assertions": [
         {
           "id": "execution-history-onboarding-cta-elem-0",
-          "description": "Create-project link is reachable.",
+          "description": "Choose-project link is reachable.",
           "category": "element-presence",
           "severity": "critical",
           "assertionType": "exists",
@@ -158,7 +158,7 @@
               "id": "link-choose-a-project",
               "role": "link"
             },
-            "label": "Create First Project link"
+            "label": "Choose a Project link"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -176,7 +176,7 @@
               "id": "heading-4-no-project-selected",
               "role": "heading"
             },
-            "label": "No projects yet heading"
+            "label": "No project selected heading"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -184,7 +184,7 @@
         },
         {
           "id": "execution-history-onboarding-cta-elem-2",
-          "description": "Supporting paragraph guiding the user to create a project.",
+          "description": "Supporting paragraph guiding the user to choose a project.",
           "category": "element-presence",
           "severity": "warning",
           "assertionType": "exists",
