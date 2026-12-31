@@ -363,6 +363,7 @@ describe("an automation that has not run for longer than usual", () => {
     it.each([
       ["every hour for 5 days", "10", HOUR, 5 * 24, 25],
       ["every hour for 12 hours", "13", HOUR, 12, 25],
+      ["every hour for 12 hours", "14", HOUR, 12, 25],
       ["every day for 5 days", "13", DAY, 5, 27],
     ])(
       "learns nothing from the time before it ran %s, after one run %s days ago",

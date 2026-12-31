@@ -185,9 +185,9 @@ export type LongPause = components["schemas"]["Pause"];
  * After two free Fridays, or a closed week, that is still "until Monday".
  *
  * A pause that lies over both days is no habit. Nor is one that lies over the day
- * a week ago and began with the first run of an automation younger than two
- * weeks: that run was a try. Two separate outages, one that began two weeks ago
- * and one that lies over the day a week ago, do pass for a habit.
+ * a week ago and began with the first run of the automation: that run was a try.
+ * Two separate outages, one that began two weeks ago and one that lies over the
+ * day a week ago, do pass for a habit.
  */
 export function usualPause(
   starts: number[],
@@ -235,7 +235,7 @@ export function usualPause(
   const twoWeeksAgo = week(14);
   const [later, earlier] = [aWeekAgo.around, twoWeeksAgo.around];
   let rest = Math.min(aWeekAgo.rest, twoWeeksAgo.rest);
-  if (later && later.start === earlier?.start) rest = 0;
+  if (later && [earlier?.start, firstStart].includes(later.start)) rest = 0;
   else if (earlier && !later) rest = aWeekAgo.rest;
   else if (later && !earlier && daysBefore(later.start) < 14)
     rest = twoWeeksAgo.rest;
