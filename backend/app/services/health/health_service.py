@@ -11,8 +11,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services.health.database_health import get_database_health
 from app.services.health.redis_health import get_redis_status, get_token_blacklist_stats
-from app.services.health.security_health import get_security_warnings
-from app.services.health.session_health import get_session_stats
 from app.services.health.system_health import get_system_metrics
 from app.services.health.thresholds import THRESHOLDS as _THRESHOLDS
 
@@ -29,14 +27,6 @@ class HealthService:
     async def get_token_blacklist_stats(self, db: AsyncSession) -> dict[str, Any]:
         """Get token blacklist statistics."""
         return await get_token_blacklist_stats(db)
-
-    async def get_security_warnings(self, db: AsyncSession) -> dict[str, Any]:
-        """Get security warnings and suspicious activity."""
-        return await get_security_warnings(db)
-
-    async def get_session_stats(self, db: AsyncSession) -> dict[str, Any]:
-        """Get session statistics and adoption metrics."""
-        return await get_session_stats(db)
 
     async def get_system_metrics(self) -> dict[str, Any]:
         """Get system resource metrics."""
@@ -60,8 +50,6 @@ class HealthService:
             - redis: Redis health metrics
             - database: Database health metrics
             - token_blacklist: Token blacklist stats
-            - security: Security warnings
-            - sessions: Session statistics
             - system: System resource metrics
         """
         timestamp = datetime.now(UTC)
@@ -70,15 +58,12 @@ class HealthService:
         redis_health = await get_redis_status()
         db_health = await get_database_health(db)
         blacklist_stats = await get_token_blacklist_stats(db)
-        security_warnings = await get_security_warnings(db)
-        session_stats_data = await get_session_stats(db)
         system_metrics_data = await get_system_metrics()
 
         # Determine overall status
         alert_levels = [
             redis_health.get("alert_level", "unknown"),
             db_health.get("alert_level", "unknown"),
-            security_warnings.get("alert_level", "unknown"),
             system_metrics_data.get("alert_level", "unknown"),
         ]
 
@@ -97,8 +82,6 @@ class HealthService:
             "redis": redis_health,
             "database": db_health,
             "token_blacklist": blacklist_stats,
-            "security": security_warnings,
-            "sessions": session_stats_data,
             "system": system_metrics_data,
         }
 

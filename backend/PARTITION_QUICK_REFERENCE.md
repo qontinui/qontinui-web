@@ -125,11 +125,6 @@ PARTITION_CONFIG = {
         "partition_key": "created_at",
         "retention_months": 12,
     },
-    "analytics_events": {
-        "granularity": "monthly",
-        "partition_key": "timestamp",
-        "retention_months": 6,
-    },
     "automation_input_events": {
         "granularity": "weekly",
         "partition_key": "timestamp",
@@ -165,7 +160,6 @@ Background tasks run weekly on Sundays via ARQ:
 | Table | Granularity | Retention |
 |-------|-------------|-----------|
 | automation_logs | Monthly | 12 months |
-| analytics_events | Monthly | 6 months |
 | automation_input_events | Weekly | 3 months |
 
 ## Common SQL Queries

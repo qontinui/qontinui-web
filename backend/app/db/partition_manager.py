@@ -7,7 +7,6 @@ retention policies.
 
 Tables managed:
 - automation_logs: Monthly partitions, 12-month retention
-- analytics_events: Monthly partitions, 6-month retention
 - automation_input_events: Weekly partitions, 3-month retention
 """
 
@@ -53,20 +52,13 @@ def _validate_identifier(name: str) -> str:
 
 
 # Partition configuration
-PartitionTable = Literal[
-    "automation_logs", "analytics_events", "automation_input_events"
-]
+PartitionTable = Literal["automation_logs", "automation_input_events"]
 
 PARTITION_CONFIG = {
     "automation_logs": {
         "granularity": "monthly",
         "partition_key": "created_at",
         "retention_months": 12,
-    },
-    "analytics_events": {
-        "granularity": "monthly",
-        "partition_key": "timestamp",
-        "retention_months": 6,
     },
     "automation_input_events": {
         "granularity": "weekly",

@@ -82,6 +82,14 @@ _ACCEPTED = {
         "foreign key (tenant_id) -> coord.tenants.tenant_id ON DELETE RESTRICT: only "
         "in the migrations",
     ),
+    # Nothing reads or writes it: Cognito verifies addresses. The migration that
+    # drops it, Phase 10 of plan
+    # 2026-12-07-residual-defects-found-while-authoring-the-in-house-follow-ups,
+    # deletes this entry.
+    (
+        "auth.users",
+        "column email_verification_token character varying: only in the migrations",
+    ),
 }
 _DECLARES_A_TABLE = re.compile(
     r"^\s+(def )?__table(name)?__\s*[:=(]|^\w.*=\s*(\w+\.)?Table\(", re.MULTILINE

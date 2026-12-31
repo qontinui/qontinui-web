@@ -114,7 +114,9 @@ from pathlib import Path
 #: handler-that-never-records-the-image Phases 1-2: four left with
 #: ``endpoints/images.py``, and two came in for an image or screenshot that
 #: storage would not delete. A deletion, not a conversion.
-BASELINE = 721
+#: Lowered for the deleted ``auth/devices.py``: its two bare refusals left with
+#: the file. A deletion, not a conversion.
+BASELINE = 719
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 

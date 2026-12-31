@@ -12,7 +12,7 @@ import app.middleware.metrics_middleware as metrics_middleware
 
 
 def test_the_metrics_service_module_is_gone() -> None:
-    assert importlib.util.find_spec("app.services.auth_analytics_service"), "control"
+    assert importlib.util.find_spec("app.services.object_storage"), "control"
     assert importlib.util.find_spec("app.services.metrics_service") is None
 
 
