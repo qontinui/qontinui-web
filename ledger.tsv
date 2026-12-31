@@ -58,3 +58,4 @@
 2026-12-31T13:42:21Z	closer	2							session=2b7efc4a-c68f-4efc-8a5d-87936c2e1731 device=1e89637e worktree=/home/jspinak/Projects/qontinui-root/agent-worktrees/01a2cb73-5b2f-74b3-9f7d-061ec05f5860/qontinui-web
 2026-12-31T13:43:25Z	closing	2							session=2b7efc4a-c68f-4efc-8a5d-87936c2e1731 turn=yes device=1e89637e worktree=/home/jspinak/Projects/qontinui-root/agent-worktrees/01a2cb73-5b2f-74b3-9f7d-061ec05f5860/qontinui-web
 2026-12-31T13:43:35Z	close	2		1193de5466c1fd9870a5f74ec252749be7d29dce	bc18eae4be432b573f0b755df331e31cb32e2d60			a9e0b34b92b0d2f521809dd4abb44d9b14e2ab3a	base=f81dd0c5630a13ff6fb2411803b064fb46d278ce drops=0 pr_body=/home/jspinak/Projects/qontinui-root/qontinui-web/.git/worktrees/qontinui-web53/lane-auto-3-2-pr-body.md
+2026-12-31T14:09:13Z	gates	2							close_gate=97b6e285-8983-475b-aaca-bb924e58d121 backstop_gate=f8f36a94-6b1c-47bf-a2eb-0fa962b4469c pr_gate=e3c08ed3-b16d-402e-8729-f8603bb4acd3
