@@ -59,7 +59,7 @@ frontend/src/
 - **Steps that fail**: in how many of the last ten runs or of those that reached the step, when last, and with which error; at most 50
 - **Left open**: reads itself again every 30 seconds while a run is going, otherwise every five minutes
 
-A run did its job when it ended as completed and none of its steps failed. `runVerdict`, `isLate` and `isUnused` in `components/testing/utils.tsx` hold the rules. What is usual comes from the last ten runs, and from the long pauses of two weeks for the weekdays on which an automation rests. Such a pause counts only when it came in both weeks, because once can be an outage; for an automation younger than two weeks once is enough. A week without a run on that weekday, as with a holiday, is left out, and the other week decides alone; when both are, what was left of their pauses from that weekday on decides.
+A run did its job when it ended as completed and none of its steps failed. `runVerdict`, `isLate` and `isUnused` in `components/testing/utils.tsx` hold the rules. What is usual comes from the last ten runs, and from the long pauses of two weeks for the weekdays on which an automation rests. Such a pause counts only when it came in both weeks, because once can be an outage; for an automation younger than two weeks once is enough. A week without a run on that weekday, as with a holiday, is left out, and the other week decides alone. When neither week had one, or one pause began on that weekday and lasted over the next, what was left of the pause from that weekday on decides. One pause over both weekdays counts for nothing, and neither does the time between a first try and the regular runs.
 
 ### All runs
 

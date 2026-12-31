@@ -157,6 +157,28 @@ const at = (day: number, hour = 23) => new Date(2026, 11, day, hour).getTime();
 const every = (pause: number, last: number, runs = 10) =>
   Array.from({ length: runs }, (_, index) => last - index * pause);
 
+/** The rules with what the API sends of an automation that began so. */
+const known = (starts: number[]) => {
+  const last = starts[0]!;
+  const pauses = starts.slice(1).flatMap((start, index) => {
+    const end = starts[index]!;
+    return end - start > 12 * HOUR && end >= last - 18 * DAY
+      ? [
+          {
+            began_at: new Date(start).toISOString(),
+            seconds: (end - start) / 1000,
+          },
+        ]
+      : [];
+  });
+  const facts = [pauses, starts.at(-1)] as const;
+  const ten = starts.slice(0, 10);
+  return {
+    usual: usualPause(ten, ...facts),
+    isLateAt: (now: number) => isLate(ten, now, ...facts),
+  };
+};
+
 describe("an automation that has not run for longer than usual", () => {
   const nightly = every(DAY, at(15));
 
@@ -228,27 +250,6 @@ describe("an automation that has not run for longer than usual", () => {
         .filter((day) => !without.includes(day))
         .map(nine)
         .filter((start) => ![0, 6].includes(new Date(start).getDay()));
-    /** The rules with what the API sends of an automation that began so. */
-    const known = (starts: number[]) => {
-      const last = starts[0]!;
-      const pauses = starts.slice(1).flatMap((start, index) => {
-        const end = starts[index]!;
-        return end - start > 12 * HOUR && end >= last - 18 * DAY
-          ? [
-              {
-                began_at: new Date(start).toISOString(),
-                seconds: (end - start) / 1000,
-              },
-            ]
-          : [];
-      });
-      const facts = [pauses, starts.at(-1)] as const;
-      const ten = starts.slice(0, 10);
-      return {
-        usual: usualPause(ten, ...facts),
-        isLateAt: (now: number) => isLate(ten, now, ...facts),
-      };
-    };
     const TRIAL = new Date(2026, 7, 5, 9).getTime();
 
     // The last run is that of Friday 27 November.
@@ -284,6 +285,21 @@ describe("an automation that has not run for longer than usual", () => {
       expect(isLateAt(nine(NEW_YEAR + 8) + HOUR)).toBe(false);
       expect(isLateAt(nine(NEW_YEAR + 9) + HOUR)).toBe(false);
       expect(isLateAt(nine(NEW_YEAR + 11))).toBe(true);
+    });
+
+    // The last run is that of the Friday after.
+    it.each([
+      ["16 to 20 November", workdays(2, 27, 16, 17, 18, 19, 20)],
+      [
+        "28 December to 1 January",
+        workdays(2, NEW_YEAR + 7, 58, 59, 60, 61, NEW_YEAR),
+      ],
+    ])("rests until Monday after a week closed from %s", (_week, starts) => {
+      const { usual, isLateAt } = known(starts);
+
+      expect(usual).toBe(3 * DAY);
+      expect(isLateAt(starts[0]! + 79 * HOUR)).toBe(false);
+      expect(isLateAt(starts[0]! + 81 * HOUR)).toBe(true);
     });
 
     it("is late on 2 and 3 January: nobody told that 1 January is no workday", () => {
@@ -325,6 +341,41 @@ describe("an automation that has not run for longer than usual", () => {
       };
       expect(usualPause(every(HOUR, last), [long], at(-20))).toBe(HOUR);
     });
+
+    it.each([
+      ["a day", DAY],
+      ["an hour", HOUR],
+    ])(
+      "is late within four days when it runs once %s and was off for ten",
+      (_pause, pause) => {
+        // Off from the 14th day before the last run to the 4th.
+        const starts = every(pause, last, (30 * DAY) / pause).filter(
+          (start) => start <= last - 14 * DAY || start >= last - 4 * DAY
+        );
+        const { usual, isLateAt } = known(starts);
+
+        // From the 7th day on, three days were left of that.
+        expect(usual).toBe(3 * DAY);
+        expect(isLateAt(last + 81 * HOUR)).toBe(true);
+      }
+    );
+
+    it.each([
+      ["every hour for 5 days", "10", HOUR, 5 * 24, 25],
+      ["every hour for 12 hours", "13", HOUR, 12, 25],
+      ["every day for 5 days", "13", DAY, 5, 27],
+    ])(
+      "learns nothing from the time before it ran %s, after one run %s days ago",
+      (_what, days, pause, runs, hours) => {
+        const { usual, isLateAt } = known([
+          ...every(pause, last, runs),
+          last - Number(days) * DAY,
+        ]);
+
+        expect(usual).toBe(pause);
+        expect(isLateAt(last + hours * HOUR)).toBe(true);
+      }
+    );
 
     it("has a habit when it did the same a week before", () => {
       const before = {
