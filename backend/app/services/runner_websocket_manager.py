@@ -784,15 +784,10 @@ class RunnerWebSocketManager:
             rid, msg, require_local_connection=require_local_connection
         )
 
-    async def send_chat(self, runner_id: UUID | str, message: dict[str, Any]) -> bool:
-        """Send a chat message from mobile to runner."""
-        rid = _rid(runner_id)
-        return await self._chat_relay.send_chat_to_runner(rid, message)
-
     async def try_send_chat(
         self, runner_id: UUID | str, message: dict[str, Any]
     ) -> RunnerSend:
-        """:meth:`send_chat`, saying why a message was not sent."""
+        """Send a chat message from mobile to runner."""
         rid = _rid(runner_id)
         return await self._chat_relay.try_send_chat_to_runner(rid, message)
 
