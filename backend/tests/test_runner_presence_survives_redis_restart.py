@@ -214,6 +214,25 @@ async def test_a_heartbeat_restores_missing_presence(
     assert await manager.is_connected_redis(RUNNER)
 
 
+async def test_a_heartbeat_keeps_the_owner_online(
+    redis: StandInRedis,
+    manager: RunnerWebSocketManager,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The user's runner set expires on its own, while the runner's keys are renewed."""
+    monkeypatch.setattr(devices_ws, "AsyncSessionLocal", no_database)
+    monkeypatch.setattr(devices_ws.device_crud, "heartbeat_device", AsyncMock())
+    socket = runner_socket()
+    await register(redis, manager, socket)
+    redis.sets.clear()
+
+    await devices_ws._handle_heartbeat(
+        {"type": "heartbeat"}, RUNNER, manager, None, socket
+    )
+
+    assert await manager.is_user_online(USER) == str(RUNNER)
+
+
 # ---------------------------------------------------------------------------
 # The connection_cleanup sweep
 # ---------------------------------------------------------------------------
