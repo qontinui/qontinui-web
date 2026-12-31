@@ -178,8 +178,8 @@ export function PublishSidebar({
             {/* The same missing field, with nothing wrong in the code. */}
             {isTakenVersion(publishError) && (
               <p>
-                Select Publish Package again. The new version number is chosen
-                for you.
+                You do not need to change anything. Select Publish Package
+                again, and the new version number is chosen for you.
               </p>
             )}
           </AlertDescription>
