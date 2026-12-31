@@ -18,6 +18,7 @@ import {
   useResourceList,
   type ListState,
 } from "@/components/overview/editing/useResource";
+import { useOverviewBasePath } from "@/components/overview/view-context";
 import { formatRelativeTime } from "@/lib/time-utils";
 import { useOverviewProject } from "../_hooks/useOverviewProject";
 import { NOT_SHARED } from "../_hooks/useReportPage";
@@ -65,7 +66,8 @@ function StopsLine({
 }
 
 export default function ReportsPage() {
-  const { projectId, hold, tenantsError } = useOverviewProject();
+  const basePath = useOverviewBasePath();
+  const { projectId, hold, tenantsError, unresolved } = useOverviewProject();
   const reports = useResourceList<ReportRecord>("reports", {
     hold,
     reloadKey: projectId,
@@ -81,7 +83,7 @@ export default function ReportsPage() {
   if (tenantsError) {
     return (
       <LoadFailure
-        what="the list of projects"
+        what={unresolved}
         message={tenantsError}
         uiBridgeId="overview.reports.tenants.error"
       />
@@ -100,7 +102,7 @@ export default function ReportsPage() {
         stop to the next. Looking for a brief, a plan or a contract? Those are
         under{" "}
         <Link
-          href="/overview/documents"
+          href={`${basePath}/documents`}
           className="text-primary underline-offset-4 hover:underline"
         >
           Documents
@@ -152,7 +154,7 @@ export default function ReportsPage() {
           {list.items.map((report) => (
             <li key={report.id} className="px-4 py-3">
               <Link
-                href={reportHref(report)}
+                href={reportHref(report, basePath)}
                 className="rounded-sm text-[15px] font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 data-ui-bridge-id={`overview.reports.open-${report.slug}`}
               >

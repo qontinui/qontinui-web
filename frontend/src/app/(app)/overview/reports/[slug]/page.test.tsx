@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
   within,
-} from "@testing-library/react";
+} from "@/components/overview/__fixtures__/renderInTeamView";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   UIBridgeProvider,
@@ -244,7 +244,7 @@ describe("the report page", () => {
           "stop-2",
           { withdrawn: true, withdrawn_reason: "Wrong data" },
           1,
-          "ui"
+          { source: "ui" }
         )
       );
       // The timeline reads again, so the withdrawn stop leaves it.
@@ -267,7 +267,7 @@ describe("the report page", () => {
           "stop-2",
           { withdrawn: false },
           1,
-          "ui"
+          { source: "ui" }
         )
       );
     });
@@ -332,7 +332,7 @@ describe("the report page", () => {
           REPORT_ID,
           { body_md: "My words about the review." },
           1,
-          "ui"
+          { source: "ui" }
         )
       );
       expect(
@@ -353,7 +353,7 @@ describe("the report page", () => {
           REPORT_ID,
           { body_md: "My words about the review." },
           2,
-          "ui"
+          { source: "ui" }
         )
       );
       expect(
@@ -811,7 +811,11 @@ describe("the report page, the review follow-ups", () => {
     serve({ editor: false });
     render(<Page />);
     await opened();
-    expect(api.listResource).toHaveBeenCalledWith("reports", { slug: SLUG });
+    expect(api.listResource).toHaveBeenCalledWith(
+      "reports",
+      { slug: SLUG },
+      { pin: undefined }
+    );
   });
 
   it.each(["list", "record"])(
@@ -932,9 +936,15 @@ describe("the report page, the review follow-ups", () => {
     await waitFor(() =>
       expect(api.fetchReportView.mock.calls.length).toBe(reads + 1)
     );
-    expect(api.fetchReportVersions).toHaveBeenCalledWith(now.id);
-    expect(api.fetchReportVersion).toHaveBeenCalledWith(now.id, 1);
+    expect(api.fetchReportVersions).toHaveBeenCalledWith(now.id, {
+      pin: undefined,
+    });
+    expect(api.fetchReportVersion).toHaveBeenCalledWith(now.id, 1, {
+      pin: undefined,
+    });
     // Version 1 is restored, written on version 2, never the other way round.
-    expect(api.revertReport).toHaveBeenCalledWith(now.id, 1, 2);
+    expect(api.revertReport).toHaveBeenCalledWith(now.id, 1, 2, {
+      pin: undefined,
+    });
   });
 });

@@ -20,6 +20,7 @@ import {
 } from "@/components/overview/blocks/ReportContext";
 import { Served } from "@/components/overview/blocks/served";
 import { LoadFailure } from "@/components/overview/LoadFailure";
+import { useOverviewHref } from "@/components/overview/view-context";
 import { useCanEdit } from "@/components/overview/editing/permissions";
 import {
   fetchReportVersion,
@@ -42,16 +43,18 @@ import {
 } from "../../_lib/reports";
 
 const historySource: HistorySource<ReportRecord> = {
-  list: (id) => fetchReportVersions<ReportVersionList>(id),
-  one: (id, version) => fetchReportVersion<VersionView>(id, version),
-  revert: (id, version, current) =>
-    revertReport<ReportRecord>(id, version, current),
+  list: (id, options) => fetchReportVersions<ReportVersionList>(id, options),
+  one: (id, version, options) =>
+    fetchReportVersion<VersionView>(id, version, options),
+  revert: (id, version, current, options) =>
+    revertReport<ReportRecord>(id, version, current, options),
 };
 
 function BackToReports() {
+  const href = useOverviewHref("/reports");
   return (
     <Link
-      href="/overview/reports"
+      href={href}
       className="rounded-sm text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       data-ui-bridge-id="overview.reports.back"
     >
@@ -62,7 +65,8 @@ function BackToReports() {
 
 export default function ReportView() {
   const { slug } = useParams<{ slug: string }>();
-  const { projectId, hold, tenantsError, viewerId } = useOverviewProject();
+  const { projectId, hold, tenantsError, unresolved, viewerId } =
+    useOverviewProject();
   const canEdit = useCanEdit("reports");
   const page = useReportPage(slug, { hold, reloadKey: projectId });
   // Bumped when a stop is withdrawn or restored, so the timeline reads again.
@@ -79,7 +83,7 @@ export default function ReportView() {
   if (tenantsError) {
     return (
       <LoadFailure
-        what="the list of projects"
+        what={unresolved}
         message={tenantsError}
         uiBridgeId="overview.reports.tenants.error"
       />
