@@ -844,6 +844,7 @@ async def test_sweep_keeps_a_fresh_secondary_when_the_primary_is_away(env) -> No
     pks = await _seed_rows(env)
     manager = MagicMock()
     manager.get_all_connected_ids = AsyncMock(return_value=[])
+    manager.registry.is_runner_socket_live.return_value = False
     manager.unregister = AsyncMock()
     with (
         patch.object(connection_cleanup, "AsyncSessionLocal", env.maker),

@@ -200,7 +200,7 @@ async def test_inbound_listener_no_leak_on_benign(
     manager = RunnerWebSocketManager(MagicMock(), MagicMock())
     send = AsyncMock(side_effect=send_exc)
 
-    await manager._run_inbound_listener("runner-1", pubsub, send)
+    await manager._run_inbound_listener("runner-1", pubsub, send, MagicMock())
 
     send.assert_awaited_once()
     # finally: must have returned the pubsub connection — no orphan.
