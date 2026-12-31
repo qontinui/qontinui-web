@@ -1,7 +1,7 @@
 """coord dev_action_snapshots — allow kind='restart_lkg'
 
 Revision ID: dev_action_02_restart_lkg_kind
-Revises: pr_events_mergeability_head_idx_01
+Revises: project_proposals_01
 Create Date: 2026-11-05
 
 Phase 6c step 1 of plan
@@ -61,7 +61,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "dev_action_02_restart_lkg_kind"
-down_revision: str | Sequence[str] | None = "pr_events_mergeability_head_idx_01"
+down_revision: str | Sequence[str] | None = "project_proposals_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
