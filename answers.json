@@ -4,12 +4,12 @@
  "arm": "code-reviewer",
  "answers": {
   "1f105e219d5c9792": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "Send someone without an account from /login to our own sign-up page, where a project proposal earns the invitation, instead of to a support mail address nobody reads, and hold that with a test (47f27e49bd9b).",
+   "lane_needs": "Tell someone on /login that their sign-in could not be checked and let them try again, instead of treating them as signed out, and hold the message, the retry, the disabled button while checking and the silence otherwise with tests (4e8e1c7d10f9).",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "frontend/src/app/(marketing)/login/page.test.tsx::/login \u2014 someone without an account > is sent to our own sign-up page, not to an address nobody reads (landed side); frontend/src/app/(marketing)/login/page.test.tsx::/login \u2014 a sign-in that could not be checked > says so and checks again on request (lane side). Each failed when page.tsx was given only the other side. If one of these blocks were itself missing, no test in this file would fail."
   }
  }
 }

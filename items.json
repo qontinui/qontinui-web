@@ -156,32 +156,9 @@
    "kind": "conflict",
    "stem": "2026-12-29-cognito-signing-keys-have-a-maximum-age",
    "path": "frontend/src/app/(marketing)/login/page.test.tsx",
-   "released_commit": "4e8e1c7d10f966ced1cbe4b717921adeeb9cfd9d",
-   "resolved_commit": "ddafdabed53d472f545f5eb05238e8e87ea0cad1",
-   "line": 70,
-   "above": "  );\n});\n\n",
-   "below": "describe(\"/login \u2014 signing in\", () => {\n  it(\"carries a same-origin next into the sign-in\", () => {\n    state.next = \"/co-pilot\";\n",
-   "before": "",
-   "landed": "describe(\"/login \u2014 someone without an account\", () => {\n  it(\"is sent to our own sign-up page, not to an address nobody reads\", () => {\n    render(<LoginPage />);\n    expect(\n      screen.getByRole(\"link\", { name: \"Send us a project proposal\" })\n    ).toHaveAttribute(\"href\", \"/signup\");\n    expect(document.querySelector(\"a[href^='mailto:']\")).toBeNull();\n  });\n});\n\n",
-   "lane": "describe(\"/login \u2014 a sign-in that could not be checked\", () => {\n  it(\"says so and checks again on request\", () => {\n    state.signInUnchecked = true;\n    const view = render(<LoginPage />);\n    expect(screen.getByText(/could not check your sign-in/)).toBeTruthy();\n    fireEvent.click(screen.getByRole(\"button\", { name: \"Try again\" }));\n    expect(state.retrySignInCheck).toHaveBeenCalledTimes(1);\n\n    state.loading = true;\n    view.rerender(<LoginPage />);\n    expect(\n      screen.getByRole<HTMLButtonElement>(\"button\", { name: \"Checking...\" })\n        .disabled\n    ).toBe(true);\n  });\n\n  it(\"says nothing otherwise\", () => {\n    render(<LoginPage />);\n    expect(screen.queryByText(/could not check your sign-in/)).toBeNull();\n  });\n});\n\n",
-   "resolved": "describe(\"/login \u2014 someone without an account\", () => {\n  it(\"is sent to our own sign-up page, not to an address nobody reads\", () => {\n    render(<LoginPage />);\n    expect(\n      screen.getByRole(\"link\", { name: \"Send us a project proposal\" })\n    ).toHaveAttribute(\"href\", \"/signup\");\n    expect(document.querySelector(\"a[href^='mailto:']\")).toBeNull();\n  });\n});\n\ndescribe(\"/login \u2014 a sign-in that could not be checked\", () => {\n  it(\"says so and checks again on request\", () => {\n    state.signInUnchecked = true;\n    const view = render(<LoginPage />);\n    expect(screen.getByText(/could not check your sign-in/)).toBeTruthy();\n    fireEvent.click(screen.getByRole(\"button\", { name: \"Try again\" }));\n    expect(state.retrySignInCheck).toHaveBeenCalledTimes(1);\n\n    state.loading = true;\n    view.rerender(<LoginPage />);\n    expect(\n      screen.getByRole<HTMLButtonElement>(\"button\", { name: \"Checking...\" })\n        .disabled\n    ).toBe(true);\n  });\n\n  it(\"says nothing otherwise\", () => {\n    render(<LoginPage />);\n    expect(screen.queryByText(/could not check your sign-in/)).toBeNull();\n  });\n});\n\n",
-   "other_side": [
-    {
-     "commit": "47f27e49bd9b1f4e0fd4e9af9e7e7d9ee45e66e1",
-     "subject": "feat: a landing page that opens with the statement and shows a project as a film",
-     "pull_request": null,
-     "plans": [],
-     "side": "landed"
-    }
-   ]
+   "commit": "ddafdabed53d472f545f5eb05238e8e87ea0cad1",
+   "state": "accepted",
+   "test": "frontend/src/app/(marketing)/login/page.test.tsx::/login \u2014 someone without an account > is sent to our own sign-up page, not to an address nobody reads (landed side); frontend/src/app/(marketing)/login/page.test.tsx::/login \u2014 a sign-in that could not be checked > says so and checks again on request (lane side). Each failed when page.tsx was given only the other side. If one of these blocks were itself missing, no test in this file would fail."
   }
- ],
- "hints": {
-  "missing_lines": [],
-  "test_guard": {
-   "state": "read",
-   "why": "",
-   "hits": []
-  }
- }
+ ]
 }
