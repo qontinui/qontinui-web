@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import {
   Screenshot,
   ScreenshotRegion,
@@ -76,6 +77,104 @@ const areaOf = ({ x, y, width, height }: Area): Area => ({
   width,
   height,
 });
+
+const sameArea = (a: Area, b: Area): boolean =>
+  JSON.stringify(areaOf(a)) === JSON.stringify(areaOf(b));
+
+/** Where the state's copy of a region annotation is kept. */
+function regionHome(region: ScreenshotRegion): {
+  stateId?: string;
+  imageId?: string;
+} {
+  return region.type === "SearchRegion"
+    ? {
+        stateId: region.saveToStateImageStateId,
+        imageId: region.saveToStateImageId,
+      }
+    : { stateId: region.stateId };
+}
+
+function hasSameHome(a: ScreenshotRegion, b: ScreenshotRegion): boolean {
+  const homeA = regionHome(a);
+  const homeB = regionHome(b);
+  return (
+    a.type === b.type &&
+    homeA.stateId === homeB.stateId &&
+    homeA.imageId === homeB.imageId
+  );
+}
+
+/**
+ * What was taken out of a state for an annotation that moves: the last item of
+ * each region type, with the annotation as it was then. Each type has its own,
+ * because their numbers are relative to different monitors: those of a search
+ * region belong to its StateImage, whose monitors are kept here.
+ */
+interface HeldRegion {
+  region?: { item: ContextStateRegion; from: ScreenshotRegion };
+  search?: {
+    item: ContextSearchRegion;
+    from: ScreenshotRegion;
+    monitors?: number[];
+    /** Where it was put instead, if its place could not be converted there. */
+    insteadAt?: Area;
+  };
+  latest: ContextStateRegion | ContextSearchRegion;
+}
+
+/** What a search region can take over from a region of either type. */
+function asSearchRegion(
+  held: ContextStateRegion | ContextSearchRegion
+): ContextSearchRegion {
+  const { id, name, x, y, width, height } = held;
+  const { referenceImageId, position, offsetX, offsetY } = held;
+  return {
+    id,
+    name,
+    x,
+    y,
+    width,
+    height,
+    ...(referenceImageId !== undefined && { referenceImageId }),
+    ...(position !== undefined && { position }),
+    ...(offsetX !== undefined && { offsetX }),
+    ...(offsetY !== undefined && { offsetY }),
+  };
+}
+
+/** The state without the copy of this region annotation. */
+function withoutRegion(state: State, region: ScreenshotRegion): State {
+  if (region.type === "StateRegion") {
+    return {
+      ...state,
+      regions: (state.regions || []).filter((r) => r.id !== region.id),
+    };
+  }
+  return {
+    ...state,
+    stateImages: state.stateImages.map((image: StateImage) =>
+      image.id === region.saveToStateImageId
+        ? {
+            ...image,
+            patterns: image.patterns.map((pattern: Pattern) => ({
+              ...pattern,
+              searchRegions: pattern.searchRegions.filter(
+                (sr) => sr.id !== region.id
+              ),
+            })),
+          }
+        : image
+    ),
+  };
+}
+
+/** The state without the copy of this location annotation. */
+function withoutLocation(state: State, locationId: string): State {
+  return {
+    ...state,
+    locations: (state.locations || []).filter((l) => l.id !== locationId),
+  };
+}
 
 export function useAnnotationOperations(
   states: State[],
@@ -159,6 +258,52 @@ export function useAnnotationOperations(
       ? { monitors: capturedOn }
       : {};
 
+  // What was taken out of a state, by annotation id. The property panels move an
+  // annotation in steps (first the state, then the image; one type, then back),
+  // and between two steps it can have no place in any state. What only the
+  // state's item holds (its own place, monitors, metadata, offsets, ...) waits
+  // here for the edit that gives the annotation its next place.
+  const heldRegions = useRef(new Map<string, HeldRegion>());
+  const heldLocations = useRef(
+    new Map<string, { item: ContextStateLocation; from: ScreenshotLocation }>()
+  );
+
+  const holdRegion = (from: ScreenshotRegion) => {
+    const state = states.find((s) => s.id === regionHome(from).stateId);
+    const before = heldRegions.current.get(from.id);
+    if (from.type === "StateRegion") {
+      const item = state?.regions?.find((r) => r.id === from.id);
+      if (!item) return;
+      const region = { item, from };
+      heldRegions.current.set(from.id, { ...before, region, latest: item });
+      return;
+    }
+    const image = state?.stateImages.find(
+      (i) => i.id === from.saveToStateImageId
+    );
+    const item = image?.patterns
+      .flatMap((pattern) => pattern.searchRegions)
+      .find((sr) => sr.id === from.id);
+    if (!item) return;
+    const instead = before?.search?.insteadAt;
+    if (instead && sameArea(instead, item)) {
+      // Nobody has placed it since, so its last own place still counts
+      heldRegions.current.set(from.id, { ...before, latest: item });
+      return;
+    }
+    const search = { item, from, monitors: image?.monitors };
+    heldRegions.current.set(from.id, { ...before, search, latest: item });
+  };
+
+  const holdLocation = (location: ScreenshotLocation) => {
+    const copy = states
+      .find((s) => s.id === location.stateId)
+      ?.locations?.find((l) => l.id === location.id);
+    if (copy) {
+      heldLocations.current.set(location.id, { item: copy, from: location });
+    }
+  };
+
   // Persist screenshot annotations to context
   const persistScreenshotToContext = async (screenshot: Screenshot) => {
     // Find the corresponding project screenshot
@@ -176,12 +321,23 @@ export function useAnnotationOperations(
     });
   };
 
+  /** `movedFrom` is an annotation as it was before it got another home. */
   const syncRegionsToState = async (
     stateId: string,
-    regions: ScreenshotRegion[]
+    regions: ScreenshotRegion[],
+    movedFrom?: ScreenshotRegion
   ) => {
-    const state = states.find((s) => s.id === stateId);
-    if (!state) return;
+    const found = states.find((s) => s.id === stateId);
+    if (!found) return;
+    const state =
+      movedFrom && regionHome(movedFrom).stateId === stateId
+        ? withoutRegion(found, movedFrom)
+        : found;
+
+    const heldFor = (region: ScreenshotRegion) =>
+      movedFrom?.id === region.id
+        ? heldRegions.current.get(region.id)
+        : undefined;
 
     // Separate StateRegions and SearchRegions
     const stateRegions = regions.filter(
@@ -195,13 +351,25 @@ export function useAnnotationOperations(
     // Convert StateRegions
     const screenshotContextRegions = stateRegions.map((region) => {
       const converted = convertToContextRegion(region);
-      const existing = state.regions?.find((r) => r.id === region.id);
+      // What moves here wins over a copy that an earlier move left behind
+      const held = heldFor(region);
+      const existing: ContextStateRegion | undefined = held
+        ? { ...held.region?.item, ...held.latest }
+        : state.regions?.find((r) => r.id === region.id);
+      const placed = held ? held.region?.item : existing;
+      const unmoved = held?.region
+        ? keepsPlace(
+            held.region.item,
+            areaOf(held.region.from.bounds),
+            areaOf(region.bounds)
+          )
+        : !held && regionKeepsPlace(existing, region);
       return layOverExisting<ContextStateRegion>(
-        state.regions,
+        existing && [existing],
         {
           ...converted,
-          ...(existing && regionKeepsPlace(existing, region)
-            ? areaOf(existing.bounds ?? existing)
+          ...(placed && unmoved
+            ? areaOf(placed.bounds ?? placed)
             : monitorsForPixels(existing, converted.referenceImageId)),
         },
         {
@@ -245,32 +413,55 @@ export function useAnnotationOperations(
             // Convert screenshot SearchRegions to Pattern SearchRegions
             const patternSearchRegions = searchRegionsForImage.map(
               (r: ScreenshotRegion) => {
-                const existing = pattern.searchRegions.find(
-                  (sr) => sr.id === r.id
-                );
+                const held = heldFor(r);
+                const existing = held
+                  ? asSearchRegion(held.latest)
+                  : pattern.searchRegions.find((sr) => sr.id === r.id);
+                const own =
+                  held?.search &&
+                  keepsPlace(
+                    held.search.item,
+                    areaOf(held.search.from.bounds),
+                    areaOf(r.bounds)
+                  )
+                    ? held.search
+                    : undefined;
                 let area = areaOf(r.bounds);
-                if (existing && regionKeepsPlace(existing, r)) {
+                if (existing && !held && regionKeepsPlace(existing, r)) {
                   area = areaOf(existing);
-                } else if (capturedOn && !r.linkedStateObjectId) {
+                } else if (own || (capturedOn && !r.linkedStateObjectId)) {
                   // A search region is relative to its StateImage's monitor
-                  const place = convertFrame(
-                    area,
-                    capturedOn,
-                    image.monitors,
-                    knownMonitors
-                  );
+                  const toImage = (
+                    from: Area,
+                    monitors: number[] | undefined
+                  ) =>
+                    convertFrame(from, monitors, image.monitors, knownMonitors);
+                  const ownPlace =
+                    own && toImage(areaOf(own.item), own.monitors);
+                  const place =
+                    ownPlace ?? (capturedOn && toImage(area, capturedOn));
+                  area = place ?? area;
                   const label = `"${r.name}" on "${image.name}"`;
-                  if (!place) {
-                    unconverted.push(label);
-                  } else {
-                    area = place;
-                    if (!isOnMonitors(area, image.monitors, knownMonitors)) {
+                  // The place of a linked region comes from the other image
+                  if (!r.linkedStateObjectId) {
+                    if (!place) {
+                      unconverted.push(label);
+                    } else if (
+                      !isOnMonitors(area, image.monitors, knownMonitors)
+                    ) {
                       elsewhere.push(label);
                     }
                   }
+                  if (held && own) {
+                    const insteadAt = ownPlace ? undefined : area;
+                    heldRegions.current.set(r.id, {
+                      ...held,
+                      search: { ...own, insteadAt },
+                    });
+                  }
                 }
                 return layOverExisting<ContextSearchRegion>(
-                  pattern.searchRegions,
+                  existing && [existing],
                   {
                     id: r.id,
                     name: r.name,
@@ -328,7 +519,8 @@ export function useAnnotationOperations(
 
   const syncLocationsToState = async (
     stateId: string,
-    locations: ScreenshotLocation[]
+    locations: ScreenshotLocation[],
+    movedFrom?: ScreenshotLocation
   ) => {
     const state = states.find((s) => s.id === stateId);
     if (!state) return;
@@ -338,17 +530,22 @@ export function useAnnotationOperations(
       .filter((l: ScreenshotLocation) => l.stateId === stateId)
       .map((location) => {
         const converted = convertToContextLocation(location);
-        const existing = state.locations?.find((l) => l.id === location.id);
-        const before = selectedScreenshot?.locations.find(
-          (l) => l.id === location.id
-        );
+        const held =
+          movedFrom?.id === location.id
+            ? heldLocations.current.get(location.id)
+            : undefined;
+        const existing =
+          held?.item ?? state.locations?.find((l) => l.id === location.id);
+        const before =
+          held?.from ??
+          selectedScreenshot?.locations.find((l) => l.id === location.id);
         const unmoved = keepsPlace(
           existing,
           before && { x: before.x, y: before.y },
           { x: location.x, y: location.y }
         );
         return layOverExisting<ContextStateLocation>(
-          state.locations,
+          existing && [existing],
           {
             ...converted,
             ...(existing && unmoved
@@ -385,6 +582,17 @@ export function useAnnotationOperations(
     });
   };
 
+  // Take the copy of an annotation out of the state that holds it
+  const removeRegionFromState = async (region: ScreenshotRegion) => {
+    const state = states.find((s) => s.id === regionHome(region).stateId);
+    if (state) await updateState(withoutRegion(state, region));
+  };
+
+  const removeLocationFromState = async (location: ScreenshotLocation) => {
+    const state = states.find((s) => s.id === location.stateId);
+    if (state) await updateState(withoutLocation(state, location.id));
+  };
+
   const handleRegionCreate = async (region: ScreenshotRegion) => {
     if (!selectedScreenshot) return;
 
@@ -410,11 +618,7 @@ export function useAnnotationOperations(
     await persistScreenshotToContext(updatedScreenshot);
 
     // Sync to state
-    // For StateRegion, use stateId; for SearchRegion, use saveToStateImageStateId
-    const targetStateId =
-      region.type === "SearchRegion"
-        ? region.saveToStateImageStateId
-        : region.stateId;
+    const targetStateId = regionHome(region).stateId;
 
     if (targetStateId) {
       await syncRegionsToState(targetStateId, updatedScreenshot.regions);
@@ -482,14 +686,24 @@ export function useAnnotationOperations(
     await persistScreenshotToContext(updatedScreenshot);
 
     // Sync to state
-    // For StateRegion, use stateId; for SearchRegion, use saveToStateImageStateId
-    const targetStateId =
-      updatedRegion.type === "SearchRegion"
-        ? updatedRegion.saveToStateImageStateId
-        : updatedRegion.stateId;
+    const previous = selectedScreenshot.regions.find(
+      (r) => r.id === updatedRegion.id
+    );
+    const movedFrom =
+      previous && !hasSameHome(previous, updatedRegion) ? previous : undefined;
+    if (movedFrom) holdRegion(movedFrom);
+    const targetStateId = regionHome(updatedRegion).stateId;
 
     if (targetStateId) {
-      await syncRegionsToState(targetStateId, updatedScreenshot.regions);
+      await syncRegionsToState(
+        targetStateId,
+        updatedScreenshot.regions,
+        movedFrom
+      );
+    }
+    // A move within one state is already in the save above
+    if (movedFrom && regionHome(movedFrom).stateId !== targetStateId) {
+      await removeRegionFromState(movedFrom);
     }
 
     // Trigger auto-save
@@ -529,52 +743,8 @@ export function useAnnotationOperations(
     // Persist to context
     await persistScreenshotToContext(updatedScreenshot);
 
-    // Sync to state if region had a stateId or saveToStateImageStateId
-    const targetStateId =
-      deletedRegion?.type === "SearchRegion"
-        ? deletedRegion.saveToStateImageStateId
-        : deletedRegion?.stateId;
-
-    if (targetStateId && deletedRegion) {
-      const state = states.find((s) => s.id === targetStateId);
-      if (state) {
-        if (deletedRegion.type === "StateRegion") {
-          // Remove from State.regions array
-          const updatedRegions =
-            state.regions?.filter(
-              (r: ContextStateRegion) => r.id !== regionId
-            ) ?? [];
-
-          await updateState({
-            ...state,
-            regions: updatedRegions,
-          });
-        } else if (deletedRegion.type === "SearchRegion") {
-          // Remove from Pattern.searchRegions
-          const updatedStateImages = state.stateImages.map(
-            (image: StateImage) => {
-              if (deletedRegion.saveToStateImageId === image.id) {
-                const updatedPatterns = image.patterns.map(
-                  (pattern: Pattern) => ({
-                    ...pattern,
-                    searchRegions: pattern.searchRegions.filter(
-                      (sr) => sr.id !== regionId
-                    ),
-                  })
-                );
-                return { ...image, patterns: updatedPatterns };
-              }
-              return image;
-            }
-          );
-
-          await updateState({
-            ...state,
-            stateImages: updatedStateImages,
-          });
-        }
-      }
-    }
+    heldRegions.current.delete(regionId);
+    if (deletedRegion) await removeRegionFromState(deletedRegion);
 
     // Trigger auto-save
     debouncedSave();
@@ -605,12 +775,22 @@ export function useAnnotationOperations(
     await persistScreenshotToContext(updatedScreenshot);
 
     // Sync to state if location has a stateId
+    const previous = selectedScreenshot.locations.find(
+      (l) => l.id === updatedLocation.id
+    );
+    const movedFrom =
+      previous && previous.stateId !== updatedLocation.stateId
+        ? previous
+        : undefined;
+    if (movedFrom) holdLocation(movedFrom);
     if (updatedLocation.stateId) {
       await syncLocationsToState(
         updatedLocation.stateId,
-        updatedScreenshot.locations
+        updatedScreenshot.locations,
+        movedFrom
       );
     }
+    if (movedFrom) await removeLocationFromState(movedFrom);
 
     // Trigger auto-save
     debouncedSave();
@@ -651,13 +831,8 @@ export function useAnnotationOperations(
     // Persist to context
     await persistScreenshotToContext(updatedScreenshot);
 
-    // Sync to state if location had a stateId
-    if (deletedLocation?.stateId) {
-      await syncLocationsToState(
-        deletedLocation.stateId,
-        updatedScreenshot.locations
-      );
-    }
+    heldLocations.current.delete(locationId);
+    if (deletedLocation) await removeLocationFromState(deletedLocation);
 
     // Trigger auto-save
     debouncedSave();
