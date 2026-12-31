@@ -191,18 +191,31 @@ const WHILE_THE_RUN_IS_GOING = 10_000;
 const runInterval = (run?: TestRunOverview) =>
   run && isGoing(run.status) ? WHILE_THE_RUN_IS_GOING : false;
 
+/** The last read of a run that this page made and that worked. */
+interface LastRead {
+  id: string;
+  beganAt: number;
+}
+
 /**
  * Hook to read what a test run says about itself: name, status, times, counts.
  * `isLive` follows a run that has not ended while the page is looked at.
  */
 export function useTestRunOverview(id: string, isLive = false) {
-  return useRunRead(
+  const lastRead = useRef<LastRead | null>(null);
+  const read = useRunRead(
     "useTestRunOverview",
     testingKeys.runDetail(id),
-    () => testingService.getTestRunOverview(id),
+    async () => {
+      const beganAt = Date.now();
+      const run = await testingService.getTestRunOverview(id);
+      lastRead.current = { id, beganAt };
+      return run;
+    },
     !!id,
     isLive ? runInterval : undefined
   );
+  return { ...read, lastRead };
 }
 
 /**
@@ -234,13 +247,18 @@ export function useTestRunDeficiencies(id: string) {
  * its status, or one of its counts. A read that is on its way may have begun
  * before that, so it is waited for and does not count.
  *
- * It does so once, too, for a list that is older than the first answer that
- * shows the run ended: such a list may come from before the end, and nothing
- * else would read it again.
+ * It does so once, too, for a list that had arrived before the read began that
+ * first shows the run ended, as after a failure of the run alone: such a list
+ * may come from before the end, and nothing else would read it again.
  */
 function useListOfChangingRun(
+  id: string,
   listKey: QueryKey,
-  { data: run, readAt: runReadAt }: QueryRead<TestRunOverview>,
+  {
+    data: run,
+    readAt: runReadAt,
+    lastRead,
+  }: ReturnType<typeof useTestRunOverview>,
   { readAt: listReadAt }: QueryRead<unknown>
 ) {
   const queryClient = useQueryClient();
@@ -257,8 +275,8 @@ function useListOfChangingRun(
   const readFor = useRef<{
     list: string;
     run: string;
-    /** When the first answer came that shows the run ended. */
-    endSeenAt: number | null;
+    /** When the first read began that shows the run ended. */
+    endReadAt: number | null;
     /** The list was read again after that. */
     isFinal: boolean;
   } | null>(null);
@@ -267,22 +285,35 @@ function useListOfChangingRun(
     if (now === undefined) return;
     // The first read of a list begins together with that of its run.
     if (readFor.current?.list !== list)
-      readFor.current = { list, run: now, endSeenAt: null, isFinal: false };
+      readFor.current = { list, run: now, endReadAt: null, isFinal: false };
     const seen = readFor.current;
-    if (hasEnded) seen.endSeenAt ??= runReadAt;
+    // An answer from the cache was asked for by another page.
+    if (hasEnded)
+      seen.endReadAt ??=
+        lastRead.current?.id === id ? lastRead.current.beganAt : runReadAt;
     if (isReading) return;
     const isTooOld =
       !seen.isFinal &&
-      seen.endSeenAt !== null &&
+      seen.endReadAt !== null &&
       listReadAt !== null &&
-      listReadAt < seen.endSeenAt;
+      listReadAt < seen.endReadAt;
     if (seen.run === now && !isTooOld) return;
     seen.run = now;
     seen.isFinal = hasEnded;
     void queryClient.refetchQueries({
       predicate: ({ queryHash }) => queryHash === list,
     });
-  }, [queryClient, list, now, hasEnded, runReadAt, listReadAt, isReading]);
+  }, [
+    queryClient,
+    id,
+    list,
+    now,
+    hasEnded,
+    runReadAt,
+    lastRead,
+    listReadAt,
+    isReading,
+  ]);
 }
 
 /**
@@ -294,8 +325,8 @@ export function useTestRun(id: string) {
   const run = useTestRunOverview(id, true);
   const steps = useTestRunSteps(id);
   const deficiencies = useTestRunDeficiencies(id);
-  useListOfChangingRun(testingKeys.runSteps(id), run, steps);
-  useListOfChangingRun(testingKeys.runDeficiencies(id), run, deficiencies);
+  useListOfChangingRun(id, testingKeys.runSteps(id), run, steps);
+  useListOfChangingRun(id, testingKeys.runDeficiencies(id), run, deficiencies);
 
   // What keeps the run from being read mostly keeps its lists as well, so one
   // press reads again whatever is missing.

@@ -244,6 +244,8 @@ describe("following a run", () => {
   });
   const wait = (seconds: number) =>
     act(() => vi.advanceTimersByTimeAsync(seconds * 1000));
+  const later = (milliseconds: number) =>
+    new Promise((resolve) => setTimeout(resolve, milliseconds));
   const follow = async (id = "a", retry?: number) => {
     const hook = renderHook((runId: string) => useTestRun(runId), {
       initialProps: id,
@@ -346,6 +348,17 @@ describe("following a run", () => {
     expect(service.getTestRunSteps.mock.calls).toEqual([["a"], ["b"]]);
   });
 
+  it("reads the lists of an ended run once that answers after them", async () => {
+    service.getTestRunOverview.mockImplementation(() =>
+      later(300).then(() => run("completed", 40))
+    );
+    await follow();
+
+    await wait(60);
+
+    expect(times()).toEqual([1, 1, 1]);
+  });
+
   it("asks again for every part that failed, and for no other", async () => {
     service.getTestRunOverview.mockRejectedValueOnce(down);
     service.getTestRunOverview.mockResolvedValue(run("running"));
@@ -395,7 +408,11 @@ describe("following a run", () => {
     service.getTestRunOverview.mockResolvedValue(run("completed", 40));
     service.getTestRunSteps
       .mockResolvedValueOnce("10 steps")
-      .mockRejectedValue(down);
+      .mockImplementation(() =>
+        later(200).then(() => {
+          throw down;
+        })
+      );
     const { result } = await follow();
 
     act(() => result.current.run.retry());
