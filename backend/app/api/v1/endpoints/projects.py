@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_async_db, get_current_active_user_async
 from app.core.error_codes import ErrorCode
 from app.crud.project import (
+    ProjectNotFoundError,
     VersionConflictError,
     create_project,
     delete_project,
@@ -433,6 +434,8 @@ async def update_existing_project(
             updated_project = await update_project(
                 db, project, project_update, expected_version=expected_version
             )
+        except ProjectNotFoundError as e:
+            raise not_found_error("Project", "project") from e
         except VersionConflictError as e:
             logger.warning(
                 "update_project_version_conflict",

@@ -5,15 +5,16 @@ from the runner, including job creation and project embedding storage.
 """
 
 from collections.abc import Callable
+from copy import deepcopy
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 import structlog
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.crud.project import get_project, update_project
+from app.crud.project import lock_project, update_project
 from app.models.embedding_generation_job import EmbeddingGenerationJob
 from app.models.project_embedding import ProjectEmbedding
 from app.schemas.project import ProjectUpdate
@@ -64,15 +65,14 @@ class EmbeddingProcessor:
         Returns:
             Dict with applied count, failed count, and stored embeddings count
         """
-        # Get project and config
-        project = await get_project(db, project_id)
+        # Get project and config, locked: the configuration is changed and saved below
+        project = await lock_project(db, project_id)
         if not project:
             raise ValueError("Project not found")
 
-        config_data = project.configuration
-        if config_data is None:
-            config_data = {}
-        config: dict[str, Any] = config_data  # type: ignore[assignment]
+        config: dict[str, Any] = deepcopy(
+            cast(dict[str, Any], project.configuration or {})
+        )
 
         # Create job record
         successful_count = sum(1 for r in results if r.get("success"))

@@ -5,7 +5,7 @@ Provides real-time sync coordination between frontend clients and backend operat
 Broadcasts lock acquisition/release events and version updates.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import cast
 from uuid import UUID
 
@@ -40,8 +40,10 @@ from app.schemas.sync_lock import (
     SyncLockRequest,
     SyncLockResponse,
 )
+from app.services import sync_lock_service
 from app.services.permission_service import permission_service
 from app.services.sync_broadcast import sync_broadcast
+from app.services.sync_lock_service import SyncLockHeldError
 from app.websockets.auth_failure import classify_ws_auth_failure
 from app.websockets.safe_send import safe_close, safe_send_json
 
@@ -308,56 +310,18 @@ async def acquire_sync_lock(
             detail="Access denied",
         )
 
-    # Check for existing active lock
-    existing_lock_query = select(SyncLock).where(
-        SyncLock.project_id == project_id,
-        SyncLock.released_at.is_(None),
-        SyncLock.expires_at > datetime.now(UTC),
-    )
-    existing_result = await db.execute(existing_lock_query)
-    existing_lock = existing_result.scalar_one_or_none()
-
-    if existing_lock:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "message": "Project is already locked",
-                "lock_id": str(existing_lock.id),
-                "operation": existing_lock.operation,
-                "user_id": str(existing_lock.user_id),
-                "expires_at": existing_lock.expires_at.isoformat(),
-            },
+    try:
+        lock = await sync_lock_service.acquire_sync_lock(
+            db,
+            project_id=project_id,
+            user_id=current_user.id,  # type: ignore[arg-type]
+            operation=lock_request.operation,
+            ttl_seconds=lock_request.ttl_seconds,
         )
-
-    # Create new lock
-    now = datetime.now(UTC)
-    lock = SyncLock(
-        project_id=project_id,
-        user_id=current_user.id,
-        operation=lock_request.operation,
-        acquired_at=now,
-        expires_at=now + timedelta(seconds=lock_request.ttl_seconds),
-    )
-    db.add(lock)
-    await db.commit()
-    await db.refresh(lock)
-
-    logger.info(
-        "sync_lock_acquired",
-        project_id=str(project_id),
-        lock_id=str(lock.id),
-        operation=lock_request.operation,
-        user_id=str(current_user.id),
-        ttl_seconds=lock_request.ttl_seconds,
-    )
-
-    # Broadcast to connected clients
-    await sync_broadcast.broadcast_lock_acquired(
-        project_id=project_id,
-        lock_id=str(lock.id),
-        operation=lock_request.operation,
-        user_id=str(current_user.id),
-    )
+    except SyncLockHeldError as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=e.detail
+        ) from e
 
     return SyncLockResponse(
         lock_id=str(lock.id),
@@ -411,32 +375,15 @@ async def release_sync_lock(
             detail="Only the lock owner can release the lock",
         )
 
-    # Mark lock as released
-    lock.released_at = datetime.now(UTC)  # type: ignore[assignment]
-    if not release_request.success:
-        lock.error_message = release_request.error_message  # type: ignore[assignment]
-
-    await db.commit()
-    await db.refresh(lock)
-
-    # Get current project version
-    project = await get_project(db, project_id)
-    new_version: int = cast(int, project.version) if project else 0
-
-    logger.info(
-        "sync_lock_released",
-        project_id=str(project_id),
-        lock_id=str(lock_id),
-        user_id=str(current_user.id),
-        success=release_request.success,
-        new_version=new_version,
-    )
-
-    # Broadcast to connected clients
-    await sync_broadcast.broadcast_lock_released(
+    new_version = await sync_lock_service.release_sync_lock(
+        db,
         project_id=project_id,
-        lock_id=str(lock_id),
-        new_version=new_version,
+        lock_id=lock_id,
+        error_message=(
+            None
+            if release_request.success
+            else release_request.error_message or "The operation failed"
+        ),
     )
 
     return SyncLockResponse(
@@ -477,14 +424,7 @@ async def get_active_lock(
             detail="Access denied",
         )
 
-    # Get active lock
-    lock_query = select(SyncLock).where(
-        SyncLock.project_id == project_id,
-        SyncLock.released_at.is_(None),
-        SyncLock.expires_at > datetime.now(UTC),
-    )
-    lock_result = await db.execute(lock_query)
-    lock = lock_result.scalar_one_or_none()
+    lock = await sync_lock_service.get_active_sync_lock(db, project_id)
 
     if not lock:
         return None

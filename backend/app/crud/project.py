@@ -17,6 +17,24 @@ async def get_project(db: AsyncSession, project_id: UUID) -> Project | None:
     return result.scalar_one_or_none()
 
 
+async def lock_project(db: AsyncSession, project_id: UUID) -> Project | None:
+    """Read the project again under a row lock, held until the transaction ends.
+
+    Code that builds its change from the stored project reads it here, not with
+    ``get_project``: another save committed after that read would be overwritten.
+    Unsaved changes on an already loaded project are discarded. The lock is ``FOR
+    NO KEY UPDATE``: it keeps out every other save and a delete, and not the
+    inserts that only refer to the project.
+    """
+    result = await db.execute(
+        select(Project)
+        .where(Project.id == project_id)
+        .with_for_update(key_share=True)
+        .execution_options(populate_existing=True)
+    )
+    return result.scalar_one_or_none()
+
+
 async def get_owned_project(
     db: AsyncSession, project_id: UUID, owner_id: UUID
 ) -> Project | None:
@@ -96,6 +114,10 @@ class VersionConflictError(Exception):
         super().__init__(f"Version conflict: expected {expected}, got {current}")
 
 
+class ProjectNotFoundError(ValueError):
+    """Raised when the project was deleted before the save could lock it."""
+
+
 async def update_project(
     db: AsyncSession,
     project: Project,
@@ -103,7 +125,10 @@ async def update_project(
     expected_version: int | None = None,
 ) -> Project:
     """
-    Update a project.
+    Update a project and commit.
+
+    The row is locked and read again first, so the comparison and the new version
+    are about what is stored now, not about what the caller read.
 
     Args:
         db: Database session
@@ -113,15 +138,20 @@ async def update_project(
                          Raises VersionConflictError on mismatch.
 
     Returns:
-        Updated project
+        The project as this update stored it
 
     Raises:
         VersionConflictError: If expected_version doesn't match current version
+        ProjectNotFoundError: If the project no longer exists
     """
-    # Check version for conditional update
-    if expected_version is not None:
-        if project.version != expected_version:
-            raise VersionConflictError(expected_version, project.version)  # type: ignore[arg-type]
+    project_id = project.id
+    locked = await lock_project(db, project_id)  # type: ignore[arg-type]
+    if locked is None:
+        raise ProjectNotFoundError(f"Project {project_id} not found")
+    project = locked
+
+    if expected_version is not None and project.version != expected_version:
+        raise VersionConflictError(expected_version, project.version)  # type: ignore[arg-type]
 
     update_data = project_update.model_dump(exclude_unset=True)
 
@@ -131,9 +161,11 @@ async def update_project(
     # Increment version on every update
     project.version += 1  # type: ignore[assignment]
 
-    db.add(project)
-    await db.commit()
+    # Refresh before the commit releases the row: afterwards the read could return
+    # a later save, and the caller would take that version for its own.
+    await db.flush()
     await db.refresh(project)
+    await db.commit()
     return project
 
 

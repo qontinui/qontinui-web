@@ -1,7 +1,6 @@
 """API endpoints for web extraction."""
 
 import copy
-from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 from uuid import UUID
 
@@ -13,7 +12,6 @@ from sqlalchemy.orm import selectinload
 
 from app.api import deps
 from app.models.extraction import ExtractionAnnotation, ExtractionSession
-from app.models.sync_lock import SyncLock
 from app.models.user import User
 from app.schemas.extraction import (
     AnnotationUpdate,
@@ -27,6 +25,7 @@ from app.schemas.extraction import (
     StateImportRequest,
     StateMachineUpdate,
 )
+from app.services import sync_lock_service
 
 logger = structlog.get_logger(__name__)
 
@@ -449,7 +448,7 @@ async def import_to_state_structure(
         )
 
     # Get project and check permissions
-    from app.crud.project import get_project
+    from app.crud.project import get_project, lock_project, update_project
 
     project = await get_project(db, project_id=cast(UUID, session.project_id))
     if not project:
@@ -461,9 +460,6 @@ async def import_to_state_structure(
             status_code=status.HTTP_403_FORBIDDEN, detail="Not enough permissions"
         )
 
-    # Import sync broadcast for lock notifications
-    from app.services.sync_broadcast import sync_broadcast
-
     import_mode = data.import_mode or ImportMode.STATE_MACHINE
 
     logger.info(
@@ -474,39 +470,35 @@ async def import_to_state_structure(
         annotation_count=len(session.annotations) if session.annotations else 0,
     )
 
-    # Acquire sync lock to prevent frontend saves during import
+    # Open editors pause saving while the import rewrites the configuration
     project_id = cast(UUID, session.project_id)
-    now = datetime.now(UTC)
-    lock = SyncLock(
-        project_id=project_id,
-        user_id=current_user.id,
-        operation="import_states",
-        acquired_at=now,
-        expires_at=now + timedelta(seconds=60),  # 60 second TTL
-    )
-    db.add(lock)
-    await db.commit()
-    await db.refresh(lock)
-
-    logger.info(
-        "sync_lock_acquired_for_import",
-        project_id=str(project_id),
-        lock_id=str(lock.id),
-        extraction_id=extraction_id,
-    )
-
-    # Broadcast lock acquired to connected clients
-    await sync_broadcast.broadcast_lock_acquired(
-        project_id=project_id,
-        lock_id=str(lock.id),
-        operation="import_states",
-        user_id=str(current_user.id),
-    )
+    try:
+        lock = await sync_lock_service.acquire_sync_lock(
+            db,
+            project_id=project_id,
+            user_id=current_user.id,  # type: ignore[arg-type]
+            operation="import_states",
+            ttl_seconds=60,
+        )
+    except sync_lock_service.SyncLockHeldError as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=e.detail
+        ) from e
+    lock_id = cast(UUID, lock.id)
 
     imported_count = 0
     imported_transitions = 0
+    error_message: str | None = "The import failed"
 
     try:
+        # Read the project again, and lock the row: a save committed since the
+        # first read must survive the import.
+        project = await lock_project(db, project_id)
+        if not project:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Project not found"
+            )
+
         # Get configuration as dict
         # IMPORTANT: We must make a DEEP COPY, otherwise SQLAlchemy won't detect changes
         config: dict[str, Any] = (
@@ -529,13 +521,11 @@ async def import_to_state_structure(
             )
 
         # Update project configuration
-        from app.crud.project import update_project
         from app.schemas.project import ProjectUpdate
 
-        await update_project(db, project, ProjectUpdate(configuration=config))
+        project = await update_project(db, project, ProjectUpdate(configuration=config))
+        error_message = None
 
-        # Verify after save
-        await db.refresh(project)
         saved_states = (
             project.configuration.get("states", []) if project.configuration else []
         )
@@ -550,27 +540,14 @@ async def import_to_state_structure(
         )
 
     finally:
-        # Release sync lock
-        lock.released_at = datetime.now(UTC)  # type: ignore[assignment]
-        await db.commit()
-        await db.refresh(lock)
-
-        # Refresh project to get new version
-        await db.refresh(project)
-        new_version: int = cast(int, project.version)
-
-        logger.info(
-            "sync_lock_released_after_import",
-            project_id=str(project_id),
-            lock_id=str(lock.id),
-            new_version=new_version,
-        )
-
-        # Broadcast lock released to connected clients
-        await sync_broadcast.broadcast_lock_released(
+        if error_message is not None:
+            # A failed statement leaves a transaction that cannot commit the release.
+            await db.rollback()
+        await sync_lock_service.release_sync_lock(
+            db,
             project_id=project_id,
-            lock_id=str(lock.id),
-            new_version=new_version,
+            lock_id=lock_id,
+            error_message=error_message,
         )
 
     return ImportResult(

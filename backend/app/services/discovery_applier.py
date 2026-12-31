@@ -15,7 +15,7 @@ from uuid import UUID
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.crud.project import get_project, update_project
+from app.crud.project import lock_project, update_project
 from app.crud.version import create_command
 from app.models.discovery import Discovery
 from app.models.project import Project
@@ -67,8 +67,8 @@ class DiscoveryApplier:
             project_id=str(discovery.project_id),
         )
 
-        # Get the project
-        project = await get_project(db, discovery.project_id)
+        # Get the project, locked: its configuration is changed and saved below
+        project = await lock_project(db, discovery.project_id)
         if not project:
             logger.error(
                 "project_not_found",

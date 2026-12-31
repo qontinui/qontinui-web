@@ -16,7 +16,7 @@ from uuid import UUID
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.crud.project import get_project
+from app.crud.project import get_project, update_project
 from app.crud.version import (
     create_version,
     delete_old_versions,
@@ -26,6 +26,7 @@ from app.crud.version import (
 )
 from app.models.project import Project
 from app.models.project_version import ProjectVersion
+from app.schemas.project import ProjectUpdate
 from app.schemas.version import (
     ProjectVersionCreate,
     ProjectVersionListItem,
@@ -217,15 +218,15 @@ class VersionHistoryService:
         if not project:
             raise ValueError(f"Project {project_id} not found")
 
-        # Restore project state from snapshot
-        snapshot = version.snapshot
-        project.name = snapshot.get("name", project.name)
-        project.description = snapshot.get("description", project.description)
-        project.configuration = snapshot.get("configuration", project.configuration)
-
-        db.add(project)
-        await db.commit()
-        await db.refresh(project)
+        # A restore is a save: it raises the version, so an editor that still holds
+        # the state from before it cannot overwrite it.
+        snapshot = cast(dict[str, Any], version.snapshot)
+        restored = {
+            field: snapshot[field]
+            for field in ("name", "description", "configuration")
+            if field in snapshot
+        }
+        project = await update_project(db, project, ProjectUpdate(**restored))
 
         # Create new version snapshot with restored state
         restore_comment = f"Restored from version {version_number}" + (

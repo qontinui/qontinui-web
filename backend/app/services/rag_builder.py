@@ -9,13 +9,14 @@ This module acts as a facade, delegating to specialized modules:
 """
 
 from collections.abc import Callable
-from typing import Any
+from copy import deepcopy
+from typing import Any, cast
 from uuid import UUID
 
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.crud.project import get_project, update_project
+from app.crud.project import get_project, lock_project, update_project
 from app.schemas.project import ProjectUpdate
 from app.services.rag.embedding_processor import embedding_processor
 from app.services.rag.entity_crud import element_crud, state_crud, transition_crud
@@ -69,6 +70,25 @@ class RAGBuilderService:
         rag_config_result: dict[str, Any] = config.get("rag_config", {})
         return rag_config_result
 
+    async def lock_rag_config(
+        self, db: AsyncSession, project_id: UUID
+    ) -> dict[str, Any]:
+        """
+        Get a copy of the RAG configuration to change, with the project locked.
+
+        No other save can commit until ``update_rag_config`` has stored the
+        changed copy, or the transaction ends.
+
+        Raises:
+            ValueError: If project not found
+        """
+        project = await lock_project(db, project_id)
+        if not project:
+            raise ValueError("Project not found")
+
+        config = cast(dict[str, Any], project.configuration or {})
+        return deepcopy(cast(dict[str, Any], config.get("rag_config") or {}))
+
     async def update_rag_config(
         self, db: AsyncSession, project_id: UUID, rag_config: dict[str, Any]
     ) -> dict[str, Any]:
@@ -86,7 +106,7 @@ class RAGBuilderService:
         Raises:
             ValueError: If project not found
         """
-        project = await get_project(db, project_id)
+        project = await lock_project(db, project_id)
         if not project:
             raise ValueError("Project not found")
 
@@ -117,7 +137,7 @@ class RAGBuilderService:
             Created element with generated ID
         """
         return await element_crud.create(
-            db, project_id, element_data, self.get_rag_config, self.update_rag_config
+            db, project_id, element_data, self.lock_rag_config, self.update_rag_config
         )
 
     async def get_element(
@@ -175,7 +195,7 @@ class RAGBuilderService:
             project_id,
             element_id,
             element_data,
-            self.get_rag_config,
+            self.lock_rag_config,
             self.update_rag_config,
         )
 
@@ -194,7 +214,7 @@ class RAGBuilderService:
             True if deleted, False if not found
         """
         return await element_crud.delete(
-            db, project_id, element_id, self.get_rag_config, self.update_rag_config
+            db, project_id, element_id, self.lock_rag_config, self.update_rag_config
         )
 
     # ============================================================================
@@ -206,7 +226,7 @@ class RAGBuilderService:
     ) -> dict[str, Any]:
         """Create a new RAG state."""
         return await state_crud.create(
-            db, project_id, state_data, self.get_rag_config, self.update_rag_config
+            db, project_id, state_data, self.lock_rag_config, self.update_rag_config
         )
 
     async def get_state(
@@ -234,7 +254,7 @@ class RAGBuilderService:
             project_id,
             state_id,
             state_data,
-            self.get_rag_config,
+            self.lock_rag_config,
             self.update_rag_config,
         )
 
@@ -243,7 +263,7 @@ class RAGBuilderService:
     ) -> bool:
         """Delete a RAG state."""
         return await state_crud.delete(
-            db, project_id, state_id, self.get_rag_config, self.update_rag_config
+            db, project_id, state_id, self.lock_rag_config, self.update_rag_config
         )
 
     # ============================================================================
@@ -255,7 +275,11 @@ class RAGBuilderService:
     ) -> dict[str, Any]:
         """Create a new RAG transition."""
         return await transition_crud.create(
-            db, project_id, transition_data, self.get_rag_config, self.update_rag_config
+            db,
+            project_id,
+            transition_data,
+            self.lock_rag_config,
+            self.update_rag_config,
         )
 
     async def get_transition(
@@ -285,7 +309,7 @@ class RAGBuilderService:
             project_id,
             transition_id,
             transition_data,
-            self.get_rag_config,
+            self.lock_rag_config,
             self.update_rag_config,
         )
 
@@ -294,7 +318,7 @@ class RAGBuilderService:
     ) -> bool:
         """Delete a RAG transition."""
         return await transition_crud.delete(
-            db, project_id, transition_id, self.get_rag_config, self.update_rag_config
+            db, project_id, transition_id, self.lock_rag_config, self.update_rag_config
         )
 
     # ============================================================================
