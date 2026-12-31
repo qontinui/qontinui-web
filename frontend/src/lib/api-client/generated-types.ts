@@ -30349,12 +30349,17 @@ export interface components {
          * AutomationSummary
          * @description An automation and how its last runs ended.
          *
-         *     The last four fields leave out debug, recording and simulated runs. The runs
+         *     The last five fields leave out debug, recording and simulated runs. The runs
          *     that name no automation are one entry without an ID and a name.
          */
         AutomationSummary: {
             /** @description The newest run that is still going */
             active_run: components["schemas"]["ActiveRun"] | null;
+            /**
+             * First Ended Run At
+             * @description Start of the first run that has ended (UTC)
+             */
+            first_ended_run_at: string | null;
             /** @description The newest run that has ended */
             last_ended_run: components["schemas"]["ExecutionRunSummary"] | null;
             /**

@@ -392,6 +392,7 @@ async def test_an_automation_has_its_last_ten_runs_that_ended(
             }
             for age, run_id in enumerate(ended[:10], start=3)
         ],
+        "first_ended_run_at": shown(at(14)),
         "long_pauses": [],
         "active_run": {
             "id": going,
@@ -420,11 +421,13 @@ async def test_a_trial_run_counts_only_as_a_run(
 ) -> None:
     await record.run(1, status="running", **trial)
     await record.run(2, Step("failed"), **trial)
+    await record.run(9, **trial)
     real = await record.run(3, configuration={"execution_mode": "real"})
 
     [automation] = await automations_of(client, project)
 
-    assert automation["run_count"] == 3
+    assert automation["run_count"] == 4
+    assert automation["first_ended_run_at"] == shown(at(3))
     assert automation["last_ended_run"]["id"] == real
     assert [run["id"] for run in automation["recent_runs"]] == [real]
     assert automation["active_run"] is None
@@ -521,6 +524,7 @@ async def test_an_automation_that_never_ended_a_run(
     [automation] = await automations_of(client, project)
 
     assert automation["last_ended_run"] is None
+    assert automation["first_ended_run_at"] is None
     assert automation["recent_runs"] == []
     assert automation["active_run"]["id"] == going
 

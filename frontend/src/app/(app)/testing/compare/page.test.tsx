@@ -107,6 +107,7 @@ const automation = (
     ended_at: LATER,
     failed_steps: 0,
   })),
+  first_ended_run_at: null,
   long_pauses: [],
   active_run: null,
 });

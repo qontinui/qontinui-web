@@ -73,6 +73,7 @@ const automation = (
     last_run_at: "2026-12-29T08:00:00Z",
     last_ended_run: null,
     recent_runs: [],
+    first_ended_run_at: null,
     long_pauses: [],
     active_run: null,
   }) satisfies (typeof api.automations)[number];

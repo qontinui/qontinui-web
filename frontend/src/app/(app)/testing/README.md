@@ -59,7 +59,7 @@ frontend/src/
 - **Steps that fail**: in how many of the last ten runs or of those that reached the step, when last, and with which error; at most 50
 - **Left open**: reads itself again every 30 seconds while a run is going, otherwise every five minutes
 
-A run did its job when it ended as completed and none of its steps failed. `runVerdict`, `isLate` and `isUnused` in `components/testing/utils.tsx` hold the rules. What is usual comes from the last ten runs, and from the long pauses of two weeks for the weekdays on which an automation rests.
+A run did its job when it ended as completed and none of its steps failed. `runVerdict`, `isLate` and `isUnused` in `components/testing/utils.tsx` hold the rules. What is usual comes from the last ten runs, and from the long pauses of two weeks for the weekdays on which an automation rests. Such a pause counts only when it came in both weeks, because once can be an outage; for an automation younger than two weeks once is enough.
 
 ### All runs
 
@@ -195,7 +195,7 @@ Fetch what a test run says about itself: name, status, times, counts, coverage, 
 
 ### useTestRun(id: string)
 
-The run, its steps and its deficiencies for a page that follows a run while it is going. A list that is older than the first answer after the end is read again.
+The run, its steps and its deficiencies for a page that follows a run while it is going. A list that had arrived before the read began that first shows the end is read again.
 
 ### useTestRunSteps(id: string)
 

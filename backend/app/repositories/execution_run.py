@@ -366,9 +366,10 @@ class ExecutionRunRepository:
 
         Returns:
             Rows with automation (what tells them apart), workflow_id,
-            workflow_name (of the newest run), run_count and last_run_at,
-            the last used first. Runs that name no automation are the last row,
-            with NULL for the first three.
+            workflow_name (of the newest run), run_count, last_run_at and
+            first_ended_run_at (of the runs it is judged by), the last used
+            first. Runs that name no automation are the last row, with NULL for
+            the first three.
         """
         last_run_at = func.max(ExecutionRun.started_at)
         names = func.array_agg(aggregate_order_by(_AUTOMATION_NAME, *_NEWEST_FIRST))
@@ -379,6 +380,9 @@ class ExecutionRunRepository:
                 names[1].label("workflow_name"),
                 func.count().label("run_count"),
                 last_run_at.label("last_run_at"),
+                func.min(ExecutionRun.started_at)
+                .filter(_RUN_JUDGED, _RUN_ENDED)
+                .label("first_ended_run_at"),
             )
             .where(ExecutionRun.project_id == project_id)
             .group_by(_AUTOMATION)
@@ -445,26 +449,36 @@ class ExecutionRunRepository:
         Returns:
             Rows with automation, began_at and length, the newest first
         """
+        judged = and_(ExecutionRun.project_id == project_id, _RUN_JUDGED, _RUN_ENDED)
+        # In place of NULL for the runs that name no automation, so that a join
+        # finds them. No automation has it for a name.
+        key = func.coalesce(_AUTOMATION, "")
+        last = (
+            select(key.label("key"), func.max(ExecutionRun.started_at).label("start"))
+            .where(judged)
+            .group_by(key)
+            .cte("last_starts")
+        )
         began_at = ExecutionRun.started_at
-        ended_at = func.lead(began_at).over(
-            partition_by=_AUTOMATION, order_by=(began_at, ExecutionRun.id.desc())
+        next_start = func.lead(began_at).over(
+            partition_by=key, order_by=(began_at, ExecutionRun.id.desc())
         )
         pauses = (
             select(
                 _AUTOMATION.label("automation"),
                 began_at.label("began_at"),
-                (ended_at - began_at).label("length"),
-                func.max(began_at).over(partition_by=_AUTOMATION).label("last_start"),
+                (next_start - began_at).label("length"),
             )
-            .where(ExecutionRun.project_id == project_id, _RUN_JUDGED, _RUN_ENDED)
+            .join(
+                last,
+                and_(key == last.c.key, began_at >= last.c.start - PAUSES_WITHIN),
+            )
+            .where(judged)
             .subquery("pauses")
         )
         result = await db.execute(
             select(pauses.c.automation, pauses.c.began_at, pauses.c.length)
-            .where(
-                pauses.c.length > LONG_PAUSE,
-                pauses.c.began_at >= pauses.c.last_start - PAUSES_WITHIN,
-            )
+            .where(pauses.c.length > LONG_PAUSE)
             .order_by(pauses.c.began_at.desc())
         )
         return result.all()

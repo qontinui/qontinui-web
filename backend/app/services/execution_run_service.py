@@ -660,6 +660,7 @@ class ExecutionRunService:
                         )
                         for run in runs
                     ],
+                    first_ended_run_at=automation.first_ended_run_at,
                     long_pauses=long_pauses.get(automation.automation, []),
                     active_run=(
                         ActiveRun(

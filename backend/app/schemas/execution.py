@@ -95,7 +95,7 @@ class AutomationSummary(BaseModel):
     """
     An automation and how its last runs ended.
 
-    The last four fields leave out debug, recording and simulated runs. The runs
+    The last five fields leave out debug, recording and simulated runs. The runs
     that name no automation are one entry without an ID and a name.
     """
 
@@ -108,6 +108,9 @@ class AutomationSummary(BaseModel):
     )
     recent_runs: list[EndedRun] = Field(
         ..., description="Up to ten runs that have ended, newest first"
+    )
+    first_ended_run_at: UTCDateTime | None = Field(
+        ..., description="Start of the first run that has ended (UTC)"
     )
     long_pauses: list[Pause] = Field(
         ...,

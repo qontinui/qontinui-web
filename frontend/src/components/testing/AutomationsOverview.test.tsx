@@ -43,6 +43,7 @@ interface Told {
   daysAgo?: number;
   last?: Partial<LastRun>;
   long_pauses?: AutomationSummary["long_pauses"];
+  first_ended_run_at?: string;
   active_run?: AutomationSummary["active_run"];
   run_count?: number;
 }
@@ -56,6 +57,7 @@ function automation(
     daysAgo = 1,
     last,
     long_pauses = [],
+    first_ended_run_at = ends.length ? night(daysAgo + ends.length - 1) : null,
     active_run = null,
     run_count,
   }: Told = {}
@@ -105,6 +107,7 @@ function automation(
       : null,
     recent_runs,
     long_pauses,
+    first_ended_run_at,
     active_run,
   };
 }
@@ -363,6 +366,20 @@ describe("the sentence", () => {
       )
     ).toBeInTheDocument();
     expect(screen.queryByText(/longer than usual/)).not.toBeInTheDocument();
+  });
+
+  it("says so of one that rested this long only once in two weeks", async () => {
+    show([
+      didItsJob("Two", {
+        daysAgo: 2,
+        long_pauses: [{ began_at: night(9), seconds: 3 * 24 * 3600 }],
+        first_ended_run_at: night(40),
+      }),
+    ]);
+
+    expect(
+      await screen.findByText("Last ran Monday 22:10, usually every day.")
+    ).toBeInTheDocument();
   });
 
   it("says which one needs someone when others have finished no run", async () => {

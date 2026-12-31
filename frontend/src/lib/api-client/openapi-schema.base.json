@@ -4324,7 +4324,7 @@
         "type": "object"
       },
       "AutomationSummary": {
-        "description": "An automation and how its last runs ended.\n\nThe last four fields leave out debug, recording and simulated runs. The runs\nthat name no automation are one entry without an ID and a name.",
+        "description": "An automation and how its last runs ended.\n\nThe last five fields leave out debug, recording and simulated runs. The runs\nthat name no automation are one entry without an ID and a name.",
         "properties": {
           "active_run": {
             "anyOf": [
@@ -4336,6 +4336,19 @@
               }
             ],
             "description": "The newest run that is still going"
+          },
+          "first_ended_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Start of the first run that has ended (UTC)",
+            "title": "First Ended Run At"
           },
           "last_ended_run": {
             "anyOf": [
@@ -4407,6 +4420,7 @@
           "last_run_at",
           "last_ended_run",
           "recent_runs",
+          "first_ended_run_at",
           "long_pauses",
           "active_run"
         ],

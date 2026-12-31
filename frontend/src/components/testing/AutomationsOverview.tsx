@@ -51,6 +51,13 @@ const GROUPS: JudgedAutomation["group"][] = [
 const startsOf = ({ recent_runs }: AutomationSummary) =>
   recent_runs.map(({ started_at }) => Date.parse(started_at));
 
+/** What tells, besides the last starts, how long an automation usually rests. */
+const restsOf = ({ long_pauses, first_ended_run_at }: AutomationSummary) =>
+  [
+    long_pauses,
+    first_ended_run_at === null ? undefined : Date.parse(first_ended_run_at),
+  ] as const;
+
 const didItsJob = (run: NonNullable<AutomationSummary["last_ended_run"]>) =>
   runVerdict({ ...run, failed_steps: run.steps.failed }).kind === "done";
 
@@ -59,11 +66,11 @@ function judge(
   name: string,
   now: number
 ): JudgedAutomation {
-  const { workflow_id, last_ended_run, active_run, last_run_at, long_pauses } =
-    automation;
+  const { workflow_id, last_ended_run, active_run, last_run_at } = automation;
   const starts = startsOf(automation);
   // One that is running is neither late nor given up.
-  const late = active_run === null && isLate(starts, now, long_pauses);
+  const late =
+    active_run === null && isLate(starts, now, ...restsOf(automation));
   return {
     key: workflow_id ? `id:${workflow_id}` : `name:${name}`,
     name,
@@ -81,7 +88,7 @@ function judge(
     isLate: late,
     isUnused:
       active_run === null &&
-      isUnused(Date.parse(last_run_at), starts, now, long_pauses),
+      isUnused(Date.parse(last_run_at), starts, now, ...restsOf(automation)),
   };
 }
 
@@ -284,7 +291,7 @@ function describeSilence(
   now: number
 ): string | null {
   const starts = startsOf(automation);
-  const pause = usualPause(starts, automation.long_pauses);
+  const pause = usualPause(starts, ...restsOf(automation));
   const [last] = starts;
   if (pause === null || last === undefined) return null;
   const isThisWeek = now - last < 6 * 24 * 3_600_000;

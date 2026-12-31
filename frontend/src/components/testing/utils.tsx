@@ -1,5 +1,10 @@
 import React from "react";
-import { format, isSameDay, isSameYear } from "date-fns";
+import {
+  differenceInCalendarDays,
+  format,
+  isSameDay,
+  isSameYear,
+} from "date-fns";
 import { MousePointer2, Keyboard, Move, Eye, AlertCircle } from "lucide-react";
 import type { components } from "@/lib/api-client/generated-types";
 import type { TestRunStatus } from "@/services/testing-service";
@@ -160,15 +165,17 @@ export type LongPause = components["schemas"]["Pause"];
 
 /**
  * The usual pause between the starts of an automation's last runs (newest
- * first): their median. A longer one that began on the weekday of the last run
+ * first): their median. A longer one that begins on the weekday of the last run
  * takes its place, so an automation that rests at the weekend is not missed on
- * Sunday. The last runs of one that runs several times a day reach back to no
- * weekend, so `longPauses` count for this, too. Null when there are too few
- * runs to tell.
+ * Sunday. It must have done so in both of the last two weeks: once can be an
+ * outage. For one whose first run is not that old, once is enough. The last
+ * runs of one that runs several times a day reach back to no weekend, so
+ * `longPauses` count for this, too. Null when there are too few runs to tell.
  */
 export function usualPause(
   starts: number[],
-  longPauses: LongPause[] = []
+  longPauses: LongPause[] = [],
+  firstStart: number | undefined = starts.at(-1)
 ): number | null {
   const [last] = starts;
   if (last === undefined || starts.length < FEWEST_RUNS) return null;
@@ -179,28 +186,35 @@ export function usualPause(
   const middle = (lengths.length - 1) / 2;
   const median =
     (lengths[Math.floor(middle)]! + lengths[Math.ceil(middle)]!) / 2;
+
   // Weekdays are those of the reader.
-  const weekday = new Date(last).getDay();
-  return Math.max(
-    median,
-    ...longPauses
-      .map(({ began_at, seconds }) => ({
-        start: Date.parse(began_at),
-        length: seconds * 1000,
-      }))
-      .concat(pauses)
-      .filter(({ start }) => new Date(start).getDay() === weekday)
-      .map(({ length }) => length)
-  );
+  const daysBefore = (start: number) => differenceInCalendarDays(last, start);
+  const all = longPauses
+    .map(({ began_at, seconds }) => ({
+      start: Date.parse(began_at),
+      length: seconds * 1000,
+    }))
+    .concat(pauses);
+  const [aWeekAgo, twoWeeksAgo] = [7, 14].map((days) =>
+    Math.max(
+      0,
+      ...all
+        .filter(({ start }) => daysBefore(start) === days)
+        .map(({ length }) => length)
+    )
+  ) as [number, number];
+  const isOlder = firstStart !== undefined && daysBefore(firstStart) >= 14;
+  return Math.max(median, isOlder ? Math.min(aWeekAgo, twoWeeksAgo) : aWeekAgo);
 }
 
 /** Whether an automation has not run for longer than usual. */
 export function isLate(
   starts: number[],
   now: number,
-  longPauses?: LongPause[]
+  longPauses?: LongPause[],
+  firstStart?: number
 ): boolean {
-  const usual = usualPause(starts, longPauses);
+  const usual = usualPause(starts, longPauses, firstStart);
   if (usual === null) return false;
   const silence = now - starts[0]!;
   return silence > DAY && silence > usual * 1.1 && silence >= usual + 2 * HOUR;
@@ -211,12 +225,12 @@ export function isUnused(
   lastRunAt: number,
   starts: number[],
   now: number,
-  longPauses?: LongPause[]
+  longPauses?: LongPause[],
+  firstStart?: number
 ): boolean {
   const silence = now - lastRunAt;
-  return (
-    silence > 30 * DAY && silence > 3 * (usualPause(starts, longPauses) ?? 0)
-  );
+  const usual = usualPause(starts, longPauses, firstStart) ?? 0;
+  return silence > 30 * DAY && silence > 3 * usual;
 }
 
 /** "every day", "every 5 hours" */

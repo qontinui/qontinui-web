@@ -196,21 +196,62 @@ describe("an automation that has not run for longer than usual", () => {
         : [];
     });
     const tenLast = starts.slice(0, 10);
+    const first = starts.at(-1);
 
     it.each([
       ["Saturday", at(19, 23)],
       ["Sunday", at(20, 12)],
       ["Monday morning", at(21, 8)],
     ])("is not late on %s", (_day, now) => {
-      expect(isLate(tenLast, now, pauses)).toBe(false);
+      expect(isLate(tenLast, now, pauses, first)).toBe(false);
     });
 
     it("is late on Tuesday morning when Monday was missed", () => {
-      expect(isLate(tenLast, at(22, 8), pauses)).toBe(true);
+      expect(isLate(tenLast, at(22, 8), pauses, first)).toBe(true);
+    });
+
+    it("rests from Friday to Monday", () => {
+      expect(usualPause(tenLast, pauses, first)).toBe(64 * HOUR);
     });
 
     it("rests for one night after a Thursday", () => {
-      expect(usualPause(tenLast.slice(2), pauses)).toBe(16 * HOUR);
+      expect(usualPause(tenLast.slice(2), pauses, first)).toBe(16 * HOUR);
+    });
+  });
+
+  describe("that ran every hour, and whose machine was off once", () => {
+    // Off from Wednesday 9 December 10:00 to Saturday 10:00. It stops for good
+    // on Wednesday 16 December at 12:00.
+    const last = at(16, 12);
+    const outage = {
+      began_at: new Date(at(9, 10)).toISOString(),
+      seconds: 3 * 24 * 3600,
+    };
+
+    it.each([
+      ["Thursday", at(17, 13)],
+      ["Friday", at(18, 12)],
+    ])("is late on %s after it stopped on Wednesday", (_day, now) => {
+      expect(isLate(every(HOUR, last), now, [outage], at(1))).toBe(true);
+    });
+
+    it("runs every hour, not every three days", () => {
+      expect(usualPause(every(HOUR, last), [outage], at(1))).toBe(HOUR);
+    });
+
+    it("has a habit when it did the same a week before", () => {
+      const before = {
+        began_at: new Date(at(2, 10)).toISOString(),
+        seconds: 2 * 24 * 3600,
+      };
+      // Both weeks had a rest of two days.
+      expect(usualPause(every(HOUR, last), [outage, before], at(1))).toBe(
+        2 * DAY
+      );
+    });
+
+    it("rests as in its only week when there was no other yet", () => {
+      expect(usualPause(every(HOUR, last), [outage], at(7))).toBe(3 * DAY);
     });
   });
 
