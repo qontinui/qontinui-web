@@ -1,39 +1,39 @@
 {
  "schema": "lane-resolution-answers/1",
- "reviewer": "",
- "arm": "",
+ "reviewer": "code-reviewer-web2854-conflict4-round1",
+ "arm": "code-reviewer",
  "answers": {
   "3216b82036667bbb": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The page at / becomes the film page that opens with the statement, and its old body (the change table, the modules, the five stages and the method diagram) moves to the work page at /work.",
+   "lane_needs": "The public page must stop saying that a merge queue lands changes one at a time, and say that changes land only with their checks green.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "frontend/src/app/_landing/landing-page.test.tsx \"the landing page as the server sends it > starts with the statement: every word, in order, once, before anything else in the main part\" (and public-pages.test.tsx) fails when the lane's old page is taken whole; the removed block merely left in the file passes those tests, and only `npm run type-check` reports it (TS6133, TS2304)"
   },
   "dd0e0834c94072a9": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The text of the \"Land\" stage moved unchanged from the landing page to the work page and must still explain that step there, including that a failed check goes back to an agent.",
+   "lane_needs": "The text must say that changes land only with their checks green, and no longer that a merge queue lands them one at a time.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "none: with the old wording put back in all three places of work-page.tsx, all 178 tests under frontend/src/app/_landing/ still pass, and no page spec, end-to-end test or wording check names this text"
   },
   "74be59f2e839ce2d": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The method diagram moved unchanged to the work page, and its title must still tell a screen reader what the drawing shows, up to the branches landing in the product.",
+   "lane_needs": "The title must say that branches land only with their checks green, and no longer that they merge one at a time.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "none: with the old wording put back in all three places of work-page.tsx, all 178 tests under frontend/src/app/_landing/ still pass, and no page spec, end-to-end test or wording check names this text"
   },
   "35d61e00d31a520d": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The caption under \"Land\" in the method diagram moved unchanged to the work page and must still say in a few words how changes land.",
+   "lane_needs": "The caption must say \"only with green checks\" and no longer \"one at a time\".",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "none: with the old wording put back in all three places of work-page.tsx, all 178 tests under frontend/src/app/_landing/ still pass, and no page spec, end-to-end test or wording check names this text"
   }
  }
 }
