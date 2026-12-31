@@ -30,6 +30,7 @@ more.
 import asyncio
 import json
 from collections.abc import Awaitable, Callable, Coroutine
+from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
@@ -38,7 +39,7 @@ from fastapi import WebSocket
 from redis import asyncio as aioredis
 
 from app.config.redis_config import RedisConfig
-from app.core.redis_pubsub import listen, release_pubsub, subscribe
+from app.core.redis_pubsub import ReconnectWatch, listen, release_pubsub, subscribe
 from app.services.runner.chat_relay import ChatRelayService
 from app.services.runner.command_relay import CommandRelayService
 from app.services.runner.connection_registry import WebSocketConnectionRegistry
@@ -74,6 +75,17 @@ async def _bounded(awaitable: Awaitable[Any]) -> Any:
 def _rid(runner_id: UUID | str) -> str:
     """Coerce a runner identifier to its canonical string form."""
     return str(runner_id)
+
+
+@dataclass(frozen=True)
+class _Registration:
+    """What a runner registered with, kept to write its presence again."""
+
+    websocket: WebSocket
+    user_id: UUID
+    connected_at: str
+    runner_name: str | None
+    ip_address: str | None
 
 
 class RunnerWebSocketManager:
@@ -124,6 +136,8 @@ class RunnerWebSocketManager:
         # each operation, the check and the teardown become one step. Never
         # pruned: bounded by the number of distinct devices this process saw.
         self._registration_locks: dict[str, asyncio.Lock] = {}
+        # Read and written only under the runner's registration lock.
+        self._registrations: dict[str, _Registration] = {}
 
         logger.info("runner_websocket_manager_initialized")
 
@@ -220,18 +234,16 @@ class RunnerWebSocketManager:
         # unchanged.
         self._registry.register_runner(rid, websocket)
         self._ws_send_locks[rid] = asyncio.Lock()
+        self._registrations[rid] = _Registration(
+            websocket=websocket,
+            user_id=user_id,
+            connected_at=connected_at or "",
+            runner_name=runner_name,
+            ip_address=ip_address,
+        )
 
         try:
-            await _bounded(
-                self._state_repo.save_connection_state(
-                    runner_id=rid,
-                    user_id=str(user_id),
-                    connected_at=connected_at or "",
-                    runner_name=runner_name,
-                    ip_address=ip_address,
-                )
-            )
-            await _bounded(self._save_user_runner_mapping(user_id, rid))
+            await self._write_presence(rid)
 
             send_lock = self._ws_send_locks[rid]
 
@@ -239,7 +251,11 @@ class RunnerWebSocketManager:
                 async with send_lock:
                     await websocket.send_json(data)
 
-            await _bounded(self._start_inbound_listener(rid, send_fn=locked_send))
+            await _bounded(
+                self._start_inbound_listener(
+                    rid, send_fn=locked_send, websocket=websocket
+                )
+            )
         except Exception:
             await self._rollback_partial_registration(rid)
             raise
@@ -250,6 +266,46 @@ class RunnerWebSocketManager:
             user_id=str(user_id),
             runner_name=runner_name,
         )
+
+    async def _write_presence(self, rid: str) -> None:
+        """Write the runner's Redis presence; the caller holds the registration lock."""
+        registration = self._registrations[rid]
+        await _bounded(
+            self._state_repo.save_connection_state(
+                runner_id=rid,
+                user_id=str(registration.user_id),
+                connected_at=registration.connected_at,
+                runner_name=registration.runner_name,
+                ip_address=registration.ip_address,
+            )
+        )
+        await _bounded(self._save_user_runner_mapping(registration.user_id, rid))
+
+    async def restore_presence(
+        self, runner_id: UUID | str, websocket: WebSocket
+    ) -> bool:
+        """Write the runner's presence again after Redis lost it.
+
+        Only for the socket that is still registered, and under the registration
+        lock, so that a runner being removed or replaced is not brought back.
+        Returns whether it was written; a failure is logged, not raised.
+        """
+        rid = _rid(runner_id)
+        async with self._registration_lock(rid):
+            registration = self._registrations.get(rid)
+            if registration is None or registration.websocket is not websocket:
+                return False
+            try:
+                await self._write_presence(rid)
+            except Exception as exc:
+                logger.warning(
+                    "runner_presence_restore_failed",
+                    runner_id=rid,
+                    error=str(exc),
+                    error_type=type(exc).__name__,
+                )
+                return False
+            return True
 
     # ------------------------------------------------------------------
     # Shared inbound (runner-direction) listener
@@ -271,6 +327,7 @@ class RunnerWebSocketManager:
         self,
         rid: str,
         send_fn: Callable[[dict[str, Any]], Coroutine[Any, Any, None]],
+        websocket: WebSocket,
     ) -> None:
         """Subscribe ONE shared pubsub to all runner-direction channels.
 
@@ -288,7 +345,9 @@ class RunnerWebSocketManager:
         except BaseException:
             await release_pubsub(pubsub)
             raise
-        task = asyncio.create_task(self._run_inbound_listener(rid, pubsub, send_fn))
+        task = asyncio.create_task(
+            self._run_inbound_listener(rid, pubsub, send_fn, websocket)
+        )
         self._inbound_listeners[rid] = (pubsub, task)
         logger.info(
             "runner_inbound_listener_started",
@@ -301,10 +360,24 @@ class RunnerWebSocketManager:
         rid: str,
         pubsub: Any,
         send_fn: Callable[[dict[str, Any]], Coroutine[Any, Any, None]],
+        websocket: WebSocket,
     ) -> None:
-        """Forward messages from any multiplexed channel to the runner WS."""
+        """Forward messages from any multiplexed channel to the runner WS.
+
+        A Redis reconnect does not close the socket: the runner could not learn
+        what it missed, and every runner would drop its requests at once.
+        """
+        watch = ReconnectWatch()
         try:
             async for message in listen(pubsub):
+                if watch.reconnected(message):
+                    # Redis may have restarted without its keys.
+                    restored = await self.restore_presence(rid, websocket)
+                    logger.warning(
+                        "runner_inbound_listener_redis_reconnected",
+                        runner_id=rid,
+                        presence_restored=restored,
+                    )
                 if message.get("type") != "message":
                     continue
                 try:
@@ -397,6 +470,7 @@ class RunnerWebSocketManager:
             )
 
         self._ws_send_locks.pop(rid, None)
+        self._registrations.pop(rid, None)
 
         try:
             await self._state_repo.delete_connection_state(rid)
@@ -544,6 +618,7 @@ class RunnerWebSocketManager:
             # multiplex); its ``finally`` unsubscribes and closes the pubsub.
             await self._stop_inbound_listener(rid)
             self._ws_send_locks.pop(rid, None)
+            self._registrations.pop(rid, None)
 
     async def _notify_unregistered(self, rid: str) -> None:
         """Tell mobiles and frontends the runner is gone. Runs OUTSIDE the lock.
