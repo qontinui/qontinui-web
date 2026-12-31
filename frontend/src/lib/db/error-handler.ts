@@ -24,7 +24,7 @@ export enum DBErrorType {
   VERSION_ERROR = "VERSION_ERROR",
   /** Operation not allowed */
   NOT_ALLOWED = "NOT_ALLOWED",
-  /** Storage corrupted - requires clearing browser data */
+  /** The browser cannot read its storage */
   STORAGE_CORRUPTED = "STORAGE_CORRUPTED",
   /** Unknown error */
   UNKNOWN = "UNKNOWN",
@@ -290,6 +290,13 @@ export async function withRetry<T>(
 }
 
 /**
+ * What a user can do about damaged storage. Never to clear the site's data: it
+ * also holds the only copy of work that is not saved on the server yet.
+ */
+export const STORAGE_ADVICE =
+  "Free up disk space and restart the browser. Do not clear this site's data: work that is not saved yet would be lost.";
+
+/**
  * Handle quota exceeded errors with cleanup suggestions
  */
 export async function handleQuotaExceeded(
@@ -303,9 +310,9 @@ export async function handleQuotaExceeded(
 
   // Suggest cleanup actions
   const suggestions = [
-    "Clear browser cache and cookies",
-    "Delete old project data",
-    "Export data before clearing",
+    "Free up disk space on this computer",
+    "Keep this tab open until your changes are saved",
+    "Do not clear this site's data: work that is not saved yet would be lost",
   ];
 
   projectLogger.info("DBErrorHandler", "Quota recovery suggestions", {
@@ -333,13 +340,16 @@ const HOLDS_USER_WORK: ReadonlySet<string> = new Set([
   "qontinui-screenshots-db",
   "qontinui-local-copies-db",
   "qontinui-dropped-versions-db",
+  // Uploads and deletions the server has not been told about yet.
+  "qontinui-sync-queue-db",
 ]);
 
 /**
  * Handle storage corruption errors
  *
  * This is typically caused by disk full conditions or browser crashes during
- * IndexedDB operations. The only recovery is to delete the corrupted database.
+ * IndexedDB operations. The only recovery is to delete the corrupted database,
+ * so it is done only where everything in it can be fetched again.
  */
 export async function handleStorageCorruption(
   dbName: string,
@@ -429,8 +439,7 @@ export async function handleStorageCorruption(
         new CustomEvent("db-storage-recovery-failed", {
           detail: {
             database: dbName,
-            message:
-              "Automatic recovery failed. Please clear your browser data for this site manually: Open DevTools (F12) → Application tab → Storage → Clear site data.",
+            message: `Automatic recovery failed. ${STORAGE_ADVICE}`,
           },
         })
       );

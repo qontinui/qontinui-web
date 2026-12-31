@@ -122,7 +122,11 @@ class SyncQueue {
 
     if (this.dbPromise) return this.dbPromise;
 
-    this.dbPromise = this.openDatabase();
+    this.dbPromise = this.openDatabase().catch((error: unknown) => {
+      // Not kept: the next call tries again.
+      this.dbPromise = null;
+      throw error;
+    });
 
     return this.dbPromise;
   }

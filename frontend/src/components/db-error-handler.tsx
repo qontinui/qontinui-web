@@ -12,6 +12,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { STORAGE_ADVICE } from "@/lib/db/error-handler";
 
 interface StorageCorruptedDetail {
   database: string;
@@ -91,16 +92,6 @@ export function DBErrorHandler() {
       toast.error("Storage Recovery Failed", {
         description: event.detail.message,
         duration: 15000,
-        action: {
-          label: "Learn More",
-          onClick: () => {
-            toast.info("Instructions", {
-              description:
-                "Press F12 to open DevTools, go to Application tab, then Storage section, and click 'Clear site data'.",
-              duration: 30000,
-            });
-          },
-        },
       });
     };
 
@@ -142,19 +133,8 @@ export function DBErrorHandler() {
         event.preventDefault();
 
         toast.error("Browser Storage Corrupted", {
-          description:
-            "Your browser's local storage is corrupted. This may have been caused by running out of disk space.",
+          description: STORAGE_ADVICE,
           duration: 15000,
-          action: {
-            label: "Fix Now",
-            onClick: () => {
-              toast.info("How to Fix", {
-                description:
-                  "1. Press F12 to open DevTools\n2. Go to Application tab\n3. Click 'Storage' in left sidebar\n4. Click 'Clear site data'\n5. Refresh the page",
-                duration: 60000,
-              });
-            },
-          },
         });
       }
     };
@@ -214,8 +194,7 @@ export function DBErrorHandler() {
         <div className="flex items-center gap-2">
           <span className="font-medium">Browser Storage Error:</span>
           <span>
-            Local storage is corrupted. Clear site data to fix (F12 →
-            Application → Storage → Clear site data).
+            Something stored in this browser cannot be read. {STORAGE_ADVICE}
           </span>
         </div>
         <button

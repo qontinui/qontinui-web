@@ -2,6 +2,7 @@
 
 import { beforeEach, expect, it, vi } from "vitest";
 import { screenshotDB } from "@/lib/screenshot-db";
+import { syncQueue } from "@/lib/sync-queue";
 import { connectionPool, DATABASE_CONFIGS } from "./connection-pool";
 
 const open = vi.fn();
@@ -49,6 +50,14 @@ it("what is only a cache is deleted and made again", async () => {
 it("the screenshot rows are not deleted, and are tried again when asked", async () => {
   for (let tries = 1; tries <= 2; tries++) {
     await expect(screenshotDB.getByProject("P")).rejects.toThrow();
+    expect(open).toHaveBeenCalledTimes(tries);
+  }
+  expect(deleteDatabase).not.toHaveBeenCalled();
+});
+
+it("uploads that wait to be sent are not deleted, and are tried again when asked", async () => {
+  for (let tries = 1; tries <= 2; tries++) {
+    await expect(syncQueue.getAll()).rejects.toThrow();
     expect(open).toHaveBeenCalledTimes(tries);
   }
   expect(deleteDatabase).not.toHaveBeenCalled();
