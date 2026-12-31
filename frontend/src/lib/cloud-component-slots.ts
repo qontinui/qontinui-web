@@ -20,9 +20,6 @@
  * - `teamMemberList` — org-members panel with role-management controls.
  *   **Registered by cloud-control, consumed by nothing here.** See the note
  *   below.
- * - `inviteMemberDialog` — modal for adding a user to an org by email.
- *   **Registered by cloud-control, consumed by nothing here.** See the note
- *   below.
  * - `betaBanner` — the cloud deployment's beta announcement banner,
  *   rendered above the main content area of every authenticated page.
  *   Dismissible (persisted to `localStorage`) and links to the feedback
@@ -34,21 +31,21 @@
  *   have no subscription to report, so the slot stays empty and the row
  *   renders nothing in its place.
  *
- * TWO OF THE SIX SLOTS HAVE NO CONSUMER IN THIS REPO. `teamMemberList` and
- * `inviteMemberDialog` are still registered by cloud-control's `index.ts`,
- * and `cloud-extensions-boot.registration.test.tsx` still asserts they
- * arrive — but nothing in qontinui-web calls `useSlotComponent` for either,
- * so the interfaces below are type contracts against no renderer.
+ * ONE OF THE FIVE SLOTS HAS NO CONSUMER IN THIS REPO. `teamMemberList` is
+ * still registered by cloud-control's `index.ts`, and
+ * `cloud-extensions-boot.registration.test.tsx` still asserts it arrives —
+ * but nothing in qontinui-web calls `useSlotComponent` for it, so its
+ * interface below is a type contract against no renderer.
  *
  * That is a consequence of route mounting, not an oversight to fix by
  * inventing a consumer: `/organizations/[id]/members` is a one-line
  * re-export of `@cloud/routes/organizations/[id]/members/page`, so in the
  * composed build cloud-control serves that whole page and renders its own
  * member list and invite dialog inside it, never through this registry.
- * Retiring the two registrations is a cloud-control change plus a
+ * Retiring the registration is a cloud-control change plus a
  * `cloud-control.pin` bump, so it is deliberately NOT done here; what is
  * done here is saying so, because the header above otherwise reads as a
- * promise that the OSS shell renders all six.
+ * promise that the OSS shell renders all five.
  *
  * Adding a new slot: declare the props interface here, document the
  * slot name in the list above, and adopt `useSlotComponent<T>(slotName)`
@@ -106,19 +103,6 @@ export interface TeamMemberListProps {
   currentUserId?: string;
   onRoleChange?: (userId: string, role: OrganizationRole) => void;
   onRemove?: (userId: string) => void;
-}
-
-export interface PendingInvitation {
-  id: string;
-  email: string;
-  role: OrganizationRole;
-  created_at: string;
-}
-
-export interface InviteMemberDialogProps {
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  onInvited?: (invitation: PendingInvitation) => void;
 }
 
 /**

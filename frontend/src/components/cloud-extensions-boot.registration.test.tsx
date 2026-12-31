@@ -40,7 +40,6 @@ const CLOUD_COMPONENTS = [
   "organizationSwitcher",
   "createOrganizationDialog",
   "teamMemberList",
-  "inviteMemberDialog",
   "betaBanner",
   "subscriptionBadge",
 ] as const;

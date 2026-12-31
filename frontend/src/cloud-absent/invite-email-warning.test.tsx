@@ -138,6 +138,8 @@ describe.skipIf(!composed)("inviting a member", () => {
     await inviteFromThePage();
     const [, options] = mocks.toast.warning.mock.calls[0]!;
     cleanup();
+    // The page may have closed a notice that an earlier test left open.
+    mocks.toast.dismiss.mockClear();
     mocks.inviteMember.mockResolvedValueOnce({ email_sent: true });
     await inviteFromThePage();
     expect(mocks.toast.dismiss).toHaveBeenCalledExactlyOnceWith(options.id);
