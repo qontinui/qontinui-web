@@ -10,13 +10,19 @@ saves nothing to disk, it restarts without its keys.
 """
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
+from fnmatch import fnmatchcase
 
 
 def _bulk(text: str) -> bytes:
     data = text.encode()
     return b"$%d\r\n%s\r\n" % (len(data), data)
+
+
+def _array(texts: Iterable[str]) -> bytes:
+    items = [_bulk(text) for text in texts]
+    return b"*%d\r\n" % len(items) + b"".join(items)
 
 
 class StandInRedis:
@@ -33,8 +39,9 @@ class StandInRedis:
         # Clear it to leave every further SUBSCRIBE unanswered until it is set.
         self.accept_subscribe = asyncio.Event()
         self.accept_subscribe.set()
-        # What SET stored. Expiry is not simulated.
+        # What SET and SADD stored. Expiry is not simulated.
         self.keys: dict[str, str] = {}
+        self.sets: dict[str, set[str]] = {}
 
     async def start(self) -> None:
         port = int(self.url.rsplit(":", 1)[1].split("/")[0]) if self.url else 0
@@ -49,6 +56,7 @@ class StandInRedis:
         """
         assert self._server is not None
         self.keys.clear()
+        self.sets.clear()
         self._server.close()
         for writer in list(self._writers):
             writer.close()
@@ -81,6 +89,15 @@ class StandInRedis:
         if command == "DEL":
             found = [self.keys.pop(key, None) for key in args]
             return b":%d\r\n" % sum(value is not None for value in found)
+        if command in ("EXISTS", "EXPIRE"):
+            return b":%d\r\n" % (args[0] in self.keys or args[0] in self.sets)
+        if command == "KEYS":
+            return _array(key for key in self.keys if fnmatchcase(key, args[0]))
+        if command == "SADD":
+            self.sets.setdefault(args[0], set()).update(args[1:])
+            return b":%d\r\n" % len(args[1:])
+        if command == "SMEMBERS":
+            return _array(self.sets.get(args[0], ()))
         return None
 
     async def serve(

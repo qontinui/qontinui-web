@@ -1677,16 +1677,18 @@ async def _handle_heartbeat(
                 )
 
     try:
-        # A False here means the manager's Redis presence keys are GONE (they
-        # carry a TTL and ``expire`` cannot recreate a deleted key), i.e. this
-        # replica's registration has been swept out from under a socket that
-        # is still open. Log it: that state makes the device unroutable in a
-        # way only a reconnect fixes, and it was invisible before.
+        # False means the manager's Redis presence keys are gone (``expire``
+        # cannot recreate them) or that Redis failed. Without them the device is
+        # unroutable and ``connection_cleanup`` may close its row, so write them
+        # again; after a Redis failure that is harmless. The manager refuses if
+        # this socket is no longer the registered one.
         if not await manager.refresh_ttl(device_id) and websocket is not None:
+            restored = await manager.restore_presence(device_id, websocket)
             logger.warning(
                 "devices_ws_heartbeat_presence_keys_missing",
                 device_id=str(device_id),
                 connection_pk=connection_pk,
+                presence_restored=restored,
             )
     except Exception:
         pass
