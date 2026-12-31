@@ -204,7 +204,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
 
         logger.info("Redirecting to /login due to session expiry");
-        window.location.href = "/login";
+        // The way back, as AppAuthGate gives it: this redirect overtakes its.
+        const next = encodeURIComponent(path + window.location.search);
+        window.location.href = `/login?next=${next}`;
       };
 
       logger.debug("Registering session-expired event listener");
@@ -340,7 +342,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // authenticated render and before overlays mount, so a stale tab boots
       // cleanly logged-out. No-op for genuine sessions and genuine logged-out tabs.
       if (authService.tokenManager.purgeStaleSession()) {
-        logger.info("Purged stale session at boot (markers without a usable token)");
+        logger.info(
+          "Purged stale session at boot (markers without a usable token)"
+        );
       }
 
       const isAuth = authService.isAuthenticated();

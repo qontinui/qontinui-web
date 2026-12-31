@@ -713,7 +713,7 @@ describe("session-expired redirect guard", () => {
     expect(window.location.href).toBe("https://qontinui.io/auth/callback");
   });
 
-  it("still redirects to /login when session-expired fires elsewhere", async () => {
+  it("still redirects to /login, with the way back, when session-expired fires elsewhere", async () => {
     stubLocation("/dashboard");
 
     render(
@@ -727,7 +727,7 @@ describe("session-expired redirect guard", () => {
 
     window.dispatchEvent(new Event("session-expired"));
 
-    expect(window.location.href).toBe("/login");
+    expect(window.location.href).toBe("/login?next=%2Fdashboard");
   });
 
   it("does NOT redirect when session-expired fires on the public marketing root (/) — an anonymous visitor's bootstrap 401 must not bounce them off the landing page", async () => {
