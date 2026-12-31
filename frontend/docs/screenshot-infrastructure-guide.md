@@ -38,7 +38,7 @@ This interactive diagram shows all components, storage layers, and data flows.
 
 ### 2. WebSocket Streaming (Runner-Initiated)
 
-**Component:** `RunnerWebSocket`
+**Component:** `RunnerMonitor`
 
 **Process:**
 1. Runner executes automation and captures screenshots
@@ -54,7 +54,7 @@ This interactive diagram shows all components, storage layers, and data flows.
 **WebSocket Event Type:** `screenshot`
 
 **Code Location:**
-- Frontend: `src/lib/runner-websocket.ts:29-59`
+- Frontend: `src/components/runner/RunnerMonitor.tsx`, event types in `src/lib/runner-websocket.ts`
 - Backend: `backend/app/api/v1/endpoints/automation_ws.py`
 
 ## Storage Architecture
@@ -469,7 +469,7 @@ src/
 │       └── RunnerMonitor.tsx          # WebSocket monitoring
 ├── lib/
 │   ├── screenshot-db.ts               # IndexedDB operations
-│   ├── runner-websocket.ts            # WebSocket client
+│   ├── runner-websocket.ts            # Session event types
 │   └── api-client.ts                  # API calls
 └── types/
     └── Screenshot.ts                  # Type definitions
