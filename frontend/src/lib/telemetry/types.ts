@@ -50,7 +50,9 @@ export type ClientTelemetryFailureClass =
   | "timeout"
   | "http_4xx"
   | "http_5xx"
-  | "opaque";
+  | "opaque"
+  /** A report-only policy's violation: nothing failed. */
+  | "report_only";
 
 /**
  * A single stack frame — SYMBOL name + ``file:line`` only (plan §3.2). NEVER

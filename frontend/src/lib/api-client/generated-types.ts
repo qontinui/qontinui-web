@@ -33149,7 +33149,9 @@ export interface components {
          *     ``estimated_sessions`` is the rounded sum of ``page_view`` weights (page
          *     loads the sampled ones stand for); ``error_sessions`` counts distinct page
          *     loads with any incident kind. ``kinds`` holds the incident kinds observed;
-         *     ``hosts`` the ``cors_failure`` / ``fetch_failure`` rows that name a host,
+         *     ``hosts`` the ``cors_failure`` / ``csp_violation`` / ``fetch_failure`` rows
+         *     that name a host (violations of a report-only policy are listed here and
+         *     counted in neither ``error_sessions`` nor ``kinds``),
          *     at most 200 hosts of each kind: those seen by the most page loads, then
          *     with the most events, then first by name. ``hosts_truncated_kinds`` names
          *     the kinds with hosts left out: a host of such a kind that is not listed was
@@ -67664,7 +67666,7 @@ export interface operations {
                      */
                     count?: number;
                     /** Failure Class */
-                    failure_class?: ("cors" | "network" | "dns" | "timeout" | "http_4xx" | "http_5xx" | "opaque") | null;
+                    failure_class?: ("cors" | "network" | "dns" | "timeout" | "http_4xx" | "http_5xx" | "opaque" | "report_only") | null;
                     /**
                      * Kind
                      * @enum {string}

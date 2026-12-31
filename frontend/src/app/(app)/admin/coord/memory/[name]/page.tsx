@@ -45,8 +45,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { Markdown } from "@/components/markdown/Markdown";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -420,9 +419,9 @@ export default function CoordMemoryDetailPage() {
                       className="prose prose-sm max-w-none dark:prose-invert"
                       data-testid="coord-memory-editor-preview"
                     >
-                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                      <Markdown>
                         {draft}
-                      </ReactMarkdown>
+                      </Markdown>
                     </div>
                   </TabsContent>
                 </Tabs>
@@ -431,9 +430,9 @@ export default function CoordMemoryDetailPage() {
                   className="prose prose-sm max-w-none dark:prose-invert"
                   data-testid="coord-memory-rendered"
                 >
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                  <Markdown>
                     {memory.content}
-                  </ReactMarkdown>
+                  </Markdown>
                 </div>
               )}
             </section>
