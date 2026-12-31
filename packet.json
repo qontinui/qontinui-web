@@ -30,7 +30,7 @@
    "resolved": "954f8ff99bb455d66445e18abda048a72aa25b2a"
   }
  ],
- "tools_commit": "unknown",
+ "tools_commit": "ec584aab96b5c13d54c9d7c5f617e378d1fd5935",
  "markers": [],
  "generated": {},
  "read_beside": {},
@@ -64,8 +64,8 @@
  "hints": {
   "missing_lines": [],
   "test_guard": {
-   "state": "unknown",
-   "why": "guard_test_weakening.py is not there",
+   "state": "read",
+   "why": "",
    "hits": []
   }
  }

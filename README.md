@@ -16,9 +16,9 @@ Hints are questions, not findings. `original`: a line that the released commits 
 default branch; `successor`: a line that neither side wrote.
 
 Released commits: 4. Items to answer: 1. Generated files: none.
-Markers left: 0. Test guard: unknown guard_test_weakening.py is not there, 0 hits (questions, not a verdict).
-Checks from qontinui-claude-config `unknown`.
+Markers left: 0. Test guard: read , 0 hits (questions, not a verdict).
+Checks from qontinui-claude-config `ec584aab96b5c13d54c9d7c5f617e378d1fd5935`.
 
 | # | Id | Kind | Plan | Place | Answer |
 |---|---|---|---|---|---|
-| [1](items/001-8926a673f84f2a5b.md) | `8926a673f84f2a5b` | conflict | `2026-12-23-web-models-realigned-with-the-migrated-schema` | `backend/app/models/unified_workflow.py`:18 | open: no answer |
+| [1](items/001-8926a673f84f2a5b.md) | `8926a673f84f2a5b` | conflict | `2026-12-23-web-models-realigned-with-the-migrated-schema` | `backend/app/models/unified_workflow.py`:18 | open: unfinished answer (landed_needs, lane_needs, test, landed_kept, lane_kept) |
