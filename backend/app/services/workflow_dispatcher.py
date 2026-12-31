@@ -5,7 +5,8 @@ the Celery task that fires on cron end up doing the same three things:
 
 1. Verify the workflow exists and the caller owns it.
 2. Resolve a target runner ("auto" → coord's capability-checked resolver,
-   ``POST /coord/devices/resolve``; UUID → ownership + health check).
+   ``POST /coord/devices/resolve``; UUID → ownership, then the same resolver
+   asked about that one runner — see :func:`refuse_unless_coord_confirms`).
 3. Send the workflow to the runner over the unified WebSocket channel
    (``runner.ws_session_id IS NOT NULL`` → fan via
    :class:`RunnerWebSocketManager`). Every runner connects via WS.
@@ -17,7 +18,7 @@ Error reporting uses :class:`DispatchError` — the endpoint maps it to
 from __future__ import annotations
 
 import uuid as _uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Any
 from uuid import UUID
@@ -57,6 +58,7 @@ __all__ = [
     "DispatchError",
     "dispatch_to_fresh_host",
     "dispatch_workflow_to_runner",
+    "refuse_unless_coord_confirms",
 ]
 
 
@@ -107,7 +109,7 @@ def _is_healthy(device: Device) -> bool:
 
 @dataclass(frozen=True)
 class AutoPickRefusal:
-    """Coord's resolver named no device for an automatic pick — and why.
+    """Coord's resolver confirmed no device for a dispatch — and why.
 
     ``code`` is stable and machine-readable; ``outcome`` is the resolver's own
     answer. A refusal is never "pick something else": the old web-side
@@ -211,6 +213,42 @@ def _refusal_for(outcome: DeviceResolveResult) -> AutoPickRefusal:
         message="Coord's device resolver gave an answer this build cannot read.",
         outcome=outcome,
     )
+
+
+def _named_runner_refusal(outcome: DeviceResolveResult) -> AutoPickRefusal:
+    """:func:`_refusal_for`, worded for a caller who DID name a runner.
+
+    The codes are the same ones. Only the two "we do not know" messages
+    differ: the automatic pick's advice there is to choose a runner
+    explicitly, which this caller has already done.
+    """
+    refusal = _refusal_for(outcome)
+    if isinstance(outcome, UnavailableOutcome):
+        return replace(
+            refusal,
+            message=(
+                "Coord could not be asked whether this runner may take work "
+                f"({outcome.reason}), so nothing was sent to it. Retry shortly."
+            ),
+        )
+    if isinstance(outcome, UnknownOutcome):
+        return replace(
+            refusal,
+            message=(
+                "Coord answered whether this runner may take work with an "
+                f"outcome this build does not know ({outcome.raw_outcome!r}), "
+                "so nothing was sent to it."
+            ),
+        )
+    if isinstance(outcome, DrainUnreadableOutcome):
+        return replace(
+            refusal,
+            message=(
+                "Coord could not read whether this runner is drained, so "
+                "nothing was sent to it. Retry shortly."
+            ),
+        )
+    return refusal
 
 
 def _runners(n: int) -> str:
@@ -387,6 +425,47 @@ async def _pick_auto_runner(
     return _refusal_for(outcome)
 
 
+async def _resolve_named_runner(
+    device_id: UUID, caller: CoordCaller
+) -> DeviceResolveResult:
+    """Ask coord whether THIS device may take a workflow now.
+
+    A ``machine_bound`` pin: coord answers ``resolved`` only for that exact
+    device, and only while it is online, not drained and open to agent work.
+    It never re-targets (plan D2), so ``resolved`` naming another device is a
+    contract violation and reads as a malformed answer.
+    """
+    outcome = await resolve_device(
+        DeviceResolveRequest(
+            required_capabilities=[],
+            preferred_device=device_id,
+            work_class="machine_bound",
+        ),
+        caller,
+    )
+    if isinstance(outcome, ResolvedOutcome) and outcome.device_id != device_id:
+        return UnavailableOutcome(reason="malformed_response", status=200)
+    return outcome
+
+
+async def refuse_unless_coord_confirms(
+    device_id: UUID, caller: CoordCaller
+) -> AutoPickRefusal | None:
+    """The gate every dispatch to a NAMED runner passes before the relay.
+
+    ``None`` = coord confirms this runner for this caller. Anything else is
+    the refusal to answer with: a drained runner, one whose role takes no such
+    work, and also a coord that could not be asked. A named runner is never
+    replaced by another one: somebody chose that machine.
+
+    Ownership is the caller's to check first; this asks nothing about it.
+    """
+    outcome = await _resolve_named_runner(device_id, caller)
+    if isinstance(outcome, ResolvedOutcome):
+        return None
+    return _named_runner_refusal(outcome)
+
+
 async def dispatch_to_fresh_host(
     db: AsyncSession,
     user_id: UUID,
@@ -424,21 +503,8 @@ async def dispatch_to_fresh_host(
     )
     result = await db.execute(query)
     for device in result.scalars().all():
-        outcome = await resolve_device(
-            DeviceResolveRequest(
-                required_capabilities=[],
-                preferred_device=device.device_id,
-                work_class="machine_bound",
-            ),
-            caller,
-        )
+        outcome = await _resolve_named_runner(device.device_id, caller)
         if isinstance(outcome, ResolvedOutcome):
-            if outcome.device_id != device.device_id:
-                # machine_bound never re-targets; a different device is a
-                # contract violation, not a fresh host.
-                return _refusal_for(
-                    UnavailableOutcome(reason="malformed_response", status=200)
-                )
             return await _owned_device(db, user_id, outcome)
         if isinstance(outcome, PinIneligibleOutcome):
             continue  # fresh, but offline / drained / not eligible
@@ -476,10 +542,11 @@ async def dispatch_workflow_to_runner(
         user_id: The caller's user id. Scoping for ownership checks.
         workflow_id: Workflow to dispatch.
         target: Either the literal string ``"auto"`` or a runner UUID.
-        caller: The credential coord's device resolver is asked AS (for
-            ``"auto"``). ``NO_CALLER`` (a scheduled run) cannot ask coord, so
-            ``"auto"`` uses the web-side
-            :func:`_pick_auto_runner_without_caller_credential` instead.
+        caller: The credential coord's device resolver is asked AS, for
+            ``"auto"`` and for a named runner. ``NO_CALLER`` (a cron fire)
+            cannot ask coord: ``"auto"`` then uses the web-side
+            :func:`_pick_auto_runner_without_caller_credential`, and a named
+            runner gets the web-side health check only (NOT drain-aware).
         parent_task_run_id: Optional opaque string forwarded to the runner.
 
     Raises:
@@ -521,8 +588,17 @@ async def dispatch_workflow_to_runner(
                 code="runner_not_found",
                 detail=f"Runner not found: {target_id}",
             )
-        # WS-connected wins; otherwise fall through to heartbeat freshness.
-        if runner.ws_session_id is None and (
+        if not caller.background:
+            refusal = await refuse_unless_coord_confirms(target_id, caller)
+            if refusal is not None:
+                raise refusal.to_dispatch_error()
+        # A cron fire has no credential to ask coord with, so asking would
+        # refuse every schedule that names a runner. Until a background job
+        # can ask AS the schedule's owner (Phase 2 of plan
+        # 2026-10-01-explicit-runner-dispatch-is-not-drain-aware) this one
+        # path checks health here and is NOT drain-aware: it still sends to a
+        # drained runner. WS-connected wins, else heartbeat freshness.
+        elif runner.ws_session_id is None and (
             not _is_healthy(runner) or runner.derived_status != "healthy"
         ):
             raise DispatchError(

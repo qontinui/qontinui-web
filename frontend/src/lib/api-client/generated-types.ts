@@ -6724,6 +6724,10 @@ export interface paths {
          *     is currently connected (``ws_session_id IS NOT NULL``); 503 otherwise.
          *     WS is the sole dispatch channel.
          *
+         *     Coord is asked about the device first, as the caller: a drained runner, or
+         *     one whose role takes no such work, is refused with 503 and coord's reason
+         *     in ``message``, and so is every device while coord cannot answer.
+         *
          *     The ownership read is sourced over coord's HTTP boundary
          *     (``GET /coord/devices/:id/owned``) — Phase 3 of
          *     ``2026-05-30-web-coord-schema-boundary-decoupling.md`` — replacing the
@@ -25268,6 +25272,11 @@ export interface paths {
          *     have not run it, and saying "200 OK" would be a lie the client cannot even
          *     parse (it expects a dispatch payload and would dereference a missing
          *     ``execution_id``). We surface the dispatcher's own status code instead.
+         *
+         *     The dispatch is made AS the person who pressed "Run now", so coord is asked
+         *     about the runner first, for ``auto`` and for a named one: a drained runner is
+         *     refused. The cron fire of the same row has nobody to ask as, so it still
+         *     reaches a drained runner.
          *
          *     Does NOT touch ``next_fire_at``: an out-of-band manual fire must not shift
          *     the cron schedule.

@@ -11,6 +11,7 @@ import type {
   ScheduledWorkflowRun,
   UpdateScheduledRunRequest,
 } from "@/types/server-runner";
+import { inActiveTenant } from "@/services/http-client";
 import { httpClient } from "@/services/service-factory";
 import { ApiConfig } from "@/services/api-config";
 
@@ -105,9 +106,13 @@ export async function deleteScheduledRun(id: string): Promise<void> {
 export async function runScheduledRunNow(
   id: string
 ): Promise<DispatchResponse> {
-  const response = await httpClient.fetch(`${API}/scheduled-runs/${id}/run-now`, {
-    method: "POST",
-  });
+  const response = await httpClient.fetch(
+    `${API}/scheduled-runs/${id}/run-now`,
+    {
+      method: "POST",
+      ...inActiveTenant(),
+    }
+  );
   return handleResponse<DispatchResponse>(
     response,
     "Failed to run scheduled run now"

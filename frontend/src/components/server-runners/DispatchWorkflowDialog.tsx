@@ -42,8 +42,6 @@ const DEFAULT_ROUTE_TEMPLATE = "/runs/{execution_id}";
 function dispatchErrorMessage(err: unknown): string {
   if (err instanceof DispatchError) {
     switch (err.status) {
-      case 503:
-        return "Runner is not WebSocket-connected. Wait for it to reconnect, or pick a different runner.";
       case 502:
         return "Runner unreachable. It may have just gone offline — try again, or pick a different target.";
       case 504:
@@ -100,22 +98,26 @@ export function DispatchWorkflowDialog({
       toast.error("Pick a healthy runner first.");
       return;
     }
+    const runnerName =
+      healthyRunners.find((r) => r.id === target)?.name ?? "the runner";
     try {
       const result = await dispatchMutation.mutateAsync({
         runnerId: target,
         data: { workflow_id: workflowId },
       });
-      toast.success(`Dispatched to ${result.runner_name}`, {
-        description: `Execution ID: ${result.execution_id.slice(0, 8)}...`,
+      toast.success(`Dispatched to ${runnerName}`, {
+        description: `Execution ID: ${result.run_id.slice(0, 8)}...`,
       });
       onOpenChange(false);
       const route = executionRouteTemplate.replace(
         "{execution_id}",
-        encodeURIComponent(result.execution_id)
+        encodeURIComponent(result.run_id)
       );
       router.push(route);
     } catch (err) {
-      toast.error(dispatchErrorMessage(err));
+      toast.error(`Dispatch to ${runnerName} failed`, {
+        description: dispatchErrorMessage(err),
+      });
     }
   };
 

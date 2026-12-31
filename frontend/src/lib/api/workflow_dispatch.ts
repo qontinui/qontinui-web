@@ -3,11 +3,14 @@
  *
  * Dispatches a workflow to a specific runner. Backed by the unified
  * `POST /api/v1/devices/{runner_id}/dispatch` endpoint (Phase 2 of the
- * unified-runner architecture). Returns the execution_id so the caller
+ * unified-runner architecture). Returns the `run_id` so the caller
  * can follow along in the run detail view.
  */
 
-import type { DispatchRequest, DispatchResponse } from "@/types/server-runner";
+import type { DispatchRequest } from "@/types/server-runner";
+import type { DispatchResult } from "@/types/runner";
+import { deviceApiErrorMessage } from "@/lib/api/device-error";
+import { inActiveTenant } from "@/services/http-client";
 import { httpClient } from "@/services/service-factory";
 import { ApiConfig } from "@/services/api-config";
 
@@ -32,29 +35,31 @@ export class DispatchError extends Error {
  *
  * Error status semantics:
  *   - 404: workflow or runner not found / not owned
- *   - 503: runner is not WebSocket-connected (cannot accept dispatch)
+ *   - 503: coord does not confirm the runner for this work (drained, offline,
+ *     a role that takes none, or coord could not be asked), or it is not
+ *     WebSocket-connected. The message says which.
  *   - 502: runner reachable but failed to ACK
  *   - 504: runner timed out accepting the dispatch
  */
 export async function dispatchWorkflow(
   runnerId: string,
   data: DispatchRequest
-): Promise<DispatchResponse> {
+): Promise<DispatchResult> {
   const response = await httpClient.fetch(
     `${ApiConfig.API_BASE_URL}/api/v1/devices/${runnerId}/dispatch`,
     {
       method: "POST",
       body: JSON.stringify(data),
+      ...inActiveTenant(),
     }
   );
 
   if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    const message =
-      (body as { detail?: string }).detail ||
-      (body as { message?: string }).message ||
-      "Failed to dispatch workflow";
-    throw new DispatchError(message, response.status);
+    const body: unknown = await response.json().catch(() => ({}));
+    throw new DispatchError(
+      deviceApiErrorMessage(body, "Failed to dispatch workflow"),
+      response.status
+    );
   }
 
   return response.json();

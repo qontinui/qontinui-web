@@ -19,7 +19,7 @@ from typing import Any
 from uuid import UUID
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_async_db, get_current_active_user_async
@@ -30,6 +30,7 @@ from app.schemas.scheduled_workflow_run import (
     ScheduledWorkflowRunResponse,
     ScheduledWorkflowRunUpdate,
 )
+from app.services.coord_device_resolve import CoordCaller
 
 logger = structlog.get_logger(__name__)
 
@@ -130,6 +131,7 @@ async def delete_scheduled_run(
 async def run_scheduled_run_now(
     *,
     run_id: UUID,
+    request: Request,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(get_current_active_user_async),
 ) -> dict[str, Any]:
@@ -145,6 +147,11 @@ async def run_scheduled_run_now(
     parse (it expects a dispatch payload and would dereference a missing
     ``execution_id``). We surface the dispatcher's own status code instead.
 
+    The dispatch is made AS the person who pressed "Run now", so coord is asked
+    about the runner first, for ``auto`` and for a named one: a drained runner is
+    refused. The cron fire of the same row has nobody to ask as, so it still
+    reaches a drained runner.
+
     Does NOT touch ``next_fire_at``: an out-of-band manual fire must not shift
     the cron schedule.
     """
@@ -157,7 +164,9 @@ async def run_scheduled_run_now(
             detail=f"Scheduled run not found: {run_id}",
         )
 
-    result = await fire_scheduled_run(str(row.id))
+    result = await fire_scheduled_run(
+        str(row.id), caller=CoordCaller.from_request(request)
+    )
     outcome = result.get("status")
     logger.info("scheduled_run_run_now_complete", run_id=str(run_id), status=outcome)
 

@@ -177,11 +177,15 @@ _EXCLUSIONS: dict[str, str] = {
     "/api/v1/workflows/{workflow_id}/dispatch": (
         "no dashboard caller; includes() cannot target it without workflow CRUD"
     ),
-    # The trace reaches coord_device_resolve through fire_scheduled_run, but
-    # that dispatch runs as ``NO_CALLER`` (a scheduled run has no request
-    # behind it), so the header is never read; the row is scoped by user_id.
+    # Both ask coord about the runner AS the caller (CoordCaller), so both need
+    # the selection, and both dashboard calls set the header themselves
+    # (``inActiveTenant`` in http-client.ts): an ``includes`` prefix cannot name
+    # a segment after the id without covering the owner-scoped siblings.
+    "/api/v1/devices/{device_id}/dispatch": (
+        "the caller sets the header; a covering prefix would leak onto /devices/*"
+    ),
     "/api/v1/scheduled-runs/{run_id}/run-now": (
-        "dispatches as NO_CALLER: the scheduler path never reads the header"
+        "the caller sets the header; a covering prefix would leak onto the CRUD"
     ),
 }
 
@@ -315,7 +319,7 @@ _UNTRACED: dict[str, tuple[str, frozenset[str]]] = {
         ),
     ),
     "app.api.v1.endpoints.devices": (
-        "only pair-confirm resolves identity; the rest are device-owner scoped "
+        "only pair-confirm and dispatch resolve the caller; the rest are device-owner scoped "
         "(Device.user_id / coord /devices/:id/owned) or device-JWT/CLI "
         "credential flows that carry their own tenant",
         frozenset(
@@ -325,11 +329,20 @@ _UNTRACED: dict[str, tuple[str, frozenset[str]]] = {
                 "/api/v1/devices/me",
                 "/api/v1/devices/pair-cli",
                 "/api/v1/devices/{device_id}",
-                "/api/v1/devices/{device_id}/dispatch",
                 "/api/v1/devices/{device_id}/machine-credential/exchange",
                 "/api/v1/devices/{device_id}/machine-credential/mint",
                 "/api/v1/devices/{device_id}/machine-credential/self-mint",
                 "/api/v1/devices/{device_id}/pending-redeem",
+            }
+        ),
+    ),
+    "app.api.v1.endpoints.scheduled_runs": (
+        "only run-now resolves the caller (it asks coord about the runner); the "
+        "CRUD is the caller's own web-DB rows, scoped by user_id",
+        frozenset(
+            {
+                "/api/v1/scheduled-runs",
+                "/api/v1/scheduled-runs/{run_id}",
             }
         ),
     ),

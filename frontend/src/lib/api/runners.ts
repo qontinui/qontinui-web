@@ -13,7 +13,6 @@ import type { Runner } from "@qontinui/shared-types";
 import { httpClient } from "@/services/service-factory";
 import { ApiConfig } from "@/services/api-config";
 import { deviceApiErrorMessage } from "@/lib/api/device-error";
-import type { DispatchPayload, DispatchResult } from "@/types/runner";
 
 const API = `${ApiConfig.API_BASE_URL}/api/v1`;
 
@@ -55,25 +54,4 @@ export async function deleteRunner(runnerId: string): Promise<void> {
     method: "DELETE",
   });
   await handleResponse<void>(response, "Failed to deregister runner");
-}
-
-/**
- * Dispatch a workflow to a specific runner. The runner must be
- * WebSocket-connected — returns 503 otherwise.
- */
-export async function dispatchToRunner(
-  runnerId: string,
-  body: DispatchPayload
-): Promise<DispatchResult> {
-  const response = await httpClient.fetch(
-    `${API}/devices/${runnerId}/dispatch`,
-    {
-      method: "POST",
-      body: JSON.stringify(body),
-    }
-  );
-  return handleResponse<DispatchResult>(
-    response,
-    "Failed to dispatch workflow"
-  );
 }

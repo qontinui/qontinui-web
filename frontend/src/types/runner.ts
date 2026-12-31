@@ -81,10 +81,9 @@ export interface DispatchPayload {
   payload?: Record<string, unknown>;
 }
 
+/** `DispatchDeviceResponse` in `backend/app/schemas/device.py`. */
 export interface DispatchResult {
-  execution_id: string;
-  runner_id: string;
-  runner_name: string;
+  run_id: string;
   dispatched_at: string;
-  task_run_id: string;
+  transport: string;
 }

@@ -36,6 +36,7 @@ import pytest_asyncio
 from croniter import croniter  # type: ignore[import-untyped]
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.requests import Request
 
 from app.api.v1.endpoints.scheduled_runs import (
     create_scheduled_run as create_scheduled_run_endpoint,
@@ -59,10 +60,21 @@ from app.schemas.scheduled_workflow_run import (
     ScheduledWorkflowRunCreate,
     ScheduledWorkflowRunUpdate,
 )
+from app.services.coord_device_resolve import CoordCaller
 
 # ---------------------------------------------------------------------------
 # Fixtures & helpers
 # ---------------------------------------------------------------------------
+
+_REQUEST = Request(
+    {
+        "type": "http",
+        "headers": [
+            (b"authorization", b"Bearer tok"),
+            (b"x-qontinui-active-tenant", b"t-1"),
+        ],
+    }
+)
 
 
 @pytest_asyncio.fixture
@@ -416,12 +428,16 @@ class TestRunNow:
         # it on the job module is what the call site actually resolves.
         with patch("app.jobs.scheduled_dispatch.fire_scheduled_run", fire):
             result = await run_scheduled_run_now_endpoint(
+                request=_REQUEST,
                 run_id=row.id,
                 db=async_db_session,
                 current_user=test_user,
             )
 
-        fire.assert_awaited_once_with(str(row.id))
+        # ... AS the person who pressed the button, in their selected project.
+        fire.assert_awaited_once_with(
+            str(row.id), caller=CoordCaller(bearer="tok", active_tenant="t-1")
+        )
         # The real dispatch outcome is surfaced — not a task_id.
         assert result["scheduled_run_id"] == str(row.id)
         assert result["status"] == "dispatched"
@@ -459,6 +475,7 @@ class TestRunNow:
             pytest.raises(HTTPException) as exc,
         ):
             await run_scheduled_run_now_endpoint(
+                request=_REQUEST,
                 run_id=row.id,
                 db=async_db_session,
                 current_user=test_user,
@@ -483,6 +500,7 @@ class TestRunNow:
             pytest.raises(HTTPException) as exc,
         ):
             await run_scheduled_run_now_endpoint(
+                request=_REQUEST,
                 run_id=row.id,
                 db=async_db_session,
                 current_user=test_user,
@@ -506,6 +524,7 @@ class TestRunNow:
         fire = AsyncMock(return_value={"status": "dispatched", "execution_id": "e"})
         with patch("app.jobs.scheduled_dispatch.fire_scheduled_run", fire):
             await run_scheduled_run_now_endpoint(
+                request=_REQUEST,
                 run_id=row.id,
                 db=async_db_session,
                 current_user=test_user,
@@ -520,6 +539,7 @@ class TestRunNow:
     ):
         with pytest.raises(HTTPException) as exc_info:
             await run_scheduled_run_now_endpoint(
+                request=_REQUEST,
                 run_id=uuid4(),
                 db=async_db_session,
                 current_user=test_user,

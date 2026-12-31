@@ -28,7 +28,8 @@ here therefore key off **this fixture's own rows** (reload by id, or filter the
 patched dispatcher's awaits by ``workflow_id``) and never compare ``stats`` to a
 literal histogram, which any concurrently-seeded row would break.
 
-The dispatcher is always patched — these tests never touch a real runner.
+The dispatcher is always patched, or everything under it is — these tests never
+touch a real runner.
 """
 
 from __future__ import annotations
@@ -51,6 +52,9 @@ from app.jobs.scheduled_dispatch import fire_scheduled_run, poll_and_dispatch_du
 from app.models.scheduled_workflow_run import ScheduledWorkflowRun
 from app.models.unified_workflow import UnifiedWorkflow
 from app.models.user import User
+from app.schemas.device_resolve import PinIneligibleOutcome
+from app.services import workflow_dispatcher
+from app.services.coord_device_resolve import NO_CALLER, CoordCaller
 from app.services.workflow_dispatcher import DispatchError
 
 # ---------------------------------------------------------------------------
@@ -189,6 +193,7 @@ async def _seed(
     enabled: bool = True,
     next_fire_at: datetime | None,
     name: str = "row",
+    target: str = "auto",
 ) -> ScheduledWorkflowRun:
     """Insert a committed schedule row with an exact ``next_fire_at``."""
     async with sched_db.maker() as session:
@@ -197,7 +202,7 @@ async def _seed(
             workflow_id=sched_db.workflow.id,
             name=name,
             cron_expression=cron,
-            target="auto",
+            target=target,
             enabled=enabled,
             next_fire_at=next_fire_at,
         )
@@ -567,6 +572,62 @@ class TestFireGuards:
 
         fresh = await _reload(sched_db, row.id)
         assert fresh.next_fire_at == pinned
+
+    @pytest.mark.asyncio
+    async def test_a_cron_fire_has_no_caller_and_run_now_has_its_own(
+        self, sched_db, monkeypatch
+    ):
+        dispatch = _patch_dispatcher(monkeypatch)
+        row = await _seed(sched_db, next_fire_at=None)
+        person = CoordCaller(bearer="tok")
+
+        await fire_scheduled_run(str(row.id), engine=sched_db.engine)
+        await fire_scheduled_run(str(row.id), caller=person, engine=sched_db.engine)
+
+        assert [c.kwargs["caller"] for c in dispatch.await_args_list] == [
+            NO_CALLER,
+            person,
+        ]
+
+    @pytest.mark.asyncio
+    async def test_run_now_on_a_drained_runner_records_coords_reason(
+        self, sched_db, monkeypatch
+    ):
+        """The real dispatcher, with coord's answer and the device row scripted."""
+        device_id = uuid4()
+        detail = f"device {device_id} is drained"
+        monkeypatch.setattr(
+            workflow_dispatcher,
+            "resolve_device",
+            AsyncMock(
+                return_value=PinIneligibleOutcome(
+                    device_id=device_id, reason="drained", detail=detail
+                )
+            ),
+        )
+        monkeypatch.setattr(
+            workflow_dispatcher,
+            "_get_runner_by_id",
+            AsyncMock(
+                return_value=SimpleNamespace(
+                    device_id=device_id, user_id=sched_db.user.id, ws_session_id=1
+                )
+            ),
+        )
+        relay = AsyncMock()
+        monkeypatch.setattr(workflow_dispatcher, "get_runner_websocket_manager", relay)
+        row = await _seed(sched_db, target=str(device_id), next_fire_at=None)
+
+        result = await fire_scheduled_run(
+            str(row.id), caller=CoordCaller(bearer="tok"), engine=sched_db.engine
+        )
+
+        assert result["status_code"] == 503
+        assert result["code"] == "runner_ineligible"
+        relay.assert_not_awaited()
+        fresh = await _reload(sched_db, row.id)
+        assert fresh.last_status == "failed"
+        assert fresh.last_error == f"[503 runner_ineligible] {detail}"
 
 
 # ---------------------------------------------------------------------------

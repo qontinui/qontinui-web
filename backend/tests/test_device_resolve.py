@@ -14,12 +14,17 @@ Plan ``2026-09-20-runner-selector-drives-a-transport-not-a-target`` Phase 3.
   NO fallback ordering when the resolver is unavailable — for a caller WITH
   a bearer. A caller with NO bearer (scheduled dispatch) cannot ask coord and
   uses the explicitly named ``_pick_auto_runner_without_caller_credential``.
+* A runner somebody NAMED is asked about too, on both dispatch doors, before
+  anything is sent to it (plan
+  ``2026-10-01-explicit-runner-dispatch-is-not-drain-aware``). A cron fire is
+  not: it has nobody to ask as.
 
 Coord is mocked at ``httpx.AsyncClient``; no live coord is needed.
 """
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from types import SimpleNamespace
 from typing import Any, Literal, cast
 from unittest.mock import MagicMock
@@ -28,10 +33,13 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 import structlog.testing
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.requests import Request
 
+from app.api.v1.endpoints import devices as devices_endpoint
+from app.schemas.device import DispatchDeviceRequest
 from app.schemas.device_resolve import (
     KNOWN_COORD_OUTCOMES,
     KNOWN_PIN_REASONS,
@@ -40,6 +48,7 @@ from app.schemas.device_resolve import (
     AllCapableRoleClosedOutcome,
     DeviceResolveRequest,
     DeviceResolveResult,
+    DrainUnreadableOutcome,
     NoCapableDeviceOutcome,
     PinIneligibleOutcome,
     ResolvedOutcome,
@@ -1169,3 +1178,211 @@ async def test_an_interactive_auto_dispatch_never_uses_the_fallback(
     assert err.value.code == "device_resolver_unavailable"
     assert err.value.detail["resolver_outcome"]["reason"] == "not_deployed"
     assert fallback_calls == []
+
+
+# ---------------------------------------------------------------------------
+# A NAMED runner: both dispatch doors ask coord about it before the relay
+# ---------------------------------------------------------------------------
+
+
+class _Relay:
+    """Stand-in for the WebSocket manager: connected, and records each send."""
+
+    def __init__(self) -> None:
+        self.sent: list[UUID] = []
+
+    def is_connected(self, device_id: UUID) -> bool:
+        return True
+
+    async def is_connected_redis(self, device_id: UUID) -> bool:
+        return True
+
+    async def send_dispatch(self, device_id: UUID, *a: Any, **kw: Any) -> bool:
+        self.sent.append(device_id)
+        return True
+
+
+def _install_relay(monkeypatch: pytest.MonkeyPatch) -> _Relay:
+    relay = _Relay()
+
+    async def _manager(redis: Any) -> _Relay:
+        return relay
+
+    async def _redis() -> None:
+        return None
+
+    async def _workflow(*a: Any, **kw: Any) -> object:
+        return object()
+
+    async def _owned(*a: Any, **kw: Any) -> dict[str, Any]:
+        return {"ws_session_id": 1}
+
+    for module in (workflow_dispatcher, devices_endpoint):
+        monkeypatch.setattr(module, "get_runner_websocket_manager", _manager)
+        monkeypatch.setattr(module, "get_redis", _redis)
+    monkeypatch.setattr(workflow_dispatcher, "get_accessible_workflow", _workflow)
+    monkeypatch.setattr(devices_endpoint.coord_device, "get_owned_device", _owned)
+    return relay
+
+
+async def _through_the_workflows_door(caller: CoordCaller = CALLER) -> None:
+    await dispatch_workflow_to_runner(
+        cast(AsyncSession, _RefusingDb()),
+        user_id=USER,
+        workflow_id=uuid4(),
+        target=DEVICE_A,
+        caller=caller,
+    )
+
+
+async def _through_the_devices_door() -> None:
+    await devices_endpoint.dispatch_to_device(
+        request=Request(
+            {
+                "type": "http",
+                "headers": [
+                    (b"authorization", f"Bearer {BEARER}".encode()),
+                    (b"x-qontinui-active-tenant", b"tenant-xyz"),
+                ],
+            }
+        ),
+        current_user=cast(Any, SimpleNamespace(id=USER)),
+        device_id=DEVICE_A,
+        payload=DispatchDeviceRequest(workflow_id=uuid4()),
+    )
+
+
+_DOORS = pytest.mark.parametrize(
+    "door",
+    [_through_the_workflows_door, _through_the_devices_door],
+    ids=["workflows", "devices"],
+)
+
+
+@_DOORS
+@pytest.mark.parametrize(
+    ("answer", "code", "says"),
+    [
+        (
+            PinIneligibleOutcome(
+                device_id=DEVICE_A, reason="drained", detail="device a is drained"
+            ),
+            "runner_ineligible",
+            "device a is drained",
+        ),
+        (
+            UnavailableOutcome(reason="coord_unreachable"),
+            "device_resolver_unavailable",
+            "nothing was sent to it",
+        ),
+        (
+            UnknownOutcome(raw_outcome="new_tag"),
+            "device_resolver_unknown_outcome",
+            "'new_tag'",
+        ),
+        (
+            DrainUnreadableOutcome(),
+            "drain_unreadable",
+            "whether this runner is drained",
+        ),
+        # machine_bound never re-targets: another device is a broken answer.
+        (
+            ResolvedOutcome(device_id=DEVICE_B, via="pool"),
+            "device_resolver_unavailable",
+            "malformed_response",
+        ),
+    ],
+    ids=["drained", "unavailable", "unknown", "drain_unreadable", "other_device"],
+)
+async def test_a_named_runner_coord_does_not_confirm_gets_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    door: Callable[[], Awaitable[None]],
+    answer: Any,
+    code: str,
+    says: str,
+) -> None:
+    _install(monkeypatch, _Resolver(answer), {DEVICE_A: _row(DEVICE_A, ws=True)})
+    relay = _install_relay(monkeypatch)
+
+    with pytest.raises((DispatchError, HTTPException)) as err:
+        await door()
+
+    assert err.value.status_code == 503
+    detail = cast(dict[str, Any], err.value.detail)
+    assert detail["code"] == code
+    assert says in detail["message"]
+    # They DID choose one; telling them to is the automatic pick's advice.
+    assert "Choose a runner explicitly" not in detail["message"]
+    assert relay.sent == []
+
+
+@_DOORS
+async def test_a_named_runner_coord_confirms_is_sent_the_workflow(
+    monkeypatch: pytest.MonkeyPatch, door: Callable[[], Awaitable[None]]
+) -> None:
+    resolver = _Resolver(_resolved(DEVICE_A, via="pin"))
+    # A heartbeat the old web-side check called stale: coord decides now.
+    _install(
+        monkeypatch,
+        resolver,
+        {DEVICE_A: _row(DEVICE_A, ws=True, heartbeat_age_s=3600)},
+    )
+    relay = _install_relay(monkeypatch)
+
+    await door()
+
+    assert relay.sent == [DEVICE_A]
+    (req,) = resolver.requests
+    assert req.work_class == "machine_bound"
+    assert req.preferred_device == DEVICE_A
+    assert req.required_capabilities == []
+    assert resolver.callers == [CALLER]
+
+
+async def test_a_cron_fire_of_a_named_runner_does_not_ask_coord(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Not drain-aware yet: there is nobody to ask as, and asking anyway would
+    refuse every schedule that names a runner. Phase 2 of plan
+    2026-10-01-explicit-runner-dispatch-is-not-drain-aware replaces this."""
+    resolver = _Resolver(UnavailableOutcome(reason="no_credential"))
+    _install(monkeypatch, resolver, {DEVICE_A: _row(DEVICE_A, ws=True)})
+    relay = _install_relay(monkeypatch)
+
+    await _through_the_workflows_door(NO_CALLER)
+
+    assert relay.sent == [DEVICE_A]
+    assert resolver.requests == []
+
+
+async def test_a_cron_fire_keeps_the_health_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install(
+        monkeypatch,
+        _Resolver(UnavailableOutcome(reason="no_credential")),
+        {DEVICE_A: _row(DEVICE_A, heartbeat_age_s=3600)},
+    )
+    relay = _install_relay(monkeypatch)
+
+    with pytest.raises(DispatchError) as err:
+        await _through_the_workflows_door(NO_CALLER)
+
+    assert err.value.code == "runner_unhealthy"
+    assert relay.sent == []
+
+
+async def test_a_bearerless_request_for_a_named_runner_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _by_id(db: Any, runner_id: UUID) -> SimpleNamespace:
+        return _row(runner_id, ws=True)
+
+    monkeypatch.setattr(workflow_dispatcher, "_get_runner_by_id", _by_id)
+    relay = _install_relay(monkeypatch)
+
+    with pytest.raises(DispatchError) as err:
+        await _through_the_workflows_door(CoordCaller(bearer=None))
+
+    assert err.value.detail["resolver_outcome"]["reason"] == "no_credential"
+    assert relay.sent == []

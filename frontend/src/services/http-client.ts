@@ -232,6 +232,18 @@ export function pinActiveTenant(
 }
 
 /**
+ * Request options that send a request in the SELECTED project, for a route
+ * {@link ACTIVE_TENANT_URL_PREFIXES} cannot name: its match is a substring, so
+ * a route told from its siblings only by the segment after an id
+ * (`/devices/{id}/dispatch`) would put the header on all of them. No options
+ * when nothing is selected: the backend then uses the home project.
+ */
+export function inActiveTenant(): Pick<HttpOptions, "headers" | "maxRetries"> {
+  const tenant = readActiveTenantId();
+  return tenant ? pinActiveTenant(tenant) : {};
+}
+
+/**
  * Which project to send a request in, pinned for every attempt — see
  * {@link pinActiveTenant}. Omitted, the request goes in whatever project is
  * stored when each attempt is made, which is right for an ordinary read and

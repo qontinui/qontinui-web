@@ -58,7 +58,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.models.scheduled_workflow_run import ScheduledWorkflowRun
-from app.services.coord_device_resolve import NO_CALLER
+from app.services.coord_device_resolve import NO_CALLER, CoordCaller
 from app.services.workflow_dispatcher import (
     DispatchError,
     dispatch_workflow_to_runner,
@@ -219,9 +219,19 @@ async def poll_and_dispatch_due(
 
 
 async def fire_scheduled_run(
-    scheduled_run_id: str, *, engine: AsyncEngine | None = None
+    scheduled_run_id: str,
+    *,
+    caller: CoordCaller = NO_CALLER,
+    engine: AsyncEngine | None = None,
 ) -> dict[str, Any]:
     """Fire one scheduled run by id. Records the outcome on the row.
+
+    ``caller`` is who coord's device resolver is asked AS. The cron poll has
+    no request behind it and leaves the default, ``NO_CALLER``: coord cannot be
+    asked, so the dispatcher falls back to its web-side health rules, for
+    ``target="auto"`` and for a named runner alike. Those are NOT drain-aware:
+    a cron fire still reaches a drained runner. ``run-now`` passes the person
+    who pressed the button.
 
     Opens its own committed session over ``engine``, defaulting to the shared
     pooled engine. On ``DispatchError`` it records ``failed`` + ``last_error``
@@ -276,13 +286,7 @@ async def fire_scheduled_run(
                 user_id=row.user_id,
                 workflow_id=row.workflow_id,
                 target=target,
-                # A scheduled fire has no caller bearer, so coord's device
-                # resolver cannot be asked AS the user: ``target="auto"``
-                # takes the web-side
-                # ``_pick_auto_runner_without_caller_credential`` (user-scoped,
-                # health-ordered, NOT capability-checked) until a
-                # service-credential path replaces it.
-                caller=NO_CALLER,
+                caller=caller,
                 parent_task_run_id=None,
             )
         except DispatchError as err:

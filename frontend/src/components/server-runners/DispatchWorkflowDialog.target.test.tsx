@@ -4,11 +4,12 @@
  * user's explicit choice or coord's `resolved` pick. The READ target's
  * fallbacks — a last known, proven-local or sole runner kept alive through an
  * outage or a "nothing eligible" answer — may be drained, and
- * `POST /devices/{id}/dispatch` checks neither drain nor capabilities, so
- * they are never pre-selected; coord's outcome is shown instead.
+ * `POST /devices/{id}/dispatch` refuses a drained runner, so they are never
+ * pre-selected; coord's outcome is shown instead. What the user picks is asked
+ * about at the door: the dialog says in the server's words why it was refused.
  */
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DispatchTarget } from "@/contexts/active-runner-context";
 
@@ -16,12 +17,17 @@ const DESK = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
 const state = vi.hoisted(() => ({
   dispatch: null as unknown as DispatchTarget,
+  mutateAsync: vi.fn(),
+  push: vi.fn(),
+  toast: { success: vi.fn(), error: vi.fn() },
 }));
+
+vi.mock("sonner", () => ({ toast: state.toast }));
 
 vi.mock("@/contexts/active-runner-context", () => ({
   useDispatchTarget: () => state.dispatch,
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: state.push }) }));
 vi.mock("@/hooks/useServerRunners", () => ({
   useRunners: () => ({
     data: [
@@ -35,10 +41,21 @@ vi.mock("@/hooks/useServerRunners", () => ({
     ],
     isLoading: false,
   }),
-  useDispatchWorkflow: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  DispatchError: class extends Error {},
+  useDispatchWorkflow: () => ({
+    mutateAsync: state.mutateAsync,
+    isPending: false,
+  }),
+  DispatchError: class extends Error {
+    constructor(
+      message: string,
+      public status: number
+    ) {
+      super(message);
+    }
+  },
 }));
 
+import { DispatchError } from "@/hooks/useServerRunners";
 import { DispatchWorkflowDialog } from "./DispatchWorkflowDialog";
 
 function renderDialog() {
@@ -57,6 +74,7 @@ function submitButton(): HTMLButtonElement {
 }
 
 beforeEach(() => {
+  vi.clearAllMocks();
   state.dispatch = { runnerId: null, reason: "resolving", message: null };
 });
 
@@ -90,4 +108,44 @@ describe("DispatchWorkflowDialog pre-selection", () => {
       expect(screen.queryByTestId("dispatch-target-outcome")).toBeNull();
     }
   );
+});
+
+describe("DispatchWorkflowDialog result", () => {
+  beforeEach(() => {
+    state.dispatch = { runnerId: DESK, reason: "explicit", message: null };
+  });
+
+  it("shows the server's reason when the runner is refused", async () => {
+    const reason = `device ${DESK} is drained (an operator has taken it out of service)`;
+    state.mutateAsync.mockRejectedValue(new DispatchError(reason, 503));
+    renderDialog();
+    fireEvent.click(submitButton());
+    await waitFor(() =>
+      expect(state.toast.error).toHaveBeenCalledWith(
+        "Dispatch to Desk runner failed",
+        { description: reason }
+      )
+    );
+    expect(state.push).not.toHaveBeenCalled();
+  });
+
+  it("reads the door's own answer as a success and opens the run", async () => {
+    state.mutateAsync.mockResolvedValue({
+      run_id: "12345678-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      dispatched_at: "2026-12-31T00:00:00Z",
+      transport: "ws",
+    });
+    renderDialog();
+    fireEvent.click(submitButton());
+    await waitFor(() =>
+      expect(state.push).toHaveBeenCalledWith(
+        "/runs/12345678-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+      )
+    );
+    expect(state.toast.success).toHaveBeenCalledWith(
+      "Dispatched to Desk runner",
+      { description: "Execution ID: 12345678..." }
+    );
+    expect(state.toast.error).not.toHaveBeenCalled();
+  });
 });

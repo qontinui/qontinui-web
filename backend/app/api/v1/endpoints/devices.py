@@ -97,6 +97,7 @@ from app.schemas.device import (
     PendingRedeemResponse,
 )
 from app.services import coord_device
+from app.services.coord_device_resolve import CoordCaller
 from app.services.coord_identity import get_coord_identity
 from app.services.coord_jwks import (
     CoordJWKSUnavailableError,
@@ -117,7 +118,10 @@ from app.services.device_machine_key_automint import (
     automint_on_pairing,
 )
 from app.services.runner_websocket_manager import get_runner_websocket_manager
-from app.services.workflow_dispatcher import HEALTHY_HEARTBEAT_WINDOW_SECONDS
+from app.services.workflow_dispatcher import (
+    HEALTHY_HEARTBEAT_WINDOW_SECONDS,
+    refuse_unless_coord_confirms,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -1846,6 +1850,10 @@ async def dispatch_to_device(
     is currently connected (``ws_session_id IS NOT NULL``); 503 otherwise.
     WS is the sole dispatch channel.
 
+    Coord is asked about the device first, as the caller: a drained runner, or
+    one whose role takes no such work, is refused with 503 and coord's reason
+    in ``message``, and so is every device while coord cannot answer.
+
     The ownership read is sourced over coord's HTTP boundary
     (``GET /coord/devices/:id/owned``) — Phase 3 of
     ``2026-05-30-web-coord-schema-boundary-decoupling.md`` — replacing the
@@ -1855,6 +1863,13 @@ async def dispatch_to_device(
     record = await coord_device.get_owned_device(
         request, device_id, str(current_user.id)
     )
+
+    refusal = await refuse_unless_coord_confirms(
+        device_id, CoordCaller.from_request(request)
+    )
+    if refusal is not None:
+        err = refusal.to_dispatch_error()
+        raise HTTPException(status_code=err.status_code, detail=err.detail)
 
     redis = await get_redis()
     manager = await get_runner_websocket_manager(redis)

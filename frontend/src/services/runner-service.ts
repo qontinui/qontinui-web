@@ -7,7 +7,7 @@ import type {
   DispatchResult,
   RegisteredDevice,
 } from "@/types/runner";
-import { HttpClient } from "./http-client";
+import { HttpClient, inActiveTenant } from "./http-client";
 import { deviceApiErrorMessage } from "@/lib/api/device-error";
 
 /**
@@ -102,8 +102,9 @@ export class RunnerService {
   }
 
   /**
-   * Dispatch a workflow to a runner. Returns 503 if the runner is not
-   * WebSocket-connected.
+   * Dispatch a workflow to a runner. Rejects with the server's own reason:
+   * the runner is drained or takes no such work, is not connected, or coord
+   * could not be asked about it.
    */
   async dispatchToRunner(
     runnerId: string,
@@ -114,14 +115,15 @@ export class RunnerService {
       {
         method: "POST",
         body: JSON.stringify(body),
+        ...inActiveTenant(),
       }
     );
 
     if (!response.ok) {
-      const error = await response
-        .json()
-        .catch(() => ({ detail: "Failed to dispatch workflow" }));
-      throw new Error(error.detail || "Failed to dispatch workflow");
+      const error: unknown = await response.json().catch(() => ({}));
+      throw new Error(
+        deviceApiErrorMessage(error, "Failed to dispatch workflow")
+      );
     }
 
     return response.json();

@@ -39,7 +39,7 @@ export function RunOnRunnerButton({
         workflow_id: workflowId,
       });
       toast.success(`Workflow sent to ${runnerName}`, {
-        description: `Execution ID: ${result.execution_id.slice(0, 8)}...`,
+        description: `Execution ID: ${result.run_id.slice(0, 8)}...`,
       });
       setOpen(false);
     } catch (error) {
