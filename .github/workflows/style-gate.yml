@@ -983,7 +983,7 @@ jobs:
         run: |
           set -uo pipefail
 
-          ROUTES="co-pilot build-workflows library"
+          ROUTES="prompt-home build-workflows library"
           SG="frontend/tests/e2e/style-gate"
           SNAP_DIR="$SG/.artifacts/snapshots"
           FRAME_DIR="$SG/.artifacts/frames"
@@ -1111,6 +1111,14 @@ jobs:
 
             echo "| \`$id\` | ${an_cell} | ${as_cell} |" >> "$GITHUB_STEP_SUMMARY"
           done
+
+          # How many of ALL the routes in routes.json were captured (the table
+          # above holds only the scored ones), and why each missing one was not.
+          {
+            echo ""
+            node "$SG/captured-routes.mjs" \
+              || echo "**Captured routes: UNKNOWN** — captured-routes.mjs did not run."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
           # Surface the capture step's own outcome (it is continue-on-error).
           if [ "${{ steps.capture.outcome }}" != "success" ]; then

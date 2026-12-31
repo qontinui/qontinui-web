@@ -1,6 +1,6 @@
 # Style-gate assertion specs (Phase 2)
 
-One `<id>.json` per route in `../routes.json` (`co-pilot`, `build-workflows`,
+One `<id>.json` per route in `../routes.json` (`prompt-home`, `build-workflows`,
 `library`). Each file is a declarative assertion suite the `vision-audit assert`
 bin evaluates against that route's captured snapshot + frame.
 

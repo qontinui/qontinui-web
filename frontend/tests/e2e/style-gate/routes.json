@@ -20,7 +20,7 @@
     "  this lane would always 503 NO_BROWSER_CONNECTED.",
     "",
     "  public: true -> INJECTED lane (relay-independent). Rendered in a FRESH,",
-    "  UNAUTHENTICATED browser context -- no storageState, no auth/consent",
+    "  UNAUTHENTICATED browser context -- an EMPTY storageState, no auth/consent",
     "  seeding, no login-surface guard -- and snapshotted IN-PAGE from UI",
     "  Bridge's shipped injected runtime: the",
     "  @qontinui/ui-bridge/injected/bundle.global.js IIFE added as a",
@@ -36,7 +36,7 @@
     "the downstream analyzer cannot tell them apart.",
     "",
     "SCORING IS SEPARATE FROM CAPTURE. .github/workflows/style-gate.yml scores a",
-    "HARDCODED route list (ROUTES=\"co-pilot build-workflows library\"), so a",
+    "HARDCODED route list (ROUTES=\"prompt-home build-workflows library\"), so a",
     "route added here is CAPTURED and uploaded but not yet scored. Adding it to",
     "that list also requires specs/<id>.json -- a missing spec is an INFRA error",
     "that reds the job in BOTH shadow and enforce. Ship the spec first.",
@@ -53,7 +53,8 @@
     "  settleMs    extra wait after networkidle before capture. RETAINED but",
     "              currently unused by BOTH lanes -- readiness is signal-driven,",
     "              not timer-driven (relay lane: relay-attach + app-shell",
-    "              sidebar; injected lane: the runtime's own settle gate). A",
+    "              sidebar; injected lane: the runtime's own settle gate, then",
+    "              the app's registry; both: a stable element count). A",
     "              fixed wait is exactly as flaky under variable CI load.",
     "  description human note on what the route is.",
     "",
@@ -63,11 +64,11 @@
   ],
   "routes": [
     {
-      "id": "co-pilot",
-      "path": "/co-pilot",
+      "id": "prompt-home",
+      "path": "/prompt-home",
       "public": false,
       "settleMs": 3000,
-      "description": "Authenticated Home landing (src/app/(app)/co-pilot/page.tsx). An authed visit to / is forwarded to /admin/coord (src/app/_landing/signed-in-redirect.tsx), not here; this route is captured directly as the co-pilot Home surface. RESOLVED FLAKE (was CAPTURE-UNAVAILABLE): the 503 NO_BROWSER_CONNECTED was NOT co-pilot-page-specific -- it was a COLD-START race on whichever route renders FIRST (co-pilot is first here; workers=1, serial). A fresh `npm run dev` server compiles the (app) layout/providers + this route + the /api/ui-bridge/control/snapshot relay-proxy route ON FIRST HIT, the client-side auth context keeps the (app) layout's SHARED AuthLoadingShell ('Loading...') up -- WITHHOLDING the UI-Bridge provider subtree incl. CommandRelayListener -- until the cold auth round-trip resolves, and only THEN can the relay attach. That cold compile+auth+attach sum exceeds the 60s per-test budget, so co-pilot's failure-time snapshot showed the shared AuthLoadingShell still up at 60s while the warm routes after it captured in ~20s. Proven via run 27000271391 artifacts: co-pilot diag usersMe=200 / looksLikeLogin=false (auth fine), snapshot = 'img + Loading...' (the shared shell), 1.0m timeout in captureSnapshot; build-workflows 20.8s + library 15.9s green. The EARLIER fix's per-test waitForAuthedShell (45s, silently swallowed) made it worse by eating the budget waiting for a shell that never cleared, and its beforeAll warmup only waited for the shell (also swallowed) so it never drove the relay to attach. The CURRENT fix makes beforeAll run the FULL readiness dance (navigate -> shell clears -> co-pilot ready badge -> RELAY ATTACHES) and BLOCKS on the relay actually attaching, in the no-per-test-cap hook (180s) -- so the cold compile+auth+attach happen ONCE before any per-test budget, leaving the first real test as warm as the others. Per-test waitForAuthedShell is now a short 20s (the warm path clears fast) so the bulk of the 60s budget is left for the relay poll, and co-pilot additionally waits for its own CoPilotReadyStatus badge (co-pilot-specific readiness). settleMs stays the standard 3000 -- readiness is signal-driven, not timer-driven."
+      "description": "Authenticated AI Co-Pilot home (src/app/(app)/prompt-home/page.tsx). It replaced the `co-pilot` route: /co-pilot only redirects here, so a capture of it was a capture of this page under another name."
     },
     {
       "id": "build-workflows",

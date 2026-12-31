@@ -30,10 +30,9 @@ changing number (`button-133-mb` ↔ `button-125-mb`) — harmless, since
 `no_layout_shift_since` only compares elements present in BOTH run and baseline
 and ignores added/removed ids (`eval_layout_shift`, mod.rs:767+).
 
-**`co-pilot` is deliberately NOT baselined** (its spec stays `no_clipping`-only):
-its UI-Bridge snapshot intermittently fails to capture (the relay-attach race
-being tuned via `settleMs`), so a baseline would flake. Add its baseline once
-co-pilot capture is proven stable across runs.
+**`prompt-home` is deliberately NOT baselined** (its spec has no
+`no_layout_shift_since`): the page's main content has no bbox in the snapshot.
+Add its baseline once two runs show that no element moves between them.
 
 ## Generating / refreshing baselines
 

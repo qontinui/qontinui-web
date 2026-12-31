@@ -122,7 +122,7 @@ describe("the COMMITTED routes.json", () => {
     // These three are the burn-in set the workflow scores; moving any of them
     // to the injected lane would capture them signed-out.
     expect(relay.map((r) => r.id)).toEqual(
-      expect.arrayContaining(["co-pilot", "build-workflows", "library"])
+      expect.arrayContaining(["prompt-home", "build-workflows", "library"])
     );
   });
 

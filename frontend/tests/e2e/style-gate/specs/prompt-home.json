@@ -1,0 +1,20 @@
+{
+  "$comment": [
+    "Style-gate invariant spec for /prompt-home (the AI Co-Pilot home page).",
+    "The page's main content lands with no bbox, so only the cross-route left-nav",
+    "app shell is reliably POSITIONED here. We therefore assert ONLY on those shell",
+    "elements, and omit no_layout_shift_since: there is no committed baseline.",
+    "",
+    "The Home nav item and the AI Dev / Visual mode switcher are gone from the",
+    "sidebar, so the overlap checks that named button-home-0 / button-ai-dev-0 /",
+    "button-visual-1 were removed with them.",
+    "",
+    "contrast_meets_wcag is on button-search-k only (the one element with declared",
+    "fg+bg colors; sampled-color elements would fail spuriously)."
+  ],
+  "assertions": [
+    { "type": "no_clipping" },
+    { "type": "text_fits_container", "element": "button-search-k" },
+    { "type": "contrast_meets_wcag", "element": "button-search-k", "level": "aa" }
+  ]
+}

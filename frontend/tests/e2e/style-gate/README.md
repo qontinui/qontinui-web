@@ -17,6 +17,8 @@ regressions. **This directory is the capture half only** (Phase 1).
 | `routes.json`           | Committed manifest of gated routes (`id`, `path`, `public`, `settleMs`). Single source of truth — expand by appending objects, no code change.       |
 | `manifest.ts`           | The manifest contract, pure + Playwright-free: `capturePathFor()` is the ONE place `public` is interpreted (`false` → `relay`, `true` → `injected`). |
 | `manifest.test.ts`      | vitest unit tests for that contract, including the committed `routes.json` itself.                                                                   |
+| `capture-readiness.ts`  | When a page is ready to capture, and whether it is the right page. Pure; unit-tested beside it.                                                      |
+| `captured-routes.mjs`   | The job summary's captured-routes line. Unit-tested beside it.                                                                                       |
 | `element-clip.ts`       | Measures `parent_id` and `clip` in the page. Exercised in a real browser by `../style-gate-clip.spec.ts`.                                            |
 | `style-capture.spec.ts` | One Playwright `test()` per route, in one of two lanes: relay (authed) or injected (public).                                                         |
 | `.artifacts/`           | **gitignored** per-run output (see below).                                                                                                           |
@@ -42,11 +44,11 @@ tests/e2e/style-gate/.artifacts/snapshots/<id>.json   # /control/snapshot body, 
 tests/e2e/style-gate/.artifacts/frames/<id>.png       # 1280x800 viewport screenshot
 ```
 
-Seed route ids — relay lane (authed): `co-pilot`, `build-workflows`,
+Seed route ids — relay lane (authed): `prompt-home`, `build-workflows`,
 `library`, `coord-ci`. Injected lane (public): `login`.
 
 > **Captured is not the same as scored.** `.github/workflows/style-gate.yml`
-> audits a HARDCODED route list (`ROUTES="co-pilot build-workflows library"`).
+> audits a HARDCODED route list (`ROUTES="prompt-home build-workflows library"`).
 > `login` and `coord-ci` are captured and uploaded with the other artifacts, but
 > not yet run through the analyzer. Adding `login` to that list also requires `specs/login.json` —
 > a missing spec is an INFRA error that reds the job in **both** shadow and
@@ -102,8 +104,8 @@ A single Playwright project (in `frontend/playwright.config.ts`) runs the spec:
 
 There is still **no public companion project**, and none is needed. A
 `public: true` route does not use the project's `page` fixture at all: its test
-creates its own `browser.newContext({ viewport })` with **no** `storageState`,
-so it inherits none of the minted auth — a genuinely signed-out tab inside the
+creates its own `browser.newContext()` with an **empty** `storageState`, so it
+inherits none of the minted auth — a genuinely signed-out tab inside the
 same project. The `setup` dependency remains for the relay lane's sake.
 
 ## Run locally
@@ -155,8 +157,12 @@ are true.
   dev server (the default `npm run dev` webServer satisfies it) or a prod build
   with `NEXT_PUBLIC_UI_BRIDGE_REMOTE_COMMANDS=1`.
 
-If the relay still never attaches within the settle budget, the spec **fails
-loudly** with an actionable message rather than writing an empty snapshot.
+Attaching is not enough: the listener answers before the page has registered its
+elements. The spec reads the snapshot until the app sidebar is mounted and the
+element count is above zero and has not changed for a second
+(`capture-readiness.ts`). If that does not happen within the budget, it **fails
+loudly** with an actionable message rather than writing an empty snapshot. It
+never reloads the page: a page that needs a reload is a defect to report.
 
 Why this lane is authed-only: the relay listener's
 `commandRelayRegistrationMetadata` returns `null` without a resolved
@@ -172,7 +178,8 @@ Bridge already ships for driving pages that have no UI-Bridge code in them at
 all — the one `ui-bridge-inject` and `@qontinui/ui-bridge-wrapper`'s
 `InjectedTransport` use. Per route:
 
-1. a fresh `browser.newContext({ viewport })` — **no `storageState`**, no
+1. a fresh `browser.newContext()` with an **empty `storageState`** (without one,
+   Playwright gives the context the project's signed-in state), no
    `is_authenticated`/`token_expiry`/consent seeding, no login-surface guard
    (on a public route the login surface is the subject, not a failure);
 2. two `addInitScript`s, in order, so both are live before first paint:
@@ -185,10 +192,14 @@ all — the one `ui-bridge-inject` and `@qontinui/ui-bridge-wrapper`'s
    nothing had registered (`settledByTimeout && !expectSatisfied`) is treated as
    **BLOCKED**, not captured — the same classification
    `InjectedTransport.afterLaunch` makes;
-4. `window.__uiBridgeInjected.execute("getControlSnapshot", {})` — the in-page
+4. a wait for the app's **own** registry: `settled` describes the runtime's
+   registry, and React hydration replaces that one, as the registry a snapshot
+   reads, with an empty one. The capture waits until the app's registry is the
+   global one and its count is above zero and stable;
+5. `window.__uiBridgeInjected.execute("getControlSnapshot", {})` — the in-page
    dispatcher the relay proxy calls on the far side, so the envelope is the same
    runner-native `{ elements: [...] }`;
-5. the **same** `measureElementHierarchy` + `normalizeBboxes` + `applyHierarchy` +
+6. the **same** `measureElementHierarchy` + `normalizeBboxes` + `applyHierarchy` +
    `enrichElements` + `page.screenshot()` as the relay lane. The analyzer cannot tell the lanes apart.
 
 What is reused vs. not: the bundle bytes and the in-page contract
@@ -205,8 +216,16 @@ Nothing is shipped to production: the bundle exists only inside the automation
 browser, and the served page is byte-identical to what a real visitor gets.
 
 A per-route diagnostic is written to `.artifacts/diagnostics/<id>.json` with
-`capturePath: "injected"`, the final URL, the settle state, and both element
+`capturePath: "injected"`, the final URL, the settle state, and the element
 counts.
+
+## The right page, or none
+
+Both lanes compare the page's path with the route's before the snapshot and
+after the frame. On a mismatch, or any other failure, the route gets no snapshot
+and no frame, and the reason goes to `.artifacts/diagnostics/<id>.failure.txt`.
+The job summary counts captured routes out of all of `routes.json` and prints
+each missing one with its reason (`captured-routes.mjs`).
 
 ## CI workflow & the `STYLE_GATE_ENFORCE` flag (Phase 4)
 

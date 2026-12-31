@@ -2,13 +2,18 @@
  * Style-gate capture spec (Phase 1 of the CI style-gating plan).
  *
  * For EACH route in `routes.json`, in its own `test()`, this:
- *   1. navigates to the route and waits for it to settle (networkidle +
- *      the route's `settleMs`),
+ *   1. navigates to the route and waits until it is ready
+ *      (`capture-readiness.ts`),
  *   2. captures a UI-Bridge element snapshot via a same-origin request to
  *      the relay proxy (`GET /api/ui-bridge/control/snapshot`), normalizes
  *      each element's bbox to the analyzer's `ElementRect` shape, and writes the
  *      result to `.artifacts/snapshots/<id>.json`,
  *   3. captures a deterministic PNG screenshot to `.artifacts/frames/<id>.png`.
+ *
+ * Both files are written together, after a last check that the page is still the
+ * route's own. A route that fails writes neither; it records why in
+ * `.artifacts/diagnostics/<id>.failure.txt`, which the job summary prints
+ * (`captured-routes.mjs`).
  *
  * The snapshot + frame pair is the Phase-1 deliverable. A later phase feeds
  * both to the `vision-audit` analyzer bin. `/control/snapshot` returns the
@@ -30,11 +35,11 @@
  *     proxy. The relay snapshot route requires the in-page
  *     `CommandRelayListener`, which never mounts without a resolved
  *     `{userId, sessionId}` (provider.tsx's `commandRelayRegistrationMetadata`
- *     returns null otherwise) — hence the auth gates + relay-attach poll below.
+ *     returns null otherwise) — hence the auth gates below.
  *
  *   `public: true` -> INJECTED lane (relay-independent). The route is rendered
- *     in a FRESH, UNAUTHENTICATED browser context (no storageState, no auth/
- *     consent seeding, no login guard) and the snapshot is read IN-PAGE from UI
+ *     in a FRESH, UNAUTHENTICATED browser context (an EMPTY storageState, no
+ *     auth/consent seeding, no login guard) and the snapshot is read IN-PAGE from UI
  *     Bridge's shipped injected runtime — the same mechanism `ui-bridge-inject`
  *     and `@qontinui/ui-bridge-wrapper`'s `InjectedTransport` drive: the
  *     `@qontinui/ui-bridge/injected/bundle.global.js` IIFE added as a
@@ -61,8 +66,8 @@
  *       real PUT /api/v1/users/me/preferences endpoint.
  *   (3) per-session consent === "granted".  --> THIS SPEC seeds it in an init
  *       script (`test.beforeEach`) so a fresh CI tab is pre-consented.
- * If after the settle window the relay still isn't attached, the test FAILS
- * LOUDLY with a clear message rather than writing an empty/misleading snapshot.
+ * If the page is not ready within the budget, the test FAILS LOUDLY with a clear
+ * message rather than writing an empty/misleading snapshot.
  */
 
 import {
@@ -72,7 +77,13 @@ import {
   type Page,
   type APIRequestContext,
 } from "@playwright/test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import {
@@ -82,6 +93,16 @@ import {
   type ElementHierarchy,
 } from "./normalize";
 import { installClipMeasurer, measureElementHierarchy } from "./element-clip";
+import {
+  assertOnRoute,
+  Deadline,
+  describePageRegistryTimeout,
+  isOnRoute,
+  pageRegistryCount,
+  READINESS_BUDGET_MS,
+  waitForQuietCount,
+  type RegistryReading,
+} from "./capture-readiness";
 import {
   parseRoutesManifest,
   partitionRoutesByCapturePath,
@@ -314,101 +335,6 @@ async function enableCoPilotPreference(
 }
 
 /**
- * The authed app shell's loading state (`(app)/layout.tsx` -> `AuthLoadingShell`)
- * renders a generic "Loading..." spinner while the CLIENT-SIDE auth context
- * (`contexts/auth-context.tsx`, `useAuth().loading`) resolves the user. CRUCIALLY,
- * while that shell is up the layout WITHHOLDS its children — which include the
- * entire UI-Bridge provider subtree (`UIBridgeWrapper` -> `CommandRelayListener`).
- * So no browser tab can register with the relay and `/control/snapshot` 503s
- * `NO_BROWSER_CONNECTED` until the shell resolves to the real authed app.
- *
- * We poll for this exact copy disappearing as a DETERMINISTIC readiness signal —
- * the relay can only attach AFTER it's gone — instead of hoping a fixed
- * `settleMs` outlasts the cold-start auth round-trip. The copy lives at
- * `(app)/layout.tsx`'s `AuthLoadingShell` (`<div class="text-lg ...">Loading...`).
- */
-const AUTH_LOADING_SHELL_TEXT = "Loading...";
-
-/**
- * The co-pilot page's own at-a-glance readiness badge (`CoPilotReadyStatus`,
- * `data-testid="co-pilot-ready-status"`). It is ALWAYS rendered in the page
- * header once the `(app)` layout has mounted the co-pilot route — across every
- * gate branch (loading / opt-in / consent / command surface) — so its presence
- * in the DOM is a deterministic, CO-PILOT-SPECIFIC "the authed route rendered"
- * signal, distinct from the generic shared `AuthLoadingShell`. It lives inside
- * the page's `data-bridge-invisible` wrapper, so it is NOT in the relay
- * snapshot, but it IS in the real DOM — a Playwright DOM locator sees it.
- */
-const CO_PILOT_READY_BADGE_TESTID = "co-pilot-ready-status";
-
-/**
- * Block until the authed app shell has resolved (the `AuthLoadingShell`
- * "Loading..." is gone), i.e. the `(app)` layout has mounted its children and
- * therefore the UI-Bridge `CommandRelayListener` exists and can attach a tab.
- * This is the single deterministic precondition the relay snapshot needs; the
- * relay poll that follows is then attaching-vs-attached, never racing auth.
- *
- * Best-effort: if the shell text never clears within budget we DON'T throw here
- * (the login guard + relay poll downstream produce the precise, actionable
- * failure). We just stop waiting so the real diagnostics run.
- *
- * `timeoutMs` is parameterized so the cold-start warmup (in `beforeAll`, with a
- * generous hook timeout) can wait longer than a per-route capture (inside the
- * 60s per-test budget, where over-waiting here starves the relay poll — the
- * exact failure mode the prior fix's fixed 45s wait caused for the cold-first
- * route).
- */
-async function waitForAuthedShell(
-  page: Page,
-  timeoutMs = 20_000
-): Promise<void> {
-  const shell = page.getByText(AUTH_LOADING_SHELL_TEXT, { exact: true });
-  await shell
-    .waitFor({ state: "hidden", timeout: timeoutMs })
-    .catch(() => undefined);
-}
-
-/**
- * Co-pilot-specific readiness: wait for the page's own `CoPilotReadyStatus`
- * badge to appear (the route rendered past the shared auth shell). Best-effort,
- * bounded; the relay poll downstream is the authoritative readiness check.
- */
-async function waitForCoPilotReady(
-  page: Page,
-  timeoutMs = 20_000
-): Promise<void> {
-  await page
-    .getByTestId(CO_PILOT_READY_BADGE_TESTID)
-    .first()
-    .waitFor({ state: "attached", timeout: timeoutMs })
-    .catch(() => undefined);
-}
-
-/**
- * Navigate to the route. Lean by design: `domcontentloaded` (Next dev mode keeps
- * HMR/WebSocket alive so `networkidle` can hang), then a short best-effort
- * `networkidle`. The AUTHORITATIVE readiness check is the relay-attach poll in
- * `captureSnapshot` — it can only succeed AFTER the auth shell clears + the
- * provider subtree mounts, so it implicitly waits for auth WITHOUT a separate
- * budget-burning DOM wait.
- *
- * Why no pre-gate on `waitForAuthedShell`/`waitForCoPilotReady` here:
- * empirically (run 27001924332) the cold-first /co-pilot test's auth shell could
- * stall well past 40s in the FIRST per-test page context even on a warm dev
- * server, so those DOM waits just burned the per-test budget (2×20s) before the
- * relay poll ran. The relay poll now owns the budget and self-heals a stalled
- * first load with a one-shot reload (see `captureSnapshot`).
- */
-async function navigateAndSettle(page: Page, route: StyleGateRoute) {
-  await page.goto(route.path, { waitUntil: "domcontentloaded" });
-  // Best-effort networkidle — Next dev mode may never reach it, so cap it short
-  // and don't fail the test if it times out.
-  await page
-    .waitForLoadState("networkidle", { timeout: 5_000 })
-    .catch(() => undefined);
-}
-
-/**
  * Auth/routing diagnostic — records, per route, whether the rendered page is
  * the intended authed surface or a redirect to the login page, plus the page's
  * own (cookie-bearing) view of `/api/v1/users/me`. Written to an uploaded
@@ -443,7 +369,7 @@ async function recordAuthDiagnostics(
       route: route.id,
       requestedPath: route.path,
       finalUrl,
-      redirectedAwayFromRoute: !finalUrl.endsWith(route.path),
+      redirectedAwayFromRoute: !isOnRoute(finalUrl, route.path),
       looksLikeLogin,
       usersMeStatus,
     };
@@ -533,288 +459,183 @@ async function assertNotLoginSurface(
   }
 }
 
-/** Outcome of a relay-attach poll: the last response seen + whether attached. */
-interface RelayPollResult {
+/** One read of the relay snapshot, and whether the page it came from is whole. */
+interface RelayReading {
+  /** A tab answered: 2xx, and not a `NO_BROWSER_CONNECTED` body. */
   attached: boolean;
+  /** The shared app shell's sidebar is in the DOM. */
+  sidebar: boolean;
   body: SnapshotResponse;
-  status: number;
+  /** HTTP status, or why there was none. */
+  status: number | string;
 }
 
 /**
- * Perform exactly ONE `/control/snapshot` fetch and classify it. Shared by
- * `pollRelayUntilAttached` (which loops this) and the post-attach sidebar-wait
- * re-fetch in `captureSnapshot` (which needs exactly one fresh read, not a
- * poll loop).
- */
-async function fetchSnapshotOnce(page: Page): Promise<RelayPollResult> {
-  const result = await page.evaluate(
-    async ({ snapshotPath }) => {
-      const res = await fetch(snapshotPath, {
-        method: "GET",
-        headers: { Accept: "application/json" },
-        credentials: "include",
-      });
-      const text = await res.text();
-      return { status: res.status, text };
-    },
-    { snapshotPath: SNAPSHOT_PATH }
-  );
-
-  let parsed: SnapshotResponse = {};
-  try {
-    parsed = JSON.parse(result.text) as SnapshotResponse;
-  } catch {
-    // Non-JSON body — leave parsed empty; treated as not-yet-ready below.
-  }
-
-  // 503 NO_BROWSER_CONNECTED -> relay client not attached yet; keep polling.
-  const notConnected =
-    result.status === 503 || parsed.code === "NO_BROWSER_CONNECTED";
-  const attached = !notConnected && result.status >= 200 && result.status < 300;
-  return { attached, body: parsed, status: result.status };
-}
-
-/**
- * Poll `/control/snapshot` until the in-page `CommandRelayListener` has
- * registered a tab (a non-503 2xx, element-bearing response) or the budget
- * elapses. The ONE relay-readiness mechanism — used by BOTH the cold-start
- * warmup (`beforeAll`) and the per-route capture. Never throws: the caller
- * decides whether a non-attach is fatal (capture) or best-effort (warmup).
- *
- * `page.waitForTimeout` here is bounded by `budgetMs`, but it still counts
- * against the enclosing test/hook timeout — callers must size `budgetMs` to
- * leave room (the warmup runs in `beforeAll` with its own generous hook
- * timeout; the capture runs inside the 60s per-test budget AFTER the shell has
- * already cleared, so its handshake-only budget is small).
- */
-async function pollRelayUntilAttached(
-  page: Page,
-  budgetMs: number
-): Promise<RelayPollResult> {
-  const deadline = Date.now() + budgetMs;
-  let last: RelayPollResult = {
-    attached: false,
-    body: {},
-    status: -1,
-  };
-
-  while (Date.now() < deadline) {
-    last = await fetchSnapshotOnce(page);
-    if (last.attached) return last;
-
-    await page.waitForTimeout(500);
-  }
-
-  return last;
-}
-
-/**
- * DOM anchor for the shared `(app)` layout's `UnifiedSidebar` shell (its root
- * `<aside data-sidebar="true">`, rendered unconditionally by every authed
- * route via `(app)/layout.tsx` — including `button-search-k`/`button-home-0`
- * and the rest of the left nav).
- *
- * The relay-attach signal above (`CommandRelayListener` responding 2xx) is
- * NECESSARY but NOT SUFFICIENT for a complete element registry: the sidebar
- * is loaded through its own `next/dynamic(..., { ssr: false })` import
- * wrapped in a separate `<Suspense>`, decoupled from whatever mounts the
- * relay listener higher in the provider tree. On a heavier route — e.g.
- * `/build/workflows`, whose own page bundle (AiGeneratePanel/WorkflowEditor:
- * several textareas, many buttons) is larger to parse/hydrate than
- * `/co-pilot` or `/library` — a loaded CI runner can finish the relay
- * handshake and return a real 2xx from `/control/snapshot` BEFORE the
- * sidebar's chunk has fetched, evaluated, mounted, and had `useAutoRegister`'s
- * MutationObserver (100ms debounce) register its elements. That produced a
- * snapshot with the page's own content fully present but ZERO sidebar
- * elements at all (not just `button-search-k` — confirmed via CI run
- * 28922868789's captured `build-workflows.json`: 22 elements, none of them
- * `button-home-0`/`button-settings`/etc. either). So this is a capture-race
- * across the WHOLE shared shell, not a `build-workflows`-specific product
- * regression or a search-button-specific gap — `contrast_meets_wcag` on
- * `button-search-k` just happens to be the one assertion in this route's
- * spec that depends on the sidebar.
- *
- * Waiting for this selector (present on every authed route by construction)
- * before treating a capture as final closes that race everywhere, instead of
- * bumping a per-route timer (the `settleMs` field in `routes.json` reads like
- * that knob but is intentionally unused — see the field's own doc comment:
- * "readiness is signal-driven, not timer-driven" — a fixed wait would be
- * exactly as flaky under variable CI load).
+ * DOM anchor for the shared `(app)` layout's `UnifiedSidebar`, which every
+ * authed route renders. It loads through its own `next/dynamic` import, so a
+ * page's own elements can all be registered, and their count stable, before the
+ * sidebar exists (run 28922868789: 22 elements, none of them the sidebar's).
  */
 const APP_SHELL_SIDEBAR_SELECTOR = '[data-sidebar="true"]';
 
-async function waitForAppShellSidebar(
-  page: Page,
-  timeoutMs = 8_000
-): Promise<void> {
-  await page
-    .locator(APP_SHELL_SIDEBAR_SELECTOR)
-    .first()
-    .waitFor({ state: "attached", timeout: timeoutMs })
-    .catch(() => undefined);
-}
+const firstLine = (text: string) => text.split("\n", 1).join("");
 
-/**
- * Relay attach confirmed — but (see `waitForAppShellSidebar`) that alone
- * doesn't guarantee the shared sidebar shell has finished registering its
- * elements. Wait for it, then take ONE fresh snapshot fetch so a sidebar that
- * mounted AFTER the attaching response is reflected in what we write/return.
- * Falls back to the already-attached `attached` result if the re-fetch itself
- * doesn't come back 2xx (never regress below what we already had), and logs
- * loudly if the sidebar still never showed up — that would mean a genuine
- * app-shell regression, not just the capture race this function closes.
- */
-async function finalizeSnapshotAfterAttach(
-  page: Page,
-  route: StyleGateRoute,
-  attached: RelayPollResult,
-  sidebarTimeoutMs = 8_000
-): Promise<SnapshotResponse> {
-  await waitForAppShellSidebar(page, sidebarTimeoutMs);
-  const sidebarPresent =
-    (await page
-      .locator(APP_SHELL_SIDEBAR_SELECTOR)
-      .count()
-      .catch(() => 0)) > 0;
-  if (!sidebarPresent) {
-    console.warn(
-      `[style-gate] Route "${route.id}": relay attached but the shared app-shell ` +
-        `sidebar (${APP_SHELL_SIDEBAR_SELECTOR}) never appeared within budget. ` +
-        `Proceeding with whatever the relay returned — the captured snapshot for ` +
-        `this route likely lacks button-search-k/button-home-0/etc.`
+/** Bound on one snapshot request, so a relay that hangs is read as not ready. */
+const SNAPSHOT_REQUEST_TIMEOUT_MS = 5_000;
+
+async function readRelay(page: Page): Promise<RelayReading> {
+  try {
+    const { status, text, sidebar } = await page.evaluate(
+      async ({ path, sidebarSelector, timeoutMs }) => {
+        const res = await fetch(path, {
+          headers: { Accept: "application/json" },
+          credentials: "include",
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        return {
+          status: res.status,
+          text: await res.text(),
+          sidebar: document.querySelector(sidebarSelector) !== null,
+        };
+      },
+      {
+        path: SNAPSHOT_PATH,
+        sidebarSelector: APP_SHELL_SIDEBAR_SELECTOR,
+        timeoutMs: SNAPSHOT_REQUEST_TIMEOUT_MS,
+      }
     );
+    const body = JSON.parse(text) as SnapshotResponse;
+    const attached =
+      status >= 200 && status < 300 && body.code !== "NO_BROWSER_CONNECTED";
+    return { attached, sidebar, body, status };
+  } catch (cause) {
+    // A navigation tore the page down, the request timed out, or the body was
+    // not JSON. None of them is a snapshot; the last one is named on expiry.
+    return {
+      attached: false,
+      sidebar: false,
+      body: {},
+      status: firstLine(String(cause)),
+    };
   }
-  // Use `.attached` (not a raw status-range check) — it's the same
-  // definition `fetchSnapshotOnce`/`pollRelayUntilAttached` use elsewhere,
-  // which correctly excludes a 2xx response whose BODY still carries
-  // `code: "NO_BROWSER_CONNECTED"` (e.g. the tab detached from the relay in
-  // the moment between the sidebar wait and this re-fetch). A plain status
-  // check would wrongly accept that disconnected/empty body as final.
-  const refreshed = await fetchSnapshotOnce(page);
-  return refreshed.attached ? refreshed.body : attached.body;
 }
 
 /**
- * Poll the relay until a browser tab is registered, then return the snapshot.
- * Throws with an actionable message if the relay never attaches within budget.
+ * Wait until the relay answers for a page that has finished registering its
+ * elements, and return that snapshot. The listener attaches only after the
+ * client-side auth context resolves, so this waits for auth too.
  *
- * This is the AUTHORITATIVE readiness check: the relay can only attach AFTER the
- * client-side auth context resolves and the `(app)` layout mounts the provider
- * subtree (CommandRelayListener), so polling it implicitly waits for auth + the
- * cold first-compile WITHOUT a separate DOM-wait that would burn the budget.
- *
- * SELF-HEAL on a stalled FIRST load: empirically (run 27001924332) the cold-
- * first /co-pilot page context can land in a state where the SHARED
- * `AuthLoadingShell` never clears within the whole 60s budget — `useAuth()`
- * never resolves the user on that particular first navigation — even though the
- * dev server is warm (the `beforeAll` warmup attached the relay in ~12s) and the
- * SECOND-rendered routes (build-workflows, library) clear in ~20s. A single
- * `page.reload()` re-runs the client auth bootstrap from scratch, which clears
- * the stuck shell (the same way the later routes' fresh navigations do). We
- * therefore split the budget: poll, and if the relay hasn't attached AND the
- * auth shell is still up partway through, reload ONCE and keep polling. No
- * timeout inflation (still inside the 60s per-test budget) and no extra
- * mechanism — it reuses `pollRelayUntilAttached`.
- *
- * Once attached (either attempt), `finalizeSnapshotAfterAttach` additionally
- * waits for the shared sidebar shell before treating the snapshot as final —
- * see that function + `waitForAppShellSidebar` for why relay-attach alone is
- * not a sufficient readiness signal.
+ * There is no reload and no second attempt: a page that needs a reload to
+ * appear is a defect the gate must report.
  */
 async function captureSnapshot(
   page: Page,
-  route: StyleGateRoute
+  route: Pick<StyleGateRoute, "id" | "path">,
+  budgetMs = READINESS_BUDGET_MS
 ): Promise<SnapshotResponse> {
-  // First attempt: give the relay poll the bulk of the budget.
-  let last = await pollRelayUntilAttached(page, 32_000);
-  if (last.attached) {
-    return finalizeSnapshotAfterAttach(page, route, last);
-  }
-
-  // Stalled. If the shared auth shell is still up, the client auth bootstrap got
-  // stuck on this first navigation — reload once to re-run it, then poll the
-  // remaining budget. Cheap probe; never throws.
-  const shellStillUp =
-    (await page
-      .getByText(AUTH_LOADING_SHELL_TEXT, { exact: true })
-      .count()
-      .catch(() => 0)) > 0;
-  console.warn(
-    `[style-gate] Route "${route.id}": relay not attached after first poll ` +
-      `(last status ${last.status}, code=${last.body.code ?? "n/a"}, ` +
-      `authShellStillUp=${shellStillUp}). Reloading once to re-run auth bootstrap.`
-  );
-  await page.reload({ waitUntil: "domcontentloaded" }).catch(() => undefined);
-  await page
-    .waitForLoadState("networkidle", { timeout: 5_000 })
-    .catch(() => undefined);
-  // Budget trimmed from the pre-sidebar-wait 18_000 to 12_000, and the
-  // post-attach sidebar wait below capped to 3_000 (vs. the first attempt's
-  // default 8_000) — this fallback branch is already the tight one (32s first
-  // poll + 5s reload settle + this poll, all inside the single 60s per-test
-  // timeout in playwright.config.ts); adding the new sidebar wait at its full
-  // default here would risk pushing an already-marginal recovery path over
-  // the wall. Net budget for this branch is unchanged from before this fix
-  // (18_000 -> 12_000 + 3_000 wait + a fast re-fetch ≈ the same envelope).
-  last = await pollRelayUntilAttached(page, 12_000);
-  if (last.attached) {
-    return finalizeSnapshotAfterAttach(page, route, last, 3_000);
-  }
-
-  // Budget exhausted — surface a precise, actionable failure. A loud failure
-  // beats a captured-but-empty snapshot.
-  const detail =
-    last.status >= 0
-      ? `last status ${last.status}, code=${last.body.code ?? "n/a"}`
-      : "no response captured";
-  throw new Error(
-    `[style-gate] Route "${route.id}" (${route.path}): UI-Bridge relay never ` +
-      `attached, so ${SNAPSHOT_PATH} could not return a snapshot (${detail}).\n` +
-      `The CommandRelayListener mounts only when the env gate ` +
-      `(dev OR NEXT_PUBLIC_UI_BRIDGE_REMOTE_COMMANDS=1) AND the per-user ` +
-      `co-pilot preference AND per-session consent are all on. This spec ` +
-      `enables the preference (beforeAll) and seeds per-session consent ` +
-      `(beforeEach); ensure CI runs with the env gate enabled (the dev ` +
-      `webServer does). See tests/e2e/style-gate/README.md.`
-  );
+  const ready = await waitForQuietCount({
+    read: () => readRelay(page),
+    countOf: ({ attached, sidebar, body }) =>
+      attached && sidebar ? countElements(body) : null,
+    describe: ({ attached, sidebar, body, status }) =>
+      `[style-gate] CAPTURE-UNAVAILABLE — route "${route.id}" ` +
+      `(${route.path}) was not ready within ${budgetMs}ms, on ` +
+      `${new URL(page.url()).pathname}: ` +
+      (attached
+        ? `the relay answered with ${countElements(body)} element(s), ` +
+          `${sidebar ? "but the count never settled above 0" : "but the app sidebar never mounted"}`
+        : `the UI Bridge relay never attached (status ${status}, ` +
+          `code ${body.code ?? "none"})`) +
+      `.\nThe CommandRelayListener mounts only when the env gate (dev OR ` +
+      `NEXT_PUBLIC_UI_BRIDGE_REMOTE_COMMANDS=1 at build time), the per-user ` +
+      `co-pilot preference and the per-session consent are all on. See ` +
+      `tests/e2e/style-gate/README.md.`,
+    deadline: new Deadline(budgetMs),
+  });
+  return ready.body;
 }
 
+/**
+ * Write a route's snapshot and frame. The frame is taken, and the page checked
+ * to be the route's own, before either file is written, so a page that moved on
+ * leaves no artifact.
+ */
+async function writeCapture(
+  page: Page,
+  route: StyleGateRoute,
+  body: SnapshotResponse
+): Promise<void> {
+  // The workflow analyzes this pair with `--scale-factor 1`
+  // (.github/workflows/style-gate.yml): vision-audit maps every CSS-pixel bbox
+  // onto the frame through that value. A frame at any other ratio fails this
+  // capture loudly instead of being analyzed at the wrong pixels.
+  const devicePixelRatio = await page.evaluate(() => window.devicePixelRatio);
+  expect(
+    devicePixelRatio,
+    `[style-gate] Route "${route.id}" rendered at devicePixelRatio ` +
+      `${devicePixelRatio}, but the style gate analyzes every frame with ` +
+      `--scale-factor 1. Pin deviceScaleFactor: 1 for this capture, or pass ` +
+      `the real ratio to vision-audit in style-gate.yml.`
+  ).toBe(1);
+
+  // Measure what holds and clips each element, then normalize for the
+  // analyzer (see `normalizeSnapshotForAnalyzer`). All other fields pass
+  // through unchanged (the Rust `Element` has no `deny_unknown_fields`).
+  const hierarchy = await measureElementHierarchy(page);
+  const snapshot = normalizeSnapshotForAnalyzer(route, body, hierarchy);
+  // Fixed viewport, fullPage:false (viewport-clipped so height is stable
+  // run-to-run regardless of scroll content).
+  const frame = await page.screenshot({ fullPage: false });
+  assertOnRoute(route, page.url(), "after the frame");
+
+  mkdirSync(SNAPSHOTS_DIR, { recursive: true });
+  mkdirSync(FRAMES_DIR, { recursive: true });
+  writeFileSync(snapshotFile(route.id), snapshot, "utf8");
+  writeFileSync(frameFile(route.id), frame);
+}
+
+const snapshotFile = (id: string) => join(SNAPSHOTS_DIR, `${id}.json`);
+const frameFile = (id: string) => join(FRAMES_DIR, `${id}.png`);
+const failureFile = (id: string) => join(DIAG_DIR, `${id}.failure.txt`);
+
+/** Annotation that tells `afterEach` which route a test captured. */
+const ROUTE_ANNOTATION = "style-gate-route";
+
+/** Start a route's test with none of its files from an earlier run. */
+function beginRoute(route: StyleGateRoute): void {
+  test
+    .info()
+    .annotations.push({ type: ROUTE_ANNOTATION, description: route.id });
+  for (const file of [snapshotFile, frameFile, failureFile]) {
+    rmSync(file(route.id), { force: true });
+  }
+}
+
+// Record why a route has no capture, for the job summary.
+test.afterEach(({}, testInfo) => {
+  const id = testInfo.annotations.find(
+    (a) => a.type === ROUTE_ANNOTATION
+  )?.description;
+  if (!id || testInfo.status === testInfo.expectedStatus) return;
+  const message = testInfo.error?.message ?? `the test ${testInfo.status}`;
+  mkdirSync(DIAG_DIR, { recursive: true });
+  writeFileSync(
+    failureFile(id),
+    firstLine(message.replace(/\u001b\[[0-9;]*m/g, "")).slice(0, 400),
+    "utf8"
+  );
+});
+
 // Gate 2: enable the per-user co-pilot preference once for the whole file via
-// the authed request context (carries this project's storageState). Done in
-// beforeAll so a single PUT covers every route's test.
+// the authed request context (carries this project's storageState).
 //
-// WARMUP (cold-start de-flake): a fresh Next dev server compiles the `(app)`
-// layout + provider tree + each route + the `/api/ui-bridge/control/snapshot`
-// relay-proxy route ON FIRST HIT. Whichever route renders FIRST pays that
-// one-time dev-compile cost ON TOP OF the cold client-side auth round-trip AND
-// the relay-attach handshake. That sum reliably exceeds the 60s per-test budget,
-// so the first route (co-pilot, first in routes.json) flaked to CAPTURE-
-// UNAVAILABLE — the failure-time snapshot showed the SHARED `AuthLoadingShell`
-// ("Loading...") still up at 60s while the warm routes after it captured in
-// ~20s. The prior warmup only waited for the auth shell to clear (and silently
-// swallowed the cold-start failure when it didn't), so it never actually drove
-// the relay to attach — it left the heavy client-auth + relay-attach work to be
-// re-paid cold inside the first per-test budget.
-//
-// This warmup instead runs the FULL readiness dance — navigate -> auth shell
-// clears -> co-pilot ready badge -> RELAY ATTACHES — and BLOCKS on the relay
-// actually attaching, in `beforeAll` where there is no 60s per-test cap (we give
-// the hook a generous timeout below). That forces the cold compile of every
-// module the capture needs (layout, route, AND the relay proxy) plus the client
-// auth + relay handshake to complete ONCE, before any per-test budget starts —
-// so the first real test runs as warm as the others. One mechanism: the same
-// `pollRelayUntilAttached` the capture uses.
-//
-// Best-effort on the OUTCOME: a warmup miss must not fail the suite (the per-
-// route capture + login guard still produce the precise, actionable failure),
-// but we log loudly whether the warmup attached so a regression is diagnosable
-// from the run log rather than silently swallowed.
+// Then open one authed page until its relay attaches, so the first route's test
+// does not also pay for the server's and the backend's first requests. A miss
+// does not fail the suite: each route's own wait reports the precise failure.
+// It is logged either way.
+const WARMUP_ROUTE = { id: "warmup", path: "/prompt-home" } as const;
+
 test.beforeAll(async ({ request, browser }) => {
-  // Generous hook budget: the cold dev-server first-compile of the (app)
-  // layout + co-pilot route + relay proxy, the cold auth round-trip, and the
-  // relay-attach handshake must all fit here ONCE. This is the wall-clock the
-  // prior fixed 45s per-test `waitForAuthedShell` could not afford without
-  // starving the relay poll.
   test.setTimeout(180_000);
 
   // Everything in this hook exists to serve the RELAY lane (gate 2 + the
@@ -828,8 +649,6 @@ test.beforeAll(async ({ request, browser }) => {
   await enableCoPilotPreference(request);
 
   let context: BrowserContext | undefined;
-  let attached = false;
-  let lastStatus = -1;
   try {
     // Inside the try (not above it) so a warmup that cannot even BUILD its
     // context — e.g. `storageState` missing because the `setup` project didn't
@@ -845,40 +664,13 @@ test.beforeAll(async ({ request, browser }) => {
     });
     const page = await context.newPage();
     await seedAuthAndConsentInitScript(page);
-    // Warm the historically-cold path end to end. /co-pilot is first in
-    // routes.json, so warming IT specifically retires the exact path that flaked.
-    await page.goto("/co-pilot", { waitUntil: "domcontentloaded" });
-    await page
-      .waitForLoadState("networkidle", { timeout: 10_000 })
-      .catch(() => undefined);
-    // Long shell wait here (no per-test cap) — pay the cold auth + compile.
-    await waitForAuthedShell(page, 120_000);
-    await waitForCoPilotReady(page, 30_000);
-    // Block until the relay genuinely attaches (compiles the proxy route + runs
-    // the listener handshake). 60s covers the post-mount handshake on a server
-    // that just compiled the route synchronously above.
-    const result = await pollRelayUntilAttached(page, 60_000);
-    attached = result.attached;
-    lastStatus = result.status;
+    await page.goto(WARMUP_ROUTE.path, { waitUntil: "domcontentloaded" });
+    await captureSnapshot(page, WARMUP_ROUTE, 60_000);
+    console.warn(`[style-gate] warmup: ${WARMUP_ROUTE.path} is ready.`);
   } catch (err) {
-    console.warn(
-      `[style-gate] warmup threw before the relay attached: ${String(err)}`
-    );
+    console.warn(`[style-gate] warmup failed: ${String(err)}`);
   } finally {
     await context?.close();
-  }
-
-  if (attached) {
-    console.warn(
-      "[style-gate] warmup: relay attached on /co-pilot — dev server is warm " +
-        "(layout + co-pilot route + relay proxy compiled, auth + handshake done)."
-    );
-  } else {
-    console.warn(
-      `[style-gate] warmup: relay did NOT attach on /co-pilot within budget ` +
-        `(last status ${lastStatus}). The per-route capture will still try and ` +
-        `fail loudly if the cold path can't complete in the per-test budget.`
-    );
   }
 });
 
@@ -944,11 +736,9 @@ test.beforeEach(async ({ page }) => {
 // responsibility — the dev webServer satisfies it.)
 for (const route of AUTHED_ROUTES) {
   test(`capture ${route.id} (${route.path})`, async ({ page }) => {
-    mkdirSync(SNAPSHOTS_DIR, { recursive: true });
-    mkdirSync(FRAMES_DIR, { recursive: true });
-
+    beginRoute(route);
     await page.setViewportSize(VIEWPORT);
-    await navigateAndSettle(page, route);
+    await page.goto(route.path, { waitUntil: "domcontentloaded" });
 
     // Auth/routing diagnostic BEFORE the snapshot — records whether the page
     // landed on the authed surface or bounced to login (to an uploaded
@@ -961,54 +751,9 @@ for (const route of AUTHED_ROUTES) {
     // diagnostic so the diagnostic artifact still records the bounce.
     await assertNotLoginSurface(page, route);
 
-    // Snapshot first (fail loudly if the relay never attached), then frame.
     const body = await captureSnapshot(page, route);
-
-    const elementCount = countElements(body);
-    expect(
-      elementCount,
-      `[style-gate] Route "${route.id}" returned a snapshot with 0 elements — ` +
-        `an empty snapshot is worse than a loud failure. The page (or the ` +
-        `shared sidebar shell — see waitForAppShellSidebar) may not have ` +
-        `finished mounting, or the AutoRegisterProvider registry is empty for ` +
-        `this surface.`
-    ).toBeGreaterThan(0);
-
-    // The workflow analyzes this pair with `--scale-factor 1`
-    // (.github/workflows/style-gate.yml): vision-audit maps every CSS-pixel
-    // bbox onto the frame through that value. Assert the page really rendered
-    // at DPR 1 BEFORE writing either file, so a frame at any other ratio fails
-    // this capture loudly instead of being analyzed at the wrong pixels.
-    const devicePixelRatio = await page.evaluate(() => window.devicePixelRatio);
-    expect(
-      devicePixelRatio,
-      `[style-gate] Route "${route.id}" rendered at devicePixelRatio ` +
-        `${devicePixelRatio}, but the style gate analyzes every frame with ` +
-        `--scale-factor 1. Pin deviceScaleFactor: 1 for this capture, or pass ` +
-        `the real ratio to vision-audit in style-gate.yml.`
-    ).toBe(1);
-
-    // Measure what holds and clips each element, then normalize for the
-    // analyzer (see `normalizeSnapshotForAnalyzer`). All other fields pass
-    // through unchanged (the Rust `Element` has no `deny_unknown_fields`).
-    const hierarchy = await measureElementHierarchy(page);
-    const snapshotToWrite = normalizeSnapshotForAnalyzer(
-      route,
-      body,
-      hierarchy
-    );
-    writeFileSync(
-      join(SNAPSHOTS_DIR, `${route.id}.json`),
-      snapshotToWrite,
-      "utf8"
-    );
-
-    // Deterministic frame: fixed viewport, fullPage:false (viewport-clipped so
-    // height is stable run-to-run regardless of scroll content).
-    await page.screenshot({
-      path: join(FRAMES_DIR, `${route.id}.png`),
-      fullPage: false,
-    });
+    assertOnRoute(route, page.url(), "at the snapshot");
+    await writeCapture(page, route, body);
   });
 }
 
@@ -1088,34 +833,26 @@ function resolveInjectedBundlePath(): string {
 /**
  * Settle tuning handed to the in-page runtime via
  * `window.__uiBridgeInjectedConfig` (the same shape `InjectedTransport`
- * builds). SDK defaults are quiet=500ms / cap=10s; both are raised here.
+ * builds). SDK defaults are quiet=500ms / cap=10s.
  *
- * The QUIET window is the one that matters for a style capture, and 500ms is
- * measurably too tight: on a local probe page whose last control mounted at
- * 900ms, the runtime settled at ~500ms and the snapshot came back with 4 of 5
- * elements — a silently INCOMPLETE capture, which for this gate means a
- * baseline that omits a control and an analyzer that never sees it. 1000ms
- * covers a second hydration burst; the CAP still bounds the total. This is the
- * injected lane's version of the relay lane's whole flake history ("content
- * mounted after we looked" — see `waitForAppShellSidebar`).
+ * 500ms of quiet is too tight: on a local probe page whose last control mounted
+ * at 900ms, the runtime settled at ~500ms and the snapshot held 4 of 5
+ * elements. The cap is a bound, not a wait, and must stay below
+ * `READINESS_BUDGET_MS`, which also covers the wait for the page's registry.
  *
- * The CAP is raised because CI runners are loaded and a Next dev-server route
- * hydrates slower than a static page; it is a bound, not a wait.
- *
- * `expectSelector` is deliberately NOT set: the gate is "any interactive
- * element registered", which is the right generic condition for a style
- * capture (we want whatever the page renders, not one named control).
- *
- * NOTE the deliberate asymmetry with the relay lane: there, readiness is
- * signal-driven (relay attach + sidebar) and `routes.json`'s `settleMs` is
- * unused. Here the SDK's own settle machinery IS the signal, and these are its
- * knobs — a quiet window that RESETS on every re-seed, not a fixed sleep.
+ * `expectSelector` is deliberately NOT set: we want whatever the page renders,
+ * not one named control.
  */
 const INJECTED_SETTLE_QUIET_MS = 1_000;
-const INJECTED_SETTLE_TIMEOUT_MS = 20_000;
+const INJECTED_SETTLE_TIMEOUT_MS = 15_000;
 
-/** Bound on the in-page `ready` / `settled` gates (per route). */
-const INJECTED_READY_TIMEOUT_MS = 30_000;
+/**
+ * A signed-out tab. The empty state is load-bearing: `browser.newContext()`
+ * takes the project's `use` options as defaults, so without it the context
+ * carries the setup project's session, and `/login` forwards a signed-in
+ * visitor to `/admin/coord`.
+ */
+const SIGNED_OUT = { cookies: [], origins: [] };
 
 /** In-page settle state read back from the runtime, for diagnostics + gating. */
 interface InjectedSettleState {
@@ -1167,19 +904,20 @@ async function installInjectedRuntime(
  */
 async function waitForInjectedRuntime(
   page: Page,
-  route: StyleGateRoute
+  route: StyleGateRoute,
+  deadline: Deadline
 ): Promise<InjectedSettleState> {
   try {
     await page.waitForFunction(
       () => window.__uiBridgeInjected?.ready === true,
       undefined,
-      { timeout: INJECTED_READY_TIMEOUT_MS }
+      { timeout: deadline.remaining() }
     );
   } catch (cause) {
     throw new Error(
       `[style-gate] CAPTURE-UNAVAILABLE — route "${route.id}" (${route.path}): ` +
         `the injected UI Bridge runtime never reported ready within ` +
-        `${INJECTED_READY_TIMEOUT_MS}ms. The bundle failed to evaluate (check ` +
+        `${READINESS_BUDGET_MS}ms. The bundle failed to evaluate (check ` +
         `the page console / a Content-Security-Policy that blocks injected ` +
         `script) or the page never reached DOMContentLoaded. Cause: ${String(
           cause
@@ -1191,13 +929,13 @@ async function waitForInjectedRuntime(
     await page.waitForFunction(
       () => window.__uiBridgeInjected?.settled === true,
       undefined,
-      { timeout: INJECTED_READY_TIMEOUT_MS }
+      { timeout: deadline.remaining() }
     );
   } catch (cause) {
     throw new Error(
       `[style-gate] CAPTURE-UNAVAILABLE — route "${route.id}" (${route.path}): ` +
         `the injected runtime never reported settled within ` +
-        `${INJECTED_READY_TIMEOUT_MS}ms (its own hard cap is ` +
+        `${READINESS_BUDGET_MS}ms (its own hard cap is ` +
         `${INJECTED_SETTLE_TIMEOUT_MS}ms, so this means the page realm wedged ` +
         `or was torn down). Cause: ${String(cause)}`
     );
@@ -1226,6 +964,39 @@ async function waitForInjectedRuntime(
   }
 
   return state;
+}
+
+/**
+ * Wait until the app's own registry is the global one, the one a snapshot
+ * reads, and holds a stable, non-zero number of elements. `settled` cannot say
+ * this: it describes the runtime's registry, which the app replaces with an
+ * empty one when React hydrates.
+ */
+async function waitForPageRegistry(
+  page: Page,
+  route: StyleGateRoute,
+  deadline: Deadline
+): Promise<RegistryReading> {
+  return waitForQuietCount({
+    read: () =>
+      page.evaluate<RegistryReading>(() => {
+        type Registry = { getAllElements(): unknown[] };
+        const global = (
+          globalThis as unknown as Record<symbol, Registry | undefined>
+        )[Symbol.for("@qontinui/ui-bridge/globalRegistry")];
+        const provider = (
+          window as unknown as { __UI_BRIDGE__?: { registry?: Registry } }
+        ).__UI_BRIDGE__?.registry;
+        return {
+          pageRegistryIsGlobal: !!global && global === provider,
+          globalCount: global?.getAllElements().length ?? 0,
+          injectedCount: window.__uiBridgeInjected?.elementCount ?? 0,
+        };
+      }),
+    countOf: pageRegistryCount,
+    describe: (reading) => describePageRegistryTimeout(route.id, reading),
+    deadline,
+  });
 }
 
 /**
@@ -1268,6 +1039,7 @@ function recordInjectedDiagnostics(
   route: StyleGateRoute,
   finalUrl: string,
   state: InjectedSettleState,
+  registry: RegistryReading,
   elementCount: number
 ): void {
   try {
@@ -1280,11 +1052,12 @@ function recordInjectedDiagnostics(
           requestedPath: route.path,
           capturePath: "injected",
           finalUrl,
-          redirectedAwayFromRoute: !finalUrl.endsWith(route.path),
+          redirectedAwayFromRoute: !isOnRoute(finalUrl, route.path),
           settled: state.settled,
           settledByTimeout: state.settledByTimeout,
           expectSatisfied: state.expectSatisfied,
           registeredElementCount: state.elementCount,
+          pageRegistryElementCount: registry.globalCount,
           snapshotElementCount: elementCount,
         },
         null,
@@ -1301,10 +1074,9 @@ function recordInjectedDiagnostics(
   }
 }
 
-// One test per public route. Each runs in its OWN browser context created from
-// the worker's `browser` fixture — NOT the project's `page` fixture — so it
-// inherits none of the project's `storageState`. That is the point: the capture
-// must prove an UNAUTHENTICATED visitor's view of the surface. Consequently the
+// One test per public route. Each runs in its OWN browser context, signed out
+// (`SIGNED_OUT`), NOT the project's `page` fixture. That is the point: the
+// capture must prove an UNAUTHENTICATED visitor's view of the surface. The
 // file-level `beforeEach` (which seeds `is_authenticated` + relay consent onto
 // the fixture page) cannot reach this context, and `assertNotLoginSurface` is
 // deliberately NOT called — on a public route the login surface is the subject,
@@ -1313,69 +1085,40 @@ for (const route of PUBLIC_ROUTES) {
   test(`capture ${route.id} (${route.path}) [public/injected]`, async ({
     browser,
   }) => {
-    mkdirSync(SNAPSHOTS_DIR, { recursive: true });
-    mkdirSync(FRAMES_DIR, { recursive: true });
-
+    beginRoute(route);
     const bundlePath = resolveInjectedBundlePath();
-    // No storageState => no cookies, no localStorage, no session. A genuinely
-    // signed-out tab.
-    const context = await browser.newContext({ viewport: VIEWPORT });
+    const context = await browser.newContext({
+      viewport: VIEWPORT,
+      storageState: SIGNED_OUT,
+    });
     try {
       await installInjectedRuntime(context, bundlePath);
       await installClipMeasurer(context);
       const page = await context.newPage();
 
       await page.goto(route.path, { waitUntil: "domcontentloaded" });
-      // Best-effort networkidle for parity with the relay lane; Next dev mode
-      // keeps an HMR socket open, so it may never fire. The authoritative
-      // readiness signal is the runtime's own settle gate below.
-      await page
-        .waitForLoadState("networkidle", { timeout: 5_000 })
-        .catch(() => undefined);
-
-      const state = await waitForInjectedRuntime(page, route);
+      const deadline = new Deadline(READINESS_BUDGET_MS);
+      const state = await waitForInjectedRuntime(page, route, deadline);
+      const registry = await waitForPageRegistry(page, route, deadline);
+      assertOnRoute(route, page.url(), "at the snapshot");
       const body = await captureInjectedSnapshot(page, route);
 
       const elementCount = countElements(body);
-      recordInjectedDiagnostics(route, page.url(), state, elementCount);
+      recordInjectedDiagnostics(
+        route,
+        page.url(),
+        state,
+        registry,
+        elementCount
+      );
       expect(
         elementCount,
         `[style-gate] Route "${route.id}" returned a snapshot with 0 elements ` +
-          `via the injected runtime — an empty snapshot is worse than a loud ` +
-          `failure. The runtime registered ${state.elementCount} element(s) at ` +
-          `settle, so either the page is genuinely empty or the registry was ` +
-          `torn down between settle and the snapshot read.`
+          `via the injected runtime, although the page's registry held ` +
+          `${registry.globalCount} just before the read.`
       ).toBeGreaterThan(0);
 
-      // The workflow analyzes this pair with `--scale-factor 1`
-      // (.github/workflows/style-gate.yml): vision-audit maps every CSS-pixel
-      // bbox onto the frame through that value. Assert the page really rendered
-      // at DPR 1 BEFORE writing either file, so a frame at any other ratio fails
-      // this capture loudly instead of being analyzed at the wrong pixels.
-      const devicePixelRatio = await page.evaluate(
-        () => window.devicePixelRatio
-      );
-      expect(
-        devicePixelRatio,
-        `[style-gate] Route "${route.id}" rendered at devicePixelRatio ` +
-          `${devicePixelRatio}, but the style gate analyzes every frame with ` +
-          `--scale-factor 1. Pin deviceScaleFactor: 1 for this capture, or pass ` +
-          `the real ratio to vision-audit in style-gate.yml.`
-      ).toBe(1);
-
-      // IDENTICAL normalization to the relay lane — same functions, same order.
-      // The analyzer must not be able to tell which lane produced a snapshot.
-      const hierarchy = await measureElementHierarchy(page);
-      writeFileSync(
-        join(SNAPSHOTS_DIR, `${route.id}.json`),
-        normalizeSnapshotForAnalyzer(route, body, hierarchy),
-        "utf8"
-      );
-
-      await page.screenshot({
-        path: join(FRAMES_DIR, `${route.id}.png`),
-        fullPage: false,
-      });
+      await writeCapture(page, route, body);
     } finally {
       await context.close();
     }
