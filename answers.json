@@ -35,6 +35,38 @@
    "lane_kept": "yes",
    "test": "backend/tests/test_upload_image_decode.py::test_a_mode_png_cannot_store_is_converted and backend/tests/test_upload_image_decode.py::test_save_png_clips_a_32_bit_image_to_16_bits; the docstring has no test"
   },
+  "90145136c1123cd9": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "791f88c1adf0e098": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "6c4202e67e897f47": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "2dae8f593d17d2a0": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
   "30db962d9d853bb8": {
    "verdict": "accept",
    "landed_needs": "ImageCms is imported for the ICC profile tests.",
