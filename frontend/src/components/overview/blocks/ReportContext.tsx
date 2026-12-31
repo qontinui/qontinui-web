@@ -435,6 +435,20 @@ export function ReportProvider({
     [views]
   );
   const { get: getOwn, request: requestOwn, retry: retryOwn } = own;
+  // A block asks again whenever `request` changes, so it changes only with
+  // what decides who reads a slug, never because a load landed: a read that
+  // fails lands too, and would be asked for again without end. A slug holds no
+  // space, so the joined list names the held reports exactly.
+  const knownSlugs = [...known.keys()].join(" ");
+  const ownedSlug = owned?.slug;
+  const requestOther = enclosing ? enclosing.request : requestOwn;
+  const request = useCallback(
+    (slug: string) => {
+      const held = slug === ownedSlug || knownSlugs.split(" ").includes(slug);
+      if (!held && fetchOthers) requestOther(slug);
+    },
+    [knownSlugs, ownedSlug, fetchOthers, requestOther]
+  );
   const source = useMemo<ReportSource>(
     () => ({
       get: (slug) => {
@@ -445,18 +459,14 @@ export function ReportProvider({
         if (enclosing) return enclosing.get(slug);
         return getOwn(slug);
       },
-      request: (slug) => {
-        if (known.has(slug) || owned?.slug === slug || !fetchOthers) return;
-        if (enclosing) enclosing.request(slug);
-        else requestOwn(slug);
-      },
+      request,
       retry: (slug) => {
         if (owned?.slug === slug) return owned.retry();
         if (known.has(slug) || !fetchOthers) return Promise.resolve();
         return enclosing ? enclosing.retry(slug) : retryOwn(slug);
       },
     }),
-    [known, owned, fetchOthers, enclosing, getOwn, requestOwn, retryOwn]
+    [known, owned, fetchOthers, enclosing, getOwn, request, retryOwn]
   );
   const binding =
     bound !== undefined

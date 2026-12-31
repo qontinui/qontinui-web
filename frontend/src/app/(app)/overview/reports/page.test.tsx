@@ -228,6 +228,28 @@ describe("the Reports list", () => {
   });
 });
 
+describe("the Reports list, at the server's limit", () => {
+  const many = (length: number) =>
+    Array.from({ length }, (_, i) =>
+      reportRead({ id: `r${i}`, slug: `r${i}`, title: `Report ${i}` })
+    );
+
+  it("says later reports are not shown once the list is as long as the server allows", async () => {
+    serve({ reports: listOf(many(500)), stops: listOf([]) });
+    render(<ReportsPage />);
+    expect(
+      await screen.findByText(/This list stops at 500 reports/)
+    ).toBeTruthy();
+  });
+
+  it("says nothing of a limit for a shorter list", async () => {
+    serve({ reports: listOf(many(3)), stops: listOf([]) });
+    render(<ReportsPage />);
+    expect(await screen.findByText("Report 2")).toBeTruthy();
+    expect(screen.queryByText(/This list stops at/)).toBeNull();
+  });
+});
+
 describe("the Reports list, stops withheld from the reader", () => {
   it("says withheld stops are not available, never a count or no stops", async () => {
     serve({

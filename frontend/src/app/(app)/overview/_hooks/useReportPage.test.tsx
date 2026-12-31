@@ -3,7 +3,7 @@ import {
   renderHook,
   waitFor,
 } from "@/components/overview/__fixtures__/renderInTeamView";
-import { createElement, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ fetchReportView: vi.fn() }));
@@ -54,12 +54,11 @@ describe("useReportView", () => {
     const late = pending();
     api.fetchReportView.mockReturnValueOnce(late.answer);
     let project = "b";
-    const wrapper = ({ children }: { children: ReactNode }) =>
-      createElement(
-        OverviewViewProvider,
-        { view: clientView(project), children },
-        children
-      );
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <OverviewViewProvider view={clientView(project)}>
+        {children}
+      </OverviewViewProvider>
+    );
     const { result, rerender } = renderHook(
       ({ hold }) => useReportView("r1", { hold, refreshKey: 1 }),
       { wrapper, initialProps: { hold: false } }
