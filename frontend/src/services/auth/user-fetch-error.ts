@@ -6,6 +6,14 @@ export const SIGN_IN_UNCHECKED_MESSAGE =
 export const SIGN_IN_REFUSED_MESSAGE =
   "Your sign-in was not accepted. Please try again.";
 
+/**
+ * Whether an error body says the backend could not check the sign-in (its
+ * Cognito keys were unreadable), as opposed to any other 503.
+ */
+export function isSignInUncheckedBody(body: string): boolean {
+  return body.includes("cognito_sign_in_unavailable");
+}
+
 /** Longest wait a `Retry-After` can ask the boot gate for. */
 const MAX_RETRY_AFTER_MS = 30_000;
 

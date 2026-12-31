@@ -26,7 +26,6 @@ import { RequireProject } from "@/components/require-project";
 export default function MarketplacePage() {
   const router = useRouter();
   const [searchFilters, setSearchFilters] = useState<SearchFilters>({
-    sort_by: "popular",
     page: 1,
     limit: 20,
   });

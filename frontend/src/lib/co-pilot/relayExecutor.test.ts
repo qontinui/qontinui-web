@@ -18,7 +18,7 @@ vi.mock("@/services/service-factory", () => ({
   httpClient: { fetch: (...args: unknown[]) => fetchMock(...args) },
 }));
 
-import { resolveTabTarget } from "./relayExecutor";
+import { dispatchStep, resolveTabTarget } from "./relayExecutor";
 
 /** A successful `GET /tabs` envelope carrying the given tab descriptors. */
 function tabsOk(tabs: unknown[]) {
@@ -43,7 +43,9 @@ afterEach(() => {
 describe("resolveTabTarget", () => {
   it("uses the cached id when it is present in the live tab list", async () => {
     window.sessionStorage.setItem("__uiBridge_tabId", "tab-A");
-    fetchMock.mockResolvedValue(tabsOk([{ tabId: "tab-A" }, { tabId: "tab-B" }]));
+    fetchMock.mockResolvedValue(
+      tabsOk([{ tabId: "tab-A" }, { tabId: "tab-B" }])
+    );
     expect(await resolveTabTarget()).toEqual({
       targetTabId: "tab-A",
       hasConnectedTab: true,
@@ -102,6 +104,26 @@ describe("resolveTabTarget", () => {
     expect(await resolveTabTarget()).toEqual({
       targetTabId: "tab-A",
       hasConnectedTab: true,
+    });
+  });
+});
+
+describe("dispatchStep on a relay that could not check the session token", () => {
+  it("says so, not that no browser tab is connected", async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 503,
+      json: async () => ({ success: false, code: "UPSTREAM_UNAVAILABLE" }),
+    });
+
+    const result = await dispatchStep(
+      { type: "action", instruction: "click save", explanation: "e" },
+      "tab-1"
+    );
+
+    expect(result).toMatchObject({
+      ok: false,
+      reason: "We could not check your sign-in. Try again in a few seconds.",
     });
   });
 });

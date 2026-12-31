@@ -6,7 +6,8 @@
  *
  * A read-only terminal-style pane: replays the warm-tier scrollback for
  * the selected output stream (`pty` by default, toggleable to
- * `transcript`), then follows the session's SSE events stream
+ * `transcript`; a closed session with no warm rows reads the cold
+ * archive instead), then follows the session's SSE events stream
  * (`GET /api/v1/operations/sessions/:id/events`), appending live
  * `output_chunk` frames whose `stream` matches the selection. De-dupe
  * between the warm bootstrap and the live tail is keyed on
@@ -60,6 +61,7 @@ export function LiveTailPane({ sessionId, sessionClosed }: LiveTailPaneProps) {
   const [text, setText] = useState("");
   const [truncated, setTruncated] = useState(false);
   const [corruptChunks, setCorruptChunks] = useState(0);
+  const [historyUnread, setHistoryUnread] = useState(false);
 
   const scrollRef = useRef<HTMLPreElement | null>(null);
   // Auto-scroll stays engaged while the reader is at (or near) the
@@ -76,6 +78,7 @@ export function LiveTailPane({ sessionId, sessionClosed }: LiveTailPaneProps) {
     setText("");
     setTruncated(false);
     setCorruptChunks(0);
+    setHistoryUnread(false);
     stickyRef.current = true;
 
     const seenOffsets = new Set<number>();
@@ -146,7 +149,23 @@ export function LiveTailPane({ sessionId, sessionClosed }: LiveTailPaneProps) {
           signal: ctrl.signal,
         });
         if (cancelled) return;
-        const ordered = [...history.chunks].sort(
+        let chunks = history.chunks;
+        // Coord sweeps a closed session's warm rows once they are archived,
+        // so the archive is then the only copy (as in OutputPane).
+        if (sessionClosed && chunks.length === 0) {
+          // A failed read is said as such: it is not "no output".
+          const archive = await getSessionOutput(sessionId, {
+            tier: "cold",
+            stream,
+            signal: ctrl.signal,
+          }).catch(() => {
+            if (!cancelled) setHistoryUnread(true);
+            return null;
+          });
+          if (cancelled) return;
+          chunks = archive?.chunks ?? [];
+        }
+        const ordered = [...chunks].sort(
           (a, b) => a.chunk_offset - b.chunk_offset
         );
         for (const chunk of ordered) {
@@ -172,6 +191,7 @@ export function LiveTailPane({ sessionId, sessionClosed }: LiveTailPaneProps) {
         }
         // History unavailable (older coord, transient error) — keep
         // live-tailing; a live chunk promotes the status back.
+        setHistoryUnread(true);
         setStatus("unavailable");
       } finally {
         // Whatever the bootstrap outcome, release the buffered live
@@ -222,7 +242,7 @@ export function LiveTailPane({ sessionId, sessionClosed }: LiveTailPaneProps) {
       ctrl.abort();
       unsubscribe();
     };
-  }, [sessionId, stream]);
+  }, [sessionId, stream, sessionClosed]);
 
   // Auto-scroll to the bottom on new content while sticky.
   useEffect(() => {
@@ -310,9 +330,11 @@ export function LiveTailPane({ sessionId, sessionClosed }: LiveTailPaneProps) {
             data-testid="twin-session-live-tail-body"
           >
             {text ||
-              (status === "ended"
-                ? "No output was streamed on this stream."
-                : "No output yet — live chunks will appear here as the session emits them.")}
+              (historyUnread && (sessionClosed || status === "ended")
+                ? "This session's earlier output could not be read."
+                : status === "ended"
+                  ? "No output was streamed on this stream."
+                  : "No output yet — live chunks will appear here as the session emits them.")}
           </pre>
           {status === "ended" && (
             <p className="text-[11px] text-muted-foreground">
