@@ -131,7 +131,7 @@ class RunnerWebSocketManager:
         # each operation, the check and the teardown become one step. Never
         # pruned: bounded by the number of distinct devices this process saw.
         self._registration_locks: dict[str, asyncio.Lock] = {}
-        # Read and written only under the runner's registration lock.
+        # Written only under the runner's registration lock.
         self._registrations: dict[str, _Registration] = {}
 
         logger.info("runner_websocket_manager_initialized")
@@ -895,7 +895,12 @@ class RunnerWebSocketManager:
         return await self._state_repo.get_all_connected_ids()
 
     async def refresh_ttl(self, runner_id: UUID | str) -> bool:
-        return await self._state_repo.refresh_ttl(_rid(runner_id))
+        """Renew the runner's presence; ``False`` if its keys are gone."""
+        rid = _rid(runner_id)
+        if registration := self._registrations.get(rid):
+            # Added again, not only renewed: the set can exist without this runner.
+            await self._save_user_runner_mapping(registration.user_id, rid)
+        return await self._state_repo.refresh_ttl(rid)
 
     # ========================================================================
     # Status publishing
