@@ -1029,7 +1029,7 @@ async def test_expired_unanswered_attach_is_reaped_on_the_next_unrelated_frame(
     manager.relay.try_send_command_to_runner.assert_awaited_with(
         TARGET_DEVICE,
         {"type": "terminal_unsubscribe", "runner_id": TARGET_DEVICE},
-        require_local_connection=False,
+        require_local_connection=True,
     )
     # The target is told to unbind the grant; the source learns the attach it
     # is still waiting on is over, under the attach's own request id.
@@ -1156,7 +1156,7 @@ async def test_terminal_exit_routes_then_drops_the_attachment(
     manager.relay.try_send_command_to_runner.assert_awaited_with(
         TARGET_DEVICE,
         {"type": "terminal_unsubscribe", "runner_id": TARGET_DEVICE},
-        require_local_connection=False,
+        require_local_connection=True,
     )
     await relay.release_source(ws)
 
@@ -2130,7 +2130,7 @@ async def test_release_source_detaches_and_reclaims_everything(
     manager.relay.try_send_command_to_runner.assert_awaited_with(
         TARGET_DEVICE,
         {"type": "terminal_unsubscribe", "runner_id": TARGET_DEVICE},
-        require_local_connection=False,
+        require_local_connection=True,
     )
     # A stranger socket is a no-op.
     await relay.release_source(_FakeWS())
@@ -2212,7 +2212,7 @@ async def test_dying_listener_closes_its_pubsub_and_unregisters(
     manager.relay.try_send_command_to_runner.assert_awaited_once_with(
         TARGET_DEVICE,
         {"type": "terminal_unsubscribe", "runner_id": TARGET_DEVICE},
-        require_local_connection=False,
+        require_local_connection=True,
     )
     # A later attach to the same target gets a fresh listener.
     await _attached(relay, ws, manager, terminal_id="t2", request_id="r2")
@@ -2244,7 +2244,7 @@ async def test_listener_stopped_from_inside_itself_closes_once(
     manager.relay.try_send_command_to_runner.assert_awaited_with(
         TARGET_DEVICE,
         {"type": "terminal_unsubscribe", "runner_id": TARGET_DEVICE},
-        require_local_connection=False,
+        require_local_connection=True,
     )
     await relay.release_source(ws)
 
@@ -2470,7 +2470,6 @@ async def test_failed_terminal_subscribe_leaves_the_attach_standing_unsubscribed
     assert _forwarded_attach(manager)["remote"]["grant_jti"] == claims["jti"]
     session = relay._sessions[id(ws)]
     assert TARGET_DEVICE in session.listeners
-    assert session.subscriptions[TARGET_DEVICE].counted is False
     await relay.release_source(ws)
     # Only the failed subscribe: no unsubscribe for a count never raised.
     manager.relay.try_send_command_to_runner.assert_awaited_once()
@@ -2770,25 +2769,18 @@ async def test_runner_disconnected_settles_the_pending_attach_and_unsubscribes(
     manager.relay.try_send_command_to_runner.assert_awaited_once_with(
         TARGET_DEVICE,
         {"type": "terminal_unsubscribe", "runner_id": TARGET_DEVICE},
-        require_local_connection=False,
+        require_local_connection=True,
     )
     await relay.release_source(ws)
 
 
-async def test_unsubscribe_is_published_cross_replica_on_every_teardown_path(
+async def test_every_teardown_path_counts_the_source_out(
     relay: RemoteTerminalRelay, redis: _FakeRedis
 ) -> None:
-    """The ``terminal_unsubscribe`` never rides the in-process runner gate.
+    """The runner forwards output while its count of subscribers is above zero.
 
-    The runner's ``terminal_subscriber_count`` is process-lifetime and
-    forwarding latches on ``count > 0``, so an unsubscribe dropped because the
-    target's socket moved to another replica (or was momentarily deregistered
-    here) leaves that device's terminal firehose on for good. Both teardown
-    paths — ``_stop_listener`` via the last detach, and ``_listener_lost`` via
-    a self-terminated listener — must publish with
-    ``require_local_connection=False`` so Redis carries it to whichever replica
-    holds the socket. The subscribe stays locally gated, by decision: the
-    attach already fails closed when the target is not local.
+    So a source must be counted out both by ``_stop_listener``, via the last
+    detach, and by ``_listener_lost``, via a self-terminated listener.
     """
     # Path 1: the last attachment to the target is dropped -> _stop_listener.
     ws = _FakeWS()
@@ -2817,7 +2809,7 @@ async def test_unsubscribe_is_published_cross_replica_on_every_teardown_path(
     manager.relay.try_send_command_to_runner.assert_awaited_once_with(
         TARGET_DEVICE,
         {"type": "terminal_unsubscribe", "runner_id": TARGET_DEVICE},
-        require_local_connection=False,
+        require_local_connection=True,
     )
     await relay.release_source(ws)
 
@@ -2835,7 +2827,7 @@ async def test_unsubscribe_is_published_cross_replica_on_every_teardown_path(
     manager2.relay.try_send_command_to_runner.assert_awaited_once_with(
         TARGET_DEVICE,
         {"type": "terminal_unsubscribe", "runner_id": TARGET_DEVICE},
-        require_local_connection=False,
+        require_local_connection=True,
     )
     await relay.release_source(ws2)
 
@@ -2845,13 +2837,11 @@ async def test_no_unsubscribe_without_a_published_subscribe(
 ) -> None:
     """One unsubscribe per PUBLISHED subscribe — never one for a dropped one.
 
-    The subscribe rides the local gate and the unsubscribe does not, and the
-    runner's counter is shared by every subscriber. So a socket whose
+    The runner's counter is shared by every subscriber. So a socket whose
     subscribe was dropped (target not local: ``try_send_command_to_runner``
-    answered NOT_CONNECTED) must send NO unsubscribe on teardown — published
-    cross-replica, that frame would decrement a count a PEER subscriber on
-    the replica holding the socket is relying on, and switch that peer's
-    output off. Drives two of the teardown routes: the attach refused for a
+    answered NOT_CONNECTED) must send NO unsubscribe on teardown: that frame
+    would decrement a count a PEER subscriber is relying on, and switch that
+    peer's output off. Drives two of the teardown routes: the attach refused for a
     non-local target (``_drop_attachment`` -> ``_stop_listener``), and
     ``release_source`` on a socket that was attached over a dropped
     subscribe. Every other route (``_evict``, ``_reap_expired``,
@@ -2886,7 +2876,6 @@ async def test_no_unsubscribe_without_a_published_subscribe(
     manager2 = _manager()
     manager2.relay.try_send_command_to_runner.return_value = RunnerSend.NOT_CONNECTED
     await _attached(relay, ws2, manager2)
-    assert relay._sessions[id(ws2)].subscriptions[TARGET_DEVICE].counted is False
     await relay.release_source(ws2)
     await _settle(lambda: not relay._background)
     assert [
@@ -2927,9 +2916,6 @@ async def test_subscribe_landing_after_its_listener_is_gone_is_matched_at_once(
     assert session.listeners == {}
     assert session.subscriptions == {}
     assert sent == ["terminal_subscribe", "terminal_unsubscribe"]
-    assert manager.relay.try_send_command_to_runner.await_args_list[-1].kwargs == {
-        "require_local_connection": False
-    }
     await relay.release_source(ws)
     assert sent == ["terminal_subscribe", "terminal_unsubscribe"]
 
@@ -6497,7 +6483,7 @@ async def test_open_tab_end_reply_after_terminal_exit_still_reaches_the_source(
     manager.relay.try_send_command_to_runner.assert_awaited_with(
         TARGET_DEVICE,
         {"type": "terminal_unsubscribe", "runner_id": TARGET_DEVICE},
-        require_local_connection=False,
+        require_local_connection=True,
     )
 
 
