@@ -23,6 +23,7 @@ import { formatRelativeTime } from "@/lib/time-utils";
 import { useOverviewProject } from "../_hooks/useOverviewProject";
 import { NOT_SHARED } from "../_hooks/useReportPage";
 import {
+  REPORT_LIST_LIMIT,
   reportHref,
   STOP_LIST_LIMIT,
   summariseStops,
@@ -176,6 +177,16 @@ export default function ReportsPage() {
             </li>
           ))}
         </ul>
+      )}
+      {list.state === "ready" && list.items.length >= REPORT_LIST_LIMIT && (
+        <p
+          className="text-sm text-muted-foreground"
+          role="status"
+          data-ui-bridge-id="overview.reports.cut-off"
+        >
+          This list stops at {REPORT_LIST_LIMIT} reports, in order of title. Any
+          later ones are not shown.
+        </p>
       )}
     </div>
   );
