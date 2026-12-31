@@ -148,16 +148,20 @@ describe("middleware — the size of a proxied request", () => {
   });
 
   // Next.js leaves its copy open when the client disconnects mid-upload.
-  it("stops reading a chunked body when the request is aborted", async () => {
-    const client = new AbortController();
-    const unending = new ReadableStream<Uint8Array>({
-      start: (controller) => controller.enqueue(new Uint8Array(1)),
-    });
-    const pending = chunked(unending, client.signal);
-    client.abort();
+  it.each(["while it is read", "before it is read"])(
+    "stops reading a chunked body when the request is aborted %s",
+    async (when) => {
+      const client = new AbortController();
+      if (when === "before it is read") client.abort();
+      const unending = new ReadableStream<Uint8Array>({
+        start: (controller) => controller.enqueue(new Uint8Array(1)),
+      });
+      const pending = chunked(unending, client.signal);
+      client.abort();
 
-    await expect(pending).resolves.toBeDefined();
-  });
+      await expect(pending).resolves.toBeDefined();
+    }
+  );
 });
 
 describe("middleware — a qontinui-studio preview load", () => {

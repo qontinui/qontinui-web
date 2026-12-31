@@ -40,7 +40,9 @@ async function isBodyTooLarge(request: NextRequest): Promise<boolean> {
   const reader = request.body.getReader();
   // Next.js never ends this copy when the client goes away mid-upload, so the
   // read would wait forever. Cancelling ends it; Next.js then fails the request.
-  request.signal.addEventListener("abort", () => void reader.cancel());
+  // An abort that happened before this line fires no event.
+  if (request.signal.aborted) void reader.cancel();
+  else request.signal.addEventListener("abort", () => void reader.cancel());
   let bytes = 0;
   for (;;) {
     const { done, value } = await reader.read();
