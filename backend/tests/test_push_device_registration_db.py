@@ -162,9 +162,16 @@ async def test_two_concurrent_registrations_of_one_token_both_succeed(
     assert (row.user_id, row.platform, row.device_name) == (users[1].id, "ios", "two")
     logged = lines.getvalue()
     assert logged.count("push_device_registered") == 2
-    # The second registration took over the first one's row.
-    plain = re.sub(r"\x1b\[[0-9;]*m", "", logged)
-    assert re.findall(r"created\W+(true|false)", plain, re.I) == ["True", "False"]
+    # The second registration took over the first one's row. Each logs after its
+    # own commit, so either line can come first: pair them by user.
+    created = {
+        str(user.id): match[1].lower()
+        for line in re.sub(r"\x1b\[[0-9;]*m", "", logged).splitlines()
+        for user in users
+        if str(user.id) in line
+        and (match := re.search(r"created\W+(true|false)", line, re.I))
+    }
+    assert created == {str(users[0].id): "true", str(users[1].id): "false"}
     assert token not in logged
 
 

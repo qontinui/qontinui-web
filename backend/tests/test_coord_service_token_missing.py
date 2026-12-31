@@ -186,6 +186,18 @@ def test_the_exchange_names_a_coord_that_stalls_after_the_token(
     resp = _exchange(client)
     assert resp.status_code == status
     assert resp.headers["Retry-After"] == "10"
+    body = resp.json()
+    if status == 504:
+        assert body["error"] == "GATEWAY_TIMEOUT"
+        assert body["message"] == "Coord did not respond in time. Retry shortly."
+    else:
+        assert body["message"] == "Coord unreachable."
+        refusal = body["refusal"]
+        assert refusal["code"] == "upstream_unavailable"
+        assert refusal["next_action"] == {"kind": "retry_later", "retry_after_s": 10}
+        assert (
+            refusal["discriminator"] == "machine_credential_exchange_coord_unreachable"
+        )
     mint.assert_not_awaited()
 
 
