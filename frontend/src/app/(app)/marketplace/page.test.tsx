@@ -12,6 +12,7 @@ import MarketplacePage from "./page";
 const uninstall = vi.fn();
 let uninstallError: Error | null = null;
 let uninstallPending = false;
+let installedFailed = false;
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -36,18 +37,21 @@ vi.mock("@/hooks/useCodePackages", () => ({
   usePackages: () => ({ data: undefined, isLoading: false }),
   usePopularPackages: () => ({ data: [], isLoading: false }),
   useInstalledPackages: () => ({
-    data: [
-      {
-        package_id: "7",
-        package: {
-          id: "7",
-          slug: "data-extractor",
-          name: "Data Extractor",
-          description: "Extracts data",
-          tags: [],
-        },
-      },
-    ],
+    isError: installedFailed,
+    data: installedFailed
+      ? undefined
+      : [
+          {
+            package_id: "7",
+            package: {
+              id: "7",
+              slug: "data-extractor",
+              name: "Data Extractor",
+              description: "Extracts data",
+              tags: [],
+            },
+          },
+        ],
     isLoading: false,
   }),
   useInstallPackage: () => ({ mutateAsync: vi.fn(), error: null }),
@@ -72,6 +76,7 @@ describe("uninstalling from the Installed tab", () => {
     uninstall.mockReset();
     uninstallError = null;
     uninstallPending = false;
+    installedFailed = false;
   });
 
   it("asks first, then removes the package from the listed project", async () => {
@@ -111,5 +116,17 @@ describe("uninstalling from the Installed tab", () => {
     await user.keyboard("{Escape}");
 
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it("does not call a list that failed to load empty", async () => {
+    installedFailed = true;
+    const user = userEvent.setup();
+    render(<MarketplacePage />);
+    await user.click(screen.getByRole("tab", { name: /installed/i }));
+
+    expect(
+      screen.getByText("Couldn't load installed packages")
+    ).toBeInTheDocument();
+    expect(screen.queryByText("No installed packages")).toBeNull();
   });
 });

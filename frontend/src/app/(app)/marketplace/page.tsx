@@ -76,11 +76,15 @@ function Marketplace() {
   const { projectId: contextProjectId } = useAutomation();
   const searchParams = useSearchParams();
   const selectedProjectId = contextProjectId || searchParams?.get("project");
-  // The first project stands in only when none is selected (imported data).
+  // The first project stands in when the selected one is not in the list
+  // (none selected, or imported data).
   const installedProject =
     projects?.find((p) => p.id === selectedProjectId) ?? projects?.[0];
-  const { data: installedPackages, isLoading: isLoadingInstalled } =
-    useInstalledPackages(installedProject?.id || "", !!installedProject?.id);
+  const {
+    data: installedPackages,
+    isLoading: isLoadingInstalled,
+    isError: installedFailed,
+  } = useInstalledPackages(installedProject?.id || "", !!installedProject?.id);
 
   // Mutations
   const installPackageMutation = useInstallPackage();
@@ -264,10 +268,17 @@ function Marketplace() {
                 isLoading={isLoading}
                 onInstall={handleInstallClick}
                 onUninstall={handleUninstallClick}
-                emptyState={{
-                  title: "No installed packages",
-                  hint: `Nothing is installed in ${installedProject?.name ?? "this project"}.`,
-                }}
+                emptyState={
+                  installedFailed
+                    ? {
+                        title: "Couldn't load installed packages",
+                        hint: `The list for ${installedProject?.name ?? "this project"} could not be read.`,
+                      }
+                    : {
+                        title: "No installed packages",
+                        hint: `Nothing is installed in ${installedProject?.name ?? "this project"}.`,
+                      }
+                }
                 onViewDetails={handleViewDetails}
                 isPackageInstalled={isPackageInstalled}
               />
