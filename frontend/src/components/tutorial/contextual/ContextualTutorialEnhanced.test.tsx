@@ -35,7 +35,13 @@ function gatedTutorial(complete?: () => Promise<void>) {
     mode: "contextual",
     steps: [
       { id: "plain", title: "Plain", content: "" },
-      { id: "gated", title: "Gated", content: "", validation, complete },
+      {
+        id: "gated",
+        title: "Gated",
+        content: "",
+        validation: { ...validation },
+        complete,
+      },
       { id: "last", title: "Last", content: "", validation, complete },
     ],
   } as unknown as Tutorial;
@@ -130,6 +136,23 @@ describe("ContextualTutorialEnhanced", () => {
 
       expect(store().currentStepIndex).toBe(0);
       expect(complete).not.toHaveBeenCalled();
+    });
+
+    it("advances once when two presses get the same answer", async () => {
+      const condition = deferred<boolean>();
+      registerTutorialCondition(CONDITION, () => condition.promise);
+      const tutorial = gatedTutorial();
+      // Only a required condition is checked a second time, by the store.
+      tutorial.steps[1]!.validation!.optional = true;
+      openAt(tutorial, 1);
+      render(<ContextualTutorialEnhanced />);
+
+      await pressNext();
+      await pressNext();
+      await act(async () => condition.resolve(true));
+
+      expect(store().currentStepIndex).toBe(2);
+      expect(store().completedTutorials).toEqual([]);
     });
 
     it("does not show a late answer on the step the user went to", async () => {
@@ -230,6 +253,18 @@ describe("ContextualTutorialEnhanced", () => {
       await act(async () => callback.resolve());
 
       expect(store().currentTutorial).toBe(other);
+      expect(store().completedTutorials).toEqual([]);
+      expect(onComplete).not.toHaveBeenCalled();
+    });
+
+    it("does not complete a tutorial its parent unmounted", async () => {
+      const { callback, onComplete, view } = await finishLastStepThen(
+        () => {},
+        { isActive: true }
+      );
+      view.unmount();
+      await act(async () => callback.resolve());
+
       expect(store().completedTutorials).toEqual([]);
       expect(onComplete).not.toHaveBeenCalled();
     });
