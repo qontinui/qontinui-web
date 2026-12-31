@@ -36,7 +36,7 @@ def events(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     """What the project's open editors are sent."""
     sent: list[dict[str, Any]] = []
 
-    async def record(_project_id: Any, event: dict[str, Any], **_: Any) -> None:
+    def record(_project_id: Any, event: dict[str, Any]) -> None:
         sent.append(event)
 
     monkeypatch.setattr(sync_broadcast, "broadcast", record)
@@ -157,7 +157,18 @@ async def test_an_import_into_a_locked_project_answers_409(api: ProjectApi) -> N
 async def test_a_release_frees_the_project_and_names_its_version(
     api: ProjectApi, events: list[dict[str, Any]]
 ) -> None:
-    lock_id = (await _acquire(api)).json()["lock_id"]
+    taken = (await _acquire(api)).json()
+    lock_id = taken["lock_id"]
+    (stored,) = await _locks(api)
+    assert events == [
+        {
+            "type": "LOCK_ACQUIRED",
+            "lockId": lock_id,
+            "operation": "bulk_update",
+            "userId": str(api.user.id),
+            "expiresAt": stored.expires_at.isoformat(),
+        }
+    ]
     await api.save({"by": "someone"})
     released = await _release(api, lock_id)
     assert (released.status_code, released.json()["new_version"]) == (200, 2)

@@ -5,8 +5,9 @@ Provides real-time sync coordination between frontend clients and backend operat
 Broadcasts lock acquisition/release events and version updates.
 """
 
+import asyncio
 from datetime import UTC, datetime
-from typing import cast
+from typing import Any, cast
 from uuid import UUID
 
 import structlog
@@ -15,10 +16,8 @@ from fastapi import (
     Depends,
     HTTPException,
     WebSocket,
-    WebSocketDisconnect,
     status,
 )
-from qontinui_schemas.common import utc_now
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,6 +31,7 @@ from app.api.deps import (
 from app.crud.project import get_project
 from app.db.session import AsyncSessionLocal
 from app.models.organization import PermissionLevel
+from app.models.project import Project
 from app.models.sync_lock import SyncLock
 from app.models.user import User
 from app.schemas.sync_lock import (
@@ -42,38 +42,121 @@ from app.schemas.sync_lock import (
 )
 from app.services import sync_lock_service
 from app.services.permission_service import permission_service
-from app.services.sync_broadcast import sync_broadcast
+from app.services.sync_broadcast import (
+    SEND_TIMEOUT_SECONDS,
+    SyncConnection,
+    sync_broadcast,
+)
 from app.services.sync_lock_service import SyncLockHeldError
 from app.websockets.auth_failure import classify_ws_auth_failure
-from app.websockets.safe_send import safe_close, safe_send_json
+from app.websockets.safe_send import (
+    BENIGN_SEND_EXCEPTIONS,
+    safe_close,
+    safe_send_json,
+)
 
 router = APIRouter()
 logger = structlog.get_logger(__name__)
+
+
+async def _refuse(websocket: WebSocket, code: int, error_code: str, text: str) -> None:
+    """Send the ``ERROR`` frame, then close with the reason ``error_code: text``."""
+    await safe_send_json(websocket, {"type": "ERROR", "message": text})
+    await safe_close(websocket, code, reason=f"{error_code}: {text}")
+
+
+async def _connected_frame(db: AsyncSession, project_id: UUID) -> dict[str, Any] | None:
+    """The first frame: the project's version and lock now. None if it is gone."""
+    version = await db.scalar(select(Project.version).where(Project.id == project_id))
+    if version is None:
+        return None
+    lock = await sync_lock_service.get_active_sync_lock(db, project_id)
+    return {
+        "type": "CONNECTED",
+        "projectId": str(project_id),
+        "version": version,
+        "activeLock": {
+            "lockId": str(lock.id),
+            "operation": lock.operation,
+            "expiresAt": lock.expires_at.astimezone(UTC).isoformat(),
+        }
+        if lock
+        else None,
+        "timestamp": datetime.now(UTC).isoformat(),
+    }
+
+
+async def _until_disconnect(websocket: WebSocket) -> None:
+    """Read until the client leaves. Its messages (``PONG``) need no answer."""
+    while (await websocket.receive())["type"] != "websocket.disconnect":
+        pass
+
+
+async def _serve(
+    websocket: WebSocket, connection: SyncConnection, connected: dict[str, Any]
+) -> None:
+    """Send events until the client leaves or stops taking them.
+
+    Raises:
+        TimeoutError: If the client stopped taking them.
+    """
+    tasks = [
+        asyncio.create_task(connection.deliver(connected)),
+        asyncio.create_task(_until_disconnect(websocket)),
+    ]
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.wait(tasks)
+    for task in tasks:
+        if task.cancelled():
+            continue
+        try:
+            task.result()
+        except BENIGN_SEND_EXCEPTIONS:
+            logger.debug("ws_sync_client_gone")
+
+
+async def _drop_slow_client(websocket: WebSocket) -> None:
+    try:
+        # Its buffer is full, so the close frame may not go out either.
+        async with asyncio.timeout(SEND_TIMEOUT_SECONDS):
+            await safe_close(
+                websocket,
+                status.WS_1013_TRY_AGAIN_LATER,
+                reason="client_too_slow: The client did not take an event in time",
+            )
+    except TimeoutError:
+        logger.debug("ws_sync_close_not_taken")
 
 
 @router.websocket("/ws/projects/{project_id}/sync")
 async def websocket_sync_endpoint(
     websocket: WebSocket,
     project_id: str,
-):
+) -> None:
     """
-    WebSocket endpoint for project sync events.
-
-    Clients connect to receive real-time notifications about:
-    - Lock acquisition (another client started a backend operation)
-    - Lock release (backend operation completed, reload needed)
-    - Version updates (project was saved by another client)
-
-    Connection URL:
-        ws://localhost:8000/api/v1/ws/projects/{project_id}/sync
+    Tell an open editor when its project is locked, released or saved elsewhere.
 
     Auth: :func:`app.api.deps.resolve_ws_bearer` (header, ``qontinui.bearer``
     subprotocol, the legacy ``?token=``, then the ``access_token`` cookie).
 
-    Events sent to clients:
-        - LOCK_ACQUIRED: Backend operation started, pause local saves
-        - LOCK_RELEASED: Backend operation completed, reload to get new state
-        - VERSION_UPDATED: Project version changed, may need to reload
+    Frames sent:
+        - CONNECTED, first: ``version``, and ``activeLock`` (``lockId``,
+          ``operation``, ``expiresAt``) or null
+        - LOCK_ACQUIRED: a backend operation started, pause saving
+        - LOCK_RELEASED: it ended; ``newVersion`` says whether to reload
+        - VERSION_UPDATED: the project was saved, by this client or another
+        - PING, every 25 s
+        - ERROR: a text, before a refusal closes the socket
+
+    Every refusal closes with the reason ``<code>: <text>``. Close 1008 is final:
+    ``authentication_required``, ``authentication_failed``, ``invalid_project_id``
+    and ``project_unavailable``, which does not say whether the project exists.
+    Close 1013 asks the client to try again: ``authentication_unavailable``,
+    ``service_unavailable`` and ``client_too_slow``.
     """
     auth_token, _carrier = resolve_ws_bearer(websocket, allow_cookie=True)
     await accept_ws(websocket)
@@ -84,193 +167,87 @@ async def websocket_sync_endpoint(
         client_ip=websocket.client.host if websocket.client else "unknown",
     )
 
-    user = None
-    db = None
+    if not auth_token:
+        await _refuse(
+            websocket,
+            status.WS_1008_POLICY_VIOLATION,
+            "authentication_required",
+            "Authentication required",
+        )
+        return
 
     try:
-        # Authenticate user
-        if not auth_token:
-            await safe_send_json(
-                websocket,
-                {
-                    "type": "ERROR",
-                    "message": "Authentication required",
-                },
-            )
-            await safe_close(websocket, status.WS_1008_POLICY_VIOLATION)
-            return
-
-        try:
-            user = await get_current_user_from_ws(auth_token)
-        except Exception as e:
-            if failure := classify_ws_auth_failure(e):
-                logger.error(
-                    "ws_sync_auth_failed", project_id=project_id, **failure.log_fields
-                )
-                await safe_send_json(
-                    websocket, {"type": "ERROR", "message": failure.message}
-                )
-                await safe_close(websocket, failure.code, reason=failure.reason)
-                return
-            logger.error("ws_sync_auth_failed", project_id=project_id, error=str(e))
-            await safe_send_json(
-                websocket,
-                {
-                    "type": "ERROR",
-                    "message": "Authentication failed",
-                },
-            )
-            await safe_close(websocket, status.WS_1008_POLICY_VIOLATION)
-            return
-
-        # Get database session - use AsyncSessionLocal directly to avoid generator lifecycle issues
-        try:
-            db = AsyncSessionLocal()
-        except Exception as e:
-            logger.error("project_sync_ws_db_create_failed", error=str(e))
-            db = None
-
-        if not db:
-            await safe_send_json(
-                websocket,
-                {
-                    "type": "ERROR",
-                    "message": "Database connection failed",
-                },
-            )
-            await safe_close(websocket, status.WS_1011_INTERNAL_ERROR)
-            return
-
-        # Validate project ID
-        try:
-            project_uuid = UUID(project_id)
-        except ValueError:
-            await safe_send_json(
-                websocket,
-                {
-                    "type": "ERROR",
-                    "message": "Invalid project ID format",
-                },
-            )
-            await safe_close(websocket, status.WS_1008_POLICY_VIOLATION)
-            return
-
-        # Check project access
-        project = await get_project(db, project_uuid)
-        if not project:
-            await safe_send_json(
-                websocket,
-                {
-                    "type": "ERROR",
-                    "message": "Project not found",
-                },
-            )
-            await safe_close(websocket, status.WS_1008_POLICY_VIOLATION)
-            return
-
-        has_access = await permission_service.can_user_access_project(
-            db, user.id, project_uuid, PermissionLevel.VIEW
-        )
-        if not has_access:
-            await safe_send_json(
-                websocket,
-                {
-                    "type": "ERROR",
-                    "message": "Access denied",
-                },
-            )
-            await safe_close(websocket, status.WS_1008_POLICY_VIOLATION)
-            return
-
-        logger.info(
-            "ws_sync_connected",
-            user_id=str(user.id),
-            project_id=project_id,
-        )
-
-        # Register connection
-        await sync_broadcast.connect(project_id, websocket)
-
-        # Send initial connection acknowledgment with current version
-        await websocket.send_json(
-            {
-                "type": "CONNECTED",
-                "projectId": project_id,
-                "version": project.version,
-                "timestamp": utc_now().isoformat() + "Z",
-            }
-        )
-
-        # Check for active locks
-        lock_query = select(SyncLock).where(
-            SyncLock.project_id == project_uuid,
-            SyncLock.released_at.is_(None),
-            SyncLock.expires_at > datetime.now(UTC),
-        )
-        lock_result = await db.execute(lock_query)
-        active_lock = lock_result.scalar_one_or_none()
-
-        if active_lock:
-            await websocket.send_json(
-                {
-                    "type": "LOCK_ACQUIRED",
-                    "lockId": str(active_lock.id),
-                    "operation": active_lock.operation,
-                    "userId": str(active_lock.user_id),
-                }
-            )
-
-        # Keep connection alive
-        while True:
-            try:
-                data = await websocket.receive_json()
-                message_type = data.get("type")
-
-                if message_type == "PONG":
-                    # Heartbeat response, ignore
-                    pass
-                else:
-                    logger.debug(
-                        "ws_sync_message_received",
-                        project_id=project_id,
-                        message_type=message_type,
-                    )
-
-            except WebSocketDisconnect:
-                logger.info(
-                    "ws_sync_disconnected",
-                    project_id=project_id,
-                    user_id=str(user.id) if user else None,
-                )
-                break
-
-            except Exception as e:
-                logger.error(
-                    "ws_sync_error",
-                    project_id=project_id,
-                    error=str(e),
-                )
-                break
-
+        user = await get_current_user_from_ws(auth_token)
     except Exception as e:
-        logger.error(
-            "ws_sync_fatal_error",
-            project_id=project_id,
-            error=str(e),
+        if failure := classify_ws_auth_failure(e):
+            logger.error(
+                "ws_sync_auth_failed", project_id=project_id, **failure.log_fields
+            )
+            await _refuse(websocket, failure.code, failure.error_code, failure.message)
+            return
+        logger.error("ws_sync_auth_failed", project_id=project_id, error=str(e))
+        await _refuse(
+            websocket,
+            status.WS_1008_POLICY_VIOLATION,
+            "authentication_failed",
+            "Authentication failed",
         )
+        return
 
-    finally:
-        # Cleanup
-        await sync_broadcast.disconnect(project_id, websocket)
-        if db:
-            try:
-                await db.close()
-            except Exception:
-                pass
+    try:
+        project_uuid = UUID(project_id)
+    except ValueError:
+        await _refuse(
+            websocket,
+            status.WS_1008_POLICY_VIOLATION,
+            "invalid_project_id",
+            "Invalid project ID format",
+        )
+        return
+
+    connection: SyncConnection | None = None
+    connected: dict[str, Any] | None = None
+    try:
         try:
-            await websocket.close()
-        except Exception:
-            pass
+            # The session ends before the socket waits: an open editor must not
+            # hold one of the few database connections.
+            async with AsyncSessionLocal() as db:
+                if await permission_service.can_user_access_project(
+                    db, user.id, project_uuid, PermissionLevel.VIEW
+                ):
+                    # Join first. An event between here and the read is queued,
+                    # and follows the CONNECTED frame.
+                    connection = sync_broadcast.join(project_uuid, websocket)
+                    connected = await _connected_frame(db, project_uuid)
+        except Exception as e:
+            logger.error("ws_sync_setup_failed", project_id=project_id, error=str(e))
+            await _refuse(
+                websocket,
+                status.WS_1013_TRY_AGAIN_LATER,
+                "service_unavailable",
+                "Temporary server failure, please try again",
+            )
+            return
+
+        if connection is None or connected is None:
+            await _refuse(
+                websocket,
+                status.WS_1008_POLICY_VIOLATION,
+                "project_unavailable",
+                "Project not found or not accessible",
+            )
+            return
+
+        logger.info("ws_sync_connected", user_id=str(user.id), project_id=project_id)
+        try:
+            await _serve(websocket, connection, connected)
+        except TimeoutError:
+            logger.warning("ws_sync_client_too_slow", project_id=project_id)
+            await _drop_slow_client(websocket)
+        logger.info("ws_sync_disconnected", user_id=str(user.id), project_id=project_id)
+    finally:
+        if connection is not None:
+            sync_broadcast.leave(project_uuid, connection)
 
 
 @router.post(

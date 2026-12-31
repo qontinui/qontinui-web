@@ -1,8 +1,18 @@
-"""Service for broadcasting sync events to connected WebSocket clients."""
+"""Tell a project's open editors about its sync lock and its new versions.
+
+The connections live in this process. That is right for the deployment, which runs
+one process and one replica. With a second replica, or while two versions overlap in
+a deploy, an event reaches only the sockets of the process that made it. No data is
+lost: the first frame of a connection carries the current version and lock, the
+client compares both on every connect and when a lock's time runs out, and a stale
+save is refused by its version. A second replica needs a Redis channel;
+``websocket_manager`` is the prior art.
+"""
 
 import asyncio
 from collections import defaultdict
-from typing import Any
+from datetime import UTC, datetime
+from typing import Any, Literal
 from uuid import UUID
 
 import structlog
@@ -10,146 +20,128 @@ from fastapi import WebSocket
 
 logger = structlog.get_logger(__name__)
 
+PING_INTERVAL_SECONDS = 25.0
+#: A client that has not taken a frame by then is dropped.
+SEND_TIMEOUT_SECONDS = 10.0
+
+#: What saved the new version.
+VersionSource = Literal[
+    "save", "restore", "import", "import_states", "discovery", "embeddings", "rag"
+]
+
+
+class SyncConnection:
+    """One editor's socket, and the events it has not been sent yet.
+
+    Publishing only queues, so a slow client delays neither the request that made
+    the event nor the other clients. :meth:`deliver` sends.
+    """
+
+    def __init__(self, websocket: WebSocket) -> None:
+        self._websocket = websocket
+        self._events: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+
+    def publish(self, event: dict[str, Any]) -> None:
+        self._events.put_nowait(event)
+
+    async def deliver(self, first: dict[str, Any]) -> None:
+        """Send ``first``, then every event in order, and a ``PING`` every 25 s.
+
+        Never returns.
+
+        Raises:
+            TimeoutError: If the client does not take a frame in time.
+        """
+        await self._send(first)
+        clock = asyncio.get_running_loop().time
+        next_ping = clock() + PING_INTERVAL_SECONDS
+        while True:
+            try:
+                async with asyncio.timeout_at(next_ping):
+                    event = await self._events.get()
+            except TimeoutError:
+                event = {"type": "PING"}
+                next_ping = clock() + PING_INTERVAL_SECONDS
+            await self._send(event)
+
+    async def _send(self, event: dict[str, Any]) -> None:
+        async with asyncio.timeout(SEND_TIMEOUT_SECONDS):
+            await self._websocket.send_json(event)
+
 
 class SyncBroadcastService:
-    """
-    Manages WebSocket connections and broadcasts sync events.
-
-    Each project can have multiple connected clients. When a sync event occurs
-    (lock acquired, lock released, version updated), it's broadcast to all
-    clients connected to that project.
-    """
+    """The open connections of every project, and the events they are sent."""
 
     def __init__(self) -> None:
-        # Map of project_id -> set of connected websockets
-        self._connections: dict[str, set[WebSocket]] = defaultdict(set)
-        # Lock for thread-safe access to connections
-        self._lock = asyncio.Lock()
+        self._connections: dict[str, set[SyncConnection]] = defaultdict(set)
 
-    async def connect(self, project_id: str | UUID, websocket: WebSocket) -> None:
-        """Register a WebSocket connection for a project."""
-        project_key = str(project_id)
-        async with self._lock:
-            self._connections[project_key].add(websocket)
-        logger.info(
-            "websocket_connected",
-            project_id=project_key,
-            connection_count=len(self._connections[project_key]),
-        )
+    def join(self, project_id: UUID, websocket: WebSocket) -> SyncConnection:
+        """Queue the project's events for this socket from now on."""
+        connection = SyncConnection(websocket)
+        self._connections[str(project_id)].add(connection)
+        return connection
 
-    async def disconnect(self, project_id: str | UUID, websocket: WebSocket) -> None:
-        """Unregister a WebSocket connection."""
-        project_key = str(project_id)
-        async with self._lock:
-            self._connections[project_key].discard(websocket)
-            if not self._connections[project_key]:
-                del self._connections[project_key]
-        logger.info("websocket_disconnected", project_id=project_key)
+    def leave(self, project_id: UUID, connection: SyncConnection) -> None:
+        key = str(project_id)
+        self._connections[key].discard(connection)
+        if not self._connections[key]:
+            del self._connections[key]
 
-    async def broadcast(
-        self,
-        project_id: str | UUID,
-        event: dict[str, Any],
-        exclude: WebSocket | None = None,
-    ) -> None:
-        """
-        Broadcast an event to all clients connected to a project.
+    def get_connection_count(self, project_id: UUID) -> int:
+        """Get the number of active connections for a project."""
+        return len(self._connections.get(str(project_id), ()))
 
-        Args:
-            project_id: Project to broadcast to
-            event: Event data to send
-            exclude: Optional websocket to exclude from broadcast
-        """
-        project_key = str(project_id)
-        async with self._lock:
-            connections = self._connections.get(project_key, set()).copy()
-
-        if not connections:
-            logger.debug("no_connections_for_broadcast", project_id=project_key)
-            return
-
-        disconnected = []
-        for websocket in connections:
-            if websocket == exclude:
-                continue
-            try:
-                await websocket.send_json(event)
-            except Exception as e:
-                logger.warning(
-                    "websocket_send_failed",
-                    project_id=project_key,
-                    error=str(e),
-                )
-                disconnected.append(websocket)
-
-        # Clean up disconnected websockets
-        if disconnected:
-            async with self._lock:
-                for ws in disconnected:
-                    self._connections[project_key].discard(ws)
-
+    def broadcast(self, project_id: UUID, event: dict[str, Any]) -> None:
+        """Queue ``event`` for every socket connected to the project."""
+        connections = self._connections.get(str(project_id), ())
+        for connection in connections:
+            connection.publish(event)
         logger.debug(
-            "broadcast_sent",
-            project_id=project_key,
-            event_type=event.get("type"),
-            recipient_count=len(connections)
-            - len(disconnected)
-            - (1 if exclude else 0),
+            "sync_event_published",
+            project_id=str(project_id),
+            event_type=event["type"],
+            recipient_count=len(connections),
         )
 
-    async def broadcast_lock_acquired(
+    def lock_acquired(
         self,
-        project_id: str | UUID,
-        lock_id: str,
+        project_id: UUID,
+        *,
+        lock_id: UUID,
         operation: str,
-        user_id: str,
+        user_id: UUID,
+        expires_at: datetime,
     ) -> None:
-        """Broadcast that a sync lock was acquired."""
-        await self.broadcast(
+        self.broadcast(
             project_id,
             {
                 "type": "LOCK_ACQUIRED",
-                "lockId": lock_id,
+                "lockId": str(lock_id),
                 "operation": operation,
-                "userId": user_id,
+                "userId": str(user_id),
+                "expiresAt": expires_at.astimezone(UTC).isoformat(),
             },
         )
 
-    async def broadcast_lock_released(
-        self,
-        project_id: str | UUID,
-        lock_id: str,
-        new_version: int,
+    def lock_released(
+        self, project_id: UUID, *, lock_id: UUID, new_version: int
     ) -> None:
-        """Broadcast that a sync lock was released."""
-        await self.broadcast(
+        self.broadcast(
             project_id,
             {
                 "type": "LOCK_RELEASED",
-                "lockId": lock_id,
+                "lockId": str(lock_id),
                 "newVersion": new_version,
             },
         )
 
-    async def broadcast_version_updated(
-        self,
-        project_id: str | UUID,
-        version: int,
-        source: str,
+    def version_updated(
+        self, project_id: UUID, *, version: int, source: VersionSource
     ) -> None:
-        """Broadcast that the project version was updated."""
-        await self.broadcast(
+        self.broadcast(
             project_id,
-            {
-                "type": "VERSION_UPDATED",
-                "version": version,
-                "source": source,
-            },
+            {"type": "VERSION_UPDATED", "version": version, "source": source},
         )
-
-    def get_connection_count(self, project_id: str | UUID) -> int:
-        """Get the number of active connections for a project."""
-        return len(self._connections.get(str(project_id), set()))
 
 
 # Global singleton instance

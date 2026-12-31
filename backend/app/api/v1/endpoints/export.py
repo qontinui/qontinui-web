@@ -6,12 +6,13 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_async_db, get_current_active_user_async
-from app.crud.project import get_project, lock_project, update_project
+from app.crud.project import get_project, lock_project
 from app.models.user import User
 from app.schemas.export import ValidationResult
 from app.schemas.project import ProjectUpdate
 from app.services.export_import import ExportImportService
 from app.services.json_validator import JSONConfigValidator
+from app.services.project_save import save_project
 
 router = APIRouter()
 
@@ -113,7 +114,9 @@ async def import_project_configuration(
 
         # Update project configuration
         project_update = ProjectUpdate(configuration=imported_config)
-        updated_project = await update_project(db, project, project_update)
+        updated_project = await save_project(
+            db, project, project_update, source="import"
+        )
 
         return {
             "success": True,

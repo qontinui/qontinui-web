@@ -26,6 +26,7 @@ from app.schemas.extraction import (
     StateMachineUpdate,
 )
 from app.services import sync_lock_service
+from app.services.project_save import save_project
 
 logger = structlog.get_logger(__name__)
 
@@ -448,7 +449,7 @@ async def import_to_state_structure(
         )
 
     # Get project and check permissions
-    from app.crud.project import get_project, lock_project, update_project
+    from app.crud.project import get_project, lock_project
 
     project = await get_project(db, project_id=cast(UUID, session.project_id))
     if not project:
@@ -523,7 +524,9 @@ async def import_to_state_structure(
         # Update project configuration
         from app.schemas.project import ProjectUpdate
 
-        project = await update_project(db, project, ProjectUpdate(configuration=config))
+        project = await save_project(
+            db, project, ProjectUpdate(configuration=config), source="import_states"
+        )
         error_message = None
 
         saved_states = (

@@ -113,11 +113,12 @@ async def acquire_sync_lock(
         user_id=str(user_id),
         ttl_seconds=ttl_seconds,
     )
-    await sync_broadcast.broadcast_lock_acquired(
-        project_id=project_id,
-        lock_id=str(lock.id),
+    sync_broadcast.lock_acquired(
+        project_id,
+        lock_id=cast(UUID, lock.id),
         operation=operation,
-        user_id=str(user_id),
+        user_id=user_id,
+        expires_at=cast(datetime, lock.expires_at),
     )
     return lock
 
@@ -158,9 +159,7 @@ async def release_sync_lock(
         new_version=new_version,
     )
     if was_held:
-        await sync_broadcast.broadcast_lock_released(
-            project_id=project_id,
-            lock_id=str(lock_id),
-            new_version=new_version,
+        sync_broadcast.lock_released(
+            project_id, lock_id=lock_id, new_version=new_version
         )
     return new_version

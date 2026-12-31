@@ -16,8 +16,9 @@ from uuid import UUID
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.crud.project import get_project, lock_project, update_project
+from app.crud.project import get_project, lock_project
 from app.schemas.project import ProjectUpdate
+from app.services.project_save import save_project
 from app.services.rag.embedding_processor import embedding_processor
 from app.services.rag.entity_crud import element_crud, state_crud, transition_crud
 
@@ -114,7 +115,7 @@ class RAGBuilderService:
         config["rag_config"] = rag_config
 
         project_update = ProjectUpdate(configuration=config)
-        await update_project(db, project, project_update)
+        await save_project(db, project, project_update, source="rag")
 
         return rag_config
 

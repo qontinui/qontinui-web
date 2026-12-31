@@ -16,7 +16,7 @@ from uuid import UUID
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.crud.project import get_project, update_project
+from app.crud.project import get_project
 from app.crud.version import (
     create_version,
     delete_old_versions,
@@ -32,6 +32,7 @@ from app.schemas.version import (
     ProjectVersionListItem,
     VersionComparisonResponse,
 )
+from app.services.project_save import save_project
 
 logger = structlog.get_logger(__name__)
 
@@ -226,7 +227,9 @@ class VersionHistoryService:
             for field in ("name", "description", "configuration")
             if field in snapshot
         }
-        project = await update_project(db, project, ProjectUpdate(**restored))
+        project = await save_project(
+            db, project, ProjectUpdate(**restored), source="restore"
+        )
 
         # Create new version snapshot with restored state
         restore_comment = f"Restored from version {version_number}" + (

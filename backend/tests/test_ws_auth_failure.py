@@ -265,7 +265,7 @@ ROUTES = {
         project_sync,
         "/ws/projects/p-1/sync",
         {"type": "ERROR", "message": "Authentication failed"},
-        "",
+        "authentication_failed: Authentication failed",
         {"type": "ERROR", "message": TEMPORARY},
     ),
     "base-handler": Route(

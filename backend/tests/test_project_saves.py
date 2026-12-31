@@ -1,12 +1,14 @@
-"""Every save of a project: nothing committed in between is lost.
+"""Every save of a project: nothing committed in between is lost, and it is told.
 
 Each request has its own connection, so the row lock is a real one.
 """
 
 from __future__ import annotations
 
+import ast
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -23,6 +25,7 @@ from app.models.project import Project
 from app.schemas.discovery import DiscoveryAcceptRequest
 from app.services.export_import import ExportImportService
 from app.services.rag_builder import rag_builder_service
+from app.services.sync_broadcast import sync_broadcast
 from app.services.version_history_service import VersionHistoryService
 from tests._project_api import ProjectApi, project_api
 
@@ -315,3 +318,82 @@ async def test_an_unknown_rag_element_changes_nothing(api: ProjectApi) -> None:
     answer = await api.http.delete(f"/rag/{api.project_id}/elements/{uuid4()}")
     assert answer.status_code == 404
     assert (await api.stored()).version == 1
+
+
+# ---------------------------------------------------------------------------
+# Every save is broadcast
+# ---------------------------------------------------------------------------
+
+
+async def _put(api: ProjectApi) -> None:
+    assert (await api.save({"by": "put"})).status_code == 200
+
+
+async def _restore_the_first(api: ProjectApi) -> None:
+    await _snapshot(api)
+    await _restore(api)
+
+
+@pytest.fixture
+def happened(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """The commits that store a new version, and the events, in order."""
+    log: list[Any] = []
+    commit = AsyncSession.commit
+
+    async def committing(db: AsyncSession) -> None:
+        # A save has flushed its new version before it commits.
+        saves = [p.version for p in db.identity_map.values() if isinstance(p, Project)]
+        await commit(db)
+        log.extend(f"committed {version}" for version in saves)
+
+    monkeypatch.setattr(AsyncSession, "commit", committing)
+    monkeypatch.setattr(
+        sync_broadcast, "broadcast", lambda _project, event: log.append(event)
+    )
+    return log
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source", ["save", "restore", *DERIVING_WRITERS])
+async def test_every_writer_broadcasts_its_version_after_the_commit(
+    api: ProjectApi, happened: list[Any], source: str
+) -> None:
+    if source == "save":
+        await _put(api)
+    elif source == "restore":
+        await _restore_the_first(api)
+    else:
+        write, has_written = DERIVING_WRITERS[source]
+        await write(api)
+        assert has_written((await api.stored()).configuration)  # type: ignore[arg-type]
+
+    event = {"type": "VERSION_UPDATED", "version": 2, "source": source}
+    updates = [
+        e for e in happened if isinstance(e, dict) and e["type"] == "VERSION_UPDATED"
+    ]
+    assert updates == [event]
+    assert "committed 2" in happened[: happened.index(event)]
+    assert (await api.stored()).version == 2
+
+
+@pytest.mark.asyncio
+async def test_a_refused_save_is_not_broadcast(
+    api: ProjectApi, happened: list[Any]
+) -> None:
+    refused = await api.save({"by": "stale"}, expected_version=7)
+    assert refused.status_code == 409
+    assert not [e for e in happened if isinstance(e, dict)]
+
+
+def test_only_the_helper_calls_update_project() -> None:
+    """A writer that calls it directly would save without telling anyone."""
+    root = Path(__file__).resolve().parents[1] / "app"
+    users = {
+        path.relative_to(root).as_posix()
+        for path in root.rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.ImportFrom)
+        and node.module == "app.crud.project"
+        and "update_project" in [alias.name for alias in node.names]
+    }
+    assert users == {"services/project_save.py"}

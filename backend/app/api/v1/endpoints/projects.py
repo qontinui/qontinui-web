@@ -14,7 +14,6 @@ from app.crud.project import (
     create_project,
     delete_project,
     get_project,
-    update_project,
 )
 from app.middleware.error_handler import forbidden_error, not_found_error
 from app.models.organization import PermissionLevel
@@ -22,6 +21,7 @@ from app.models.user import User
 from app.schemas.project import Project, ProjectCreate, ProjectUpdate
 from app.services.object_storage import object_storage
 from app.services.permission_service import permission_service
+from app.services.project_save import save_project
 from app.services.storage_service import StorageService
 from app.utils.delete_conflicts import blocking_constraint, delete_blocked_error
 from app.utils.lock_utils import check_resource_lock, get_lock_info
@@ -431,8 +431,12 @@ async def update_existing_project(
 
         logger.debug("update_project_calling_update")
         try:
-            updated_project = await update_project(
-                db, project, project_update, expected_version=expected_version
+            updated_project = await save_project(
+                db,
+                project,
+                project_update,
+                source="save",
+                expected_version=expected_version,
             )
         except ProjectNotFoundError as e:
             raise not_found_error("Project", "project") from e

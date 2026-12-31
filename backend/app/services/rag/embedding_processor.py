@@ -14,11 +14,12 @@ import structlog
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.crud.project import lock_project, update_project
+from app.crud.project import lock_project
 from app.models.embedding_generation_job import EmbeddingGenerationJob
 from app.models.project_embedding import ProjectEmbedding
 from app.schemas.project import ProjectUpdate
 from app.services.embedding_service import apply_embedding_results_to_config
+from app.services.project_save import save_project
 
 logger = structlog.get_logger(__name__)
 
@@ -113,7 +114,7 @@ class EmbeddingProcessor:
 
         # Update project configuration in database
         project_update = ProjectUpdate(configuration=config)
-        await update_project(db, project, project_update)
+        await save_project(db, project, project_update, source="embeddings")
 
         # Store embeddings in project_embeddings table
         embeddings_stored = await self._store_project_embeddings(
