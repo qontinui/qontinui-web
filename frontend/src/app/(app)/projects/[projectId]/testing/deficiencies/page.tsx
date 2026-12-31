@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { useRouter, useParams, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { DeficiencyList } from "@/components/testing/DeficiencyList";
+import { WhoseDeficiencies } from "@/components/testing/WhoseDeficiencies";
 import { BarChart3 } from "lucide-react";
 
 function ProjectDeficienciesPageContent() {
@@ -34,9 +35,10 @@ function ProjectDeficienciesPageContent() {
       </header>
 
       <main className="flex-1 overflow-y-auto p-6">
-        <p className="mb-6 text-sm text-muted-foreground">
-          Deficiencies of this project.
-        </p>
+        <WhoseDeficiencies
+          isOneRun={!!testRunId}
+          allHref={`/projects/${projectId}/testing/deficiencies`}
+        />
 
         <DeficiencyList
           projectId={projectId}

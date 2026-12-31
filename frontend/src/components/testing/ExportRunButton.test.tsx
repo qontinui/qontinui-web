@@ -62,7 +62,8 @@ describe("exporting a run", () => {
     await userEvent.click(screen.getByRole("button", { name: "Export" }));
 
     const busy = screen.getByRole("button", { name: "Exporting…" });
-    expect(busy).toBeDisabled();
+    expect(busy).toHaveAttribute("aria-disabled", "true");
+    expect(busy).toHaveFocus();
     await userEvent.click(busy);
     expect(service.exportTestRun).toHaveBeenCalledTimes(1);
     expect(service.exportTestRun).toHaveBeenCalledWith("run-1", "json");
@@ -71,7 +72,10 @@ describe("exporting a run", () => {
     await file.ready();
 
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Export" })).toBeEnabled()
+      expect(screen.getByRole("button", { name: "Export" })).toHaveAttribute(
+        "aria-disabled",
+        "false"
+      )
     );
     expect(saved).toEqual(["test-run-run-1.json"]);
     expect(toast.error).not.toHaveBeenCalled();
@@ -91,7 +95,10 @@ describe("exporting a run", () => {
           "Your account doesn't have access to this project's information.",
       })
     );
-    expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Export" })).toHaveAttribute(
+      "aria-disabled",
+      "false"
+    );
     expect(saved).toEqual([]);
   });
 });
@@ -114,10 +121,10 @@ describe("in a list of runs", () => {
       screen.getByRole("button", {
         name: "Exporting… Order import, 28 Dec 22:10",
       })
-    ).toBeDisabled();
+    ).toHaveAttribute("aria-disabled", "true");
     expect(
       screen.getByRole("button", { name: "Export Invoices, 28 Dec 23:00" })
-    ).toBeEnabled();
+    ).toHaveAttribute("aria-disabled", "false");
     await file.ready();
   });
 
@@ -133,11 +140,10 @@ describe("in a list of runs", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "Export Order import, 28 Dec 22:10" })
     );
-    // The browser hands a click on a button that is off to what is behind it.
     await userEvent.click(
       screen.getByRole("button", {
         name: "Exporting… Order import, 28 Dec 22:10",
-      }).parentElement!
+      })
     );
 
     expect(openRun).not.toHaveBeenCalled();

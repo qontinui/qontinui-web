@@ -20,6 +20,7 @@ vi.mock(
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
   useSearchParams: () => new URLSearchParams(address.query),
+  useParams: () => ({ projectId: "project-1" }),
 }));
 vi.mock("sonner", () => ({ toast }));
 vi.mock("@/hooks/use-projects", () => ({
@@ -35,6 +36,7 @@ vi.mock("@/contexts/automation-context", () => ({
 }));
 
 import DeficienciesPage from "./page";
+import ProjectDeficienciesPage from "../../projects/[projectId]/testing/deficiencies/page";
 
 beforeEach(() => {
   api.reset();
@@ -62,6 +64,22 @@ it("says whose deficiencies they are", () => {
 
   expect(screen.getByText("Deficiencies of this project.")).toBeInTheDocument();
   expect(document.body).not.toHaveTextContent(/all\s+projects/);
+});
+
+it.each([
+  ["/testing/deficiencies", DeficienciesPage, "?project=project-1"],
+  ["/projects/project-1/testing/deficiencies", ProjectDeficienciesPage, ""],
+])("%s says when they are those of one run", (path, Page, query) => {
+  address.query = `project=project-1&run=${OTHER_RUN_ID}`;
+  renderWithQueries(<Page />);
+
+  expect(screen.getByText(/^Deficiencies of one run\./)).toBeInTheDocument();
+  expect(
+    screen.getByRole("link", { name: "All deficiencies of this project" })
+  ).toHaveAttribute("href", `${path}${query}`);
+  expect(
+    screen.queryByText("Deficiencies of this project.")
+  ).not.toBeInTheDocument();
 });
 
 it("shows no row of the old project when another one is chosen", async () => {

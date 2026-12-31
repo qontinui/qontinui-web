@@ -579,8 +579,8 @@ describe("exporting a run of the list", () => {
 
     await userEvent.click(book);
 
-    expect(book).toBeDisabled();
-    expect(lamp).toBeEnabled();
+    expect(book).toHaveAttribute("aria-disabled", "true");
+    expect(lamp).toHaveAttribute("aria-disabled", "false");
     await userEvent.click(book);
     expect(api.requests.map(({ pathname }) => pathname)).toEqual([
       `/api/v1/execution/runs/${RUN_ID}`,

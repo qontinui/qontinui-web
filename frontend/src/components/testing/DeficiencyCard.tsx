@@ -56,9 +56,14 @@ const ICON_COLORS: Record<DeficiencySeverity, string> = {
 
 interface DeficiencyCardProps {
   deficiency: Deficiency;
+  /** Called when the API has taken another status. */
+  onStatusChanged?: (status: DeficiencyStatus) => void;
 }
 
-export function DeficiencyCard({ deficiency }: DeficiencyCardProps) {
+export function DeficiencyCard({
+  deficiency,
+  onStatusChanged,
+}: DeficiencyCardProps) {
   const [isOpen, setIsOpen] = useState(false);
   const { severity, status, title } = deficiency;
   const Chevron = isOpen ? ChevronUp : ChevronDown;
@@ -111,7 +116,10 @@ export function DeficiencyCard({ deficiency }: DeficiencyCardProps) {
 
         <CollapsibleContent>
           <div className="border-t border-border-subtle/30 p-4 space-y-4">
-            <StatusChoice deficiency={deficiency} />
+            <StatusChoice
+              deficiency={deficiency}
+              onStatusChanged={onStatusChanged}
+            />
             <StepsToReproduce id={deficiency.id} />
             <div className="border-t border-border-subtle/30 pt-2 text-right text-xs text-text-muted">
               ID: {deficiency.id}
@@ -123,7 +131,7 @@ export function DeficiencyCard({ deficiency }: DeficiencyCardProps) {
   );
 }
 
-function StatusChoice({ deficiency }: DeficiencyCardProps) {
+function StatusChoice({ deficiency, onStatusChanged }: DeficiencyCardProps) {
   const updateDeficiency = useUpdateDeficiency();
 
   const handleStatusChange = async (newStatus: DeficiencyStatus) => {
@@ -133,6 +141,7 @@ function StatusChoice({ deficiency }: DeficiencyCardProps) {
         data: { status: newStatus },
       });
       toast.success("Deficiency status updated");
+      onStatusChanged?.(newStatus);
     } catch (error) {
       toast.error("Couldn't update the status.");
       console.error("Update failed:", error);

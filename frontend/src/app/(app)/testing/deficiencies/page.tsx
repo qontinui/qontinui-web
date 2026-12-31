@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { DeficiencyList } from "@/components/testing/DeficiencyList";
+import { WhoseDeficiencies } from "@/components/testing/WhoseDeficiencies";
 import { RequireProject } from "@/components/require-project";
 import { useActiveProjectId, withProject } from "@/hooks/use-active-project-id";
 import { ArrowLeft } from "lucide-react";
@@ -41,9 +42,10 @@ function DeficienciesPageContent() {
             <p>Choose a project to see its deficiencies.</p>
           ) : (
             <>
-              <p className="mb-6 text-sm text-muted-foreground">
-                Deficiencies of this project.
-              </p>
+              <WhoseDeficiencies
+                isOneRun={!!testRunId}
+                allHref={withProject("/testing/deficiencies", projectId)}
+              />
               <DeficiencyList
                 projectId={projectId}
                 testRunId={testRunId || undefined}

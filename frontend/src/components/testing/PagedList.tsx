@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 import { LoadFailureWithRetry } from "@/components/overview/LoadFailureWithRetry";
@@ -14,6 +14,8 @@ interface PagedListProps<T> {
   /** What could not be loaded, e.g. "the runs". */
   what: string;
   read: PageRead<T>;
+  /** For a caller that moves the focus to the heading itself. */
+  headingRef?: RefObject<HTMLHeadingElement | null>;
   /** The page that is asked for, counted from 1. */
   page: number;
   onPageChange: (page: number) => void;
@@ -47,6 +49,7 @@ export function PagedList<T>({
   title,
   what,
   read,
+  headingRef: givenRef,
   page,
   onPageChange,
   actions,
@@ -58,7 +61,8 @@ export function PagedList<T>({
   nothing,
   children,
 }: PagedListProps<T>) {
-  const headingRef = useRef<HTMLHeadingElement>(null);
+  const ownRef = useRef<HTMLHeadingElement>(null);
+  const headingRef = givenRef ?? ownRef;
   const { data, last, failure } = read;
 
   const isPastTheEnd = data?.items.length === 0 && page > 1;

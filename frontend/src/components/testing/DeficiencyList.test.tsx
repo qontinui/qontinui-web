@@ -215,6 +215,61 @@ describe("a page without a deficiency", () => {
   });
 });
 
+describe("a deficiency that a change of its status takes from the list", () => {
+  async function resolve(title: string) {
+    await userEvent.click(await screen.findByRole("button", { name: title }));
+    await userEvent.click(
+      await screen.findByRole("combobox", { name: `Status of ${title}` })
+    );
+    await userEvent.click(
+      await screen.findByRole("option", { name: "Resolved" })
+    );
+  }
+  const said = (title: string) =>
+    `“${title}” is now Resolved. The status filter leaves it out of this list.`;
+
+  it("is said to have left, and the focus goes to the next one", async () => {
+    api.record({}, [], faults(3));
+    showList();
+    await resolve("Fault 2");
+
+    const text = await screen.findByText(said("Fault 2"));
+    expect(text).toHaveAttribute("role", "status");
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Fault 3" })).toHaveFocus()
+    );
+
+    // It is about this list only.
+    await choose("Severity", "High");
+    expect(screen.queryByText(said("Fault 2"))).not.toBeInTheDocument();
+  });
+
+  it("leaves the focus on the heading when it was the last one", async () => {
+    api.record({}, [], faults(2));
+    showList();
+    await resolve("Fault 2");
+
+    expect(await screen.findByText(said("Fault 2"))).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { name: "Deficiencies" })
+      ).toHaveFocus()
+    );
+  });
+
+  it("is not said to have left while the list shows it", async () => {
+    api.record({}, [], faults(1));
+    showList();
+    await screen.findByText("Fault 1");
+    await choose("Status", "All statuses");
+    await resolve("Fault 1");
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(screen.getByRole("button", { name: "Fault 1" })).toBeInTheDocument();
+    expect(screen.queryByText(/is now Resolved/)).not.toBeInTheDocument();
+  });
+});
+
 describe("another project", () => {
   it("shows no row of the old one, and starts again", async () => {
     api.record({}, [], faults(21));
@@ -321,7 +376,8 @@ describe("exporting the deficiencies", () => {
 
     await userEvent.click(button);
 
-    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveFocus();
     expect(button).toHaveTextContent("Exporting…");
     await userEvent.click(button);
     expect(api.requests).toHaveLength(1);
@@ -356,7 +412,7 @@ describe("exporting the deficiencies", () => {
         })
       )
     );
-    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute("aria-disabled", "false");
     expect(button).toHaveTextContent("Export");
   });
 });

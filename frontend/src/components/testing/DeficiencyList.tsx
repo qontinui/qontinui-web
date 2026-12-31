@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Download, Search } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,10 @@ import {
   useDeficiencyCount,
   useExportDeficiencies,
 } from "@/hooks/useTesting";
-import type { DeficiencyFilters } from "@/services/testing-service";
+import type {
+  DeficiencyFilters,
+  DeficiencyStatus,
+} from "@/services/testing-service";
 
 import { DeficiencyCard } from "./DeficiencyCard";
 import { ListFilter } from "./ListFilter";
@@ -50,6 +53,16 @@ function DeficienciesOf({ projectId, testRunId }: DeficiencyListProps) {
   const [search, setSearch] = useState("");
   const [typed, setTyped] = useState("");
   const [page, setPage] = useState(1);
+  /** The last one that got a status which the filter leaves out. */
+  const [leaving, setLeaving] = useState<{
+    id: string;
+    title: string;
+    status: DeficiencyStatus;
+    /** Its place in the list. */
+    index: number;
+  } | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const cardsRef = useRef<HTMLDivElement>(null);
 
   const all = { project_id: projectId, test_run_id: testRunId };
   const filters: DeficiencyFilters & { project_id: string } = {
@@ -76,14 +89,28 @@ function DeficienciesOf({ projectId, testRunId }: DeficiencyListProps) {
     read.data?.total === 0 && (hasFilter || search !== "")
   );
 
+  const hasLeft =
+    leaving !== null &&
+    read.data !== undefined &&
+    !read.data.items.some(({ id }) => id === leaving.id);
+  const place = leaving?.index ?? 0;
+  useEffect(() => {
+    // The focus was in the card that has gone, unless the reader moved it.
+    if (!hasLeft || document.activeElement !== document.body) return;
+    const titles = cardsRef.current?.querySelectorAll<HTMLElement>("h3 button");
+    (titles?.[place] ?? headingRef.current)?.focus();
+  }, [hasLeft, place]);
+
   const choose = (changed: Partial<typeof NO_FILTER>) => {
     setChosen({ ...chosen, ...changed });
     setPage(1);
+    setLeaving(null);
   };
   const searchFor = (text: string) => {
     setTyped(text);
     setSearch(text.trim());
     setPage(1);
+    setLeaving(null);
   };
 
   return (
@@ -91,8 +118,13 @@ function DeficienciesOf({ projectId, testRunId }: DeficiencyListProps) {
       title="Deficiencies"
       what="the deficiencies"
       read={read}
+      headingRef={headingRef}
       page={page}
-      onPageChange={setPage}
+      onPageChange={(next) => {
+        setPage(next);
+        // A page that has lost its last row gives way by itself.
+        if (read.data?.items.length !== 0) setLeaving(null);
+      }}
       isFiltered={(hasFilter || search !== "") && count.data !== 0}
       onClear={() => (search ? searchFor("") : choose(NO_FILTER))}
       clearLabel={search ? "Clear search" : "Clear the filters"}
@@ -115,60 +147,79 @@ function DeficienciesOf({ projectId, testRunId }: DeficiencyListProps) {
         <Button
           size="sm"
           variant="outline"
-          onClick={() => exportDeficiencies.mutate({ filters, format: "csv" })}
-          disabled={exportDeficiencies.isPending}
-          className="border-border-default hover:border-brand-primary hover:text-brand-primary"
+          onClick={() => {
+            if (!exportDeficiencies.isPending)
+              exportDeficiencies.mutate({ filters, format: "csv" });
+          }}
+          // Not `disabled`: the browser would take the focus away.
+          aria-disabled={exportDeficiencies.isPending}
+          className="aria-disabled:cursor-default aria-disabled:opacity-50 border-border-default hover:border-brand-primary hover:text-brand-primary"
         >
           <Download className="w-4 h-4 mr-2" />
           {exportDeficiencies.isPending ? "Exporting…" : "Export"}
         </Button>
       }
       filters={
-        <div className="flex flex-wrap gap-3">
-          <form
-            className="flex min-w-64 flex-1 gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              searchFor(typed);
-            }}
-          >
-            <Input
-              aria-label="Text to search for"
-              placeholder="Search deficiencies..."
-              maxLength={LONGEST_SEARCH}
-              value={typed}
-              onChange={(event) => setTyped(event.target.value)}
-              className="bg-surface-canvas/50 border-border-default focus:border-brand-primary"
-            />
-            <Button
-              type="submit"
-              aria-label="Search"
-              className="bg-brand-primary hover:bg-brand-primary/80 text-black"
+        <>
+          <div className="flex flex-wrap gap-3">
+            <form
+              className="flex min-w-64 flex-1 gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                searchFor(typed);
+              }}
             >
-              <Search className="w-4 h-4" />
-            </Button>
-          </form>
-          <ListFilter
-            name="Severity"
-            all="All severities"
-            value={chosen.severity}
-            onChange={(severity) => choose({ severity })}
-            options={Object.entries(DEFICIENCY_SEVERITY_WORDS)}
-          />
-          <ListFilter
-            name="Status"
-            all="All statuses"
-            value={chosen.status}
-            onChange={(status) => choose({ status })}
-            options={Object.entries(DEFICIENCY_STATUS_WORDS)}
-          />
-        </div>
+              <Input
+                aria-label="Text to search for"
+                placeholder="Search deficiencies..."
+                maxLength={LONGEST_SEARCH}
+                value={typed}
+                onChange={(event) => setTyped(event.target.value)}
+                className="bg-surface-canvas/50 border-border-default focus:border-brand-primary"
+              />
+              <Button
+                type="submit"
+                aria-label="Search"
+                className="bg-brand-primary hover:bg-brand-primary/80 text-black"
+              >
+                <Search className="w-4 h-4" />
+              </Button>
+            </form>
+            <ListFilter
+              name="Severity"
+              all="All severities"
+              value={chosen.severity}
+              onChange={(severity) => choose({ severity })}
+              options={Object.entries(DEFICIENCY_SEVERITY_WORDS)}
+            />
+            <ListFilter
+              name="Status"
+              all="All statuses"
+              value={chosen.status}
+              onChange={(status) => choose({ status })}
+              options={Object.entries(DEFICIENCY_STATUS_WORDS)}
+            />
+          </div>
+          <p role="status" className="mt-3 text-sm empty:hidden">
+            {hasLeft &&
+              `“${leaving.title}” is now ${DEFICIENCY_STATUS_WORDS[leaving.status]}. The status filter leaves it out of this list.`}
+          </p>
+        </>
       }
     >
       {(deficiencies) => (
-        <div className="space-y-4">
-          {deficiencies.map((deficiency) => (
-            <DeficiencyCard key={deficiency.id} deficiency={deficiency} />
+        <div ref={cardsRef} className="space-y-4">
+          {deficiencies.map((deficiency, index) => (
+            <DeficiencyCard
+              key={deficiency.id}
+              deficiency={deficiency}
+              onStatusChanged={(status) => {
+                if (chosen.status !== "all" && chosen.status !== status) {
+                  const { id, title } = deficiency;
+                  setLeaving({ id, title, status, index });
+                }
+              }}
+            />
           ))}
         </div>
       )}

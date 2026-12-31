@@ -106,7 +106,10 @@ describe("/testing/runs/[id]", () => {
 
     expect(exported).toHaveBeenCalledExactlyOnceWith(RUN_ID, "json");
     await waitFor(() =>
-      expect(header().getByRole("button", { name: /Export/ })).toBeDisabled()
+      expect(header().getByRole("button", { name: /Export/ })).toHaveAttribute(
+        "aria-disabled",
+        "true"
+      )
     );
   });
 
