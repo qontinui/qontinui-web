@@ -18,6 +18,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from structlog.testing import capture_logs
 
 from app.api.v1.endpoints import devices_ws
 
@@ -84,3 +85,45 @@ async def test_uncorrelated_error_does_not_route_to_mobile() -> None:
     await devices_ws._route_device_message(msg, "dev-1", "user-1", manager)
 
     manager.send_terminal_response_to_mobiles.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_only_a_command_response_is_published_for_a_waiting_dispatch() -> None:
+    manager = _Manager()
+    answer = {"type": "command_response", "request_id": "1"}
+    for msg in (
+        {"type": "phase_completed"},
+        {"type": "ui_error"},
+        {"type": "recent_crash"},
+        {"type": "dispatch_ack", "dispatch_id": "d", "success": True},
+        answer,
+    ):
+        await devices_ws._route_device_message(msg, "dev-1", "user-1", manager)
+
+    manager.publish_command_response.assert_awaited_once_with("dev-1", answer)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("success", [True, False])
+async def test_a_workflow_the_runner_could_not_start_is_logged(success: bool) -> None:
+    ack = {"type": "dispatch_ack", "dispatch_id": "d", "success": success}
+    if not success:
+        ack["error"] = "missing workflow_id"
+
+    with capture_logs() as logs:
+        await devices_ws._route_device_message(ack, "dev-1", "user-1", _Manager())
+
+    failures = [e for e in logs if e["log_level"] == "warning"]
+    assert failures == (
+        []
+        if success
+        else [
+            {
+                "event": "devices_ws_dispatch_failed",
+                "log_level": "warning",
+                "device_id": "dev-1",
+                "dispatch_id": "d",
+                "error": "missing workflow_id",
+            }
+        ]
+    )
