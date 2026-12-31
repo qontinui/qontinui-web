@@ -408,14 +408,19 @@ export function useUninstallPackage() {
       packageId: string;
       projectId: string;
     }) => packageApi.uninstallPackage(packageId, projectId),
-    onSuccess: (_data, variables) => {
-      // Invalidate installed packages for this project
-      queryClient.invalidateQueries({
-        queryKey: packageKeys.installed(variables.projectId),
-      });
-      // Also invalidate package details to update install count if shown
-      queryClient.invalidateQueries({ queryKey: packageKeys.details() });
-    },
+    // Not repeatable: a second send of a committed removal answers
+    // "not installed".
+    retry: false,
+    // On a refusal too: "not installed" means the list shown is out of date.
+    // Returned, so the mutation settles only once the list is fresh.
+    onSettled: (_data, _error, variables) =>
+      Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: packageKeys.installed(variables.projectId),
+        }),
+        // Also the package details, to update the install count if shown
+        queryClient.invalidateQueries({ queryKey: packageKeys.details() }),
+      ]),
   });
 }
 
