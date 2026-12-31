@@ -30,3 +30,4 @@
 2026-12-31T21:14:58Z	gates	2							close_gate=f4de8c69-d2f2-4c1e-b52d-fb32820f7955 backstop_gate=682e315f-1a10-47f6-a80c-992fcf65d9e9 pr_gate=none
 2026-12-31T22:01:37Z	closer	2							session=ed20a761-c5e9-4bed-998d-f5a35f80f776 device=bcf4751a worktree=/data/qontinui/agent-worktrees/01a2cd02-5678-7711-80ce-102092008295/qontinui-web
 2026-12-31T22:02:42Z	closing	2							session=ed20a761-c5e9-4bed-998d-f5a35f80f776 turn=yes device=bcf4751a worktree=/data/qontinui/agent-worktrees/01a2cd02-5678-7711-80ce-102092008295/qontinui-web
+2026-12-31T22:02:51Z	closing_end	2							session=ed20a761-c5e9-4bed-998d-f5a35f80f776
