@@ -17,7 +17,7 @@ but not do this gets ``403``.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from typing import Annotated, cast
+from typing import Annotated, Literal, cast
 from uuid import UUID
 
 from fastapi import Depends, status
@@ -33,8 +33,10 @@ from app.core.refusal import (
 from app.crud.project import get_project
 from app.models.organization import PermissionLevel
 from app.models.user import User
+from app.repositories.action_execution import ActionExecutionRepository
 from app.repositories.execution_issue import ExecutionIssueRepository
 from app.repositories.execution_run import ExecutionRunRepository
+from app.repositories.feedback_score import FeedbackScoreRepository
 from app.services.permissions import (
     can_user_access_project,
     get_user_accessible_projects,
@@ -75,6 +77,24 @@ def issue_not_accessible(issue_id: UUID) -> RefusalHTTPException:
     return _not_accessible(
         f"Issue {issue_id} not found, or you do not have access to its project",
         "execution_issue_not_accessible",
+    )
+
+
+def action_not_accessible(action_id: UUID) -> RefusalHTTPException:
+    """The 404 for a step that is missing or hidden from the caller."""
+    return _not_accessible(
+        f"Action execution {action_id} not found, "
+        "or you do not have access to its project",
+        "action_execution_not_accessible",
+    )
+
+
+def score_not_accessible(score_id: UUID) -> RefusalHTTPException:
+    """The 404 for a score that is missing or hidden from the caller."""
+    return _not_accessible(
+        f"Feedback score {score_id} not found, "
+        "or you do not have access to its project",
+        "feedback_score_not_accessible",
     )
 
 
@@ -147,6 +167,58 @@ async def require_issue(
     await _require_run_of(db, user, issue.run_id, level, not_accessible)
 
 
+async def _require_action_of(
+    db: AsyncSession,
+    user: User,
+    action_id: UUID,
+    level: PermissionLevel,
+    not_accessible: RefusalHTTPException,
+) -> None:
+    action = await ActionExecutionRepository.get_by_id(db, action_id)
+    if action is None:
+        raise not_accessible
+    await _require_run_of(db, user, action.run_id, level, not_accessible)
+
+
+async def require_action(
+    db: AsyncSession, user: User, action_id: UUID, level: PermissionLevel
+) -> None:
+    """Refuse unless ``user`` has ``level`` on the project of the step's run."""
+    await _require_action_of(
+        db, user, action_id, level, action_not_accessible(action_id)
+    )
+
+
+async def require_score(
+    db: AsyncSession, user: User, score_id: UUID, level: PermissionLevel
+) -> None:
+    """Refuse unless ``user`` has ``level`` on the project of what was scored."""
+    not_accessible = score_not_accessible(score_id)
+    score = await FeedbackScoreRepository.get_by_id(db, score_id)
+    if score is not None and score.run_id is not None:
+        await _require_run_of(db, user, score.run_id, level, not_accessible)
+    elif score is not None and score.action_execution_id is not None:
+        await _require_action_of(
+            db, user, score.action_execution_id, level, not_accessible
+        )
+    else:
+        raise not_accessible
+
+
+async def require_score_target(
+    db: AsyncSession,
+    user: User,
+    target_type: Literal["run", "action"],
+    target_id: UUID,
+    level: PermissionLevel,
+) -> None:
+    """Refuse unless ``user`` has ``level`` on the project of a score's target."""
+    if target_type == "run":
+        await require_run(db, user, target_id, level)
+    else:
+        await require_action(db, user, target_id, level)
+
+
 async def listed_project_ids(
     db: AsyncSession,
     user: User,
@@ -193,9 +265,29 @@ def _issue_id_at(level: PermissionLevel) -> Callable[..., Awaitable[UUID]]:
     return checked_issue_id
 
 
+async def _viewable_action_id(
+    action_id: UUID,
+    db: AsyncSession = Depends(get_async_db),
+    current_user: User = Depends(current_active_user),
+) -> UUID:
+    await require_action(db, current_user, action_id, PermissionLevel.VIEW)
+    return action_id
+
+
+async def _editable_score_id(
+    score_id: UUID,
+    db: AsyncSession = Depends(get_async_db),
+    current_user: User = Depends(current_active_user),
+) -> UUID:
+    await require_score(db, current_user, score_id, PermissionLevel.EDIT)
+    return score_id
+
+
 ViewableRunId = Annotated[UUID, Depends(_run_id_at(PermissionLevel.VIEW))]
 EditableRunId = Annotated[UUID, Depends(_run_id_at(PermissionLevel.EDIT))]
 #: ADMIN: nothing brings back a deleted run and what was recorded under it.
 DeletableRunId = Annotated[UUID, Depends(_run_id_at(PermissionLevel.ADMIN))]
 ViewableIssueId = Annotated[UUID, Depends(_issue_id_at(PermissionLevel.VIEW))]
 EditableIssueId = Annotated[UUID, Depends(_issue_id_at(PermissionLevel.EDIT))]
+ViewableActionId = Annotated[UUID, Depends(_viewable_action_id)]
+EditableScoreId = Annotated[UUID, Depends(_editable_score_id)]

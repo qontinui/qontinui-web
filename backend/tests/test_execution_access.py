@@ -32,6 +32,7 @@ from app.models.action_execution import ActionExecution
 from app.models.execution_issue import ExecutionIssue
 from app.models.execution_run import ExecutionRun
 from app.models.execution_screenshot import ExecutionScreenshot
+from app.models.feedback_score import FeedbackScore
 from app.models.organization import Organization, ProjectAccessControl, TeamMember
 from app.models.project import Project
 from app.models.user import User
@@ -42,7 +43,13 @@ from app.services.storage.local_backend import LocalBackend
 SessionFactory = async_sessionmaker[AsyncSession]
 
 EXECUTION = "/api/v1/execution"
-SERVED_PREFIXES = (f"{EXECUTION}/",)
+SCORES = "/api/v1/feedback-scores"
+SERVED_PREFIXES = (
+    f"{EXECUTION}/",
+    SCORES,
+    "/api/v1/execution-runs/",
+    "/api/v1/action-executions/",
+)
 
 NOW = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
 RUNNER = {"runner_version": "1", "os": "linux", "hostname": "box"}
@@ -58,6 +65,8 @@ class Ids:
     action_id: uuid.UUID = field(default_factory=uuid.uuid4)
     issue_id: uuid.UUID = field(default_factory=uuid.uuid4)
     screenshot_id: uuid.UUID = field(default_factory=uuid.uuid4)
+    score_id: uuid.UUID = field(default_factory=uuid.uuid4)
+    action_score_id: uuid.UUID = field(default_factory=uuid.uuid4)
 
     def strings(self) -> dict[str, str]:
         return {f.name: str(getattr(self, f.name)) for f in fields(self)}
@@ -131,6 +140,18 @@ def _upload(ids: Ids) -> dict[str, Any]:
     }
 
 
+def _score(target_type: str, target_id: uuid.UUID) -> dict[str, Any]:
+    """One score, as ``agentic_metrics.rs`` in qontinui-runner builds it."""
+    return {
+        "target_id": str(target_id),
+        "target_type": target_type,
+        "name": "reported",
+        "value": 0.5,
+        "source": "runner_agentic_metrics",
+        "metadata": {"confidence": 0.9, "task_run_id": "t"},
+    }
+
+
 def _json(body: Callable[[Ids], dict[str, Any]]) -> Callable[[Ids], dict[str, Any]]:
     return lambda ids: {"json": body(ids)}
 
@@ -142,6 +163,8 @@ def _of_project(**params: str) -> Callable[[Ids], dict[str, Any]]:
 RUN = f"{EXECUTION}/runs/{{run_id}}"
 ISSUE = f"{EXECUTION}/issues/{{issue_id}}"
 ANALYTICS = f"{EXECUTION}/analytics"
+RUN_SCORES = "/api/v1/execution-runs/{run_id}/feedback-scores"
+ACTION_SCORES = "/api/v1/action-executions/{action_id}/feedback-scores"
 
 ROUTES = [
     Route("POST", f"{EXECUTION}/runs", "edit", _json(_run_body)),
@@ -165,6 +188,17 @@ ROUTES = [
     Route("GET", f"{ANALYTICS}/cost-trends", "view", _of_project(**PERIOD)),
     Route("GET", f"{RUN}/tree-events", "view"),
     Route("GET", f"{RUN}/tree", "view"),
+    Route("POST", SCORES, "edit", _json(lambda ids: _score("run", ids.run_id))),
+    Route(
+        "POST",
+        f"{SCORES}/batch",
+        "edit",
+        lambda ids: {"json": [_score("action", ids.action_id)]},
+    ),
+    Route("GET", RUN_SCORES, "view"),
+    Route("GET", ACTION_SCORES, "view"),
+    Route("GET", f"{RUN_SCORES}/summary", "view"),
+    Route("DELETE", f"{SCORES}/{{score_id}}", "edit"),
 ]
 WRITES = [route for route in ROUTES if route.writes]
 LEVEL_BELOW = {"edit": "comment", "admin": "edit"}
@@ -246,6 +280,13 @@ class Api:
                 title="issue",
                 description="d",
             ),
+            FeedbackScore(id=ids.score_id, run_id=ids.run_id, name="n", value=1),
+            FeedbackScore(
+                id=ids.action_score_id,
+                action_execution_id=ids.action_id,
+                name="n",
+                value=1,
+            ),
         )
         return ids
 
@@ -276,6 +317,11 @@ class Api:
                 "execution_screenshots",
             )
         ]
+        queries.append(
+            "SELECT to_jsonb(t)::text FROM project.feedback_scores t "
+            f"WHERE run_id {of_runs} OR action_execution_id IN "
+            f"(SELECT id FROM project.action_executions WHERE run_id {of_runs})"
+        )
         async with self.factory() as db:
             found: list[str] = []
             for query in queries:
@@ -590,4 +636,69 @@ async def test_an_outsider_cannot_read_a_run(api: Api) -> None:
 
     api.user = await api.add_user()
     refused = await api.client.get(f"/api/v1/execution/runs/{run_id}")
+    assert refused.status_code == 404, refused.text
+
+
+@pytest.mark.asyncio
+async def test_a_batch_with_one_target_out_of_reach_stores_nothing(api: Api) -> None:
+    foreign = await api.add_project(await api.add_user())
+    viewed = await api.add_project(await api.add_user())
+    api.user = await api.add_member(viewed, "view")
+    own = await api.add_project(api.user)
+    before = [await api.rows(ids) for ids in (own, viewed, foreign)]
+
+    for target, status in (
+        (_score("run", foreign.run_id), 404),
+        (_score("action", foreign.action_id), 404),
+        (_score("run", uuid.uuid4()), 404),
+        (_score("action", viewed.action_id), 403),
+    ):
+        batch = [_score("run", own.run_id), target]
+        response = await api.client.post(f"{SCORES}/batch", json=batch)
+        assert response.status_code == status, response.text
+
+    assert [await api.rows(ids) for ids in (own, viewed, foreign)] == before
+
+
+@pytest.mark.asyncio
+async def test_an_editor_reports_scores_the_way_the_runner_does(api: Api) -> None:
+    ids = await api.add_project(await api.add_user())
+    api.user = await api.add_member(ids, "edit")
+    batch = [_score("run", ids.run_id) | {"name": name} for name in ("a", "b")]
+
+    reported = await api.client.post(f"{SCORES}/batch", json=batch)
+
+    assert reported.status_code == 201, reported.text
+    assert reported.json() == {"created": 2}
+    listed = await api.client.get(RUN_SCORES.format(run_id=ids.run_id))
+    assert {score["name"] for score in listed.json()["items"]} == {"n", "a", "b"}
+
+
+@pytest.mark.asyncio
+async def test_a_score_of_a_step_is_reached_through_the_run_of_the_step(
+    api: Api,
+) -> None:
+    ids = await api.add_project(await api.add_user())
+    path = f"{SCORES}/{ids.action_score_id}"
+
+    for level, status in ((None, 404), ("view", 403), ("edit", 204)):
+        api.user = await (api.add_member(ids, level) if level else api.add_user())
+        response = await api.client.delete(path)
+        assert response.status_code == status, response.text
+
+
+@pytest.mark.asyncio
+async def test_an_outsider_cannot_read_a_runs_scores(api: Api) -> None:
+    # The rows and the whole path are here because the arming check reads them here.
+    owner = await api.add_user()
+    ids = await api.add_project(owner)
+    run_id = ids.run_id
+
+    api.user = owner
+    served = await api.client.get(f"/api/v1/execution-runs/{run_id}/feedback-scores")
+    assert served.status_code == 200, served.text
+    assert served.json()["total"] == 1
+
+    api.user = await api.add_user()
+    refused = await api.client.get(f"/api/v1/execution-runs/{run_id}/feedback-scores")
     assert refused.status_code == 404, refused.text

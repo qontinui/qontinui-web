@@ -14,10 +14,9 @@ Endpoints:
 """
 
 from typing import Literal
-from uuid import UUID
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from qontinui_schemas.api.feedback import (
     FeedbackScoreBatchResponse,
     FeedbackScoreCreate,
@@ -28,6 +27,14 @@ from qontinui_schemas.api.feedback import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import current_active_user, get_async_db
+from app.api.execution_access import (
+    EditableScoreId,
+    ViewableActionId,
+    ViewableRunId,
+    require_score_target,
+    score_not_accessible,
+)
+from app.models.organization import PermissionLevel
 from app.models.user import User
 from app.repositories.feedback_score import FeedbackScoreRepository
 
@@ -78,6 +85,13 @@ async def create_feedback_score(
     current_user: User = Depends(current_active_user),
 ) -> FeedbackScoreResponse:
     """Create a new feedback score."""
+    await require_score_target(
+        db,
+        current_user,
+        score_data.target_type,
+        score_data.target_id,
+        PermissionLevel.EDIT,
+    )
     # Build the model data from the schema
     data: dict = {
         "name": score_data.name,
@@ -121,6 +135,11 @@ async def create_feedback_scores_batch(
     current_user: User = Depends(current_active_user),
 ) -> FeedbackScoreBatchResponse:
     """Create multiple feedback scores in a single transaction."""
+    # Every target before the first write: a refused batch stores nothing.
+    for target_type, target_id in {(s.target_type, s.target_id) for s in scores}:
+        await require_score_target(
+            db, current_user, target_type, target_id, PermissionLevel.EDIT
+        )
     items: list[dict] = []
     for score_data in scores:
         data: dict = {
@@ -158,7 +177,7 @@ async def create_feedback_scores_batch(
     description="List all feedback scores associated with an execution run.",
 )
 async def list_run_feedback_scores(
-    run_id: UUID,
+    run_id: ViewableRunId,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(current_active_user),
 ) -> FeedbackScoreListResponse:
@@ -178,7 +197,7 @@ async def list_run_feedback_scores(
     description="List all feedback scores associated with an action execution.",
 )
 async def list_action_feedback_scores(
-    action_id: UUID,
+    action_id: ViewableActionId,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(current_active_user),
 ) -> FeedbackScoreListResponse:
@@ -198,7 +217,7 @@ async def list_action_feedback_scores(
     description="Get aggregated summary of feedback scores grouped by name for an execution run.",
 )
 async def get_run_feedback_summary(
-    run_id: UUID,
+    run_id: ViewableRunId,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(current_active_user),
 ) -> list[FeedbackScoreSummary]:
@@ -215,17 +234,14 @@ async def get_run_feedback_summary(
     description="Delete a feedback score by its ID.",
 )
 async def delete_feedback_score(
-    score_id: UUID,
+    score_id: EditableScoreId,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(current_active_user),
 ) -> None:
     """Delete a feedback score."""
     deleted = await FeedbackScoreRepository.delete(db, score_id)
     if not deleted:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Feedback score {score_id} not found",
-        )
+        raise score_not_accessible(score_id)
 
     logger.info(
         "Deleted feedback score",
