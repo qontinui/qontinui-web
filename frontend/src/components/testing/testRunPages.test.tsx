@@ -1,6 +1,6 @@
 /**
- * The two pages that show one test run outside a project's own pages. A run
- * says which project it belongs to, so neither page asks which one is selected.
+ * The page of a run outside a project's own pages. A run says which project it
+ * belongs to, so the page does not ask which one is selected.
  */
 
 import { screen, waitFor, within } from "@testing-library/react";
@@ -38,23 +38,8 @@ vi.mock("@/contexts/automation-context", () => ({
   useAutomation: () => ({ projectId: null, states: [] }),
 }));
 
-/** The panels below the steps draw other runs, and have a reading of their own. */
-const panel = vi.hoisted(() => (name: string) => {
-  function Panel(of: { projectId: string; workflowId: string }) {
-    return <p>{`${name} of ${of.projectId}, ${of.workflowId}`}</p>;
-  }
-  return Panel;
-});
-vi.mock("@/components/testing/StateCoverageHeatMap", () => ({
-  StateCoverageHeatMap: panel("Heat map"),
-}));
-vi.mock("@/components/testing/CoverageSummaryCard", () => ({
-  CoverageSummaryCard: panel("Coverage card"),
-}));
-
 import { describeGoingRun, describeStateGraph } from "@/test/runPageCases";
-import QaRunPage from "@/app/(app)/qa-dashboard/runs/[id]/page";
-import TestingRunPage from "@/app/(app)/testing/runs/[id]/page";
+import TestRunPage from "@/app/(app)/testing/runs/[id]/page";
 
 beforeEach(() => {
   api.reset();
@@ -67,24 +52,18 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-describe.each([
-  ["/testing/runs/[id]", TestingRunPage, "/testing/runs", []],
-  [
-    "/qa-dashboard/runs/[id]",
-    QaRunPage,
-    "/qa-dashboard/runs",
-    ["Coverage card", "Heat map"],
-  ],
-])("%s", (_address, Page, runs, panels) => {
+describe("/testing/runs/[id]", () => {
   const header = () => within(screen.getByRole("banner"));
 
-  describeGoingRun(() => renderWithQueries(<Page />));
-  if (panels.length === 0)
-    describeStateGraph(() => renderWithQueries(<Page />), "State Coverage");
+  describeGoingRun(() => renderWithQueries(<TestRunPage />));
+  describeStateGraph(
+    () => renderWithQueries(<TestRunPage />),
+    "State Coverage"
+  );
 
   it("shows the run in a browser that remembers no project", async () => {
     api.record();
-    renderWithQueries(<Page />);
+    renderWithQueries(<TestRunPage />);
 
     expect(await screen.findByText("Order a book")).toBeInTheDocument();
     expect(screen.queryByText(/No project/)).not.toBeInTheDocument();
@@ -96,7 +75,7 @@ describe.each([
       error: new Error("GET /api/v1/projects failed: 500 - {}"),
     };
     api.failsWith = () => 500;
-    renderWithQueries(<Page />);
+    renderWithQueries(<TestRunPage />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Couldn’t load this run."
@@ -107,7 +86,7 @@ describe.each([
 
   it("reads the run once, for itself and for the details", async () => {
     api.record();
-    renderWithQueries(<Page />);
+    renderWithQueries(<TestRunPage />);
     await screen.findByText("Order a book");
 
     expect(
@@ -115,23 +94,12 @@ describe.each([
     ).toHaveLength(1);
   });
 
-  it("draws its panels for the project and the workflow of the run", async () => {
-    api.record();
-    renderWithQueries(<Page />);
-
-    for (const name of panels) {
-      expect(
-        await screen.findByText(`${name} of project-1, flow-1`)
-      ).toBeInTheDocument();
-    }
-  });
-
   it("exports the run from its header, once at a time", async () => {
     api.record();
     const exported = vi
       .spyOn(testingService, "exportTestRun")
       .mockReturnValue(new Promise(() => {}));
-    renderWithQueries(<Page />);
+    renderWithQueries(<TestRunPage />);
     await screen.findByText("Order a book");
 
     await userEvent.click(header().getByRole("button", { name: "Export" }));
@@ -144,17 +112,17 @@ describe.each([
 
   it("leads back to the runs of the run's project", async () => {
     api.record();
-    renderWithQueries(<Page />);
+    renderWithQueries(<TestRunPage />);
     await screen.findByText("Order a book");
 
     await userEvent.click(header().getByRole("button", { name: "Back" }));
 
     // Without a project in its address the list says that there are no runs.
-    expect(push).toHaveBeenCalledWith(`${runs}?project=project-1`);
+    expect(push).toHaveBeenCalledWith("/testing/runs?project=project-1");
   });
 
   it("offers the way back, and no export of a run that is not there", async () => {
-    renderWithQueries(<Page />);
+    renderWithQueries(<TestRunPage />);
     await screen.findByText(/^This run was not found/);
 
     expect(
@@ -162,6 +130,6 @@ describe.each([
     ).not.toBeInTheDocument();
     await userEvent.click(header().getByRole("button", { name: "Back" }));
 
-    expect(push).toHaveBeenCalledWith(runs);
+    expect(push).toHaveBeenCalledWith("/testing/runs");
   });
 });

@@ -21,7 +21,6 @@ type Run = components["schemas"]["ExecutionRunDetailWithReason"];
 type ListedRun = components["schemas"]["ExecutionRunResponse"];
 type Step = components["schemas"]["ActionExecutionResponse"];
 type Issue = components["schemas"]["ExecutionIssueResponse"];
-type TrendDay = components["schemas"]["ExecutionTrendDataPoint"];
 
 const RUNS = "/api/v1/execution/runs";
 const ISSUES = "/api/v1/execution/issues";
@@ -751,81 +750,6 @@ describe("the list of runs", () => {
         execution_mode: null,
       },
     ]);
-  });
-});
-
-describe("the state graph", () => {
-  it("counts every step of a run", async () => {
-    const { service } = serviceOver(recordedRun({ steps: 501 }));
-
-    const { nodes, edges } = await service.getStateGraph(PROJECT_ID, "flow-1");
-
-    expect(nodes).toEqual([
-      expect.objectContaining({ id: "Cart", visit_count: 501 }),
-    ]);
-    expect(edges).toEqual([
-      expect.objectContaining({ id: "Home->Cart", attempt_count: 501 }),
-    ]);
-  });
-
-  it("gives success rates as percentages", async () => {
-    const recorded = recordedRun();
-    recorded.steps = [
-      step(1),
-      step(2),
-      step(3, { from_state: "Cart", to_state: "Checkout" }),
-      step(4, { from_state: "Cart", to_state: "Checkout", status: "failed" }),
-      step(5, { from_state: "Cart", to_state: "Search", status: "error" }),
-    ];
-    const { service } = serviceOver(recorded);
-
-    const { nodes, edges } = await service.getStateGraph(PROJECT_ID, "flow-1");
-
-    expect(nodes.map((node) => [node.id, node.success_rate])).toEqual([
-      ["Cart", 100],
-      ["Checkout", 50],
-      ["Search", 0],
-    ]);
-    expect(edges.map((edge) => [edge.id, edge.success_rate])).toEqual([
-      ["Home->Cart", 100],
-      ["Cart->Checkout", 50],
-      ["Cart->Search", 0],
-    ]);
-  });
-
-  it.each([
-    ["the runs", (url: URL) => url.pathname === RUNS],
-    ["the steps of a run", (url: URL) => url.pathname.endsWith("/actions")],
-  ] as const)("fails when %s cannot be read", async (_read, fails) => {
-    const { api, service } = serviceOver(recordedRun({ steps: 1 }));
-    api.failsWith = (url) => (fails(url) ? 500 : undefined);
-
-    await expect(service.getStateGraph(PROJECT_ID, "flow-1")).rejects.toThrow(
-      "failed: 500 - "
-    );
-  });
-});
-
-describe("the trend of a project", () => {
-  // A chart draws these as heights: 100 times too much covers the whole page.
-  it("keeps the percentages the API sends", async () => {
-    const day = (date: string, success_rate: number): TrendDay => ({
-      date,
-      runs_count: 2,
-      success_rate,
-      avg_duration_seconds: 60,
-      total_actions: 9,
-      issues_count: 0,
-    });
-    const answer = {
-      data_points: [day("2026-12-28", 80), day("2026-12-29", 100)],
-    };
-    const client = { get: () => Promise.resolve(answer) };
-    const service = new TestingService(client as unknown as HttpClient);
-
-    const days = await service.getCoverageTrends(PROJECT_ID);
-
-    expect(days.map((d) => d.coverage_percentage)).toEqual([80, 100]);
   });
 });
 

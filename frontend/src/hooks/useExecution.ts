@@ -8,16 +8,13 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useQueryRead } from "@/hooks/use-query-read";
 import {
-  getActionReliability,
   getExecutionRun,
-  getExecutionTrends,
   getIssue,
   listActions,
   listIssues,
   updateIssue,
 } from "@/services/execution-service";
 import type {
-  RunType,
   IssueStatus,
   IssueSeverity,
   ExecutionIssueUpdate,
@@ -42,29 +39,6 @@ export const executionKeys = {
     [...executionKeys.issues(), "list", { filters }] as const,
   issueDetail: (id: string) =>
     [...executionKeys.issues(), "detail", id] as const,
-  // Analytics
-  trends: (
-    projectId: string,
-    runType?: RunType,
-    startDate?: string,
-    endDate?: string
-  ) =>
-    [
-      ...executionKeys.all,
-      "trends",
-      { projectId, runType, startDate, endDate },
-    ] as const,
-  reliability: (
-    projectId: string,
-    workflowId?: string,
-    startDate?: string,
-    endDate?: string
-  ) =>
-    [
-      ...executionKeys.all,
-      "reliability",
-      { projectId, workflowId, startDate, endDate },
-    ] as const,
 };
 
 // =============================================================================
@@ -180,95 +154,5 @@ export function useUpdateExecutionIssue() {
       queryClient.invalidateQueries({ queryKey: executionKeys.issues() });
       queryClient.invalidateQueries({ queryKey: executionKeys.runs() });
     },
-  });
-}
-
-// =============================================================================
-// Analytics Hooks
-// =============================================================================
-
-/**
- * Hook to fetch execution trends
- */
-export function useExecutionTrends(
-  projectId: string,
-  options?: {
-    runType?: RunType;
-    startDate?: string;
-    endDate?: string;
-    granularity?: "daily" | "weekly" | "monthly";
-  },
-  enabled = true
-) {
-  const { runType, startDate, endDate, granularity } = options || {};
-
-  // Compute default dates outside the query function
-  const now = new Date();
-  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-  const defaultStartDate = thirtyDaysAgo.toISOString().slice(0, 10);
-  const defaultEndDate = now.toISOString().slice(0, 10);
-
-  return useQuery({
-    queryKey: executionKeys.trends(projectId, runType, startDate, endDate),
-    queryFn: async () => {
-      try {
-        return await getExecutionTrends({
-          project_id: projectId,
-          run_type: runType,
-          start_date: startDate || defaultStartDate,
-          end_date: endDate || defaultEndDate,
-          granularity: granularity || "daily",
-        });
-      } catch (error) {
-        console.error("[useExecutionTrends] Error fetching trends:", error);
-        throw error;
-      }
-    },
-    enabled: enabled && !!projectId,
-    placeholderData: (previousData) => previousData,
-    staleTime: 60000,
-  });
-}
-
-/**
- * Hook to fetch action reliability statistics
- */
-export function useActionReliability(
-  projectId: string,
-  options?: {
-    workflowId?: string;
-    startDate?: string;
-    endDate?: string;
-  },
-  enabled = true
-) {
-  const { workflowId, startDate, endDate } = options || {};
-
-  return useQuery({
-    queryKey: executionKeys.reliability(
-      projectId,
-      workflowId,
-      startDate,
-      endDate
-    ),
-    queryFn: async () => {
-      try {
-        return await getActionReliability({
-          project_id: projectId,
-          workflow_id: workflowId,
-          start_date: startDate,
-          end_date: endDate,
-        });
-      } catch (error) {
-        console.error(
-          "[useActionReliability] Error fetching reliability:",
-          error
-        );
-        throw error;
-      }
-    },
-    enabled: enabled && !!projectId,
-    placeholderData: (previousData) => previousData,
-    staleTime: 60000,
   });
 }

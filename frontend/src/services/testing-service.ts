@@ -148,13 +148,8 @@ export interface Deficiency {
   title: string;
   description: string;
   state_name: string;
-  transition_from: string | null;
-  transition_to: string | null;
-  error_message: string | null;
   /** Only `getDeficiency` reads them: a list leaves them out. */
   reproduction_steps?: string[];
-  assigned_to: string | null;
-  resolved_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -166,65 +161,6 @@ export interface StateCoverage {
   failed_visits: number;
   /** Null when none of its steps has a duration. */
   average_duration_ms: number | null;
-}
-
-export interface CoverageTrend {
-  date: string;
-  coverage_percentage: number;
-  states_covered: number;
-  total_states: number;
-  test_run_count: number;
-}
-
-export interface ReliabilityStats {
-  overall_success_rate: number;
-  total_transitions_tested: number;
-  successful_transitions: number;
-  failed_transitions: number;
-  average_transition_time_ms: number;
-  most_reliable_transitions: TransitionReliability[];
-  least_reliable_transitions: TransitionReliability[];
-  state_reliability: StateReliability[];
-}
-
-export interface TransitionReliability {
-  from_state: string;
-  to_state: string;
-  action_type: string;
-  success_rate: number;
-  total_attempts: number;
-  average_duration_ms: number;
-}
-
-export interface StateReliability {
-  state_name: string;
-  visit_count: number;
-  success_rate: number;
-  average_duration_ms: number;
-}
-
-export interface StateGraphData {
-  nodes: GraphNode[];
-  edges: GraphEdge[];
-}
-
-export interface GraphNode {
-  id: string;
-  label: string;
-  visit_count: number;
-  /** A percentage, 0 to 100. */
-  success_rate: number;
-  type: "start" | "end" | "normal";
-}
-
-export interface GraphEdge {
-  id: string;
-  source: string;
-  target: string;
-  label: string;
-  /** A percentage, 0 to 100. */
-  success_rate: number;
-  attempt_count: number;
 }
 
 export interface TestRunFilters {
@@ -539,12 +475,7 @@ export class TestingService {
       title: issue.title,
       description: issue.description,
       state_name: issue.state_name || "",
-      transition_from: null,
-      transition_to: null,
-      error_message: null,
       reproduction_steps: issue.reproduction_steps,
-      assigned_to: null,
-      resolved_at: null,
       created_at: issue.created_at,
       updated_at: issue.updated_at,
     };
@@ -635,7 +566,6 @@ export class TestingService {
     const updateData: Record<string, unknown> = {};
     if (data.status) updateData.status = data.status;
     if (data.severity) updateData.severity = data.severity;
-    if (data.assigned_to) updateData.assigned_to_user_id = data.assigned_to;
 
     const issue = await this.httpClient.put<ExecutionIssueBackend>(
       `/api/v1/execution/issues/${id}`,
@@ -643,264 +573,6 @@ export class TestingService {
     );
 
     return this.toDeficiency(issue, data.project_id);
-  }
-
-  /**
-   * Fetch coverage trends over time
-   * Now calls the unified execution analytics API
-   */
-  async getCoverageTrends(
-    projectId: string,
-    startDate?: string,
-    endDate?: string
-  ): Promise<CoverageTrend[]> {
-    const params = new URLSearchParams({ project_id: projectId });
-
-    // Default to last 30 days if not specified
-    const now = new Date();
-    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-    const defaultStartDate =
-      thirtyDaysAgo.toISOString().split("T")[0] ??
-      thirtyDaysAgo.toISOString().slice(0, 10);
-    const defaultEndDate =
-      now.toISOString().split("T")[0] ?? now.toISOString().slice(0, 10);
-
-    params.append("start_date", startDate || defaultStartDate);
-    params.append("end_date", endDate || defaultEndDate);
-    params.append("run_type", "qa_test");
-    params.append("granularity", "daily");
-
-    const queryString = params.toString();
-    // Use the new unified execution analytics API
-    const url = `/api/v1/execution/analytics/trends${queryString ? `?${queryString}` : ""}`;
-
-    try {
-      const response = await this.httpClient.get<{
-        project_id: string;
-        run_type?: string;
-        start_date: string;
-        end_date: string;
-        granularity: string;
-        data_points: Array<{
-          date: string;
-          runs_count: number;
-          success_rate: number;
-          avg_duration_seconds: number;
-          total_actions: number;
-          issues_count: number;
-        }>;
-        overall_stats: {
-          total_runs: number;
-          avg_success_rate: number;
-          total_actions: number;
-          total_issues: number;
-        };
-      }>(url);
-
-      // Transform execution trends to coverage trends format for backward compatibility
-      return response.data_points.map((dp) => ({
-        date: dp.date,
-        coverage_percentage: dp.success_rate, // Already a percentage
-        states_covered: dp.total_actions,
-        total_states: dp.total_actions,
-        test_run_count: dp.runs_count,
-      }));
-    } catch (error) {
-      // Return empty array if endpoint not available yet
-      console.warn("[getCoverageTrends] Failed to fetch trends:", error);
-      return [];
-    }
-  }
-
-  /**
-   * Fetch reliability statistics
-   * Now calls the unified execution analytics API
-   */
-  async getReliabilityStats(
-    projectId: string,
-    workflowId?: string
-  ): Promise<ReliabilityStats> {
-    const params = new URLSearchParams({ project_id: projectId });
-
-    if (workflowId) params.append("workflow_id", workflowId);
-
-    const queryString = params.toString();
-    // Use the new unified execution analytics API
-    const url = `/api/v1/execution/analytics/reliability${queryString ? `?${queryString}` : ""}`;
-
-    try {
-      const response = await this.httpClient.get<{
-        stats: Array<{
-          action_name: string;
-          action_type: string;
-          total_executions: number;
-          successful_executions: number;
-          failed_executions: number;
-          success_rate: number;
-          avg_duration_ms: number;
-          p50_duration_ms: number;
-          p95_duration_ms: number;
-          common_errors: Array<{
-            error_type: string;
-            count: number;
-            percentage: number;
-          }>;
-        }>;
-      }>(url);
-
-      // Calculate aggregated stats
-      const totalTransitions = response.stats.reduce(
-        (sum, t) => sum + t.total_executions,
-        0
-      );
-      const successfulTransitions = response.stats.reduce(
-        (sum, t) => sum + t.successful_executions,
-        0
-      );
-      const failedTransitions = response.stats.reduce(
-        (sum, t) => sum + t.failed_executions,
-        0
-      );
-      const avgDuration =
-        response.stats.length > 0
-          ? response.stats.reduce((sum, t) => sum + t.avg_duration_ms, 0) /
-            response.stats.length
-          : 0;
-
-      // Sort by success rate
-      const sortedBySuccess = [...response.stats].sort(
-        (a, b) => b.success_rate - a.success_rate
-      );
-
-      // Transform to frontend format
-      const transformAction = (
-        t: (typeof response.stats)[0]
-      ): TransitionReliability => ({
-        from_state: "",
-        to_state: "",
-        action_type: t.action_name,
-        success_rate: t.success_rate,
-        total_attempts: t.total_executions,
-        average_duration_ms: t.avg_duration_ms,
-      });
-
-      const overallSuccessRate =
-        totalTransitions > 0 ? successfulTransitions / totalTransitions : 0;
-
-      return {
-        overall_success_rate: overallSuccessRate,
-        total_transitions_tested: totalTransitions,
-        successful_transitions: successfulTransitions,
-        failed_transitions: failedTransitions,
-        average_transition_time_ms: avgDuration,
-        most_reliable_transitions: sortedBySuccess
-          .slice(0, 5)
-          .map(transformAction),
-        least_reliable_transitions: sortedBySuccess
-          .slice(-5)
-          .reverse()
-          .map(transformAction),
-        state_reliability: [],
-      };
-    } catch (error) {
-      // Return default stats if endpoint not available yet
-      console.warn("[getReliabilityStats] Failed to fetch reliability:", error);
-      return {
-        overall_success_rate: 0,
-        total_transitions_tested: 0,
-        successful_transitions: 0,
-        failed_transitions: 0,
-        average_transition_time_ms: 0,
-        most_reliable_transitions: [],
-        least_reliable_transitions: [],
-        state_reliability: [],
-      };
-    }
-  }
-
-  /**
-   * Fetch state graph data for visualization
-   * Note: This endpoint needs to be implemented in the execution API.
-   * For now, builds a basic graph from execution run data.
-   */
-  async getStateGraph(
-    projectId: string,
-    _workflowId: string // Unused for now - will be used when API supports workflow filtering
-  ): Promise<StateGraphData> {
-    // Fetch recent runs to build graph data
-    const runsResponse = await this.httpClient.get<{
-      runs: ListedRun[];
-      pagination: Pagination;
-    }>(
-      `/api/v1/execution/runs?project_id=${projectId}&run_type=qa_test&limit=10`
-    );
-
-    // Build graph from run data
-    const stateVisits: Map<string, { count: number; successCount: number }> =
-      new Map();
-    const transitionCounts: Map<
-      string,
-      { count: number; successCount: number }
-    > = new Map();
-
-    for (const run of runsResponse.runs) {
-      // Fetch actions to build state graph
-      const actions = await this.fetchRunActions(run.id);
-
-      for (const action of actions) {
-        if (action.to_state) {
-          const existing = stateVisits.get(action.to_state) || {
-            count: 0,
-            successCount: 0,
-          };
-          existing.count++;
-          if (action.status === "success") existing.successCount++;
-          stateVisits.set(action.to_state, existing);
-        }
-
-        if (action.from_state && action.to_state) {
-          const key = `${action.from_state}->${action.to_state}`;
-          const existing = transitionCounts.get(key) || {
-            count: 0,
-            successCount: 0,
-          };
-          existing.count++;
-          if (action.status === "success") existing.successCount++;
-          transitionCounts.set(key, existing);
-        }
-      }
-    }
-
-    // Convert to graph format
-    const nodes: GraphNode[] = Array.from(stateVisits.entries()).map(
-      ([id, stats]) => ({
-        id,
-        label: id,
-        visit_count: stats.count,
-        success_rate:
-          stats.count > 0 ? (100 * stats.successCount) / stats.count : 0,
-        type: "normal" as const,
-      })
-    );
-
-    const edges: GraphEdge[] = Array.from(transitionCounts.entries()).map(
-      ([key, stats]) => {
-        const parts = key.split("->");
-        const source = parts[0] ?? "";
-        const target = parts[1] ?? "";
-        return {
-          id: key,
-          source,
-          target,
-          label: `${stats.count} runs`,
-          success_rate:
-            stats.count > 0 ? (100 * stats.successCount) / stats.count : 0,
-          attempt_count: stats.count,
-        };
-      }
-    );
-
-    return { nodes, edges };
   }
 
   /**

@@ -1,12 +1,12 @@
 // @vitest-environment node
 /**
- * Spec CI opens the two run detail pages over the canned answers in their
- * specs (`metadata.routeStubs`). A page reads a run in several requests, and
- * one without a stub goes to the backend, which refuses the sentinel's ids.
+ * Spec CI opens the page of a run over the canned answers in its spec
+ * (`metadata.routeStubs`). The page reads a run in several requests, and one
+ * without a stub goes to the backend, which refuses the sentinel's ids.
  * The page logs that as an error, and one such error fails the gate for every
  * pull request.
  *
- * So the service the pages read through runs here over those answers alone.
+ * So the service the page reads through runs here over those answers alone.
  */
 
 import { readFileSync } from "node:fs";
@@ -14,23 +14,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { HttpClient } from "@/services/http-client";
-import { TestingService, type TestRunDetail } from "@/services/testing-service";
+import { TestingService } from "@/services/testing-service";
 
 const RUN_ID = "spec-ci-sentinel-run";
-
-/** What each page reads besides the run, its steps and its deficiencies. */
-const PANELS: Record<
-  string,
-  (service: TestingService, run: TestRunDetail) => Promise<unknown>[]
-> = {
-  "testing-run-detail": (service, run) => [
-    service.getStateGraph(run.project_id, run.workflow_id),
-  ],
-  "qa-dashboard-run-detail": (service, run) => [
-    service.getStateGraph(run.project_id, run.workflow_id),
-    service.getCoverageTrends(run.project_id),
-  ],
-};
 
 interface RouteStub {
   urlPattern: string;
@@ -75,12 +61,12 @@ class StubbedApi {
   }
 }
 
-describe.each(Object.entries(PANELS))("the stubs of %s", (specId, panels) => {
+describe("the stubs of testing-run-detail", () => {
   async function readPage() {
     const file = join(
       __dirname,
       "../../specs/pages",
-      specId,
+      "testing-run-detail",
       "state-machine.derived.json"
     );
     const spec = JSON.parse(readFileSync(file, "utf8")) as {
@@ -89,8 +75,6 @@ describe.each(Object.entries(PANELS))("the stubs of %s", (specId, panels) => {
     const api = new StubbedApi(spec.metadata.routeStubs);
     const service = new TestingService(api as unknown as HttpClient);
     const run = await service.getTestRun(RUN_ID);
-    // A read that fails here is one of `unanswered`.
-    await Promise.allSettled(panels(service, run));
     return { api, run };
   }
 

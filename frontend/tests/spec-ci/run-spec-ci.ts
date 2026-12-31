@@ -1095,7 +1095,6 @@ function routeForSpec(
     "recordings-detail": "/recordings/spec-ci-sentinel-recording",
     "runs-detail": "/runs/spec-ci-sentinel-run",
     "testing-run-detail": "/testing/runs/spec-ci-sentinel-run",
-    "qa-dashboard-run-detail": "/qa-dashboard/runs/spec-ci-sentinel-run",
     "marketplace-detail": "/marketplace/spec-ci-sentinel-pkg",
     // The dashboard spec captures the visual-automation projects landing.
     // `/dashboard` only redirects there in visual product mode, which the app
@@ -1474,7 +1473,6 @@ async function evaluateSpecOnPage(
       "recordings-detail",
       "runs-detail",
       "testing-run-detail",
-      "qa-dashboard-run-detail",
       "configure-finding-rules",
       "marketplace-detail",
     ];

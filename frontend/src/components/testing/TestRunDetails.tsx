@@ -395,12 +395,6 @@ function DeficiencyRows({ deficiencies }: { deficiencies: Deficiency[] }) {
             {deficiency.state_name && (
               <span>State: {deficiency.state_name}</span>
             )}
-            {deficiency.transition_from && deficiency.transition_to && (
-              <span>
-                Transition: {deficiency.transition_from} →{" "}
-                {deficiency.transition_to}
-              </span>
-            )}
           </div>
         </li>
       ))}

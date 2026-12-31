@@ -37,8 +37,6 @@ frontend/src/
 │   ├── StepMark.tsx                # The mark of one step's outcome
 │   ├── DeficiencyList.tsx          # Filterable list of deficiencies
 │   ├── DeficiencyCard.tsx          # Expandable deficiency card
-│   ├── CoverageTrendChart.tsx      # Line chart for coverage trends
-│   ├── ReliabilityStats.tsx        # Transition reliability metrics
 │   └── StateGraphVisualization.tsx # The states a run went through
 ├── hooks/
 │   └── useTesting.ts               # React Query hooks for testing data
@@ -95,7 +93,6 @@ A run did its job when it ended as completed and none of its steps failed. `runV
 - **Filterable List**: Filter by severity, status, and search
 - **Status Updates**: Update deficiency status (open, in progress, resolved, won't fix)
 - **Detailed Cards**: Expandable cards with full information
-- **Expected vs Actual**: Side-by-side comparison
 - **Reproduction Steps**: Step-by-step instructions
 - **Export**: Export all deficiencies the filters match, as CSV
 
@@ -159,9 +156,7 @@ What a list does with its rows when another page is read, a read fails or a page
 
 - Expandable/collapsible
 - Status update dropdown
-- Expected vs actual behavior
-- Reproduction steps
-- Error messages
+- Steps to reproduce, read when the card is opened
 
 ### StateGraphVisualization
 
@@ -217,10 +212,6 @@ Fetch paginated list of deficiencies with optional filters.
 
 Mutation hook to update deficiency status and details.
 
-### useStateGraph(projectId, workflowId, enabled?)
-
-Fetch state graph data for visualization.
-
 ### useExportTestRun()
 
 Mutation hook to export a test run with every step and every deficiency (JSON), or its key figures (CSV).
@@ -261,7 +252,7 @@ ends.
 ### Analytics
 
 - `GET /api/v1/execution/analytics/reliability` - The steps that fail
-- The state graph is built client-side from recent runs' actions (`getStateGraph`)
+- The state graph is drawn from the steps of the run on screen
 
 ## Styling
 
@@ -287,6 +278,10 @@ All components use:
 /testing/compare            # Two runs compared
 /testing/deficiencies       # Deficiency management
 ```
+
+`/projects/:projectId/testing` has the same pages for the project in its address.
+The addresses of the pages that were removed lead here (`redirects()` in
+`next.config.mjs`).
 
 Query parameters:
 

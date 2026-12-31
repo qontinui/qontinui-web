@@ -79,24 +79,7 @@ export function DeficienciesTab({ deficiencies }: DeficienciesTabProps) {
                         {deficiency.state_name && (
                           <div>State: {deficiency.state_name}</div>
                         )}
-                        {deficiency.transition_from &&
-                          deficiency.transition_to && (
-                            <div>
-                              Transition: {deficiency.transition_from} &rarr;{" "}
-                              {deficiency.transition_to}
-                            </div>
-                          )}
                       </div>
-                      {deficiency.error_message && (
-                        <div className="mt-3 bg-red-500/10 border border-red-500/30 rounded p-3">
-                          <div className="text-xs text-red-400 mb-1 font-semibold">
-                            Stack Trace
-                          </div>
-                          <pre className="text-xs text-red-300 font-mono whitespace-pre-wrap max-h-40 overflow-y-auto">
-                            {deficiency.error_message}
-                          </pre>
-                        </div>
-                      )}
                     </li>
                   ))}
                 </ul>

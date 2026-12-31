@@ -4,7 +4,6 @@
  * Pages covered:
  * - /projects/[projectId]/testing (project testing dashboard)
  * - /projects/[projectId]/testing/runs (all runs of the project)
- * - /projects/[projectId]/testing/coverage (project coverage analysis)
  * - /projects/[projectId]/testing/deficiencies (project deficiency tracking)
  * - /projects/[projectId]/testing/integration (integration testing hub)
  * - /projects/[projectId]/testing/runs/[runId] (run detail with timeline)
@@ -62,59 +61,6 @@ test.describe("Project Testing - Runs Page", () => {
   });
 });
 
-test.describe("Project Testing - Coverage Page", () => {
-  test("should load without errors and display heading", async ({ page }) => {
-    await page.goto(`/projects/${TEST_PROJECT_ID}/testing/coverage`);
-    await page.waitForLoadState("domcontentloaded");
-
-    await page.screenshot({
-      path: "test-results/pages-testing-project-coverage.png",
-      fullPage: true,
-    });
-
-    const pageContent = await page.content();
-    expect(pageContent).not.toContain("Internal Server Error");
-
-    await expect(page.locator("h1")).toContainText("Test Coverage");
-  });
-
-  test("should display coverage stat cards", async ({ page }) => {
-    await page.goto(`/projects/${TEST_PROJECT_ID}/testing/coverage`);
-    await page.waitForLoadState("domcontentloaded");
-
-    // Three stat cards: Overall Coverage, Passing Tests, Failing Tests
-    await expect(page.getByText("Overall Coverage").first()).toBeVisible();
-    await expect(page.getByText("Passing Tests").first()).toBeVisible();
-    await expect(page.getByText("Failing Tests").first()).toBeVisible();
-  });
-
-  test("should display coverage analysis heading", async ({ page }) => {
-    await page.goto(`/projects/${TEST_PROJECT_ID}/testing/coverage`);
-    await page.waitForLoadState("domcontentloaded");
-
-    // The page no longer has a separate "Coverage Analysis" heading; the
-    // CoverageTrendChart's "Coverage Trends" CardTitle is the section title,
-    // and the page-level description below describes the section purpose.
-    await expect(page.getByText("Coverage Trends").first()).toBeVisible();
-    await expect(
-      page.getByText("Track test coverage trends").first()
-    ).toBeVisible();
-  });
-
-  test("should display navigation buttons", async ({ page }) => {
-    await page.goto(`/projects/${TEST_PROJECT_ID}/testing/coverage`);
-    await page.waitForLoadState("domcontentloaded");
-
-    // Test Runs and Deficiencies buttons in header
-    await expect(
-      page.getByRole("button", { name: /Test Runs/i }).first()
-    ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: /Deficiencies/i }).first()
-    ).toBeVisible();
-  });
-});
-
 test.describe("Project Testing - Deficiencies Page", () => {
   test("should load without errors and display heading", async ({ page }) => {
     await page.goto(`/projects/${TEST_PROJECT_ID}/testing/deficiencies`);
@@ -141,16 +87,12 @@ test.describe("Project Testing - Deficiencies Page", () => {
     ).toBeVisible();
   });
 
-  test("should display navigation buttons", async ({ page }) => {
+  test("should lead back to the dashboard", async ({ page }) => {
     await page.goto(`/projects/${TEST_PROJECT_ID}/testing/deficiencies`);
     await page.waitForLoadState("domcontentloaded");
 
-    // Test Runs and Coverage buttons in header
     await expect(
       page.getByRole("button", { name: /Test Runs/i }).first()
-    ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: /Coverage/i }).first()
     ).toBeVisible();
   });
 });

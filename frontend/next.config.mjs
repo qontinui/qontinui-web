@@ -301,11 +301,13 @@ const nextConfig = {
         destination: '/admin/coord/machine-maintenance',
         permanent: true,
       },
-      // Plan 2026-12-29-testing-page-panels-show-what-their-labels-say Phase 4:
-      // the comparison of two runs moved to /testing/compare, where the project
-      // is `project`, as on every page there. Next appends the old query too,
-      // and the page ignores the leftover `project_id`. The entry with the
-      // parameter must come before the bare one.
+      // Plan 2026-12-29-testing-page-panels-show-what-their-labels-say: the
+      // QA dashboard was a second copy of /testing, and the coverage pages
+      // showed the share of runs that ended well under the name of coverage.
+      // Each old address leads to the page that has its content now; Next
+      // keeps the query, so `?project=` arrives. The comparison read
+      // `project_id`, which its first entry turns into `project`; it must come
+      // before the bare one.
       {
         source: '/qa-dashboard/compare',
         has: [{ type: 'query', key: 'project_id', value: '(?<project>.+)' }],
@@ -315,6 +317,36 @@ const nextConfig = {
       {
         source: '/qa-dashboard/compare',
         destination: '/testing/compare',
+        permanent: true,
+      },
+      {
+        source: '/qa-dashboard/runs/:id',
+        destination: '/testing/runs/:id',
+        permanent: true,
+      },
+      {
+        source: '/qa-dashboard/runs',
+        destination: '/testing/runs',
+        permanent: true,
+      },
+      {
+        source: '/qa-dashboard/deficiencies',
+        destination: '/testing/deficiencies',
+        permanent: true,
+      },
+      {
+        source: '/qa-dashboard/coverage',
+        destination: '/testing',
+        permanent: true,
+      },
+      {
+        source: '/qa-dashboard',
+        destination: '/testing',
+        permanent: true,
+      },
+      {
+        source: '/projects/:projectId/testing/coverage',
+        destination: '/projects/:projectId/testing',
         permanent: true,
       },
       // Plan 2026-08-26-sessions-console-consolidation Phase 3: the six

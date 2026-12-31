@@ -6,7 +6,7 @@ import { Suspense } from "react";
 import { useRouter, useParams, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { DeficiencyList } from "@/components/testing/DeficiencyList";
-import { TrendingUp, BarChart3 } from "lucide-react";
+import { BarChart3 } from "lucide-react";
 
 function ProjectDeficienciesPageContent() {
   const router = useRouter();
@@ -29,16 +29,6 @@ function ProjectDeficienciesPageContent() {
           >
             <BarChart3 className="w-4 h-4 mr-2" />
             Test Runs
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              router.push(`/projects/${projectId}/testing/coverage`)
-            }
-          >
-            <TrendingUp className="w-4 h-4 mr-2" />
-            Coverage
           </Button>
         </div>
       </header>

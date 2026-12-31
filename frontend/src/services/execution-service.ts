@@ -20,8 +20,6 @@ import type {
   ExecutionIssueListResponse,
   ExecutionIssueDetail,
   ExecutionIssueUpdate,
-  ExecutionTrendResponse,
-  ActionReliabilityStats,
   RunType,
   RunStatus,
   IssueStatus,
@@ -419,53 +417,6 @@ export async function getExecutionTree(
 }
 
 // =============================================================================
-// Analytics
-// =============================================================================
-
-/**
- * Get execution trends
- */
-export async function getExecutionTrends(params: {
-  project_id: string;
-  run_type?: RunType;
-  start_date: string;
-  end_date: string;
-  granularity?: "daily" | "weekly" | "monthly";
-}): Promise<ExecutionTrendResponse> {
-  const searchParams = new URLSearchParams();
-  Object.entries(params).forEach(([key, value]) => {
-    if (value !== undefined) {
-      searchParams.set(key, String(value));
-    }
-  });
-
-  return fetchWithAuth(
-    `/api/v1/execution/analytics/trends?${searchParams.toString()}`
-  );
-}
-
-/**
- * Get action reliability statistics
- */
-export async function getActionReliability(params: {
-  project_id: string;
-  workflow_id?: string;
-  start_date?: string;
-  end_date?: string;
-}): Promise<{ stats: ActionReliabilityStats[] }> {
-  const searchParams = new URLSearchParams();
-  Object.entries(params).forEach(([key, value]) => {
-    if (value !== undefined) {
-      searchParams.set(key, String(value));
-    }
-  });
-
-  return fetchWithAuth(
-    `/api/v1/execution/analytics/reliability?${searchParams.toString()}`
-  );
-}
-
-// =============================================================================
 // Export all functions
 // =============================================================================
 
@@ -491,9 +442,6 @@ export const executionService = {
   // Tree
   listTreeEvents,
   getTree: getExecutionTree,
-  // Analytics
-  getTrends: getExecutionTrends,
-  getReliability: getActionReliability,
 };
 
 // =============================================================================
@@ -553,13 +501,6 @@ export const executionApi = {
 
   reportIssues: (runId: string, data: ExecutionIssueBatch) =>
     reportIssues(runId, data),
-
-  // Analytics
-  getTrends: (params: Parameters<typeof getExecutionTrends>[0]) =>
-    getExecutionTrends(params),
-
-  getReliability: (params: Parameters<typeof getActionReliability>[0]) =>
-    getActionReliability(params),
 
   // Tree
   getTree: (runId: string) => getExecutionTree(runId),

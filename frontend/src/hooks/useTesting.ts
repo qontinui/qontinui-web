@@ -55,20 +55,6 @@ export const testingKeys = {
     [...testingKeys.all, "automations", projectId] as const,
   failingSteps: (projectId: string) =>
     [...testingKeys.all, "failing-steps", projectId] as const,
-  coverageTrends: (projectId: string, startDate?: string, endDate?: string) =>
-    [
-      ...testingKeys.all,
-      "coverage-trends",
-      { projectId, startDate, endDate },
-    ] as const,
-  reliabilityStats: (projectId: string, workflowId?: string) =>
-    [
-      ...testingKeys.all,
-      "reliability-stats",
-      { projectId, workflowId },
-    ] as const,
-  stateGraph: (projectId: string, workflowId: string) =>
-    [...testingKeys.all, "state-graph", { projectId, workflowId }] as const,
 };
 
 function useRunRead<T>(
@@ -368,89 +354,6 @@ export function useUpdateDeficiency() {
       // Update the specific deficiency in any test run details that contain it
       queryClient.invalidateQueries({ queryKey: testingKeys.runs() });
     },
-  });
-}
-
-/**
- * Hook to fetch coverage trends over time
- */
-export function useCoverageTrends(
-  projectId: string,
-  startDate?: string,
-  endDate?: string,
-  enabled = true
-) {
-  return useQuery({
-    queryKey: testingKeys.coverageTrends(projectId, startDate, endDate),
-    queryFn: async () => {
-      try {
-        return await testingService.getCoverageTrends(
-          projectId,
-          startDate,
-          endDate
-        );
-      } catch (error) {
-        console.error(
-          "[useCoverageTrends] Error fetching coverage trends:",
-          error
-        );
-        throw error;
-      }
-    },
-    enabled: enabled && !!projectId,
-    placeholderData: (previousData) => previousData,
-    staleTime: 60000, // Coverage trends are less volatile, cache for 1 minute
-  });
-}
-
-/**
- * Hook to fetch reliability statistics
- */
-export function useReliabilityStats(
-  projectId: string,
-  workflowId?: string,
-  enabled = true
-) {
-  return useQuery({
-    queryKey: testingKeys.reliabilityStats(projectId, workflowId),
-    queryFn: async () => {
-      try {
-        return await testingService.getReliabilityStats(projectId, workflowId);
-      } catch (error) {
-        console.error(
-          "[useReliabilityStats] Error fetching reliability stats:",
-          error
-        );
-        throw error;
-      }
-    },
-    enabled: enabled && !!projectId,
-    placeholderData: (previousData) => previousData,
-    staleTime: 60000,
-  });
-}
-
-/**
- * Hook to fetch state graph data for visualization
- */
-export function useStateGraph(
-  projectId: string,
-  workflowId: string,
-  enabled = true
-) {
-  return useQuery({
-    queryKey: testingKeys.stateGraph(projectId, workflowId),
-    queryFn: async () => {
-      try {
-        return await testingService.getStateGraph(projectId, workflowId);
-      } catch (error) {
-        console.error("[useStateGraph] Error fetching state graph:", error);
-        throw error;
-      }
-    },
-    enabled: enabled && !!projectId && !!workflowId,
-    placeholderData: (previousData) => previousData,
-    staleTime: 120000, // State graph is expensive to compute, cache for 2 minutes
   });
 }
 
