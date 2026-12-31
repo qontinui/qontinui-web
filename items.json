@@ -1,0 +1,67 @@
+{
+ "schema": "lane-resolution-packet/1",
+ "signed": [
+  "code-reviewer subagent of session fc253c2c-68ed-4422-bf97-836e79a5efea",
+  "code-reviewer"
+ ],
+ "repo": "qontinui/qontinui-web",
+ "onto": "9703f2e757dbf662d7514ca1182f397e8d0dc533",
+ "head": "738c50f23b2bb96105e9c2c3fe0d13345b49470f",
+ "released_head": "0c2c79a8824357fb2b2252d787da7c109e90c525",
+ "commits": [
+  {
+   "released": "8248014faf7cedb5a6c9c17a3d6c1d4c6e58c2bb",
+   "stem": "2026-12-27-followup-qontinui-web-task-run-sync",
+   "resolved": "5f2b9f62c5cbc8c8a144519bafc9bcd5216b9daa"
+  },
+  {
+   "released": "9fdd4a9980f7b15f07e878ecc17caef524a17627",
+   "stem": "2026-12-22-deploy-healthy-gates-cannot-clear-since-the-nilan-cutover",
+   "resolved": "c5893b639d17b204b2e7c177be290aa9e5d6fcac"
+  },
+  {
+   "released": "1fd0aa5041c287d1e0e53b2e0ecca7c9ad4cdbda",
+   "stem": "2026-12-29-followup-qontinui-web-query-timing-doc-lines",
+   "resolved": "25a52b83ac6bcfcea35d9691cc5676a77ef61b24"
+  },
+  {
+   "released": "0c2c79a8824357fb2b2252d787da7c109e90c525",
+   "stem": "2026-12-23-web-models-realigned-with-the-migrated-schema",
+   "resolved": "738c50f23b2bb96105e9c2c3fe0d13345b49470f"
+  }
+ ],
+ "tools_commit": "unknown",
+ "markers": [],
+ "generated": {},
+ "read_beside": {},
+ "not_regenerated": [],
+ "items": [
+  {
+   "id": "babbdb69ed3f2d21",
+   "kind": "outside",
+   "stem": "2026-12-22-deploy-healthy-gates-cannot-clear-since-the-nilan-cutover",
+   "path": "backend/app/main.py",
+   "commit": "c5893b639d17b204b2e7c177be290aa9e5d6fcac",
+   "state": "accepted",
+   "test": "backend/tests/test_health_redis.py::test_a_failing_gauge_is_not_an_outage"
+  },
+  {
+   "id": "e7fd5e97f55ecab0",
+   "kind": "conflict",
+   "stem": "2026-12-22-deploy-healthy-gates-cannot-clear-since-the-nilan-cutover",
+   "path": "backend/tests/test_health_redis.py",
+   "commit": "c5893b639d17b204b2e7c177be290aa9e5d6fcac",
+   "state": "accepted",
+   "test": "backend/tests/test_health_redis.py::test_a_failing_gauge_is_not_an_outage"
+  },
+  {
+   "id": "2c288d5104f8a393",
+   "kind": "conflict",
+   "stem": "2026-12-23-web-models-realigned-with-the-migrated-schema",
+   "path": "backend/app/models/unified_workflow.py",
+   "commit": "738c50f23b2bb96105e9c2c3fe0d13345b49470f",
+   "state": "accepted",
+   "test": "backend/tests/test_models_match_migrations.py::test_every_model_matches_the_migrated_schema"
+  }
+ ]
+}

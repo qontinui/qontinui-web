@@ -1,31 +1,31 @@
 {
  "schema": "lane-resolution-answers/1",
- "reviewer": "",
- "arm": "",
+ "reviewer": "code-reviewer subagent of session fc253c2c-68ed-4422-bf97-836e79a5efea",
+ "arm": "code-reviewer",
  "answers": {
   "babbdb69ed3f2d21": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "25e7de8ff gives /health a redis_subscriber_pool gauge whose failure is reported and logged without making the backend degraded.",
+   "lane_needs": "9fdd4a998 lets the public /health name a failure by its exception class only and keeps the text in the log, which must also hold for the gauge that landed meanwhile.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_health_redis.py::test_a_failing_gauge_is_not_an_outage"
   },
   "e7fd5e97f55ecab0": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "25e7de8ff asserts that a failing subscriber-pool gauge is reported under its own key and is not an outage.",
+   "lane_needs": "9fdd4a998 asserts that a failing gauge shows the exception class and not its text.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_health_redis.py::test_a_failing_gauge_is_not_an_outage"
   },
   "2c288d5104f8a393": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "14f57e7dd needs structlog and Dialect for the JsonText column type, which reads the runner's JSON-in-text columns.",
+   "lane_needs": "0c2c79a88 needs ForeignKey to declare generated_by_task_run_id's reference to project.task_runs with ON DELETE SET NULL.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_models_match_migrations.py::test_every_model_matches_the_migrated_schema"
   }
  }
 }
