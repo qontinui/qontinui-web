@@ -69,7 +69,7 @@ function waits() {
   return (answer: Response) => act(async () => end(answer));
 }
 
-function Page() {
+function BehindTheGate() {
   const [note, setNote] = useState("");
   return (
     <>
@@ -90,14 +90,14 @@ function open() {
   const ui = () => (
     <QueryClientProvider client={client}>
       <RequireProject pageName="Test Runs">
-        <Page />
+        <BehindTheGate />
       </RequireProject>
     </QueryClientProvider>
   );
-  const view = render(ui());
+  const shown = render(ui());
   return {
-    ...view,
-    draw: () => view.rerender(ui()),
+    ...shown,
+    draw: () => shown.rerender(ui()),
     readAgain: () =>
       act(() => client.refetchQueries({ queryKey: projectKeys.lists() })),
   };
