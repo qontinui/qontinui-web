@@ -74,6 +74,7 @@ import {
   test,
   expect,
   type BrowserContext,
+  type Locator,
   type Page,
   type APIRequestContext,
 } from "@playwright/test";
@@ -423,26 +424,26 @@ const LOGIN_HEADING_TEXT = "Sign in to Qontinui";
 
 async function assertNotLoginSurface(
   page: Page,
-  route: StyleGateRoute
+  route: StyleGateRoute,
+  deadline: Deadline
 ): Promise<void> {
   // 1. Parked on /login (route guard redirected an unauthenticated visit).
   const onLoginRoute = /\/login(\b|\/|\?|#|$)/.test(
     new URL(page.url()).pathname
   );
 
-  // 2. The email field the sign-in form renders.
-  const hasEmailInput =
-    (await page
-      .locator(LOGIN_EMAIL_SELECTOR)
-      .count()
-      .catch(() => 0)) > 0;
-
-  // 3. The canonical sign-in heading copy (case-insensitive, substring).
-  const hasSignInHeading =
-    (await page
-      .getByText(LOGIN_HEADING_TEXT, { exact: false })
-      .count()
-      .catch(() => 0)) > 0;
+  // 2 and 3. The email field, or the sign-in heading (case-insensitive,
+  // substring). A page that does not answer in time has neither; the readiness
+  // wait that follows reports it.
+  const isPresent = async (locator: Locator) =>
+    ((await within(
+      locator.count().catch(() => 0),
+      deadline.remaining()
+    )) ?? 0) > 0;
+  const hasEmailInput = await isPresent(page.locator(LOGIN_EMAIL_SELECTOR));
+  const hasSignInHeading = await isPresent(
+    page.getByText(LOGIN_HEADING_TEXT, { exact: false })
+  );
 
   if (onLoginRoute || hasEmailInput || hasSignInHeading) {
     const signals = [
@@ -773,7 +774,7 @@ for (const route of AUTHED_ROUTES) {
     // this throws a loud CAPTURE-UNAVAILABLE failure (no snapshot/frame written)
     // instead of auditing the sign-in page byte-for-byte. Runs AFTER the
     // diagnostic so the diagnostic artifact still records the bounce.
-    await assertNotLoginSurface(page, route);
+    await assertNotLoginSurface(page, route, deadline);
 
     const body = await captureSnapshot(page, route, deadline);
     assertOnRoute(route, page.url(), "at the snapshot");
@@ -965,7 +966,7 @@ async function waitForInjectedRuntime(
     );
   }
 
-  const state = await page.evaluate<InjectedSettleState>(() => {
+  const reading = page.evaluate<InjectedSettleState>(() => {
     const api = window.__uiBridgeInjected;
     return {
       settled: api?.settled === true,
@@ -974,6 +975,13 @@ async function waitForInjectedRuntime(
       elementCount: api?.elementCount ?? 0,
     };
   });
+  const state = await within(reading, deadline.remaining());
+  if (state === null) {
+    throw new Error(
+      `[style-gate] CAPTURE-UNAVAILABLE — route "${route.id}" (${route.path}): ` +
+        `the page did not answer after the injected runtime settled.`
+    );
+  }
 
   if (state.settledByTimeout && !state.expectSatisfied) {
     throw new Error(
