@@ -42,6 +42,9 @@ export function withheldNarrative(
  *  have been cut short, so counting from it would be a guess. */
 export const STOP_LIST_LIMIT = 500;
 
+/** The server serves at most this many reports in one list, by title. */
+export const REPORT_LIST_LIMIT = 500;
+
 /** The longest reason a withdrawal takes: the server refuses more
  *  (`MAX_WITHDRAWN_REASON` in `backend/app/overview/reports.py`). */
 export const MAX_WITHDRAWN_REASON = 300;
