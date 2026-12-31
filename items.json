@@ -1,8 +1,8 @@
 {
  "schema": "lane-resolution-packet/1",
  "signed": [
-  "",
-  ""
+  "code-reviewer subagent of session 8ec20993-e38b-4bf2-95a1-737f52ad2378, round 1",
+  "code-reviewer"
  ],
  "repo": "qontinui/qontinui-web",
  "onto": "ace9bf2c2bf4ce47cc886978bf0594768f806710",
@@ -41,32 +41,9 @@
    "kind": "conflict",
    "stem": "2026-12-23-web-models-realigned-with-the-migrated-schema",
    "path": "backend/app/models/unified_workflow.py",
-   "released_commit": "738c50f23b2bb96105e9c2c3fe0d13345b49470f",
-   "resolved_commit": "954f8ff99bb455d66445e18abda048a72aa25b2a",
-   "line": 18,
-   "above": "from typing import Any\nfrom uuid import UUID, uuid4\n\n",
-   "below": "from sqlalchemy.dialects.postgresql import JSONB\nfrom sqlalchemy.dialects.postgresql import UUID as PGUUID\nfrom sqlalchemy.orm import Mapped, mapped_column\n",
-   "before": "import structlog\nfrom sqlalchemy import BigInteger, Boolean, DateTime, Dialect, Text, text\n",
-   "landed": "from sqlalchemy import BigInteger, Boolean, DateTime, Dialect, Text, text\n",
-   "lane": "import structlog\nfrom sqlalchemy import BigInteger, Boolean, DateTime, Dialect, ForeignKey, Text, text\n",
-   "resolved": "from sqlalchemy import BigInteger, Boolean, DateTime, Dialect, ForeignKey, Text, text\n",
-   "other_side": [
-    {
-     "commit": "ace9bf2c2bf4ce47cc886978bf0594768f806710",
-     "subject": "fix: the workflow model logs through the standard library, so the migrator image builds",
-     "pull_request": null,
-     "plans": [],
-     "side": "landed"
-    }
-   ]
+   "commit": "954f8ff99bb455d66445e18abda048a72aa25b2a",
+   "state": "accepted",
+   "test": "backend/tests/test_model_graph_import_closure.py::test_the_model_graph_loads_with_the_migrator_images_packages for the landed side, and backend/tests/test_models_match_migrations.py::test_every_model_matches_the_migrated_schema for the lane side; each was seen to fail on a copy that had lost its side, and both pass on 954f8ff99."
   }
- ],
- "hints": {
-  "missing_lines": [],
-  "test_guard": {
-   "state": "read",
-   "why": "",
-   "hits": []
-  }
- }
+ ]
 }
