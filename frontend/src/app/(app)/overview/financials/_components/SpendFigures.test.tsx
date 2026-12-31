@@ -1,7 +1,8 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { summary, vendor } from "../../_lib/spend-fixtures";
-import type { SpendVendor } from "../../_lib/spend-api";
+import type { SpendSummary, SpendVendor } from "../../_lib/spend-api";
+import { AlertsList } from "./AlertsAndRenewals";
 import { SpendFigures } from "./SpendFigures";
 
 /**
@@ -22,6 +23,20 @@ function render1(v: SpendVendor) {
 }
 
 describe("the ceiling meter", () => {
+  it("says a charge under a cent is one, against a zero ceiling", () => {
+    const meter = render1(
+      vendor({
+        ceiling_micros: 0,
+        ceiling_basis_micros: 4_283,
+        ceiling_pct: 100,
+      })
+    );
+    expect(meter.textContent).toContain(
+      "GitHub: less than $0.01 counted against the $0 ceiling this month"
+    );
+    expect(meter.textContent).toContain("At or over the ceiling");
+  });
+
   it("shows the ceiling basis against the ceiling", () => {
     const meter = render1(vendor({ ceiling_basis_micros: 900_000_000 }));
     expect(meter.textContent).toContain(
@@ -108,5 +123,58 @@ describe("the figures", () => {
     expect(mtd.textContent).toContain(
       "Unattributed costs: a bill awaiting its amount on the Costs page"
     );
+  });
+});
+
+describe("the alert list", () => {
+  it("says a charge under a cent is one, against a zero limit", () => {
+    const { container } = render(
+      <AlertsList
+        summary={summary({
+          alerts: [
+            {
+              id: "a1",
+              vendor_id: "gh",
+              rule: "daily_abs",
+              scope_key: "org",
+              period_key: "2026-10-02",
+              observed_micros: 4_283,
+              threshold_micros: 0,
+              fired_at: "2026-10-03T07:00:00Z",
+              resolved_at: null,
+              push_status: "accepted",
+              coord_status: "sent",
+            } as SpendSummary["alerts"][number],
+          ],
+        })}
+      />
+    );
+    expect(container.textContent).toContain("less than $0.01 against $0");
+  });
+
+  it("does not show a stale alert's internal key", () => {
+    const { container } = render(
+      <AlertsList
+        summary={summary({
+          alerts: [
+            {
+              id: "a2",
+              vendor_id: "gh",
+              rule: "stale",
+              scope_key: "org",
+              period_key: "never/again:2026-10-03T08:00:00.123456+00:00",
+              observed_micros: null,
+              threshold_micros: null,
+              fired_at: "2026-10-03T08:00:00Z",
+              resolved_at: null,
+              push_status: "accepted",
+              coord_status: "sent",
+            } as SpendSummary["alerts"][number],
+          ],
+        })}
+      />
+    );
+    expect(container.textContent).not.toContain("never");
+    expect(container.textContent).toContain("Fired ");
   });
 });

@@ -10,7 +10,7 @@
 
 /**
  * Tutorial display modes
- * - overlay: Full-screen modal with sidebar navigation (original mode)
+ * - overlay: The store's default mode; no component renders it today
  * - contextual: Embedded in-page tutorial with tooltips and spotlights
  * - hybrid: Combination of both modes, switching as needed
  */
@@ -156,41 +156,6 @@ export interface StepValidation {
 }
 
 /**
- * Workflow integration configuration
- * Controls how tutorials interact with actual workflow editing
- */
-export interface WorkflowIntegration {
-  /** Allow real editing during tutorial (vs. read-only demo) */
-  enableRealEditing: boolean;
-
-  /** Pre-populate with sample data */
-  provideSampleData: boolean;
-
-  /** Validate user actions match tutorial expectations */
-  validateUserActions: boolean;
-
-  /** Optional sample data to use */
-  sampleData?: Record<string, unknown>;
-
-  /** Optional cleanup function after tutorial */
-  cleanup?: boolean;
-}
-
-/**
- * Step actions for setup and teardown
- */
-export interface StepActions {
-  /** Function to run before step is shown */
-  before?: string;
-
-  /** Function to run after step is completed */
-  after?: string;
-
-  /** Whether to automatically execute the action (for demos) */
-  autoExecute?: boolean;
-}
-
-/**
  * Annotation types for highlighting and guiding users on screenshots
  *
  * @example
@@ -325,9 +290,6 @@ export interface TutorialStep {
   /** Optional additional details text */
   details?: string;
 
-  /** Optional keyboard shortcuts for this step */
-  shortcuts?: string[];
-
   /** Optional path to a screenshot image for this step */
   screenshot?: string;
 
@@ -364,9 +326,6 @@ export interface TutorialStep {
 
   /** Optional validation for interactive steps */
   validation?: StepValidation;
-
-  /** Optional setup/teardown actions */
-  actions?: StepActions;
 
   /** Optional action instruction string to display to user */
   action?: string;
@@ -442,9 +401,6 @@ export interface Tutorial {
 
   /** Optional target page/route for contextual tutorials */
   targetPage?: string;
-
-  /** Optional workflow integration settings */
-  workflowIntegration?: WorkflowIntegration;
 
   /** Optional complete automation configuration resulting from following the tutorial */
   finalProject?: Record<string, unknown>;

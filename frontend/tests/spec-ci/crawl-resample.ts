@@ -14,9 +14,9 @@
  *
  * - Only a Playwright `errors.TimeoutError` is eligible (D2). A session-lost
  *   /login bounce is the run-level auth signal, an `allowNavFail` route is
- *   waived, and any other navigation error (a crash, `net::ERR_*`) is not "the
- *   host was slow". Those gate on the first visit exactly as before. The visit
- *   records the error CLASS as `navErrorKind`, so nothing here parses message
+ *   waived, and any other navigation error (`net::ERR_*`) is not "the host was
+ *   slow". Those gate on the first visit. A renderer crash is repeated at once,
+ *   within the visit (live-page.ts), and gates if it recurs. The visit records the error CLASS as `navErrorKind`, so nothing here parses message
  *   text, and a reworded Playwright message cannot widen or narrow the set.
  * - The re-visit starts at least RESAMPLE_MIN_SEPARATION_MS after the route's
  *   first attempt ended (D1). The pass sleeps once, measured from the LAST
@@ -71,7 +71,7 @@ export interface ServerFindingLike {
   method: string;
 }
 
-/** The statuses confirmGatewayPersistence (run-spec-ci.ts) re-probes. */
+/** The statuses confirmGatewayPersistence (gateway-reprobe.ts) re-probes. */
 export const GATEWAY_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
 
 /**

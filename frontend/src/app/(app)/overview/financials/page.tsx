@@ -40,6 +40,10 @@ import {
 } from "@/components/overview/editing/api";
 import { useCanEdit } from "@/components/overview/editing/permissions";
 import { useResourceList } from "@/components/overview/editing/useResource";
+import {
+  useOverviewPin,
+  usePinnedState,
+} from "@/components/overview/view-context";
 import { useOverviewProject } from "../_hooks/useOverviewProject";
 import { useSpend, type BreakdownBy } from "../_hooks/useSpend";
 import {
@@ -103,11 +107,14 @@ type SummaryState =
 
 /** The summary, re-read whenever `token` moves (after any write). */
 function useSummary(hold: boolean, reloadKey: unknown, token: number) {
-  const [value, setValue] = useState<SummaryState>({ state: "loading" });
+  const pin = useOverviewPin();
+  const [value, setValue] = usePinnedState<SummaryState>(pin, {
+    state: "loading",
+  });
   useEffect(() => {
     if (hold) return;
     let live = true;
-    fetchCostSummary().then(
+    fetchCostSummary({ pin }).then(
       (summary) => live && setValue({ state: "ready", summary }),
       (err: unknown) =>
         live &&
@@ -119,7 +126,7 @@ function useSummary(hold: boolean, reloadKey: unknown, token: number) {
     return () => {
       live = false;
     };
-  }, [hold, reloadKey, token]);
+  }, [hold, reloadKey, token, pin, setValue]);
   return value;
 }
 
@@ -281,7 +288,8 @@ function SpendSections({
 }
 
 export default function CostsPage() {
-  const { projectId, hold, tenantsError } = useOverviewProject();
+  const { projectId, hold, tenantsError, unresolved } = useOverviewProject();
+  const pin = useOverviewPin();
   const canEditCategories = useCanEdit(COST_CATEGORIES);
   const canEditRecurring = useCanEdit(RECURRING_COSTS);
   const canEditEntries = useCanEdit(COST_ENTRIES);
@@ -385,7 +393,7 @@ export default function CostsPage() {
   if (tenantsError) {
     return (
       <LoadFailure
-        what="the list of projects"
+        what={unresolved}
         message={tenantsError}
         uiBridgeId="overview.costs.error"
       />
@@ -516,7 +524,7 @@ export default function CostsPage() {
             canEdit={canEditRecurring}
             create={recurring.create}
             update={recurring.update}
-            remove={deleteRecurringCost}
+            remove={(id, version) => deleteRecurringCost(id, version, { pin })}
             drop={recurring.drop}
             replace={recurring.replace}
             onWritten={refresh}
@@ -575,7 +583,7 @@ export default function CostsPage() {
             canEdit={canEditEntries}
             create={entries.create}
             update={entries.update}
-            remove={deleteCostEntry}
+            remove={(id, version) => deleteCostEntry(id, version, { pin })}
             drop={entries.drop}
             replace={entries.replace}
             onWritten={refresh}
@@ -663,7 +671,7 @@ export default function CostsPage() {
             canEdit={canEditCategories}
             create={categories.create}
             update={categories.update}
-            remove={deleteCostCategory}
+            remove={(id, version) => deleteCostCategory(id, version, { pin })}
             drop={categories.drop}
             replace={categories.replace}
             onWritten={refresh}

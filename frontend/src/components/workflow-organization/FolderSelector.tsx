@@ -4,7 +4,7 @@
  * Dropdown/Dialog for selecting a folder from the tree
  */
 
-import React, { useState, useMemo } from "react";
+import { useState, useMemo } from "react";
 import {
   Folder,
   FolderOpen,

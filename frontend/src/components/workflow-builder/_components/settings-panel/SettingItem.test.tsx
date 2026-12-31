@@ -5,9 +5,16 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { WORKFLOW_SETTINGS_CONFIG } from "@qontinui/workflow-utils";
+import {
+  PROVIDER_OPTIONS,
+  WORKFLOW_SETTINGS_CONFIG,
+} from "@qontinui/workflow-utils";
 import type { UnifiedWorkflow } from "@/types/unified-workflow";
 import { SettingItem } from "./SettingItem";
+
+const providerLabel = PROVIDER_OPTIONS.find(
+  (option) => option.value === "claude_cli"
+)!.label;
 
 function renderSetting(key: string, workflow: Partial<UnifiedWorkflow>) {
   const def = WORKFLOW_SETTINGS_CONFIG.flatMap((s) => s.settings).find(
@@ -53,4 +60,33 @@ describe("SettingItem", () => {
     fireEvent.click(screen.getByRole("checkbox"));
     expect(update).toHaveBeenLastCalledWith({ stopOnFailure: true });
   });
+
+  it("sends the default log source instead of leaving it out", () => {
+    const update = renderSetting("log_source_selection", {
+      logSourceSelection: "all",
+    });
+    fireEvent.change(screen.getByLabelText("Log Sources"), {
+      target: { value: "default" },
+    });
+    expect(update).toHaveBeenLastCalledWith({ logSourceSelection: "default" });
+  });
+
+  // The server merges an update, so an omitted key would keep the old overrides.
+  it.each(["clearing the last phase override", "Reset"])(
+    "%s sends an empty map",
+    (how) => {
+      const update = renderSetting("model_overrides", {
+        modelOverrides: { agentic: { provider: "claude_cli" } },
+      });
+      fireEvent.click(screen.getByText("Per-Phase Model Selection"));
+      if (how === "Reset") {
+        fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+      } else {
+        fireEvent.change(screen.getByDisplayValue(providerLabel), {
+          target: { value: "" },
+        });
+      }
+      expect(update.mock.calls).toEqual([[{ modelOverrides: {} }]]);
+    }
+  );
 });

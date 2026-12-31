@@ -97,9 +97,9 @@ from app.api.deps import (
     get_current_user_from_ws,
     resolve_ws_bearer,
 )
-from app.config.redis_config import get_redis
+from app.config.redis_config import RedisConfig, get_redis
 from app.core.config import settings
-from app.core.redis_pubsub import release_pubsub
+from app.core.redis_pubsub import listen, release_pubsub, subscribe
 from app.core.refusal import (
     REFUSAL_KEY,
     GlossaryTerm,
@@ -388,14 +388,15 @@ async def device_bridge_device_endpoint(
         )
 
         # --- Subscribe to runner→device pub/sub channel ---
-        pubsub = redis_client.pubsub()
+        subscriber = await RedisConfig.get_subscriber_client()
+        pubsub = subscriber.pubsub()
         device_ch = service.device_channel(user_id, device_id)
-        await pubsub.subscribe(device_ch)
+        await subscribe(pubsub, device_ch)
 
         # Background task: forward Redis messages to the device WebSocket
         async def _forward_to_device() -> None:
             try:
-                async for msg in pubsub.listen():
+                async for msg in listen(pubsub):
                     if msg["type"] != "message":
                         continue
                     try:
@@ -613,14 +614,15 @@ async def device_bridge_tunnel_endpoint(
         )
 
         # --- Subscribe to device→runner pub/sub channel ---
-        pubsub = redis_client.pubsub()
+        subscriber = await RedisConfig.get_subscriber_client()
+        pubsub = subscriber.pubsub()
         runner_ch = service.runner_channel(user_id, device_id)
-        await pubsub.subscribe(runner_ch)
+        await subscribe(pubsub, runner_ch)
 
         # Background task: forward device responses to the runner WebSocket
         async def _forward_to_runner() -> None:
             try:
-                async for msg in pubsub.listen():
+                async for msg in listen(pubsub):
                     if msg["type"] != "message":
                         continue
                     try:
@@ -858,9 +860,9 @@ async def runner_proxy(
     # caller's most recent runner wherever it runs, and falls back to 9876 —
     # so without this gate any signed-in user could drive a co-located
     # runner. That includes ``PATCH /apps/{app_id}`` and ``POST /apps``, which
-    # write the shared ``project.apps`` build and start commands the auto-fresh
-    # engine executes on fleet machines: the same write ``fleet_targets.py``
-    # gates on ``require_admin`` (coord finding
+    # write that runner's own ``project.apps`` build and start commands, which
+    # its auto-fresh engine executes: the same write ``fleet_targets.py`` gates
+    # on ``require_admin`` (coord finding
     # ``b27adf71-4de5-49bc-ad89-7a8acd372035``). The relay arm above stays
     # open to every user: it reaches only a runner the caller owns, and only
     # the routes that runner relays (``relay_path_policy.rs``).

@@ -1,4 +1,3 @@
-import React from "react";
 import type { LayoutComparison } from "@/services/layout-statistics";
 
 interface PreviewStatsProps {

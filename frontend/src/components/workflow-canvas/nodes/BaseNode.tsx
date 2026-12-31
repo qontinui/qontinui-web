@@ -11,7 +11,6 @@
  * - Hover effects
  */
 
-import React from "react";
 import {
   Handle,
   Position,

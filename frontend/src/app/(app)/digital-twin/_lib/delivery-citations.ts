@@ -54,7 +54,7 @@ function asList(value: unknown): DeliveryPr[] {
  * a single dead citation reads as "1 still unmerged, 1 closed without landing".
  */
 export function citationCounts(
-  components: DeliveryComponents | undefined,
+  components: DeliveryComponents | undefined
 ): CitationCounts {
   const c = components ?? {};
   const prs = asList(c.prs);
@@ -96,12 +96,12 @@ export function citationCounts(
  */
 export function isRetiredCitation(
   pr: DeliveryPr,
-  components: DeliveryComponents | undefined,
+  components: DeliveryComponents | undefined
 ): boolean {
   if (pr.merged === true) return false;
   if (pr.terminal_unlanded === true) return true;
   if (pr.pr === null || pr.pr === undefined) return false;
   return asList(components?.terminal_unlanded_prs).some(
-    (retiredPr) => retiredPr?.repo === pr.repo && retiredPr?.pr === pr.pr,
+    (retiredPr) => retiredPr?.repo === pr.repo && retiredPr?.pr === pr.pr
   );
 }

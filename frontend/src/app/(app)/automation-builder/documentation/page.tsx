@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { useRouter } from "next/navigation";
 import { DocumentationEditor } from "@/components/workflow-documentation/DocumentationEditor";
 import { DocumentationViewer } from "@/components/workflow-documentation/DocumentationViewer";

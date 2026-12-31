@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { ChevronDown, ChevronRight, Info } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -21,10 +20,8 @@ import {
   MODEL_OVERRIDE_PHASES,
   PROVIDER_OPTIONS,
 } from "@qontinui/workflow-utils";
-import type {
-  ModelOverrideConfig,
-  ModelOverrides,
-} from "@/types/unified-workflow";
+import type { ModelOverrides } from "@/types/unified-workflow";
+import { applyPhaseOverride, hasPhaseOverrides } from "../phaseOverrides";
 import type { AdvancedOptionsState } from "../_hooks/useAdvancedOptions";
 import { AdvancedCheckboxOptions } from "./AdvancedCheckboxOptions";
 
@@ -64,33 +61,16 @@ export function AdvancedOptionsSection({
   setGenerationModelOverrides,
 }: AdvancedOptionsSectionProps) {
   const overrides: ModelOverrides = generationModelOverrides ?? {};
-  const hasPhaseOverrides = MODEL_OVERRIDE_PHASES.some((phase) => {
-    const cfg = overrides[phase.key as keyof ModelOverrides];
-    return cfg?.provider || cfg?.model;
-  });
+  const hasOverrides = hasPhaseOverrides(overrides);
 
   const updatePhaseOverride = (
     phaseKey: string,
     field: "provider" | "model",
     value: string
   ) => {
-    const current = { ...overrides };
-    const phaseCfg: ModelOverrideConfig = {
-      ...(current[phaseKey as keyof ModelOverrides] ?? {}),
-    };
-    if (value) {
-      phaseCfg[field] = value;
-    } else {
-      delete phaseCfg[field];
-    }
-    if (field === "provider") delete phaseCfg.model;
-    if (!phaseCfg.provider && !phaseCfg.model) {
-      delete current[phaseKey as keyof ModelOverrides];
-    } else {
-      (current as Record<string, ModelOverrideConfig>)[phaseKey] = phaseCfg;
-    }
+    const next = applyPhaseOverride(overrides, phaseKey, field, value);
     setGenerationModelOverrides(
-      Object.keys(current).length > 0 ? current : undefined
+      Object.keys(next).length > 0 ? next : undefined
     );
   };
   return (
@@ -329,7 +309,7 @@ export function AdvancedOptionsSection({
           <CollapsibleTrigger className="flex items-center gap-2 text-xs text-zinc-400 hover:text-zinc-200 transition-colors">
             <ChevronRight className="w-3.5 h-3.5 [[data-state=open]>&]:rotate-90 transition-transform" />
             Per-Phase Model Overrides
-            {hasPhaseOverrides && (
+            {hasOverrides && (
               <span className="px-1.5 py-0.5 text-[10px] font-medium bg-purple-500/20 text-purple-400 rounded">
                 Active
               </span>

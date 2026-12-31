@@ -73,6 +73,7 @@ export function bucket(
 export function summary(over: Partial<SpendSummary> = {}): SpendSummary {
   return {
     currency: "USD",
+    view: "charged",
     from: "2026-10-01",
     to: "2026-10-03",
     generated_at: "2026-10-03T07:00:00Z",

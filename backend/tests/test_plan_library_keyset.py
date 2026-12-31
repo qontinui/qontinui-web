@@ -518,10 +518,10 @@ class TestCandidatesNeverTruncateSilently:
             return {}
 
         with (
-            patch("app.api.v1.endpoints.plan_library._COORD_UNIT_PAGE_LIMIT", 1),
-            patch("app.api.v1.endpoints.plan_library._COORD_UNIT_MAX_PAGES", 2),
+            patch("app.services.plan_library.coord_probe._COORD_UNIT_PAGE_LIMIT", 1),
+            patch("app.services.plan_library.coord_probe._COORD_UNIT_MAX_PAGES", 2),
             patch(
-                "app.api.v1.endpoints.plan_library._proxy_coord_get",
+                "app.services.plan_library.coord_probe._proxy_coord_get",
                 new=AsyncMock(side_effect=_endless),
             ),
             patch(

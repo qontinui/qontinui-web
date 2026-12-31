@@ -1939,7 +1939,11 @@ async def _find_existing_edge(
 
     Every other relation is identified by its ``(from_id, to_id, relation)``
     triple, which ``uq_work_artifact_edges_from_to_relation_non_followup``
-    keeps unique.
+    keeps unique. That row is read ``FOR UPDATE``: no advisory lock covers these
+    relations, and ``PUT /plan-library/edges/{id}`` can move the row off the
+    triple between this read and the answer, so an unlocked re-post would report
+    "already recorded" for a claim no row holds any more. Under the lock
+    PostgreSQL re-checks the WHERE against what the correction committed.
     """
     if relation == SPAWNED_FOLLOWUP_RELATION:
         requested_owner_first = (
@@ -1968,6 +1972,7 @@ async def _find_existing_edge(
             WorkArtifactEdge.to_id == to_id,
             WorkArtifactEdge.relation == relation,
         )
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
     return (await db.execute(stmt)).scalars().first()
 
 

@@ -4,7 +4,6 @@
  * Displays a permission level badge with an icon and color-coded styling
  */
 
-import React from "react";
 import { Badge } from "@/components/ui/badge";
 import { Eye, Mail, Edit, Shield, Crown } from "lucide-react";
 import { cn } from "@/lib/utils";

@@ -160,6 +160,7 @@ async def share_project(
                 await sharing_service.send_project_share_email(
                     to_email=cast(str, shared_user.email),
                     to_name=cast(str, shared_user.username),
+                    project_id=cast(UUID, project.id),
                     project_name=cast(str, project.name),
                     shared_by_name=current_user.username,
                     permission_level=share_request.permission_level,

@@ -26,6 +26,7 @@ import {
   HOME_REFRESH_ID,
   HomeRefreshButton,
 } from "./HomeLens";
+import { testTimeouts } from "@/test/ciTimeouts";
 
 const g = globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean };
 let savedAct: boolean | undefined;
@@ -85,7 +86,7 @@ const until = (pred: () => boolean, what: string) =>
     () => {
       if (!pred()) throw new Error(`timed out waiting for: ${what}`);
     },
-    { timeout: 2000, interval: 10 }
+    { timeout: testTimeouts(process.env).asyncUtilMs, interval: 10 }
   );
 
 describe("HomeRefreshButton's home-refresh custom action", () => {
@@ -132,7 +133,7 @@ describe("HomeRefreshButton's home-refresh custom action", () => {
       const timer = setTimeout(() => {
         observer.disconnect();
         reject(new Error("the commit rendering r3 was never observed"));
-      }, 2000);
+      }, testTimeouts(process.env).asyncUtilMs);
       observer.observe(host, { childList: true, characterData: true, subtree: true });
       // Only onRefresh changes (the tag is the sampler's trigger, not a prop of
       // the button): a resolved promise makes it a non-discrete update.

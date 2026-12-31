@@ -18,14 +18,14 @@
 import { Skeleton } from "@/components/ui/skeleton";
 import { LoadFailure } from "@/components/overview/LoadFailure";
 import { useCanEdit } from "@/components/overview/editing/permissions";
-import { useAuth } from "@/contexts/auth-context";
-import { useTenant } from "@/contexts/tenant-context";
+import { useOverviewPin } from "@/components/overview/view-context";
 import { DomainCostSection } from "./_components/DomainCostSection";
 import { IntentSection } from "./_components/IntentSection";
 import { useDomainCost } from "./_hooks/useDomainCost";
 import { ProgressPanel } from "./_components/ProgressPanel";
 import { TrustTile } from "./_components/TrustTile";
 import { INTENT_RESOURCE, useSummaryData } from "./_hooks/useSummaryData";
+import { useOverviewProject } from "./_hooks/useOverviewProject";
 import { SUMMARY_INTENT_KINDS } from "./_lib/intent";
 import { summaryMetricsOf, useObjectives } from "./_hooks/useObjectives";
 
@@ -41,30 +41,23 @@ function ProseSkeleton() {
 }
 
 export default function OverviewSummaryPage() {
-  const { user } = useAuth();
   // The served permission for the project on screen — not `isCoordAdmin`,
   // which is a union across every project the viewer belongs to.
   const canEdit = useCanEdit(INTENT_RESOURCE);
-  const {
-    activeTenantId,
-    loading: tenantsLoading,
-    error: tenantsError,
-  } = useTenant();
+  const pin = useOverviewPin();
+  const { projectId, hold, tenantsError, unresolved, viewerId } =
+    useOverviewProject();
   const { intent, progress, saveBody, move, setVisibility, createDocument } =
-    useSummaryData(activeTenantId, tenantsLoading || tenantsError !== null);
+    useSummaryData(projectId, hold);
   // The domain cost ledger — the measurement of the direction the Intent
   // sections state (plan
   // `2026-09-20-the-second-ratchet-domain-is-operations-and-its-cost-is-compared-to-the-first`
   // Phase 8). Its own read, held on the same project gate as the intent read.
-  const domainCost = useDomainCost(
-    activeTenantId,
-    tenantsLoading || tenantsError !== null,
-    tenantsError
-  );
+  const domainCost = useDomainCost(projectId, hold, tenantsError);
   const actions = {
     canEdit,
-    projectId: activeTenantId,
-    viewerId: user?.id != null ? String(user.id) : null,
+    projectId,
+    viewerId,
     saveBody,
     move,
     setVisibility,
@@ -72,10 +65,7 @@ export default function OverviewSummaryPage() {
   };
   // Read beside the Summary's own: the compact metric list's tallies and
   // which documents are void (plan `2026-10-06-overview-objectives-view` D1).
-  const { objectives } = useObjectives(
-    activeTenantId,
-    tenantsLoading || tenantsError !== null
-  );
+  const { objectives } = useObjectives(projectId, hold);
 
   // Without the project list the page cannot say whose figures it would be
   // showing, so it shows none rather than an unnamed project's.
@@ -83,7 +73,7 @@ export default function OverviewSummaryPage() {
     return (
       <div className="max-w-[42rem]" data-ui-bridge-id="overview.summary">
         <LoadFailure
-          what="the list of projects"
+          what={unresolved}
           message={tenantsError}
           uiBridgeId="overview.summary.tenants.error"
         />
@@ -204,8 +194,11 @@ export default function OverviewSummaryPage() {
           <ProgressPanel reading={progress.reading} />
         )}
         <TrustTile
-          tenantId={activeTenantId}
-          hold={tenantsLoading}
+          // A tile of its own per pinned project: its reads carry no cancel, so an
+          // answer for the last project must have nowhere to land.
+          key={pin?.tenant}
+          tenantId={projectId}
+          hold={hold}
           tenantError={tenantsError}
         />
       </aside>

@@ -45,18 +45,9 @@ export function Header() {
             </span>
           </div>
           <div className="flex items-center gap-2 sm:gap-4">
-            {/* Docs hidden below `sm`: secondary nav, not the reason anyone
-                opens this page on a phone. GitHub goes icon-only rather than
-                hidden — `tests/e2e/pages/marketing.spec.ts` "has View on
-                GitHub link" runs on the Mobile Chrome/Safari projects too and
-                asserts the header's GitHub button stays visible there. */}
-            <Button
-              variant="ghost"
-              onClick={() => router.push("/docs")}
-              className="hidden sm:inline-flex hover:bg-primary/10"
-            >
-              Docs
-            </Button>
+            {/* GitHub goes icon-only below `sm` rather than hidden:
+                `tests/e2e/pages/marketing.spec.ts` "has View on GitHub link"
+                runs on the Mobile projects too and asserts it stays visible. */}
             <a
               href="https://github.com/qontinui"
               target="_blank"

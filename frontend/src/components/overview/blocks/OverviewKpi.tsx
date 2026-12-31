@@ -25,6 +25,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { describeFailure } from "@/components/overview/LoadFailure";
 import { useSharedRead } from "@/components/overview/editing/sharedReads";
 import { Provenance } from "@/components/presentation/Provenance";
+import { useOverviewPin } from "@/components/overview/view-context";
 import { useOverviewProject } from "@/app/(app)/overview/_hooks/useOverviewProject";
 import { loadWorkCounts } from "@/app/(app)/overview/_hooks/useSummaryData";
 import {
@@ -159,22 +160,27 @@ function useWorkCounts(projectId: string | null, hold: boolean) {
   type Counts = Loaded<{ reading: ProgressReading; asOf: string | null }>;
   // Held with the project it was read for: after a project switch the
   // previous project's counts are never shown, not even for a frame.
+  const pin = useOverviewPin();
+  const project = pin?.tenant ?? projectId;
   const [held, setHeld] = useState<{ project: string | null; state: Counts }>({
-    project: projectId,
+    project,
     state: { state: "loading" },
   });
   const share = useSharedRead();
   useEffect(() => {
     if (hold) return;
     let live = true;
-    share(["work-counts", projectId], loadWorkCounts, "work-counts").then(
+    share(
+      ["work-counts", project, pin?.tenant],
+      () => loadWorkCounts({ pin }),
+      "work-counts"
+    ).then(
       (loaded) =>
-        live &&
-        setHeld({ project: projectId, state: { state: "ready", ...loaded } }),
+        live && setHeld({ project, state: { state: "ready", ...loaded } }),
       (err: unknown) =>
         live &&
         setHeld({
-          project: projectId,
+          project,
           state: {
             state: "error",
             message: err instanceof Error ? err.message : String(err),
@@ -184,9 +190,9 @@ function useWorkCounts(projectId: string | null, hold: boolean) {
     return () => {
       live = false;
     };
-  }, [projectId, hold, share]);
+  }, [project, pin, hold, share]);
   const loading: Counts = { state: "loading" };
-  return held.project === projectId ? held.state : loading;
+  return held.project === project ? held.state : loading;
 }
 
 function Figure({

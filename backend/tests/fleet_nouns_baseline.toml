@@ -22,9 +22,6 @@
 ["app/api/deps.py".repo_layout]
 "qontinui-root" = 1
 
-["app/api/embeddings.py".dev_ports]
-"127.0.0.1:8001" = 1
-
 ["app/api/v1/api.py".machine_path]
 "D:/qontinui-root" = 3
 
@@ -75,7 +72,7 @@
 "qontinui-root" = 1
 
 ["app/api/v1/endpoints/plan_library.py".repo_layout]
-"qontinui-dev-notes" = 5
+"qontinui-dev-notes" = 2
 
 ["app/api/v1/endpoints/project_sync.py".dev_ports]
 "localhost:8000" = 1
@@ -140,9 +137,6 @@
 
 ["app/crud/runner_session.py".repo_layout]
 "qontinui-root" = 1
-
-["app/main.py".dev_ports]
-"127.0.0.1:8001" = 1
 
 ["app/middleware/DATABASE_TIMING_README.md".dev_ports]
 "localhost:8000" = 1
@@ -249,12 +243,6 @@
 ["app/services/memory_retrieval.py".repo_layout]
 "qontinui-root" = 1
 
-["app/services/memory_store.py".machine_path]
-"D:/qontinui-root" = 1
-
-["app/services/memory_store.py".repo_layout]
-"qontinui-root" = 1
-
 ["app/services/memory_vectors.py".machine_path]
 "D:/qontinui-root" = 1
 
@@ -267,6 +255,9 @@
 ["app/services/plan_difficulty.py".repo_layout]
 "qontinui-claude-config" = 1
 "qontinui-dev-notes" = 2
+
+["app/services/plan_library/reconciliation.py".repo_layout]
+"qontinui-dev-notes" = 3
 
 ["app/services/plan_status/__init__.py".repo_layout]
 "qontinui-dev-notes" = 6

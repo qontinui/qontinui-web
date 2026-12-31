@@ -4,8 +4,13 @@
  *  as related. */
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { fetchPageBacklinks } from "@/components/overview/editing/api";
+import {
+  useOverviewBasePath,
+  useOverviewPin,
+  usePinnedState,
+} from "@/components/overview/view-context";
 import { pageHref, type PageRef } from "../_lib/pages";
 
 type State =
@@ -23,12 +28,14 @@ export function Backlinks({
   reloadKey: unknown;
   uiBridgeId: string;
 }) {
-  const [links, setLinks] = useState<State>({ state: "loading" });
+  const pin = useOverviewPin();
+  const basePath = useOverviewBasePath();
+  const [links, setLinks] = usePinnedState<State>(pin, { state: "loading" });
 
   useEffect(() => {
     let live = true;
     setLinks({ state: "loading" });
-    fetchPageBacklinks<PageRef[]>(pageId).then(
+    fetchPageBacklinks<PageRef[]>(pageId, { pin }).then(
       (refs) => live && setLinks({ state: "ready", refs }),
       (err: unknown) =>
         live &&
@@ -40,7 +47,7 @@ export function Backlinks({
     return () => {
       live = false;
     };
-  }, [pageId, reloadKey]);
+  }, [pageId, reloadKey, pin, setLinks]);
 
   return (
     <section
@@ -73,7 +80,7 @@ export function Backlinks({
             {links.refs.map((ref) => (
               <li key={ref.id}>
                 <Link
-                  href={pageHref(ref)}
+                  href={pageHref(ref, basePath)}
                   className="text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
                   data-ui-bridge-id={`${uiBridgeId}.link-${ref.slug}`}
                 >

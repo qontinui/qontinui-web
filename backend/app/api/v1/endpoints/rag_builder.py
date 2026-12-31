@@ -451,7 +451,7 @@ async def generate_description(
             ),
             "description": None,
             "runner_connected": True,
-            "runner_id": str(runner_session.runner_id),
+            "runner_id": str(runner_session.device_id),
         }
 
     return {

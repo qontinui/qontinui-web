@@ -28,14 +28,12 @@ from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
-    create_async_engine,
 )
-from sqlalchemy.pool import NullPool
 
 from app.jobs.memory_bridge import bridge_sync_once
 from app.services import memory_store as store
 from tests._alembic_harness import backend_root, load_revision_module
-from tests.conftest import TEST_DATABASE_URL
+from tests.conftest import pgvector_test_engine
 from tests.test_memory_api_db import _SETUP_SQL, _exec, _scalar
 
 # The view's SELECT comes from the revision that defines it, so this mirror
@@ -83,23 +81,7 @@ _MEMORIES_SQL = [
 def memory_engine(
     request: pytest.FixtureRequest,
 ) -> Generator[AsyncEngine, None, None]:
-    engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool, echo=False)
-    try:
-        _exec(engine, ["SELECT 1"])
-    except Exception as exc:  # pragma: no cover — infra-dependent
-        asyncio.run(engine.dispose())
-        pytest.skip(f"test PostgreSQL unavailable: {exc}")
-    request.getfixturevalue("test_database_lock")
-    try:
-        _exec(engine, ["CREATE EXTENSION IF NOT EXISTS vector"])
-    except Exception as exc:  # pragma: no cover — infra-dependent
-        asyncio.run(engine.dispose())
-        pytest.skip(f"pgvector unavailable in test PostgreSQL: {exc}")
-
-    _exec(engine, _SETUP_SQL)
-    _exec(engine, _MEMORIES_SQL)
-    yield engine
-    asyncio.run(engine.dispose())
+    yield from pgvector_test_engine(request, _SETUP_SQL, _MEMORIES_SQL)
 
 
 @pytest.fixture()

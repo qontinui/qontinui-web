@@ -4650,6 +4650,8 @@ async def get_dev_action_detail(
 # - GET    /operations/claude-accounts                   — per-device Claude
 #                                                          account roster
 # - GET    /operations/fleet/volumes                     — free space, all devices
+# - GET    /operations/coord/dependency-advisories       — fleet Rust advisory
+#                                                          census per repo
 # - GET    /operations/devices/{device_id}/volumes       — free space, one device
 # - GET    /operations/agent-questions/pending           — Wave-3 prep
 # - GET    /operations/agent-questions/{id}              — Wave-3a single lookup
@@ -6603,14 +6605,15 @@ async def post_fleet_undrain(
 # ---- Machine dispatch roles (plan 2026-10-02 fleet machine roles, Phase 6) --
 #
 # The operator door for a machine's standing DISPATCH ROLE — which kind of work
-# coord may send it (§D1): ``workhorse`` (CI + agent sessions), ``bench``
-# (nothing) or ``ci_node`` (CI only). Same three shapes as the drain pair above,
-# and the same auth path: the read rides ``get_tenant_id`` (bearer forwarded so
-# coord scopes it), the write rides ``require_coord_tenant_admin`` and coord
-# re-checks with its own operator-only gate (§D9). A role is NOT a drain: it is
-# a standing fact with no expiry, and the two compose (§D2) — coord serves each
-# lane's state with WHICH of the two closed it, and this hop forwards that
-# untouched.
+# coord may send it (§D1): ``workhorse`` (CI + agent sessions), ``testbed``
+# (nothing — the machine kept for hand-driven UI testing; formerly ``bench``,
+# plan Amendment 2026-10-10 A2) or ``ci_node`` (CI only). Same three shapes as
+# the drain pair above, and the same auth path: the read rides
+# ``get_tenant_id`` (bearer forwarded so coord scopes it), the write rides
+# ``require_coord_tenant_admin`` and coord re-checks with its own operator-only
+# gate (§D9). A role is NOT a drain: it is a standing fact with no expiry, and
+# the two compose (§D2) — coord serves each lane's state with WHICH of the two
+# closed it, and this hop forwards that untouched.
 #
 # Wire facts encoded ONCE here:
 #
@@ -6625,9 +6628,16 @@ async def post_fleet_undrain(
 #    coord's own status, so the console renders a sentence and offers Force
 #    only for the refusal that admits it — never a raw error string.
 
-#: The three roles the table's CHECK admits (``mdroles_01``). Pinned here so a
-#: typo is a local 422 rather than a coord round trip.
-DispatchRoleName = Literal["workhorse", "bench", "ci_node"]
+#: The three roles, plus ``bench``: the pre-rename spelling of ``testbed`` (plan
+#: Amendment 2026-10-10 A2). The table's CHECK admits all four (``mdroles_02``).
+#: Pinned here so a typo is a local 422 rather than a coord round trip.
+#:
+#: Both spellings are forwarded VERBATIM, never rewritten here: during the
+#: rename coord is the authority on spelling. A coord predating it parses and
+#: stores only ``bench`` and refuses ``testbed`` with a 422; a coord carrying it
+#: parses both as one role. Drop ``bench`` from this Literal at the plan's
+#: contract step, when coord stops parsing it.
+DispatchRoleName = Literal["workhorse", "testbed", "ci_node", "bench"]
 
 #: The character class ``mdroles_01`` CHECKs ``ci_host_name`` against: printable
 #: ASCII with no whitespace. Mirrored so a pasted name with a trailing newline is
@@ -8551,6 +8561,57 @@ async def get_fleet_worktree_slots(
     """
     return await _proxy_coord_passthrough(
         "GET", "/coord/fleet/worktree-slots", tenant_id=tenant_id
+    )
+
+
+# ---- Dependency advisories (the fleet Rust advisory census) ---------------
+#
+# Plan ``2026-11-02-rust-advisories-have-no-fleet-consumer`` Phase 5. Backs
+# the "Rust advisories" section on ``/admin/coord/devops``: one census row per
+# repo (sha, advisory-DB commit, observed_at, state) with its open advisories.
+
+
+@router.get("/coord/dependency-advisories")
+async def get_coord_dependency_advisories(
+    repo: str | None = Query(default=None),
+    include_resolved: bool = Query(default=False),
+    tenant_id: UUID = Depends(get_tenant_id),
+) -> Any:
+    """Proxy coord's ``GET /coord/dependency-advisories`` (tenant-scoped).
+
+    Response shape is coord-authored and passed through untouched::
+
+        {"available": true,
+         "census": [{"repo", "ecosystem", "sha", "db_commit",
+                     "state": "clean|vulnerable|not_applicable|unknown",
+                     "reason", "advisory_count", "observed_at", "age_secs",
+                     "advisories": [{"advisory_id", "package", "version",
+                                     "patched": [...], "severity", "ignored",
+                                     "first_seen_at", "last_seen_at",
+                                     "resolved_at"}]}],
+         "truncated": bool}
+
+    ``truncated`` is true when coord capped the census list, so it holds more
+    census rows than it sent. A repo with no census row is ABSENT from ``census`` — the caller renders
+    an empty list as "no census recorded yet" (UNKNOWN), never as clean.
+
+    Error answers pass through verbatim, status and JSON body, for the same
+    reason as :func:`get_fleet_worktree_slots`. Coord's companion route lands
+    after this one: a coord build without it answers 404, and the route is
+    specified to answer
+    ``503 {"error": "dependency_advisories_surface_unavailable", ...}`` until
+    its migration applies, which the section names specifically rather than as
+    a generic proxy failure. ``repo`` is forwarded only when set,
+    so an absent filter reaches coord as absent.
+    """
+    params: dict[str, Any] = {"include_resolved": include_resolved}
+    if repo:
+        params["repo"] = repo
+    return await _proxy_coord_passthrough(
+        "GET",
+        "/coord/dependency-advisories",
+        tenant_id=tenant_id,
+        params=params,
     )
 
 

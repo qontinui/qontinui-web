@@ -6,7 +6,7 @@ import {
   findEntityInJsStrings,
 } from "./entityInJsString";
 
-const TROUBLESHOOTING = "app/(marketing)/docs/runner/troubleshooting/page.tsx";
+const REAL_PAGE = "app/(marketing)/runner/download/page.tsx";
 
 describe("findEntityInJsStrings", () => {
   it.each([
@@ -57,7 +57,7 @@ describe("HTML entities in src/ JavaScript strings", () => {
     const scope = entityScanScope();
     // A floor well below the real count, so a walk that finds little fails.
     expect(scope.length).toBeGreaterThan(3000);
-    expect(scope).toContain(TROUBLESHOOTING);
+    expect(scope).toContain(REAL_PAGE);
 
     const hits = scope
       .filter((file) => !ENTITY_SCAN_EXEMPT.has(file))
@@ -86,9 +86,12 @@ describe("HTML entities in src/ JavaScript strings", () => {
   });
 
   it("goes red when an entity is written into a real page", () => {
-    const text = sourceOf(TROUBLESHOOTING);
-    const broken = text.replace("won't", "won&apos;t");
+    const text = sourceOf(REAL_PAGE);
+    const broken = text.replace(
+      "Windows 10 or later",
+      "Windows 10 &amp; later"
+    );
     expect(broken).not.toBe(text);
-    expect(findEntityInJsStrings(TROUBLESHOOTING, broken)).toHaveLength(1);
+    expect(findEntityInJsStrings(REAL_PAGE, broken)).toHaveLength(1);
   });
 });

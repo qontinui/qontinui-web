@@ -1,4 +1,3 @@
-import React from "react";
 import { Action } from "@/lib/action-schema/action-types";
 import { ActionComment } from "@/services/workflow-documentation";
 import { Button } from "@/components/ui/button";

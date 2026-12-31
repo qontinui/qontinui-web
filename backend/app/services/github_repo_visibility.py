@@ -12,7 +12,7 @@ false`` AND the ``full_name`` it returns is the name that was asked about.
 So a credential that CAN see a private repo still yields NOT_PUBLIC for it.
 
 Credentials: anonymous by default (60 requests/hour per egress IP, SHARED with
-every other anonymous GitHub read this backend makes — ``releases.py``,
+every other anonymous GitHub read this backend makes — ``runner_releases.py``,
 ``auth/identities.py``). When ``settings.GITHUB_VISIBILITY_TOKEN`` is set
 (5000/hour) it is sent as a bearer. **That token is an operator resource**: a
 fine-grained PAT or app token granted NO repository access, provisioned in

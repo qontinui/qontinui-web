@@ -6,6 +6,7 @@
  */
 
 import { create } from "zustand";
+import { toast } from "sonner";
 import { subscribeWithSelector } from "zustand/middleware";
 import { immer } from "zustand/middleware/immer";
 import type {
@@ -116,6 +117,51 @@ function migrateTransitions(transitions: Transition[]): Transition[] {
     }
 
     return transition;
+  });
+}
+
+/**
+ * Unset the removed "accessibility" search mode on every state image that was
+ * saved with it, so the image falls back to the default search.
+ */
+function dropRemovedSearchMode(states: State[]): {
+  states: State[];
+  changedImageNames: string[];
+} {
+  const changedImageNames: string[] = [];
+
+  const migratedStates = states.map((state) => {
+    // The stored value is no longer part of the type.
+    const holdsRemovedMode = (stateImage: { searchMode?: string }) =>
+      stateImage.searchMode === "accessibility";
+    if (!state.stateImages?.some(holdsRemovedMode)) return state;
+
+    return {
+      ...state,
+      stateImages: state.stateImages.map((stateImage) => {
+        if (!holdsRemovedMode(stateImage)) return stateImage;
+        changedImageNames.push(stateImage.name);
+        const { searchMode: _searchMode, ...rest } = stateImage;
+        return rest;
+      }),
+    };
+  });
+
+  return { states: migratedStates, changedImageNames };
+}
+
+/** Tell the author which state images lost the removed search mode. */
+function notifyRemovedSearchMode(changedImageNames: string[]): void {
+  const count = changedImageNames.length;
+  if (count === 0) return;
+
+  const shown = changedImageNames.slice(0, 3).join(", ");
+  const more = count > 3 ? `, and ${count - 3} more` : "";
+  const subject =
+    count === 1 ? "1 state image now uses" : `${count} state images now use`;
+  toast.info("Accessibility search mode was removed", {
+    id: "removed-accessibility-search-mode",
+    description: `${subject} the default image search: ${shown}${more}. The removed mode was never supported when an automation runs.`,
   });
 }
 
@@ -321,6 +367,10 @@ export const useAutomationStore = create<AutomationStore>()(
           // Apply migrations to pattern images
           let states = config.states as State[] | undefined;
           let images = config.images as ImageAsset[] | undefined;
+          let changedImageNames: string[] = [];
+          if (states) {
+            ({ states, changedImageNames } = dropRemovedSearchMode(states));
+          }
           if (states && states.length > 0 && images) {
             const migrationResult = migratePatternImages(states, images);
             states = migrationResult.states;
@@ -373,6 +423,8 @@ export const useAutomationStore = create<AutomationStore>()(
             if (config.contexts)
               state.contexts = config.contexts as AutomationStore["contexts"];
           });
+
+          notifyRemovedSearchMode(changedImageNames);
 
           projectLogger.info("AutomationStore", "Configuration loaded");
         } finally {
@@ -592,15 +644,18 @@ export async function hydrateStore(projectName: string): Promise<void> {
 
   try {
     const data = await hydrateFromIndexedDB(projectName);
+    const migrated = data.states && dropRemovedSearchMode(data.states);
 
     useAutomationStore.setState((state) => {
       state.projectName = projectName;
       if (data.workflows) state.workflows = data.workflows;
-      if (data.states) state.states = data.states;
+      if (migrated) state.states = migrated.states;
       if (data.transitions) state.transitions = data.transitions;
       if (data.images) state.images = data.images;
       if (data.screenshots) state.screenshots = data.screenshots;
     });
+
+    if (migrated) notifyRemovedSearchMode(migrated.changedImageNames);
 
     projectLogger.info("AutomationStore", "Store hydrated");
   } finally {

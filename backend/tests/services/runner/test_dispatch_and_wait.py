@@ -82,7 +82,9 @@ def _make_relay(
     registry.is_runner_connected = MagicMock(return_value=is_connected)
     registry.can_send_to_runner = MagicMock(return_value=is_connected)
 
-    relay = CommandRelayService(redis_client=redis, registry=registry)
+    relay = CommandRelayService(
+        redis_client=redis, subscriber_client=redis, registry=registry
+    )
     return relay, pubsub, redis.publish
 
 

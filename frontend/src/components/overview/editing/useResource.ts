@@ -13,6 +13,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useOverviewPin, usePinnedState } from "../view-context";
 import {
   ResourceError,
   VersionConflictError,
@@ -65,7 +66,8 @@ function newKey(): string {
  * read while `hold` is true (the active project is not yet known); `reloadKey`
  * re-reads when it changes — pass the active project id. Inside a document's
  * `SharedReadsBoundary` (`sharedReads.tsx`), the same read made by another
- * block is shared instead of made again.
+ * block is shared instead of made again. Every read and write goes to the
+ * project the view pins (`useOverviewPin`), and a new pin starts over.
  */
 export function useResourceList<T extends VersionedRecord>(
   path: string,
@@ -79,7 +81,10 @@ export function useResourceList<T extends VersionedRecord>(
     reloadKey: unknown;
   }
 ) {
-  const [list, setList] = useState<ListState<T>>({ state: "loading" });
+  const pin = useOverviewPin();
+  const [list, setList] = usePinnedState<ListState<T>>(pin, {
+    state: "loading",
+  });
   const [nonce, setNonce] = useState(0);
   // The list as last rendered, for rolling a failed save back to what was
   // actually on screen — not to the caller's copy, which may carry a draft's
@@ -96,10 +101,11 @@ export function useResourceList<T extends VersionedRecord>(
     if (hold) return;
     let live = true;
     setList({ state: "loading" });
-    share(["list", path, paramsKey, reloadKey, nonce], () =>
+    share(["list", path, paramsKey, reloadKey, nonce, pin?.tenant], () =>
       listResource<T>(
         path,
-        JSON.parse(paramsKey) as Record<string, string | readonly string[]>
+        JSON.parse(paramsKey) as Record<string, string | readonly string[]>,
+        { pin }
       )
     ).then(
       (body) =>
@@ -120,18 +126,21 @@ export function useResourceList<T extends VersionedRecord>(
     return () => {
       live = false;
     };
-  }, [path, paramsKey, hold, reloadKey, nonce, share]);
+  }, [path, paramsKey, hold, reloadKey, nonce, share, pin, setList]);
 
-  const replace = useCallback((item: T) => {
-    setList((prev) =>
-      prev.state === "ready"
-        ? {
-            ...prev,
-            items: prev.items.map((i) => (i.id === item.id ? item : i)),
-          }
-        : prev
-    );
-  }, []);
+  const replace = useCallback(
+    (item: T) => {
+      setList((prev) =>
+        prev.state === "ready"
+          ? {
+              ...prev,
+              items: prev.items.map((i) => (i.id === item.id ? item : i)),
+            }
+          : prev
+      );
+    },
+    [setList]
+  );
 
   const update = useCallback(
     async (
@@ -151,7 +160,7 @@ export function useResourceList<T extends VersionedRecord>(
           current.id,
           patch,
           current.version,
-          options.source ?? "ui"
+          { source: options.source ?? "ui", pin }
         );
         replace(saved);
         return { ok: true, item: saved };
@@ -165,7 +174,7 @@ export function useResourceList<T extends VersionedRecord>(
         return { ok: false, error: describeWriteFailure(err) };
       }
     },
-    [path, replace]
+    [path, replace, pin]
   );
 
   const create = useCallback(
@@ -176,7 +185,10 @@ export function useResourceList<T extends VersionedRecord>(
       try {
         // One key per attempt the reader made; the client's own retries of
         // that attempt reuse it, so a lost response cannot create twice.
-        const created = await createResource<T>(path, body, newKey(), source);
+        const created = await createResource<T>(path, body, newKey(), {
+          source,
+          pin,
+        });
         setList((prev) =>
           prev.state === "ready"
             ? { ...prev, items: [...prev.items, created] }
@@ -191,17 +203,20 @@ export function useResourceList<T extends VersionedRecord>(
         };
       }
     },
-    [path]
+    [path, pin, setList]
   );
 
   /** Take a record off the list once the server has deleted it. */
-  const drop = useCallback((id: string) => {
-    setList((prev) =>
-      prev.state === "ready"
-        ? { ...prev, items: prev.items.filter((i) => i.id !== id) }
-        : prev
-    );
-  }, []);
+  const drop = useCallback(
+    (id: string) => {
+      setList((prev) =>
+        prev.state === "ready"
+          ? { ...prev, items: prev.items.filter((i) => i.id !== id) }
+          : prev
+      );
+    },
+    [setList]
+  );
 
   const reload = useCallback(() => setNonce((n) => n + 1), []);
 
@@ -231,7 +246,10 @@ export function useResourceRecord<T extends VersionedRecord>(
   id: string | null,
   { hold, reloadKey }: { hold: boolean; reloadKey: unknown }
 ) {
-  const [record, setRecord] = useState<RecordState<T>>({ state: "loading" });
+  const pin = useOverviewPin();
+  const [record, setRecord] = usePinnedState<RecordState<T>>(pin, {
+    state: "loading",
+  });
   const [nonce, setNonce] = useState(0);
   const share = useSharedRead();
 
@@ -239,8 +257,8 @@ export function useResourceRecord<T extends VersionedRecord>(
     if (hold || id === null) return;
     let live = true;
     setRecord({ state: "loading" });
-    share(["record", path, id, reloadKey, nonce], () =>
-      getResource<T>(path, id)
+    share(["record", path, id, reloadKey, nonce, pin?.tenant], () =>
+      getResource<T>(path, id, { pin })
     ).then(
       (body) =>
         live &&
@@ -256,11 +274,14 @@ export function useResourceRecord<T extends VersionedRecord>(
     return () => {
       live = false;
     };
-  }, [path, id, hold, reloadKey, nonce, share]);
+  }, [path, id, hold, reloadKey, nonce, share, pin, setRecord]);
 
-  const replace = useCallback((item: T) => {
-    setRecord((prev) => (prev.state === "ready" ? { ...prev, item } : prev));
-  }, []);
+  const replace = useCallback(
+    (item: T) => {
+      setRecord((prev) => (prev.state === "ready" ? { ...prev, item } : prev));
+    },
+    [setRecord]
+  );
 
   const update = useCallback(
     async (
@@ -270,13 +291,10 @@ export function useResourceRecord<T extends VersionedRecord>(
     ): Promise<SaveResult<T>> => {
       if (id === null) return { ok: false, error: "Nothing is loaded." };
       try {
-        const saved = await updateResource<T>(
-          path,
-          id,
-          patch,
-          baseVersion,
-          source
-        );
+        const saved = await updateResource<T>(path, id, patch, baseVersion, {
+          source,
+          pin,
+        });
         replace(saved);
         return { ok: true, item: saved };
       } catch (err) {
@@ -292,7 +310,7 @@ export function useResourceRecord<T extends VersionedRecord>(
         };
       }
     },
-    [path, id, replace]
+    [path, id, replace, pin]
   );
 
   const reload = useCallback(() => setNonce((n) => n + 1), []);

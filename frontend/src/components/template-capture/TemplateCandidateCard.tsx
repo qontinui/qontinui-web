@@ -5,7 +5,6 @@
  * Shows thumbnail with detected boundary overlay, confidence score, and actions.
  */
 
-import React from "react";
 import { Check, X, Edit2, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

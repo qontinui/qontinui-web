@@ -1,4 +1,3 @@
-import React from "react";
 import { cn } from "@/lib/utils";
 import type { Annotation, AnnotationColor } from "./annotated-image-types";
 import { COLOR_MAP, COLOR_HEX_MAP, SIZE_MAP } from "./annotated-image-types";

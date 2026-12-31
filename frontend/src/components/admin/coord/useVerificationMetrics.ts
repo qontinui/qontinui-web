@@ -19,6 +19,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchCoordFindings } from "@/lib/api/operations/coordFindings";
 import { fetchVerificationMetrics } from "@/lib/api/operations/coordVerification";
+import { pinned, type ProjectPin } from "@/services/http-client";
 import {
   DEFAULT_METRICS_WINDOW,
   REFUTED_FINDING_TOPIC,
@@ -80,7 +81,10 @@ export function useVerificationMetrics(
    * cannot be named, so both reads become "could not look" with this reason
    * rather than a skeleton that never resolves.
    */
-  tenantError: string | null = null
+  tenantError: string | null = null,
+  /** The project both reads must name, for a page that is not reading the
+   *  selected one. Pass the same object while the project is the same. */
+  pin?: ProjectPin
 ): VerificationMetricsState {
   const [read, setRead] = useState<MetricsRead>({ status: "loading" });
   const [refuted, setRefuted] = useState<RefutedRead>({ status: "loading" });
@@ -92,8 +96,8 @@ export function useVerificationMetrics(
   // bumps `generation`) supersedes both.
   const quietGeneration = useRef(0);
   // What `rereadMetrics` reads for: always the current render's inputs.
-  const current = useRef({ tenantId, windowParam, hold, tenantError });
-  current.current = { tenantId, windowParam, hold, tenantError };
+  const current = useRef({ tenantId, windowParam, hold, tenantError, pin });
+  current.current = { tenantId, windowParam, hold, tenantError, pin };
 
   const reload = useCallback(async () => {
     const gen = ++generation.current;
@@ -104,7 +108,7 @@ export function useVerificationMetrics(
     setRefuted({ status: "loading" });
     setLastGood(readLastGood(tenantId));
 
-    const metricsP = fetchVerificationMetrics(windowParam)
+    const metricsP = fetchVerificationMetrics(windowParam, pinned(pin))
       .then((raw) => {
         const metrics = parseVerificationMetrics(raw);
         if (gen !== generation.current) return;
@@ -121,10 +125,10 @@ export function useVerificationMetrics(
         setRead({ status: "error", reason: couldNotLookReason(err) });
       });
 
-    const refutedP = fetchCoordFindings({
-      limit: REFUTED_FINDINGS_LIMIT,
-      topic: REFUTED_FINDING_TOPIC,
-    })
+    const refutedP = fetchCoordFindings(
+      { limit: REFUTED_FINDINGS_LIMIT, topic: REFUTED_FINDING_TOPIC },
+      pinned(pin)
+    )
       .then((raw) => {
         const body = (raw ?? {}) as {
           findings?: RefutedFinding[] | null;
@@ -159,7 +163,7 @@ export function useVerificationMetrics(
       });
 
     await Promise.all([metricsP, refutedP]);
-  }, [tenantId, windowParam]);
+  }, [tenantId, windowParam, pin]);
 
   const rereadMetrics = useCallback(async () => {
     const {
@@ -167,6 +171,7 @@ export function useVerificationMetrics(
       windowParam: win,
       hold: held,
       tenantError: te,
+      pin: to,
     } = current.current;
     // Nothing to read for (or a read is already pending its project).
     if (held || te !== null) return;
@@ -176,7 +181,7 @@ export function useVerificationMetrics(
       gen !== generation.current || quiet !== quietGeneration.current;
     try {
       const metrics = parseVerificationMetrics(
-        await fetchVerificationMetrics(win)
+        await fetchVerificationMetrics(win, pinned(to))
       );
       if (stale()) return;
       if (!metrics.degraded) {

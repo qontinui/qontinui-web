@@ -6,7 +6,7 @@
  * a state machine.
  */
 
-import React, { useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useMemo } from "react";
 import { Tag, Loader2, Plus } from "lucide-react";
 import {
   Dialog,

@@ -58,9 +58,14 @@ import {
   ResourceError,
   fetchReportView,
   listResource,
+  type RequestOptions,
 } from "@/components/overview/editing/api";
-import { useOptionalTenant } from "@/contexts/tenant-context";
+import {
+  requirePin,
+  useOptionalOverviewView,
+} from "@/components/overview/view-context";
 import type { components } from "@/lib/api-client/generated-types";
+import type { ProjectPin } from "@/services/http-client";
 
 type Schemas = components["schemas"];
 
@@ -77,14 +82,26 @@ export type SnapshotDoc = Schemas["ReportSnapshotDoc"];
 export type SnapshotChanges = Schemas["SnapshotChanges"];
 export type WithheldEntry = Schemas["WithheldEntry"];
 
-/** The project on screen; none, and nothing to wait for, when no tenant
- *  provider names one. */
+const NO_PROJECT =
+  "This page doesn't say which project it shows, so its reports can't be read.";
+
+/** The project on screen. A page that names none reads no report — asking
+ *  anyway would answer for whatever project the browser last selected — but
+ *  can still show the ones it was given ({@link ReportProvider}). */
 function useProject(): ProjectOnScreen {
-  const tenant = useOptionalTenant();
+  const view = useOptionalOverviewView();
+  const tenant = view ? requirePin(view)?.tenant : undefined;
+  const pin = useMemo(
+    () => (tenant === undefined ? undefined : { tenant }),
+    [tenant]
+  );
+  if (!view) return { id: null, loading: false, error: NO_PROJECT, pin };
   return {
-    id: tenant?.activeTenantId ?? null,
-    loading: tenant?.loading ?? false,
-    error: tenant?.error ?? null,
+    id: tenant ?? view.projectId,
+    // Held for any other reason reads as still loading: nothing is asked yet.
+    loading: view.loading || (view.hold && view.loadError === null),
+    error: view.loadError,
+    pin,
   };
 }
 
@@ -99,6 +116,8 @@ interface ProjectOnScreen {
   loading: boolean;
   /** Why the project list could not be read. */
   error: string | null;
+  /** The project a read must name, in a view that pins one. */
+  pin: ProjectPin | undefined;
 }
 
 /** A report that could not be read. */
@@ -225,13 +244,16 @@ function failureOf(err: unknown): ReportFailure {
 }
 
 /** A report by its slug, from the overview's own reads. */
-export async function loadReportBySlug(slug: string): Promise<ReportLoad> {
-  const list = await listResource<ReportRead>("reports", { slug });
+export async function loadReportBySlug(
+  slug: string,
+  { pin }: RequestOptions = {}
+): Promise<ReportLoad> {
+  const list = await listResource<ReportRead>("reports", { slug }, { pin });
   const report = list.items.find((r) => r.slug === slug);
   if (report) {
     return {
       state: "ready",
-      view: await fetchReportView<ReportView>(report.id),
+      view: await fetchReportView<ReportView>(report.id, { pin }),
     };
   }
   // The store answered but cannot see its data: "none" would be a guess.
@@ -276,7 +298,12 @@ export function landLoad(
   };
 }
 
-function useLoadedReports({ id: projectId, loading, error }: ProjectOnScreen) {
+function useLoadedReports({
+  id: projectId,
+  loading,
+  error,
+  pin,
+}: ProjectOnScreen) {
   const hold = loading || error !== null;
   const [visit, setVisit] = useState({ project: projectId, n: 0 });
   if (visit.project !== projectId) {
@@ -309,11 +336,11 @@ function useLoadedReports({ id: projectId, loading, error }: ProjectOnScreen) {
         if (load.state === "error") set.delete(slug);
         setHeld((prev) => landLoad(prev, mine, slug, load));
       };
-      return loadReportBySlug(slug).then(land, (err: unknown) =>
+      return loadReportBySlug(slug, { pin }).then(land, (err: unknown) =>
         land(failureOf(err))
       );
     },
-    [mine, hold]
+    [mine, hold, pin]
   );
   const request = useCallback(
     (slug: string) => {

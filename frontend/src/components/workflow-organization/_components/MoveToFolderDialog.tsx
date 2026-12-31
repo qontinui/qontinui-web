@@ -1,4 +1,3 @@
-import React from "react";
 import { WorkflowFolder } from "../types";
 import { Button } from "../../ui/button";
 import { Label } from "../../ui/label";

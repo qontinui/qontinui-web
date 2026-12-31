@@ -13,7 +13,12 @@
  * since the spend figures read the same ledger.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+import {
+  useOverviewPin,
+  usePinnedState,
+} from "@/components/overview/view-context";
+import type { ProjectPin } from "@/services/http-client";
 import {
   fetchRenewals,
   fetchSpendSummary,
@@ -46,9 +51,12 @@ function useLoad<T>(
   load: () => Promise<T>,
   deps: readonly unknown[],
   hold: boolean,
-  resetKey: unknown
+  resetKey: unknown,
+  pin: ProjectPin | undefined
 ): Loadable<T> {
-  const [value, setValue] = useState<Loadable<T>>({ state: "loading" });
+  const [value, setValue] = usePinnedState<Loadable<T>>(pin, {
+    state: "loading",
+  });
   const lastResetKey = useRef<unknown>(resetKey);
   useEffect(() => {
     const sameProject = Object.is(lastResetKey.current, resetKey);
@@ -73,7 +81,7 @@ function useLoad<T>(
     };
     // `load` is rebuilt every render; `deps` names what it reads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...deps, resetKey, hold]);
+  }, [...deps, resetKey, hold, pin, setValue]);
   return value;
 }
 
@@ -90,27 +98,31 @@ export function useSpend({
   breakdownBy: BreakdownBy;
   breakdownVendor: string | null;
 }) {
+  const pin = useOverviewPin();
   const summary = useLoad<SpendSummary>(
-    () => fetchSpendSummary({ groupBy: "day" }),
+    () => fetchSpendSummary({ groupBy: "day" }, { pin }),
     [refreshToken],
     hold,
-    projectId
+    projectId,
+    pin
   );
   const breakdown = useLoad<SpendSummary>(
     () =>
-      fetchSpendSummary({
-        groupBy: breakdownBy,
-        vendor: breakdownVendor,
-      }),
+      fetchSpendSummary(
+        { groupBy: breakdownBy, vendor: breakdownVendor },
+        { pin }
+      ),
     [refreshToken, breakdownBy, breakdownVendor],
     hold,
-    projectId
+    projectId,
+    pin
   );
   const renewals = useLoad<Renewal[]>(
-    () => fetchRenewals(60),
+    () => fetchRenewals(60, { pin }),
     [refreshToken],
     hold,
-    projectId
+    projectId,
+    pin
   );
   return { summary, breakdown, renewals };
 }

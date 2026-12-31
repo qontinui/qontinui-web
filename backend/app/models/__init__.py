@@ -142,6 +142,7 @@ from app.models.render_log import (
     RenderLogMutationType,
     RenderLogTrigger,
 )
+from app.models.runner_release import RunnerReleaseHighWater
 from app.models.scheduled_workflow_run import ScheduledWorkflowRun
 from app.models.screenshot_input_association import ScreenshotInputAssociation
 from app.models.session_activity import SessionActivity
@@ -283,6 +284,8 @@ __all__ = [
     "BuildRecordSnapshot",
     "BuildRecordPendingNotPublic",
     "GithubRateBudget",
+    # Newest verified runner release (web.runner_release_high_water)
+    "RunnerReleaseHighWater",
     # Analytics
     "AnalyticsEvent",
     # Detected Issues

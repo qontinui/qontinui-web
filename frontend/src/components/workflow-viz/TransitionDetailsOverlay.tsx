@@ -6,7 +6,6 @@
  * Shows detailed information about the current transition animation state.
  */
 
-import React from "react";
 import type {
   Transition,
   OutgoingTransition,

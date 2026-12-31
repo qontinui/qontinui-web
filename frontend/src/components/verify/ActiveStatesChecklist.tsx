@@ -5,7 +5,6 @@
  * Provides a quick overview of the state activation status at the current workflow step.
  */
 
-import React from "react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { CheckCircle2, Circle, Info } from "lucide-react";
 import { cn } from "@/lib/utils";

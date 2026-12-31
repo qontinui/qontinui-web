@@ -28,6 +28,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useSharedRead } from "@/components/overview/editing/sharedReads";
 import { describeFailure } from "@/components/overview/LoadFailure";
 import { Provenance } from "@/components/presentation/Provenance";
+import { useOverviewPin } from "@/components/overview/view-context";
 import { useOverviewProject } from "@/app/(app)/overview/_hooks/useOverviewProject";
 import {
   fetchObjectives,
@@ -71,21 +72,25 @@ function useObjectives(
   hold: boolean
 ): ObjectivesState {
   const share = useSharedRead();
+  const pin = useOverviewPin();
+  const project = pin?.tenant ?? projectId;
   const [held, setHeld] = useState<{
     project: string | null;
     state: ObjectivesState;
-  }>({ project: projectId, state: { state: "loading" } });
+  }>({ project, state: { state: "loading" } });
   useEffect(() => {
     if (hold) return;
     let live = true;
-    share(["objectives", projectId], fetchObjectives, "objectives").then(
-      (body) =>
-        live &&
-        setHeld({ project: projectId, state: { state: "ready", body } }),
+    share(
+      ["objectives", project, pin?.tenant],
+      () => fetchObjectives({ pin }),
+      "objectives"
+    ).then(
+      (body) => live && setHeld({ project, state: { state: "ready", body } }),
       (err: unknown) => {
         if (!live) return;
         setHeld({
-          project: projectId,
+          project,
           state: isNotServed(err)
             ? { state: "not-served" }
             : {
@@ -98,8 +103,8 @@ function useObjectives(
     return () => {
       live = false;
     };
-  }, [projectId, hold, share]);
-  return held.project === projectId ? held.state : { state: "loading" };
+  }, [project, pin, hold, share]);
+  return held.project === project ? held.state : { state: "loading" };
 }
 
 /** The named measure in the objectives read. A body that is not a list of

@@ -9,7 +9,6 @@
  * - Red = disconnected
  */
 
-import React from "react";
 /** Connection state for transport status indicators */
 export type ConnectionState =
   | "disconnected"

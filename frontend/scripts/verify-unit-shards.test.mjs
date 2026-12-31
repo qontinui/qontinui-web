@@ -33,6 +33,7 @@ import {
   parseTiming,
   REPORT_FILE,
   shardLine,
+  TIMEOUTS_FILE,
   TIMING_FILE,
   verifyLane,
 } from "./verify-unit-shards.mjs";
@@ -789,7 +790,7 @@ describe("the command line", () => {
     ]);
     expect(code).toBe(2);
     expect(err.join("\n")).toContain(
-      "--manifest, --report and --timing belong to --shard-line"
+      "--manifest, --report, --timing and --timeouts belong to --shard-line"
     );
   });
 
@@ -843,7 +844,7 @@ describe("the per-shard line", () => {
         timingPath,
       })
     ).toBe(
-      "unit-shard: lane=oss shard=2/2 order=longest files=2 tests=4 seconds=125.0 test_seconds=90.0 bound_seconds=1200"
+      "unit-shard: lane=oss shard=2/2 order=longest files=2 tests=4 seconds=125.0 test_seconds=90.0 bound_seconds=1200 timeouts=unknown hook_timeouts=unknown"
     );
     expect(JSON.parse(readFileSync(timingPath, "utf8"))).toEqual(timing(125));
     // The lane's figure needs every shard's record: shard 1's is 100 s.
@@ -866,7 +867,7 @@ describe("the per-shard line", () => {
         timingPath,
       })
     ).toBe(
-      `unit-shard: lane=composed shard=1/2 order=longest files=unknown tests=unknown seconds=30.0 test_seconds=unknown bound_seconds=1200 verdict=unreadable input=${reportPath} reason=absent`
+      `unit-shard: lane=composed shard=1/2 order=longest files=unknown tests=unknown seconds=30.0 test_seconds=unknown bound_seconds=1200 timeouts=unknown hook_timeouts=unknown verdict=unreadable input=${reportPath} reason=absent`
     );
     expect(existsSync(timingPath)).toBe(true);
   });
@@ -886,7 +887,7 @@ describe("the per-shard line", () => {
       [JOB_START, JOB_START - 5],
     ]) {
       expect(shardLine({ ...options, jobStartEpoch, nowEpoch })).toBe(
-        "unit-shard: lane=oss shard=1/2 order=longest files=2 tests=4 seconds=unknown test_seconds=60.0 bound_seconds=1200"
+        "unit-shard: lane=oss shard=1/2 order=longest files=2 tests=4 seconds=unknown test_seconds=60.0 bound_seconds=1200 timeouts=unknown hook_timeouts=unknown"
       );
     }
     expect(existsSync(timingPath)).toBe(false);
@@ -908,6 +909,75 @@ describe("the per-shard line", () => {
         `^unit-shard: lane=oss shard=unknown order=unknown .* verdict=unreadable input=${manifestPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} reason=unparseable detail=`
       )
     );
+  });
+
+  describe("the timeout counts", () => {
+    /** Shard 1's line, its timeout record holding `record`; null writes none. */
+    function lineWith(record, options = {}) {
+      const shardDir = writeShard(1, { timing: null, ...options });
+      const timeoutsPath = join(shardDir, TIMEOUTS_FILE);
+      if (record !== null) writeFileSync(timeoutsPath, record);
+      return shardLine({
+        lane: "oss",
+        manifestPath: join(shardDir, "unit-manifest.json"),
+        reportPath: join(shardDir, "unit-report.json"),
+        boundSeconds: 1200,
+        jobStartEpoch: JOB_START,
+        nowEpoch: JOB_START + 30,
+        timeoutsPath,
+      });
+    }
+    const FIGURES =
+      "unit-shard: lane=oss shard=1/2 order=longest files=2 tests=4 seconds=30.0 test_seconds=60.0 bound_seconds=1200";
+    const counts = (test_timeouts, hook_timeouts) =>
+      JSON.stringify({ test_timeouts, hook_timeouts, files: [] });
+
+    it("prints the record's two counts, zeros included", () => {
+      expect(lineWith(counts(2, 1))).toBe(
+        `${FIGURES} timeouts=2 hook_timeouts=1`
+      );
+      expect(lineWith(counts(0, 0))).toBe(
+        `${FIGURES} timeouts=0 hook_timeouts=0`
+      );
+    });
+
+    it.each([
+      ["absent", null],
+      ["not JSON", "nope"],
+      ["not an object", "[]"],
+      ["missing a count", '{"test_timeouts":1}'],
+      ["negative", counts(-1, 0)],
+      ["not a whole number", counts(0, 1.5)],
+    ])(
+      "reads both unknown, and changes nothing else, when the record is %s",
+      (_what, record) => {
+        expect(lineWith(record)).toBe(
+          `${FIGURES} timeouts=unknown hook_timeouts=unknown`
+        );
+      }
+    );
+
+    it("keeps the counts on a line whose report is unreadable", () => {
+      expect(lineWith(counts(3, 0), { report: null })).toMatch(
+        / timeouts=3 hook_timeouts=0 verdict=unreadable input=\S+ reason=absent$/
+      );
+    });
+
+    it("takes the record's path from --timeouts, against the step's directory", () => {
+      const shardDir = writeShard(1);
+      writeFileSync(join(dir, TIMEOUTS_FILE), counts(4, 5));
+      const { code, out } = run([
+        "--shard-line",
+        "--lane=oss",
+        `--manifest=${join(shardDir, "unit-manifest.json")}`,
+        `--report=${join(shardDir, "unit-report.json")}`,
+        `--timeouts=${TIMEOUTS_FILE}`,
+        "--bound-seconds=1200",
+      ]);
+      expect(code).toBe(0);
+      expect(out).toHaveLength(1);
+      expect(out[0]).toMatch(/ timeouts=4 hook_timeouts=5$/);
+    });
   });
 
   it("prints exactly one line and exits 0, whatever its inputs", () => {
@@ -949,7 +1019,7 @@ describe("the per-shard line", () => {
     ]);
     expect(usage.code).toBe(0);
     expect(usage.out).toEqual([
-      'unit-shard: lane=oss shard=unknown order=unknown files=unknown tests=unknown seconds=unknown test_seconds=unknown bound_seconds=1200 verdict=unreadable input=arguments reason=usage detail="--manifest is required"',
+      'unit-shard: lane=oss shard=unknown order=unknown files=unknown tests=unknown seconds=unknown test_seconds=unknown bound_seconds=1200 timeouts=unknown hook_timeouts=unknown verdict=unreadable input=arguments reason=usage detail="--manifest is required"',
     ]);
   });
 });
@@ -1373,11 +1443,13 @@ describe("frontend-ci.yml's unit lanes, against this checker", () => {
         manifest: MANIFEST_FILE,
         report: REPORT_FILE,
         timing: TIMING_FILE,
+        timeouts: TIMEOUTS_FILE,
         positional: [],
       });
 
       const test = stepOf(shardId, "Unit tests (this shard)");
       expect(test.env.VITEST_SHARD_MANIFEST).toBe(MANIFEST_FILE);
+      expect(test.env.VITEST_TIMEOUT_RECORD).toBe(TIMEOUTS_FILE);
       expect(test.run).toContain(`--outputFile.json=${REPORT_FILE}`);
       // Naming any reporter drops vitest's defaults, and under GitHub Actions
       // those add github-actions, which puts a failing test's error on its
@@ -1391,7 +1463,7 @@ describe("frontend-ci.yml's unit lanes, against this checker", () => {
 
       const upload = stepOf(
         shardId,
-        "Upload the shard's manifest, report and timing"
+        "Upload the shard's manifest, report, timing and timeouts"
       );
       expect(upload.if).toBe("always()");
       expect(upload.with.name).toBe(`unit-${lane}-\${{ matrix.shard }}`);
@@ -1401,7 +1473,9 @@ describe("frontend-ci.yml's unit lanes, against this checker", () => {
           .split("\n")
           .map((p) => p.trim())
       ).toEqual(
-        [MANIFEST_FILE, REPORT_FILE, TIMING_FILE].map((f) => `frontend/${f}`)
+        [MANIFEST_FILE, REPORT_FILE, TIMING_FILE, TIMEOUTS_FILE].map(
+          (f) => `frontend/${f}`
+        )
       );
       expect(
         stepOf(gateId, "Download the shards' manifests and reports").with

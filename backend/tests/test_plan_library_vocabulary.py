@@ -256,9 +256,12 @@ async def test_device_bearer_reads_the_vocabulary(
         if d["path"] == f"{API_PREFIX}/{{artifact_id}}/edges"
     )
     assert edges["posture"] == "evidence"
-    assert edges["tracked_by"] and edges["corrections"][0].startswith(
-        "NO CORRECTION VERB TODAY"
-    )
+    corrections = " ".join(edges["corrections"])
+    assert f"PUT {API_PREFIX}/edges/{{edge_id}}" in corrections
+    # Correcting is not retracting: that half is still an owned gap.
+    assert edges["tracked_by"] and "cannot be retracted" in corrections
+    [relation] = [f for f in body["fields"] if f["field"].endswith("relation")]
+    assert f"PUT {API_PREFIX}/edges/{{edge_id}}" in relation["accepted_by"]
 
 
 @pytest.mark.asyncio

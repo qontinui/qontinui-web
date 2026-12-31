@@ -97,6 +97,7 @@ from app.api.v1.endpoints import (
     presentation,
     project_files,
     project_images,
+    project_proposals,
     project_screenshots,
     project_sync,
     projects,
@@ -123,7 +124,6 @@ from app.api.v1.endpoints import (
     scheduled_runs,
     screenshots,
     security_endpoints,
-    semantic_search,
     served_routes,
     session_repository,
     session_runs,
@@ -503,10 +503,6 @@ api_router.include_router(
     prefix="/scheduled-runs",
     tags=["scheduled-runs"],
 )
-# Cross-entity semantic search
-api_router.include_router(
-    semantic_search.router, prefix="/search", tags=["semantic-search"]
-)
 # Tenant agentic memory — write/query/supersede/stats over
 # coord.memory_records (plan 2026-07-10-tenant-agentic-memory, Phase 1).
 api_router.include_router(memory.router, prefix="/memory", tags=["memory"])
@@ -566,6 +562,13 @@ api_router.include_router(
 api_router.include_router(push_devices.router, prefix="/devices", tags=["push-devices"])
 # Clipboard sync relay (cross-device clipboard sharing)
 api_router.include_router(clipboard.router, prefix="/clipboard", tags=["clipboard"])
+# Project proposals: what visitors send in from the public sign-up page. POST
+# needs no account; GET is the superusers' list.
+api_router.include_router(
+    project_proposals.router,
+    prefix="/project-proposals",
+    tags=["project-proposals"],
+)
 # Client telemetry: the browser beacon's same-origin ingest and coord's window
 # read (plan 2026-12-07-the-client-telemetry-beacon-reports-to-qontinui-web-not-sentry).
 # The ingest path is app.core.log_sanitizer.CLIENT_TELEMETRY_INGEST_PATH, which

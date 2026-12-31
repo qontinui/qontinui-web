@@ -40,7 +40,6 @@ import {
   expectPresentationSafe,
   renderInPresentationMode,
 } from "@/test/presentation";
-import { RESTRICTED_REASON } from "./_lib/probe-read";
 import { isDeclaredProbe, manifest } from "./_lib/resolve";
 import type { SubspacesProbeResponse, TwinCatalogResponse } from "./_lib/types";
 
@@ -213,28 +212,28 @@ const FIGURE_KEYS = ["observed", "coverage", "staleness", "honesty"] as const;
 /** Each aspect's four figures' sources, in FIGURE_KEYS order — as the reader sees them. */
 const FIGURE_SOURCES: Record<string, readonly string[]> = {
   environment: [
-    "coord's live twin probe",
-    "coord's live twin probe",
-    "coord's live twin probe",
-    "coord's twin self-check",
+    "the coordination service's live reading",
+    "the coordination service's live reading",
+    "the coordination service's live reading",
+    "the coordination service's self-check of the twin",
   ],
   process: [
-    "coord's live twin probe",
-    "coord's live twin probe",
-    "coord's live twin probe",
-    "coord's twin self-check",
+    "the coordination service's live reading",
+    "the coordination service's live reading",
+    "the coordination service's live reading",
+    "the coordination service's self-check of the twin",
   ],
   intent: [
-    "coord's live twin probe",
-    "coord's live twin probe",
-    "coord's live twin probe",
-    "coord's twin self-check",
+    "the coordination service's live reading",
+    "the coordination service's live reading",
+    "the coordination service's live reading",
+    "the coordination service's self-check of the twin",
   ],
   "ui-bridge": [
-    "the runner's app registry",
-    "the runner's interface models",
-    "the runner's interface models",
-    "coord's twin self-check",
+    "the list of apps agents can operate",
+    "the agent program's model of its own interface",
+    "the agent program's model of its own interface",
+    "the coordination service's self-check of the twin",
   ],
 };
 
@@ -414,14 +413,14 @@ describe("/digital-twin in presentation mode", () => {
           .getByTestId(`digital-twin-aspect-${aspect}-plans`)
           .querySelector("[data-provenance]"),
         `${aspect} plans`
-      ).toHaveTextContent("source: coord's work-unit list");
+      ).toHaveTextContent("source: the coordination service's list of work");
     }
     // The line saying where the plans come from carries its own.
     expect(
       screen
         .getByTestId("digital-twin-plans-read")
         .querySelector("[data-provenance]")
-    ).toHaveTextContent("source: coord's work-unit list");
+    ).toHaveTextContent("source: the coordination service's list of work");
   });
 
   it("opens an aspect's parts and plans, with plan titles withheld and unlinked", async () => {
@@ -452,7 +451,7 @@ describe("/digital-twin in presentation mode", () => {
     expect(within(detail).queryByTestId("digital-twin-area-drift")).toBeNull();
     // The plans' counts and statuses carry their source and age.
     expect(detail.querySelector("[data-provenance]")).toHaveTextContent(
-      "source: coord's work-unit list"
+      "source: the coordination service's list of work"
     );
 
     expectOnlyPresentableLinks("the process twin's parts and plans");
@@ -477,7 +476,7 @@ describe("/digital-twin in presentation mode", () => {
       screen
         .getByTestId("digital-twin-gauges")
         .querySelector("[data-provenance]")
-    ).toHaveTextContent("source: coord's live twin probe");
+    ).toHaveTextContent("source: the coordination service's live reading");
 
     // The index of all parts is navigation and stays live; the control that
     // leads to Ask the Twin is not offered.
@@ -493,7 +492,7 @@ describe("/digital-twin in presentation mode", () => {
     );
     expect(
       within(screen.getByRole("dialog")).getByRole("heading", {
-        name: /scheduler trace/i,
+        name: /merge decisions/i,
       })
     ).toBeInTheDocument();
     expectPresentationSafe(view);
@@ -545,7 +544,9 @@ describe("/digital-twin in presentation mode", () => {
     expect(sessions).toHaveAttribute("data-lens-link", "unlinked");
     expect(sessions.closest("a")).toBeNull();
     expect(
-      within(screen.getByTestId("digital-twin-stage-verify")).getByText("Gates")
+      within(screen.getByTestId("digital-twin-stage-verify")).getByText(
+        "Waiting points"
+      )
     ).toHaveAttribute("data-lens-link", "unlinked");
     expect(
       within(screen.getByTestId("digital-twin-stage-operate"))
@@ -559,13 +560,13 @@ describe("/digital-twin in presentation mode", () => {
       document.querySelector(
         '[aria-labelledby="digital-twin-lifecycle-intro"] [data-provenance]'
       )
-    ).toHaveTextContent("source: coord's live twin probe");
+    ).toHaveTextContent("source: the coordination service's live reading");
 
     await user.click(screen.getByRole("tab", { name: "Delivery" }));
     const slug = screen.getByPlaceholderText(/approach-d-conductor-engine/);
     await user.type(slug, "2026-06-15-twin-delivery-verdict-completion-view");
     await user.click(screen.getByRole("button", { name: /look up/i }));
-    await screen.findByText("Cited PRs");
+    await screen.findByText("Pull requests");
     // No raw JSON, and no PR repository an outsider could follow.
     expect(screen.queryByRole("button", { name: /raw data/i })).toBeNull();
     expect(document.querySelector('a[href*="github.com"]')).toBeNull();
@@ -576,7 +577,7 @@ describe("/digital-twin in presentation mode", () => {
       screen
         .getByTestId("delivery-verdict-envelope")
         .querySelector("[data-provenance]")
-    ).toHaveTextContent("source: coord's delivery verdict");
+    ).toHaveTextContent("source: the coordination service's delivery record");
 
     await user.click(screen.getByRole("tab", { name: "UI Bridge" }));
     expect(
@@ -635,14 +636,16 @@ describe("/digital-twin in presentation mode, when its sources fail", () => {
     // its status.
     expect(
       screen.getByTestId("digital-twin-aspect-environment-fidelity-observed")
-    ).toHaveTextContent("coord's live probe could not be read (HTTP 502)");
+    ).toHaveTextContent(
+      "the live reading could not be fetched (the service reported an error)"
+    );
     expect(screen.getByTestId("digital-twin-plans-unknown")).toHaveTextContent(
-      "The plans could not be read: coord's work-unit list answered HTTP 503"
+      "The plans could not be read: the list of work could not be read (the service reported an error)"
     );
     expect(
       screen.getByTestId("digital-twin-aspect-ui-bridge-fidelity-observed")
     ).toHaveTextContent(
-      "the runner's app registry could not be read (HTTP 502)"
+      "the list of apps agents can operate could not be read (the service reported an error)"
     );
     expectPresentationSafe(view, { forbidden: FAILURE_FORBIDDEN });
 
@@ -654,24 +657,26 @@ describe("/digital-twin in presentation mode, when its sources fail", () => {
     );
     expect(
       screen.getByTestId("digital-twin-aspect-detail-plans-unknown")
-    ).toHaveTextContent("coord's work-unit list answered HTTP 503");
+    ).toHaveTextContent(
+      "the list of work could not be read (the service reported an error)"
+    );
     expectDrillDownPartsUnknown(
       screen.getByTestId("digital-twin-aspect-detail-process"),
-      "Coord's live probe could not be read (HTTP 502)"
+      "The live reading could not be fetched (the service reported an error)"
     );
     expectPresentationSafe(view, { forbidden: FAILURE_FORBIDDEN });
 
     // Neither the live gauge nor a twin's count is a "0/N" during it.
     await expectProbeViewsUnknown(
       user,
-      "Coord's live probe could not be read (HTTP 502)."
+      "The live reading could not be fetched (the service reported an error)."
     );
     expectPresentationSafe(view, { forbidden: FAILURE_FORBIDDEN });
 
     await user.click(screen.getByRole("tab", { name: "Completeness" }));
     await screen.findByTestId("digital-twin-cell-schema");
     expect(screen.getByTestId("twin-catalog-error")).toHaveTextContent(
-      "Couldn't load the catalog (HTTP 502)."
+      "The list could not be read (the service reported an error)."
     );
     expect(
       screen.getByTestId("digital-twin-coord-unreachable")
@@ -680,12 +685,10 @@ describe("/digital-twin in presentation mode, when its sources fail", () => {
 
     await user.click(screen.getByTestId("digital-twin-cell-schema"));
     await screen.findByRole("dialog");
-    // coord's catalog and the probe both failed, so the page does not know
-    // this door's shape: the failure names neither a verdict nor a report.
     expect(
       screen.getByTestId("digital-twin-drawer-read-error")
     ).toHaveTextContent(
-      "This drawer's own read of the live verdict or report failed (HTTP 502)."
+      "The details for this panel could not be loaded (the service reported an error)."
     );
     expectPresentationSafe(view, { forbidden: FAILURE_FORBIDDEN });
     await user.keyboard("{Escape}");
@@ -703,7 +706,9 @@ describe("/digital-twin in presentation mode, when its sources fail", () => {
     await user.click(screen.getByRole("button", { name: /look up/i }));
     expect(
       await screen.findByTestId("delivery-verdict-error")
-    ).toHaveTextContent("Could not read the delivery verdict (HTTP 502).");
+    ).toHaveTextContent(
+      "The delivery record could not be read (the service reported an error)."
+    );
     expectPresentationSafe(view, { forbidden: FAILURE_FORBIDDEN });
 
     await user.click(screen.getByRole("tab", { name: "UI Bridge" }));
@@ -754,16 +759,16 @@ describe("/digital-twin in presentation mode, when its sources fail", () => {
       );
       expect(figure, key).toHaveAttribute("data-fidelity-state", "unknown");
       expect(figure, key).toHaveTextContent(
-        "coord's live probe could not be made: coord could not be reached"
+        "the live reading could not be made: the coordination service could not be reached"
       );
     }
     expect(
       screen.getByTestId("digital-twin-plans-incomplete")
     ).toHaveTextContent(
-      "INCOMPLETE — coord's work-unit list stopped answering after 2 pages"
+      "INCOMPLETE — the list of work stopped answering after 2 pages"
     );
     expect(screen.getByTestId("digital-twin-plans-stale")).toHaveTextContent(
-      "The last refresh failed (coord's work-unit list answered HTTP 503)"
+      "The last refresh failed (the list of work could not be read (the service reported an error))"
     );
     expectPresentationSafe(view, {
       forbidden: [...FAILURE_FORBIDDEN, ...PLAN_NAMES],
@@ -778,7 +783,7 @@ describe("/digital-twin in presentation mode, when its sources fail", () => {
     );
     expectDrillDownPartsUnknown(
       screen.getByTestId("digital-twin-aspect-detail-process"),
-      "Coord's live probe could not be made: coord could not be reached"
+      "The live reading could not be made: the coordination service could not be reached"
     );
     expectPresentationSafe(view, {
       forbidden: [...FAILURE_FORBIDDEN, ...PLAN_NAMES],
@@ -787,7 +792,7 @@ describe("/digital-twin in presentation mode, when its sources fail", () => {
     // Neither the live gauge nor a twin's count is a "0/N" during it.
     await expectProbeViewsUnknown(
       user,
-      "Coord's live probe could not be made: coord could not be reached."
+      "The live reading could not be made: the coordination service could not be reached."
     );
     expectPresentationSafe(view, { forbidden: FAILURE_FORBIDDEN });
 
@@ -798,7 +803,7 @@ describe("/digital-twin in presentation mode, when its sources fail", () => {
         await screen.findByTestId("digital-twin-coord-unreachable"),
         tab
       ).toHaveTextContent(
-        "Coord's live probe could not be made: coord could not be reached, so the live statuses below are not a current reading."
+        "The live reading could not be made: the coordination service could not be reached, so the live statuses below are not a current reading."
       );
       expectPresentationSafe(view, { forbidden: FAILURE_FORBIDDEN });
     }
@@ -809,10 +814,10 @@ describe("/digital-twin in presentation mode, when its sources fail", () => {
       "2026-06-15-twin-delivery-verdict-completion-view"
     );
     await user.click(screen.getByRole("button", { name: /look up/i }));
-    await screen.findByText("Cited PRs");
+    await screen.findByText("Pull requests");
     expect(
       screen.getByText(
-        /Plan status “Status unknown”; 2 cited PRs, all merged\./
+        /It has landed\. .*Status “Status unknown”; 2 pull requests, all merged\./
       )
     ).toBeInTheDocument();
     expectPresentationSafe(view, {
@@ -838,11 +843,13 @@ describe("/digital-twin in presentation mode, over a probe answer kept after its
     // intent row (nor did coord on 2026-10-27).
     const notice = screen.getByTestId("digital-twin-map-probe-held");
     expect(notice).toHaveTextContent(
-      "Coord's live probe's latest read failed (HTTP 502), so the Observed, Coverage and Staleness figures of the environment twin and the process twin, and the statuses of the live-probed parts below, are its last answer, not a current reading."
+      "The latest live reading failed (the service reported an error), so the first three figures of the environment twin and the process twin, and the statuses of the parts meant to be read live below, are from the last answer, not a current reading."
     );
     expect(
       within(notice).getByTestId("digital-twin-map-probe-held-provenance")
-    ).toHaveTextContent(/^source: coord's live twin probe · as of /);
+    ).toHaveTextContent(
+      /^source: the coordination service's live reading · as of /
+    );
     expect(
       notice.compareDocumentPosition(
         screen.getByTestId("digital-twin-aspect-card-environment")
@@ -871,7 +878,7 @@ describe("/digital-twin in presentation mode, over a probe answer kept after its
         await screen.findByTestId("digital-twin-coord-unreachable"),
         tab
       ).toHaveTextContent(
-        "Coord's live probe could not be read (HTTP 502), so the live statuses below are not a current reading."
+        "The live reading could not be fetched (the service reported an error), so the live statuses below are not a current reading."
       );
       expect(screen.queryByTestId("digital-twin-map-probe-held")).toBeNull();
       expectPresentationSafe(view, { forbidden: FAILURE_FORBIDDEN });
@@ -904,7 +911,9 @@ describe("/digital-twin restricted, in presentation mode", () => {
       "digital-twin-aspect-environment-fidelity-observed"
     );
     expect(observed).toHaveAttribute("data-fidelity-state", "unknown");
-    expect(observed).toHaveTextContent(RESTRICTED_REASON);
+    expect(observed).toHaveTextContent(
+      "the coordination service does not share the twin's live readings with this workspace"
+    );
 
     // Its drill-down's live parts too — never "Restricted" with a refused
     // part's own reason, the restricted-access message shown as data.
@@ -917,10 +926,10 @@ describe("/digital-twin restricted, in presentation mode", () => {
     const detail = screen.getByTestId("digital-twin-aspect-detail-process");
     expectDrillDownPartsUnknown(
       detail,
-      "Coord does not share the twin's live readings with this workspace"
+      "The coordination service does not share the twin's live readings with this workspace"
     );
     for (const part of within(detail).getAllByTestId(/^digital-twin-part-/)) {
-      expect(part).not.toHaveTextContent(/\bRestricted\b/);
+      expect(part).not.toHaveTextContent(/Restricted|Not shared/);
       expect(part.getAttribute("title")).not.toMatch(
         /Qontinui-internal|unaffected/
       );

@@ -6,7 +6,7 @@ import {
   cleanup,
   waitFor,
   within,
-} from "@testing-library/react";
+} from "@/components/overview/__fixtures__/renderInTeamView";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ESTIMATE_UPDATE_SCHEMA } from "@/components/overview/editing/__fixtures__/estimate-schema";
 import type { EstimateRecord } from "../../_lib/estimate-api";
@@ -150,9 +150,10 @@ describe("the estimate editor", () => {
     await act(async () => fireEvent.click(save));
 
     expect(mocks.updateResource).toHaveBeenCalledTimes(1);
-    const [path, id, patch, version, source] =
+    const [path, id, patch, version, options] =
       mocks.updateResource.mock.calls[0]!;
-    expect([path, id, version, source]).toEqual(["estimates", "e1", 7, "ui"]);
+    expect([path, id, version]).toEqual(["estimates", "e1", 7]);
+    expect(options).toEqual({ source: "ui" });
     expect(patch.source_page_id).toBe("doc-1");
     expect(patch.content.roles).toEqual([
       {
@@ -283,8 +284,8 @@ describe("the estimate editor", () => {
     expect(save.disabled).toBe(false);
     mocks.updateResource.mockResolvedValueOnce({ ...ESTIMATE, version: 8 });
     await act(async () => fireEvent.click(save));
-    const [, , patch, , source] = mocks.updateResource.mock.calls[0]!;
-    expect(source).toBe("import");
+    const [, , patch, , options] = mocks.updateResource.mock.calls[0]!;
+    expect(options.source).toBe("import");
     expect(patch.content.roles.map((r: { code: string }) => r.code)).toEqual([
       "QA",
     ]);
@@ -314,7 +315,7 @@ describe("the estimate editor", () => {
     await act(async () => fireEvent.click(save));
     // Built on version 6, so a newer estimate is a conflict, not an overwrite.
     expect(mocks.updateResource.mock.calls[0]![3]).toBe(6);
-    expect(mocks.updateResource.mock.calls[0]![4]).toBe("import");
+    expect(mocks.updateResource.mock.calls[0]![4].source).toBe("import");
   });
 
   it("offers a reader no controls at all", async () => {

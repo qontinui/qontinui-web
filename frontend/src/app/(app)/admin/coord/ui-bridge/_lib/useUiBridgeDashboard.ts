@@ -384,8 +384,8 @@ export interface AppRegistryReadsInput {
  * /api/v1/fleet/apps` returns every row of `project.apps` to an active
  * platform admin and refuses anyone else 403 (backend `fleet_targets.py`
  * `list_apps`, behind `require_admin`), and the runner's `GET /apps` lists
- * every row of its own database's apps table, which on a runner bound to the
- * shared database is that same table. A lens page fetches only the
+ * every row of its own database's apps table, which on a runner using the
+ * web backend's database is that same table. A lens page fetches only the
  * acting organisation's data (plan `2026-10-23-console-presentation-spaces`
  * D3.4), so while presenting neither is READ — their hooks hold the queries
  * disabled — and neither is SHOWN: a value an operator-mode read left in the

@@ -129,6 +129,13 @@ import { GatesTable } from "./_components/GatesTable";
 import { BackendErrorMessage, GlossaryTerm } from "@/components/console";
 import { operationsErrorReading } from "@/lib/api/operations/base";
 import type { BackendErrorReading } from "@/lib/errors/backend-error-message";
+import {
+  LABEL_TICK_MS,
+  ROWS_TICK_MS,
+  UpdatedAgo,
+  agoPhrase,
+  useClock,
+} from "../_shared/agoClock";
 import { useClearanceRuleSet } from "../_shared/useClearanceRuleSet";
 import { RolloutPanel } from "./_components/RolloutPanel";
 import { ShadowReapGroups } from "./_components/ShadowReap";
@@ -210,27 +217,6 @@ function generatedAtLabel(iso: string | null): string {
   return d.toLocaleString();
 }
 
-// How often an "Xs ago" label re-reads the clock, and how often the page
-// redraws the gate rows, whose relative times are read as they render.
-const LABEL_TICK_MS = 1000;
-const ROWS_TICK_MS = 30_000;
-
-// Bare "Xs ago" phrasing shared by the header stamp and the reconnecting hint.
-function agoPhrase(secs: number): string {
-  if (secs < 5) return "just now";
-  if (secs < 60) return `${secs}s ago`;
-  const mins = Math.floor(secs / 60);
-  const rem = secs % 60;
-  if (mins < 60) return rem ? `${mins}m ${rem}s ago` : `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  return `${hrs}h ${mins % 60}m ago`;
-}
-
-function relativeAgoLabel(at: number, now: number): string {
-  const secs = Math.max(0, Math.round((now - at) / 1000));
-  return `updated ${agoPhrase(secs)}`;
-}
-
 // "Xs ago" for an ISO-8601 timestamp (the last-known-good `generated_at`),
 // used by the reconnecting hint so it reflects true data staleness rather
 // than the last (stale) poll's wall-clock.
@@ -239,26 +225,6 @@ function isoAgoLabel(iso: string | null | undefined, now: number): string {
   const t = new Date(iso).getTime();
   if (Number.isNaN(t)) return "";
   return agoPhrase(Math.max(0, Math.round((now - t) / 1000)));
-}
-
-/**
- * The wall clock, re-read every `intervalMs`. A 1 s reader belongs in a leaf:
- * its owner re-renders on every tick, and re-rendering the page redraws every
- * loaded gate row. On a slow machine that takes longer than the second, so the
- * page never goes idle.
- */
-function useClock(intervalMs: number): number {
-  const [now, setNow] = useState<number>(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(id);
-  }, [intervalMs]);
-  return now;
-}
-
-/** The header's ticking "updated Xs ago". */
-function UpdatedAgo({ at }: { at: number }) {
-  return <>{relativeAgoLabel(at, useClock(LABEL_TICK_MS))}</>;
 }
 
 /** The ticking age of a kept copy, or the words for a stamp that cannot be read. */

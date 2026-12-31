@@ -1,4 +1,3 @@
-import React from "react";
 import type { TestingState } from "@/lib/runner-client";
 
 interface StateMachineBrowserProps {

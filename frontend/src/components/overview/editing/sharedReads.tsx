@@ -24,8 +24,10 @@
  *   all see the failure, and the next block that asks reads again rather
  *   than inheriting it.
  * - The key carries everything the read depends on — the route, its
- *   parameters, the project, the hook's reload counter — so a project switch
- *   or a reload is a new read, never a stale one.
+ *   parameters, the project (the one on screen and the one the request is
+ *   pinned to), the hook's reload counter — so a project switch or a reload is
+ *   a new read, never a stale one, and a read made for one project is never
+ *   handed to another's view.
  * - Reads under one `scope` keep only the latest: storing a new one evicts
  *   the previous, so a series of timed re-reads does not grow the document's
  *   memory, while each window still dedupes across blocks.

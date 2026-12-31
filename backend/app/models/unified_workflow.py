@@ -9,15 +9,43 @@ source of truth in PostgreSQL. The runner maintains a local cache for offline
 execution.
 """
 
+import json
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import BigInteger, Boolean, DateTime, Text, text
+import structlog
+from sqlalchemy import BigInteger, Boolean, DateTime, Dialect, Text, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import TypeDecorator
 
 from app.db.base import Base
+
+logger = structlog.get_logger(__name__)
+
+
+class JsonText(TypeDecorator[Any]):
+    """JSON in a ``text`` column, read as the runner reads it.
+
+    An empty string and text that is not JSON both read as none.
+    """
+
+    impl = Text
+    cache_ok = True
+
+    def process_bind_param(self, value: Any, dialect: Dialect) -> str | None:
+        return None if value is None else json.dumps(value)
+
+    def process_result_value(self, value: str | None, dialect: Dialect) -> Any:
+        if not value:
+            return None
+        try:
+            return json.loads(value)
+        except ValueError:
+            logger.warning("Workflow column does not hold JSON", length=len(value))
+            return None
 
 
 class UnifiedWorkflow(Base):
@@ -274,6 +302,61 @@ class UnifiedWorkflow(Base):
         default=None,
         comment="Per-phase model/provider overrides keyed by phase name",
     )
+
+    # Fields the runner also writes. JsonText columns hold JSON as text.
+    completion_prompts_first: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=text("false"),
+        default=False,
+    )
+
+    is_favorite: Mapped[bool | None] = mapped_column(
+        Boolean,
+        nullable=True,
+        server_default=text("false"),
+        default=False,
+    )
+
+    ai_reviewed: Mapped[bool | None] = mapped_column(
+        Boolean,
+        nullable=True,
+        server_default=text("true"),
+        default=True,
+    )
+
+    strict_cwd: Mapped[bool | None] = mapped_column(
+        Boolean,
+        nullable=True,
+        server_default=text("false"),
+        default=False,
+    )
+
+    enforce_token_budget: Mapped[bool | None] = mapped_column(
+        Boolean,
+        nullable=True,
+        server_default=text("false"),
+        default=False,
+    )
+
+    flow_control_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    phase_timeouts_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    tool_tags: Mapped[list | None] = mapped_column(
+        JsonText,
+        nullable=True,
+        server_default=text("'[]'"),
+        default=list,
+    )
+
+    dependency_graph: Mapped[Any | None] = mapped_column(JsonText, nullable=True)
+
+    cost_annotations: Mapped[Any | None] = mapped_column(JsonText, nullable=True)
+
+    quality_report: Mapped[Any | None] = mapped_column(JsonText, nullable=True)
+
+    acceptance_criteria: Mapped[Any | None] = mapped_column(JsonText, nullable=True)
 
     # Provenance
     generated_by_task_run_id: Mapped[str | None] = mapped_column(

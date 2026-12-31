@@ -77,7 +77,7 @@ describe.skipIf(process.platform === "win32")("globalSetup", () => {
       /^Backend process exited before it was ready \(code 3, signal null\) after \d+ ms \(deadline 120000 ms\)\. Last backend output:\nImportError: no module named boom$/
     );
     expectBackendStopped();
-  }, 20_000);
+  });
 
   it("stops a backend that never answers", async () => {
     vi.stubEnv("E2E_BACKEND_START_TIMEOUT_MS", "1500");
@@ -86,7 +86,7 @@ describe.skipIf(process.platform === "win32")("globalSetup", () => {
       /^Backend was not ready within 1500 ms /
     );
     expectBackendStopped();
-  }, 20_000);
+  });
 
   it("stops a ready backend when seeding fails", async () => {
     stubPython(
@@ -95,7 +95,7 @@ describe.skipIf(process.platform === "win32")("globalSetup", () => {
     );
     expect(await setupError()).toBe("Seeding failed with code 4");
     expectBackendStopped();
-  }, 20_000);
+  });
 
   it("reuses a running backend that is slow to answer", async () => {
     stubPython("exit 1");
@@ -112,5 +112,5 @@ describe.skipIf(process.platform === "win32")("globalSetup", () => {
       await new Promise((resolve) => server.close(resolve));
     }
     expect(existsSync(pidFile())).toBe(false);
-  }, 20_000);
+  });
 });

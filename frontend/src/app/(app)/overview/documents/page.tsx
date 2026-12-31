@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { LoadFailure } from "@/components/overview/LoadFailure";
 import { useCanEdit } from "@/components/overview/editing/permissions";
 import { useResourceList } from "@/components/overview/editing/useResource";
+import { useOverviewBasePath } from "@/components/overview/view-context";
 import { formatRelativeTime } from "@/lib/time-utils";
 import { MirrorsRepoChip } from "../_components/DocumentProvenance";
 import { FilesPanel } from "../_components/FilesPanel";
@@ -37,7 +38,8 @@ function useDebounced<T>(value: T, ms: number): T {
 
 export default function DocumentsPage() {
   const router = useRouter();
-  const { projectId, hold, tenantsError } = useOverviewProject();
+  const basePath = useOverviewBasePath();
+  const { projectId, hold, tenantsError, unresolved } = useOverviewProject();
   const canEditPages = useCanEdit("pages");
   const canEditFiles = useCanEdit("files");
   const [query, setQuery] = useState("");
@@ -73,7 +75,7 @@ export default function DocumentsPage() {
   if (tenantsError) {
     return (
       <LoadFailure
-        what="the list of projects"
+        what={unresolved}
         message={tenantsError}
         uiBridgeId="overview.documents.tenants.error"
       />
@@ -92,14 +94,14 @@ export default function DocumentsPage() {
         Looking for the project&rsquo;s description or its measures of success?
         The description is on the{" "}
         <Link
-          href="/overview"
+          href={basePath}
           className="text-primary underline-offset-4 hover:underline"
         >
           Summary
         </Link>
         , and the objectives and how each measure is doing are on{" "}
         <Link
-          href="/overview/objectives"
+          href={`${basePath}/objectives`}
           className="text-primary underline-offset-4 hover:underline"
         >
           Objectives
@@ -138,7 +140,7 @@ export default function DocumentsPage() {
         <div className="max-w-[48rem]">
           <NewPageForm
             kind="document"
-            onCreated={(page) => router.push(pageHref(page))}
+            onCreated={(page) => router.push(pageHref(page, basePath))}
             onCancel={() => setCreating(false)}
             uiBridgeId="overview.documents.new-form"
           />
@@ -191,7 +193,7 @@ export default function DocumentsPage() {
                       <li key={page.id} className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           <Link
-                            href={pageHref(page)}
+                            href={pageHref(page, basePath)}
                             className="text-[15px] font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
                             data-ui-bridge-id={`overview.documents.written.open-${page.id}`}
                           >
@@ -242,7 +244,7 @@ export default function DocumentsPage() {
               attachedTo={(pageId) => {
                 const page = titles.get(pageId);
                 return page
-                  ? { title: page.title, href: pageHref(page) }
+                  ? { title: page.title, href: pageHref(page, basePath) }
                   : null;
               }}
               emptyText={

@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import type { Workflow, Action } from "@/lib/action-schema/action-types";
 import type { BuilderMode, LibraryItem } from "../types";
 import { isLinearWorkflow } from "../types";

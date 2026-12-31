@@ -13,8 +13,12 @@
  * is `null`, never 0.
  */
 
+import { pinned } from "@/services/http-client";
 import { httpClient } from "@/services/service-factory";
-import { OVERVIEW_API } from "@/components/overview/editing/api";
+import {
+  OVERVIEW_API,
+  type RequestOptions,
+} from "@/components/overview/editing/api";
 
 /** Registry names and route segments. */
 export const COST_CATEGORIES = "cost_categories";
@@ -140,6 +144,11 @@ export interface CostSummary {
   awaiting_amount_count: number;
 }
 
-export function fetchCostSummary(): Promise<CostSummary> {
-  return httpClient.get<CostSummary>(`${OVERVIEW_API}/costs/summary`);
+export function fetchCostSummary({
+  pin,
+}: RequestOptions = {}): Promise<CostSummary> {
+  return httpClient.get<CostSummary>(
+    `${OVERVIEW_API}/costs/summary`,
+    pinned(pin)
+  );
 }

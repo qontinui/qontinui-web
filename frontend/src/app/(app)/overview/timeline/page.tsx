@@ -32,13 +32,13 @@ function Loading({ uiBridgeId }: { uiBridgeId: string }) {
 }
 
 export default function TimelinePage() {
-  const { projectId, hold, tenantsError } = useOverviewProject();
+  const { projectId, hold, tenantsError, unresolved } = useOverviewProject();
   const schedule = useSchedule(projectId, hold);
 
   if (tenantsError) {
     return (
       <LoadFailure
-        what="the list of projects"
+        what={unresolved}
         message={tenantsError}
         uiBridgeId="overview.timeline.error"
       />
