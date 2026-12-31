@@ -29,7 +29,7 @@ import type { WikiLinkOptions } from "@/components/overview/wiki-links";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { clearDraft, draftKey, readDraft, writeDraft } from "./drafts";
 import { useFocusAfterRender } from "./focus";
-import { useLeaveGuard } from "./leave-guard";
+import { useLeaveGuard } from "@/hooks/use-leave-guard";
 import type { SaveResult } from "./useResource";
 
 /** The slice of a record this component edits and reports on. */

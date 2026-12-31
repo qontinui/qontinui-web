@@ -2,7 +2,7 @@ import { cleanup, render } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useLeaveGuard } from "./leave-guard";
+import { useLeaveGuard } from "./use-leave-guard";
 
 function Guarded({
   active,
@@ -211,5 +211,74 @@ describe("the leave guard on links and unload", () => {
     const idleUnload = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(idleUnload);
     expect(idleUnload.defaultPrevented).toBe(false);
+  });
+});
+
+describe("the leave guard with a dialog of the page's own", () => {
+  let go: ReturnType<typeof vi.spyOn>;
+  let answer: (leave: boolean) => void;
+  const ask = vi.fn(
+    () => new Promise<boolean>((resolve) => (answer = resolve))
+  );
+  const navigate = vi.fn();
+  const options = {
+    ask,
+    navigate,
+    staysHere: (url: URL) => url.pathname.startsWith("/overview/team"),
+  };
+  function WithDialog() {
+    useLeaveGuard(true, "unused", options);
+    return null;
+  }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    go = vi.spyOn(window.history, "go").mockImplementation(() => {});
+  });
+
+  it("holds Back until the answer, then passes both entries", async () => {
+    render(<WithDialog />);
+    pressBack();
+    pressBack();
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(window.history.state).toMatchObject({ [MARK]: true });
+    expect(go).not.toHaveBeenCalled();
+    answer(true);
+    await settle();
+    expect(go).toHaveBeenCalledWith(-2);
+  });
+
+  it("stays on Back when the answer is to stay", async () => {
+    render(<WithDialog />);
+    pressBack();
+    answer(false);
+    await settle();
+    expect(go).not.toHaveBeenCalled();
+    expect(window.history.state).toMatchObject({ [MARK]: true });
+  });
+
+  it("follows a link only after the answer, and lets a safe one through", async () => {
+    render(<WithDialog />);
+    const click = (href: string) => {
+      const link = document.createElement("a");
+      link.href = href;
+      document.body.appendChild(link);
+      const event = new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+      });
+      link.dispatchEvent(event);
+      link.remove();
+      return event;
+    };
+    click("/overview/team");
+    expect(ask).not.toHaveBeenCalled();
+    expect(click("/library?a=1#b").defaultPrevented).toBe(true);
+    expect(navigate).not.toHaveBeenCalled();
+    answer(true);
+    await settle();
+    expect(navigate).toHaveBeenCalledWith("/library?a=1#b");
   });
 });

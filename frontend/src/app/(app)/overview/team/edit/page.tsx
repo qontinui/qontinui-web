@@ -40,7 +40,7 @@ import {
   readDraft,
   writeDraft,
 } from "@/components/overview/editing/drafts";
-import { useLeaveGuard } from "@/components/overview/editing/leave-guard";
+import { useLeaveGuard } from "@/hooks/use-leave-guard";
 import {
   EditGate,
   useOverviewCatalog,

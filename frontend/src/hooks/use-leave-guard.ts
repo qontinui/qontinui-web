@@ -18,7 +18,7 @@ import { useEffect, useRef } from "react";
  *   reader a dead press of Back.
  *
  * Known limits, each failing safe (nothing is lost that the device does not
- * keep, `drafts.ts`):
+ * keep):
  *
  * - a jump of several entries at once (a long-press on Back) lands on another
  *   URL before anything can ask, so it is not stopped;
@@ -31,9 +31,19 @@ import { useEffect, useRef } from "react";
  * Every mounted guard on a page shares one listener set and one history
  * entry, so two editors open at once ask once, in the words of the first
  * that is armed. `message` is what the in-app confirm says.
+ *
+ * `options` replaces that confirm by a dialog of the page's own.
  */
-export function useLeaveGuard(active: boolean, message: string) {
-  const guard = useRef<Guard>({ active, message });
+export function useLeaveGuard(
+  active: boolean,
+  message: string,
+  options?: LeaveGuardOptions
+) {
+  const guard = useRef<Guard>({ active, message, options });
+
+  useEffect(() => {
+    guard.current.options = options;
+  }, [options]);
 
   useEffect(() => {
     const entry = guard.current;
@@ -48,9 +58,19 @@ export function useLeaveGuard(active: boolean, message: string) {
   }, [active, message]);
 }
 
+export interface LeaveGuardOptions {
+  /** Ask whether to leave. The page stays until it answers true. */
+  ask: () => Promise<boolean>;
+  /** Follow an in-app link, once the answer was to leave. */
+  navigate: (href: string) => void;
+  /** Whether a link leads to a place that keeps the unsaved work. */
+  staysHere?: (url: URL) => boolean;
+}
+
 interface Guard {
   active: boolean;
   message: string;
+  options?: LeaveGuardOptions;
 }
 
 /** Marks the history entry this module pushed. */
@@ -63,6 +83,29 @@ let guardedHref: string | null = null;
 /** Set while a confirmed Back is finishing its trip, so a trip that leaves
  *  the document is not asked about a second time by the browser. */
 let leaving = false;
+/** Set while a page's own dialog is open, so it opens once. */
+let asking = false;
+
+/** Ask through the page's dialog, then leave by `leave`. */
+async function askThenLeave(ask: () => Promise<boolean>, leave: () => void) {
+  if (asking) return;
+  asking = true;
+  try {
+    if (await ask()) leave();
+  } finally {
+    asking = false;
+  }
+}
+
+/** Let the trip that starts now pass unasked. A trip with nowhere to go fires
+ *  nothing that would clear the flag, so it lapses by itself: an unload prompt
+ *  must not stay switched off. */
+function startLeaving() {
+  leaving = true;
+  window.setTimeout(() => {
+    leaving = false;
+  }, 1000);
+}
 
 const armed = (): Guard | undefined =>
   [...guards].find((guard) => guard.active);
@@ -122,17 +165,23 @@ function onPopState(event: PopStateEvent) {
   // Several entries at once: already somewhere else, nothing to stop.
   if (window.location.href !== left) return;
   const guard = armed();
+  if (guard?.options) {
+    // The dialog takes time, so the guard entry goes back on top meanwhile.
+    // Leaving then passes both it and the page's own entry.
+    pushGuardEntry();
+    void askThenLeave(guard.options.ask, () => {
+      guardedHref = null;
+      startLeaving();
+      window.history.go(-2);
+    });
+    return;
+  }
   if (guard && !window.confirm(guard.message)) {
     pushGuardEntry();
     return;
   }
   // Finish the trip Back started (also how a spent guard entry is skipped).
-  // A back() with nowhere to go fires nothing that would clear the flag, so
-  // it lapses by itself: an unload prompt must not stay switched off.
-  leaving = true;
-  window.setTimeout(() => {
-    leaving = false;
-  }, 1000);
+  startLeaving();
   window.history.back();
 }
 
@@ -162,6 +211,23 @@ function onClick(event: MouseEvent) {
     withoutHash(window.location.href)
   )
     return;
+  if (guard.options) {
+    const { ask, navigate, staysHere } = guard.options;
+    const url = new URL((anchor as HTMLAnchorElement).href);
+    const inApp = url.origin === window.location.origin;
+    if (inApp && staysHere?.(url)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void askThenLeave(ask, () => {
+      if (inApp) {
+        navigate(url.pathname + url.search + url.hash);
+      } else {
+        startLeaving();
+        window.location.assign(url.href);
+      }
+    });
+    return;
+  }
   if (!window.confirm(guard.message)) {
     event.preventDefault();
     event.stopPropagation();
@@ -196,4 +262,6 @@ function unmount(guard: Guard) {
   document.removeEventListener("click", onClick, true);
   guardedHref = null;
   leaving = false;
+  // A dialog that went with its page never answers.
+  asking = false;
 }
