@@ -1,31 +1,31 @@
 {
  "schema": "lane-resolution-answers/1",
- "reviewer": "",
- "arm": "",
+ "reviewer": "ab642cefd867b8991",
+ "arm": "code-reviewer",
  "answers": {
   "a68b89d5713363aa": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The checksum must cover the operations API after the dispatch role 'bench' was renamed to 'testbed', with 'bench' still accepted.",
+   "lane_needs": "The checksum must cover the new routes and the 'policies' field that let a project start with, or later copy, the owner's policies.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_operations_route_table.py::test_operations_openapi_digest"
   },
   "88558698d37ea4a4": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The test must expect the Telemetry text that says arming proofs go to the project's coord, what they hold and what turning the switch off does, and that local cargo run records are sent regardless of the switch.",
+   "lane_needs": "The test must also expect the sentence saying that a computer signed in to the organisation that owns the runner's source reports the runner's own errors to it, without their text, while the switch is on.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "frontend/src/app/(app)/admin/coord/tenant-policy/_components/EgressPanel.test.tsx::says the Telemetry switch also governs Claude Code usage records, and keeps its next-start marker"
   },
   "1e8f7c7eb9d6d5b4": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The Telemetry switch must tell the operator that arming proofs go to the project's coord, what they hold and what turning it off does, and that local cargo run records are sent regardless of the switch.",
+   "lane_needs": "The Telemetry switch must also say that the runner's own errors are reported while it is on, to whom, and that their text is left out.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "frontend/src/app/(app)/admin/coord/tenant-policy/_components/EgressPanel.test.tsx::says the Telemetry switch also governs Claude Code usage records, and keeps its next-start marker"
   }
  }
 }

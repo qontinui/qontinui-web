@@ -1,0 +1,88 @@
+{
+ "schema": "lane-resolution-packet/1",
+ "signed": [
+  "ab642cefd867b8991",
+  "code-reviewer"
+ ],
+ "repo": "qontinui/qontinui-web",
+ "onto": "f9f2cb95e8ff989099fa60efbaf9dfba7face59c",
+ "head": "3cf866c00447c455682fabcb760938f65666a619",
+ "released_head": "675fd345b5168ad3537d5072b34255db56a09897",
+ "commits": [
+  {
+   "released": "c94bf588b62818931d91349abf0f2ffb325f62d5",
+   "stem": "2026-12-23-web-coord-call-paths-have-no-contract-with-coords-route-table",
+   "resolved": "f0a9a752366e951868e33c0044713280de2567b1"
+  },
+  {
+   "released": "3ef00407a523fd6646278a679794def71f7cb485",
+   "stem": "2026-10-12-digital-twin-runner-panels-end-to-end",
+   "resolved": "6fdaacfabd4b3faeecb4edb17ce7b79245abf89b"
+  },
+  {
+   "released": "7444d3b4756f58de2162010fa77817786471e6bf",
+   "stem": "2026-12-29-a-new-project-starts-with-the-owners-current-policies",
+   "resolved": "91eabc19c0198007f6b85ea1cd62b9ce96205e31"
+  },
+  {
+   "released": "cbdb09a294d7288847b174e8955490cb7cc189d9",
+   "stem": "2026-12-29-a-new-project-starts-with-the-owners-current-policies",
+   "resolved": "209a64b548e953dc0011c9cfe4216d7117dce741"
+  },
+  {
+   "released": "a27ead16ef820c3f28c55c4fe75f4914988c216f",
+   "stem": "2026-12-29-a-new-project-starts-with-the-owners-current-policies",
+   "resolved": "4b75077b4a8f13e02f9bddc78c0a5b09147b6ccd"
+  },
+  {
+   "released": "acca6aea97366c408372ea4a729c78306c302484",
+   "stem": "2026-12-29-a-new-project-starts-with-the-owners-current-policies",
+   "resolved": "421841fcdfee500d5a08d9d93b3543fea3b4b442"
+  },
+  {
+   "released": "675fd345b5168ad3537d5072b34255db56a09897",
+   "stem": "2026-12-30-runner-errors-start-their-own-investigation",
+   "resolved": "3cf866c00447c455682fabcb760938f65666a619"
+  }
+ ],
+ "tools_commit": "f42835f3397cbf69a2f29875d52ee58801cb93b5",
+ "markers": [],
+ "generated": {
+  "backend/tests/fixtures/operations_openapi.sha256": "unknown"
+ },
+ "read_beside": {
+  "qontinui-schemas": "5c3201a85822196552932d12887b61b3ade1992b",
+  "qontinui": "5270f985dcef5a34871817761f591796424db129",
+  "qontinui-train": "749befc1afa8f74b665a1d1c2939afab974d07ff"
+ },
+ "not_regenerated": [],
+ "items": [
+  {
+   "id": "a68b89d5713363aa",
+   "kind": "conflict",
+   "stem": "2026-12-29-a-new-project-starts-with-the-owners-current-policies",
+   "path": "backend/tests/fixtures/operations_openapi.sha256",
+   "commit": "91eabc19c0198007f6b85ea1cd62b9ce96205e31",
+   "state": "accepted",
+   "test": "backend/tests/test_operations_route_table.py::test_operations_openapi_digest"
+  },
+  {
+   "id": "88558698d37ea4a4",
+   "kind": "conflict",
+   "stem": "2026-12-30-runner-errors-start-their-own-investigation",
+   "path": "frontend/src/app/(app)/admin/coord/tenant-policy/_components/EgressPanel.test.tsx",
+   "commit": "3cf866c00447c455682fabcb760938f65666a619",
+   "state": "accepted",
+   "test": "frontend/src/app/(app)/admin/coord/tenant-policy/_components/EgressPanel.test.tsx::says the Telemetry switch also governs Claude Code usage records, and keeps its next-start marker"
+  },
+  {
+   "id": "1e8f7c7eb9d6d5b4",
+   "kind": "conflict",
+   "stem": "2026-12-30-runner-errors-start-their-own-investigation",
+   "path": "frontend/src/app/(app)/admin/coord/tenant-policy/types.ts",
+   "commit": "3cf866c00447c455682fabcb760938f65666a619",
+   "state": "accepted",
+   "test": "frontend/src/app/(app)/admin/coord/tenant-policy/_components/EgressPanel.test.tsx::says the Telemetry switch also governs Claude Code usage records, and keeps its next-start marker"
+  }
+ ]
+}
