@@ -1550,7 +1550,7 @@ class TestProposedFacts:
             "/captures",
             json={
                 "page_id": page["id"],
-                "run_id": str(uuid4()),
+                "run_id": "00000000-8443-4000-8000-000000000000",
                 "viewport": sentence,
                 "tokens": {
                     "spacing": {"base": 8, slug: 1, "Spacing-Mixed": 2},
@@ -1562,7 +1562,9 @@ class TestProposedFacts:
         )
         resp = await a.http.get(f"{API}/examples/page/{page['id']}")
         assert resp.status_code == 200, resp.text
-        for needle in (sentence, "Ignore", slug, "user:pw", "8443", "#"):
+        # ":8443", not "8443": the response carries UUIDs, which can hold those
+        # digits, as this capture's run_id does.
+        for needle in (sentence, "Ignore", slug, "user:pw", ":8443", "#"):
             assert needle not in resp.text, needle
         body = resp.json()
         assert body["page"]["url"] == f"https://{site['domain']}/path/a"

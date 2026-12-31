@@ -2269,7 +2269,10 @@ describe("review round 8: confirmed rows, unknown counts, chip views, outages, s
         /Only the newest 2000 of 2001 approvals are loaded, so an older approval may match/
       );
     },
-    Math.max(30_000, LIMITS.testMs)
+    // Twice the suite's limit: on a loaded CI host this case's 30 s time-out
+    // was reported only after 54.7 s (job 159355311211), so one limit (60 s
+    // under CI) would leave no known margin.
+    Math.max(30_000, 2 * LIMITS.testMs)
   );
 
   it("47: under skew an id search the server could not look up says so, never 'no match'", async () => {
