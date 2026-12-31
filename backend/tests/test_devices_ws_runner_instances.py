@@ -842,9 +842,17 @@ async def test_sweep_ages_secondaries_by_their_own_heartbeat(env) -> None:
 
 async def test_sweep_keeps_a_fresh_secondary_when_the_primary_is_away(env) -> None:
     pks = await _seed_rows(env)
+    async with env.maker() as db:
+        await db.execute(
+            text(
+                "UPDATE coord.device_connections SET connected_at = :t "
+                "WHERE instance_role = 'primary'"
+            ),
+            {"t": utc_now() - timedelta(minutes=10)},
+        )
+        await db.commit()
     manager = MagicMock()
     manager.get_all_connected_ids = AsyncMock(return_value=[])
-    manager.registry.is_runner_socket_live.return_value = False
     manager.unregister = AsyncMock()
     with (
         patch.object(connection_cleanup, "AsyncSessionLocal", env.maker),
