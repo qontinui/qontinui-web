@@ -126,15 +126,3 @@ export function useTutorialKeyboard(options: TutorialKeyboardOptions): void {
     };
   }, [enabled, handleKeyDown]);
 }
-
-/**
- * Get keyboard shortcut display strings
- */
-export function getKeyboardShortcuts(): { key: string; description: string }[] {
-  return [
-    { key: "→ or ↓", description: "Next step" },
-    { key: "← or ↑", description: "Previous step" },
-    { key: "Esc", description: "Close tutorial" },
-    { key: "Enter", description: "Complete (on last step)" },
-  ];
-}
