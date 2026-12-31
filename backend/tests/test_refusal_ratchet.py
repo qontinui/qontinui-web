@@ -110,7 +110,12 @@ from pathlib import Path
 #: ``refusal_error``, which does not change it.
 #: Lowered for the unreadable Cognito key set on the identity-link route, which now
 #: answers a typed, retryable refusal.
-BASELINE = 723
+#: Lowered for the REST chat routes: the "Runner is not connected" refusals of
+#: ``endpoints/runner_chat.py`` now read ``NOT_SENT_MESSAGES[sent]``, a lookup
+#: this syntactic detector does not count. That is NOT a conversion: those
+#: refusals are still free text, and moving them to ``refusal_error`` belongs in
+#: its own change.
+BASELINE = 720
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
