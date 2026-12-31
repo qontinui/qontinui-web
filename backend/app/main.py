@@ -749,6 +749,16 @@ async def health_check():
                 health_status["redis_pool"] = {"error": str(e)}
                 logger.warning("health_check_redis_pool_error", error=str(e))
             try:
+                from app.core.redis_pool_metrics import observe_redis_send_once_pool
+
+                send_once_client = await RedisConfig.get_send_once_client()
+                health_status["redis_send_once_pool"] = observe_redis_send_once_pool(
+                    send_once_client.connection_pool
+                )
+            except Exception as e:  # noqa: BLE001 - a gauge is not an outage
+                health_status["redis_send_once_pool"] = {"error": str(e)}
+                logger.warning("health_check_redis_send_once_pool_error", error=str(e))
+            try:
                 from app.core.redis_pool_metrics import observe_redis_subscriber_pool
 
                 subscriber_client = await RedisConfig.get_subscriber_client()
