@@ -6,6 +6,7 @@ import { AuthProvider } from "@/contexts/auth-context";
 import { TutorialProvider } from "@/contexts/tutorial";
 import { UIBridgeWrapper, RenderLogWrapper } from "@/lib/ui-bridge";
 import { QueryProvider } from "@/lib/providers/query-provider";
+import { GuardedNavigation } from "@/components/navigation/GuardedNavigation";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { DevDebugInit } from "@/components/dev-debug-init";
 import { TelemetryBeaconInit } from "@/components/telemetry/telemetry-beacon-init";
@@ -84,28 +85,30 @@ export default function RootLayout({
         <TelemetryBeaconInit />
         <SpecCiInit />
         <ErrorBoundary>
-          <QueryProvider>
-            <AuthProvider>
-              <TutorialProvider>
-                <WorkflowUIProvider>
-                  <UIBridgeWrapper>
-                    <RenderLogWrapper
-                      enableOnMount={true}
-                      enableMutationObserver={false}
-                      mutationDebounceMs={500}
-                    >
-                      {children}
-                      {/* Helpers only: one that cannot be loaded must not take the page with it. */}
-                      <ErrorBoundary fallback={<></>}>
-                        <ClientOverlays />
-                      </ErrorBoundary>
-                      <BuildRefreshBanner />
-                    </RenderLogWrapper>
-                  </UIBridgeWrapper>
-                </WorkflowUIProvider>
-              </TutorialProvider>
-            </AuthProvider>
-          </QueryProvider>
+          <GuardedNavigation>
+            <QueryProvider>
+              <AuthProvider>
+                <TutorialProvider>
+                  <WorkflowUIProvider>
+                    <UIBridgeWrapper>
+                      <RenderLogWrapper
+                        enableOnMount={true}
+                        enableMutationObserver={false}
+                        mutationDebounceMs={500}
+                      >
+                        {children}
+                        {/* Helpers only: one that cannot be loaded must not take the page with it. */}
+                        <ErrorBoundary fallback={<></>}>
+                          <ClientOverlays />
+                        </ErrorBoundary>
+                        <BuildRefreshBanner />
+                      </RenderLogWrapper>
+                    </UIBridgeWrapper>
+                  </WorkflowUIProvider>
+                </TutorialProvider>
+              </AuthProvider>
+            </QueryProvider>
+          </GuardedNavigation>
         </ErrorBoundary>
         <Toaster
           theme="dark"

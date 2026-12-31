@@ -88,6 +88,7 @@ afterEach(() => {
 
 function Builder() {
   const builder = useBuilderState();
+  const { handleDeleteItem: takeAway } = builder;
   return (
     <>
       <button onClick={() => builder.handleSelectItem(workflowNow("a"))}>
@@ -102,9 +103,7 @@ function Builder() {
       >
         open action
       </button>
-      <button onClick={() => builder.handleDeleteItem(workflowNow("a"))}>
-        delete a
-      </button>
+      <button onClick={() => takeAway(workflowNow("a"))}>delete a</button>
       {builder.selectedItem && (
         <ItemMetadataPanel
           item={builder.selectedItem}

@@ -4,11 +4,11 @@ import { useRouter } from "next/navigation";
 import { StrictMode, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { GuardedNavigation } from "@/components/navigation/GuardedNavigation";
 import {
   guardUnload,
   leaveUnasked,
   mayLeave,
-  useGuardedRouter,
   useLeaveGuard,
 } from "./use-leave-guard";
 
@@ -301,14 +301,6 @@ describe("the leave guard on a button's way out", () => {
     prefetch: vi.fn(),
   } as unknown as NonNullable<React.ContextType<typeof AppRouterContext>>;
   let router: ReturnType<typeof useRouter>;
-  /** The guarded router above, a button that uses it below. */
-  function Shell({ children }: { children: ReactNode }) {
-    return (
-      <AppRouterContext.Provider value={useGuardedRouter()}>
-        {children}
-      </AppRouterContext.Provider>
-    );
-  }
   function Button() {
     router = useRouter();
     return null;
@@ -316,10 +308,10 @@ describe("the leave guard on a button's way out", () => {
   const show = (guarded: ReactNode) =>
     render(
       <AppRouterContext.Provider value={real}>
-        <Shell>
+        <GuardedNavigation>
           <Button />
           {guarded}
-        </Shell>
+        </GuardedNavigation>
       </AppRouterContext.Provider>
     );
   beforeEach(() => {
