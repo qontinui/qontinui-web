@@ -2,6 +2,12 @@ import React, { useCallback } from "react";
 import type { Node, Edge, NodeChange, Connection } from "@xyflow/react";
 import type { State, Transition, OutgoingTransition } from "@/hooks/automation";
 import { StateUpdateCoordinator } from "@/contexts/automation-context/state-update-coordinator";
+import { useKnownMonitors } from "@/hooks/useKnownMonitors";
+import {
+  assignMonitors,
+  noRegionChanges,
+  reportRegionChanges,
+} from "@/lib/state-image-monitors";
 import { getLayoutedElements } from "@/lib/layout-utils";
 import { toast } from "sonner";
 import { createLogger } from "@/lib/logger";
@@ -48,6 +54,8 @@ export function useStateMachineHandlers({
   addTransition,
   updateTransition,
 }: UseStateMachineHandlersParams) {
+  const knownMonitors = useKnownMonitors();
+
   const findEmptyPosition = useCallback(() => {
     const nodeWidth = 200;
     const nodeHeight = 100;
@@ -171,22 +179,23 @@ export function useStateMachineHandlers({
 
   const handleApplyMonitors = useCallback(
     async (stateIds: string[], monitors: number[]) => {
+      const changes = noRegionChanges();
       const updates = stateIds.map(async (stateId) => {
         const state = states.find((s) => s.id === stateId);
         if (state && state.stateImages) {
           const updatedState = {
             ...state,
-            stateImages: state.stateImages.map((si) => ({
-              ...si,
-              monitors: monitors,
-            })),
+            stateImages: state.stateImages.map((si) =>
+              assignMonitors(si, monitors, knownMonitors, changes)
+            ),
           };
           await updateState(updatedState);
         }
       });
       await Promise.all(updates);
+      reportRegionChanges(changes);
     },
-    [states, updateState]
+    [states, updateState, knownMonitors]
   );
 
   const applyAutoLayout = useCallback(() => {

@@ -18,9 +18,6 @@ export function useStates() {
     (s) => s.updateStateWithIdChange
   );
   const deleteState = useAutomationStore((s) => s.deleteState);
-  const batchUpdateStateMonitors = useAutomationStore(
-    (s) => s.batchUpdateStateMonitors
-  );
 
   // Action history
   const updateStateImageActionHistory = useAutomationStore(
@@ -48,7 +45,6 @@ export function useStates() {
     updateState,
     updateStateWithIdChange,
     deleteState,
-    batchUpdateStateMonitors,
 
     // Action history
     updateStateImageActionHistory,

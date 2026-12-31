@@ -25,7 +25,8 @@ export interface CapturedScreenshot {
 
 export interface ScreenshotPickerProps {
   currentScreenshot: ScreenshotInfo | null;
-  onUploadScreenshot: (file: File) => void;
+  /** `monitorIndex` is the monitor it was captured on, if it was. */
+  onUploadScreenshot: (file: File, monitorIndex?: number) => void;
   onSelectProjectScreenshot: (screenshotId: string) => void;
   onClearScreenshot: () => void;
   showRegionInfo?: boolean;

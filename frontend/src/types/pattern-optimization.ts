@@ -15,6 +15,7 @@ export interface Screenshot {
   name: string;
   url: string; // Data URL or reference ID for IndexedDB
   region?: Region; // Selected region for pattern extraction
+  monitors?: number[]; // The monitor it was captured on; not known for an uploaded file
   uploadedAt: Date;
 }
 

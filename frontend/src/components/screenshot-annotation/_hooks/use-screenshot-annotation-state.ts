@@ -64,7 +64,7 @@ export function useScreenshotAnnotationState(states: State[]) {
 
   // File upload handler: reads file as base64, validates, and adds to automation context
   const handleFileUpload = useCallback(
-    async (file: File) => {
+    async (file: File, monitorIndex?: number) => {
       if (!file.type.startsWith("image/")) {
         toast.error("Please upload an image file");
         return;
@@ -88,6 +88,7 @@ export function useScreenshotAnnotationState(states: State[]) {
             url: base64,
             size: file.size,
             uploadedAt: new Date(),
+            ...(monitorIndex !== undefined ? { monitors: [monitorIndex] } : {}),
           };
 
           addScreenshot(newScreenshot);
@@ -177,6 +178,7 @@ export function useScreenshotAnnotationState(states: State[]) {
                   associatedStates: ps.associatedStates || [],
                   regions: ps.regions || [],
                   locations: (ps.locations || []) as ScreenshotLocation[],
+                  monitors: ps.monitors,
                 });
               };
               img.onerror = () => {
@@ -190,6 +192,7 @@ export function useScreenshotAnnotationState(states: State[]) {
                   associatedStates: ps.associatedStates || [],
                   regions: ps.regions || [],
                   locations: (ps.locations || []) as ScreenshotLocation[],
+                  monitors: ps.monitors,
                 });
               };
               img.src = ps.url;

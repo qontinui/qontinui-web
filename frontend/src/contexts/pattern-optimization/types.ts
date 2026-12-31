@@ -14,7 +14,11 @@ export interface PatternOptimizationContextType {
   clearSession: () => void;
 
   // Screenshot management
-  addScreenshots: (files: File[]) => Promise<void>;
+  /** `monitors[i]` is the monitor that `files[i]` was captured on, if known. */
+  addScreenshots: (
+    files: File[],
+    monitors?: (number[] | undefined)[]
+  ) => Promise<void>;
   removeScreenshot: (id: string) => void;
   setScreenshotRegion: (id: string, region: Region) => void;
   setAllScreenshotRegions: (region: Region) => void;

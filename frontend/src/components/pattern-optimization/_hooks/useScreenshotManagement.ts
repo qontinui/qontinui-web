@@ -5,9 +5,17 @@ import { urlToFile } from "../pattern-optimization-utils";
 interface UseScreenshotManagementOptions {
   session: PatternSession | null;
   selectedScreenshotId: string | null;
-  projectScreenshots: Array<{ id: string; url: string; name: string }>;
+  projectScreenshots: Array<{
+    id: string;
+    url: string;
+    name: string;
+    monitors?: number[];
+  }>;
   createSession: () => void;
-  addScreenshots: (files: File[]) => Promise<void>;
+  addScreenshots: (
+    files: File[],
+    monitors?: (number[] | undefined)[]
+  ) => Promise<void>;
   setSelectedScreenshotId: (id: string | null) => void;
 }
 
@@ -58,6 +66,7 @@ export function useScreenshotManagement({
 
   const handleProjectScreenshotSelect = async (screenshotIds: string[]) => {
     const files: File[] = [];
+    const monitors: (number[] | undefined)[] = [];
     for (const screenshotId of screenshotIds) {
       const projectScreenshot = projectScreenshots.find(
         (s) => s.id === screenshotId
@@ -68,11 +77,12 @@ export function useScreenshotManagement({
           projectScreenshot.name
         );
         files.push(file);
+        monitors.push(projectScreenshot.monitors);
       }
     }
 
     if (files.length > 0) {
-      await addScreenshots(files);
+      await addScreenshots(files, monitors);
 
       // Select the first newly added screenshot
       setTimeout(() => {

@@ -132,7 +132,6 @@ export interface StateSlice {
   updateState: (state: State) => void;
   updateStateWithIdChange: (oldId: string, newState: State) => void;
   deleteState: (stateId: string) => void;
-  batchUpdateStateMonitors: (stateIds: string[], monitors: number[]) => void;
 
   // Action history updates
   updateStateImageActionHistory: (

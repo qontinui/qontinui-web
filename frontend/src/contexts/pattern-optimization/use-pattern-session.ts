@@ -74,7 +74,7 @@ export function usePatternSession() {
   }, [session]);
 
   const addScreenshots = useCallback(
-    async (files: File[]) => {
+    async (files: File[], monitors: (number[] | undefined)[] = []) => {
       logger.debug("Adding screenshots:", files.length);
 
       // Create session if it doesn't exist
@@ -91,7 +91,7 @@ export function usePatternSession() {
 
       // Process screenshots
       const newScreenshots: Screenshot[] = [];
-      for (const file of files) {
+      for (const [index, file] of files.entries()) {
         const id = `screenshot-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
 
         // Read file as data URL
@@ -109,6 +109,7 @@ export function usePatternSession() {
           name: file.name,
           url: id, // Store ID as reference
           uploadedAt: new Date(),
+          monitors: monitors[index],
         });
       }
 

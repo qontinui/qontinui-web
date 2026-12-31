@@ -25,6 +25,14 @@ vi.mock("../../../contexts/automation-context", () => ({
   useAutomation: () => ({ screenshots: [], updateState, updateScreenshot }),
 }));
 
+const runner = vi.hoisted(() => ({
+  monitors: [] as object[],
+  isRunnerConnected: false,
+}));
+vi.mock("@/hooks/useRunnerMonitors", () => ({
+  useRunnerMonitors: () => runner,
+}));
+
 import { useAnnotationOperations } from "./use-annotation-operations";
 
 const STATE = "state-1";
@@ -101,7 +109,7 @@ function stateWith(over: Partial<State>): State {
 
 function render(
   state: State,
-  annotations: Partial<Pick<Screenshot, "regions" | "locations">>
+  annotations: Partial<Pick<Screenshot, "regions" | "locations" | "monitors">>
 ) {
   const selectedScreenshot: Screenshot = {
     id: "shot-1",
@@ -163,6 +171,7 @@ async function editLocation(state: State, edited: ScreenshotLocation) {
 beforeEach(() => {
   updateState.mockReset().mockResolvedValue(undefined);
   updateScreenshot.mockReset().mockResolvedValue(undefined);
+  Object.assign(runner, { monitors: [], isRunnerConnected: false });
 });
 
 describe("editing a region annotation", () => {
@@ -366,5 +375,142 @@ describe("editing a location annotation", () => {
     await act(() => operations.handleLocationCreate(annotatedLocation()));
     expect(savedState().locations).toHaveLength(1);
     expect(savedState().locations[0]!.monitors).toBeUndefined();
+  });
+});
+
+describe("an annotation on a screenshot of one monitor", () => {
+  const size = { width: 1920, height: 1080 };
+  const connect = () =>
+    Object.assign(runner, {
+      monitors: [
+        { index: 0, x: 0, y: 0, ...size },
+        { index: 1, x: 1920, y: 100, ...size },
+      ],
+      isRunnerConnected: true,
+    });
+  const bounds = { x: 10, y: 20, width: 30, height: 40 };
+  const searchRegion = (over: Partial<ScreenshotRegion> = {}) =>
+    annotatedRegion({
+      type: "SearchRegion",
+      saveToStateImageId: "image-1",
+      saveToStateImageStateId: STATE,
+      ...over,
+    });
+  const stateOn = (monitors: number[] | undefined, searchRegions: object[]) =>
+    stateWith({
+      stateImages: [
+        {
+          id: "image-1",
+          name: "Image",
+          shared: false,
+          monitors,
+          patterns: [{ id: "p", fixed: true, searchRegions }],
+        },
+      ] as unknown as State["stateImages"],
+    });
+  const saved = () => savedState().stateImages[0]!.patterns[0]!.searchRegions;
+
+  async function save(
+    state: State,
+    before: ScreenshotRegion,
+    now: ScreenshotRegion,
+    monitors: number[] | undefined = [1]
+  ) {
+    const operations = render(state, { regions: [before], monitors });
+    await act(() => operations.handleRegionUpdate(now));
+  }
+
+  it.each([
+    ["on the same monitor", [1], { x: 10, y: 20 }],
+    ["on another monitor first", [0, 1], { x: 1930, y: 120 }],
+    ["on all monitors", [-1], { x: 1930, y: 120 }],
+    ["without monitors", undefined, { x: 1930, y: 120 }],
+  ])(
+    "gives a search region the coordinates of a StateImage %s",
+    async (_, monitors, place) => {
+      connect();
+      await save(
+        stateOn(monitors, []),
+        searchRegion(),
+        searchRegion({ bounds })
+      );
+      expect(saved()).toEqual([
+        expect.objectContaining({ ...place, width: 30, height: 40 }),
+      ]);
+    }
+  );
+
+  it("does not save a search region that it cannot convert", async () => {
+    const old = { id: "region-1", name: "Old", ...bounds, x: 7 };
+    await save(stateOn([0], [old]), searchRegion(), searchRegion({ bounds }));
+    expect(saved()).toEqual([old]);
+  });
+
+  it("does not save a search region on a monitor that its StateImage is not on", async () => {
+    connect();
+    await save(stateOn([0], []), searchRegion(), searchRegion({ bounds }));
+    expect(saved()).toEqual([]);
+  });
+
+  it("stores the pixels of an uploaded file as they are", async () => {
+    connect();
+    await save(
+      stateOn([1], []),
+      searchRegion(),
+      searchRegion({ bounds }),
+      undefined
+    );
+    expect(saved()).toEqual([expect.objectContaining({ x: 10, y: 20 })]);
+  });
+
+  it("keeps the place of a search region that was not moved", async () => {
+    connect();
+    const converted = { id: "region-1", name: "Region", ...bounds, x: -5 };
+    for (const monitors of [[1], undefined]) {
+      updateState.mockClear();
+      await save(
+        stateOn([0], [converted]),
+        searchRegion({ bounds }),
+        searchRegion({ bounds, name: "Renamed" }),
+        monitors
+      );
+      expect(saved()).toEqual([
+        expect.objectContaining({ name: "Renamed", x: -5, y: 20 }),
+      ]);
+    }
+  });
+
+  it("puts a new region on the monitor", async () => {
+    await save(stateWith({}), annotatedRegion(), annotatedRegion({ bounds }));
+    expect(savedState().regions[0]).toMatchObject({
+      x: 10,
+      y: 20,
+      monitors: [1],
+    });
+  });
+
+  it("puts a region that was drawn again on the monitor", async () => {
+    const existing = { ...stateRegion, monitors: [0] };
+    await save(
+      stateWith({ regions: [existing] }),
+      annotatedRegion(),
+      annotatedRegion({ bounds })
+    );
+    expect(savedState().regions[0]).toMatchObject({
+      x: 10,
+      y: 20,
+      monitors: [1],
+    });
+  });
+
+  it("puts a new location on the monitor", async () => {
+    const operations = render(stateWith({}), {
+      locations: [annotatedLocation()],
+      monitors: [1],
+    });
+    await act(() =>
+      operations.handleLocationUpdate(annotatedLocation({ x: 10 }))
+    );
+    expect(savedState().locations[0]).toMatchObject({ x: 10, monitors: [1] });
   });
 });

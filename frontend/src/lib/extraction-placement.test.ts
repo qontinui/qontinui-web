@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   areaInStateImage,
+  convertFrame,
+  isOnMonitors,
   placeExtraction,
   placeNewStateImage,
 } from "./extraction-placement";
@@ -69,5 +71,44 @@ describe("areaInStateImage", () => {
     expect(areaInStateImage(across, [0])).toBeNull();
     expect(areaInStateImage(across, [1])).toBeNull();
     expect(areaInStateImage(across, [-1])).toEqual(area(-20, 6));
+  });
+});
+
+describe("convertFrame", () => {
+  const known = [PRIMARY, LEFT];
+
+  it("converts a region to the frame of the new first monitor", () => {
+    expect(convertFrame(area(5, 6), [0, 1], [1], known)).toEqual(
+      area(1925, 206)
+    );
+  });
+
+  it.each([
+    ["all monitors to one", [-1], [1], area(1925, 206)],
+    ["none to one", undefined, [1], area(1925, 206)],
+    ["one to all", [1], [-1], area(-1915, -194)],
+    ["one to none", [1], [], area(-1915, -194)],
+    ["the same first one", [1, 0], [1], area(5, 6)],
+    ["none to all", undefined, [-1], area(5, 6)],
+  ])("from %s", (_, from, to, expected) => {
+    expect(convertFrame(area(5, 6), from, to, known)).toEqual(expected);
+  });
+
+  it("needs to know both monitors, unless the frame stays the same", () => {
+    expect(convertFrame(area(5, 6), [0], [1], [PRIMARY])).toBeNull();
+    expect(convertFrame(area(5, 6), [1], [0], [PRIMARY])).toBeNull();
+    expect(convertFrame(area(5, 6), [1], [1, 0], [])).toEqual(area(5, 6));
+  });
+});
+
+describe("isOnMonitors", () => {
+  it.each([
+    ["on its monitor", area(5, 6), [1], true],
+    ["on the second one", area(1925, 206), [1, 0], true],
+    ["on a monitor that is not in the list", area(1925, 206), [1], false],
+    ["on all monitors", area(9999, 6), [-1], true],
+    ["on a monitor that is not known", area(9999, 6), [7], true],
+  ])("for an area %s", (_, place, monitors, expected) => {
+    expect(isOnMonitors(place, monitors, [PRIMARY, LEFT])).toBe(expected);
   });
 });

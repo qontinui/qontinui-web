@@ -83,7 +83,8 @@ export async function captureScreenshotFromRunner(
 }
 
 export interface UseScreenshotCaptureOptions {
-  onUploadScreenshot: (file: File) => void;
+  /** `monitorIndex` is the monitor the screenshot was captured on. */
+  onUploadScreenshot: (file: File, monitorIndex?: number) => void;
   onCaptureMultipleScreenshots?: (screenshots: CapturedScreenshot[]) => void;
 }
 
@@ -243,7 +244,7 @@ export function useScreenshotCapture({
         onCaptureMultipleScreenshots(capturedScreenshots);
       } else {
         for (const captured of capturedScreenshots) {
-          onUploadScreenshot(captured.file);
+          onUploadScreenshot(captured.file, captured.monitor.index);
         }
       }
     } catch (error: unknown) {
@@ -282,7 +283,7 @@ export function useScreenshotCapture({
           targetIndex
         );
 
-        onUploadScreenshot(file);
+        onUploadScreenshot(file, targetIndex);
 
         toast.success("Screenshot captured", {
           description: `${width}x${height} pixels`,

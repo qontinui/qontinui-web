@@ -7,7 +7,7 @@ interface Rect {
   height: number;
 }
 
-interface MonitorRect extends Rect {
+export interface MonitorRect extends Rect {
   index: number;
 }
 
@@ -86,6 +86,68 @@ export function areaInStateImage(
   return monitor?.index === searched && others.length === 0
     ? relativeTo(monitor, placement.bounds)
     : null;
+}
+
+/** The monitor that places are relative to, or null if they are absolute. */
+export function frameOf(monitors: number[] | undefined): number | null {
+  const first = monitors?.[0];
+  return first === undefined || first < 0 ? null : first;
+}
+
+/**
+ * Give a place the coordinates it has for another monitor list. It stays where
+ * it is on the desktop.
+ *
+ * @param from The monitor list that its coordinates belong to now
+ * @param to The monitor list that they are to belong to
+ * @param known The monitors whose place on the desktop is known
+ * @returns null if it is not known where one of the two frames is
+ */
+export function convertFrame<T extends { x: number; y: number }>(
+  place: T,
+  from: number[] | undefined,
+  to: number[] | undefined,
+  known: MonitorRect[]
+): T | null {
+  if (frameOf(from) === frameOf(to)) return place;
+  const source = originOf(frameOf(from), known);
+  const target = originOf(frameOf(to), known);
+  if (!source || !target) return null;
+  return {
+    ...place,
+    x: place.x + source.x - target.x,
+    y: place.y + source.y - target.y,
+  };
+}
+
+/**
+ * Whether an area is at least partly on one of the monitors in the list that
+ * its coordinates belong to. A list without a single first monitor is on all.
+ */
+export function isOnMonitors(
+  area: Rect,
+  monitors: number[] | undefined,
+  known: MonitorRect[]
+): boolean {
+  if (frameOf(monitors) === null || monitors?.some((index) => index < 0)) {
+    return true;
+  }
+  const onDesktop = convertFrame(area, monitors, ALL_MONITORS, known);
+  // A monitor that is not known cannot show that the area is elsewhere
+  if (!onDesktop) return true;
+  return monitors!.some((index) => {
+    const monitor = known.find((m) => m.index === index);
+    return !monitor || overlap(onDesktop, monitor);
+  });
+}
+
+function originOf(
+  frame: number | null,
+  known: MonitorRect[]
+): { x: number; y: number } | undefined {
+  return frame === null
+    ? { x: 0, y: 0 }
+    : known.find((monitor) => monitor.index === frame);
 }
 
 function relativeTo(monitor: MonitorRect, bounds: Rect): Area {

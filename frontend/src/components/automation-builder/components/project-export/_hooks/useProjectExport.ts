@@ -1,4 +1,10 @@
 import { useState, useCallback, useEffect } from "react";
+import { useKnownMonitors } from "@/hooks/useKnownMonitors";
+import {
+  assignMonitors,
+  noRegionChanges,
+  reportRegionChanges,
+} from "@/lib/state-image-monitors";
 import { toast } from "sonner";
 import { useAutomation } from "@/contexts/automation-context";
 import { ConfigExporter } from "@/lib/config-exporter";
@@ -28,6 +34,7 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
   const target = useRunnerTarget();
   const newWorkRefusal = useNewWorkRefusal();
   const runnerClient = useRunnerClient();
+  const knownMonitors = useKnownMonitors({ enabled: open });
   const {
     projectId,
     projectName,
@@ -240,6 +247,7 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
 
   const handleApplyMonitorUpdates = useCallback(
     (updates: MonitorUpdate[]) => {
+      const regionChanges = noRegionChanges();
       const updatesByState = new Map<string, MonitorUpdate[]>();
       updates.forEach((update) => {
         const existing = updatesByState.get(update.stateId) || [];
@@ -259,7 +267,12 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
                 updatedState.stateImages = updatedState.stateImages.map(
                   (img) =>
                     img.id === update.elementId
-                      ? { ...img, monitors: update.monitors }
+                      ? assignMonitors(
+                          img,
+                          update.monitors,
+                          knownMonitors,
+                          regionChanges
+                        )
                       : img
                 );
               }
@@ -296,6 +309,7 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
 
         updateState(updatedState);
       });
+      reportRegionChanges(regionChanges);
 
       const validationResult = validateProject({
         workflows,
@@ -319,7 +333,7 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
     },
     // Note: handleExport is intentionally excluded - it's called via setTimeout which uses the current closure
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [states, updateState, workflows, transitions, images]
+    [states, updateState, workflows, transitions, images, knownMonitors]
   );
 
   const handleFixIssues = useCallback(async () => {

@@ -109,6 +109,9 @@ export function useStateImageCreation({
           source: "pattern-optimization",
           fixed: fixedLocation,
           searchRegion: searchRegion,
+          // The region is in the pixels of this screenshot, so it is relative to
+          // the monitor it was captured on
+          monitors: session?.screenshots[0]?.monitors,
         },
         selectedStateId,
         states,
