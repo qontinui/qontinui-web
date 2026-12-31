@@ -1,7 +1,7 @@
 """coord.register_flow_{hourly,daily,hours} — each register's stock and flows, kept
 
 Revision ID: coord_regflow_01_register_flow_tables
-Revises: coord_foldhist_01_dossier_head_history
+Revises: project_proposals_01
 Create Date: 2026-12-24
 
 Phase 3a of plan
@@ -11,7 +11,7 @@ that lands after this one. Nothing reads or writes these tables until then.
 
 A *register* is one of coord's lists of what is wrong or waiting:
 ``coord.alerts``, ``coord.gates``, ``coord.agent_questions`` and
-``coord.findings``. Their rows change in place and are eventually deleted, so
+``coord.findings``. Their rows change in place and can be deleted, so
 the flows through them can only be known if they are recorded as they happen.
 
 What a row is
@@ -22,7 +22,9 @@ when the hour closes and never recomputed (plan D2). Kept 90 days, and only
 deleted once its day is in the daily table.
 
 ``coord.register_flow_daily`` — the same columns per UTC day. Kept.
-``complete`` is false when an hour of that day was missing or incomplete.
+``complete`` is false when an hour of that day was missing or incomplete. A class
+with no row for a day is a true zero only if all 24 of that day's hours are
+``folded`` in the table below, so that table is kept too.
 
 ``coord.register_flow_hours`` — one row per (register, hour) folded, even with
 no flow. **This is what tells a gap from a zero.** An hour with no class row is
@@ -43,7 +45,8 @@ Columns that are easy to misread
   one; a single row may also be off because a source row changed class or was
   stamped with its tenant late. NULL on a backfilled hour and on the first after
   a gap (plan D4). A day's residual is the sum over its hours, so it may be known
-  while the day's ``open_end`` is not.
+  while the day's ``open_end`` is not. Hours whose residual is NULL add nothing to
+  that sum and ``complete`` does not show it, so a day's 0 can be partial.
 * ``not_reobserved_24h`` / ``blind`` — alerts only. ``last_seen_at`` is
   overwritten on every re-fire, so a past hour's value is unknowable and a
   backfilled row holds NULL.
@@ -86,7 +89,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coord_regflow_01_register_flow_tables"
-down_revision: str | Sequence[str] | None = "coord_foldhist_01_dossier_head_history"
+down_revision: str | Sequence[str] | None = "project_proposals_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -261,7 +264,7 @@ def upgrade() -> None:
     op.execute(
         """
         COMMENT ON TABLE coord.register_flow_hours IS
-        'One row per register and hour folded, even with no flow. An hour with no row here was never folded and reads UNKNOWN, never zero. Plan 2026-12-10-coords-deviation-registers-keep-no-history-of-their-flows (D2).'
+        'One row per register and hour folded, even with no flow. NEVER SWEPT: a day in coord.register_flow_daily with no class row is a true zero only if all 24 of its hours are folded here. An hour with no row here was never folded, and one with status incomplete had lost source rows: both read UNKNOWN, never zero. Plan 2026-12-10-coords-deviation-registers-keep-no-history-of-their-flows (D2).'
         """
     )
 
@@ -282,7 +285,8 @@ def downgrade() -> None:
 
     Destroys the recorded history. Hours whose source rows still exist can be
     rebuilt by Phase 3b's backfill, without the columns only a live close can
-    know (residual, not_reobserved_24h, blind); the rest cannot.
+    know (residual, not_reobserved_24h, blind, and often open_end and
+    oldest_open_age_seconds); the rest cannot.
     """
     op.execute("SET LOCAL lock_timeout = '3s'")
     op.execute("DROP TABLE IF EXISTS coord.register_flow_hours")
