@@ -7919,26 +7919,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/execution/analytics/trends": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get execution trends
-         * @description Get execution trend data over time for analytics dashboards.
-         */
-        get: operations["api_v1_execution_analytics_trends_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/execution/issues": {
         parameters: {
             query?: never;
@@ -39750,83 +39730,6 @@ export interface components {
             total_events: number;
             /** Workflow Name */
             workflow_name: string | null;
-        };
-        /**
-         * ExecutionTrendDataPoint
-         * @description Single data point in execution trend.
-         */
-        ExecutionTrendDataPoint: {
-            /**
-             * Avg Duration Seconds
-             * @description Average duration
-             */
-            avg_duration_seconds: number;
-            /**
-             * Date
-             * @description Date (YYYY-MM-DD)
-             */
-            date: string;
-            /**
-             * Issues Count
-             * @description Issues detected
-             */
-            issues_count: number;
-            /**
-             * Runs Count
-             * @description Number of runs
-             */
-            runs_count: number;
-            /**
-             * Success Rate
-             * @description Success rate %
-             */
-            success_rate: number;
-            /**
-             * Total Actions
-             * @description Total actions executed
-             */
-            total_actions: number;
-        };
-        /**
-         * ExecutionTrendResponse
-         * @description Response for execution trends.
-         */
-        ExecutionTrendResponse: {
-            /**
-             * Data Points
-             * @description Trend data
-             */
-            data_points: components["schemas"]["ExecutionTrendDataPoint"][];
-            /**
-             * End Date
-             * @description End date
-             */
-            end_date: string;
-            /**
-             * Granularity
-             * @description Granularity (daily/weekly/monthly)
-             */
-            granularity: string;
-            /**
-             * Overall Stats
-             * @description Overall statistics
-             */
-            overall_stats: {
-                [key: string]: unknown;
-            };
-            /**
-             * Project Id
-             * Format: uuid
-             * @description Project ID
-             */
-            project_id: string;
-            /** @description Filtered run type */
-            run_type?: components["schemas"]["RunType"] | null;
-            /**
-             * Start Date
-             * @description Start date
-             */
-            start_date: string;
         };
         /**
          * ExecutionWorkflowMetadata
@@ -76234,46 +76137,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FailingStep"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_execution_analytics_trends_get: {
-        parameters: {
-            query: {
-                /** @description Project ID */
-                project_id: string;
-                /** @description Filter by run type */
-                run_type?: components["schemas"]["RunType"] | null;
-                /** @description Start date */
-                start_date: string;
-                /** @description End date */
-                end_date: string;
-                /** @description Granularity: daily, weekly, monthly */
-                granularity?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ExecutionTrendResponse"];
                 };
             };
             /** @description Validation Error */

@@ -6,7 +6,7 @@ This module provides REST API endpoints for the unified execution system:
 - Action Executions: Report and query action execution data
 - Screenshots: Upload and query execution screenshots
 - Issues: Report and manage execution issues
-- Analytics: Execution trends and the steps that fail
+- Analytics: The steps that fail and LLM cost trends
 
 Used by:
 - qontinui-runner: Reporting execution data
@@ -38,7 +38,6 @@ from qontinui_schemas.api.execution import (
     ExecutionRunCreate,
     ExecutionRunResponse,
     ExecutionScreenshotResponse,
-    ExecutionTrendResponse,
     IssueSeverity,
     IssueSource,
     IssueStatus,
@@ -660,35 +659,6 @@ async def update_issue(
 # =============================================================================
 # Analytics Endpoints
 # =============================================================================
-
-
-@router.get(
-    "/analytics/trends",
-    response_model=ExecutionTrendResponse,
-    summary="Get execution trends",
-    description="Get execution trend data over time for analytics dashboards.",
-)
-async def get_execution_trends(
-    project_id: UUID = Query(..., description="Project ID"),
-    run_type: RunType | None = Query(None, description="Filter by run type"),
-    start_date: date = Query(..., description="Start date"),
-    end_date: date = Query(..., description="End date"),
-    granularity: str = Query(
-        "daily", description="Granularity: daily, weekly, monthly"
-    ),
-    db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(current_active_user),
-    service: ExecutionRunService = Depends(get_run_service),
-) -> ExecutionTrendResponse:
-    """Get execution trend data."""
-    return await service.get_execution_trends(
-        db,
-        project_id=project_id,
-        run_type=run_type,
-        start_date=start_date,
-        end_date=end_date,
-        granularity=granularity,
-    )
 
 
 @router.get(

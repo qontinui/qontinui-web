@@ -28,8 +28,6 @@ from qontinui_schemas.api.execution import (
     ExecutionRunCreate,
     ExecutionRunResponse,
     ExecutionStats,
-    ExecutionTrendDataPoint,
-    ExecutionTrendResponse,
     ExecutionWorkflowMetadata,
     LLMCostSummary,
     ModelCostBreakdown,
@@ -763,81 +761,6 @@ class ExecutionRunService:
                 offset=offset,
                 has_more=offset + limit < total,
             ),
-        )
-
-    async def get_execution_trends(
-        self,
-        db: AsyncSession,
-        project_id: UUID,
-        run_type: RunType | None = None,
-        start_date: date | None = None,
-        end_date: date | None = None,
-        granularity: str = "daily",
-    ) -> ExecutionTrendResponse:
-        """
-        Get execution trend data for analytics.
-
-        Args:
-            db: Database session
-            project_id: Project ID to filter by
-            run_type: Optional filter by run type
-            start_date: Start date for range
-            end_date: End date for range
-            granularity: Granularity (daily, weekly, monthly)
-
-        Returns:
-            ExecutionTrendResponse with trend data
-        """
-        data_points_raw = await self.run_repo.get_execution_trends(
-            db,
-            project_id=project_id,
-            run_type=_map_run_type_to_model(run_type) if run_type else None,
-            start_date=start_date,
-            end_date=end_date,
-        )
-
-        # Convert to response schema
-        data_points = [ExecutionTrendDataPoint(**dp) for dp in data_points_raw]
-
-        # Calculate overall stats
-        total_runs = sum(dp.runs_count for dp in data_points)
-        total_actions = sum(dp.total_actions for dp in data_points)
-        total_issues = sum(dp.issues_count for dp in data_points)
-
-        # Calculate weighted success rate
-        if data_points:
-            weighted_success = sum(
-                dp.success_rate * dp.runs_count
-                for dp in data_points
-                if dp.runs_count > 0
-            )
-            total_completed = sum(
-                dp.runs_count for dp in data_points if dp.runs_count > 0
-            )
-            avg_success_rate = (
-                round(weighted_success / total_completed, 2) if total_completed else 0
-            )
-        else:
-            avg_success_rate = 0
-
-        overall_stats = {
-            "total_runs": total_runs,
-            "successful_runs": 0,
-            "failed_runs": 0,
-            "success_rate": avg_success_rate,
-            "avg_success_rate": avg_success_rate,
-            "total_actions": total_actions,
-            "total_issues": total_issues,
-        }
-
-        return ExecutionTrendResponse(
-            project_id=project_id,
-            run_type=run_type,
-            start_date=start_date.isoformat() if start_date else "",
-            end_date=end_date.isoformat() if end_date else "",
-            granularity=granularity,
-            data_points=data_points,
-            overall_stats=overall_stats,
         )
 
     async def list_failing_steps(
