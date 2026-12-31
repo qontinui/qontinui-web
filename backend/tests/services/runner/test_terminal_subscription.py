@@ -33,11 +33,10 @@ class Runners:
         return self.socket
 
     async def send(
-        self, runner_id: str, command: dict[str, Any], *, require_local_connection: bool
+        self, runner_id: str, command: dict[str, Any], **_: Any
     ) -> RunnerSend:
         kind = command["type"].removeprefix("terminal_")
         assert command == {"type": f"terminal_{kind}", "runner_id": runner_id}
-        assert require_local_connection is (kind == "subscribe")
         self.asked.append(kind)
         answer = self.answers.pop(0) if self.answers else SENT
         if self.during_send:
@@ -69,7 +68,7 @@ async def test_both_messages_are_repeated_until_they_arrive() -> None:
     await viewer.start()
     assert runners.asked == ["subscribe"], "the first attempt is awaited"
     await retries_end()
-    assert viewer.counted
+    assert runners.asked == ["subscribe"] * 3
     await viewer.stop()
     await retries_end()
 
@@ -159,17 +158,25 @@ async def test_a_cancelled_caller_does_not_lose_the_result() -> None:
     assert runners.asked == ["subscribe", "unsubscribe"]
 
 
-async def test_a_runner_that_connected_again_is_not_told_later() -> None:
-    """Its count may have started over, and would then be somebody else's."""
+@pytest.mark.parametrize("now", [object(), None], ids=["another", "none"])
+@pytest.mark.parametrize("attempts", [0, 1])
+async def test_only_the_socket_that_counted_the_viewer_is_told(
+    now: object | None, attempts: int
+) -> None:
+    """Behind any other, the count may have started over and be somebody else's."""
     runners = Runners(SENT, AWAY)
     viewer = subscription(runners)
 
     await viewer.start()
-    await viewer.stop()
-    runners.socket = object()
-    await retries_end()
+    if attempts:
+        await viewer.stop()
+    runners.socket = now
+    with capture_logs() as logs:
+        await viewer.stop()
+        await retries_end()
 
-    assert runners.asked == ["subscribe", "unsubscribe"]
+    assert runners.asked == ["subscribe"] + ["unsubscribe"] * attempts
+    assert "terminal_unsubscribe_dropped_socket_gone" in [e["event"] for e in logs]
 
 
 async def test_an_unsubscribe_is_given_up_after_a_while(

@@ -1,29 +1,9 @@
-"""Regression tests for the dropped ``terminal_unsubscribe`` leak.
+"""A phone terminal that closes is counted out of its runner, exactly once.
 
-Root cause: ``RunnerWebSocketManager.disconnect_mobile_terminal`` published the
-``terminal_unsubscribe`` through ``CommandRelayService.send_command_to_runner``
-with the default ``require_local_connection=True``. That gate is
-``WebSocketConnectionRegistry.is_runner_connected`` — an **in-process** dict
-lookup. When the viewer disconnected while the runner socket was held by a
-*different* backend replica (or was momentarily deregistered locally), the
-frame was silently dropped.
-
-That is not a benign miss. The runner's ``terminal_subscriber_count`` is a
-process-lifetime ``AtomicUsize`` it never resets, and terminal-output
-forwarding is latched on ``count > 0`` — so a dropped unsubscribe leaves the
-device-wide terminal firehose on for the rest of the runner's process life.
-
-The fix publishes the unsubscribe with ``require_local_connection=False`` so
-Redis pub/sub on ``runner:commands:{rid}`` carries it to whichever replica
-holds the socket. These tests assert, in both directions:
-
-- the unsubscribe IS published when the runner socket is not local;
-- behaviour is unchanged when the socket IS local (still exactly one publish,
-  same channel, same payload);
-- the *subscribe* path is untouched — still gated locally, by decision;
-- one unsubscribe per PUBLISHED subscribe: a viewer whose subscribe was
-  skipped never sends an unsubscribe, because the runner's counter is shared
-  and an unmatched decrement would take a PEER viewer's output down.
+The runner forwards terminal output while its count of viewers is above zero.
+The count is shared, so an unsubscribe that is missing wastes output, and one
+that no subscribe matches takes it from another viewer. So a viewer sends an
+unsubscribe only if its subscribe went out, and only to the socket it went to.
 """
 
 from __future__ import annotations
@@ -102,14 +82,8 @@ def _published(redis: MagicMock) -> list[tuple[str, dict[str, Any]]]:
     return out
 
 
-async def test_unsubscribe_is_published_when_runner_socket_is_not_local() -> None:
-    """The load-bearing case: no local socket, unsubscribe must still go out.
-
-    This is the leak. With the old in-process gate the registry lookup misses
-    and ``send_command_to_runner`` returns ``False`` without publishing, so the
-    replica that *does* hold the socket never forwards the frame and the
-    runner's subscriber count never comes back down.
-    """
+async def test_no_unsubscribe_once_the_runner_socket_is_gone() -> None:
+    """A runner that connects again may count from zero, and only for others."""
     manager, redis = _make_manager()
     runner_id = str(uuid4())
     ws = _mobile_ws()
@@ -120,29 +94,16 @@ async def test_unsubscribe_is_published_when_runner_socket_is_not_local() -> Non
     assert await manager.connect_mobile_terminal(runner_id, ws, uuid4()) is True
     redis.publish.reset_mock()
 
-    # ...and by the time it leaves, the runner socket is no longer registered
-    # in this process (it reconnected to another replica, or was momentarily
-    # deregistered here).
+    # ...and by the time it leaves, that socket is gone.
     manager.registry.unregister_runner(runner_id)
     assert manager.registry.is_runner_connected(runner_id) is False
 
     await manager.disconnect_mobile_terminal(runner_id, ws)
 
-    published = _published(redis)
-    assert published == [
-        (
-            f"runner:commands:{runner_id}",
-            {"type": "terminal_unsubscribe", "runner_id": runner_id},
-        )
-    ]
+    assert _published(redis) == []
 
 
-async def test_unsubscribe_unchanged_when_runner_socket_is_local() -> None:
-    """The no-regression direction: a local socket behaves exactly as before.
-
-    Same channel, same payload, exactly one publish — widening the gate must
-    not double-send or reroute the frame for the already-working case.
-    """
+async def test_a_leaving_viewer_is_counted_out_once() -> None:
     manager, redis = _make_manager()
     runner_id = str(uuid4())
     _register_runner(manager, runner_id)
@@ -170,9 +131,9 @@ async def test_unsubscribe_unchanged_when_runner_socket_is_local() -> None:
 
 
 async def test_subscribe_still_gated_on_local_connection() -> None:
-    """The subscribe path is deliberately NOT widened — pin that decision.
+    """Only a runner held by this process is subscribed to — pin that decision.
 
-    Flipping this gate too would drop the accurate "runner is not connected"
+    Flipping this gate would drop the accurate "runner is not connected"
     warning while the keystroke path (``send_terminal_to_runner``) stays
     locally gated, turning an honest warning into a per-keystroke error.
     """
@@ -187,9 +148,8 @@ async def test_subscribe_still_gated_on_local_connection() -> None:
 
     # The load-bearing half of one-in/one-out: this viewer never incremented
     # the runner's counter, so its disconnect must NOT publish an unsubscribe
-    # — cross-replica, that frame would reach the runner and decrement a
-    # count some OTHER viewer (on the replica holding the socket) is relying
-    # on, switching that viewer's output off.
+    # — that frame would decrement a count some OTHER viewer is relying on,
+    # switching that viewer's output off.
     await manager.disconnect_mobile_terminal(runner_id, ws)
     assert _published(redis) == []
 

@@ -1,8 +1,9 @@
 """The runner counts every terminal viewer in and out, also across a Redis restart.
 
-It forwards terminal output while its count is above zero and never resets that
-count. A lost ``terminal_subscribe`` leaves a viewer without output; a lost
-``terminal_unsubscribe`` leaves the output switched on until the runner restarts.
+It forwards terminal output while its count is above zero. A lost
+``terminal_subscribe`` leaves a viewer without output; a lost
+``terminal_unsubscribe`` leaves the output switched on until the runner restarts
+or its web-integration settings are saved, which start the count again.
 """
 
 import asyncio
@@ -124,6 +125,29 @@ async def test_a_viewer_that_leaves_while_the_runner_is_away_is_counted_out(
     await until(lambda: len(runner.received()) > 1, "the unsubscribe arrived")
 
     assert runner.received() == ["terminal_subscribe", "terminal_unsubscribe"]
+
+
+async def test_a_viewer_from_before_the_runner_connected_again_is_not_counted_out(
+    runner: Runner,
+) -> None:
+    """The runner may count from zero again, and then counts only the later viewer."""
+    earlier, later = socket(), socket()
+    await runner.manager.connect_mobile_terminal(RUNNER, earlier, USER)
+    await until(lambda: runner.received() != [], "the earlier viewer was counted")
+    runner.socket = socket()
+    await runner.connect()
+    await runner.manager.connect_mobile_terminal(RUNNER, later, USER)
+    await until(lambda: runner.received() != [], "the later viewer was counted")
+
+    await runner.manager.disconnect_mobile_terminal(RUNNER, earlier)
+    # Messages keep their order, so this one arrives after any for the earlier.
+    await runner.manager.send_terminal(RUNNER, {"type": "marker"})
+    await until(lambda: "marker" in runner.received(), "the marker arrived")
+
+    assert runner.received() == ["terminal_subscribe", "marker"]
+    await runner.manager.disconnect_mobile_terminal(RUNNER, later)
+    await until(lambda: len(runner.received()) > 2, "the later viewer was counted out")
+    assert runner.received()[2:] == ["terminal_unsubscribe"]
 
 
 async def test_a_viewer_that_came_and_went_unnoticed_is_never_counted(
