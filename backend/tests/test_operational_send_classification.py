@@ -225,7 +225,7 @@ async def test_chat_relay_response_loop_no_leak_on_benign(
     """
     from app.services.runner.chat_relay import ChatRelayService
 
-    pubsub = _FakePubSub([{"type": "message", "data": '{"type": "resp"}'}])
+    pubsub = _FakePubSub([{"type": "message", "data": '{"type": "resp"}'}] * 2)
     redis = _redis_with_pubsub(pubsub)
     registry = MagicMock()
 
