@@ -468,12 +468,11 @@ async def test_heal_refuses_when_the_manager_no_longer_holds_this_socket(
 ) -> None:
     """Healing a pointer the relay cannot use would be worse than not healing.
 
-    ``_runner_proxy_relay`` is gated ONLY on ``ws_session_id`` and is the sole
-    503 emitter on that path — ``dispatch_and_wait`` publishes over Redis
-    pub/sub and cannot detect a missing runner itself. So if the manager has
-    dropped this device's registration (its inbound listener cancelled) while
-    the socket is still open, asserting the pointer converts a fast, accurate
-    ``503 "runner not connected"`` into a full-timeout hang, AND puts
+    ``_runner_proxy_relay`` checks ``ws_session_id`` before it sends. So if the
+    manager has dropped this device's registration (its inbound listener
+    cancelled) while the socket is still open, asserting the pointer converts an
+    accurate ``503 "runner not connected"`` into one that asks for a retry
+    nobody can satisfy, AND puts
     ``derivedStatus`` back to ``healthy`` so the relay-unroutable signal stops
     firing. Stay NULL and stay honest.
     """

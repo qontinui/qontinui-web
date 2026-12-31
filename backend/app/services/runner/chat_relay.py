@@ -14,6 +14,7 @@ from redis import asyncio as aioredis
 
 from app.core.redis_pubsub import listen, release_pubsub, subscribe
 from app.services.runner.connection_registry import WebSocketConnectionRegistry
+from app.services.runner.runner_send import RunnerSend
 from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS
 
 logger = structlog.get_logger(__name__)
@@ -58,9 +59,18 @@ class ChatRelayService:
         Send a chat message from mobile to runner via Redis pub/sub.
 
         Returns:
-            True if sent successfully, False if the runner is not connected —
-            which includes a runner whose registry entry is stale.
+            True if the runner's inbound listener received it, False if the
+            runner is not connected — which includes a runner whose registry
+            entry is stale or whose subscription is away — or if the send
+            failed. :meth:`try_send_chat_to_runner` tells those apart.
         """
+        sent = await self.try_send_chat_to_runner(runner_id, message)
+        return sent is RunnerSend.SENT
+
+    async def try_send_chat_to_runner(
+        self, runner_id: str, message: dict[str, Any]
+    ) -> RunnerSend:
+        """:meth:`send_chat_to_runner`, saying why a message was not sent."""
         # The liveness gate, not ``is_runner_connected`` — the same false
         # receipt ``TerminalRelayService`` closed: the REST chat routes answer
         # HTTP 200 ``status: forwarded`` off this bool, and a registered-but-
@@ -69,24 +79,31 @@ class ChatRelayService:
         if not self._registry.can_send_to_runner(
             runner_id, path="chat", message_type=message.get("type")
         ):
-            return False
+            return RunnerSend.NOT_CONNECTED
 
         channel = f"runner:chat:{runner_id}"
         try:
-            await self._redis.publish(channel, json.dumps(message))
+            if not await self._redis.publish(channel, json.dumps(message)):
+                logger.warning(
+                    "runner_send_reached_nobody",
+                    runner_id=runner_id,
+                    channel=channel,
+                    message_type=message.get("type"),
+                )
+                return RunnerSend.NOT_CONNECTED
             logger.debug(
                 "chat_sent_to_runner",
                 runner_id=runner_id,
                 message_type=message.get("type"),
             )
-            return True
+            return RunnerSend.SENT
         except Exception as e:
             logger.error(
                 "chat_send_failed",
                 runner_id=runner_id,
                 error=str(e),
             )
-            return False
+            return RunnerSend.FAILED
 
     async def send_response_to_mobiles(
         self, runner_id: str, response: dict[str, Any]

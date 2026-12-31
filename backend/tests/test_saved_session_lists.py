@@ -63,7 +63,7 @@ from app.models.saved_session_list import (
 from app.models.user import User
 from app.schemas.saved_session_lists import SAVED_SESSION_LIST_TITLE_MAX_LENGTH
 from app.services import coord_session_status, runner_relay
-from app.services.runner import RunnerCommandTimeoutError
+from app.services.runner import RunnerCommandTimeoutError, RunnerNotConnectedError
 
 API = "/api/v1/saved-session-lists"
 WORK_STATUS_PATH = "/coord/sessions/work-status"
@@ -757,6 +757,21 @@ class TestCapture:
             h.dispatch.await_args.kwargs["timeout_s"]
             == endpoints.CAPTURE_RELAY_TIMEOUT_S
         )
+
+    async def test_a_capture_that_never_reached_the_runner_asks_for_a_retry(
+        self, h: Harness
+    ) -> None:
+        """Not a 500 that reports a defect."""
+        h.dispatch.side_effect = RunnerNotConnectedError(str(DEVICE))
+
+        resp = await _capture(h)
+
+        assert resp.status_code == 503
+        refusal = _refusal(resp)
+        assert refusal["code"] == "device_not_connected"
+        assert refusal["discriminator"] == "runner_request_not_delivered"
+        assert refusal["next_action"] == {"kind": "retry_later"}
+        assert await _rows(h) == []
 
     async def test_a_layout_over_the_relay_cap_is_refused(self, h: Harness) -> None:
         big = b"x" * (runner_relay.RELAY_MAX_BODY_BYTES + 1)

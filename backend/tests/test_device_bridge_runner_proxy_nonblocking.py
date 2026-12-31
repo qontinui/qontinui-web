@@ -9,12 +9,9 @@ Three invariants, all from
   an ``async def``, so one slow runner stalled *every* request served by that
   worker for up to 30s — the leading suspect for the 34s ``/health`` that
   made the coord JWKS fetch look like the fault.
-* **W3** — ``_runner_proxy_relay`` has exactly ONE 503 emitter: the
-  ``ws_session_id IS NULL`` branch. The ``except RunnerNotConnectedError``
-  arm that used to sit beside it could never fire (the dispatch passes
-  ``require_local_connection=False``, which is the flag the raise is gated
-  on), so a reader debugging a relay 503 had two candidate causes for one
-  real one.
+* **W3** — each cause of a relay 503 has one emitter and a discriminator of
+  its own: the ``ws_session_id IS NULL`` branch, and a request that nobody
+  received. A reader debugging a relay 503 never has two candidate causes.
 * **D1** — ``/available-mobile-devices`` is the name that says which registry
   the route reads (phones, in Redis — *not* runners), with the historical
   ``/available-devices`` kept as an alias.
@@ -320,7 +317,7 @@ async def test_runner_proxy_strips_content_encoding(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# W3 — exactly one 503 emitter on the relay path
+# W3 — one 503 emitter per cause on the relay path
 # ---------------------------------------------------------------------------
 
 
@@ -354,21 +351,19 @@ def _innermost_guard(tree: ast.AST, emitter: ast.AST) -> str:
     return ast.unparse(innermost.test)
 
 
-def test_relay_has_exactly_one_503_emitter() -> None:
-    """The relay path emits 503 from one place only, for one cause.
+def test_relay_has_one_503_per_cause() -> None:
+    """The relay path emits a 503 for two causes, each from one place.
 
-    The second emitter was ``except RunnerNotConnectedError``, which could
-    not fire: ``dispatch_and_wait`` is called with
-    ``require_local_connection=False`` and
-    ``app/services/runner/command_relay.py`` raises that error only under
-    ``if require_local_connection and ...``. Deleted rather than commented,
-    so the ambiguity is gone rather than annotated.
+    ``NotConnected`` is the ``ws_session_id IS NULL`` branch. ``NotDelivered`` is
+    a publish that nobody received, which ``dispatch_and_wait`` raises as
+    ``RunnerNotConnectedError`` also with ``require_local_connection=False``.
+    They stay separate outcomes with separate discriminators, so a reader
+    debugging a relay 503 is never left with two candidate causes.
 
-    The relay now lives in ``app/services/runner_relay.py`` (plan
+    The relay lives in ``app/services/runner_relay.py`` (plan
     ``2026-11-08-save-per-tab-runner-session-lists-on-sessions-page-kept-14-days``,
-    Phase 2), so the invariant spans that module and the route: ``relay_http``
-    returns ``NotConnected`` from one place, the module renders a 503 from one
-    place, and ``_runner_proxy_relay`` hard-codes no 503 of its own.
+    Phase 2), so the invariant spans that module and the route:
+    ``_runner_proxy_relay`` hard-codes no 503 of its own.
     """
     relay_source = inspect.getsource(runner_relay.relay_http)
 
@@ -376,14 +371,14 @@ def test_relay_has_exactly_one_503_emitter() -> None:
         "the relay must have exactly one not-connected outcome — the "
         "ws_session_id IS NULL branch."
     )
-    assert "except RunnerNotConnectedError" not in relay_source, (
-        "the RunnerNotConnectedError arm is unreachable "
-        "(require_local_connection=False) and must stay deleted."
-    )
+    assert relay_source.count("NotDelivered(") == 1
+    assert (
+        "except RunnerNotConnectedError:\n        return NotDelivered(" in relay_source
+    ), "an undelivered request must not be reported as ws_session_id IS NULL."
     assert "require_local_connection=False" in relay_source
 
-    assert inspect.getsource(runner_relay).count("status_code=503") == 1, (
-        "the relay module must render a 503 from exactly one place."
+    assert inspect.getsource(runner_relay).count("status_code=503") == 2, (
+        "the relay module must render one 503 for each of its two causes."
     )
     # The route itself sets no 503 anywhere: not in a returned response, and
     # not in a raised one (``raise HTTPException(status_code=503)``) either.
@@ -396,8 +391,8 @@ def test_relay_has_exactly_one_503_emitter() -> None:
     assert not _emits_status(ast.parse(route_source), 503)
 
 
-def test_relay_503_is_the_ws_session_id_branch() -> None:
-    """The one 503 is guarded by the ``ws_session_id`` read, not anything else.
+def test_the_not_connected_503_is_the_ws_session_id_branch() -> None:
+    """That 503 is guarded by the ``ws_session_id`` read, not anything else.
 
     Read the AST rather than the text. Two earlier spellings of this check
     were both too weak, and each failed the same way — by approximating
@@ -416,8 +411,8 @@ def test_relay_503_is_the_ws_session_id_branch() -> None:
     ``orelse``, so ask it. Since the relay moved into
     ``app/services/runner_relay.py`` the chain has two links, and each is
     asked the same way: ``relay_http`` returns ``NotConnected`` only from the
-    true branch of the ``ws_session_id`` test, and the module's one 503 is
-    rendered only from the true branch of the ``NotConnected`` test.
+    true branch of the ``ws_session_id`` test, and each of the module's 503s is
+    rendered only from the true branch of the test for its own outcome.
     """
     relay_tree = ast.parse(textwrap.dedent(inspect.getsource(runner_relay.relay_http)))
     not_connected = [
@@ -444,14 +439,11 @@ def test_relay_503_is_the_ws_session_id_branch() -> None:
         for n in ast.walk(module_tree)
         if isinstance(n, ast.Return) and _emits_status(n, 503)
     ]
-    assert len(emitters) == 1, (
-        f"the relay must have exactly ONE 503 emitter; found {len(emitters)}"
-    )
-    guard = _innermost_guard(module_tree, emitters[0])
-    assert guard == "isinstance(outcome, NotConnected)", (
-        "the relay's only 503 must render the not-connected outcome; "
-        f"the innermost conditional containing it was: {guard}"
-    )
+    guards = sorted(_innermost_guard(module_tree, emitter) for emitter in emitters)
+    assert guards == [
+        "isinstance(outcome, NotConnected)",
+        "isinstance(outcome, NotDelivered)",
+    ], f"each 503 must render its own outcome; the conditionals were: {guards}"
 
 
 @pytest.mark.asyncio
