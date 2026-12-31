@@ -3,7 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import bundleAnalyzer from '@next/bundle-analyzer';
 import { resolveUpstream, rewriteDestination } from './config/backend-rewrite.mjs';
-import { PROXY_MAX_BODY_BYTES } from './config/proxy-body-limit.mjs';
+import { PROXY_BODY_COPY_BYTES } from './config/proxy-body-limit.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -370,7 +370,7 @@ const nextConfig = {
     agentUpgrade: false,
     // Next.js cuts a longer /api request body to 10 MB by default, without an
     // error. See config/proxy-body-limit.mjs.
-    proxyClientMaxBodySize: PROXY_MAX_BODY_BYTES,
+    proxyClientMaxBodySize: PROXY_BODY_COPY_BYTES,
   },
   typescript: {
     // Warning: This allows production builds to successfully complete even if
