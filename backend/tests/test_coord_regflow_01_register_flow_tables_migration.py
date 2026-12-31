@@ -15,8 +15,9 @@ Phase 3a):
 5. **Reversal** — the downgrade drops the tables and a second upgrade works.
 
 Substrate comes from ``_alembic_harness``: an ephemeral database inside the
-test Postgres, skipped when none is reachable. The chain is walked once per
-module; each database test writes rows under its own tenant or hour.
+test Postgres. With none reachable the database tests skip locally and fail in
+CI. The chain is walked once per module; each database test writes rows under
+its own tenant or hour.
 """
 
 from __future__ import annotations
@@ -30,9 +31,8 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     declared_parent_revision_id,
     ephemeral_database,
     index_exists,
@@ -133,17 +133,8 @@ _KEY_DEFINITIONS = {
 _COMMENT_PHRASES = {
     _HOURLY: "never recomputed",
     _DAILY: "NEVER SWEPT",
-    _HOURS: "UNKNOWN, never zero",
+    _HOURS: "NEVER SWEPT",
 }
-
-_needs_postgres = pytest.mark.skipif(
-    not can_connect(admin_database_url()),
-    reason=(
-        "Postgres not reachable at the conftest URL. CI provisions a "
-        "postgres service; locally, point QONTINUI_TEST_PG_DSN at a "
-        "throwaway Postgres before running this test."
-    ),
-)
 
 
 def _insert(
@@ -202,7 +193,8 @@ def _coverage(**overrides: object) -> dict[str, object]:
 @pytest.fixture(scope="module")
 def migrated() -> Iterator[Engine]:
     """A database at this revision, reached from its parent."""
-    with ephemeral_database(admin_database_url(), "regflow01_test") as (engine, url):
+    admin_url = admin_url_or_skip(fail_in_ci=True)
+    with ephemeral_database(admin_url, "regflow01_test") as (engine, url):
         run_alembic(backend_root(), url, "upgrade", _PARENT_REVISION_ID)
         for table in _COLUMNS:
             assert not table_exists(engine, "coord", table), (
@@ -226,8 +218,8 @@ def test_upgrade_is_shaped_for_the_migration_classifier() -> None:
         f"CREATE TABLE IF NOT EXISTS coord.{table}"
         for table in (_HOURLY, _DAILY, _HOURS)
     ]
-    # The autocommit block commits, which is what ends the SET LOCAL: it must
-    # stay last, or the timeout leaks into the next revision of the run.
+    # The autocommit block commits, which ends the SET LOCAL, so a statement
+    # after it would run with no lock timeout: it must stay last.
     index, call = statements[-1]
     assert index == (
         f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {_HOUR_INDEX} "
@@ -240,7 +232,6 @@ def test_upgrade_is_shaped_for_the_migration_classifier() -> None:
     )
 
 
-@_needs_postgres
 @pytest.mark.parametrize("table", sorted(_COLUMNS))
 def test_table_has_its_columns_constraints_and_comment(
     migrated: Engine, table: str
@@ -283,7 +274,6 @@ def test_table_has_its_columns_constraints_and_comment(
     assert _COMMENT_PHRASES[table] in comment and _PLAN in comment
 
 
-@_needs_postgres
 def test_retention_index_has_its_shape_and_is_valid(migrated: Engine) -> None:
     with migrated.connect() as conn:
         definition, valid = conn.execute(
@@ -300,7 +290,6 @@ def test_retention_index_has_its_shape_and_is_valid(migrated: Engine) -> None:
     assert valid is True, "the CONCURRENTLY build left an INVALID index"
 
 
-@_needs_postgres
 @pytest.mark.parametrize("table", [_HOURLY, _DAILY])
 @pytest.mark.parametrize("stamped", [True, False], ids=["stamped", "unstamped"])
 def test_a_second_fold_leaves_the_first_row_as_written(
@@ -329,7 +318,6 @@ def test_a_second_fold_leaves_the_first_row_as_written(
     assert [tuple(row) for row in stored] == [(4, 7)]
 
 
-@_needs_postgres
 def test_an_hour_is_covered_once_per_register(migrated: Engine) -> None:
     row = _coverage(hour="2026-12-23T00:00:00Z")
     do_nothing = f"ON CONFLICT {_CONFLICT_KEYS[_HOURS]} DO NOTHING"
@@ -363,7 +351,6 @@ _ACCEPTED: dict[str, dict[str, object]] = {
 }
 
 
-@_needs_postgres
 @pytest.mark.parametrize(
     ("table", "row"),
     [
@@ -416,7 +403,6 @@ _REFUSED: list[tuple[str, dict[str, object]]] = [
 ]
 
 
-@_needs_postgres
 @pytest.mark.parametrize(
     ("table", "row", "constraint"),
     [
@@ -463,10 +449,10 @@ def test_a_violating_row_is_refused_by_its_constraint(
     assert f'"{constraint}"' in str(refused.value.orig)
 
 
-@_needs_postgres
 def test_downgrade_drops_the_tables_and_a_second_upgrade_succeeds() -> None:
     root = backend_root()
-    with ephemeral_database(admin_database_url(), "regflow01_down") as (engine, url):
+    admin_url = admin_url_or_skip(fail_in_ci=True)
+    with ephemeral_database(admin_url, "regflow01_down") as (engine, url):
         run_alembic(root, url, "upgrade", _REVISION_ID)
         assert all(table_exists(engine, "coord", t) for t in _COLUMNS)
 
