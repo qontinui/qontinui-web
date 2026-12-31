@@ -393,7 +393,7 @@ export function SyncStatusBar() {
             <Button
               key={action}
               size="sm"
-              variant={problem ? "default" : "outline"}
+              variant={problem ? "default" : "secondary"}
               className="h-7"
               disabled={busy || status.state === "saving"}
               data-ui-bridge-id={`automation-builder-sync-status-${action}`}
