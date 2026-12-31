@@ -104,7 +104,12 @@ from pathlib import Path
 #: one in ``services/unified_workflow_service.py``, and three new 422s came in
 #: (that module 1, ``services/workflow_definition.py`` 2). A de-duplication,
 #: not a conversion.
-BASELINE = 725
+#: Lowered for the REST chat routes: the "Runner is not connected" refusals of
+#: ``endpoints/runner_chat.py`` now read ``NOT_SENT_MESSAGES[sent]``, a lookup
+#: this syntactic detector does not count. That is NOT a conversion: those
+#: refusals are still free text, and moving them to ``refusal_error`` belongs in
+#: its own change.
+BASELINE = 722
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
