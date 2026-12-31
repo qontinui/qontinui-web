@@ -28,7 +28,6 @@ from app.api.v1.endpoints import (
     agent_sessions,
     agent_text_units,
     ai_prompts,
-    analytics,
     annotations,
     annotations_ws,
     automation,
@@ -78,7 +77,6 @@ from app.api.v1.endpoints import (
     helper_tasks,
     identity_resolution,
     image_assets,
-    images,
     integration_testing,
     internal,
     issues,
@@ -168,11 +166,13 @@ api_router.include_router(
 )
 api_router.include_router(projects.router, prefix="/projects", tags=["projects"])
 api_router.include_router(project_sync.router, tags=["project-sync"])
+# Before project_files, whose ``/files/{file_path:path}`` also matches this
+# router's ``/files/{file_path:path}/custom-functions``.
+api_router.include_router(custom_functions.router, tags=["custom-functions"])
 api_router.include_router(
     project_files.router, prefix="/projects", tags=["project-files"]
 )
 api_router.include_router(export.router, prefix="/projects", tags=["export"])
-api_router.include_router(images.router, prefix="/projects", tags=["images"])
 api_router.include_router(
     project_images.router, prefix="/projects", tags=["project-images"]
 )
@@ -186,7 +186,6 @@ api_router.include_router(
 )
 api_router.include_router(snapshots.router, prefix="/snapshots", tags=["snapshots"])
 api_router.include_router(background_removal.router, tags=["background-removal"])
-api_router.include_router(analytics.router, tags=["analytics"])
 api_router.include_router(releases.router, prefix="/releases", tags=["releases"])
 api_router.include_router(settings.router, prefix="/settings", tags=["settings"])
 api_router.include_router(automation.router, prefix="/automation", tags=["automation"])
@@ -218,6 +217,9 @@ api_router.include_router(
     state_discovery.router, prefix="/state-discovery", tags=["state-discovery"]
 )
 api_router.include_router(videos.router, prefix="/videos", tags=["videos"])
+# Push device registration (mobile push notification tokens). Before devices,
+# whose ``/{device_id}`` also matches ``/push-devices``.
+api_router.include_router(push_devices.router, prefix="/devices", tags=["push-devices"])
 # Unified devices registry — Phase 5 of plan
 # ``D:/qontinui-root/plans/2026-05-18-unified-devices-registry.md`` retired
 # ``/api/v1/runners/*`` (rename, no deprecation alias) in favour of
@@ -374,7 +376,6 @@ api_router.include_router(variables.router, tags=["variables"])
 api_router.include_router(
     code_packages.router, prefix="/code-packages", tags=["code-packages"]
 )
-api_router.include_router(custom_functions.router, tags=["custom-functions"])
 api_router.include_router(ai_prompts.router, tags=["ai-prompts"])
 api_router.include_router(capture.router, prefix="/capture", tags=["capture-sessions"])
 api_router.include_router(
@@ -558,8 +559,6 @@ api_router.include_router(events.router, prefix="/events", tags=["events"])
 api_router.include_router(
     phase_results.router, prefix="/phase-results", tags=["phase-results"]
 )
-# Push device registration (mobile push notification tokens)
-api_router.include_router(push_devices.router, prefix="/devices", tags=["push-devices"])
 # Clipboard sync relay (cross-device clipboard sharing)
 api_router.include_router(clipboard.router, prefix="/clipboard", tags=["clipboard"])
 # Project proposals: what visitors send in from the public sign-up page. POST

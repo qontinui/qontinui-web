@@ -18,7 +18,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from fastapi import UploadFile
+from fastapi import HTTPException, UploadFile
 from PIL import Image, ImageCms
 from qontinui_schemas.api.execution import ScreenshotType
 from starlette.datastructures import Headers
@@ -77,8 +77,8 @@ def project_images() -> ProjectImageService:
 @pytest.mark.parametrize("name", IMAGES)
 def test_project_image_decodes(name: str, project_images: ProjectImageService) -> None:
     fmt, mode, frames = IMAGES[name]
-    width, height, image = project_images.get_image_dimensions(read(name))
-    assert (width, height, image.format, image.mode) == (*SIZE, fmt, mode)
+    image = project_images.decode_image(read(name), "image/png")
+    assert (*image.size, image.format, image.mode) == (*SIZE, fmt, mode)
     for frame in range(frames):
         image.seek(frame)
         image.load()
@@ -92,12 +92,66 @@ def test_project_image_decodes(name: str, project_images: ProjectImageService) -
 def test_project_image_thumbnail_keeps_the_picture(
     name: str, project_images: ProjectImageService
 ) -> None:
-    _, _, image = project_images.get_image_dimensions(read(name))
+    image = project_images.decode_image(read(name), "image/png")
     data, width, height = project_images.generate_thumbnail(image)
     with Image.open(io.BytesIO(data)) as thumbnail:
         assert (thumbnail.format, thumbnail.mode) == ("WEBP", "RGB")
         assert thumbnail.size == (width, height) == SIZE
         assert_two_tone(thumbnail)
+
+
+@pytest.mark.parametrize("mode", ["RGB", "RGBA", "LA", "P", "L"])
+def test_a_large_project_image_is_shrunk_onto_white(
+    mode: str, project_images: ProjectImageService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The left half is black, the right half transparent where the mode can."""
+    image = Image.new("RGBA", (1200, 600), (0, 0, 0, 0))
+    image.paste((0, 0, 0, 255), (0, 0, 600, 600))
+    if mode in ("RGB", "L"):
+        image.paste((255, 255, 255, 255), (600, 0, 1200, 600))
+    upload = io.BytesIO()
+    image.convert(mode).save(upload, format="PNG")
+    decoded = project_images.decode_image(upload.getvalue(), "image/png")
+    assert decoded.mode == mode
+
+    def no_full_size_copy(self: Image.Image) -> Image.Image:
+        raise AssertionError(f"{self.size} was copied before it was shrunk")
+
+    monkeypatch.setattr(Image.Image, "copy", no_full_size_copy)
+    data, width, height = project_images.generate_thumbnail(decoded)
+    monkeypatch.undo()
+    with Image.open(io.BytesIO(data)) as thumbnail:
+        assert thumbnail.size == (width, height) == (256, 128)
+        rgb = thumbnail.convert("RGB")
+        assert close_to(rgb.getpixel((64, 64)), (0, 0, 0))
+        assert close_to(rgb.getpixel((192, 64)), (255, 255, 255))
+    assert (decoded.mode, decoded.size) == (mode, (1200, 600))
+
+
+def test_a_jpeg_with_very_many_scans_is_refused(
+    project_images: ProjectImageService,
+) -> None:
+    """Every scan decodes the whole picture again."""
+    progressive = io.BytesIO()
+    Image.new("L", SIZE).save(progressive, format="JPEG", progressive=True)
+    jpeg = progressive.getvalue()
+    assert project_images.decode_image(jpeg, "image/jpeg").size == SIZE
+    last_scan = jpeg[jpeg.rindex(b"\xff\xda") : -2]
+    crafted = jpeg[:-2] + last_scan * 100 + jpeg[-2:]
+    with pytest.raises(HTTPException) as refused:
+        project_images.decode_image(crafted, "image/jpeg")
+    assert refused.value.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_an_upload_without_a_thumbnail_is_still_decoded(
+    project_images: ProjectImageService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        project_images, "generate_thumbnail", Mock(side_effect=OSError("no encoder"))
+    )
+    upload = await project_images.decode_upload(read("two_tone.png"), "image/png")
+    assert upload == (*SIZE, None)
 
 
 @pytest.mark.parametrize("name", IMAGES)

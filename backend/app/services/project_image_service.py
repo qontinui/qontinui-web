@@ -5,6 +5,7 @@ Orchestrates between the image processing service, storage service,
 and database operations for project images.
 """
 
+import asyncio
 import io
 from uuid import UUID
 
@@ -17,6 +18,7 @@ from app.core.error_codes import ErrorCode
 from app.middleware.error_handler import validation_error
 from app.models.project_assets import ProjectImage
 from app.schemas.project_assets import ProjectImageResponse
+from app.services.image_sniff import MAX_IMAGE_PIXELS
 from app.services.object_storage import object_storage
 from app.services.storage_service import StorageService
 from app.utils.png_save import save_png
@@ -48,6 +50,10 @@ MAGIC_BYTES = {
     "image/webp": b"\x52\x49\x46\x46",  # RIFF (WebP container)
 }
 
+# What Pillow raises for bytes it cannot decode. ``UnidentifiedImageError`` is an
+# ``OSError``; its PNG reader also lets ``ValueError`` and ``SyntaxError`` out.
+UNDECODABLE = (OSError, Image.DecompressionBombError, SyntaxError, ValueError)
+
 # Presigned URL expiration: 7 days
 PRESIGNED_URL_EXPIRATION = 7 * 24 * 60 * 60  # 604800 seconds
 
@@ -55,6 +61,11 @@ PRESIGNED_URL_EXPIRATION = 7 * 24 * 60 * 60  # 604800 seconds
 THUMBNAIL_MAX_SIZE = (256, 256)  # Max dimensions (width, height)
 THUMBNAIL_QUALITY = 85  # WebP quality (0-100)
 THUMBNAIL_FORMAT = "WEBP"  # Use WebP for smaller file sizes
+
+# A progressive JPEG is decoded once per scan. Encoders write about ten scans; a
+# crafted file of a few hundred kilobytes can hold enough to take minutes.
+MAX_JPEG_SCANS = 100
+JPEG_START_OF_SCAN = b"\xff\xda"  # image data never contains these two bytes
 
 # Extension mapping from MIME type
 EXTENSION_MAP = {
@@ -173,29 +184,28 @@ class ProjectImageService:
             Tuple of (thumbnail_bytes, thumbnail_width, thumbnail_height)
         """
         try:
-            # Make a copy to avoid modifying the original
-            thumbnail = image.copy()
+            # Shrink first: a converted copy of a full-size image takes as much
+            # memory again as the image, several times over.
+            if image.mode == "P":
+                image = image.convert("RGBA")
+            max_width, max_height = THUMBNAIL_MAX_SIZE
+            scale = min(1.0, max_width / image.width, max_height / image.height)
+            thumbnail = image.resize(
+                (
+                    max(1, round(image.width * scale)),
+                    max(1, round(image.height * scale)),
+                ),
+                Image.Resampling.LANCZOS,
+                reducing_gap=2.0,
+            )
 
             # Convert to RGB if image has transparency (WebP RGB is smaller)
-            if thumbnail.mode in ("RGBA", "LA", "P"):
+            if thumbnail.mode in ("RGBA", "LA"):
                 # Create white background
                 background = Image.new("RGB", thumbnail.size, (255, 255, 255))
-                if thumbnail.mode == "P":
-                    thumbnail = thumbnail.convert("RGBA")
-                background.paste(
-                    thumbnail,
-                    mask=(
-                        thumbnail.split()[-1]
-                        if thumbnail.mode in ("RGBA", "LA")
-                        else None
-                    ),
-                )
+                background.paste(thumbnail, mask=thumbnail.split()[-1])
                 thumbnail = background
 
-            # Resize with aspect ratio preservation
-            thumbnail.thumbnail(THUMBNAIL_MAX_SIZE, Image.Resampling.LANCZOS)
-
-            # Get dimensions after resize
             thumb_width, thumb_height = thumbnail.size
 
             # Convert to WebP bytes
@@ -222,19 +232,72 @@ class ProjectImageService:
             logger.error("thumbnail_generation_failed", error=str(e))
             raise
 
-    def get_image_dimensions(self, file_data: bytes) -> tuple[int, int, Image.Image]:
+    def decode_image(self, file_data: bytes, content_type: str) -> Image.Image:
         """
-        Get image dimensions from raw bytes and return PIL Image.
+        Fully decode an uploaded image.
+
+        ``Image.open`` reads only the header, so the pixels are loaded here:
+        a truncated or oversized file is refused before anything is stored.
 
         Args:
             file_data: Raw image bytes
+            content_type: Declared MIME type, for the message
 
         Returns:
-            Tuple of (width, height, PIL Image)
+            The loaded PIL Image
+
+        Raises:
+            HTTPException: If the bytes are not a decodable image
         """
-        img = Image.open(io.BytesIO(file_data))
-        width, height = img.size
-        return width, height, img
+        try:
+            image = Image.open(io.BytesIO(file_data))
+            # Pillow itself only refuses twice this many pixels.
+            if image.width * image.height > MAX_IMAGE_PIXELS:
+                raise Image.DecompressionBombError(f"{image.size} is too large")
+            if (
+                image.format in ("JPEG", "MPO")
+                and file_data.count(JPEG_START_OF_SCAN) > MAX_JPEG_SCANS
+            ):
+                raise ValueError(f"more than {MAX_JPEG_SCANS} JPEG scans")
+            image.load()
+        except UNDECODABLE as e:
+            logger.info("image_upload_undecodable", error_type=type(e).__name__)
+            if isinstance(e, Image.DecompressionBombError):
+                message = f"Image has too many pixels. Maximum: {MAX_IMAGE_PIXELS:,}"
+            else:
+                message = f"File content does not match {content_type} format"
+            raise validation_error(message) from e
+        return image
+
+    async def decode_upload(
+        self, file_data: bytes, content_type: str
+    ) -> tuple[int, int, bytes | None]:
+        """
+        Decode an uploaded image and make its thumbnail, off the event loop.
+
+        A small file can take hundreds of megabytes once decoded, so the pixels
+        are not kept past this call.
+
+        Args:
+            file_data: Raw image bytes
+            content_type: Declared MIME type, for the message
+
+        Returns:
+            Tuple of (width, height, thumbnail bytes or None if it failed)
+
+        Raises:
+            HTTPException: If the bytes are not a decodable image
+        """
+
+        def decode() -> tuple[int, int, bytes | None]:
+            with self.decode_image(file_data, content_type) as image:
+                try:
+                    thumbnail, _, _ = self.generate_thumbnail(image)
+                except Exception:  # logged there; the image is kept without one
+                    return *image.size, None
+                return *image.size, thumbnail
+
+        return await asyncio.to_thread(decode)
 
     def crop_image(
         self,
@@ -268,23 +331,6 @@ class ProjectImageService:
         img.close()
 
         return cropped_data, width, height, cropped
-
-    def get_extension_from_filename(
-        self, filename: str | None, content_type: str
-    ) -> str:
-        """
-        Get file extension from filename or fallback to content type.
-
-        Args:
-            filename: Original filename (may be None)
-            content_type: MIME type
-
-        Returns:
-            File extension (without dot)
-        """
-        if filename and "." in filename:
-            return filename.rsplit(".", 1)[1].lower()
-        return EXTENSION_MAP.get(content_type, "jpg")
 
     def upload_image(
         self,
@@ -340,7 +386,7 @@ class ProjectImageService:
             s3_key: Storage key
 
         Returns:
-            True if deleted successfully
+            True if the file is gone, including one that was already missing
         """
         try:
             return object_storage.delete_file(s3_key)
@@ -425,7 +471,9 @@ class ProjectImageService:
                 s3_key=s3_key,
                 error=str(e),
             )
-            # Don't fail the upload if tracking fails
+            # Don't fail the upload if tracking fails. A failed statement leaves
+            # the session unusable until it is rolled back.
+            await db.rollback()
 
     async def delete_storage_record(
         self,

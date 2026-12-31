@@ -13,9 +13,9 @@ flush both swallowed every exception.
 
 from fastapi.testclient import TestClient
 
-#: A route the same analytics router still serves. If it is missing, a 404 for
-#: the deleted route proves nothing about that route.
-CONTROL_PATH = "/api/v1/analytics/usage"
+#: A live route. If it is missing, the routers are not mounted and a 404 for the
+#: deleted route proves nothing about that route.
+CONTROL_PATH = "/api/v1/execution/analytics/trends"
 
 
 def test_the_download_counter_route_is_gone(test_client: TestClient) -> None:

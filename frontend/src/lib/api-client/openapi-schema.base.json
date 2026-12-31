@@ -2749,56 +2749,6 @@
         "title": "AnalysisSettingsSchema",
         "type": "object"
       },
-      "AnalyticsSummary": {
-        "description": "What the user created in a period, and what they have in total.",
-        "properties": {
-          "images_uploaded": {
-            "description": "Images uploaded in the period",
-            "title": "Images Uploaded",
-            "type": "integer"
-          },
-          "period_days": {
-            "title": "Period Days",
-            "type": "integer"
-          },
-          "period_end": {
-            "format": "date-time",
-            "title": "Period End",
-            "type": "string"
-          },
-          "period_start": {
-            "format": "date-time",
-            "title": "Period Start",
-            "type": "string"
-          },
-          "projects_created": {
-            "description": "Projects created in the period",
-            "title": "Projects Created",
-            "type": "integer"
-          },
-          "total_projects": {
-            "description": "Total number of projects owned",
-            "title": "Total Projects",
-            "type": "integer"
-          },
-          "total_storage_bytes": {
-            "description": "Total storage used, in bytes",
-            "title": "Total Storage Bytes",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "period_days",
-          "period_start",
-          "period_end",
-          "projects_created",
-          "images_uploaded",
-          "total_projects",
-          "total_storage_bytes"
-        ],
-        "title": "AnalyticsSummary",
-        "type": "object"
-      },
       "AnchoredTo": {
         "description": "One proactive-recall clause: ``{repo, path_glob}`` (Phase 5).\n\n``path_glob`` matches an anchor's ``path`` with ``*`` / ``?`` /\n``[...]`` glob syntax. ``repo`` is exact \u2014 it is what the GIN\ncontainment index narrows on before the glob is applied.",
         "properties": {
@@ -45813,6 +45763,52 @@
         "title": "ProjectImageUpdate",
         "type": "object"
       },
+      "ProjectImageUploadResponse": {
+        "description": "What an upload returns: the recorded image and where to fetch it.",
+        "properties": {
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "image_id": {
+            "format": "uuid",
+            "title": "Image Id",
+            "type": "string"
+          },
+          "presigned_url": {
+            "title": "Presigned Url",
+            "type": "string"
+          },
+          "s3_key": {
+            "title": "S3 Key",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "status": {
+            "const": "completed",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id",
+          "s3_key",
+          "presigned_url",
+          "size",
+          "content_type",
+          "created_at",
+          "status"
+        ],
+        "title": "ProjectImageUploadResponse",
+        "type": "object"
+      },
       "ProjectLimitsResponse": {
         "description": "Response for project limits check.",
         "properties": {
@@ -73412,27 +73408,6 @@
         "title": "UploadVerify",
         "type": "object"
       },
-      "UsageSummary": {
-        "description": "What the user currently has.",
-        "properties": {
-          "projects_count": {
-            "description": "Total number of projects owned",
-            "title": "Projects Count",
-            "type": "integer"
-          },
-          "storage_used": {
-            "description": "Total storage used, in bytes",
-            "title": "Storage Used",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "projects_count",
-          "storage_used"
-        ],
-        "title": "UsageSummary",
-        "type": "object"
-      },
       "UserPreferences": {
         "additionalProperties": true,
         "description": "User preferences stored as JSON.",
@@ -83403,84 +83378,6 @@
         ]
       }
     },
-    "/api/v1/analytics/summary": {
-      "get": {
-        "description": "Get what the current user created over a period, plus their totals\n\nQuery params:\n    - days: Number of days to look back (1 to 3650, default 30)",
-        "operationId": "api_v1_analytics_summary_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "days",
-            "required": false,
-            "schema": {
-              "default": 30,
-              "maximum": 3650,
-              "minimum": 1,
-              "title": "Days",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AnalyticsSummary"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Get Analytics Summary",
-        "tags": [
-          "analytics"
-        ]
-      }
-    },
-    "/api/v1/analytics/usage": {
-      "get": {
-        "description": "Get the current user's project count and storage used.",
-        "operationId": "api_v1_analytics_usage_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UsageSummary"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Get Usage Analytics",
-        "tags": [
-          "analytics"
-        ]
-      }
-    },
     "/api/v1/annotations/": {
       "get": {
         "description": "List all annotation sets (admin only)",
@@ -84434,6 +84331,7 @@
     },
     "/api/v1/auth/users/me": {
       "get": {
+        "description": "Return the current user enriched with their coord tenant identity.\n\nOverrides the fastapi-users default ``/users/me`` so the dropdown\navatar can render ``Tenant: <slug>``. Identity is sourced from coord's\n``GET /admin/coord/me`` over the HTTP boundary (no cross-schema read).\nAn unresolved/unlinked operator (coord 403s) returns ``None`` so the\nUI can render ``(not assigned)`` instead of failing the page.",
         "operationId": "api_v1_auth_users_me_get",
         "responses": {
           "200": {
@@ -84445,9 +84343,6 @@
               }
             },
             "description": "Successful Response"
-          },
-          "401": {
-            "description": "Missing token or inactive user."
           }
         },
         "security": [
@@ -84455,7 +84350,7 @@
             "CookieOrBearerScheme": []
           }
         ],
-        "summary": "Users:Current User",
+        "summary": "Read Users Me",
         "tags": [
           "auth",
           "users"
@@ -138817,7 +138712,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "title": "Response Upload Image Api V1 Projects  Project Id  Images Upload Post"
+                  "$ref": "#/components/schemas/ProjectImageUploadResponse"
                 }
               }
             },
@@ -139012,177 +138907,6 @@
         "summary": "Update Image",
         "tags": [
           "project-images"
-        ]
-      }
-    },
-    "/api/v1/projects/{project_id}/images/{image_id}/status": {
-      "get": {
-        "description": "Get processing status for an uploaded image.\n\nChecks the storage_usage metadata to determine if thumbnail generation\nis complete, in progress, or failed.\n\nArgs:\n    db: Database session\n    project_id: Project ID the image belongs to\n    image_id: Image ID to check status for\n    current_user: Current authenticated user\n\nReturns:\n    Dictionary with:\n    - status: \"processing\" | \"completed\" | \"failed\"\n    - variants: Dictionary of variant names to S3 keys (if completed)\n    - error: Error message (if failed)\n    - original_s3_key: S3 key of original image\n\nRaises:\n    HTTPException: If project not found, access denied, or image not found",
-        "operationId": "api_v1_projects_project_id_images_image_id_status_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "image_id",
-            "required": true,
-            "schema": {
-              "title": "Image Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "title": "Response Get Image Processing Status Api V1 Projects  Project Id  Images  Image Id  Status Get"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Get Image Processing Status",
-        "tags": [
-          "images"
-        ]
-      }
-    },
-    "/api/v1/projects/{project_id}/images/{s3_key}": {
-      "delete": {
-        "description": "Delete an image from S3 and update storage tracking.\n\nArgs:\n    db: Database session\n    project_id: Project ID the image belongs to\n    s3_key: S3 storage key (path) of the image\n    current_user: Current authenticated user\n\nReturns:\n    Success message\n\nRaises:\n    HTTPException: If project not found or access denied",
-        "operationId": "api_v1_projects_project_id_images_s3_key_delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "s3_key",
-            "required": true,
-            "schema": {
-              "title": "S3 Key",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "title": "Response Delete Image Api V1 Projects  Project Id  Images  S3 Key  Delete"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Delete Image",
-        "tags": [
-          "images"
-        ]
-      }
-    },
-    "/api/v1/projects/{project_id}/images/{s3_key}/refresh-url": {
-      "post": {
-        "description": "Refresh presigned URL for an existing image.\n\nVerifies the image exists in S3 and generates a new 7-day presigned URL.\n\nArgs:\n    db: Database session\n    project_id: Project ID the image belongs to\n    s3_key: S3 storage key (path) of the image\n    current_user: Current authenticated user\n\nReturns:\n    Dictionary with new presigned URL and expiration info\n\nRaises:\n    HTTPException: If project not found, access denied, or image doesn't exist",
-        "operationId": "api_v1_projects_project_id_images_s3_key_refresh_url_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "s3_key",
-            "required": true,
-            "schema": {
-              "title": "S3 Key",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "title": "Response Refresh Presigned Url Api V1 Projects  Project Id  Images  S3 Key  Refresh Url Post"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Refresh Presigned Url",
-        "tags": [
-          "images"
         ]
       }
     },

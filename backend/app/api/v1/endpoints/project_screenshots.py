@@ -249,9 +249,14 @@ async def delete_screenshot(
     if not screenshot:
         raise not_found_error("Screenshot", "screenshot")
 
-    project_screenshot_service.delete_from_storage(screenshot.s3_key)
+    # Without the row nothing names the file, so a failed delete keeps both.
+    if not project_screenshot_service.delete_from_storage(screenshot.s3_key):
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="The screenshot could not be deleted from storage. Try again.",
+        )
     await project_screenshot_service.delete_storage_record(
-        db, screenshot.s3_key, current_user.id
+        db, screenshot.s3_key, screenshot.user_id
     )
     await project_screenshot_repository.delete_screenshot(db, screenshot)
 
@@ -283,9 +288,14 @@ async def batch_delete_screenshots(
                 errors.append(f"Screenshot {screenshot_id} not found")
                 continue
 
-            project_screenshot_service.delete_from_storage(screenshot.s3_key)
+            if not project_screenshot_service.delete_from_storage(screenshot.s3_key):
+                failed_ids.append(screenshot_id)
+                errors.append(
+                    f"Screenshot {screenshot_id} could not be deleted from storage"
+                )
+                continue
             await project_screenshot_service.delete_storage_record(
-                db, screenshot.s3_key, current_user.id
+                db, screenshot.s3_key, screenshot.user_id
             )
             await db.delete(screenshot)
             deleted_count += 1

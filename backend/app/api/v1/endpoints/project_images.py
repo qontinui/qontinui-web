@@ -5,6 +5,7 @@ Handles image uploads, extraction from screenshots, and image management
 for project assets used in visual automation workflows.
 """
 
+import asyncio
 import uuid
 from typing import Any
 from uuid import UUID
@@ -29,13 +30,17 @@ from app.schemas.project_assets import (
     ProjectImageListResponse,
     ProjectImageResponse,
     ProjectImageUpdate,
+    ProjectImageUploadResponse,
 )
-from app.services.project_image_service import project_image_service
+from app.services.project_image_service import EXTENSION_MAP, project_image_service
 from app.utils.permission_utils import check_project_permission
 
 logger = structlog.get_logger(__name__)
 
 router = APIRouter()
+
+# The length of ``ProjectImage.name``.
+MAX_NAME_LENGTH = 255
 
 
 class ImageExtractRequest(BaseModel):
@@ -55,7 +60,7 @@ async def upload_image(
     project_id: str,
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_active_user_async),
-) -> Any:
+) -> ProjectImageUploadResponse:
     """Upload an image to a project."""
     logger.info(
         "image_upload_request",
@@ -74,43 +79,26 @@ async def upload_image(
     project_image_service.validate_magic_bytes(file_contents, content_type)
 
     image_id = uuid.uuid4()
-    extension = project_image_service.get_extension_from_filename(
-        file.filename, content_type
+    extension = EXTENSION_MAP[content_type]
+    width, height, thumbnail_bytes = await project_image_service.decode_upload(
+        file_contents, content_type
     )
-    width, height, img = project_image_service.get_image_dimensions(file_contents)
 
-    # Generate and upload thumbnail
-    thumbnail_s3_key: str | None = None
+    # Upload main image. "originals" marks an upload; an image cropped from a
+    # screenshot has no such segment.
+    s3_key = f"images/{current_user.id}/{project_id}/originals/{image_id}.{extension}"
+    s3_metadata = {
+        "user_id": str(current_user.id),
+        "project_id": project_id,
+        "image_id": str(image_id),
+    }
     try:
-        thumbnail_bytes, _, _ = project_image_service.generate_thumbnail(img)
-        thumbnail_s3_key = f"thumbnails/{current_user.id}/{project_id}/{image_id}.webp"
-        project_image_service.upload_thumbnail(
-            thumbnail_data=thumbnail_bytes,
-            s3_key=thumbnail_s3_key,
-            metadata={
-                "user_id": str(current_user.id),
-                "project_id": project_id,
-                "image_id": str(image_id),
-            },
-        )
-    except Exception as e:
-        logger.warning("thumbnail_generation_failed", error=str(e))
-        thumbnail_s3_key = None
-    img.close()
-
-    # Upload main image
-    s3_key = f"images/{current_user.id}/{project_id}/{image_id}.{extension}"
-    try:
-        project_image_service.upload_image(
+        await asyncio.to_thread(
+            project_image_service.upload_image,
             file_data=file_contents,
             s3_key=s3_key,
             content_type=content_type,
-            metadata={
-                "user_id": str(current_user.id),
-                "project_id": project_id,
-                "image_id": str(image_id),
-                "original_filename": file.filename or "unknown",
-            },
+            metadata=s3_metadata,
         )
     except Exception as e:
         raise HTTPException(
@@ -118,12 +106,26 @@ async def upload_image(
             detail=f"Failed to upload image: {str(e)}",
         )
 
+    thumbnail_s3_key: str | None = None
+    if thumbnail_bytes is not None:
+        thumbnail_key = f"thumbnails/{current_user.id}/{project_id}/{image_id}.webp"
+        try:
+            await asyncio.to_thread(
+                project_image_service.upload_thumbnail,
+                thumbnail_data=thumbnail_bytes,
+                s3_key=thumbnail_key,
+                metadata=s3_metadata,
+            )
+            thumbnail_s3_key = thumbnail_key
+        except Exception as e:
+            logger.warning("thumbnail_upload_failed", error=str(e))
+
     # Create database record
     project_image = ProjectImage(
         id=image_id,
         project_id=UUID(project_id),
         user_id=current_user.id,
-        name=file.filename or f"image_{image_id}",
+        name=(file.filename or f"image_{image_id}")[:MAX_NAME_LENGTH],
         s3_key=s3_key,
         thumbnail_s3_key=thumbnail_s3_key,
         width=width,
@@ -137,8 +139,28 @@ async def upload_image(
         },
     )
     db.add(project_image)
+    try:
+        await db.flush()
+    except Exception:
+        # Not around the commit: a commit that reports an error may still have
+        # recorded the row, and the row needs its files.
+        project_image_service.delete_from_storage(s3_key)
+        if thumbnail_s3_key:
+            project_image_service.delete_from_storage(thumbnail_s3_key)
+        raise
     await db.commit()
     await db.refresh(project_image)
+
+    # Built before the usage is tracked: a failure there expires the row.
+    response = ProjectImageUploadResponse(
+        image_id=image_id,
+        s3_key=s3_key,
+        presigned_url=project_image_service.generate_presigned_url(s3_key),
+        size=file_size,
+        content_type=content_type,
+        created_at=project_image.created_at,
+        status="completed",
+    )
 
     await project_image_service.track_upload(
         db=db,
@@ -149,7 +171,7 @@ async def upload_image(
         metadata={"image_id": str(image_id)},
     )
 
-    return project_image_service.build_image_response(project_image)
+    return response
 
 
 @router.post("/{project_id}/images/extract")
@@ -204,22 +226,9 @@ async def extract_image_from_screenshot(
             detail=f"Failed to crop image: {str(e)}",
         )
 
-    # Generate thumbnail
-    thumbnail_s3_key: str | None = None
-    try:
-        thumbnail_bytes, _, _ = project_image_service.generate_thumbnail(cropped_img)
-        thumbnail_s3_key = f"thumbnails/{current_user.id}/{project_id}/{extract_data.screenshot_id}.webp"
-        project_image_service.upload_thumbnail(
-            thumbnail_data=thumbnail_bytes,
-            s3_key=thumbnail_s3_key,
-            metadata={"user_id": str(current_user.id), "project_id": project_id},
-        )
-    except Exception:
-        thumbnail_s3_key = None
-    cropped_img.close()
+    image_id = uuid.uuid4()
 
     # Upload cropped image
-    image_id = uuid.uuid4()
     s3_key = f"images/{current_user.id}/{project_id}/{image_id}.png"
     try:
         project_image_service.upload_image(
@@ -236,6 +245,20 @@ async def extract_image_from_screenshot(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to upload extracted image: {str(e)}",
         )
+
+    # Generate thumbnail
+    thumbnail_s3_key: str | None = None
+    try:
+        thumbnail_bytes, _, _ = project_image_service.generate_thumbnail(cropped_img)
+        thumbnail_s3_key = f"thumbnails/{current_user.id}/{project_id}/{image_id}.webp"
+        project_image_service.upload_thumbnail(
+            thumbnail_data=thumbnail_bytes,
+            s3_key=thumbnail_s3_key,
+            metadata={"user_id": str(current_user.id), "project_id": project_id},
+        )
+    except Exception:
+        thumbnail_s3_key = None
+    cropped_img.close()
 
     # Create database record
     project_image = ProjectImage(
@@ -257,6 +280,9 @@ async def extract_image_from_screenshot(
     await db.commit()
     await db.refresh(project_image)
 
+    # Built before the usage is tracked: a failure there expires the row.
+    response = project_image_service.build_image_response(project_image)
+
     await project_image_service.track_upload(
         db=db,
         user_id=current_user.id,
@@ -266,7 +292,7 @@ async def extract_image_from_screenshot(
         metadata={"image_id": str(image_id)},
     )
 
-    return project_image_service.build_image_response(project_image)
+    return response
 
 
 @router.get("/{project_id}/images")
@@ -380,11 +406,17 @@ async def delete_image(
     if not image:
         raise not_found_error("Image", "image")
 
-    project_image_service.delete_from_storage(image.s3_key)
+    # Without the row nothing names the file, so a failed delete keeps both.
+    if not project_image_service.delete_from_storage(image.s3_key):
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="The image could not be deleted from storage. Try again.",
+        )
     if image.thumbnail_s3_key:
         project_image_service.delete_from_storage(image.thumbnail_s3_key)
 
-    await project_image_service.delete_storage_record(db, image.s3_key, current_user.id)
+    # The usage row belongs to the uploader, who need not be the caller.
+    await project_image_service.delete_storage_record(db, image.s3_key, image.user_id)
     await project_image_repository.delete_image(db, image)
 
 
@@ -415,12 +447,15 @@ async def batch_delete_images(
                 errors.append(f"Image {image_id} not found")
                 continue
 
-            project_image_service.delete_from_storage(image.s3_key)
+            if not project_image_service.delete_from_storage(image.s3_key):
+                failed_ids.append(image_id)
+                errors.append(f"Image {image_id} could not be deleted from storage")
+                continue
             if image.thumbnail_s3_key:
                 project_image_service.delete_from_storage(image.thumbnail_s3_key)
 
             await project_image_service.delete_storage_record(
-                db, image.s3_key, current_user.id
+                db, image.s3_key, image.user_id
             )
             await db.delete(image)
             deleted_count += 1

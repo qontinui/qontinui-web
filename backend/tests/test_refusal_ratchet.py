@@ -110,7 +110,12 @@ from pathlib import Path
 #: ``refusal_error``, which does not change it.
 #: Lowered for the unreadable Cognito key set on the identity-link route, which now
 #: answers a typed, retryable refusal.
-BASELINE = 723
+#: 721 (from 723), plan 2026-12-26-a-project-image-upload-is-answered-by-a-
+#: handler-that-never-records-the-image Phases 1 and 2: the four bare
+#: refusals of the deleted ``endpoints/images.py`` left with it, and two came in
+#: (a storage delete that fails, in ``endpoints/project_images.py`` and
+#: ``endpoints/project_screenshots.py``). A deletion, not a conversion.
+BASELINE = 721
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 

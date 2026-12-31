@@ -63,13 +63,6 @@
     "kind": "no-path"
   },
   {
-    "file": "lib/api-client.ts",
-    "method": "GET",
-    "path": "/api/v1/projects/{param}/images/{param}/url",
-    "reason": "dead",
-    "kind": "verb"
-  },
-  {
     "file": "lib/api/snapshots.ts",
     "method": "POST",
     "path": "/api/v1/snapshots/import",
