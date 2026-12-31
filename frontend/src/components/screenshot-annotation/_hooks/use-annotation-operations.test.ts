@@ -33,6 +33,9 @@ vi.mock("@/hooks/useRunnerMonitors", () => ({
   useRunnerMonitors: () => runner,
 }));
 
+const toast = vi.hoisted(() => ({ warning: vi.fn() }));
+vi.mock("sonner", () => ({ toast }));
+
 import { useAnnotationOperations } from "./use-annotation-operations";
 
 const STATE = "state-1";
@@ -169,6 +172,7 @@ async function editLocation(state: State, edited: ScreenshotLocation) {
 }
 
 beforeEach(() => {
+  toast.warning.mockClear();
   updateState.mockReset().mockResolvedValue(undefined);
   updateScreenshot.mockReset().mockResolvedValue(undefined);
   Object.assign(runner, { monitors: [], isRunnerConnected: false });
@@ -437,19 +441,46 @@ describe("an annotation on a screenshot of one monitor", () => {
       expect(saved()).toEqual([
         expect.objectContaining({ ...place, width: 30, height: 40 }),
       ]);
+      expect(toast.warning).not.toHaveBeenCalled();
     }
   );
 
-  it("does not save a search region that it cannot convert", async () => {
+  it("keeps the pixels of a search region that it cannot convert, and says so", async () => {
     const old = { id: "region-1", name: "Old", ...bounds, x: 7 };
     await save(stateOn([0], [old]), searchRegion(), searchRegion({ bounds }));
-    expect(saved()).toEqual([old]);
+    expect(saved()).toEqual([expect.objectContaining(bounds)]);
+    expect(toast.warning).toHaveBeenCalledExactlyOnceWith(
+      'Search region not converted: "Region" on "Image"',
+      expect.anything()
+    );
   });
 
-  it("does not save a search region on a monitor that its StateImage is not on", async () => {
+  it("says that a search region is on a monitor that its StateImage is not on", async () => {
     connect();
     await save(stateOn([0], []), searchRegion(), searchRegion({ bounds }));
-    expect(saved()).toEqual([]);
+    expect(saved()).toEqual([expect.objectContaining({ x: 1930, y: 120 })]);
+    expect(toast.warning).toHaveBeenCalledExactlyOnceWith(
+      'Search region on another display: "Region" on "Image"',
+      expect.anything()
+    );
+  });
+
+  it("leaves the monitors of a linked region as they are", async () => {
+    const linked = {
+      ...stateRegion,
+      monitors: [0],
+      referenceImageId: "image-2",
+    };
+    const annotation = { linkedStateObjectId: "image-2" };
+    await save(
+      stateWith({ regions: [linked] }),
+      annotatedRegion(annotation),
+      annotatedRegion({ ...annotation, name: "Renamed" })
+    );
+    expect(savedState().regions[0]).toMatchObject({
+      name: "Renamed",
+      monitors: [0],
+    });
   });
 
   it("stores the pixels of an uploaded file as they are", async () => {

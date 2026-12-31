@@ -163,9 +163,9 @@ export function useAnalysisPanelState() {
             shared: false,
             source: "pattern-optimization" as const,
             searchRegions,
-            // The regions are in the pixels of an uploaded screenshot of one
-            // monitor. Without a monitor they would be read as places on the
-            // whole desktop.
+            // The regions are in the pixels of an uploaded screenshot, taken to
+            // show the first monitor. Without a monitor they would be read as
+            // places on the whole desktop.
             monitors: [0],
           };
         });

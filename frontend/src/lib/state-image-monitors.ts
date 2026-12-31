@@ -101,7 +101,7 @@ export function reportRegionChanges(changes: RegionChanges): void {
 
   if (changes.converted > 0) {
     toast.success(
-      `${regions(changes.converted)} moved to the coordinates of the new display`,
+      `${regions(changes.converted)} converted to the new display setting`,
       { description: "The place on the desktop is the same as before." }
     );
   }
