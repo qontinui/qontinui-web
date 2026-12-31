@@ -1,0 +1,186 @@
+name: Data Revision Rehearsal
+
+# Rehearses the coord DATA revisions a pull request adds, before they meet
+# production: a generated world is built at the revision's base, the revision is
+# applied to it through alembic, and what it did is compared with what its effect
+# declaration said beforehand. The rehearsal is qworld's (qontinui-stack worlds/);
+# the logic of this workflow is scripts/ci/data_revision_rehearsal.py, whose header
+# says what counts as a data revision and what each reading does to the job.
+# Plan 2026-12-08-generated-worlds-rehearse-coord-data-changes-against-a-known-answer,
+# Phase 5.
+#
+# READ THIS BEFORE USING A RESULT:
+#   * `Data Revision Rehearsal` GREEN IS NOT EVIDENCE. A data revision nobody
+#     declared reads `Unverifiable` and is green: it says "not rehearsed", and
+#     coord holds a pull request on any failing check, required or not.
+#   * `Data Revision Rehearsed` SUCCESS is the evidence. It runs only when every
+#     data revision this pull request adds was rehearsed, reads Confirmed, counts
+#     as evidence, and rests on anchors github.com itself holds, and nothing else
+#     that differs from the default branch ran inside the rehearsal. Otherwise it is
+#     SKIPPED, which is not a pass.
+#   * That check stops accidents, NOT a forgery: this file and its script come from
+#     the pull request. Whoever counts it must first establish, outside the pull
+#     request, that the diff touches no workflow, no scripts/ci file and nothing
+#     else that runs in the rehearsal; the script's header says exactly what.
+#   * RED means the change did something else than declared, or the run gave no
+#     answer (UNKNOWN).
+#
+# NOT a required-check candidate, either of them: the workflow is path-filtered, so
+# on most pull requests neither context ever appears (migration-reversal.yml's
+# header has the history of that mistake).
+
+on:
+  pull_request:
+    paths:
+      - 'backend/alembic/versions/**'
+      # The harness itself (HARNESS_PATHS in the script): such a pull request
+      # rehearses a recorded case, and its result is not evidence.
+      - '.github/workflows/data-revision-rehearsal.yml'
+      - 'scripts/ci/_gate_lib.py'
+      - 'scripts/ci/check_coord_column_drops.py'
+      - 'scripts/ci/data_revision_rehearsal.py'
+
+# Literal slug, event in the key, and a per-run suffix for every re-run: the
+# reasons are in migration-reversal.yml's concurrency comment.
+concurrency:
+  group: data-revision-rehearsal-${{ github.event_name }}-${{ github.ref }}${{ !(github.event_name == 'pull_request' && github.run_attempt == 1) && format('-run-{0}-{1}', github.run_id, github.run_attempt) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
+
+permissions:
+  contents: read
+
+jobs:
+  detect:
+    name: Data Revision Detect
+    timeout-minutes: 10
+    # coord-pools: [self-hosted, Linux, X64, qontinui, ram-2g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON((vars.WEB_CI_LIGHT_LANE == 'self-hosted' && github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","Linux","X64","qontinui","ram-2g"]' || '"ubuntu-latest"') }}
+    outputs:
+      declared: ${{ steps.detect.outputs.declared }}
+      any_declared: ${{ steps.detect.outputs.any_declared }}
+      countable: ${{ steps.detect.outputs.countable }}
+    steps:
+      # The merge ref, with full history: the script, the base branch's tip and
+      # the pull request's head are all read from this one checkout.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out qontinui-stack main (the declarations)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: qontinui/qontinui-stack
+          ref: main
+          path: .rehearsal/qontinui-stack
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Classify the added revisions
+        id: detect
+        # Both are the branches' CURRENT tips, never the event's stale `base.sha`;
+        # an unresolved one is UNKNOWN and fails.
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          DEFAULT_REF: ${{ github.event.repository.default_branch }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          tip() {
+            git rev-parse --quiet --verify "refs/remotes/origin/$1^{commit}" && return
+            echo "::error::refs/remotes/origin/$1 does not resolve in this checkout, so which revisions this PR adds is UNKNOWN -- not passed." >&2
+            return 2
+          }
+          base=$(tip "$BASE_REF")
+          landed=$(tip "$DEFAULT_REF")
+          python -P scripts/ci/data_revision_rehearsal.py detect \
+            --repo . --stack .rehearsal/qontinui-stack --base "$base" \
+            --landed "$landed" --head "$HEAD_SHA"
+
+  rehearse:
+    name: Data Revision Rehearsal
+    needs: detect
+    if: needs.detect.outputs.any_declared == 'true'
+    # Hosted on purpose, never the self-hosted pools: the job builds and runs an
+    # image from the pull request's own tree, and it needs the runner image's
+    # psql 16, which qworld drives PostgreSQL through.
+    # coord-pools: [ubuntu-24.04]
+    runs-on: ubuntu-24.04
+    # Not yet measured: the image build, plus one whole-chain migration and one
+    # small one per scenario and mutant. Re-size it from the first green runs.
+    timeout-minutes: 90
+    outputs:
+      evidence: ${{ steps.rehearse.outputs.evidence }}
+    steps:
+      # `tools` runs this workflow's script, from the merge ref like the workflow
+      # file itself; `src/qontinui-web` is the change under rehearsal, at the
+      # pull request's head. The web and stack histories are full: the firewall
+      # orders the declaration and the change by when each first landed.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          path: tools
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: src/qontinui-web
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: qontinui/qontinui-stack
+          ref: main
+          path: src/qontinui-stack
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: qontinui/qontinui-schemas
+          ref: main
+          path: src/qontinui-schemas
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      # The migrator image is in no registry. This is the one production migrates
+      # with (qontinui-stack migrator/Dockerfile), holding this pull request's chain.
+      - name: Build the migrator image
+        timeout-minutes: 20
+        run: docker build -f src/qontinui-stack/migrator/Dockerfile -t qworld-migrator:pr src
+      - name: Rehearse
+        id: rehearse
+        env:
+          DECLARED: ${{ needs.detect.outputs.declared }}
+          # Read-only, for the host's landing log. qworld sends it to github.com
+          # alone, and the migrator container is handed only its DATABASE_URL.
+          QWORLD_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python -P tools/scripts/ci/data_revision_rehearsal.py rehearse \
+            --repo src/qontinui-web --stack src/qontinui-stack \
+            --declared "$DECLARED" --migrator-image qworld-migrator:pr \
+            --records "$RUNNER_TEMP/rehearsal-records"
+      - name: Keep the records
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: rehearsal-records-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/rehearsal-records/
+          if-no-files-found: warn
+
+  rehearsed:
+    # The evidence signal: see the header. No `if: always()`, so that it is
+    # skipped, and never green, whenever a job above did not say so.
+    name: Data Revision Rehearsed
+    needs: [detect, rehearse]
+    if: needs.detect.outputs.countable == 'true' && needs.rehearse.outputs.evidence == 'true'
+    timeout-minutes: 5
+    # coord-pools: [ubuntu-latest]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Every data revision here was rehearsed and Confirmed as evidence
+        env:
+          DECLARED: ${{ needs.detect.outputs.declared }}
+        run: |
+          printf 'Rehearsed and Confirmed as evidence: %s\n' "$DECLARED"
