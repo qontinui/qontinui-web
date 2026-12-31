@@ -1,0 +1,715 @@
+{
+ "schema": "lane-resolution-packet/1",
+ "signed": [
+  "code-reviewer-lane-auto-13-2-r2",
+  "code-reviewer"
+ ],
+ "repo": "qontinui/qontinui-web",
+ "onto": "9703f2e757dbf662d7514ca1182f397e8d0dc533",
+ "head": "2b95fb2a0838da772ad9879fffc71d990561ada0",
+ "released_head": "805cf7cc4d43cbc72f16d2cd994294b05146ad6b",
+ "commits": [
+  {
+   "released": "eb4313199a6dd92e12fa3411d120dacd94bcede7",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "resolved": "fd0aea3db2a881eed1f19724933ca775b3670923"
+  },
+  {
+   "released": "28bfc7edbbc3287819652a52e941a33515ba1260",
+   "stem": "2026-12-30-repair-web-pr-2833",
+   "resolved": "94f7f37891ae79bac7ae2d9ce2764087b5938d71"
+  },
+  {
+   "released": "32277e9d78738e98e4e75e2f2067a7d720575090",
+   "stem": "2026-12-27-plan-library-candidates-reads-unavailable-when-one-coord-page-passes-five-seconds",
+   "resolved": "74ef147d5a4c45c513eb91979721e3114d7d6bea"
+  },
+  {
+   "released": "805cf7cc4d43cbc72f16d2cd994294b05146ad6b",
+   "stem": "2026-12-31-repair-web-pr-2830",
+   "resolved": "2b95fb2a0838da772ad9879fffc71d990561ada0"
+  }
+ ],
+ "tools_commit": "unknown",
+ "markers": [],
+ "generated": {},
+ "read_beside": {},
+ "not_regenerated": [],
+ "items": [
+  {
+   "id": "4db712152bed115f",
+   "kind": "outside",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "fd041086c4c8a44f",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "a0583425bba35ea6",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "35e006dd7889abeb",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "df0695565f62553b",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "00acef9fde3ec3a1",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "abe14dee1006bec3",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "c145bd0e8bcc6ad4",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "364df213ee452811",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "96f53b57bfce80d4",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "d2a36b00013a35a6",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "c2644b09f01fbc95",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "a284d8838b004c70",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "b2735c347d62878f",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "79b7564fcb9726c2",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "1973ee51055071b1",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "8ea855ec83cea666",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "f3de9f6717b3521b",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "46a960b5689e859f",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "72f719c9de745983",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "db1773ea057fa90d",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "0e18528aacca04ae",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "bc464359a24e37ed",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "ffd63cc479165c3e",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "507771e2c8499979",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "a444daedbd248a34",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "1bb4e4a282382a91",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "0eae99f96b8f2287",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "c3c0616e03a92db1",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "3f37e4e4cdd4b090",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "0ccdde42ea789ccb",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "38bf5588dadb455a",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "8780db86ebf225bf",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "0a273594919048e7",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "00c4507a899f654e",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "736709da03745513",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "132eeaa76f3cffed",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "a30b21a573420c8d",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "5628eb67bc3ddeea",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "758deed627e2b30b",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "7ad456b959189242",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "038d87b2b60d0610",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "c4d2a0c97f34403f",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "4773c2d26328fc22",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "2f0878f657c0a3ab",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "b421d9b4370d4e30",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "8e2caa56775c480d",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "9984610b5acced49",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "a10d6d90081f8428",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "52e48347d89abd11",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "d8025fae384c6315",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "bda42c0db8ea8d07",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "195e13623eae74e6",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "6b951d43a81db27f",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "89c5b6839aea768d",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "70490785a92a7471",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "5a924dc6b99690ef",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "fe605f17b56ff4f6",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "path": "backend/tests/shard-durations.json",
+   "commit": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "state": "accepted",
+   "test": "backend/tests/test_pytest_shard_split.py (the map loads, is in canonical form and covers the suite); which run's seconds are used is noticed only by the CI job `Run Tests shard headroom` (scripts/ci/shard_headroom.py)"
+  },
+  {
+   "id": "aa73a053a944774d",
+   "kind": "outside",
+   "stem": "2026-12-30-repair-web-pr-2833",
+   "path": "backend/tests/test_ws_auth_failure.py",
+   "commit": "94f7f37891ae79bac7ae2d9ce2764087b5938d71",
+   "state": "accepted",
+   "test": "backend/tests/test_ws_auth_failure.py (import at collection)"
+  },
+  {
+   "id": "532d8f3b8d16792c",
+   "kind": "outside",
+   "stem": "2026-12-30-repair-web-pr-2833",
+   "path": "backend/tests/test_ws_auth_failure.py",
+   "commit": "94f7f37891ae79bac7ae2d9ce2764087b5938d71",
+   "state": "accepted",
+   "test": "backend/tests/test_ws_auth_failure.py (import at collection)"
+  },
+  {
+   "id": "9cee9d5e3e0afa74",
+   "kind": "outside",
+   "stem": "2026-12-30-repair-web-pr-2833",
+   "path": "backend/tests/test_ws_auth_failure.py",
+   "commit": "94f7f37891ae79bac7ae2d9ce2764087b5938d71",
+   "state": "accepted",
+   "test": "backend/tests/test_ws_auth_failure.py::test_a_refused_token_closes_as_failed_authentication[base-handler]"
+  },
+  {
+   "id": "2101234828bcecf2",
+   "kind": "outside",
+   "stem": "2026-12-30-repair-web-pr-2833",
+   "path": "backend/tests/test_ws_auth_failure.py",
+   "commit": "94f7f37891ae79bac7ae2d9ce2764087b5938d71",
+   "state": "accepted",
+   "test": "backend/tests/test_ws_auth_failure.py::test_a_refused_token_closes_as_failed_authentication[base-handler]"
+  },
+  {
+   "id": "969ba883ed06ebf0",
+   "kind": "outside",
+   "stem": "2026-12-30-repair-web-pr-2833",
+   "path": "backend/tests/test_ws_auth_failure.py",
+   "commit": "94f7f37891ae79bac7ae2d9ce2764087b5938d71",
+   "state": "accepted",
+   "test": "backend/tests/test_ws_auth_failure.py::test_an_unchecked_token_closes_as_a_temporary_failure[base-handler-provisioning-503]"
+  },
+  {
+   "id": "c33ae13ee0a716d8",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-pr-2833",
+   "path": "frontend/docs/architecture/collaboration-architecture.md",
+   "commit": "94f7f37891ae79bac7ae2d9ce2764087b5938d71",
+   "state": "accepted",
+   "test": "none: no test reads this document; a search of the tree finds no link to it"
+  },
+  {
+   "id": "31ea3c7b1926ee3c",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-pr-2833",
+   "path": "frontend/public/docs/architecture/collaboration-architecture.md",
+   "commit": "94f7f37891ae79bac7ae2d9ce2764087b5938d71",
+   "state": "accepted",
+   "test": "none: no test reads this document; the path is absent on both sides"
+  },
+  {
+   "id": "3171f4dd59249d4d",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-pr-2833",
+   "path": "frontend/src/components/extraction/CollaboratorCursors.tsx",
+   "commit": "94f7f37891ae79bac7ae2d9ce2764087b5938d71",
+   "state": "accepted",
+   "test": "none: no unit test covers a deleted file; `pnpm type-check` (tsconfig.typecheck.json) would fail on a kept copy or on an importer"
+  },
+  {
+   "id": "dc3b6545a312e830",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-pr-2833",
+   "path": "frontend/src/contexts/collaboration-context.tsx",
+   "commit": "94f7f37891ae79bac7ae2d9ce2764087b5938d71",
+   "state": "accepted",
+   "test": "none: no unit test covers a deleted file; `pnpm type-check` (tsconfig.typecheck.json) would fail on a kept copy or on an importer"
+  },
+  {
+   "id": "8dcd5559664db915",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-pr-2833",
+   "path": "frontend/src/contexts/collaboration/ActivityContext.tsx",
+   "commit": "94f7f37891ae79bac7ae2d9ce2764087b5938d71",
+   "state": "accepted",
+   "test": "none: no unit test covers a deleted file; `pnpm type-check` (tsconfig.typecheck.json) would fail on a kept copy or on an importer"
+  },
+  {
+   "id": "591d1d433e514eaf",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-pr-2833",
+   "path": "frontend/src/contexts/collaboration/CollaborationProvider.tsx",
+   "commit": "94f7f37891ae79bac7ae2d9ce2764087b5938d71",
+   "state": "accepted",
+   "test": "none: no unit test covers a deleted file; `pnpm type-check` (tsconfig.typecheck.json) would fail on a kept copy or on an importer"
+  },
+  {
+   "id": "45a99111bc3c2151",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-pr-2833",
+   "path": "frontend/src/contexts/collaboration/CommentsContext.tsx",
+   "commit": "94f7f37891ae79bac7ae2d9ce2764087b5938d71",
+   "state": "accepted",
+   "test": "none: no unit test covers a deleted file; `pnpm type-check` (tsconfig.typecheck.json) would fail on a kept copy or on an importer"
+  },
+  {
+   "id": "ce263aa5c1c8b405",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-pr-2833",
+   "path": "frontend/src/contexts/collaboration/EditLockContext.tsx",
+   "commit": "94f7f37891ae79bac7ae2d9ce2764087b5938d71",
+   "state": "accepted",
+   "test": "none: no unit test covers a deleted file; `pnpm type-check` (tsconfig.typecheck.json) would fail on a kept copy or on an importer"
+  },
+  {
+   "id": "595564f63228ac9b",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-pr-2833",
+   "path": "frontend/src/contexts/collaboration/OrganizationContext.tsx",
+   "commit": "94f7f37891ae79bac7ae2d9ce2764087b5938d71",
+   "state": "accepted",
+   "test": "none: no unit test covers a deleted file; `pnpm type-check` (tsconfig.typecheck.json) would fail on a kept copy or on an importer"
+  },
+  {
+   "id": "6d2ebe2f22ea40d4",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-pr-2833",
+   "path": "frontend/src/contexts/collaboration/PermissionsContext.tsx",
+   "commit": "94f7f37891ae79bac7ae2d9ce2764087b5938d71",
+   "state": "accepted",
+   "test": "none: no unit test covers a deleted file; `pnpm type-check` (tsconfig.typecheck.json) would fail on a kept copy or on an importer"
+  },
+  {
+   "id": "c189db46a5a907e0",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-pr-2833",
+   "path": "frontend/src/contexts/collaboration/PresenceContext.tsx",
+   "commit": "94f7f37891ae79bac7ae2d9ce2764087b5938d71",
+   "state": "accepted",
+   "test": "none: no unit test covers a deleted file; `pnpm type-check` (tsconfig.typecheck.json) would fail on a kept copy or on an importer"
+  },
+  {
+   "id": "1d1360120f939e1f",
+   "kind": "conflict",
+   "stem": "2026-12-30-repair-web-pr-2833",
+   "path": "frontend/src/contexts/collaboration/WebSocketContext.tsx",
+   "commit": "94f7f37891ae79bac7ae2d9ce2764087b5938d71",
+   "state": "accepted",
+   "test": "none: no unit test covers a deleted file; `pnpm type-check` (tsconfig.typecheck.json) would fail on a kept copy or on an importer"
+  }
+ ]
+}
