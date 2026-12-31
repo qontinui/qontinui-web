@@ -889,9 +889,10 @@ describe("unsaved work that cannot be read", () => {
 
   it("the server's version opens when asked for, and the storage is left alone", async () => {
     const page = await newPage();
-    // Its rows were this page's to write, before the damage.
+    // Its rows are this page's to write, until the damage.
     await page.load(PROJECT_A);
-    await page.load(PROJECT_B);
+    server.projects.delete(PROJECT_B);
+    expect(await page.load(PROJECT_B)).toBe(false);
     leaveCopy({ baseVersion: 3 });
     const before = onDisk();
     h.disk.readable = false;
