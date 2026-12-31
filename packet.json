@@ -1,0 +1,264 @@
+{
+ "schema": "lane-resolution-packet/1",
+ "signed": [
+  "",
+  ""
+ ],
+ "repo": "qontinui/qontinui-web",
+ "onto": "52840bda24ba512c12d0a07e8bbb2b6dddd360b3",
+ "head": "97833823c78aa1e77eae57692a34b938cf311c21",
+ "released_head": "e83b943ee7ee90f41e7f87b452e10290a48d5c91",
+ "commits": [
+  {
+   "released": "f4681251ab00c55c52f4e8dec7a55a9dbafa2e61",
+   "stem": "2026-12-26-mouse-actions-resolve-state-and-text-targets",
+   "resolved": "ee0a9226745fb69e98b4d4885b0ab076d7a96f05"
+  },
+  {
+   "released": "e17424479402cce205f60642367176464bb9d858",
+   "stem": "2026-12-26-followup-qontinui-web-backend-tests-on-windows",
+   "resolved": "0932ce084fbe2fa6ea565f90769f97d802c2b233"
+  },
+  {
+   "released": "ce0d928d63510eea613ecbd5ea0da89b6e8ade48",
+   "stem": "2026-12-26-followup-qontinui-web-backend-tests-on-windows",
+   "resolved": "846e90f101f10a67994eded1789299b69ba3cfb7"
+  },
+  {
+   "released": "3c7061eebbaef9ee49360f91f9356fde0574a5d1",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "36831f858363e7762304e5be7f982fe20a9f2082"
+  },
+  {
+   "released": "44847aa1602daef82cf9a2f63199144b981876b3",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "48f90da7e9543755ffb96a42b734b99c2aa9f7c4"
+  },
+  {
+   "released": "f93a7e59c84a91f9e39ead53a8752e7406e43d94",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "31d2dd1e3c287229ed82cb44bb9a90c2baee150f"
+  },
+  {
+   "released": "78e3f85cdf876add9728e81fb052388ab6a73137",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "b71c05ea01a43731ad5eaae00c3b4137a4541f2f"
+  },
+  {
+   "released": "6dc2bb9eddd97c3437f16a8eded6a226c8caf1aa",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "28e29a86f5ec8f67edf7a70ef48c29b250ed84e3"
+  },
+  {
+   "released": "9dc0e54de11f4e9578bbb61daa26d0289b925531",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "5cc9eb13878af57803f676b08a19b1e5761bf137"
+  },
+  {
+   "released": "bf81f13e2887b2e747dfe9ab51a58f4e5205763d",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "d87d6f91fe0449441362416a17c3d35eda24f39f"
+  },
+  {
+   "released": "0f13ce54867a783fcead800acbd64703577ff6fc",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "a843a7574c18bd9c78d846de43f5d3992bde6636"
+  },
+  {
+   "released": "886afcf52088ed234abdef22e324c5bff3da2c94",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "5b5cc7b95c999537f3cd587fdf4dec16abf6819f"
+  },
+  {
+   "released": "38f460a951961a2a22c2ba151e79e5c2e4a934f8",
+   "stem": "2026-12-27-the-remaining-qontinui-library-code-that-reports-work-it-did-not-do",
+   "resolved": "ee84ba618344ec7512c6f53f9636c3629dd968f9"
+  },
+  {
+   "released": "3fff076b5b3608632f2eabe157bd9966a00e17b6",
+   "stem": "2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers",
+   "resolved": "75106984e3cb8ba6b1c3cb50d23aad296181caf4"
+  },
+  {
+   "released": "a73b46690de4fae9f5c53a29283b746785b62a6a",
+   "stem": "2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers",
+   "resolved": "17f4678f7fa2fb9761a354b9df9f8f6ee8a6d3a6"
+  },
+  {
+   "released": "243b21b1c65926a74231075f9911ab62007da0b2",
+   "stem": "2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers",
+   "resolved": "64fc0b2e9e7d28cdb11ef817a84e32bdca3e299a"
+  },
+  {
+   "released": "53e4ce62da09df7cc54e026b0f9bd4c3cc429b85",
+   "stem": "2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers",
+   "resolved": "cc3678cb8e2745c39886da5762f715249e7fefca"
+  },
+  {
+   "released": "a94708c04df254ff06e6b376f0ea6bef68e7b231",
+   "stem": "2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers",
+   "resolved": "228469665e09c20912f2b6085f5d115bfc803eb6"
+  },
+  {
+   "released": "4e1949d7a7d2440c4335610c08af4e06faec625a",
+   "stem": "2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers",
+   "resolved": "96f85164caf91094da690d56a4c1c348eac06c81"
+  },
+  {
+   "released": "3dedc6c95d2e6b2862caa0c33315cc83fea113fc",
+   "stem": "2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers",
+   "resolved": "ee4ff9e836c30a933c6e73e2aaa3116b5786e383"
+  },
+  {
+   "released": "47ceefd4028d1817638a680d51ca30e8c5746cf2",
+   "stem": "2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers",
+   "resolved": "66f2471d65743ca6d19e5c4722ffeafcb149ea4f"
+  },
+  {
+   "released": "329a1727595f3e9c974ff34752ed4f551e51f6ab",
+   "stem": "2026-12-27-devops-a-slow-web-start-rolls-back-the-deploy-and-takes-the-api-down",
+   "resolved": "c54eae977b95cbb5d20f6acf62d5ea0c7191ecd8"
+  },
+  {
+   "released": "24c36b3774a43dfac4ac23c5a54d42946f6fa7f9",
+   "stem": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+   "resolved": "9bbdaf2de2c29b475f3f821c98eabf928482f553"
+  },
+  {
+   "released": "acb736bf7f569112889588431658ddaba28e7791",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "043069dcdd7fd9a24abe988ad57f8ab0f224745e"
+  },
+  {
+   "released": "e1da596ff66efbe501505b0245171bc5c57e7747",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "eef05a4d7ac074e286a70863912fe0788a9c708f"
+  },
+  {
+   "released": "9ea03c14e9c33cadf5b85a610c086926248a29a0",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "6c3c7ab99d61e0fdbca45ea7f51c1b9f1881e5ef"
+  },
+  {
+   "released": "0d1a6a58ceeee3cdaa45b380e47c8d6400e9168a",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "840c399dc997c692007554bed9c5f6c8f202e063"
+  },
+  {
+   "released": "d9d0826824bdceea753c66e57ba1ce7b9e93c0a8",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "78af5e62902f65feb256bec9e5240af2cd9573fd"
+  },
+  {
+   "released": "f6e1fcf340b1203259a9ff2a926ffce9f9526037",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "05f9ba085eeb9814f2ddf29527dd97cd2a678b7c"
+  },
+  {
+   "released": "2e6b5519b06653d6a29bca0e87f45b571aa06546",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "b2420d7ad62d9dbd2e953f0aa7cc41911a2ec9e0"
+  },
+  {
+   "released": "8ec396ee211f122a060ec7f6f07abcb4531e6265",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "54b9878240bf9a3b059ba949c652f21ea802247c"
+  },
+  {
+   "released": "8e62e90a0607291f0fe8174ed3ed7ab3d2dbd952",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "7809ae19765be119008291675107c19843d881cb"
+  },
+  {
+   "released": "a4906f1f90756e3318129c87442895fd7f51bca3",
+   "stem": "2026-12-30-followup-qontinui-web-corrected-edge",
+   "resolved": "1abe169818ef6ab97164d1c50b61f49869604508"
+  },
+  {
+   "released": "b4b244e82befb5b593fea61f865721582bbe78df",
+   "stem": "2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail",
+   "resolved": "8e5242982bce0eeb87ab5b073cfa597e20193eaf"
+  },
+  {
+   "released": "2656b15ecc19ec643051b5ac12bd4c9bee6e08e4",
+   "stem": "2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail",
+   "resolved": "b4dac83151a4f6fd784c2e608145fe620254fc0e"
+  },
+  {
+   "released": "2bed30fabf43c424720ce63c8245c0586c7ea276",
+   "stem": "2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail",
+   "resolved": "dc9a3ed043fbed204f5d4584eeddbd6d32248dd1"
+  },
+  {
+   "released": "e3eda280c93636ca43ee0d56222887139aac1b9b",
+   "stem": "2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail",
+   "resolved": "98512c93cc7bcb421e77de78584e3d79b2c6b9ee"
+  },
+  {
+   "released": "dfc950017e5dfcbe42ab9a4f083027f3b9403211",
+   "stem": "2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail",
+   "resolved": "51030680864461dd7f979b462f40c2adc73238a4"
+  },
+  {
+   "released": "22c0427a3c9b2b2e9a558aef30dde12cbf9af95f",
+   "stem": "2026-12-08-web-error-envelope-labels-unmapped-4xx-as-internal-server-error",
+   "resolved": "c9337a7ea9813a8190d86dde257f3ceee70a9197"
+  },
+  {
+   "released": "e1b60ae576ead5ae1f9386beddffde751dd919f1",
+   "stem": "2026-12-08-an-agent-cannot-publish-a-tenants-build-record",
+   "resolved": "0bd1c528c7795452006a561b59e4e89ad65e7c6a"
+  },
+  {
+   "released": "802b08da821fc8fdb876e50e9f6cbad45a84a24c",
+   "stem": "2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail",
+   "resolved": "03decb5043192d6bdc9e20429925a77b9d0da77d"
+  },
+  {
+   "released": "e83b943ee7ee90f41e7f87b452e10290a48d5c91",
+   "stem": "2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail",
+   "resolved": "97833823c78aa1e77eae57692a34b938cf311c21"
+  }
+ ],
+ "tools_commit": "unknown",
+ "markers": [],
+ "generated": {},
+ "read_beside": {},
+ "not_regenerated": [],
+ "items": [
+  {
+   "id": "e11db986e0efeb93",
+   "kind": "conflict",
+   "stem": "2026-12-27-devops-a-slow-web-start-rolls-back-the-deploy-and-takes-the-api-down",
+   "path": ".github/workflows/deploy-web.yml",
+   "released_commit": "329a1727595f3e9c974ff34752ed4f551e51f6ab",
+   "resolved_commit": "c54eae977b95cbb5d20f6acf62d5ea0c7191ecd8",
+   "line": 130,
+   "above": "      cancel-in-progress: false\n    # Worst case, minutes: web build ~15 (uncached, loaded host) + migrator ~5\n    # + deploy.sh's host-wide lock wait 15 + migration ~15 (an estimate;\n",
+   "below": "    environment: production\n    permissions:\n      # actions/checkout only; no OIDC, this path holds no cloud credential.\n",
+   "before": "    # deploy.sh does not cap it) + health 6 and rollback health 6 + served-sha\n    # check 3 = ~65. A timeout or cancel does not stop deploy.sh (it runs on\n    # as root and rolls back by itself); the last step names its logs.\n    timeout-minutes: 75\n    # Gated (`?`): the qontinui-prod-deploy runner is registered by qontinui-stack.\n    # coord-pools: ?[self-hosted, qontinui-prod-deploy]\n    runs-on: [self-hosted, qontinui-prod-deploy]\n",
+   "landed": "    # deploy.sh does not cap it) + health 6 and rollback health 6 + served-sha\n    # check 3 = ~65. A timeout or cancel does not stop deploy.sh (it runs on\n    # as root and rolls back by itself); the last step names its logs.\n    timeout-minutes: 75\n    # The qontinui-prod-deploy runner on Nilan (registered by qontinui-stack)\n    # carries every size class it has the memory for; this build declares ram-4g.\n    # coord-pools: [self-hosted, qontinui-prod-deploy, ram-4g]\n    runs-on: [self-hosted, qontinui-prod-deploy, ram-4g]\n",
+   "lane": "    # deploy.sh does not cap it) + the candidate container 6 + health 6 and\n    # rollback health 6 + served-sha check 3 = ~71. A timeout or cancel does not\n    # stop deploy.sh (it runs on as root and rolls back by itself); the last\n    # step names its logs.\n    timeout-minutes: 90\n    # Gated (`?`): the qontinui-prod-deploy runner is registered by qontinui-stack.\n    # coord-pools: ?[self-hosted, qontinui-prod-deploy]\n    runs-on: [self-hosted, qontinui-prod-deploy]\n",
+   "resolved": "    # deploy.sh does not cap it) + the candidate container 6 + health 6 and\n    # rollback health 6 + served-sha check 3 = ~71. A timeout or cancel does not\n    # stop deploy.sh (it runs on as root and rolls back by itself); the last\n    # step names its logs.\n    timeout-minutes: 90\n    # The qontinui-prod-deploy runner on Nilan (registered by qontinui-stack)\n    # carries every size class it has the memory for; this build declares ram-4g.\n    # coord-pools: [self-hosted, qontinui-prod-deploy, ram-4g]\n    runs-on: [self-hosted, qontinui-prod-deploy, ram-4g]\n",
+   "other_side": [
+    {
+     "commit": "52840bda24ba512c12d0a07e8bbb2b6dddd360b3",
+     "subject": "fix: the web deploy job declares its runner size class (ram-4g)",
+     "pull_request": null,
+     "plans": [
+      "2026-12-17-ccfg-scheduled-lints-ui-bridge-version-and-runner-size-class-red"
+     ],
+     "side": "landed"
+    }
+   ]
+  }
+ ],
+ "hints": {
+  "missing_lines": [],
+  "test_guard": {
+   "state": "unknown",
+   "why": "guard_test_weakening.py is not there",
+   "hits": []
+  }
+ }
+}

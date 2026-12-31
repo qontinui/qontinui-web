@@ -1,23 +1,15 @@
 {
  "schema": "lane-resolution-answers/1",
- "reviewer": "code-reviewer-789bbffd",
- "arm": "code-reviewer",
+ "reviewer": "",
+ "arm": "",
  "answers": {
-  "435f5d5852d255e2": {
-   "verdict": "accept",
-   "landed_needs": "The page must name 7 days after the close as the upper limit for the live transcript rows, because coord now sweeps them as soon as they are archived.",
-   "lane_needs": "The session's heading must be able to shrink so that a long name stays inside its pane (min-w-0 on the h2); in this paragraph the lane only re-wrapped the lines with the formatter and changed no word.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "none: no test renders SessionArtifactDetail (frontend/src/app/(app)/sessions/sessions-routes.test.tsx mocks the whole module), and the wording test 'says how long the warm rows last' in frontend/src/components/sessions/transcriptStores.test.ts reads another text"
-  },
-  "9aa5dfa639a3f137": {
-   "verdict": "accept",
-   "landed_needs": "The exact count must drop by the two refusals that two landed fixes took out of the detector's sight (code_packages.py 14 to 13, identities.py 17 to 16), with the notes that say why and that the first of them is not a conversion.",
-   "lane_needs": "The exact count must also drop by the ten refusals that left when the lane deleted backend/app/api/v1/endpoints/scheduler.py without lowering the number, which had turned the test red.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "backend/tests/test_refusal_ratchet.py::test_bare_refusal_count_matches_baseline"
+  "e11db986e0efeb93": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
   }
  }
 }
