@@ -2,7 +2,7 @@
 Repository for action execution database operations.
 
 Handles query logic for action executions, encapsulating database access
-and providing reusable methods for listing, filtering, and batch operations.
+and providing reusable methods for listing and filtering.
 """
 
 from uuid import UUID
