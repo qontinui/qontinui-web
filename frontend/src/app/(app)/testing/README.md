@@ -28,6 +28,7 @@ frontend/src/
 │   ├── utils.tsx                   # How a run and an automation are judged
 │   ├── TestRunDetails.tsx          # Detailed view of a test run
 │   ├── StillGoing.tsx              # Until when a run that is going was read
+│   ├── automation-choice.ts        # How an automation is named, chosen and asked for
 │   ├── ComparisonSelector.tsx      # Chooses an automation and two of its runs
 │   ├── TestRunComparison.tsx       # What the later of two runs broke
 │   ├── RunOutcome.tsx              # How the steps ended, and why the run broke
@@ -37,6 +38,7 @@ frontend/src/
 │   ├── StepMark.tsx                # The mark of one step's outcome
 │   ├── DeficiencyList.tsx          # Filterable list of deficiencies
 │   ├── DeficiencyCard.tsx          # Expandable deficiency card
+│   ├── WhoseDeficiencies.tsx       # Whether they are those of a project or of one run
 │   └── StateGraphVisualization.tsx # The states a run went through
 ├── hooks/
 │   └── useTesting.ts               # React Query hooks for testing data
@@ -54,15 +56,15 @@ frontend/src/
 
 - **One sentence**: "2 of 7 automations need you.", with those that have not run for longer than usual
 - **One row for each automation**: how its last run ended and why, and its last ten runs as marks
-- **Steps that fail**: in how many of the last ten runs, when last, and with which error
+- **Steps that fail**: in how many of the last ten runs or of those that reached the step, when last, and with which error; at most 50
 - **Left open**: reads itself again every 30 seconds while a run is going, otherwise every five minutes
 
-A run did its job when it ended as completed and none of its steps failed. `runVerdict`, `isLate` and `isUnused` in `components/testing/utils.tsx` hold the rules.
+A run did its job when it ended as completed and none of its steps failed. `runVerdict`, `isLate` and `isUnused` in `components/testing/utils.tsx` hold the rules. What is usual comes from the last ten runs, and from the long pauses of two weeks for the weekdays on which an automation rests.
 
 ### All runs
 
 - Every run of every type, newest first, with its status, "1 failed of 12" and the reason
-- Filters for automation, type and status
+- Filters for automation, type and status; `automation-choice.ts` tells two automations with one name apart
 - Export of each run as JSON
 
 ### 2. Test Run Details
@@ -91,7 +93,8 @@ A run did its job when it ended as completed and none of its steps failed. `runV
 ### 4. Deficiency Management
 
 - **Filterable List**: Filter by severity, status, and search
-- **Status Updates**: Update deficiency status (open, in progress, resolved, won't fix)
+- **Status Updates**: Update deficiency status (open, in progress, resolved, won't fix); the page says when this takes a deficiency from the list
+- **One run**: `?run=` shows those of one run, with a link to all
 - **Detailed Cards**: Expandable cards with full information
 - **Reproduction Steps**: Step-by-step instructions
 - **Export**: Export all deficiencies the filters match, as CSV
@@ -190,7 +193,7 @@ Fetch what a test run says about itself: name, status, times, counts, coverage, 
 
 ### useTestRun(id: string)
 
-The run, its steps and its deficiencies for a page that follows a run while it is going.
+The run, its steps and its deficiencies for a page that follows a run while it is going. A list that is older than the first answer after the end is read again.
 
 ### useTestRunSteps(id: string)
 

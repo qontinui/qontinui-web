@@ -114,7 +114,14 @@ export interface TestRunSteps {
 
 export interface TestRunDetail
   extends TestRunOverview, Omit<TestRunSteps, "states_visited"> {
-  /** Counted from the steps: the API's own count leaves some failures out. */
+  /**
+   * Counted from the steps with `stepOutcome`, which leaves out a look for an
+   * image that found nothing. The page of a run with its export, the comparison
+   * and the state graph do so; what the API counts for the overview and the
+   * lists of runs has such looks as failed. Only the runner's old reporting code
+   * sends them. They are left out until Phase 7 of the plan
+   * 2026-12-29-the-runner-reports-how-an-automation-run-really-ended.
+   */
   failed_transitions: number;
   /** What the run recorded, or else the states its steps visited. */
   states_covered: number;
