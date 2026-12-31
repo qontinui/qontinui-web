@@ -1,5 +1,3 @@
-import React from "react";
-
 interface ExportSummaryProps {
   counts: {
     workflows: number;

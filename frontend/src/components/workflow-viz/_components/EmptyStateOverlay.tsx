@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { Eye, Layers } from "lucide-react";
 import type { CanvasMode, ActiveStateInfo } from "../ActiveStatesCanvas-types";
 

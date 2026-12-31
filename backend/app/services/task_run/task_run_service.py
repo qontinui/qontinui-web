@@ -206,26 +206,6 @@ class TaskRunService:
             ),
         )
 
-    async def get_task_run(
-        self,
-        db: AsyncSession,
-        task_run_id: UUID,
-    ) -> TaskRunResponse | None:
-        """
-        Get a task run by ID.
-
-        Args:
-            db: Database session
-            task_run_id: ID of the task run
-
-        Returns:
-            TaskRunResponse or None if not found
-        """
-        task_run = await self.task_run_repo.get_task_run_by_id(db, task_run_id)
-        if not task_run:
-            return None
-        return model_to_task_run_response(task_run)
-
     async def get_task_run_detail(
         self,
         db: AsyncSession,

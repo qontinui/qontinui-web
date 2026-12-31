@@ -1,4 +1,3 @@
-import React from "react";
 import { LayoutStyle } from "@/lib/workflow-layout/auto-layout";
 import type { LayoutOptions } from "@/services/layout-service";
 import { usePresetManager } from "./_hooks/use-preset-manager";

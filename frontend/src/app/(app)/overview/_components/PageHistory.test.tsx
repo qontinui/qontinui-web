@@ -1,4 +1,9 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+} from "@/components/overview/__fixtures__/renderInTeamView";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PageRecord } from "../_lib/pages";
 
@@ -117,7 +122,9 @@ describe("PageHistory", () => {
       await screen.findByText("Version 1 is restored, as version 3.")
     ).toBeTruthy();
     // Version 1, written on version 2 (the one on screen).
-    expect(api.revertPage).toHaveBeenCalledWith("p1", 1, 2);
+    expect(api.revertPage).toHaveBeenCalledWith("p1", 1, 2, {
+      pin: undefined,
+    });
     expect(onRestored).toHaveBeenCalledWith(
       expect.objectContaining({ version: 3 })
     );

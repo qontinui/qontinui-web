@@ -4,7 +4,6 @@
  * Inline input for creating a new subfolder within the tree.
  */
 
-import React from "react";
 import { FolderPlus } from "lucide-react";
 import { FolderTreeNode } from "../types";
 import { Input } from "../../ui/input";

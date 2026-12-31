@@ -4,6 +4,7 @@ from app.services.email.email_composers import (
     BetaWelcomeEmailComposer,
     FeedbackEmailComposer,
     MemberAddedNoticeComposer,
+    ProjectProposalNoticeComposer,
 )
 from app.services.email.email_template_service import EmailTemplateService
 from app.services.email.email_transport_service import EmailTransportService
@@ -14,4 +15,5 @@ __all__ = [
     "BetaWelcomeEmailComposer",
     "FeedbackEmailComposer",
     "MemberAddedNoticeComposer",
+    "ProjectProposalNoticeComposer",
 ]

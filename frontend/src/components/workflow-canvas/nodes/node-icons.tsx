@@ -5,7 +5,6 @@
  * Provides consistent sizing and styling across all node types.
  */
 
-import React from "react";
 import {
   MousePointer,
   MousePointerClick,

@@ -3,15 +3,15 @@
 import type { ReactNode } from "react";
 import { AlertTriangle, Lock } from "lucide-react";
 import { Provenance, usePresentationMode } from "@/components/presentation";
+import { useTwinWords } from "../_hooks/useTwinWords";
 import { failureTail, statusSuffix } from "../_lib/failure-text";
 import {
-  RESTRICTED_REASON,
   probeUnread,
   type ProbeAttempt,
   type ProbeRead,
 } from "../_lib/probe-read";
 import { upperFirst } from "../_lib/status-presentation";
-import { FIDELITY_SOURCE, probeFedContent } from "../_lib/twin-aspects";
+import { probeFedContent } from "../_lib/twin-aspects";
 import { UnknownBadge } from "./FidelityFigures";
 
 /**
@@ -69,6 +69,7 @@ export function UnknownReading({
  */
 export function TwinAccessRestricted({ probe }: { probe?: ProbeAttempt }) {
   const { presenting } = usePresentationMode();
+  const words = useTwinWords();
   const held =
     probe?.refreshFailed === true ? (
       <RestrictedHeldNotice probe={probe} presenting={presenting} />
@@ -78,7 +79,7 @@ export function TwinAccessRestricted({ probe }: { probe?: ProbeAttempt }) {
       <div className="space-y-4">
         {held}
         <UnknownReading
-          reason={RESTRICTED_REASON}
+          reason={words.probe.restricted}
           // Rendered INSTEAD of the view: nothing live is on screen.
           consequence="no live status is shown here"
           data-testid="digital-twin-access-restricted"
@@ -122,14 +123,15 @@ function RestrictedHeldNotice({
   probe: ProbeAttempt;
   presenting: boolean;
 }) {
+  const words = useTwinWords();
   return (
     <UnknownReading
-      reason={`coord's live probe's latest read failed${failureTail(probe.error, presenting)}`}
-      consequence="the notice below rests on its last answer, not a current reading"
+      reason={words.probe.latestFailed(failureTail(probe.error, presenting))}
+      consequence={words.probe.restrictedHeld}
       data-testid="digital-twin-access-restricted-held"
     >
       <Provenance
-        source={FIDELITY_SOURCE.probe}
+        source={words.sources.probe}
         asOf={probe.asOf}
         persistent
         data-testid="digital-twin-access-restricted-held-provenance"
@@ -151,22 +153,23 @@ export function SubspaceIndexNotice({
 }: {
   probe: ProbeAttempt & Pick<ProbeRead, "restricted">;
 }) {
-  const silence = probeUnread(probe);
+  const words = useTwinWords();
+  const silence = probeUnread(probe, words);
   const unread =
-    silence?.reason ?? (probe.restricted ? RESTRICTED_REASON : null);
+    silence?.reason ?? (probe.restricted ? words.probe.restricted : null);
   return (
     <>
       {unread !== null && (
         <UnknownReading
           reason={unread}
-          consequence="every live-probed part below is UNKNOWN; the other parts keep their own status"
+          consequence={words.probe.indexUnread}
           data-testid="digital-twin-index-unread"
         />
       )}
       {silence === null && probe.refreshFailed && (
         <UnknownReading
-          reason={`coord's live probe's latest read failed${statusSuffix(probe.error)}`}
-          consequence="the list below rests on its last answer, not a current reading"
+          reason={words.probe.latestFailed(statusSuffix(probe.error))}
+          consequence={words.probe.indexHeld}
           data-testid="digital-twin-index-held"
         />
       )}
@@ -207,14 +210,14 @@ function operatorText(
  */
 export function CoordUnreachableBanner({ probe }: { probe: ProbeAttempt }) {
   const { presenting } = usePresentationMode();
-  const silence = probeUnread(probe);
+  const words = useTwinWords();
+  const silence = probeUnread(probe, words);
   if (silence === null && !probe.refreshFailed) return null;
   if (presenting) {
     return (
       <UnknownReading
         reason={
-          silence?.reason ??
-          `coord's live probe could not be read${statusSuffix(probe.error)}`
+          silence?.reason ?? words.probe.unread(statusSuffix(probe.error))
         }
         consequence="the live statuses below are not a current reading"
         data-testid="digital-twin-coord-unreachable"
@@ -264,17 +267,18 @@ export function TwinMapHeldNotice({
 }: {
   probe: ProbeAttempt & Pick<ProbeRead, "rows" | "declared">;
 }) {
+  const words = useTwinWords();
   if (!probe.refreshFailed || probeUnread(probe) !== null) return null;
-  const content = probeFedContent(probe.rows, probe.declared);
+  const content = probeFedContent(probe.rows, probe.declared, words);
   if (content === null) return null;
   return (
     <UnknownReading
-      reason={`coord's live probe's latest read failed${statusSuffix(probe.error)}`}
-      consequence={`${content}, are its last answer, not a current reading`}
+      reason={words.probe.latestFailed(statusSuffix(probe.error))}
+      consequence={words.probe.mapHeld(content)}
       data-testid="digital-twin-map-probe-held"
     >
       <Provenance
-        source={FIDELITY_SOURCE.probe}
+        source={words.sources.probe}
         asOf={probe.asOf}
         persistent
         data-testid="digital-twin-map-probe-held-provenance"

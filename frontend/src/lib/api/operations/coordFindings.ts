@@ -17,6 +17,7 @@
  * than a 502, and nothing in the body is assumed present.
  */
 
+import type { HttpOptions } from "@/services/http-client";
 import { httpClient } from "@/services/service-factory";
 import { OPERATIONS_BASE, readJson } from "./base";
 
@@ -39,7 +40,8 @@ export interface FindingsQuery {
 
 /** `GET /coord/findings?limit=…` (handler `get_coord_findings`) — one list page. */
 export async function fetchCoordFindings(
-  query: FindingsQuery
+  query: FindingsQuery,
+  options: HttpOptions = {}
 ): Promise<unknown> {
   const qs = new URLSearchParams();
   qs.set("limit", String(query.limit));
@@ -50,7 +52,11 @@ export async function fetchCoordFindings(
     qs.set("triaged", String(query.triaged));
   if (query.cursor) qs.set("cursor", query.cursor);
   const url = `${OPERATIONS_BASE}/coord/findings?${qs.toString()}`;
-  const res = await httpClient.fetch(url, { method: "GET", idempotent: true });
+  const res = await httpClient.fetch(url, {
+    ...options,
+    method: "GET",
+    idempotent: true,
+  });
   return readJson<unknown>(res, `GET ${url}`);
 }
 

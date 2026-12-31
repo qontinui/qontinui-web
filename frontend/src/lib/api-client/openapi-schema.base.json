@@ -2749,6 +2749,56 @@
         "title": "AnalysisSettingsSchema",
         "type": "object"
       },
+      "AnalyticsSummary": {
+        "description": "What the user created in a period, and what they have in total.",
+        "properties": {
+          "images_uploaded": {
+            "description": "Images uploaded in the period",
+            "title": "Images Uploaded",
+            "type": "integer"
+          },
+          "period_days": {
+            "title": "Period Days",
+            "type": "integer"
+          },
+          "period_end": {
+            "format": "date-time",
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date-time",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "projects_created": {
+            "description": "Projects created in the period",
+            "title": "Projects Created",
+            "type": "integer"
+          },
+          "total_projects": {
+            "description": "Total number of projects owned",
+            "title": "Total Projects",
+            "type": "integer"
+          },
+          "total_storage_bytes": {
+            "description": "Total storage used, in bytes",
+            "title": "Total Storage Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "period_days",
+          "period_start",
+          "period_end",
+          "projects_created",
+          "images_uploaded",
+          "total_projects",
+          "total_storage_bytes"
+        ],
+        "title": "AnalyticsSummary",
+        "type": "object"
+      },
       "AnchoredTo": {
         "description": "One proactive-recall clause: ``{repo, path_glob}`` (Phase 5).\n\n``path_glob`` matches an anchor's ``path`` with ``*`` / ``?`` /\n``[...]`` glob syntax. ``repo`` is exact \u2014 it is what the GIN\ncontainment index narrows on before the glob is applied.",
         "properties": {
@@ -20392,8 +20442,9 @@
           "dispatch_role": {
             "enum": [
               "workhorse",
-              "bench",
-              "ci_node"
+              "testbed",
+              "ci_node",
+              "bench"
             ],
             "title": "Dispatch Role",
             "type": "string"
@@ -21013,6 +21064,134 @@
           "finding_id"
         ],
         "title": "EarlierVerdictRead",
+        "type": "object"
+      },
+      "EdgeChangedConcurrentlyBody": {
+        "additionalProperties": false,
+        "description": "Another writer changed the edge while the correction was being applied.",
+        "properties": {
+          "edge_id": {
+            "format": "uuid",
+            "title": "Edge Id",
+            "type": "string"
+          },
+          "error": {
+            "const": "edge_changed_concurrently",
+            "title": "Error",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "message",
+          "edge_id"
+        ],
+        "title": "EdgeChangedConcurrentlyBody",
+        "type": "object"
+      },
+      "EdgeCorrectionConflict": {
+        "description": "The body of a 409 from ``PUT /plan-library/edges/{edge_id}``.",
+        "properties": {
+          "detail": {
+            "discriminator": {
+              "mapping": {
+                "edge_changed_concurrently": "#/components/schemas/EdgeChangedConcurrentlyBody",
+                "edge_correction_conflict": "#/components/schemas/EdgeCorrectionConflictBody",
+                "edge_correction_refused": "#/components/schemas/EdgeCorrectionRefusedBody"
+              },
+              "propertyName": "error"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EdgeCorrectionConflictBody"
+              },
+              {
+                "$ref": "#/components/schemas/EdgeCorrectionRefusedBody"
+              },
+              {
+                "$ref": "#/components/schemas/EdgeChangedConcurrentlyBody"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "EdgeCorrectionConflict",
+        "type": "object"
+      },
+      "EdgeCorrectionConflictBody": {
+        "additionalProperties": false,
+        "description": "Another edge already records the corrected claim.",
+        "properties": {
+          "edge_id": {
+            "description": "The edge the correction named; unchanged.",
+            "format": "uuid",
+            "title": "Edge Id",
+            "type": "string"
+          },
+          "error": {
+            "const": "edge_correction_conflict",
+            "title": "Error",
+            "type": "string"
+          },
+          "existing_edge_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The edge that already records the claim; null when the database refused the write and no such edge could be named.",
+            "title": "Existing Edge Id"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "message",
+          "edge_id",
+          "existing_edge_id"
+        ],
+        "title": "EdgeCorrectionConflictBody",
+        "type": "object"
+      },
+      "EdgeCorrectionRefusedBody": {
+        "additionalProperties": false,
+        "description": "The edge's follow-up state cannot be held by the corrected claim.",
+        "properties": {
+          "edge_id": {
+            "format": "uuid",
+            "title": "Edge Id",
+            "type": "string"
+          },
+          "error": {
+            "const": "edge_correction_refused",
+            "title": "Error",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "message",
+          "edge_id"
+        ],
+        "title": "EdgeCorrectionRefusedBody",
         "type": "object"
       },
       "EditCommandHistoryResponse": {
@@ -33669,6 +33848,170 @@
         "title": "LaterReportNotice",
         "type": "object"
       },
+      "LatestRunnerRelease": {
+        "properties": {
+          "assets": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RunnerReleaseAsset"
+            },
+            "title": "Assets",
+            "type": "array"
+          },
+          "authenticode": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authenticode"
+          },
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "html_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Html Url"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "platforms": {
+            "default": [],
+            "items": {
+              "enum": [
+                "windows",
+                "macos",
+                "linux"
+              ],
+              "type": "string"
+            },
+            "title": "Platforms",
+            "type": "array"
+          },
+          "prerelease": {
+            "default": false,
+            "title": "Prerelease",
+            "type": "boolean"
+          },
+          "previous": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PreviousRunnerRelease"
+            },
+            "title": "Previous",
+            "type": "array"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "verification_pending",
+                  "github_unreachable",
+                  "no_verified_release",
+                  "verified_release_withdrawn",
+                  "no_version_bound_release",
+                  "high_water_unavailable",
+                  "verification_store_unavailable",
+                  "no_trusted_key",
+                  "asset_changed",
+                  "asset_recheck_failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "available",
+          "verified"
+        ],
+        "title": "LatestRunnerRelease",
+        "type": "object"
+      },
       "LearnedWorkflowResponse": {
         "description": "Schema for learned workflow response.",
         "properties": {
@@ -44483,6 +44826,46 @@
         "title": "PresignedUrlResponse",
         "type": "object"
       },
+      "PreviousRunnerRelease": {
+        "properties": {
+          "asset_name": {
+            "title": "Asset Name",
+            "type": "string"
+          },
+          "notes_url": {
+            "title": "Notes Url",
+            "type": "string"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "published_at",
+          "asset_name",
+          "sha256",
+          "notes_url"
+        ],
+        "title": "PreviousRunnerRelease",
+        "type": "object"
+      },
       "PriceTierRead": {
         "properties": {
           "id": {
@@ -45482,6 +45865,174 @@
           "total"
         ],
         "title": "ProjectPackagesResponse",
+        "type": "object"
+      },
+      "ProjectProposalCreate": {
+        "additionalProperties": false,
+        "description": "What the sign-up page sends. A key it does not name is refused.",
+        "properties": {
+          "company": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company"
+          },
+          "email": {
+            "format": "email",
+            "maxLength": 254,
+            "title": "Email",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "proposal": {
+            "maxLength": 8000,
+            "minLength": 20,
+            "title": "Proposal",
+            "type": "string"
+          },
+          "submission_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submission Id"
+          },
+          "website": {
+            "default": "",
+            "title": "Website",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "email",
+          "proposal"
+        ],
+        "title": "ProjectProposalCreate",
+        "type": "object"
+      },
+      "ProjectProposalPage": {
+        "description": "One page of stored proposals, newest first.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectProposalRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass back as `?before=` for the next, older page. Null when there is none.",
+            "title": "Next Before"
+          }
+        },
+        "required": [
+          "items",
+          "next_before"
+        ],
+        "title": "ProjectProposalPage",
+        "type": "object"
+      },
+      "ProjectProposalReceipt": {
+        "description": "What the visitor is told: the code to quote and when it arrived.",
+        "properties": {
+          "received_at": {
+            "title": "Received At",
+            "type": "string"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference",
+          "received_at"
+        ],
+        "title": "ProjectProposalReceipt",
+        "type": "object"
+      },
+      "ProjectProposalRow": {
+        "description": "One stored proposal, as a superuser reads it.",
+        "properties": {
+          "company": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "notified_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the team's email went out; null when it did not.",
+            "title": "Notified At"
+          },
+          "proposal": {
+            "title": "Proposal",
+            "type": "string"
+          },
+          "received_at": {
+            "title": "Received At",
+            "type": "string"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference",
+          "name",
+          "email",
+          "company",
+          "proposal",
+          "received_at",
+          "notified_at"
+        ],
+        "title": "ProjectProposalRow",
         "type": "object"
       },
       "ProjectScreenshotUpdate": {
@@ -53893,6 +54444,131 @@
         "title": "RunnerRelay",
         "type": "object"
       },
+      "RunnerReleaseAsset": {
+        "properties": {
+          "arch": {
+            "enum": [
+              "x64",
+              "arm64",
+              "unknown"
+            ],
+            "title": "Arch",
+            "type": "string"
+          },
+          "content_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Type"
+          },
+          "kind": {
+            "enum": [
+              "msi",
+              "exe",
+              "dmg",
+              "appimage",
+              "deb"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "windows",
+              "macos",
+              "linux"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "signature_url": {
+            "title": "Signature Url",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "url",
+          "size",
+          "content_type",
+          "platform",
+          "kind",
+          "arch",
+          "sha256",
+          "signature_url"
+        ],
+        "title": "RunnerReleaseAsset",
+        "type": "object"
+      },
+      "RunnerReleaseUnavailable": {
+        "properties": {
+          "available": {
+            "const": false,
+            "default": false,
+            "title": "Available",
+            "type": "boolean"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "verification_pending",
+              "github_unreachable",
+              "no_verified_release",
+              "verified_release_withdrawn",
+              "no_version_bound_release",
+              "high_water_unavailable",
+              "verification_store_unavailable",
+              "no_trusted_key",
+              "asset_changed",
+              "asset_recheck_failed"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "message"
+        ],
+        "title": "RunnerReleaseUnavailable",
+        "type": "object"
+      },
       "RunnerStatus": {
         "description": "Health/availability state of a runner, computed server-side from the\nWebSocket-presence and heartbeat-freshness signals.",
         "enum": [
@@ -56899,10 +57575,32 @@
         "title": "SectionDrift",
         "type": "object"
       },
-      "SemanticSearchResultItem": {
-        "description": "A single semantic search result.",
+      "SemanticSearchRequest": {
+        "description": "Request for semantic search.",
         "properties": {
-          "description": {
+          "limit": {
+            "default": 20,
+            "description": "Max results to return",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "min_similarity": {
+            "default": 0.2,
+            "description": "Minimum similarity threshold. CLIP text-to-image similarities typically range from 0.15-0.35, so 0.2 is a reasonable default.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Min Similarity",
+            "type": "number"
+          },
+          "query": {
+            "description": "Search query text",
+            "minLength": 1,
+            "title": "Query",
+            "type": "string"
+          },
+          "state_filter": {
             "anyOf": [
               {
                 "type": "string"
@@ -56911,45 +57609,44 @@
                 "type": "null"
               }
             ],
-            "title": "Description"
-          },
-          "entity_type": {
-            "title": "Entity Type",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "metadata": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Metadata"
-          },
-          "similarity": {
-            "title": "Similarity",
-            "type": "number"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
+            "description": "Filter by state ID",
+            "title": "State Filter"
           }
         },
         "required": [
-          "entity_type",
-          "id",
-          "title",
-          "similarity"
+          "query"
         ],
-        "title": "SemanticSearchResultItem",
+        "title": "SemanticSearchRequest",
+        "type": "object"
+      },
+      "SemanticSearchResponse": {
+        "description": "Response from semantic search.",
+        "properties": {
+          "query": {
+            "description": "The original search query",
+            "title": "Query",
+            "type": "string"
+          },
+          "results": {
+            "description": "List of search results",
+            "items": {
+              "$ref": "#/components/schemas/SearchResultItem"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "total_found": {
+            "description": "Total number of results found",
+            "title": "Total Found",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "results",
+          "query",
+          "total_found"
+        ],
+        "title": "SemanticSearchResponse",
         "type": "object"
       },
       "SeriesPoint": {
@@ -62152,7 +62849,7 @@
           "daily_abs_micros": {
             "anyOf": [
               {
-                "exclusiveMinimum": 0.0,
+                "minimum": 0.0,
                 "type": "integer"
               },
               {
@@ -62177,7 +62874,7 @@
           "monthly_ceiling_micros": {
             "anyOf": [
               {
-                "exclusiveMinimum": 0.0,
+                "minimum": 0.0,
                 "type": "integer"
               },
               {
@@ -62430,7 +63127,7 @@
           "daily_abs_micros": {
             "anyOf": [
               {
-                "exclusiveMinimum": 0.0,
+                "minimum": 0.0,
                 "type": "integer"
               },
               {
@@ -62455,7 +63152,7 @@
           "monthly_ceiling_micros": {
             "anyOf": [
               {
-                "exclusiveMinimum": 0.0,
+                "minimum": 0.0,
                 "type": "integer"
               },
               {
@@ -62653,10 +63350,19 @@
             },
             "title": "Vendors",
             "type": "array"
+          },
+          "view": {
+            "enum": [
+              "charged",
+              "amortized"
+            ],
+            "title": "View",
+            "type": "string"
           }
         },
         "required": [
           "currency",
+          "view",
           "from",
           "to",
           "generated_at",
@@ -72402,6 +73108,61 @@
         "title": "UpdateStrategyEnum",
         "type": "string"
       },
+      "UpdaterManifest": {
+        "properties": {
+          "notes": {
+            "title": "Notes",
+            "type": "string"
+          },
+          "platforms": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/UpdaterPlatform"
+            },
+            "title": "Platforms",
+            "type": "object"
+          },
+          "pub_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pub Date"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "notes",
+          "platforms"
+        ],
+        "title": "UpdaterManifest",
+        "type": "object"
+      },
+      "UpdaterPlatform": {
+        "properties": {
+          "signature": {
+            "title": "Signature",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "signature",
+          "url"
+        ],
+        "title": "UpdaterPlatform",
+        "type": "object"
+      },
       "UploadIntent": {
         "additionalProperties": false,
         "description": "Ask for where to put one blob. ``tier`` is the RECORD's tier; a\n``source`` or ``bundle`` blob is stored under ``private/`` whatever it.",
@@ -72613,6 +73374,27 @@
           "key"
         ],
         "title": "UploadVerify",
+        "type": "object"
+      },
+      "UsageSummary": {
+        "description": "What the user currently has.",
+        "properties": {
+          "projects_count": {
+            "description": "Total number of projects owned",
+            "title": "Projects Count",
+            "type": "integer"
+          },
+          "storage_used": {
+            "description": "Total storage used, in bytes",
+            "title": "Storage Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "projects_count",
+          "storage_used"
+        ],
+        "title": "UsageSummary",
         "type": "object"
       },
       "UserPreferences": {
@@ -75822,6 +76604,252 @@
         "title": "WorkArtifactEdgeClaim",
         "type": "object"
       },
+      "WorkArtifactEdgeCorrect": {
+        "additionalProperties": false,
+        "description": "Replace a recorded edge's claim: ``relation`` / ``to_id`` / ``note``.\n\n``PUT /plan-library/edges/{edge_id}``. A FULL replace: ``to_id`` and\n``note`` are required keys (``null`` is a value), so an omitted one is a 422\nand never silently clears a target or a note. ``reason`` is required and\nmust not be blank.",
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "relation": {
+            "enum": [
+              "produced_report",
+              "feeds",
+              "authored_plan",
+              "supersedes",
+              "depends_on",
+              "spawned_followup",
+              "refutes",
+              "derives_from",
+              "refines",
+              "implements",
+              "verifies",
+              "traces_to"
+            ],
+            "title": "Relation",
+            "type": "string"
+          },
+          "to_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Id"
+          }
+        },
+        "required": [
+          "relation",
+          "to_id",
+          "note",
+          "reason"
+        ],
+        "title": "WorkArtifactEdgeCorrect",
+        "type": "object"
+      },
+      "WorkArtifactEdgeCorrected": {
+        "description": "``PUT /plan-library/edges/{edge_id}``'s answer: the edge as stored, plus\nwhether THIS request wrote it.\n\n``changed: false`` is an idempotent replay: the stored claim already equalled\nthe request, nothing was written, and the request's ``reason`` was NOT\nrecorded.",
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "corrected_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrected At"
+          },
+          "corrected_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrected By"
+          },
+          "corrected_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrected Reason"
+          },
+          "corrected_replaced": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrected Replaced"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "direction": {
+            "enum": [
+              "outgoing",
+              "incoming"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "followup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FollowupFacts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "from_id": {
+            "format": "uuid",
+            "title": "From Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "peer_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peer Kind"
+          },
+          "peer_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peer Slug"
+          },
+          "peer_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peer Title"
+          },
+          "relation": {
+            "title": "Relation",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "const": "corrected",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "to_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Id"
+          }
+        },
+        "required": [
+          "id",
+          "from_id",
+          "to_id",
+          "relation",
+          "note",
+          "created_by",
+          "created_at",
+          "direction",
+          "changed"
+        ],
+        "title": "WorkArtifactEdgeCorrected",
+        "type": "object"
+      },
       "WorkArtifactEdgeCreate": {
         "additionalProperties": false,
         "description": "Create one provenance edge out of (or into) the path artifact.\n\nFor the six two-ended relations (``produced_report``, ``feeds``,\n``authored_plan``, ``supersedes``, ``depends_on``, ``refutes``), supply\nEXACTLY ONE of ``to_id`` (outgoing) or ``from_id`` (incoming).\n\nFor ``spawned_followup`` both may be omitted: that is the one-ended form,\n``{\"relation\": \"spawned_followup\", \"note\": \"<text>\", \"to_id\": null,\n\"unanchored_reason\": \"<why no file>\", \"size_class\": \"small\"}`` (or\n``anchors`` in place of ``unanchored_reason``), and ``note`` is then\nREQUIRED. Supplying ``to_id`` alongside it is still legal\nand records a follow-up that already has an owner.\n\nA ``spawned_followup`` may also carry what makes it MATCHABLE (plan\n``2026-10-10-small-followups-are-recorded-but-nothing-burns-them-down``\nD2/D3): ``anchors`` (the files it is about), ``size_class`` and \u2014 when it\nnames no file \u2014 ``unanchored_reason``. They apply to ``spawned_followup``\nonly. On the one-ended form the endpoint REQUIRES ``size_class`` and either\na non-empty ``anchors`` or a non-blank ``unanchored_reason`` (D3, a 422\notherwise); they stay optional here because an owned follow-up (``to_id``\nsupplied) may omit them.",
@@ -75932,6 +76960,54 @@
       "WorkArtifactEdgeRead": {
         "description": "One provenance edge, with the far end's identity denormalized in.",
         "properties": {
+          "corrected_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrected At"
+          },
+          "corrected_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrected By"
+          },
+          "corrected_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrected Reason"
+          },
+          "corrected_replaced": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrected Replaced"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -76022,6 +77098,18 @@
           "relation": {
             "title": "Relation",
             "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "const": "corrected",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
           },
           "to_id": {
             "anyOf": [
@@ -78286,111 +79374,6 @@
         "title": "FileInfo",
         "type": "object"
       },
-      "app__schemas__semantic_search__SemanticSearchRequest": {
-        "description": "Request payload for cross-entity semantic search.",
-        "properties": {
-          "entities": {
-            "default": [
-              "execution_issue",
-              "domain_knowledge",
-              "project_embedding"
-            ],
-            "description": "Entity types to search across",
-            "items": {
-              "type": "string"
-            },
-            "title": "Entities",
-            "type": "array"
-          },
-          "limit": {
-            "default": 20,
-            "maximum": 100.0,
-            "minimum": 1.0,
-            "title": "Limit",
-            "type": "integer"
-          },
-          "min_similarity": {
-            "default": 0.5,
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Min Similarity",
-            "type": "number"
-          },
-          "project_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Optional project filter",
-            "title": "Project Id"
-          },
-          "query_text": {
-            "maxLength": 2000,
-            "minLength": 1,
-            "title": "Query Text",
-            "type": "string"
-          },
-          "severity_filter": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Severity Filter"
-          },
-          "status_filter": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Status Filter"
-          }
-        },
-        "required": [
-          "query_text"
-        ],
-        "title": "SemanticSearchRequest",
-        "type": "object"
-      },
-      "app__schemas__semantic_search__SemanticSearchResponse": {
-        "description": "Response for cross-entity semantic search.",
-        "properties": {
-          "query_text": {
-            "title": "Query Text",
-            "type": "string"
-          },
-          "results": {
-            "items": {
-              "$ref": "#/components/schemas/SemanticSearchResultItem"
-            },
-            "title": "Results",
-            "type": "array"
-          },
-          "total_results": {
-            "title": "Total Results",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "query_text",
-          "total_results",
-          "results"
-        ],
-        "title": "SemanticSearchResponse",
-        "type": "object"
-      },
       "app__schemas__snapshot__Screenshot": {
         "properties": {
           "active_states": {
@@ -78749,80 +79732,6 @@
           "has_more"
         ],
         "title": "Pagination",
-        "type": "object"
-      },
-      "qontinui_schemas__api__rag__SemanticSearchRequest": {
-        "description": "Request for semantic search.",
-        "properties": {
-          "limit": {
-            "default": 20,
-            "description": "Max results to return",
-            "maximum": 100.0,
-            "minimum": 1.0,
-            "title": "Limit",
-            "type": "integer"
-          },
-          "min_similarity": {
-            "default": 0.2,
-            "description": "Minimum similarity threshold. CLIP text-to-image similarities typically range from 0.15-0.35, so 0.2 is a reasonable default.",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Min Similarity",
-            "type": "number"
-          },
-          "query": {
-            "description": "Search query text",
-            "minLength": 1,
-            "title": "Query",
-            "type": "string"
-          },
-          "state_filter": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Filter by state ID",
-            "title": "State Filter"
-          }
-        },
-        "required": [
-          "query"
-        ],
-        "title": "SemanticSearchRequest",
-        "type": "object"
-      },
-      "qontinui_schemas__api__rag__SemanticSearchResponse": {
-        "description": "Response from semantic search.",
-        "properties": {
-          "query": {
-            "description": "The original search query",
-            "title": "Query",
-            "type": "string"
-          },
-          "results": {
-            "description": "List of search results",
-            "items": {
-              "$ref": "#/components/schemas/SearchResultItem"
-            },
-            "title": "Results",
-            "type": "array"
-          },
-          "total_found": {
-            "description": "Total number of results found",
-            "title": "Total Found",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "results",
-          "query",
-          "total_found"
-        ],
-        "title": "SemanticSearchResponse",
         "type": "object"
       },
       "qontinui_schemas__discovery__models__DiscoveredState": {
@@ -82426,72 +83335,9 @@
         ]
       }
     },
-    "/api/v1/analytics/metrics": {
-      "get": {
-        "description": "Get detailed metrics for the current user\n\nQuery params:\n    - metric_type: Filter by metric type (api_call, project_created, etc.)\n    - days: Number of days to look back (default 7)\n\nReturns:\n    List of metrics with timestamps and values",
-        "operationId": "api_v1_analytics_metrics_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "metric_type",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Metric Type"
-            }
-          },
-          {
-            "in": "query",
-            "name": "days",
-            "required": false,
-            "schema": {
-              "default": 7,
-              "title": "Days",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Get User Metrics",
-        "tags": [
-          "analytics"
-        ]
-      }
-    },
     "/api/v1/analytics/summary": {
       "get": {
-        "description": "Get a comprehensive analytics summary for the current user\n\nQuery params:\n    - days: Number of days to look back (default 30)\n\nReturns:\n    Summary of all metrics including API calls, projects, states, images, etc.",
+        "description": "Get what the current user created over a period, plus their totals\n\nQuery params:\n    - days: Number of days to look back (1 to 3650, default 30)",
         "operationId": "api_v1_analytics_summary_get",
         "parameters": [
           {
@@ -82500,6 +83346,8 @@
             "required": false,
             "schema": {
               "default": 30,
+              "maximum": 3650,
+              "minimum": 1,
               "title": "Days",
               "type": "integer"
             }
@@ -82509,7 +83357,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsSummary"
+                }
               }
             },
             "description": "Successful Response"
@@ -82538,13 +83388,15 @@
     },
     "/api/v1/analytics/usage": {
       "get": {
-        "description": "Get current user's usage analytics\n\nReturns:\n    - api_calls_today: Number of API calls made today\n    - projects_count: Total number of projects\n    - storage_used: Total storage used in bytes\n    - last_active: Timestamp of last activity",
+        "description": "Get the current user's project count and storage used.",
         "operationId": "api_v1_analytics_usage_get",
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/UsageSummary"
+                }
               }
             },
             "description": "Successful Response"
@@ -97136,7 +97988,7 @@
     },
     "/api/v1/devices/unregister-push": {
       "post": {
-        "description": "Deactivate a push notification token of the authenticated user.\n\nMobile clients call this on logout. The token travels in the body, so no\nproxy or access log records it. An unknown token answers 200 too.",
+        "description": "Deactivate a push notification token, whoever registered it.\n\nHolding the token is the authority, so no user credential is needed and one\nthat is sent is ignored: a phone must be able to finish a sign-out after its\nsession is gone. A holder can already send notifications to the phone, and\nthe app registers again at its next signed-in start.\n\nMobile clients call this on logout. The token travels in the body, so no\nproxy or access log records it. An unknown token answers 200 too.",
         "operationId": "api_v1_devices_unregister_push_post",
         "requestBody": {
           "content": {
@@ -97159,16 +98011,6 @@
             },
             "description": "Push device deactivated"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "detail": "Not authenticated"
-                }
-              }
-            },
-            "description": "Not authenticated"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -97180,11 +98022,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
         "summary": "Unregister Push Device",
         "tags": [
           "push-devices"
@@ -103241,7 +104078,7 @@
     },
     "/api/v1/fleet/apps": {
       "get": {
-        "description": "List registered apps + their fleet-fresh config. Platform admins only.\n\n``project.apps`` is not user-partitioned (it is the runner-local app\nregistry mirrored on shared Postgres), so this returns every registered\napp, build and start commands included \u2014 which is why it is gated on\n:func:`require_admin` rather than on any signed-in user.",
+        "description": "List registered apps + their fleet-fresh config. Platform admins only.\n\nReturns every app in this backend's database, whoever registered it, build\nand start commands included \u2014 which is why it is gated on\n:func:`require_admin` rather than on any signed-in user.",
         "operationId": "api_v1_fleet_apps_get",
         "responses": {
           "200": {
@@ -103272,7 +104109,7 @@
     },
     "/api/v1/fleet/apps/{app_id}": {
       "patch": {
-        "description": "Edit an app's update strategy + build/start commands. Platform admins only.\n\nFields left ``None`` are unchanged. ``build_command`` / ``start_command``\nare cleared by sending a blank value (empty or whitespace-only).\n\nGated on :func:`require_admin`: a stored command is executed by the\nauto-fresh engine on every fleet machine that auto-freshes this app, and\n``project.apps`` is shared across tenants. The refusal comes from the\ndependency, before this body reads or touches the row.",
+        "description": "Edit an app's update strategy + build/start commands. Platform admins only.\n\nFields left ``None`` are unchanged. ``build_command`` / ``start_command``\nare cleared by sending a blank value (empty or whitespace-only).\n\nGated on :func:`require_admin`: a stored command is executed by the\nauto-fresh engine on every machine whose runner uses this database and\nauto-freshes this app. The refusal comes from the dependency, before this\nbody reads or touches the row.",
         "operationId": "api_v1_fleet_apps_app_id_patch",
         "parameters": [
           {
@@ -130146,7 +130983,7 @@
     },
     "/api/v1/overview/spend/summary": {
       "get": {
-        "description": "Per-vendor freshness and figures, the unattributed Costs-ledger\nbucket, the series, totals and alerts.",
+        "description": "Per-vendor freshness and figures, the unattributed Costs-ledger\nbucket, the series, totals and alerts. ``view=amortized`` spreads a\nrecurring cost longer than a month over the months it covers.",
         "operationId": "api_v1_overview_spend_summary_get",
         "parameters": [
           {
@@ -130213,6 +131050,20 @@
                 "sku"
               ],
               "title": "Group By",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "default": "charged",
+              "enum": [
+                "charged",
+                "amortized"
+              ],
+              "title": "View",
               "type": "string"
             }
           }
@@ -131223,7 +132074,7 @@
     },
     "/api/v1/plan-library/edges/{edge_id}": {
       "patch": {
-        "description": "Turn an open ``spawned_followup`` into a two-ended provenance edge.\n\nPhase 7 of ``2026-08-16-plan-corpus-authority-and-run-provenance``. When\nsomebody finally writes the plan (or report, or prompt) that owns work an\nearlier plan surfaced, this is how the two get connected. The ORIGINAL edge\nrow is updated rather than replaced: the follow-up drops out of\n``GET /plan-library/followups`` but stays on the originating artifact's\nedge list, so the trail from \"this plan surfaced it\" to \"that plan owns it\"\nsurvives.\n\n**One owner may claim any number of a source's follow-ups.** A follow-up is\nidentified by the finding it records (its note), not by the pair of\nartifacts it connects, so a plan that writes the work for several\nfollow-ups one earlier plan surfaced claims each in turn. What an owner may\nnot hold twice is the same finding: the database refuses a second copy under\none owner, and this door names it.\n\n**This door's duplicate check is per owner; ``POST /{artifact_id}/edges`` is\nper note.** Here the refusals are an edge that already has an owner and a\nsecond copy of a finding under the SAME owner. An open copy of a note that\nANOTHER artifact owns, under a different edge, is not refused: a third\nartifact may claim it. The POST door, which writes the owner itself, names\nthat other owner instead. Dismiss open copies nobody means to claim.\n\nFailure modes, each distinguished on purpose \u2014 every error names the\ncondition that actually held:\n\n* **404** \u2014 no such edge in the caller's organization scope. Edges carry no\n  org of their own; the scope is inherited from the originating artifact,\n  so an edge id is not a global handle. Also the answer when the edge was\n  deleted between that read and the row lock.\n* **422 (relation)** \u2014 the edge is not a ``spawned_followup``. The other\n  relations are two-ended already and there is nothing to claim.\n* **422 (target)** \u2014 ``to_id`` names no artifact the caller can see.\n  Checked here so the message is actionable; the FK would otherwise\n  surface it as a 500.\n* **409 ``followup_already_claimed``** \u2014 the edge row already has an owner\n  and it is a DIFFERENT artifact. Claiming is NOT idempotent across\n  different targets: silently re-pointing the edge would erase the first\n  claim with no trace and leave two callers each believing they own the\n  work. The response names the CURRENT owner (``to_id``). Claiming the edge\n  for the owner it ALREADY has is not an error: it is an idempotent replay\n  and answers **200** with the stored edge.\n* **409 ``followup_duplicate_owned``** \u2014 the requested owner already owns\n  ANOTHER edge from the same source with the same note, so this row would\n  be a second copy of it. The response names both edges (``edge_id``,\n  ``existing_edge_id``), the owner (``to_id``: the requested owner, who also\n  owns ``existing_edge_id``) and the remedy: dismiss this edge as a duplicate\n  (``POST /plan-library/edges/{edge_id}/resolution`` with ``dismissed`` and\n  a ``resolution_note`` naming the edge it repeats) instead of claiming it.\n  The edge stays open.\n* **409 ``followup_resolved``** \u2014 already resolved (``fixing``, ``fixed``,\n  ``already_fixed``, ``dismissed``): it left the open queue through its\n  resolution, and a row holds at most one way out. The response names the\n  resolution; reopen it\n  (``POST /plan-library/edges/{edge_id}/resolution``) first if an\n  artifact should own it instead.",
+        "description": "Turn an open ``spawned_followup`` into a two-ended provenance edge.\n\nPhase 7 of ``2026-08-16-plan-corpus-authority-and-run-provenance``. When\nsomebody finally writes the plan (or report, or prompt) that owns work an\nearlier plan surfaced, this is how the two get connected. The ORIGINAL edge\nrow is updated rather than replaced: the follow-up drops out of\n``GET /plan-library/followups`` but stays on the originating artifact's\nedge list, so the trail from \"this plan surfaced it\" to \"that plan owns it\"\nsurvives.\n\n**One owner may claim any number of a source's follow-ups.** A follow-up is\nidentified by the finding it records (its note), not by the pair of\nartifacts it connects, so a plan that writes the work for several\nfollow-ups one earlier plan surfaced claims each in turn. What an owner may\nnot hold twice is the same finding: the database refuses a second copy under\none owner, and this door names it.\n\n**This door's duplicate check is per owner; ``POST /{artifact_id}/edges`` is\nper note.** Here the refusals are an edge that already has an owner and a\nsecond copy of a finding under the SAME owner. An open copy of a note that\nANOTHER artifact owns, under a different edge, is not refused: a third\nartifact may claim it. The POST door, which writes the owner itself, names\nthat other owner instead. Dismiss open copies nobody means to claim.\n\nFailure modes, each distinguished on purpose \u2014 every error names the\ncondition that actually held:\n\n* **404** \u2014 no such edge in the caller's organization scope. Edges carry no\n  org of their own; the scope is inherited from the originating artifact,\n  so an edge id is not a global handle. Also the answer when the edge was\n  deleted between that read and the row lock.\n* **422 (relation)** \u2014 the edge is not a ``spawned_followup``. The other\n  relations are two-ended already and there is nothing to claim.\n* **422 (target)** \u2014 ``to_id`` names no artifact the caller can see.\n  Checked here so the message is actionable; the FK would otherwise\n  surface it as a 500.\n* **409 ``followup_already_claimed``** \u2014 the edge row already has an owner\n  and it is a DIFFERENT artifact. Claiming is NOT idempotent across\n  different targets: silently re-pointing the edge would erase the first\n  claim with no trace and leave two callers each believing they own the\n  work. The response names the CURRENT owner (``to_id``). Claiming the edge\n  for the owner it ALREADY has is not an error: it is an idempotent replay\n  and answers **200** with the stored edge.\n* **409 ``followup_duplicate_owned``** \u2014 the requested owner already owns\n  ANOTHER edge from the same source with the same note, so this row would\n  be a second copy of it. The response names both edges (``edge_id``,\n  ``existing_edge_id``), the owner (``to_id``: the requested owner, who also\n  owns ``existing_edge_id``) and the remedy: dismiss this edge as a duplicate\n  (``POST /plan-library/edges/{edge_id}/resolution`` with ``dismissed`` and\n  a ``resolution_note`` naming the edge it repeats) instead of claiming it.\n  The edge stays open.\n* **409 ``followup_resolved``** \u2014 already resolved (``fixing``, ``fixed``,\n  ``already_fixed``, ``dismissed``): it left the open queue through its\n  resolution, and a row holds at most one way out. The response names the\n  resolution; reopen it\n  (``POST /plan-library/edges/{edge_id}/resolution``) first if an\n  artifact should own it instead.\n\nA WRONG claim is corrected with ``PUT /plan-library/edges/{edge_id}``, which\nkeeps the claim it replaced.",
         "operationId": "api_v1_plan_library_edges_edge_id_patch",
         "parameters": [
           {
@@ -131298,6 +132149,86 @@
           }
         ],
         "summary": "Claim an open follow-up by naming the artifact that owns it",
+        "tags": [
+          "plan-library"
+        ]
+      },
+      "put": {
+        "description": "Replace a recorded edge's claim: ``relation``, ``to_id``, ``note``.\n\nA full replace: all three keys are required (``null`` is a value). The\nedge's identity (``id``, ``from_id``, ``created_at``, ``created_by``) never\nmoves. ``source`` becomes ``\"corrected\"``; ``corrected_at`` /\n``corrected_by`` / ``corrected_reason`` record this correction and\n``corrected_replaced`` keeps every claim corrections replaced, oldest first,\nso nothing is silently rewritten. Restating the stored claim\nis an idempotent replay: 200 with ``changed: false``, nothing written, the\nrequest's ``reason`` NOT recorded.\n\nValidated like ``POST /{artifact_id}/edges``: a null ``to_id`` only for\n``spawned_followup``, whose ``note`` must not be blank, and no self-edge\n(422 each).\n\n**A follow-up's note is its identity**, so changing the note (or making\nanother relation a follow-up) is refused when ANY follow-up of the same\nsource already records that note, whatever its state or owner. A correction\nthat keeps the note and only moves the owner is refused when the new owner\nalready holds the finding, or when it would leave a second open copy.\n\nA follow-up's anchors, size class and closure stay on the row. An edge that\nBECOMES an open follow-up has none of them, and is listed unanchored and\nunclassified until ``PUT /plan-library/edges/{edge_id}/anchors`` sets them.\nA follow-up that carries any of them cannot become another relation.\n\n**The old claim is free again.** A writer that re-posts it records it as a\nnew edge: a follow-up's former note would be a second open follow-up.\n\n**A ``depends_on`` the runner's plan scanner derived** from a plan's\n``Depends-On:`` header can be posted again by a later scan. A correction that\nchanges ``relation`` or ``to_id`` moves this row off that triple, so the\nre-post records the original claim as a second edge: edit the header first.\n\n* **404**: no such edge in the caller's organization, or ``to_id`` names no\n  artifact the caller can see.\n* **409 ``edge_correction_conflict``**: another edge (``existing_edge_id``)\n  already records the new claim.\n* **409 ``edge_correction_refused``**: the edge is a follow-up carrying a\n  closure, anchors or a size class that the new relation cannot hold, or a\n  resolved follow-up being given an owner.\n* **409 ``edge_changed_concurrently``**: another writer changed the edge\n  while this one was being applied. Re-read it and retry. This covers the\n  request only: a change made between YOUR read and this request is not\n  detected, so read the edge just before correcting it.",
+        "operationId": "api_v1_plan_library_edges_edge_id_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "edge_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Edge Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkArtifactEdgeCorrect"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkArtifactEdgeCorrected"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanLibraryNotFound"
+                }
+              }
+            },
+            "description": "The edge, or the artifact ``to_id`` names, is not in the caller's organization scope."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EdgeCorrectionConflict"
+                }
+              }
+            },
+            "description": "Nothing was written. ``detail.error`` names the condition that held: ``edge_correction_conflict`` (another edge, ``existing_edge_id``, already records the new claim), ``edge_correction_refused`` (the follow-up's closure, anchors or size class cannot be held by the new claim) or ``edge_changed_concurrently`` (re-read the edge and retry)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Correct a recorded edge's relation/to_id/note in place, keeping the old claim",
         "tags": [
           "plan-library"
         ]
@@ -132546,6 +133477,122 @@
         "summary": "Replace the active project's stored presentation scope",
         "tags": [
           "presentation"
+        ]
+      }
+    },
+    "/api/v1/project-proposals": {
+      "get": {
+        "description": "The stored proposals, newest first (superusers only).\n\nA row whose ``notified_at`` is null was not mailed to the team yet: the\nsend failed, or the hourly bound on these emails was reached. The next\nhourly email about waiting proposals takes it up.",
+        "operationId": "api_v1_project_proposals_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Return proposals older than the one with this reference. Use the previous response's `next_before` to paginate.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^QP-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Return proposals older than the one with this reference. Use the previous response's `next_before` to paginate.",
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectProposalPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "List Project Proposals",
+        "tags": [
+          "project-proposals"
+        ]
+      },
+      "post": {
+        "description": "Take one project proposal from a visitor, without authentication.\n\nThe row is committed before anything else happens, and the answer does not\nwait for the email to the team or depend on it.\n\n``website`` is a honeypot. A submission that fills it gets the same answer,\nwith a reference that names nothing, so that the program behind it learns\nnothing; it is neither stored nor mailed.\n\nA repeat with a ``submission_id`` that is stored already, sent because the\nfirst answer got lost, gets that first answer again.",
+        "operationId": "api_v1_project_proposals_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectProposalCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectProposalReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "413": {
+            "description": "The body is over 128 KiB (project_proposal_too_large)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Too many proposals from this address; see Retry-After."
+          }
+        },
+        "summary": "Submit Project Proposal",
+        "tags": [
+          "project-proposals"
         ]
       }
     },
@@ -138604,7 +139651,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/qontinui_schemas__api__rag__SemanticSearchRequest"
+                "$ref": "#/components/schemas/SemanticSearchRequest"
               }
             }
           },
@@ -138615,7 +139662,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/qontinui_schemas__api__rag__SemanticSearchResponse"
+                  "$ref": "#/components/schemas/SemanticSearchResponse"
                 }
               }
             },
@@ -143204,7 +144251,7 @@
     },
     "/api/v1/releases/runner/download": {
       "get": {
-        "description": "302-redirect to the best matching installer in the latest release.\n\nPublic, no auth. Used directly as the ``href`` for download buttons so the\nURL is permanent and version-free.",
+        "description": "302-redirect to the verified installer.\n\nPublic, no auth. Used as the ``href`` of download buttons, so the URL is\npermanent and version-free. ``kind`` and ``arch`` are preferences: the one\nverified Windows installer is handed out whatever they say.",
         "operationId": "api_v1_releases_runner_download_get",
         "parameters": [
           {
@@ -143253,12 +144300,7 @@
           }
         ],
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
+          "302": {
             "description": "Successful Response"
           },
           "422": {
@@ -143270,6 +144312,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerReleaseUnavailable"
+                }
+              }
+            },
+            "description": "Nothing verified can be handed out; `reason` says why."
           }
         },
         "summary": "Download Latest Runner",
@@ -143280,19 +144332,53 @@
     },
     "/api/v1/releases/runner/latest": {
       "get": {
-        "description": "Return metadata + classified installer assets for the latest release.\n\nPublic, no auth. The download page renders the version and per-platform\nbuttons from this payload instead of hardcoding a version.",
+        "description": "The newest verified release and its installer.\n\nPublic, no auth. Always 200: a public page must not turn an upstream outage\ninto a server error, so an unavailable release is stated in the body.",
         "operationId": "api_v1_releases_runner_latest_get",
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/LatestRunnerRelease"
+                }
               }
             },
             "description": "Successful Response"
           }
         },
         "summary": "Get Latest Runner Release",
+        "tags": [
+          "releases"
+        ]
+      }
+    },
+    "/api/v1/releases/runner/updater/latest.json": {
+      "get": {
+        "description": "The Tauri updater manifest for the newest version-bound release.\n\nPublic, no auth. Only a release whose signature carries ``version:`` is\nannounced: runners that require a signed version refuse any other. 503 rather than 204 when\nthere is none, because 204 tells the updater \"you are up to date\" while a\n503 sends it to its next endpoint.",
+        "operationId": "api_v1_releases_runner_updater_latest_json_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdaterManifest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerReleaseUnavailable"
+                }
+              }
+            },
+            "description": "Nothing verified can be handed out; `reason` says why."
+          }
+        },
+        "summary": "Get Runner Updater Manifest",
         "tags": [
           "releases"
         ]
@@ -144498,53 +145584,6 @@
         "summary": "Get Screenshot",
         "tags": [
           "screenshots"
-        ]
-      }
-    },
-    "/api/v1/search/semantic-search": {
-      "post": {
-        "description": "Search across multiple entity types using semantic similarity.\n\nComputes a MiniLM embedding of the query text, then searches across\nthe requested entity types using pgvector cosine similarity.",
-        "operationId": "api_v1_search_semantic_search_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/app__schemas__semantic_search__SemanticSearchRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/app__schemas__semantic_search__SemanticSearchResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Cross Entity Semantic Search",
-        "tags": [
-          "semantic-search"
         ]
       }
     },
@@ -150399,6 +151438,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "format": "uuid",
                   "type": "string"
                 },
                 {
@@ -150488,7 +151528,7 @@
         ]
       },
       "post": {
-        "description": "Create a workflow from a full canonical (camelCase) ``UnifiedWorkflow``.\n\nThe complete payload is stored losslessly; no field is dropped. Returns the\ncanonical object augmented with server-authoritative fields.",
+        "description": "Create a workflow from a full canonical (camelCase) ``UnifiedWorkflow``.\n\nEvery field is kept, unknown ones included. A workflow the runner could not parse\nis a 422. Returns the canonical object with the fields the server sets.",
         "operationId": "api_v1_unified_workflows_post",
         "requestBody": {
           "content": {

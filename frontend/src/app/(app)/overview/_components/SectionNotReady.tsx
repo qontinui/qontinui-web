@@ -7,10 +7,8 @@
  */
 
 import Link from "next/link";
-import {
-  OVERVIEW_ROOT,
-  OVERVIEW_SECTIONS,
-} from "@/components/overview/sections";
+import { OVERVIEW_SECTIONS } from "@/components/overview/sections";
+import { useOverviewHref } from "@/components/overview/view-context";
 
 export function SectionNotReady({
   sectionId,
@@ -20,6 +18,7 @@ export function SectionNotReady({
   /** Plain-language list of what this page will show once it is built. */
   willShow: string[];
 }) {
+  const summaryHref = useOverviewHref("");
   const section = OVERVIEW_SECTIONS.find((s) => s.id === sectionId);
   if (!section) throw new Error(`Unknown overview section "${sectionId}"`);
   const Icon = section.icon;
@@ -52,7 +51,7 @@ export function SectionNotReady({
         progressing.
       </p>
       <Link
-        href={OVERVIEW_ROOT}
+        href={summaryHref}
         className="mt-2 inline-flex min-h-9 items-center rounded-md text-sm text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         data-ui-bridge-id={`overview.${sectionId}.go-to-summary`}
       >

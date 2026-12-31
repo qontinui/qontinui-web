@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { useAutomation } from "@/contexts/automation-context";
 import { MaskEditor } from "@/components/mask-editor";
 import { ImageUploadProgress } from "@/components/ImageUploadProgress";

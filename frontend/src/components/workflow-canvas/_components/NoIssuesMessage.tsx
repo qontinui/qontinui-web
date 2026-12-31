@@ -2,8 +2,6 @@
  * NoIssuesMessage - Success state when no layout issues are detected.
  */
 
-import React from "react";
-
 export function NoIssuesMessage() {
   return (
     <div className="layout-suggestions no-issues">

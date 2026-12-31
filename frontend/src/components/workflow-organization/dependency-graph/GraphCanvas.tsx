@@ -7,7 +7,7 @@
 
 "use client";
 
-import React, { useMemo } from "react";
+import { useMemo } from "react";
 import {
   ReactFlow,
   Background,

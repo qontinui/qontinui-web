@@ -38,8 +38,9 @@ from typing import Any
 from uuid import UUID
 
 import structlog
-from sqlalchemy import or_, select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.overview import SpendAlert, SpendPushDelivery
 from app.models.push_device import PushDevice
@@ -70,6 +71,9 @@ _RECEIPT_BATCH = push_notifications.EXPO_MAX_RECEIPT_IDS
 def money(micros: int | None) -> str:
     if micros is None:
         return "unknown"
+    if 0 < micros < 10_000:
+        # Never "$0.00": under a zero limit, this amount is the whole news.
+        return "less than $0.01"
     dollars = micros / 1_000_000
     if abs(dollars) >= 100:
         return f"${dollars:,.0f}"
@@ -82,6 +86,15 @@ def _day_label(raw: str | None) -> str:
     except ValueError:
         return raw or ""
     return f"{d:%b} {d.day}"
+
+
+def _past_month(alert: SpendAlert) -> str | None:
+    """The month a resolved month alert was about, e.g. ``October 2026``. It can
+    be pushed after that month ended, when "month to date" would name the new
+    one."""
+    if alert.resolved_at is None:
+        return None
+    return f"{date.fromisoformat(f'{alert.period_key}-01'):%B %Y}"
 
 
 def _line(alert: SpendAlert) -> str:
@@ -107,8 +120,14 @@ def _line(alert: SpendAlert) -> str:
             f"{money(alert.threshold_micros)} daily limit)"
         )
     if alert.rule == "mtd_threshold":
+        month = _past_month(alert) or "month to date"
+        if d.get("ceiling_micros") == 0:
+            return (
+                f"{vendor}: {month} {money(alert.observed_micros)} "
+                f"(over the {money(0)} ceiling)"
+            )
         return (
-            f"{vendor}: month to date {money(alert.observed_micros)} of "
+            f"{vendor}: {month} {money(alert.observed_micros)} of "
             f"{money(d.get('ceiling_micros'))} ({d.get('pct')}% of the ceiling)"
         )
     return f"{vendor}: spend figures unavailable — {d.get('reason') or 'stale'}"
@@ -133,11 +152,15 @@ def collapse_id(alert: SpendAlert) -> str:
     two vendors' ``org`` crossings never collapse into each other while the
     id stays short. A scope too long to fit is cut (on a character boundary)
     — the hash and the period always survive, so the id stays distinct per
-    crossing.
+    crossing. A stale episode's key can be longer than the whole id, so a long
+    period enters as a hash too.
     """
     vendor = hashlib.sha256(alert.vendor_key.encode("utf-8")).hexdigest()[:8]
     head = f"spend-{alert.rule}-"
-    tail = f"-{alert.period_key}-{vendor}"
+    period = alert.period_key
+    if len(period) > 20:
+        period = hashlib.sha256(period.encode("utf-8")).hexdigest()[:16]
+    tail = f"-{period}-{vendor}"
     room = MAX_COLLAPSE_BYTES - len(head.encode()) - len(tail.encode())
     scope = alert.scope_key
     while len(scope.encode("utf-8")) > max(room, 0):
@@ -153,9 +176,18 @@ def _single_message(alert: SpendAlert) -> tuple[str, str, str, str]:
     collapse = collapse_id(alert)
     if alert.rule == "mtd_threshold":
         pct = int(d.get("pct") or alert.threshold_key)
-        title = f"{vendor} spend at {pct}% of its monthly ceiling"
+        month = _past_month(alert)
+        when = f"in {month} " if month else ""
+        if d.get("ceiling_micros") == 0:
+            verb = "was" if month else "is"
+            title = f"{vendor} spend {when}{verb} over its {money(0)} monthly ceiling"
+        else:
+            # "Reached": figures for the month can still arrive after it ended.
+            verb = "reached" if month else "at"
+            title = f"{vendor} spend {when}{verb} {pct}% of its monthly ceiling"
         body = f"{_line(alert)}, as reported by {provider}."
-        return title, body, "high" if pct >= 100 else "default", collapse
+        over = pct >= 100 or d.get("ceiling_micros") == 0
+        return title, body, "high" if over else "default", collapse
     title = f"{vendor} spend data is stale"
     return title, _line(alert) + ".", "default", collapse
 
@@ -179,9 +211,17 @@ def _digest_message(alerts: list[SpendAlert], day: date) -> tuple[str, str, str,
     # ceiling is set.
     for a in alerts:
         d = a.detail or {}
-        if d.get("ceiling_micros"):
+        if d.get("ceiling_micros") is not None:
+            # A row can wait for the next digest, past the end of the month its
+            # figure was read in.
+            read = a.fired_at.astimezone(UTC)
+            month = (
+                "Month to date"
+                if (read.year, read.month) == (day.year, day.month)
+                else f"{read:%B %Y}"
+            )
             lines.append(
-                f"Month to date {money(d.get('mtd_micros'))} of "
+                f"{month} {money(d.get('mtd_micros'))} of "
                 f"{money(d.get('ceiling_micros'))} ({d.get('vendor')})."
             )
             break
@@ -354,21 +394,41 @@ async def poll_receipts(db: AsyncSession, tenant_id: UUID, now: datetime) -> int
     return moved
 
 
+def _push_due(now: datetime) -> ColumnElement[bool]:
+    return and_(
+        SpendAlert.push_status.in_(_RETRYABLE_PUSH),
+        or_(
+            SpendAlert.push_status != "failed",
+            SpendAlert.push_attempts < MAX_PUSH_ATTEMPTS,
+        ),
+        # A month alert resolves when its month ends, which can be the tick
+        # after it fired: it is still news until pushed.
+        or_(SpendAlert.resolved_at.is_(None), SpendAlert.rule == "mtd_threshold"),
+        SpendAlert.fired_at >= now - RETRY_WINDOW,
+    )
+
+
+def _coord_due(now: datetime) -> ColumnElement[bool]:
+    return and_(
+        SpendAlert.coord_status.in_(_RETRYABLE_COORD),
+        or_(
+            SpendAlert.fired_at >= now - RETRY_WINDOW,
+            SpendAlert.resolved_at >= now - RETRY_WINDOW,
+        ),
+    )
+
+
+def delivery_due(now: datetime) -> ColumnElement[bool]:
+    """An alert :func:`deliver_tenant` still has something to send for."""
+    return or_(_push_due(now), _coord_due(now))
+
+
 async def push_pending(db: AsyncSession, tenant_id: UUID, now: datetime) -> None:
     alerts = list(
         (
             await db.execute(
                 select(SpendAlert)
-                .where(
-                    SpendAlert.tenant_id == tenant_id,
-                    SpendAlert.push_status.in_(_RETRYABLE_PUSH),
-                    or_(
-                        SpendAlert.push_status != "failed",
-                        SpendAlert.push_attempts < MAX_PUSH_ATTEMPTS,
-                    ),
-                    SpendAlert.resolved_at.is_(None),
-                    SpendAlert.fired_at >= now - RETRY_WINDOW,
-                )
+                .where(SpendAlert.tenant_id == tenant_id, _push_due(now))
                 .order_by(SpendAlert.fired_at, SpendAlert.rule, SpendAlert.scope_key)
             )
         ).scalars()
@@ -457,12 +517,7 @@ async def post_to_coord(db: AsyncSession, tenant_id: UUID, now: datetime) -> Non
         (
             await db.execute(
                 select(SpendAlert).where(
-                    SpendAlert.tenant_id == tenant_id,
-                    SpendAlert.coord_status.in_(_RETRYABLE_COORD),
-                    or_(
-                        SpendAlert.fired_at >= now - RETRY_WINDOW,
-                        SpendAlert.resolved_at >= now - RETRY_WINDOW,
-                    ),
+                    SpendAlert.tenant_id == tenant_id, _coord_due(now)
                 )
             )
         ).scalars()

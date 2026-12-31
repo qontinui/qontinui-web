@@ -23,15 +23,21 @@
  * distinct {@link LabelSampleAnswer} / {@link OperatorLabelResult}.
  */
 
+import type { HttpOptions } from "@/services/http-client";
 import { httpClient } from "@/services/service-factory";
 import { OPERATIONS_BASE, readJson } from "./base";
 
 /** `GET /coord/verification/metrics?window=…` — one metrics answer. */
 export async function fetchVerificationMetrics(
-  window: string
+  window: string,
+  options: HttpOptions = {}
 ): Promise<unknown> {
   const url = `${OPERATIONS_BASE}/coord/verification/metrics?window=${encodeURIComponent(window)}`;
-  const res = await httpClient.fetch(url, { method: "GET", idempotent: true });
+  const res = await httpClient.fetch(url, {
+    ...options,
+    method: "GET",
+    idempotent: true,
+  });
   return readJson<unknown>(res, `GET ${url}`);
 }
 

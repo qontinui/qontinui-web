@@ -18,6 +18,7 @@ from app.core import db_pool_metrics
 from tests._stand_in_redis import stand_in_redis
 
 POOL_SIZE = 4
+SUBSCRIBER_POOL_SIZE = 5
 
 
 class Database:
@@ -52,8 +53,13 @@ async def redis(
         )
         monkeypatch.setattr(main.settings, "REDIS_ENABLED", True)
         monkeypatch.setattr(RedisConfig, "_client", client)
+        subscriber = aioredis.from_url(
+            server.url, decode_responses=True, max_connections=SUBSCRIBER_POOL_SIZE
+        )
+        monkeypatch.setattr(RedisConfig, "_subscriber_client", subscriber)
         yield client
         await client.aclose()
+        await subscriber.aclose()
 
 
 @pytest.fixture
@@ -68,6 +74,10 @@ def warnings(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(
         "app.core.redis_pool_metrics._warner",
         db_pool_metrics.OccupancyWarner("redis_pool_high_occupancy"),
+    )
+    monkeypatch.setattr(
+        "app.core.redis_pool_metrics._subscriber_warner",
+        db_pool_metrics.OccupancyWarner("redis_subscriber_pool_high_occupancy"),
     )
     return seen
 
@@ -101,6 +111,7 @@ async def test_a_full_pool_is_degraded_and_shows_its_counts(
     assert health["redis"] == "error: Too many connections"
     assert health["checks"] == {"redis": False}
     assert health["redis_pool"] == {"in_use": 4, "capacity": 4, "occupancy": 1.0}
+    assert health["redis_subscriber_pool"]["in_use"] == 0
 
 
 @pytest.mark.asyncio
@@ -117,6 +128,7 @@ async def test_a_failing_gauge_is_not_an_outage(
     assert health["status"] == "healthy"
     assert health["checks"] == {"redis": True}
     assert health["redis_pool"] == {"error": "no such field"}
+    assert health["redis_subscriber_pool"] == {"error": "no such field"}
 
 
 @pytest.mark.asyncio
@@ -147,6 +159,7 @@ async def test_redis_disabled_is_healthy(
     assert health["redis"] == "disabled"
     assert "checks" not in health
     assert "redis_pool" not in health
+    assert "redis_subscriber_pool" not in health
 
 
 @pytest.mark.asyncio
@@ -161,3 +174,22 @@ async def test_a_nearly_full_pool_warns_once(
     await main.health_check()
     await main.health_check()
     assert warnings.count("redis_pool_high_occupancy") == 1
+
+
+@pytest.mark.asyncio
+async def test_subscriptions_are_counted_and_warned_about_on_their_own(
+    redis: aioredis.Redis, warnings: list[str]
+) -> None:
+    await fill(await RedisConfig.get_subscriber_client(), 4)
+
+    health = await main.health_check()
+    await main.health_check()
+
+    assert health["status"] == "healthy"
+    assert health["redis_pool"]["in_use"] == 0
+    assert health["redis_subscriber_pool"] == {
+        "in_use": 4,
+        "capacity": 5,
+        "occupancy": 0.8,
+    }
+    assert warnings == ["redis_subscriber_pool_high_occupancy"]

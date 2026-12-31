@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Settings, CheckCircle, Flag } from "lucide-react";
 import { GlobalExpectationsEditor } from "./GlobalExpectationsEditor";

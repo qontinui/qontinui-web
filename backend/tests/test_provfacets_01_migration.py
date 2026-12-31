@@ -354,7 +354,7 @@ def test_all_three_provenance_fks_are_on_delete_set_null(
         name, delete_rule = rules[(table, column)]
         assert name == expected_name, (
             f"coord.{table}.{column}'s constraint is named {name!r}, not "
-            f"{expected_name!r}. app/api/v1/endpoints/memory.py's "
+            f"{expected_name!r}. app/services/memory_write.py's "
             f"_PROVENANCE_FK_CONSTRAINTS matches the driver error by NAME — "
             f"update both together or the insert-side fallback stops firing."
         )
@@ -477,7 +477,7 @@ def test_a_dangling_provenance_id_raises_a_violation_naming_its_constraint(
     reading the constraint name off the driver's error — so this asserts
     the error actually carries it, not merely the catalogue.
     """
-    from app.api.v1.endpoints.memory import (
+    from app.services.memory_write import (
         _PROVENANCE_FK_CONSTRAINTS,
         _violated_provenance_fk,
     )
@@ -623,11 +623,9 @@ def test_the_savepoint_fallback_lands_the_row_unattributed(
     extra round trip, and discarding the good id alongside the bad one
     would throw away attribution for nothing.
     """
-    from app.api.v1.endpoints.memory import (
-        MemoryPrincipal,
-        _write_degrading_dangling_provenance,
-    )
     from app.services import memory_store as store
+    from app.services.memory_principal import MemoryPrincipal
+    from app.services.memory_write import _write_degrading_dangling_provenance
 
     sync_engine, url = migrated
     tenant_id, user_id = uuid4(), uuid4()
@@ -707,11 +705,9 @@ def test_both_facets_dangling_falls_all_the_way_through_to_unattributed(
     two-attempt half covered, and a regression that re-raised on the
     second violation would look exactly like a 500 in production.
     """
-    from app.api.v1.endpoints.memory import (
-        MemoryPrincipal,
-        _write_degrading_dangling_provenance,
-    )
     from app.services import memory_store as store
+    from app.services.memory_principal import MemoryPrincipal
+    from app.services.memory_write import _write_degrading_dangling_provenance
 
     sync_engine, url = migrated
     tenant_id = uuid4()

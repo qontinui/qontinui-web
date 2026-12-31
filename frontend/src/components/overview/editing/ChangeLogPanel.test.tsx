@@ -1,4 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+} from "@/components/overview/__fixtures__/renderInTeamView";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ fetchChangeLog: vi.fn() }));
@@ -62,7 +66,9 @@ describe("ChangeLogPanel", () => {
         /through the API \(reported session 1d390724, device 7c2e9a10\)/
       )
     ).toBeTruthy();
-    expect(api.fetchChangeLog).toHaveBeenCalledWith("pages", "p1", undefined);
+    expect(api.fetchChangeLog).toHaveBeenCalledWith("pages", "p1", {
+      pin: undefined,
+    });
   });
 
   it("filters to the writes made through the API", async () => {

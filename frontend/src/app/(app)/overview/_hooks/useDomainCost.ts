@@ -17,13 +17,18 @@
  */
 
 import { useCallback, useState } from "react";
+import { useOverviewPin } from "@/components/overview/view-context";
 import { fetchDomainCost } from "@/lib/api/operations/coordDelivery";
 import {
   COORD_DASHBOARD_POLL_OPTIONS,
   describeCoordPollError,
 } from "@/components/operations/coordPollError";
 import { useSingleFlightPoll } from "@/components/operations/useSingleFlightPoll";
-import { isDomainCostPayload, type DomainCostPayload } from "../_lib/domainCost";
+import { pinned } from "@/services/http-client";
+import {
+  isDomainCostPayload,
+  type DomainCostPayload,
+} from "../_lib/domainCost";
 
 /**
  * Poll cadence. The ledger moves when a work unit ships, not second to
@@ -51,14 +56,16 @@ export function useDomainCost(
    */
   holdReason: string | null = null
 ): UseDomainCostResult {
+  const pin = useOverviewPin();
+  const project = pin?.tenant ?? tenantId;
   const [data, setData] = useState<DomainCostPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // A different project's ledger must not be shown under this one's name, so
   // a project change drops the retained body before the new read lands.
-  const [dataTenant, setDataTenant] = useState<string | null>(tenantId);
-  if (dataTenant !== tenantId) {
-    setDataTenant(tenantId);
+  const [dataTenant, setDataTenant] = useState<string | null>(project);
+  if (dataTenant !== project) {
+    setDataTenant(project);
     setData(null);
     setError(null);
     setLoading(true);
@@ -68,7 +75,10 @@ export function useDomainCost(
     async (isCurrent: () => boolean) => {
       if (hold) return;
       try {
-        const body = await fetchDomainCost(COORD_DASHBOARD_POLL_OPTIONS);
+        const body = await fetchDomainCost({
+          ...COORD_DASHBOARD_POLL_OPTIONS,
+          ...pinned(pin),
+        });
         if (!isCurrent()) return;
         if (!isDomainCostPayload(body)) {
           setError("coord answered without a domain cost ledger");
@@ -80,18 +90,19 @@ export function useDomainCost(
         if (!isCurrent()) return;
         setError(
           describeCoordPollError(e, {
-            routeUnavailableText: "coord does not serve the domain cost ledger yet",
+            routeUnavailableText:
+              "coord does not serve the domain cost ledger yet",
           })
         );
       } finally {
         if (isCurrent()) setLoading(false);
       }
     },
-    // `tenantId` is a dependency on purpose even though the request does not
-    // name it: the active-tenant header does, and a new `poll` identity is
-    // what makes the poll re-ask.
+    // `tenantId` is a dependency on purpose even though an unpinned request
+    // does not name it: the active-tenant header does, and a new `poll`
+    // identity is what makes the poll re-ask.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tenantId, hold]
+    [tenantId, hold, pin]
   );
 
   const { refresh } = useSingleFlightPoll(poll, DOMAIN_COST_POLL_MS, {

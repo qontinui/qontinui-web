@@ -60,7 +60,6 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app.api.v1.endpoints.memory import (
-    MemoryPrincipal,
     _refuse_withheld_scopes,
     _withheld_duplicate_conflict,
     scope_visibility,
@@ -68,6 +67,7 @@ from app.api.v1.endpoints.memory import (
 from app.core.refusal import NextActionKind, RefusalCode, RefusalHTTPException
 from app.jobs.memory_lifecycle import reindex_once
 from app.services import memory_store as store
+from app.services.memory_principal import MemoryPrincipal
 from app.services.memory_vectors import EMBEDDING_MODEL_TAG
 from tests.conftest import pgvector_test_engine
 from tests.test_memory_api_db import (

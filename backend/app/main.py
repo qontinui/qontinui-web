@@ -155,6 +155,13 @@ app.add_middleware(
             error="telemetry_event_too_large",
             message="A telemetry event can be at most 16 KiB.",
         ),
+        # The public sign-up page's proposals. The longest one the schema takes is
+        # 8000 characters, 96 KB when every one of them is an escaped emoji.
+        ("POST", f"{settings.API_V1_STR}/project-proposals"): BodyLimit(
+            max_bytes=128 * 1024,
+            error="project_proposal_too_large",
+            message="A project proposal can be at most 128 KiB.",
+        ),
     },
 )
 
@@ -347,8 +354,8 @@ app.add_middleware(
 app.include_router(api_router, prefix=settings.API_V1_STR)
 
 # Mount embedding service at /api/embeddings (no /v1 prefix — the Rust runner's
-# EmbeddingClient and the web backend's own semantic_search endpoint both call
-# http://127.0.0.1:8001/api/embeddings/compute-text directly).
+# EmbeddingClient and the web backend's own EmbeddingService call
+# /api/embeddings/compute-text on port 8001 directly).
 from app.api.embeddings import router as embeddings_router  # noqa: E402
 
 app.include_router(embeddings_router, prefix="/api/embeddings", tags=["embeddings"])
@@ -744,6 +751,16 @@ async def health_check():
             except Exception as e:  # noqa: BLE001 - a gauge is not an outage
                 health_status["redis_pool"] = {"error": str(e)}
                 logger.warning("health_check_redis_pool_error", error=str(e))
+            try:
+                from app.core.redis_pool_metrics import observe_redis_subscriber_pool
+
+                subscriber_client = await RedisConfig.get_subscriber_client()
+                health_status["redis_subscriber_pool"] = observe_redis_subscriber_pool(
+                    subscriber_client.connection_pool
+                )
+            except Exception as e:  # noqa: BLE001 - a gauge is not an outage
+                health_status["redis_subscriber_pool"] = {"error": str(e)}
+                logger.warning("health_check_redis_subscriber_pool_error", error=str(e))
             await redis_client.ping()
             redis_ok = True
             health_status["redis"] = "connected"

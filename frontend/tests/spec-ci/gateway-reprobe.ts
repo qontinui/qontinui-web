@@ -1,5 +1,7 @@
-import type { Page } from "@playwright/test";
+import { errors, type Page } from "@playwright/test";
 import { isGatewayClass } from "./crawl-resample";
+import { retryOnceOnCrash, type LivePage } from "./live-page";
+import { leaveBlankPage } from "./same-origin-page";
 import {
   REPROBE_HEADER,
   REPROBE_TIMEOUT_MS,
@@ -30,6 +32,33 @@ import {
 // The re-probe runs via `page.evaluate(fetch, {credentials:'include'})` so it
 // inherits the page's cookies / auth, matching the original failing request.
 // ---------------------------------------------------------------------------
+
+/**
+ * The re-probe's `evaluate`, over the live page. A page opened to replace a
+ * crashed one is on about:blank, where the re-probe's fetch is cross-origin: it
+ * cannot answer, and Chromium logs a CORS console error that would itself gate.
+ * So such a page first loads a document of `origin`. If that times out, the later
+ * calls fail at once: a stall costs one timeout, not one per entry. A re-probe
+ * whose renderer crashes is repeated once.
+ */
+export function liveEvaluate(
+  live: LivePage<Page>,
+  origin: string
+): Pick<Page, "evaluate"> {
+  let unloadable: { error: unknown } | null = null;
+  const evaluate = (fn: never, arg: never): Promise<unknown> =>
+    retryOnceOnCrash(() =>
+      live.run(async (page) => {
+        if (unloadable) throw unloadable.error;
+        await leaveBlankPage(page, origin).catch((error: unknown) => {
+          if (error instanceof errors.TimeoutError) unloadable = { error };
+          throw error;
+        });
+        return page.evaluate(fn, arg);
+      })
+    );
+  return { evaluate: evaluate as Page["evaluate"] };
+}
 
 export async function confirmGatewayPersistence(
   page: Pick<Page, "evaluate">,

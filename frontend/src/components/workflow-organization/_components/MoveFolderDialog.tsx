@@ -4,7 +4,7 @@
  * Dialog for moving a folder to a new parent location in the tree.
  */
 
-import React, { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback } from "react";
 import {
   ChevronRight,
   ChevronDown,

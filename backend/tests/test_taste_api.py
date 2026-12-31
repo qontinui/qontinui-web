@@ -46,7 +46,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.deps import get_async_db
 from app.api.v1.endpoints import taste as endpoints
-from app.api.v1.endpoints.memory import MemoryPrincipal, get_memory_tenant
+from app.api.v1.endpoints.memory import get_memory_tenant
 from app.crud import taste as crud
 from app.middleware.error_handler import (
     http_exception_handler,
@@ -64,6 +64,7 @@ from app.models.taste import (
 from app.models.user import User
 from app.schemas.taste import TASTE_REASONS, TasteLabel, TasteReason, TasteSource
 from app.services.coord_identity import CoordIdentity, CoordTenant
+from app.services.memory_principal import MemoryPrincipal
 from app.services.taste_calibration import PoolImage
 
 API = "/api/v1/taste"

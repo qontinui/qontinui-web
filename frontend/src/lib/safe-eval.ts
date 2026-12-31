@@ -180,25 +180,12 @@ function splitOnLogicalOp(expr: string, op: string): string[] {
 }
 
 // ---------------------------------------------------------------------------
-// Tutorial action / condition registry
+// Tutorial condition registry
 // ---------------------------------------------------------------------------
 
-type TutorialActionFn = () => void | Promise<void>;
 type TutorialConditionFn = () => boolean | Promise<boolean>;
 
-const actionRegistry = new Map<string, TutorialActionFn>();
 const conditionRegistry = new Map<string, TutorialConditionFn>();
-
-/**
- * Register a named action that tutorial steps can reference.
- * Call this from application code to make actions available to tutorials.
- */
-export function registerTutorialAction(
-  name: string,
-  fn: TutorialActionFn
-): void {
-  actionRegistry.set(name, fn);
-}
 
 /**
  * Register a named condition that tutorial steps/triggers can reference.
@@ -209,19 +196,6 @@ export function registerTutorialCondition(
   fn: TutorialConditionFn
 ): void {
   conditionRegistry.set(name, fn);
-}
-
-/**
- * Execute a registered tutorial action by name.
- * Logs a warning if the action is not found.
- */
-export function executeTutorialAction(name: string): void {
-  const fn = actionRegistry.get(name);
-  if (fn) {
-    fn();
-  } else {
-    console.warn(`Tutorial action "${name}" is not registered.`);
-  }
 }
 
 /**

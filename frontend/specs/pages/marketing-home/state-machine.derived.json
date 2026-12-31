@@ -2,7 +2,7 @@
   "version": "1.0",
   "id": "marketing-home",
   "name": "Marketing homepage (/)",
-  "description": "Public landing page: Qontinui as a software producer, shown through two products the factory built (plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products, which replaced the previous open-source product landing and its spec). Element ids are the page's own stable data-ui-bridge-id values (landing-*), not SDK auto-ids, so copy changes do not break the spec. Public page: `/` renders this landing for ANONYMOUS visitors only; an authenticated user who lands on `/` is forwarded to /admin/coord by src/app/_landing/signed-in-redirect.tsx, so the spec is tagged `requiresUnauthenticated` and runs through the logged-out lane. Read-only; structural only.",
+  "description": "Public landing page: the customer's experience of Qontinui, from the opening statement through a film to the customer's own prompt (plan 2026-12-25-the-landing-page-shows-the-customer-experience-as-a-film). The two built products it used to carry are at /work (spec `work`). Element ids are the page's own stable data-ui-bridge-id values, not SDK auto-ids, so copy changes do not break the spec. Public page: `/` renders this landing for ANONYMOUS visitors only; an authenticated user who lands on `/` is forwarded to /admin/coord by src/app/_landing/signed-in-redirect.tsx, so the spec is tagged `requiresUnauthenticated` and runs through the logged-out lane. Nothing here writes: the live project page answers in the browser.",
   "provenance": {
     "source": "ai-generated",
     "appId": "qontinui-web"
@@ -22,12 +22,12 @@
   "states": [
     {
       "id": "marketing-home-hero",
-      "name": "Hero",
-      "description": "What Qontinui does, and the way to start a project.",
+      "name": "Opening",
+      "description": "The statement, the film, and the way to start a project.",
       "assertions": [
         {
           "id": "marketing-home-hero-elem-0",
-          "description": "The H1 says what Qontinui does.",
+          "description": "The H1 is the statement's first sentence.",
           "category": "element-presence",
           "severity": "critical",
           "assertionType": "exists",
@@ -37,7 +37,7 @@
               "id": "landing-hero-title",
               "role": "heading"
             },
-            "label": "Hero headline"
+            "label": "Opening statement"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -45,23 +45,23 @@
         },
         {
           "id": "marketing-home-hero-elem-1",
-          "description": "The hero's 'Start a project' call to action is present.",
+          "description": "The way to the film is present.",
           "category": "element-presence",
           "severity": "critical",
           "assertionType": "exists",
           "target": {
             "type": "search",
             "criteria": {
-              "id": "landing-hero-start-project"
+              "id": "landing-hero-watch-film"
             },
-            "label": "Hero call to action"
+            "label": "An example project"
           },
           "source": "ai-generated",
           "reviewed": false,
           "enabled": true
         },
         {
-          "id": "marketing-home-hero-elem-2",
+          "id": "marketing-home-hero-elem-3",
           "description": "An existing user can open sign-in from the header.",
           "category": "element-presence",
           "severity": "critical",
@@ -80,22 +80,115 @@
       ]
     },
     {
-      "id": "marketing-home-evidence",
-      "name": "Production tape",
-      "description": "The record of one product being built, hour by hour.",
+      "id": "marketing-home-film",
+      "name": "Film",
+      "description": "The customer's seven steps as a film, with its controls and its written version.",
       "assertions": [
         {
-          "id": "marketing-home-evidence-elem-0",
-          "description": "The production tape chart is present.",
+          "id": "marketing-home-film-elem-0",
+          "description": "The film can be started and paused.",
           "category": "element-presence",
           "severity": "critical",
           "assertionType": "exists",
           "target": {
             "type": "search",
             "criteria": {
-              "id": "landing-production-tape"
+              "id": "landing-film-play"
             },
-            "label": "Production tape"
+            "label": "Film play button"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "marketing-home-film-elem-1",
+          "description": "The film's position can be set.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "landing-film-position"
+            },
+            "label": "Film position"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "id": "marketing-home-try",
+      "name": "Live project page",
+      "description": "The example project's page, with a screenshot to point at and a field to say what should change.",
+      "assertions": [
+        {
+          "id": "marketing-home-try-elem-0",
+          "description": "The section's heading is present.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "landing-try-title",
+              "role": "heading"
+            },
+            "label": "Live project heading"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "marketing-home-try-elem-1",
+          "description": "The field for a note is present.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "landing-try-text"
+            },
+            "label": "Note field"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "marketing-home-try-elem-2",
+          "description": "The note can be sent.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "landing-try-send"
+            },
+            "label": "Send button"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "marketing-home-try-elem-3",
+          "description": "A note about the whole project can be written.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "landing-try-project"
+            },
+            "label": "Whole project"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -105,22 +198,22 @@
     },
     {
       "id": "marketing-home-sections",
-      "name": "Products, method and contact",
-      "description": "The two product spreads, the method and the contact section.",
+      "name": "Products and prompt",
+      "description": "The two built products and the visitor's own prompt.",
       "assertions": [
         {
           "id": "marketing-home-sections-elem-0",
-          "description": "Portofino's section heading is present.",
+          "description": "The built products' heading is present.",
           "category": "element-presence",
           "severity": "critical",
           "assertionType": "exists",
           "target": {
             "type": "search",
             "criteria": {
-              "id": "landing-portofino-title",
+              "id": "landing-built-title",
               "role": "heading"
             },
-            "label": "Portofino heading"
+            "label": "Built products heading"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -128,17 +221,16 @@
         },
         {
           "id": "marketing-home-sections-elem-1",
-          "description": "The B2B portal's section heading is present.",
+          "description": "The prompt for the visitor's own project is present.",
           "category": "element-presence",
           "severity": "critical",
           "assertionType": "exists",
           "target": {
             "type": "search",
             "criteria": {
-              "id": "landing-b2b-title",
-              "role": "heading"
+              "id": "landing-start-text"
             },
-            "label": "B2B portal heading"
+            "label": "Own prompt"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -146,35 +238,16 @@
         },
         {
           "id": "marketing-home-sections-elem-2",
-          "description": "The method section heading is present.",
+          "description": "The prompt leads on to the sign-up page.",
           "category": "element-presence",
           "severity": "critical",
           "assertionType": "exists",
           "target": {
             "type": "search",
             "criteria": {
-              "id": "landing-method-title",
-              "role": "heading"
+              "id": "landing-start-continue"
             },
-            "label": "Method heading"
-          },
-          "source": "ai-generated",
-          "reviewed": false,
-          "enabled": true
-        },
-        {
-          "id": "marketing-home-sections-elem-3",
-          "description": "The contact section heading is present.",
-          "category": "element-presence",
-          "severity": "critical",
-          "assertionType": "exists",
-          "target": {
-            "type": "search",
-            "criteria": {
-              "id": "landing-contact-title",
-              "role": "heading"
-            },
-            "label": "Contact heading"
+            "label": "Continue to sign up"
           },
           "source": "ai-generated",
           "reviewed": false,
@@ -183,5 +256,48 @@
       ]
     }
   ],
-  "transitions": []
+  "transitions": [
+    {
+      "id": "marketing-home-larger-change",
+      "name": "Ask for a larger change",
+      "description": "Behavioral READ: a note about the whole project is sent; the example answers with a new timeline and cost, and asks. The pass condition is the button that accepts them appearing. Nothing leaves the browser.",
+      "fromStates": [
+        "marketing-home-try"
+      ],
+      "activateStates": [],
+      "exitStates": [],
+      "effect": "read",
+      "actions": [
+        {
+          "type": "click",
+          "target": {
+            "id": "landing-try-project"
+          },
+          "waitAfter": {
+            "type": "element",
+            "query": {
+              "id": "landing-try-send"
+            },
+            "timeout": 10000
+          }
+        },
+        {
+          "type": "click",
+          "target": {
+            "id": "landing-try-send"
+          },
+          "waitAfter": {
+            "type": "element",
+            "query": {
+              "id": "landing-try-agree"
+            },
+            "timeout": 10000
+          }
+        }
+      ],
+      "provenance": {
+        "source": "ai-generated"
+      }
+    }
+  ]
 }

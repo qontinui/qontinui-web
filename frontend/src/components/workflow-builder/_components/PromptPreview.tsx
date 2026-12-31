@@ -1,4 +1,3 @@
-import React from "react";
 import { Eye, EyeOff } from "lucide-react";
 import type { SpecPromptResult } from "@/lib/spec-prompt-builder";
 

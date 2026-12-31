@@ -8,7 +8,8 @@
  * The operator needs that text to debug, so operator mode shows it unchanged.
  * An evaluator must never see it, so presentation mode says a fixed phrase
  * and the HTTP status alone: the one part of the message that is a number the
- * page reads, not text someone upstream wrote.
+ * page reads, not text someone upstream wrote. `words/presented.ts` then says
+ * the status as a cause ("it took too long").
  *
  * The status comes from a relay error's own field or from the console's one
  * anchored parser (`components/admin/coord/httpStatus.ts`), which never reads

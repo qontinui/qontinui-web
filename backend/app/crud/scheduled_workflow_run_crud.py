@@ -32,6 +32,7 @@ from app.schemas.scheduled_workflow_run import (
     ScheduledWorkflowRunCreate,
     ScheduledWorkflowRunUpdate,
 )
+from app.services.workflow_access import get_accessible_workflow
 
 logger = structlog.get_logger(__name__)
 
@@ -49,20 +50,12 @@ __all__ = [
 # ---------------------------------------------------------------------------
 
 
-async def _assert_workflow_owned(
+async def _accessible_workflow_or_404(
     db: AsyncSession, workflow_id: UUID, user_id: UUID
 ) -> UnifiedWorkflow:
-    """Load ``workflow_id`` and raise 404 unless the user owns it.
-
-    Collapses not-found and not-owned into 404 to avoid leaking existence.
-    """
-    query = select(UnifiedWorkflow).where(UnifiedWorkflow.id == workflow_id)
-    result = await db.execute(query)
-    workflow = result.scalar_one_or_none()
-    if workflow is None or (
-        workflow.created_by_user_id is not None
-        and workflow.created_by_user_id != user_id
-    ):
+    """Load ``workflow_id`` and raise 404 unless the user may open it."""
+    workflow = await get_accessible_workflow(db, workflow_id, user_id)
+    if workflow is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Workflow not found: {workflow_id}",
@@ -118,7 +111,7 @@ async def create_scheduled_run(
     payload: ScheduledWorkflowRunCreate,
 ) -> ScheduledWorkflowRun:
     """Create a scheduled run, seeding its first ``next_fire_at``."""
-    await _assert_workflow_owned(db, payload.workflow_id, user_id)
+    await _accessible_workflow_or_404(db, payload.workflow_id, user_id)
 
     row = ScheduledWorkflowRun(
         user_id=user_id,

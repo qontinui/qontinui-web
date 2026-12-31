@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback } from "react";
+import { useState, useCallback } from "react";
 import { TrendingUp, Package, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { PackageCard } from "@/components/marketplace/PackageCard";

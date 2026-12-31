@@ -72,7 +72,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_async_db
 from app.api.strict_query import StrictQueryRoute
-from app.api.v1.endpoints.memory import MemoryPrincipal, get_memory_tenant
+from app.api.v1.endpoints.memory import get_memory_tenant
 from app.core.config import settings
 from app.crud import image_assets as crud
 from app.models.image_asset import ImageAsset, ImageSlotCandidate
@@ -97,6 +97,7 @@ from app.schemas.image_assets import (
     SlotCandidateUpsertResponse,
 )
 from app.services.image_sniff import ACCEPTED_FORMATS, ImageRefused, sniff_image
+from app.services.memory_principal import MemoryPrincipal
 from app.services.storage import LocalBackend, ObjectStorageService, object_storage
 
 logger = structlog.get_logger(__name__)

@@ -17,6 +17,7 @@ import {
   formatSpendDay,
   pushLabel,
   ruleLabel,
+  spentText,
 } from "../../_lib/spend";
 import type { Renewal, SpendSummary } from "../../_lib/spend-api";
 import type { Loadable } from "../../_hooks/useSpend";
@@ -42,14 +43,8 @@ export function AlertsList({ summary }: { summary: SpendSummary }) {
     <ul className="divide-y divide-border/60" data-ui-bridge-id={id}>
       {alerts.map((alert) => {
         const push = pushLabel(alert.push_status);
-        const observed = formatMicros(alert.observed_micros, summary.currency, {
-          maximumFractionDigits: 2,
-        });
-        const threshold = formatMicros(
-          alert.threshold_micros,
-          summary.currency,
-          { maximumFractionDigits: 2 }
-        );
+        const observed = spentText(alert.observed_micros, summary.currency);
+        const threshold = spentText(alert.threshold_micros, summary.currency);
         const vendor = alert.vendor_id ? names.get(alert.vendor_id) : null;
         return (
           <li
@@ -73,12 +68,17 @@ export function AlertsList({ summary }: { summary: SpendSummary }) {
               />
             </div>
             <p className="mt-0.5 text-sm text-muted-foreground">
-              {alert.period_key.length === 7
-                ? `Month ${alert.period_key}`
-                : formatSpendDay(alert.period_key)}
-              {observed ? ` · ${observed}` : ""}
+              {/* A stale alert's key names an episode, not a day. */}
+              {alert.rule === "stale"
+                ? ""
+                : `${
+                    alert.period_key.length === 7
+                      ? `Month ${alert.period_key}`
+                      : formatSpendDay(alert.period_key)
+                  } · `}
+              {observed ? `${observed}` : ""}
               {threshold ? ` against ${threshold}` : ""}
-              {" · fired "}
+              {observed || threshold ? " · fired " : "Fired "}
               {formatFetched(alert.fired_at)}
               {alert.resolved_at
                 ? ` · resolved ${formatFetched(alert.resolved_at)}`

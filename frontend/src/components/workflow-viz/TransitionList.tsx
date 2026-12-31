@@ -6,7 +6,7 @@
  * Displays a list of transitions for selection in the visualization panel.
  */
 
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type {
   Transition,
   OutgoingTransition,

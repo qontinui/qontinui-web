@@ -1,4 +1,8 @@
-import { act, render, screen } from "@testing-library/react";
+import {
+  act,
+  render,
+  screen,
+} from "@/components/overview/__fixtures__/renderInTeamView";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PageRecord } from "../_lib/pages";
 
@@ -63,8 +67,10 @@ describe("EstimateSource", () => {
     const link = await screen.findByRole("link", {
       name: "Use as the project estimate",
     });
-    expect(link.getAttribute("href")).toBe(editorHref("doc-1"));
-    expect(editorHref("doc-1")).toBe("/overview/team/edit?from_document=doc-1");
+    expect(link.getAttribute("href")).toBe(editorHref("doc-1", "/overview"));
+    expect(editorHref("doc-1", "/overview")).toBe(
+      "/overview/team/edit?from_document=doc-1"
+    );
     expect(screen.getByText(/gantt chart can be imported/)).toBeTruthy();
   });
 

@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { Workflow } from "@/lib/action-schema/action-types";
 import { WorkflowDocumentation } from "@/services/workflow-documentation";
 import { cn } from "@/lib/utils";

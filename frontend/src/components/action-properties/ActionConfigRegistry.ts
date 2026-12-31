@@ -12,23 +12,17 @@ export type ActionPropertiesComponent = (
   props: ActionPropertiesComponentProps
 ) => React.ReactElement;
 
-interface ActionConfig {
-  component: ActionPropertiesComponent;
-  displayName: string;
-}
-
 class ActionConfigRegistry {
-  private registry: Map<Action["type"], ActionConfig> = new Map();
+  private registry: Map<Action["type"], ActionPropertiesComponent> = new Map();
 
   /**
    * Register a component for a specific action type.
    */
   register(
     actionType: Action["type"],
-    component: ActionPropertiesComponent,
-    displayName: string
+    component: ActionPropertiesComponent
   ): void {
-    this.registry.set(actionType, { component, displayName });
+    this.registry.set(actionType, component);
   }
 
   /**
@@ -36,11 +30,10 @@ class ActionConfigRegistry {
    */
   registerMultiple(
     actionTypes: Action["type"][],
-    component: ActionPropertiesComponent,
-    displayName: string
+    component: ActionPropertiesComponent
   ): void {
     actionTypes.forEach((type) => {
-      this.registry.set(type, { component, displayName });
+      this.registry.set(type, component);
     });
   }
 
@@ -48,14 +41,7 @@ class ActionConfigRegistry {
    * Get the component for a given action type.
    */
   getComponent(actionType: Action["type"]): ActionPropertiesComponent | null {
-    return this.registry.get(actionType)?.component || null;
-  }
-
-  /**
-   * Get the display name for a given action type.
-   */
-  getDisplayName(actionType: Action["type"]): string {
-    return this.registry.get(actionType)?.displayName || actionType;
+    return this.registry.get(actionType) ?? null;
   }
 
   /**

@@ -1,9 +1,6 @@
 import { useCallback, useMemo } from "react";
-import type {
-  ModelOverrideConfig,
-  ModelOverrides,
-} from "@/types/unified-workflow";
-import { MODEL_OVERRIDE_PHASES } from "@qontinui/workflow-utils";
+import type { ModelOverrides } from "@/types/unified-workflow";
+import { applyPhaseOverride, hasPhaseOverrides } from "../phaseOverrides";
 
 /**
  * Manages per-phase model override state for a stage.
@@ -18,34 +15,16 @@ export function useStagePhaseOverrides(
     [stageOverridesRaw]
   );
 
-  const hasPhaseOverrides = useMemo(
-    () =>
-      MODEL_OVERRIDE_PHASES.some((phase) => {
-        const cfg = stageOverrides[phase.key as keyof ModelOverrides];
-        return cfg?.provider || cfg?.model;
-      }),
+  const hasOverrides = useMemo(
+    () => hasPhaseOverrides(stageOverrides),
     [stageOverrides]
   );
 
   const updatePhaseOverride = useCallback(
     (phaseKey: string, field: "provider" | "model", value: string) => {
-      const current = { ...stageOverrides };
-      const phaseCfg: ModelOverrideConfig = {
-        ...(current[phaseKey as keyof ModelOverrides] ?? {}),
-      };
-      if (value) {
-        phaseCfg[field] = value;
-      } else {
-        delete phaseCfg[field];
-      }
-      if (field === "provider") delete phaseCfg.model;
-      if (!phaseCfg.provider && !phaseCfg.model) {
-        delete current[phaseKey as keyof ModelOverrides];
-      } else {
-        (current as Record<string, ModelOverrideConfig>)[phaseKey] = phaseCfg;
-      }
+      const next = applyPhaseOverride(stageOverrides, phaseKey, field, value);
       onUpdate({
-        modelOverrides: Object.keys(current).length > 0 ? current : undefined,
+        modelOverrides: Object.keys(next).length > 0 ? next : undefined,
       });
     },
     [stageOverrides, onUpdate]
@@ -57,7 +36,7 @@ export function useStagePhaseOverrides(
 
   return {
     stageOverrides,
-    hasPhaseOverrides,
+    hasPhaseOverrides: hasOverrides,
     updatePhaseOverride,
     resetOverrides,
   };

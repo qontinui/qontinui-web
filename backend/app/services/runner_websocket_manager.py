@@ -37,7 +37,8 @@ import structlog
 from fastapi import WebSocket
 from redis import asyncio as aioredis
 
-from app.core.redis_pubsub import release_pubsub
+from app.config.redis_config import RedisConfig
+from app.core.redis_pubsub import listen, release_pubsub, subscribe
 from app.services.runner.chat_relay import ChatRelayService
 from app.services.runner.command_relay import CommandRelayService
 from app.services.runner.connection_registry import WebSocketConnectionRegistry
@@ -83,14 +84,21 @@ class RunnerWebSocketManager:
     accessed via :func:`get_runner_websocket_manager`.
     """
 
-    def __init__(self, redis_client: aioredis.Redis):
+    def __init__(self, redis_client: aioredis.Redis, subscriber_client: aioredis.Redis):
         self._registry = WebSocketConnectionRegistry()
         self._state_repo = RunnerStateRepository(redis_client)
-        self._relay = CommandRelayService(redis_client, self._registry)
-        self._chat_relay = ChatRelayService(redis_client, self._registry)
-        self._terminal_relay = TerminalRelayService(redis_client, self._registry)
+        self._relay = CommandRelayService(
+            redis_client, subscriber_client, self._registry
+        )
+        self._chat_relay = ChatRelayService(
+            redis_client, subscriber_client, self._registry
+        )
+        self._terminal_relay = TerminalRelayService(
+            redis_client, subscriber_client, self._registry
+        )
         self._publisher = RunnerEventPublisher(redis_client)
         self._redis = redis_client
+        self._subscriber = subscriber_client
         # Per-runner locks to synchronize WebSocket sends across relay services
         self._ws_send_locks: dict[str, asyncio.Lock] = {}
         # Per-runner SHARED inbound listener: a single pubsub connection +
@@ -273,10 +281,10 @@ class RunnerWebSocketManager:
         routing — the runner receives the same frames regardless of which
         channel carried them.
         """
-        pubsub = self._redis.pubsub()
+        pubsub = self._subscriber.pubsub()
         channels = list(self._inbound_channels(rid).keys())
         try:
-            await pubsub.subscribe(*channels)
+            await subscribe(pubsub, *channels)
         except BaseException:
             await release_pubsub(pubsub)
             raise
@@ -296,7 +304,7 @@ class RunnerWebSocketManager:
     ) -> None:
         """Forward messages from any multiplexed channel to the runner WS."""
         try:
-            async for message in pubsub.listen():
+            async for message in listen(pubsub):
                 if message.get("type") != "message":
                     continue
                 try:
@@ -1074,5 +1082,7 @@ async def get_runner_websocket_manager(
     """Return the process-wide singleton :class:`RunnerWebSocketManager`."""
     global _runner_websocket_manager
     if _runner_websocket_manager is None:
-        _runner_websocket_manager = RunnerWebSocketManager(redis_client)
+        _runner_websocket_manager = RunnerWebSocketManager(
+            redis_client, await RedisConfig.get_subscriber_client()
+        )
     return _runner_websocket_manager

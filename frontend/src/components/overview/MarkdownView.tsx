@@ -33,6 +33,8 @@ import { LiveBlock } from "./blocks/LiveBlock";
 import { ReportSourceBoundary } from "./blocks/ReportContext";
 import { isBlockName } from "./blocks/registry";
 import { SharedReadsBoundary } from "./editing/sharedReads";
+import { rebaseOverviewHref } from "./sections";
+import { useOverviewBasePath } from "./view-context";
 import { remarkWikiLinks, type WikiLinkOptions } from "./wiki-links";
 
 type HeadingTag = "h1" | "h2" | "h3" | "h4" | "h5" | "h6";
@@ -76,29 +78,38 @@ export function isLocalImageSrc(src: string | undefined): boolean {
   return !/^[a-z][a-z0-9+.-]*:/i.test(src) && !src.startsWith("//");
 }
 
+/** A link in a document. One a writer typed as `/overview/...` opens that page
+ *  in the overview the reader is in. */
+const MarkdownLink: Components["a"] = ({
+  href,
+  children,
+  node: _node,
+  ...rest
+}) => {
+  const basePath = useOverviewBasePath();
+  // An in-app link navigates within the app instead of reloading it.
+  if (
+    typeof href === "string" &&
+    href.startsWith("/") &&
+    !href.startsWith("//")
+  ) {
+    return (
+      <Link href={rebaseOverviewHref(href, basePath)} {...rest}>
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  );
+};
+
 /** The overview's own links, tables and images. With no `pre` here,
  *  react-markdown renders every fence as the code it is. */
 const components: Components = {
-  // An in-app link (a wiki link, or one a writer typed as `/overview/...`)
-  // navigates within the app instead of reloading it.
-  a: ({ href, children, node: _node, ...rest }) => {
-    if (
-      typeof href === "string" &&
-      href.startsWith("/") &&
-      !href.startsWith("//")
-    ) {
-      return (
-        <Link href={href} {...rest}>
-          {children}
-        </Link>
-      );
-    }
-    return (
-      <a href={href} {...rest}>
-        {children}
-      </a>
-    );
-  },
+  a: MarkdownLink,
   // A table wider than the page scrolls by itself, leaving the text around it
   // at the page's width. Delivery plans are mostly tables, and many columns
   // don't fit a phone.
@@ -192,9 +203,13 @@ export function MarkdownView({
 }) {
   const shifted =
     headingOffset > 0 ? shiftedHeadings(headingOffset) : undefined;
+  const basePath = useOverviewBasePath();
   const remarkPlugins = useMemo(
-    () => (wikiLinks ? [remarkGfm, remarkWikiLinks(wikiLinks)] : [remarkGfm]),
-    [wikiLinks]
+    () =>
+      wikiLinks
+        ? [remarkGfm, remarkWikiLinks(wikiLinks, basePath)]
+        : [remarkGfm],
+    [wikiLinks, basePath]
   );
   return (
     <div

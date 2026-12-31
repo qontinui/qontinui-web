@@ -8,11 +8,16 @@
 import {
   act,
   fireEvent,
-  render,
+  render as rtlRender,
   screen,
   waitFor,
 } from "@testing-library/react";
-import { StrictMode } from "react";
+import {
+  StrictMode,
+  useSyncExternalStore,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
@@ -25,7 +30,7 @@ vi.mock("@/components/overview/editing/api", async (original) => ({
   ...api,
 }));
 
-/** The active project, as a store the mocked tenant hook subscribes to. */
+/** The active project, as a store the page's view follows. */
 const project = vi.hoisted(() => {
   let id: string | null = "project-a";
   const listeners = new Set<() => void>();
@@ -57,30 +62,34 @@ const tenants = vi.hoisted(() => {
     },
   };
 });
-vi.mock("@/contexts/tenant-context", async (original) => {
-  const React = await import("react");
-  return {
-    ...(await original<object>()),
-    useOptionalTenant: () => ({
-      ...React.useSyncExternalStore(
-        tenants.subscribe,
-        tenants.get,
-        tenants.get
-      ),
-      activeTenantId: React.useSyncExternalStore(
-        project.subscribe,
-        project.get,
-        project.get
-      ),
-    }),
-  };
-});
 
 import { renderInPresentationMode } from "@/test/presentation";
 import { ResourceError } from "@/components/overview/editing/api";
 import { ReportProvider, landLoad, type ReportLoad } from "./ReportContext";
+import { OverviewViewProvider, teamOverviewView } from "../view-context";
 import { InPageBody, fence } from "./__fixtures__/render";
 import { SLUG, reportRead, reportView } from "./__fixtures__/reportView";
+
+/** The console, on the project and project list the stores hold. */
+function InConsole({ children }: { children: ReactNode }) {
+  const list = useSyncExternalStore(
+    tenants.subscribe,
+    tenants.get,
+    tenants.get
+  );
+  const id = useSyncExternalStore(project.subscribe, project.get, project.get);
+  return (
+    <OverviewViewProvider
+      view={teamOverviewView(
+        { ...list, tenants: [], activeTenantId: id },
+        null
+      )}
+    >
+      {children}
+    </OverviewViewProvider>
+  );
+}
+const render = (ui: ReactElement) => rtlRender(ui, { wrapper: InConsole });
 
 const BLOCK = fence("report-items", `report: ${SLUG}`);
 const viewTitled = (title: string) =>
@@ -376,7 +385,11 @@ describe("a report named as a writer types it", () => {
       <InPageBody body={fence("report-items", "report: Plátform-Review")} />
     );
     await waitFor(() => expect(shows("Alpha review")).toBe(true));
-    expect(api.listResource).toHaveBeenCalledWith("reports", { slug: SLUG });
+    expect(api.listResource).toHaveBeenCalledWith(
+      "reports",
+      { slug: SLUG },
+      { pin: undefined }
+    );
   });
 });
 
@@ -403,7 +416,9 @@ describe("Try again's UI Bridge registration", () => {
     api.listResource.mockRejectedValue(
       new Error("GET /api/v1/overview/reports failed: 503 - down")
     );
-    const view = renderInPresentationMode(<InPageBody body={BLOCK} />);
+    const view = renderInPresentationMode(<InPageBody body={BLOCK} />, {
+      wrapper: InConsole,
+    });
     await screen.findByRole("button", { name: "Try again" });
     await waitFor(() => expect(registered(view)).toContain(`${PLAIN}.retry`));
 

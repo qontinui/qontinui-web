@@ -2,7 +2,7 @@
   "version": "1.0",
   "id": "download",
   "name": "DownloadRunner",
-  "description": "Public 'Download Runner' page for the qontinui-web app. Offers the Qontinui Runner desktop installer for the visitor's detected OS, surfaces per-platform system requirements and install steps, and links out to GitHub releases, the setup guide, and the issue tracker. Authored against the SPEC_CI rendering: the headless CI browser reports a Linux user-agent, so the auto-detected/selected platform is Linux - the selected-platform card and install steps render the Linux variant (the macOS/Windows tab buttons are present but unselected). Asserts the page's structural anchors (header, platform tabs, the selected Linux install steps, the three system-requirement headings) - not download URLs or file sizes.",
+  "description": "Public 'Download Runner' page for the qontinui-web app. Offers the Qontinui Runner desktop installer for the visitor's detected OS, surfaces per-platform system requirements and install steps, and links out to the setup guide and the issue tracker. Authored against the SPEC_CI rendering: the headless CI browser reports a Linux user-agent, so the auto-detected/selected platform is Linux - the selected-platform card and install steps render the Linux variant (the macOS/Windows tab buttons are present but unselected). Asserts the page's structural anchors (header, platform tabs, the selected Linux install steps, the three system-requirement headings) - not download URLs or file sizes.",
   "provenance": {
     "source": "ai-generated",
     "appId": "qontinui-web"
@@ -37,7 +37,7 @@
     {
       "id": "download-platform-selector",
       "name": "Platform selector",
-      "description": "The three OS tab buttons that switch the download card. All three render regardless of detection; the detected platform (Linux in CI) carries a 'Detected' badge that folds into its button id. Download files are resolved dynamically from the latest GitHub release, so a per-file download button only renders for platforms with a prebuilt installer (currently Windows); the CI-selected Linux platform shows a 'build from source' fallback instead. Asserts the three tabs and the GitHub releases link.",
+      "description": "The three OS tab buttons that switch the download card. All three render regardless of detection; the detected platform (Linux in CI) carries a 'Detected' badge that folds into its button id. Only a release whose signature the backend verified is offered. The CI backend verifies none (the check does not run in development), so in CI the card gives the reason nothing is offered, with no download button and no GitHub releases link. Asserts the three tabs.",
       "assertions": [
         {
           "id": "download-platform-selector-elem-0",
@@ -79,21 +79,6 @@
             "type": "search",
             "criteria": { "id": "button-linux-detected-2" },
             "label": "Linux tab (detected)"
-          },
-          "source": "ai-generated",
-          "reviewed": false,
-          "enabled": true
-        },
-        {
-          "id": "download-platform-selector-elem-4",
-          "description": "GitHub releases link is present below the download list.",
-          "category": "element-presence",
-          "severity": "warning",
-          "assertionType": "exists",
-          "target": {
-            "type": "search",
-            "criteria": { "id": "link-view-all-releases-on-github" },
-            "label": "View all releases link"
           },
           "source": "ai-generated",
           "reviewed": false,

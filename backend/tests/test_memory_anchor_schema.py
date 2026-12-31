@@ -37,7 +37,7 @@ from fastapi.testclient import TestClient
 from pydantic import TypeAdapter, ValidationError
 
 from app.api.deps import get_async_db
-from app.api.v1.endpoints.memory import MemoryPrincipal, get_memory_tenant, router
+from app.api.v1.endpoints.memory import get_memory_tenant, router
 from app.schemas import memory as schema
 from app.schemas.memory import (
     Anchor,
@@ -45,6 +45,7 @@ from app.schemas.memory import (
     RunOutcomeAnchor,
     WriteRecordsRequest,
 )
+from app.services.memory_principal import MemoryPrincipal
 
 _ANCHOR: TypeAdapter[Any] = TypeAdapter(Anchor)
 

@@ -314,7 +314,7 @@ jobs:
       # main.
       - name: Set up Rust toolchain
         id: rust_toolchain
-        uses: qontinui/qontinui-schemas/.github/actions/rust-toolchain-store@81ae9dfb7924f6b3f4f67edc684898b237d478c4
+        uses: qontinui/qontinui-schemas/.github/actions/rust-toolchain-store@70f745067221b85c21856ebed5e8f8e95f12144b
         with:
           toolchain-file: qontinui-schemas/rust-toolchain.toml
 

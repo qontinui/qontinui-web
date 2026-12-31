@@ -22,9 +22,6 @@
 ["app/api/deps.py".repo_layout]
 "qontinui-root" = 1
 
-["app/api/embeddings.py".dev_ports]
-"127.0.0.1:8001" = 1
-
 ["app/api/v1/api.py".machine_path]
 "D:/qontinui-root" = 3
 
@@ -141,9 +138,6 @@
 ["app/crud/runner_session.py".repo_layout]
 "qontinui-root" = 1
 
-["app/main.py".dev_ports]
-"127.0.0.1:8001" = 1
-
 ["app/middleware/DATABASE_TIMING_README.md".dev_ports]
 "localhost:8000" = 1
 
@@ -247,12 +241,6 @@
 "D:/qontinui-root" = 1
 
 ["app/services/memory_retrieval.py".repo_layout]
-"qontinui-root" = 1
-
-["app/services/memory_store.py".machine_path]
-"D:/qontinui-root" = 1
-
-["app/services/memory_store.py".repo_layout]
 "qontinui-root" = 1
 
 ["app/services/memory_vectors.py".machine_path]

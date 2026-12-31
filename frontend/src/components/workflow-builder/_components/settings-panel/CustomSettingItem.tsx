@@ -1,4 +1,3 @@
-import React from "react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -21,9 +20,9 @@ import {
 } from "@qontinui/workflow-utils";
 import type {
   LogSourceSelection,
-  ModelOverrideConfig,
   ModelOverrides,
 } from "@/types/unified-workflow";
+import { applyPhaseOverride, hasPhaseOverrides } from "../../phaseOverrides";
 import type { SettingRenderProps } from "./types";
 
 function NameInput({ workflow, updateWorkflow }: SettingRenderProps) {
@@ -175,7 +174,9 @@ function LogSourceSelect({
         )}
         onChange={(e) =>
           updateWorkflow({
-            logSourceSelection: parseLogSourceValue(e.target.value),
+            // Not undefined: the server keeps the stored choice for a missing key.
+            logSourceSelection:
+              parseLogSourceValue(e.target.value) ?? "default",
           })
         }
       >
@@ -343,10 +344,7 @@ function ResolvedModelPreview({ workflow }: SettingRenderProps) {
 function PerPhaseModelSelect({ workflow, updateWorkflow }: SettingRenderProps) {
   const overrides: ModelOverrides =
     (workflow.modelOverrides as ModelOverrides) ?? {};
-  const hasOverrides = MODEL_OVERRIDE_PHASES.some((phase) => {
-    const cfg = overrides[phase.key as keyof ModelOverrides];
-    return cfg?.provider || cfg?.model;
-  });
+  const hasOverrides = hasPhaseOverrides(overrides);
   const currentPreset = detectPreset(overrides);
 
   const updatePhaseOverride = (
@@ -354,23 +352,9 @@ function PerPhaseModelSelect({ workflow, updateWorkflow }: SettingRenderProps) {
     field: "provider" | "model",
     value: string
   ) => {
-    const current = { ...overrides };
-    const phaseCfg: ModelOverrideConfig = {
-      ...(current[phaseKey as keyof ModelOverrides] ?? {}),
-    };
-    if (value) {
-      phaseCfg[field] = value;
-    } else {
-      delete phaseCfg[field];
-    }
-    if (field === "provider") delete phaseCfg.model;
-    if (!phaseCfg.provider && !phaseCfg.model) {
-      delete current[phaseKey as keyof ModelOverrides];
-    } else {
-      (current as Record<string, ModelOverrideConfig>)[phaseKey] = phaseCfg;
-    }
+    // Send `{}` for an empty result: an omitted key keeps the stored overrides.
     updateWorkflow({
-      modelOverrides: current,
+      modelOverrides: applyPhaseOverride(overrides, phaseKey, field, value),
     });
   };
 

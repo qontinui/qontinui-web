@@ -1,7 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { runnerService } from "@/services/service-factory";
-import type { Runner } from "@qontinui/shared-types";
-import { ONLINE_STATUS_FILTER } from "@/lib/runners/reachability";
 import type {
   DeviceConnectionFilters,
   DeviceConnectionHistory,
@@ -16,8 +14,6 @@ import { toast } from "sonner";
 // Query keys
 export const runnerKeys = {
   all: ["runners"] as const,
-  list: (status?: string) => [...runnerKeys.all, "list", status ?? ""] as const,
-  online: () => [...runnerKeys.all, "online"] as const,
   registered: () => [...runnerKeys.all, "registered"] as const,
   sessions: (filters: DeviceConnectionFilters) =>
     [...runnerKeys.all, "sessions", filters] as const,
@@ -36,24 +32,6 @@ export function useRegisteredDevices() {
     queryFn: () => runnerService.getRunners(),
     refetchInterval: (query) =>
       query.state.error ? false : REGISTERED_REFETCH_MS,
-    refetchIntervalInBackground: false,
-    retry: 1,
-    retryDelay: 1000,
-  });
-}
-
-/**
- * Fetch online runners with auto-refresh. "Online" is `isReachable()`.
- */
-export function useOnlineRunners(refetchInterval: number = 30000) {
-  return useQuery<Runner[], Error>({
-    queryKey: runnerKeys.online(),
-    queryFn: () => runnerService.getRunners(ONLINE_STATUS_FILTER),
-    refetchInterval: (query) => {
-      // Stop auto-refresh if there's an error (server offline)
-      if (query.state.error) return false;
-      return refetchInterval;
-    },
     refetchIntervalInBackground: false,
     retry: 1,
     retryDelay: 1000,

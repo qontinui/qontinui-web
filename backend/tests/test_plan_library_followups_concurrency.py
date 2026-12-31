@@ -16,6 +16,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from app.crud import work_artifact as crud
+from app.crud import work_artifact_edge_correction as correction_crud
 from app.crud import work_artifact_followup_identity as identity_crud
 from app.models.work_artifact import (
     NOTE_TRIM_CHARS,
@@ -376,3 +377,206 @@ class TestRealConcurrentWriters:
         stored = [e for e in await world.edges_of(source) if e.id == edge_id]
         assert len(stored) == 1
         assert stored[0].to_id == owner.id and stored[0].size_class == "small"
+
+    async def _correct_note(self, world: _CommittingWorld, edge_id: UUID, note: str):
+        async with world.sessions() as session:
+            edge = await session.get(WorkArtifactEdge, edge_id)
+            assert edge is not None
+            return await correction_crud.correct_edge(
+                session,
+                edge,
+                relation="spawned_followup",
+                to_id=None,
+                note=note,
+                reason="the note was wrong",
+                actor="test",
+            )
+
+    async def test_a_correction_into_a_note_and_an_owned_post_of_it_cannot_both_win(
+        self,
+        committing_world: _CommittingWorld,
+        test_engine: AsyncEngine,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """An OPEN row corrected to a note and an OWNED post of that note: no
+        guard index covers the pair, so only the shared advisory lock can."""
+        world = committing_world
+        source = await world.artifact("correct-source")
+        owner = await world.artifact("correct-owner")
+        note = "a finding corrected into while it is posted"
+        edge_id = await world.raw_open_followup(source, "a misspelt finding")
+        gate = self._gate_lookup(
+            monkeypatch, test_engine, "_find_existing_edge", source=source, note=note
+        )
+        real_holder = correction_crud._holder
+
+        async def gated_holder(*args, **kwargs):
+            found = await real_holder(*args, **kwargs)
+            await gate.arrive()
+            return found
+
+        monkeypatch.setattr(correction_crud, "_holder", gated_holder)
+
+        async def post():
+            async with world.sessions() as session:
+                return await crud.create_edge(
+                    session,
+                    from_artifact=source,
+                    to_artifact=owner,
+                    relation="spawned_followup",
+                    note=note,
+                    created_by="test",
+                )
+
+        results = await asyncio.gather(
+            self._correct_note(world, edge_id, f" {note}\n"),
+            post(),
+            return_exceptions=True,
+        )
+
+        assert gate.proved_something(), f"released by {gate.released_by!r}"
+        losses = [r for r in results if isinstance(r, BaseException)]
+        assert len(losses) == 1, results
+        assert isinstance(
+            losses[0],
+            correction_crud.EdgeCorrectionConflict
+            | identity_crud.FollowupExistsUnowned,
+        ), results
+        recorded = [
+            e for e in await world.edges_of(source) if (e.note or "").strip() == note
+        ]
+        assert len(recorded) == 1
+
+    async def test_two_corrections_swapping_notes_do_not_deadlock(
+        self, committing_world: _CommittingWorld
+    ) -> None:
+        """Each wants the lock on the note the other starts from; the keys are
+        taken in one order, so both finish. Each is refused, because the note it
+        wants is still recorded by the other row."""
+        world = committing_world
+        source = await world.artifact("swap-source")
+        first = await world.raw_open_followup(source, "alpha")
+        second = await world.raw_open_followup(source, "beta")
+        for _ in range(10):
+            results = await asyncio.wait_for(
+                asyncio.gather(
+                    self._correct_note(world, first, "beta"),
+                    self._correct_note(world, second, "alpha"),
+                    return_exceptions=True,
+                ),
+                timeout=30,
+            )
+            assert all(
+                isinstance(r, correction_crud.EdgeCorrectionConflict) for r in results
+            ), results
+
+    async def test_a_repost_racing_a_correction_away_records_its_claim(
+        self, committing_world: _CommittingWorld, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A ``depends_on`` re-post that meets a correction holding the row waits
+        for it, then inserts: the claim it states has no row any more."""
+        world = committing_world
+        source, old, new = [
+            await world.artifact(s) for s in ("move-source", "move-old", "move-new")
+        ]
+
+        async def post():
+            async with world.sessions() as session:
+                return await crud.create_edge(
+                    session,
+                    from_artifact=source,
+                    to_artifact=old,
+                    relation="depends_on",
+                    note=None,
+                    created_by="test",
+                )
+
+        edge, _ = await post()
+        async with world.sessions() as holding:
+            # ``correct_edge`` itself, stopped just before its commit.
+            read = await holding.get(WorkArtifactEdge, edge.id)
+            assert read is not None
+            commit = holding.commit
+
+            async def held_commit() -> None:
+                return None
+
+            monkeypatch.setattr(holding, "commit", held_commit)
+            await correction_crud.correct_edge(
+                holding,
+                read,
+                relation="depends_on",
+                to_id=new.id,
+                note=None,
+                reason="the target was wrong",
+                actor="test",
+            )
+            racing = asyncio.create_task(post())
+            waiting = await self._edge_lock_waiters(world.engine, racing)
+            assert waiting, "the re-post never met the correction's row lock"
+            await commit()
+        reposted, created = await racing
+        assert created is True and reposted.id != edge.id
+        assert {e.to_id for e in await world.edges_of(source)} == {old.id, new.id}
+
+    async def test_a_claim_waits_for_a_correction_holding_the_row(
+        self,
+        committing_world: _CommittingWorld,
+        test_engine: AsyncEngine,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """``correct_edge`` holds the edge's ROW lock from its state check to its
+        commit: a claim takes only that lock, so without it a claim landing in
+        between could be overwritten by a correction that also sets an owner."""
+        world = committing_world
+        source = await world.artifact("claim-wait-source")
+        owner = await world.artifact("claim-wait-owner")
+        edge_id = await world.raw_open_followup(source, "tpyo")
+        checked, release = asyncio.Event(), asyncio.Event()
+        real_holder = correction_crud._holder
+
+        async def held(*args, **kwargs):
+            found = await real_holder(*args, **kwargs)
+            checked.set()
+            await release.wait()
+            return found
+
+        monkeypatch.setattr(correction_crud, "_holder", held)
+
+        async def claim():
+            async with world.sessions() as session:
+                return await identity_crud.claim_followup(session, edge_id, owner.id)
+
+        correcting = asyncio.create_task(self._correct_note(world, edge_id, "typo"))
+        await asyncio.wait_for(checked.wait(), timeout=20)
+        claiming = asyncio.create_task(claim())
+        try:
+            waiting = await self._edge_lock_waiters(test_engine, claiming)
+        finally:
+            release.set()
+        await asyncio.gather(correcting, claiming)
+        assert waiting, "the claim did not wait for the correction's row lock"
+        [stored] = await world.edges_of(source)
+        assert (stored.note, stored.to_id) == ("typo", owner.id)
+
+    @staticmethod
+    async def _edge_lock_waiters(engine: AsyncEngine, task: asyncio.Task) -> int:
+        """Backends blocked reading the edge table, polled until one appears or
+        ``task`` ends without having waited."""
+        waiting = 0
+        async with engine.connect() as probe:
+            for _ in range(500):
+                waiting = (
+                    await probe.execute(
+                        text(
+                            "SELECT count(*) FROM pg_stat_activity WHERE datname ="
+                            " current_database() AND wait_event_type = 'Lock' AND"
+                            " query LIKE 'SELECT agent.work_artifact_edges%'"
+                        )
+                    )
+                ).scalar_one()
+                await probe.rollback()
+                if waiting or task.done():
+                    break
+                await asyncio.sleep(0.02)
+        return waiting

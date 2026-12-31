@@ -1,7 +1,7 @@
 /**
  * ContextualTutorialEnhanced Component
  *
- * Enhanced version of ContextualTutorial with event-driven progression.
+ * Contextual tutorial overlay with event-driven progression.
  * Integrates useTutorialEvents, useTutorialKeyboard hooks for advanced features.
  * Supports wait conditions, timeouts, hints, and step skipping.
  */

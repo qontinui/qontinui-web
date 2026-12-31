@@ -254,7 +254,8 @@ def image_upload_as_a_device(monkeypatch: pytest.MonkeyPatch) -> Iterator[FastAP
     """The real app with only the image route's tenant resolved (the route's
     own 413 comes before any database or storage work)."""
     from app.api.v1.endpoints import image_assets as endpoints
-    from app.api.v1.endpoints.memory import MemoryPrincipal, get_memory_tenant
+    from app.api.v1.endpoints.memory import get_memory_tenant
+    from app.services.memory_principal import MemoryPrincipal
 
     app = _real_app()
     monkeypatch.setattr(endpoints, "MAX_IMAGE_BYTES", 10)

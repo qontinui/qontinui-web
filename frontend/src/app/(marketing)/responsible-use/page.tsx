@@ -2,12 +2,10 @@ import Link from "next/link";
 
 export default function ResponsibleUseFAQ() {
   return (
-    <div className="min-h-screen bg-white">
+    <div className="legal-page min-h-screen bg-white">
       <div className="max-w-4xl mx-auto px-4 py-12">
         <h1 className="text-4xl font-bold mb-8">Responsible Use FAQ</h1>
-        <p className="text-sm text-text-muted mb-8">
-          Last updated: January 6, 2025
-        </p>
+        <p className="text-sm text-text-muted mb-8">Last updated: 2026-12-27</p>
 
         <div className="space-y-8 text-muted-foreground">
           {/* Introduction */}
@@ -300,10 +298,6 @@ export default function ResponsibleUseFAQ() {
                   <li>You accept all risks, including account loss</li>
                   <li>Bans are between you and the game/service provider</li>
                   <li>We cannot help you appeal bans or recover accounts</li>
-                  <li>
-                    You are not entitled to refunds of Qontinui subscription
-                    fees
-                  </li>
                 </ul>
               </div>
 
@@ -644,8 +638,8 @@ export default function ResponsibleUseFAQ() {
                 </h3>
                 <p>
                   Qontinui currently supports Windows, macOS, and Linux.
-                  Specific feature availability may vary by platform. Check our
-                  documentation for the most current compatibility information.
+                  Specific feature availability may vary by platform. Email
+                  info@qontinui.com if you have a question about yours.
                 </p>
               </div>
 
@@ -687,103 +681,6 @@ export default function ResponsibleUseFAQ() {
                   various graphics APIs. However, some games may have
                   protections that prevent screen capture or detect it as
                   suspicious activity.
-                </p>
-              </div>
-            </div>
-          </section>
-
-          {/* Pricing and Plans */}
-          <section>
-            <h2 className="text-3xl font-bold mb-6 text-text-primary">
-              Pricing and Plans
-            </h2>
-
-            <div className="space-y-6">
-              <div>
-                <h3 className="text-xl font-semibold mb-2">
-                  How much does Qontinui cost?
-                </h3>
-                <p>
-                  We offer both free and paid subscription plans. The free tier
-                  includes basic features with usage limitations. Paid plans
-                  offer advanced features, higher usage limits, and priority
-                  support. Visit qontinui.com/pricing for current pricing
-                  details.
-                </p>
-              </div>
-
-              <div>
-                <h3 className="text-xl font-semibold mb-2">
-                  What&apos;s included in the free plan?
-                </h3>
-                <p className="mb-2">The free plan includes:</p>
-                <ul className="list-disc pl-6 space-y-1">
-                  <li>Access to the web interface and workflow builder</li>
-                  <li>Basic automation features</li>
-                  <li>Limited project storage</li>
-                  <li>Community support</li>
-                  <li>Desktop runner (open source)</li>
-                </ul>
-              </div>
-
-              <div>
-                <h3 className="text-xl font-semibold mb-2">
-                  Can I cancel anytime?
-                </h3>
-                <p>
-                  <strong>Yes.</strong> You can cancel your subscription at any
-                  time through your account settings. Cancellations take effect
-                  at the end of your current billing period. We do not provide
-                  refunds for partial months unless required by law or in cases
-                  of service failure on our part.
-                </p>
-              </div>
-
-              <div>
-                <h3 className="text-xl font-semibold mb-2">
-                  What happens to my projects if I cancel?
-                </h3>
-                <p>
-                  Your projects remain accessible in read-only mode for 30 days
-                  after cancellation. You can export them during this period.
-                  After 30 days, projects may be deleted. The desktop runner and
-                  Python library remain free and open source, so exported
-                  projects can continue to run locally.
-                </p>
-              </div>
-
-              <div>
-                <h3 className="text-xl font-semibold mb-2">
-                  Do you offer refunds if I get banned from a game?
-                </h3>
-                <p>
-                  <strong>No.</strong> Account bans from third-party services
-                  are not grounds for refunds. You acknowledge and accept all
-                  risks associated with automation when you use our service. We
-                  explicitly disclaim any warranty that our service will avoid
-                  detection or comply with third-party terms.
-                </p>
-              </div>
-
-              <div>
-                <h3 className="text-xl font-semibold mb-2">
-                  Is there an enterprise plan?
-                </h3>
-                <p>
-                  Yes, we offer enterprise plans with custom features, dedicated
-                  support, SLAs, and volume licensing. Contact us at
-                  jspinak@alum.mit.edu for enterprise inquiries.
-                </p>
-              </div>
-
-              <div>
-                <h3 className="text-xl font-semibold mb-2">
-                  Do you offer student or educational discounts?
-                </h3>
-                <p>
-                  We may offer discounts for educational institutions and
-                  verified students. Contact us with details about your
-                  educational use case.
                 </p>
               </div>
             </div>
@@ -1028,12 +925,11 @@ export default function ResponsibleUseFAQ() {
             </p>
             <div className="space-y-2">
               <p>
-                <strong>General Support:</strong> Visit our documentation at
-                qontinui.com/docs
+                <strong>General Support:</strong> Email info@qontinui.com
               </p>
               <p>
                 <strong>Legal/Compliance Questions:</strong> Email
-                jspinak@alum.mit.edu
+                info@qontinui.com
               </p>
               <p>
                 <strong>Community:</strong> Join our Discord or forums for user

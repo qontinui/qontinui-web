@@ -416,7 +416,7 @@ function radio(id: string): HTMLElement {
 describe("a settings write raced past the page's fieldset is refused", () => {
   it("the policy-write dial's 'full' confirmation sends nothing", async () => {
     render(<PromptDocumentsPage />);
-    await screen.findByTestId("policy-write-dial", {}, { timeout: 5000 });
+    await screen.findByTestId("policy-write-dial");
     await user().click(radio("policy-write-full"));
     await screen.findByTestId("policy-write-confirm");
     anotherTabStoresSilently();
@@ -429,7 +429,7 @@ describe("a settings write raced past the page's fieldset is refused", () => {
 
   it("the upstream dial's 'auto' confirmation sends nothing", async () => {
     render(<PromptDocumentsPage />);
-    await screen.findByTestId("policy-upstream-dial", {}, { timeout: 5000 });
+    await screen.findByTestId("policy-upstream-dial");
     await user().click(radio("policy-upstream-auto"));
     await screen.findByTestId("policy-upstream-confirm");
     anotherTabStoresSilently();
@@ -443,11 +443,7 @@ describe("a settings write raced past the page's fieldset is refused", () => {
   it("the auto-publish dial's 'on' confirmation sends nothing", async () => {
     render(<PromptDocumentsPage />);
     await user().click(
-      await screen.findByTestId(
-        "policy-auto-publish-level-on",
-        {},
-        { timeout: 5000 }
-      )
+      await screen.findByTestId("policy-auto-publish-level-on")
     );
     await screen.findByTestId("policy-auto-publish-confirm");
     anotherTabStoresSilently();
@@ -462,11 +458,7 @@ describe("a settings write raced past the page's fieldset is refused", () => {
 
   it("the kind-tier 'Open the kind' confirmation sends nothing", async () => {
     render(<PromptDocumentsPage />);
-    await screen.findByTestId(
-      "kind-tier-row-audience_profile",
-      {},
-      { timeout: 5000 }
-    );
+    await screen.findByTestId("kind-tier-row-audience_profile");
     await user().click(screen.getByRole("button", { name: "allow" }));
     const open = await screen.findByRole("button", { name: /Open the kind/i });
     anotherTabStoresSilently();
@@ -482,11 +474,7 @@ describe("a settings write raced past the page's fieldset is refused", () => {
     // nothing it asks about first: it applies on one click.
     kindTiers = { initiative: "allow" };
     render(<PromptDocumentsPage />);
-    const row = await screen.findByTestId(
-      "kind-tier-row-initiative",
-      {},
-      { timeout: 5000 }
-    );
+    const row = await screen.findByTestId("kind-tier-row-initiative");
     anotherTabStoresSilently();
     const before = sent.length;
 
@@ -497,11 +485,7 @@ describe("a settings write raced past the page's fieldset is refused", () => {
 
   it("the session-compliance save sends nothing", async () => {
     render(<PromptDocumentsPage />);
-    const attempts = await screen.findByTestId(
-      "compliance-max-attempts",
-      {},
-      { timeout: 5000 }
-    );
+    const attempts = await screen.findByTestId("compliance-max-attempts");
     await user().clear(attempts);
     await user().type(attempts, "2");
     anotherTabStoresSilently();
@@ -558,11 +542,7 @@ const SECTION_WRITES: SectionWrite[] = [
     route: /\/prompt-document-kind-tiers\/audience_profile$/,
     reread: KIND_TIERS,
     arrange: async () => {
-      await screen.findByTestId(
-        "kind-tier-row-audience_profile",
-        {},
-        { timeout: 5000 }
-      );
+      await screen.findByTestId("kind-tier-row-audience_profile");
     },
     // `deny` closes a kind, so it applies on one click.
     send: () =>
@@ -583,11 +563,7 @@ const SECTION_WRITES: SectionWrite[] = [
       kindTiers = { initiative: "allow" };
     },
     arrange: async () => {
-      await screen.findByTestId(
-        "kind-tier-row-initiative",
-        {},
-        { timeout: 5000 }
-      );
+      await screen.findByTestId("kind-tier-row-initiative");
     },
     send: () =>
       user().click(
@@ -602,7 +578,7 @@ const SECTION_WRITES: SectionWrite[] = [
     method: "PUT",
     route: DIAL_WRITE,
     arrange: async () => {
-      await screen.findByTestId("policy-write-dial", {}, { timeout: 5000 });
+      await screen.findByTestId("policy-write-dial");
       await user().click(radio("policy-write-full"));
       await screen.findByTestId("policy-write-confirm");
     },
@@ -614,7 +590,7 @@ const SECTION_WRITES: SectionWrite[] = [
     method: "PUT",
     route: DIAL_WRITE,
     arrange: async () => {
-      await screen.findByTestId("policy-upstream-dial", {}, { timeout: 5000 });
+      await screen.findByTestId("policy-upstream-dial");
       await user().click(radio("policy-upstream-auto"));
       await screen.findByTestId("policy-upstream-confirm");
     },
@@ -629,11 +605,7 @@ const SECTION_WRITES: SectionWrite[] = [
     reread: STATUS,
     arrange: async () => {
       await user().click(
-        await screen.findByTestId(
-          "policy-auto-publish-level-on",
-          {},
-          { timeout: 5000 }
-        )
+        await screen.findByTestId("policy-auto-publish-level-on")
       );
       await screen.findByTestId("policy-auto-publish-confirm");
     },
@@ -646,11 +618,7 @@ const SECTION_WRITES: SectionWrite[] = [
     route: /\/session-compliance\/config$/,
     reread: /\/session-compliance\/config\/versions$/,
     arrange: async () => {
-      const attempts = await screen.findByTestId(
-        "compliance-max-attempts",
-        {},
-        { timeout: 5000 }
-      );
+      const attempts = await screen.findByTestId("compliance-max-attempts");
       await user().clear(attempts);
       await user().type(attempts, "2");
     },
@@ -660,9 +628,8 @@ const SECTION_WRITES: SectionWrite[] = [
 
 /** The write was sent twice, both times in the page's project, as were its re-reads. */
 async function expectSentInPage(before: number, write: SectionWrite) {
-  await waitFor(
-    () => expect(sentSince(before, write.method, write.route)).toHaveLength(2),
-    { timeout: 5000 }
+  await waitFor(() =>
+    expect(sentSince(before, write.method, write.route)).toHaveLength(2)
   );
   expect(localStorage.getItem(KEY)).toBe(SYS);
   expect(
@@ -670,9 +637,8 @@ async function expectSentInPage(before: number, write: SectionWrite) {
   ).toEqual([B, B]);
   const reread = write.reread;
   if (reread) {
-    await waitFor(
-      () => expect(sentSince(before, "GET", reread)).not.toHaveLength(0),
-      { timeout: 5000 }
+    await waitFor(() =>
+      expect(sentSince(before, "GET", reread)).not.toHaveLength(0)
     );
     await settle();
     // Every re-read the write took, in the page's project.
@@ -700,8 +666,7 @@ describe("a settings write sent before the switch and re-issued after it lands i
       await write.send();
 
       await expectSentInPage(before, write);
-    },
-    20_000
+    }
   );
 
   it.each(rows)(
@@ -722,8 +687,7 @@ describe("a settings write sent before the switch and re-issued after it lands i
       await write.send();
 
       await expectSentInPage(before, write);
-    },
-    20_000
+    }
   );
 });
 
@@ -735,22 +699,15 @@ describe("a settings read in flight across the switch stays in the page's projec
 
       render(<PromptDocumentsPage />);
 
-      await waitFor(() => expect(sentSince(0, "GET", route)).toHaveLength(2), {
-        timeout: 5000,
-      });
+      await waitFor(() => expect(sentSince(0, "GET", route)).toHaveLength(2));
       expect(localStorage.getItem(KEY)).toBe(SYS);
       expect(sentSince(0, "GET", route).map((s) => s.tenant)).toEqual([B, B]);
-    },
-    20_000
+    }
   );
 
   it("session compliance's Refresh, clicked after another tab stored a project, reads all four in the page's project", async () => {
     render(<PromptDocumentsPage />);
-    await screen.findByTestId(
-      "compliance-enforcement-panel",
-      {},
-      { timeout: 5000 }
-    );
+    await screen.findByTestId("compliance-enforcement-panel");
     await settle();
     anotherTabStoresSilently();
     const before = sent.length;
@@ -758,11 +715,8 @@ describe("a settings read in flight across the switch stays in the page's projec
     await user().click(screen.getByTestId("compliance-refresh"));
 
     const reads = /\/session-compliance\//;
-    await waitFor(
-      () => expect(sentSince(before, "GET", reads)).toHaveLength(4),
-      {
-        timeout: 5000,
-      }
+    await waitFor(() =>
+      expect(sentSince(before, "GET", reads)).toHaveLength(4)
     );
     expect(sentSince(before, "GET", reads).map((s) => s.tenant)).toEqual([
       B,
@@ -770,18 +724,14 @@ describe("a settings read in flight across the switch stays in the page's projec
       B,
       B,
     ]);
-  }, 20_000);
+  });
 });
 
 describe("the page's auto-publish status read", () => {
   it("after a dial write, the status re-take carries the page's project", async () => {
     render(<PromptDocumentsPage />);
     await user().click(
-      await screen.findByTestId(
-        "policy-auto-publish-level-on",
-        {},
-        { timeout: 5000 }
-      )
+      await screen.findByTestId("policy-auto-publish-level-on")
     );
     await screen.findByTestId("policy-auto-publish-confirm");
     await settle();
@@ -794,9 +744,8 @@ describe("the page's auto-publish status read", () => {
       screen.getByTestId("policy-auto-publish-confirm-accept")
     );
 
-    await waitFor(
-      () => expect(sentSince(before, "GET", STATUS)).toHaveLength(1),
-      { timeout: 5000 }
+    await waitFor(() =>
+      expect(sentSince(before, "GET", STATUS)).toHaveLength(1)
     );
     await settle();
     expect(localStorage.getItem(KEY)).toBe(SYS);
@@ -804,7 +753,7 @@ describe("the page's auto-publish status read", () => {
       B,
     ]);
     expect(sentSince(before, "GET", STATUS).map((s) => s.tenant)).toEqual([B]);
-  }, 20_000);
+  });
 });
 
 /**
@@ -887,33 +836,30 @@ describe("the page's settings are read only under the page's project", () => {
     const answerMembership = firstVisit();
     renderUnderTenantProvider();
     for (const id of WAITING) {
-      await screen.findByTestId(id, {}, { timeout: 5000 });
+      await screen.findByTestId(id);
     }
     await settle(150);
     expect(settingsReadTenants()).toEqual(everyReadIn([]));
 
     await act(async () => answerMembership());
-    await waitFor(
-      () => {
-        for (const [, route] of SETTINGS_READS) {
-          expect(sentSince(0, "GET", route)).toHaveLength(1);
-        }
-      },
-      { timeout: 5000 }
-    );
+    await waitFor(() => {
+      for (const [, route] of SETTINGS_READS) {
+        expect(sentSince(0, "GET", route)).toHaveLength(1);
+      }
+    });
     await settle(150);
 
     expect(settingsReadTenants()).toEqual(everyReadIn([B]));
     for (const id of WAITING) {
       expect(screen.queryByTestId(id)).not.toBeInTheDocument();
     }
-  }, 20_000);
+  });
 
   it("while the page has no project, a Refresh or a filter change sends nothing, and every section says it is waiting", async () => {
     // The membership read is never answered here.
     firstVisit();
     renderUnderTenantProvider();
-    await screen.findByTestId("compliance-waiting", {}, { timeout: 5000 });
+    await screen.findByTestId("compliance-waiting");
     await settle(150);
 
     await user().click(screen.getByTestId("compliance-refresh"));
@@ -940,13 +886,13 @@ describe("the page's settings are read only under the page's project", () => {
     expect(
       screen.queryByTestId("prompt-documents-project-list-failed")
     ).not.toBeInTheDocument();
-  }, 20_000);
+  });
 
   it("a verdict filter chosen while the page has no project is the one its first verdict read sends, once and pinned", async () => {
     const VERDICTS = /\/session-compliance\/sessions\?/;
     const answerMembership = firstVisit();
     renderUnderTenantProvider();
-    await screen.findByTestId("compliance-waiting", {}, { timeout: 5000 });
+    await screen.findByTestId("compliance-waiting");
     await settle(150);
 
     await user().click(screen.getByTestId("compliance-verdict-filter"));
@@ -955,21 +901,19 @@ describe("the page's settings are read only under the page's project", () => {
     expect(sentSince(0, "GET", VERDICTS)).toEqual([]);
 
     await act(async () => answerMembership());
-    await waitFor(() => expect(sentSince(0, "GET", VERDICTS)).toHaveLength(1), {
-      timeout: 5000,
-    });
+    await waitFor(() => expect(sentSince(0, "GET", VERDICTS)).toHaveLength(1));
     await settle(150);
 
     const reads = sentSince(0, "GET", VERDICTS);
     expect(reads.map((s) => s.tenant)).toEqual([B]);
     expect(reads[0]?.url).toMatch(/[?&]verdict=verified(&|$)/);
-  }, 20_000);
+  });
 
   it("if the provider never yields a project, nothing is read or written, and every section keeps saying it is waiting", async () => {
     localStorage.clear();
     listTenantsMock.mockRejectedValue(new Error("membership read failed"));
     renderUnderTenantProvider();
-    await screen.findByTestId("compliance-waiting", {}, { timeout: 5000 });
+    await screen.findByTestId("compliance-waiting");
     await settle(300);
 
     expect(settingsReadTenants()).toEqual(everyReadIn([]));
@@ -993,20 +937,17 @@ describe("the page's settings are read only under the page's project", () => {
     for (const id of WAITING) {
       expect(screen.getByTestId(id)).toHaveTextContent(SEE_NOTICE_COPY);
     }
-  }, 20_000);
+  });
 
   it("with a project stored at mount, each settings read goes out once, pinned, at mount", async () => {
     // Bravo is stored, and the layout's provider is still reading.
     const answerMembership = membershipPending();
     renderUnderTenantProvider();
-    await waitFor(
-      () => {
-        for (const [, route] of SETTINGS_READS) {
-          expect(sentSince(0, "GET", route)).toHaveLength(1);
-        }
-      },
-      { timeout: 5000 }
-    );
+    await waitFor(() => {
+      for (const [, route] of SETTINGS_READS) {
+        expect(sentSince(0, "GET", route)).toHaveLength(1);
+      }
+    });
     for (const id of WAITING) {
       expect(screen.queryByTestId(id)).not.toBeInTheDocument();
     }
@@ -1015,27 +956,23 @@ describe("the page's settings are read only under the page's project", () => {
     await settle(200);
 
     expect(settingsReadTenants()).toEqual(everyReadIn([B]));
-  }, 20_000);
+  });
 
   it("with a project, a verdict filter change re-reads the verdicts once, pinned", async () => {
     const VERDICTS = /\/session-compliance\/sessions\?/;
     render(<PromptDocumentsPage />);
-    await waitFor(() => expect(sentSince(0, "GET", VERDICTS)).toHaveLength(1), {
-      timeout: 5000,
-    });
+    await waitFor(() => expect(sentSince(0, "GET", VERDICTS)).toHaveLength(1));
     await settle(80);
 
     await user().click(screen.getByTestId("compliance-verdict-filter"));
     await user().click(await screen.findByRole("option", { name: "Verified" }));
-    await waitFor(() => expect(sentSince(0, "GET", VERDICTS)).toHaveLength(2), {
-      timeout: 5000,
-    });
+    await waitFor(() => expect(sentSince(0, "GET", VERDICTS)).toHaveLength(2));
     await settle(80);
 
     const reads = sentSince(0, "GET", VERDICTS);
     expect(reads.map((s) => s.tenant)).toEqual([B, B]);
     expect(reads[1]?.url).toMatch(/verdict=/);
-  }, 20_000);
+  });
 
   it("a settings write sent once the provider has answered lands in the page's project", async () => {
     // A first visit on a hard load: nothing is stored, and the layout's
@@ -1047,14 +984,13 @@ describe("the page's settings are read only under the page's project", () => {
     const PW = /\/fleet-policy\?domain=policy_write$/;
     const answerMembership = firstVisit();
     renderUnderTenantProvider();
-    await screen.findByTestId("policy-write-waiting", {}, { timeout: 5000 });
+    await screen.findByTestId("policy-write-waiting");
     await settle();
     // No project at mount, so nothing was read.
     expect(sentSince(0, "GET", PW)).toEqual([]);
     await act(async () => answerMembership());
-    await waitFor(
-      () => expect(sentSince(0, "GET", PW).map((s) => s.tenant)).toEqual([B]),
-      { timeout: 5000 }
+    await waitFor(() =>
+      expect(sentSince(0, "GET", PW).map((s) => s.tenant)).toEqual([B])
     );
     await settle();
     await user().click(radio("policy-write-full"));
@@ -1064,16 +1000,15 @@ describe("the page's settings are read only under the page's project", () => {
 
     await user().click(screen.getByRole("button", { name: /set to full/i }));
 
-    await waitFor(
-      () => expect(sentSince(before, "PUT", DIAL_WRITE)).toHaveLength(2),
-      { timeout: 5000 }
+    await waitFor(() =>
+      expect(sentSince(before, "PUT", DIAL_WRITE)).toHaveLength(2)
     );
     expect(localStorage.getItem(KEY)).toBe(SYS);
     expect(sentSince(before, "PUT", DIAL_WRITE).map((s) => s.tenant)).toEqual([
       B,
       B,
     ]);
-  }, 20_000);
+  });
 });
 
 /**
@@ -1097,19 +1032,17 @@ describe("a settings read sent before a save and answered after it", () => {
     await user().clear(attempts);
     await user().type(attempts, value);
     await user().click(screen.getByTestId("compliance-save"));
-    await waitFor(() => expect(puts()).toHaveLength(1), { timeout: 5000 });
+    await waitFor(() => expect(puts()).toHaveLength(1));
     await settle(80);
   }
 
   it("session compliance: a saved setting stays shown", async () => {
     render(<PromptDocumentsPage />);
-    await screen.findByTestId("compliance-max-attempts", {}, { timeout: 5000 });
+    await screen.findByTestId("compliance-max-attempts");
     await settle(80);
     const releaseRefresh = holdNextSnapshot("GET", CONFIG);
     await user().click(screen.getByTestId("compliance-refresh"));
-    await waitFor(() => expect(sentSince(0, "GET", CONFIG)).toHaveLength(2), {
-      timeout: 5000,
-    });
+    await waitFor(() => expect(sentSince(0, "GET", CONFIG)).toHaveLength(2));
 
     await saveAttempts("2");
     expect(screen.getByTestId("compliance-max-attempts")).toHaveValue(2);
@@ -1117,26 +1050,22 @@ describe("a settings read sent before a save and answered after it", () => {
     await act(async () => releaseRefresh(200));
     await settle(80);
     expect(screen.getByTestId("compliance-max-attempts")).toHaveValue(2);
-  }, 20_000);
+  });
 
   it("session compliance: a saved version stays in the history", async () => {
     render(<PromptDocumentsPage />);
-    await screen.findByTestId("compliance-max-attempts", {}, { timeout: 5000 });
+    await screen.findByTestId("compliance-max-attempts");
     await user().click(screen.getByTestId("compliance-config-history-toggle"));
     await settle(80);
     const releaseRefresh = holdNextSnapshot("GET", HISTORY);
     await user().click(screen.getByTestId("compliance-refresh"));
-    await waitFor(() => expect(sentSince(0, "GET", HISTORY)).toHaveLength(2), {
-      timeout: 5000,
-    });
+    await waitFor(() => expect(sentSince(0, "GET", HISTORY)).toHaveLength(2));
 
     await saveAttempts("2");
-    await waitFor(
-      () =>
-        expect(
-          screen.getByTestId("compliance-config-history")
-        ).toHaveTextContent("v4"),
-      { timeout: 5000 }
+    await waitFor(() =>
+      expect(screen.getByTestId("compliance-config-history")).toHaveTextContent(
+        "v4"
+      )
     );
 
     await act(async () => releaseRefresh(200));
@@ -1144,7 +1073,7 @@ describe("a settings read sent before a save and answered after it", () => {
     expect(screen.getByTestId("compliance-config-history")).toHaveTextContent(
       "v4"
     );
-  }, 20_000);
+  });
 });
 
 /**
@@ -1224,17 +1153,11 @@ describe("a dial read sent while a level write is in flight", () => {
     "%s: a Retry pressed during a level write keeps the level written",
     async (_label, race) => {
       render(<PromptDocumentsPage />);
-      const section = await screen.findByTestId(
-        race.section,
-        {},
-        { timeout: 5000 }
-      );
-      await waitFor(
-        () =>
-          expect(screen.getByTestId(race.inForce)).toHaveTextContent(
-            showing(race.shown)
-          ),
-        { timeout: 5000 }
+      const section = await screen.findByTestId(race.section);
+      await waitFor(() =>
+        expect(screen.getByTestId(race.inForce)).toHaveTextContent(
+          showing(race.shown)
+        )
       );
       await settle(80);
 
@@ -1243,11 +1166,8 @@ describe("a dial read sent while a level write is in flight", () => {
       readBackFails.add(race.domain);
       const answerReread = holdNextSnapshot("GET", race.read);
       await race.writeUnconfirmed();
-      await waitFor(
-        () => expect(sentSince(0, "GET", race.read)).toHaveLength(2),
-        {
-          timeout: 5000,
-        }
+      await waitFor(() =>
+        expect(sentSince(0, "GET", race.read)).toHaveLength(2)
       );
       await act(async () => answerReread(400));
       expect(
@@ -1265,28 +1185,22 @@ describe("a dial read sent while a level write is in flight", () => {
       const writes = sentSince(0, "PUT", DIAL_WRITE).length;
       const landWrite = holdNextLanding("PUT", DIAL_WRITE);
       await race.writeRaced();
-      await waitFor(
-        () => expect(sentSince(0, "PUT", DIAL_WRITE)).toHaveLength(writes + 1),
-        { timeout: 5000 }
+      await waitFor(() =>
+        expect(sentSince(0, "PUT", DIAL_WRITE)).toHaveLength(writes + 1)
       );
       const answerRetry = holdNextSnapshot("GET", race.read);
       await user().click(
         within(section).getByRole("button", { name: "Retry" })
       );
-      await waitFor(
-        () => expect(sentSince(0, "GET", race.read)).toHaveLength(3),
-        {
-          timeout: 5000,
-        }
+      await waitFor(() =>
+        expect(sentSince(0, "GET", race.read)).toHaveLength(3)
       );
 
       await act(async () => landWrite(200));
-      await waitFor(
-        () =>
-          expect(screen.getByTestId(race.inForce)).toHaveTextContent(
-            showing(race.raced)
-          ),
-        { timeout: 5000 }
+      await waitFor(() =>
+        expect(screen.getByTestId(race.inForce)).toHaveTextContent(
+          showing(race.raced)
+        )
       );
       await act(async () => answerRetry(200));
       await settle(80);
@@ -1299,8 +1213,7 @@ describe("a dial read sent while a level write is in flight", () => {
         B,
         B,
       ]);
-    },
-    20_000
+    }
   );
 });
 
@@ -1318,7 +1231,7 @@ describe("StrictMode (the app router's dev default): the first read still goes o
         </TenantProvider>
       </StrictMode>
     );
-    await screen.findByTestId("compliance-waiting", {}, { timeout: 5000 });
+    await screen.findByTestId("compliance-waiting");
     await settle(150);
     expect(settingsReadTenants()).toEqual(everyReadIn([]));
 
@@ -1326,7 +1239,7 @@ describe("StrictMode (the app router's dev default): the first read still goes o
     await settle(300);
 
     expect(settingsReadTenants()).toEqual(everyReadIn([B]));
-  }, 20_000);
+  });
 
   it("with a project stored at mount, each read goes out exactly once, pinned", async () => {
     render(
@@ -1334,9 +1247,9 @@ describe("StrictMode (the app router's dev default): the first read still goes o
         <PromptDocumentsPage />
       </StrictMode>
     );
-    await screen.findByTestId("compliance-max-attempts", {}, { timeout: 5000 });
+    await screen.findByTestId("compliance-max-attempts");
     await settle(300);
 
     expect(settingsReadTenants()).toEqual(everyReadIn([B]));
-  }, 20_000);
+  });
 });

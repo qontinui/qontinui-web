@@ -63,11 +63,11 @@ describe("MarkdownView wiki links", () => {
       </MarkdownView>
     );
     const present = screen.getByRole("link", { name: "the budget" });
-    expect(present.getAttribute("href")).toBe(wikiHref("budget"));
+    expect(present.getAttribute("href")).toBe(wikiHref("budget", "/overview"));
     expect(present.getAttribute("data-wiki-link")).toBe("present");
     const missing = screen.getByRole("link", { name: "Risks" });
     expect(missing.getAttribute("href")).toBe(
-      wikiHref("risks", { title: "Risks" })
+      wikiHref("risks", "/overview", { title: "Risks" })
     );
     expect(missing.getAttribute("data-wiki-link")).toBe("missing");
   });

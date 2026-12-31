@@ -21,6 +21,7 @@
 import { useCallback, useRef, useState } from "react";
 import { useSingleFlightPoll } from "@/components/operations/useSingleFlightPoll";
 import { useSharedRead } from "@/components/overview/editing/sharedReads";
+import { useOverviewPin } from "@/components/overview/view-context";
 import {
   SCHEDULE_POLL_MS,
   fetchSchedule,
@@ -43,14 +44,16 @@ export function useSchedule(
   tenantId: string | null,
   hold: boolean
 ): UseScheduleResult {
+  const pin = useOverviewPin();
+  const project = pin?.tenant ?? tenantId;
   const [data, setData] = useState<ScheduleEnvelope | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const share = useSharedRead();
   const bypass = useRef(false);
-  const [dataTenant, setDataTenant] = useState<string | null>(tenantId);
-  if (dataTenant !== tenantId) {
-    setDataTenant(tenantId);
+  const [dataTenant, setDataTenant] = useState<string | null>(project);
+  if (dataTenant !== project) {
+    setDataTenant(project);
     setData(null);
     setError(null);
     setLoading(true);
@@ -71,11 +74,16 @@ export function useSchedule(
         bypass.current = false;
         const key: unknown[] = [
           "schedule",
-          tenantId,
+          project,
+          pin?.tenant,
           Math.floor(Date.now() / SCHEDULE_POLL_MS),
         ];
         if (asked) key.push("refresh", ++refreshSeq);
-        const body = await share(key, fetchSchedule, `schedule:${tenantId}`);
+        const body = await share(
+          key,
+          () => fetchSchedule({ pin }),
+          `schedule:${project}`
+        );
         if (!isCurrent()) return;
         if (!isScheduleEnvelope(body)) {
           setError("the service answered without a schedule");
@@ -90,9 +98,9 @@ export function useSchedule(
         if (isCurrent()) setLoading(false);
       }
     },
-    // `tenantId` names the active-tenant header the request carries, so a new
+    // `project` names the active-tenant header the request carries, so a new
     // `poll` identity is what makes the poll re-ask.
-    [tenantId, hold, share]
+    [project, pin, hold, share]
   );
 
   const { refresh: pollNow } = useSingleFlightPoll(poll, SCHEDULE_POLL_MS, {
