@@ -348,6 +348,36 @@ describe("a report the page does not hold, inside a ReportProvider", () => {
     expect(api.listResource).toHaveBeenCalledTimes(1);
   });
 
+  it("is not read again when the page's own report arrives", async () => {
+    api.listResource.mockRejectedValue(
+      new Error("GET /api/v1/overview/reports failed: 500 - boom")
+    );
+    const body = (
+      <InPageBody body={fence("report-items", `report: ${OTHER_SLUG}`)} />
+    );
+    const { rerender } = render(
+      <ReportProvider
+        views={[]}
+        bound={SLUG}
+        owned={{
+          slug: SLUG,
+          load: { state: "loading" },
+          retry: async () => {},
+        }}
+      >
+        {body}
+      </ReportProvider>
+    );
+    await screen.findByRole("button", { name: "Try again" });
+    rerender(
+      <ReportProvider views={[viewTitled("Alpha review")]} bound={SLUG}>
+        {body}
+      </ReportProvider>
+    );
+    await settle();
+    expect(api.listResource).toHaveBeenCalledTimes(1);
+  });
+
   it("is read once when the providers are nested", async () => {
     api.listResource.mockRejectedValue(
       new Error("GET /api/v1/overview/reports failed: 500 - boom")
