@@ -19,9 +19,13 @@ from starlette.websockets import WebSocketState
 
 from app.config.redis_config import RedisConfig
 from app.core.config import settings
+from app.services import runner_websocket_manager
 from app.services.runner import remote_terminal_relay
 from app.services.runner.remote_terminal_relay import RemoteTerminalRelay
-from app.services.runner_websocket_manager import RunnerWebSocketManager
+from app.services.runner_websocket_manager import (
+    RunnerWebSocketManager,
+    get_runner_websocket_manager,
+)
 from tests._stand_in_redis import StandInRedis, stand_in_redis
 
 pytestmark = pytest.mark.asyncio
@@ -82,9 +86,8 @@ async def runner(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Runner]:
     async with stand_in_redis() as redis:
         monkeypatch.setattr(settings, "REDIS_URL", redis.url)
         await RedisConfig.close()
-        manager = RunnerWebSocketManager(
-            await RedisConfig.get_client(), await RedisConfig.get_subscriber_client()
-        )
+        monkeypatch.setattr(runner_websocket_manager, "_runner_websocket_manager", None)
+        manager = await get_runner_websocket_manager(await RedisConfig.get_client())
         made = Runner(redis, manager)
         await made.connect()
         try:
@@ -124,6 +127,26 @@ async def test_a_viewer_that_leaves_while_the_runner_is_away_is_counted_out(
     await runner.is_back()
     await until(lambda: len(runner.received()) > 1, "the unsubscribe arrived")
 
+    assert runner.received() == ["terminal_subscribe", "terminal_unsubscribe"]
+
+
+async def test_a_viewer_that_comes_or_goes_while_redis_is_down_is_counted_later(
+    runner: Runner,
+) -> None:
+    viewer = socket()
+    runner.redis.stop()
+
+    assert await runner.manager.connect_mobile_terminal(RUNNER, viewer, USER) is True
+    await runner.redis.start()
+    await until(lambda: runner.received() != [], "the subscribe arrived")
+    assert runner.received() == ["terminal_subscribe"]
+
+    runner.redis.stop()
+    # A send on a connection not yet seen to be cut would be an unknown one.
+    await asyncio.sleep(0.1)
+    await runner.manager.disconnect_mobile_terminal(RUNNER, viewer)
+    await runner.redis.start()
+    await until(lambda: len(runner.received()) > 1, "the unsubscribe arrived")
     assert runner.received() == ["terminal_subscribe", "terminal_unsubscribe"]
 
 

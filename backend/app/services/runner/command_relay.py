@@ -12,10 +12,12 @@ from typing import Any
 import structlog
 from redis import asyncio as aioredis
 from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from app.core.redis_pubsub import ReconnectWatch, release_pubsub, subscribe
+from app.core.send_once_redis import RedisNotReachedError
 from app.services.runner.connection_registry import WebSocketConnectionRegistry
-from app.services.runner.runner_send import RunnerSend
+from app.services.runner.runner_send import RunnerSend, publish_to_runner
 
 logger = structlog.get_logger(__name__)
 
@@ -141,30 +143,9 @@ class CommandRelayService:
             runner_id, path="command", message_type=command.get("type")
         ):
             return RunnerSend.NOT_CONNECTED
-
-        channel = self.runner_channel(runner_id)
-        try:
-            if not await self._redis.publish(channel, json.dumps(command)):
-                logger.warning(
-                    "runner_send_reached_nobody",
-                    runner_id=runner_id,
-                    channel=channel,
-                    message_type=command.get("type"),
-                )
-                return RunnerSend.NOT_CONNECTED
-            logger.debug(
-                "command_sent_to_runner",
-                runner_id=runner_id,
-                command_type=command.get("type"),
-            )
-            return RunnerSend.SENT
-        except Exception as e:
-            logger.error(
-                "command_send_failed",
-                runner_id=runner_id,
-                error=str(e),
-            )
-            return RunnerSend.FAILED
+        return await publish_to_runner(
+            self._redis, runner_id, self.runner_channel(runner_id), command
+        )
 
     async def publish_command_response(
         self, runner_id: str, response: dict[str, Any]
@@ -235,13 +216,14 @@ class CommandRelayService:
                 socket is not live here (only when ``require_local_connection``
                 is ``True``), or nobody received the publish.
             RunnerCommandTimeoutError: No matching response arrived within
-                ``timeout_s``, or Redis did not accept the subscription.
+                ``timeout_s``, or Redis did not accept the subscription. The
+                command may have been carried out.
             RunnerResponseLostError: The Redis connection was lost while
                 waiting, so the response may have been missed. A kind of
                 ``RunnerCommandTimeoutError``.
             redis.exceptions.ConnectionError: Redis dropped the connection
-                while subscribing or publishing. If it was publishing, the
-                command may have been sent.
+                while subscribing, or could not be reached to publish. The
+                command was not sent.
         """
         if require_local_connection and not self._registry.can_send_to_runner(
             runner_id, path="dispatch", message_type=command.get("command")
@@ -267,10 +249,24 @@ class CommandRelayService:
                 )
 
                 payload = {**command, "request_id": request_id}
+                receivers: int | None = None
                 try:
                     receivers = await self._redis.publish(
                         command_channel, json.dumps(payload)
                     )
+                except (RedisConnectionError, RedisTimeoutError) as e:
+                    not_reached = isinstance(e, RedisNotReachedError)
+                    logger.error(
+                        "dispatch_redis_unreachable"
+                        if not_reached
+                        else "dispatch_publish_unanswered",
+                        runner_id=runner_id,
+                        request_id=request_id,
+                        error=str(e),
+                    )
+                    if not_reached:
+                        raise
+                    # The runner may have the command, so its response may come.
                 except Exception as e:
                     logger.error(
                         "dispatch_publish_failed",
@@ -279,7 +275,7 @@ class CommandRelayService:
                         error=str(e),
                     )
                     raise
-                if not receivers:
+                if receivers == 0:
                     logger.warning(
                         "runner_send_reached_nobody",
                         runner_id=runner_id,
