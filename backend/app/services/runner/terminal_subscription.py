@@ -82,7 +82,8 @@ class TerminalSubscription:
         comes after it. A runner that is not connected here is retried too.
         """
         # A cancelled caller must not cut off an attempt and lose its result.
-        if await asyncio.shield(_spawn(self._subscribe())) is RunnerSend.NOT_CONNECTED:
+        sent = await asyncio.shield(_spawn(self._subscribe()))
+        if sent.can_repeat:
             _spawn(self._keep_subscribing())
 
     async def stop(self) -> None:
@@ -137,27 +138,29 @@ class TerminalSubscription:
                 return
             except TimeoutError:
                 pause = min(2 * pause, SUBSCRIBE_RETRY_MAX_SECONDS)
-            if await self._subscribe() is not RunnerSend.NOT_CONNECTED:
+            sent = await self._subscribe()
+            if not sent.can_repeat:
                 return
 
     async def _unsubscribe(self) -> None:
-        if await self._try_unsubscribe() is RunnerSend.NOT_CONNECTED:
+        if await self._try_unsubscribe():
             _spawn(self._keep_unsubscribing())
 
-    async def _try_unsubscribe(self) -> RunnerSend | None:
-        """``None`` if the socket that counted this viewer is gone."""
+    async def _try_unsubscribe(self) -> bool:
+        """Whether to try again: not once the socket that counted this viewer is gone."""
         if self._runners.get_websocket(self._runner_id) is not self._socket:
             logger.info(
                 "terminal_unsubscribe_dropped_socket_gone", runner_id=self._runner_id
             )
-            return None
-        return await self._send("terminal_unsubscribe")
+            return False
+        sent = await self._send("terminal_unsubscribe")
+        return sent.can_repeat
 
     async def _keep_unsubscribing(self) -> None:
         try:
             async with asyncio.timeout(UNSUBSCRIBE_RETRY_LIMIT_SECONDS):
                 await asyncio.sleep(RETRY_SECONDS)
-                while await self._try_unsubscribe() is RunnerSend.NOT_CONNECTED:
+                while await self._try_unsubscribe():
                     await asyncio.sleep(RETRY_SECONDS)
         except TimeoutError:
             logger.warning("terminal_unsubscribe_gave_up", runner_id=self._runner_id)

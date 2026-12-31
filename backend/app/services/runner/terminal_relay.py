@@ -15,7 +15,7 @@ from redis import asyncio as aioredis
 from app.core.redis_pubsub import ReconnectWatch, listen, release_pubsub, subscribe
 from app.services.runner import user_session_end
 from app.services.runner.connection_registry import WebSocketConnectionRegistry
-from app.services.runner.runner_send import RunnerSend
+from app.services.runner.runner_send import RunnerSend, publish_to_runner
 from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS, safe_close
 
 logger = structlog.get_logger(__name__)
@@ -85,30 +85,9 @@ class TerminalRelayService:
             runner_id, path="terminal", message_type=message.get("type")
         ):
             return RunnerSend.NOT_CONNECTED
-
-        channel = f"runner:terminal:{runner_id}"
-        try:
-            if not await self._redis.publish(channel, json.dumps(message)):
-                logger.warning(
-                    "runner_send_reached_nobody",
-                    runner_id=runner_id,
-                    channel=channel,
-                    message_type=message.get("type"),
-                )
-                return RunnerSend.NOT_CONNECTED
-            logger.debug(
-                "terminal_sent_to_runner",
-                runner_id=runner_id,
-                message_type=message.get("type"),
-            )
-            return RunnerSend.SENT
-        except Exception as e:
-            logger.error(
-                "terminal_send_failed",
-                runner_id=runner_id,
-                error=str(e),
-            )
-            return RunnerSend.FAILED
+        return await publish_to_runner(
+            self._redis, runner_id, self.runner_channel(runner_id), message
+        )
 
     async def send_response_to_mobiles(
         self, runner_id: str, response: dict[str, Any]

@@ -45,7 +45,7 @@ async def list_chat_sessions(
     sent = await manager.try_send_chat(device.device_id, {"type": "chat_list_running"})
     if sent is RunnerSend.NOT_CONNECTED:
         return {"sessions": [], "runner_connected": False}
-    if sent is RunnerSend.FAILED:
+    if sent is not RunnerSend.SENT:
         return {
             "sessions": [],
             "runner_connected": True,
