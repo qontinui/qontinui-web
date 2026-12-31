@@ -1263,6 +1263,14 @@ class PlanCandidateResponse(BoundedReadMeta):
     #: Why the population arm degraded, when it did. Free-form, for the
     #: operator; ``None`` whenever the arm ran.
     work_unit_population_reason: str | None = None
+    #: **Additive.** Seconds since the coord work-unit list behind this
+    #: population was read. The read is shared by requests from one caller for a
+    #: short time (``/reconciliation`` shares it too), so a unit restamped in
+    #: coord can be up to this much out of date here. That covers everything on
+    #: a row that exists only as a work unit, its ``coord`` block included; an
+    #: artifact-backed row's ``coord`` block is read live. ``None`` when the
+    #: list was not read.
+    work_unit_population_age_s: float | None = None
     #: **Additive (Phase 7).** Work that has no plan yet — open
     #: ``spawned_followup`` edges, oldest first, bounded by the same ``limit``
     #: the candidate page uses. Always the FIRST page of the follow-up walk;

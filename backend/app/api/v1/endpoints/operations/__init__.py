@@ -185,6 +185,17 @@ _COORD_TIMEOUT = httpx.Timeout(5.0)
 # single-flight every 45s, so this is a longer hold, not more requests.
 _COORD_PR_LIST_TIMEOUT = httpx.Timeout(20.0, connect=5.0)
 
+# Timeout for ONE page of coord's work-unit list (500 rows, about 0.8 MB), which
+# the plan library walks to its end. Measured straight to coord on 2026-12-31:
+# 1.4-3.95s a page. No slower answer has been seen, so 10s is a judgement
+# (about 2.5 times the slowest), not a measured need. It is deliberately not
+# longer: when coord's accept queue is full a connection can sit unanswered for
+# more than 20s, and no limit rescues that page. httpx applies it to each
+# network operation, not to the page as a whole. The caller bounds the whole
+# walk itself (``coord_probe._COORD_UNIT_WALK_BUDGET_S``) and holds no backend
+# DB connection across it.
+_COORD_UNIT_LIST_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
+
 # Timeout for the slowest coord read: the recently-merged ROWS
 # (``GET /pr-merge/prs?include_merged=<hours>``). coord resolves a deploy
 # surface per repo and runs a git-ancestry probe per merged PR, so it is slow
@@ -1276,8 +1287,9 @@ async def _proxy_coord_get(
 
     ``timeout`` — override :data:`_COORD_TIMEOUT` for a read that is slow by
     construction (the open-PR listing, :data:`_COORD_PR_LIST_TIMEOUT`, the
-    recently-merged rows, :data:`_COORD_MERGED_READ_TIMEOUT`, and the
-    project-state door, :data:`_COORD_PROJECT_STATE_TIMEOUT`). Default ``None``
+    recently-merged rows, :data:`_COORD_MERGED_READ_TIMEOUT`, the
+    project-state door, :data:`_COORD_PROJECT_STATE_TIMEOUT`, and a page of the
+    work-unit list, :data:`_COORD_UNIT_LIST_TIMEOUT`). Default ``None``
     keeps the 5s fail-fast for every other proxy: coord answering a small JSON
     read slower than that means something is wrong, and that is worth surfacing.
 

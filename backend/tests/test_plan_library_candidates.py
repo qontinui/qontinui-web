@@ -40,6 +40,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud import work_artifact as crud
 from app.models.work_artifact import WorkArtifact
+from app.services.plan_library import coord_probe
 from app.services.plan_library.coord_answers import _REASON_MAX_CHARS
 from app.services.plan_library.coord_probe import (
     _COORD_FANOUT,
@@ -522,6 +523,14 @@ def _no_live_tenant_resolution():
         new=AsyncMock(return_value=uuid4()),
     ):
         yield
+
+
+@pytest.fixture(autouse=True)
+def _fresh_population_cache():
+    """The coord walk outlives a request, so no test may meet another's."""
+    coord_probe._unit_population_cache.clear()
+    yield
+    coord_probe._unit_population_cache.clear()
 
 
 def _coord_ok(work_unit: dict[str, Any], citations: list[dict[str, Any]]):
@@ -4235,3 +4244,340 @@ class TestTheUnionPagesAndCountsOverBothArms:
             s for _, s in expected
         ]
         assert second.json()["next_cursor"] is None
+
+
+# ===========================================================================
+# The population walk — what one page may take, and how long an answer is kept
+# ===========================================================================
+#
+# Plan ``2026-12-27-plan-library-candidates-reads-unavailable-when-one-coord-page-passes-five-seconds``.
+
+RECONCILIATION = f"{API_PREFIX}/reconciliation"
+
+_PROXY = "app.services.plan_library.coord_probe._proxy_coord_get"
+
+
+def _as_caller(identity: str | None):
+    return patch.object(coord_probe, "forwarded_identity_digest", new=lambda: identity)
+
+
+def _population_calls(fake: AsyncMock) -> list[str]:
+    return [
+        call.args[0]
+        for call in fake.await_args_list
+        if call.args[0] in _COORD_POPULATION_PATHS
+    ]
+
+
+class _CoordThatTakes:
+    """A coord whose answers take ``seconds``, with nobody waiting for them.
+
+    Stands in for the network under the real proxy: it reads the limit the
+    request was sent with and raises httpx's own timeout when it is shorter.
+    """
+
+    def __init__(
+        self, *, seconds: dict[str, float], units: list[dict[str, Any]]
+    ) -> None:
+        self.seconds = seconds
+        self.units = units
+        self.read_limits: dict[str, float] = {}
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        door = "list" if path in _COORD_POPULATION_PATHS else "slug"
+        limit = request.extensions["timeout"]["read"]
+        self.read_limits[door] = limit
+        if self.seconds.get(door, 0.0) > limit:
+            raise httpx.ReadTimeout("too slow", request=request)
+        if door == "list":
+            return httpx.Response(200, json={"work_units": self.units})
+        return httpx.Response(
+            200,
+            json={"work_unit": {"slug": path.rsplit("/", 1)[-1]}, "citations": []},
+        )
+
+    def installed(self):
+        real = httpx.AsyncClient
+        return patch.object(
+            coord_probe.httpx,
+            "AsyncClient",
+            new=lambda **_: real(transport=httpx.MockTransport(self)),
+        )
+
+
+class TestASlowListPageIsStillRead:
+    async def test_a_page_past_five_seconds_leaves_the_population_included(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        coord = _CoordThatTakes(
+            seconds={"list": 7.0}, units=[_coord_unit("2026-09-01-slow-page")]
+        )
+        with coord.installed():
+            body = (await client.get(CANDIDATES, params={"limit": 100})).json()
+        assert body["work_unit_population_state"] == "included", body
+        assert [row["slug"] for row in body["items"]] == ["2026-09-01-slow-page"]
+
+    async def test_a_page_past_ten_seconds_is_unavailable(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        coord = _CoordThatTakes(seconds={"list": 11.0}, units=[])
+        with coord.installed():
+            body = (await client.get(CANDIDATES)).json()
+        assert body["work_unit_population_state"] == "unavailable"
+        assert body["work_unit_population_age_s"] is None
+
+    async def test_a_by_slug_read_keeps_the_short_limit(
+        self, client: httpx.AsyncClient, async_db_session: AsyncSession
+    ) -> None:
+        await _plan(
+            async_db_session, org_id=None, slug=_slug("short"), work_unit_slug="wu"
+        )
+        coord = _CoordThatTakes(seconds={}, units=[])
+        with coord.installed():
+            resp = await client.get(CANDIDATES)
+        assert resp.status_code == 200, resp.text
+        assert coord.read_limits["slug"] == 5.0
+        assert coord.read_limits["list"] > coord.read_limits["slug"]
+
+    async def test_a_walk_over_its_budget_is_unavailable_and_says_so(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        async def _slow(path: str, **_: Any) -> Any:
+            await asyncio.sleep(0.5)
+            return {"work_units": []}
+
+        with (
+            patch(_PROXY, new=AsyncMock(side_effect=_slow)),
+            patch.object(coord_probe, "_COORD_UNIT_WALK_BUDGET_S", 0.05, create=True),
+        ):
+            body = (await client.get(CANDIDATES)).json()
+        assert body["work_unit_population_state"] == "unavailable"
+        assert "within 0.05s" in body["work_unit_population_reason"]
+        assert body["coord_available"] is False
+
+    async def test_no_transaction_is_held_while_coord_is_asked(
+        self, client: httpx.AsyncClient, async_db_session: AsyncSession
+    ) -> None:
+        """A transaction left open keeps its pooled connection for the wait."""
+        held: dict[str, bool] = {}
+
+        async def _tenant(*_: Any, **__: Any) -> UUID:
+            held["identity"] = async_db_session.in_transaction()
+            return uuid4()
+
+        async def _list(path: str, **_: Any) -> Any:
+            held["walk"] = async_db_session.in_transaction()
+            return {"work_units": []}
+
+        with (
+            patch(_PROXY, new=AsyncMock(side_effect=_list)),
+            patch("app.api.v1.endpoints.plan_library._soft_tenant_id", new=_tenant),
+        ):
+            resp = await client.get(CANDIDATES)
+        assert resp.status_code == 200, resp.text
+        assert held == {"identity": False, "walk": False}
+
+
+class TestTheWalkIsSharedAcrossPages:
+    async def test_two_pages_cost_one_walk_and_state_its_age(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        units = [_coord_unit(f"2026-09-0{i}-paged") for i in (1, 2, 3)]
+        fake = _coord_with_population(units)
+        now = [1000.0]
+        with (
+            patch(_PROXY, new=fake),
+            _as_caller("a"),
+            patch.object(
+                coord_probe._unit_population_cache, "_clock", new=lambda: now[0]
+            ),
+        ):
+            first = (await client.get(CANDIDATES, params={"limit": 2})).json()
+            now[0] += 12.34
+            second = (
+                await client.get(
+                    CANDIDATES, params={"limit": 2, "cursor": first["next_cursor"]}
+                )
+            ).json()
+            assert len(_population_calls(fake)) == 1
+            # The cache's clock moved 12.34s; the request itself adds a little.
+            assert first["work_unit_population_age_s"] < 12.0
+            assert second["work_unit_population_age_s"] >= 12.3
+            assert len(first["items"]) == 2
+            assert len(second["items"]) == 1
+            # Past its lifetime the walk is made again.
+            now[0] += 60.0
+            third = (await client.get(CANDIDATES)).json()
+        assert len(_population_calls(fake)) == 2
+        assert third["work_unit_population_age_s"] < 12.0
+
+    async def test_simultaneous_requests_cost_one_walk(
+        self, test_engine, api_user
+    ) -> None:
+        """Each on its own session, as in production: one session cannot serve
+        two requests at once."""
+        fake = _coord_with_population([_coord_unit("2026-09-01-together")])
+        answer = fake.side_effect
+        asked = asyncio.Event()
+
+        async def _held(path: str, **kwargs: Any) -> Any:
+            # Long enough for the other request to reach the walk.
+            asked.set()
+            await asyncio.sleep(0.3)
+            return await answer(path, **kwargs)
+
+        fake.side_effect = _held
+
+        async def _get() -> dict[str, Any]:
+            async with AsyncSession(test_engine, expire_on_commit=False) as session:
+                app = _build_app(db_session=session, user=api_user)
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=app), base_url="http://test"
+                ) as http_client:
+                    resp = await http_client.get(CANDIDATES)
+            assert resp.status_code == 200, resp.text
+            return resp.json()
+
+        with patch(_PROXY, new=fake), _as_caller("a"):
+            bodies = await asyncio.gather(_get(), _get(), _get())
+        assert asked.is_set()
+        assert len(_population_calls(fake)) == 1
+        assert {b["work_unit_population_state"] for b in bodies} == {"included"}
+
+    async def test_reconciliation_and_candidates_share_one_walk(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        """And the shipped unit the first must show is not in the second."""
+        fake = _coord_with_population(
+            [
+                _coord_unit("2026-09-01-open", status="vetted"),
+                _coord_unit("2026-09-02-done", status="shipped"),
+            ]
+        )
+        with patch(_PROXY, new=fake), _as_caller("a"):
+            rows = (await client.get(RECONCILIATION, params={"limit": 100})).json()
+            candidates = (await client.get(CANDIDATES, params={"limit": 100})).json()
+            again = (await client.get(RECONCILIATION, params={"limit": 100})).json()
+        assert len(_population_calls(fake)) == 1
+        assert {r["slug"] for r in rows["items"]} >= {
+            "2026-09-01-open",
+            "2026-09-02-done",
+        }
+        assert [r["slug"] for r in candidates["items"]] == ["2026-09-01-open"]
+        # The filter took nothing out of the shared answer.
+        assert again["facets"]["denominator"] == rows["facets"]["denominator"]
+
+    async def test_another_caller_or_door_never_reads_this_walk(
+        self,
+        client: httpx.AsyncClient,
+        device_client: httpx.AsyncClient,
+    ) -> None:
+        mine = _coord_with_population([_coord_unit("2026-09-01-mine")])
+        theirs = _coord_with_population([])
+        with patch(_PROXY, new=mine), _as_caller("a"):
+            assert len((await client.get(CANDIDATES)).json()["items"]) == 1
+        with patch(_PROXY, new=theirs), _as_caller("b"):
+            assert (await client.get(CANDIDATES)).json()["items"] == []
+        with patch(_PROXY, new=theirs), _as_caller("a"):
+            assert (await device_client.get(CANDIDATES)).json()["items"] == []
+        assert _population_calls(theirs) == [
+            "/coord/work-units",
+            "/coord/agent-work-units",
+        ]
+
+    async def test_a_caller_with_no_bearer_is_never_cached(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        fake = _coord_with_population([])
+        with patch(_PROXY, new=fake), _as_caller(None):
+            await client.get(CANDIDATES)
+            await client.get(CANDIDATES)
+        assert len(_population_calls(fake)) == 2
+
+    async def test_a_failed_walk_is_not_replayed(
+        self, client: httpx.AsyncClient, async_db_session: AsyncSession
+    ) -> None:
+        """Nor are the per-slug reads made against a coord that just failed."""
+        await _plan(
+            async_db_session, org_id=None, slug=_slug("down"), work_unit_slug="wu"
+        )
+        down = AsyncMock(side_effect=RuntimeError("connection refused"))
+        with patch(_PROXY, new=down), _as_caller("a"):
+            failed = (await client.get(CANDIDATES)).json()
+        assert failed["work_unit_population_state"] == "unavailable"
+        assert failed["work_unit_population_age_s"] is None
+        assert failed["coord_available"] is False
+        assert failed["items"][0]["coord"]["work_unit_state"] == "unavailable"
+        assert _coord_slug_call_count(down) == 0
+
+        up = _coord_with_population([])
+        with patch(_PROXY, new=up), _as_caller("a"):
+            healed = (await client.get(CANDIDATES)).json()
+        assert healed["work_unit_population_state"] == "included"
+        assert healed["coord_available"] is True
+
+    async def test_a_walk_cut_at_the_page_cap_is_not_replayed(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        async def _endless(path: str, **kwargs: Any) -> Any:
+            offset = int(kwargs["params"]["offset"])
+            return {"work_units": [_coord_unit(f"2026-09-01-endless-{offset}")]}
+
+        fake = AsyncMock(side_effect=_endless)
+        with (
+            patch(_PROXY, new=fake),
+            _as_caller("a"),
+            patch.object(coord_probe, "_COORD_UNIT_PAGE_LIMIT", 1),
+            patch.object(coord_probe, "_COORD_UNIT_MAX_PAGES", 2),
+        ):
+            for walks in (1, 2):
+                body = (await client.get(CANDIDATES)).json()
+                assert body["work_unit_population_state"] == "truncated"
+                assert len(_population_calls(fake)) == 2 * walks
+
+    async def test_the_shared_walk_is_filtered_into_a_list_of_its_own(self) -> None:
+        nameless = _coord_unit("2026-09-01-no-id")
+        del nameless["id"]
+        fake = _coord_with_population(
+            [
+                nameless,
+                _coord_unit("2026-09-02-done", status="shipped"),
+                _coord_unit("2026-09-03-open"),
+            ]
+        )
+        with patch(_PROXY, new=fake):
+            read, _, _ = await coord_probe._unit_population(
+                None, actor_kind="operator", include_custody=False
+            )
+        assert read.population is not None
+        listed = coord_probe._candidate_units(read.population)
+        assert [unit.slug for unit in listed] == ["2026-09-03-open"]
+        assert len(read.population.units) == 3
+
+    async def test_the_age_counts_the_time_spent_after_the_walk(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        """What the page shows is the age of the answer, not of the hand-over."""
+        real = crud.list_plan_candidates
+
+        async def _late(*args: Any, **kwargs: Any) -> Any:
+            await asyncio.sleep(0.4)
+            return await real(*args, **kwargs)
+
+        with (
+            patch(_PROXY, new=_coord_with_population([])),
+            patch.object(crud, "list_plan_candidates", new=_late),
+        ):
+            body = (await client.get(CANDIDATES)).json()
+        assert body["work_unit_population_age_s"] >= 0.4
+
+    async def test_a_unit_with_no_id_is_not_a_candidate(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        nameless = _coord_unit("2026-09-01-no-id")
+        del nameless["id"]
+        fake = _coord_with_population([nameless, _coord_unit("2026-09-02-has-id")])
+        with patch(_PROXY, new=fake):
+            body = (await client.get(CANDIDATES)).json()
+        assert [row["slug"] for row in body["items"]] == ["2026-09-02-has-id"]
