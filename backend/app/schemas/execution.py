@@ -115,8 +115,9 @@ class AutomationSummary(BaseModel):
     long_pauses: list[Pause] = Field(
         ...,
         description=(
-            "Pauses of more than 12 hours between runs that have ended, in the 15 "
-            "days before the last of them, newest first"
+            "Pauses of more than 12 hours between the starts of runs that have "
+            "ended, those that were over in the 18 days before the last start, "
+            "newest first"
         ),
     )
     active_run: ActiveRun | None = Field(

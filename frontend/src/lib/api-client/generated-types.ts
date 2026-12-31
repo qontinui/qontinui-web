@@ -30370,7 +30370,7 @@ export interface components {
             last_run_at: string;
             /**
              * Long Pauses
-             * @description Pauses of more than 12 hours between runs that have ended, in the 15 days before the last of them, newest first
+             * @description Pauses of more than 12 hours between the starts of runs that have ended, those that were over in the 18 days before the last start, newest first
              */
             long_pauses: components["schemas"]["Pause"][];
             /**

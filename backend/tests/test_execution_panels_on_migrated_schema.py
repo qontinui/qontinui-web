@@ -474,16 +474,18 @@ async def test_automations_are_told_apart_by_their_id(
 
 
 @pytest.mark.asyncio
-async def test_an_automation_has_the_long_pauses_of_fifteen_days(
+async def test_an_automation_has_the_long_pauses_of_eighteen_days(
     client: httpx.AsyncClient,
     project: Project,
     record: Recorder,
     session_factory: SessionFactory,
 ) -> None:
     day = 24
-    # Not among them: one of exactly twelve hours, one that began before the
-    # fifteen days, and the time since the last run.
-    for age in (20, 32, 40, 90, 91, 20 + 15 * day, 21 + 15 * day, 20 + 17 * day):
+    # Not among them: one of exactly twelve hours, one that ended before the
+    # eighteen days, and the time since the last run. The one that began long
+    # before them, and ended in them, is there.
+    ages = (20, 32, 40, 90, 91, 20 + 18 * day, 21 + 18 * day, 21 + 30 * day)
+    for age in ages:
         await record.run(age, Step("success"))
     # Neither a trial run nor one that is still going ends a pause.
     await record.run(60, run_type="debug")
@@ -491,6 +493,8 @@ async def test_an_automation_has_the_long_pauses_of_fifteen_days(
     await record.run(62, status="running")
     await record.run(70, workflow=("wf-other", "Other"))
     await record.run(10, workflow=("wf-other", "Other"))
+    for age in (24 + 101 * day, 24 + 100 * day, 24 + 5 * day, 24):
+        await record.run(age, workflow=("wf-trial", "Trial"))
     await record.run(200, workflow=None)
     await record.run(30, workflow=None)
 
@@ -507,7 +511,8 @@ async def test_an_automation_has_the_long_pauses_of_fifteen_days(
         return {"began_at": shown(at(began)), "seconds": (began - ended) * 3600}
 
     assert {a["workflow_id"]: a["long_pauses"] for a in automations} == {
-        "wf-import": [pause(90, 40), pause(20 + 15 * day, 91)],
+        "wf-import": [pause(90, 40), pause(20 + 18 * day, 91)],
+        "wf-trial": [pause(24 + 5 * day, 24), pause(24 + 100 * day, 24 + 5 * day)],
         "wf-other": [pause(70, 10)],
         None: [pause(200, 30)],
     }

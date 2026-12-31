@@ -219,6 +219,84 @@ describe("an automation that has not run for longer than usual", () => {
     });
   });
 
+  describe("that runs from Monday to Friday, except on some days", () => {
+    /** 09:00 on a day of November 2026 or, counted on, later. */
+    const nine = (day: number) => new Date(2026, 10, day, 9).getTime();
+    /** The runs from one day to another, the last one first. */
+    const workdays = (from: number, to: number, ...without: number[]) =>
+      Array.from({ length: to - from + 1 }, (_, index) => to - index)
+        .filter((day) => !without.includes(day))
+        .map(nine)
+        .filter((start) => ![0, 6].includes(new Date(start).getDay()));
+    /** The rules with what the API sends of an automation that began so. */
+    const known = (starts: number[]) => {
+      const last = starts[0]!;
+      const pauses = starts.slice(1).flatMap((start, index) => {
+        const end = starts[index]!;
+        return end - start > 12 * HOUR && end >= last - 18 * DAY
+          ? [
+              {
+                began_at: new Date(start).toISOString(),
+                seconds: (end - start) / 1000,
+              },
+            ]
+          : [];
+      });
+      const facts = [pauses, starts.at(-1)] as const;
+      const ten = starts.slice(0, 10);
+      return {
+        usual: usualPause(ten, ...facts),
+        isLateAt: (now: number) => isLate(ten, now, ...facts),
+      };
+    };
+    const TRIAL = new Date(2026, 7, 5, 9).getTime();
+
+    // The last run is that of Friday 27 November.
+    it.each([
+      ["no day", workdays(2, 27)],
+      ["Friday 13", workdays(2, 27, 13)],
+      ["Friday 20", workdays(2, 27, 20)],
+      ["the time from a trial run to the 16th", [...workdays(16, 27), TRIAL]],
+      ["the time from a trial run to the 18th", [...workdays(18, 27), TRIAL]],
+      ["the days before the 18th, and Friday 20", workdays(18, 27, 20)],
+    ])("is not late at the weekend after it skipped %s", (_what, starts) => {
+      const { usual, isLateAt } = known(starts);
+
+      expect(usual).toBe(3 * DAY);
+      for (const now of [nine(28) + HOUR, nine(29) + HOUR, nine(30) - 2 * HOUR])
+        expect(isLateAt(now)).toBe(false);
+      expect(isLateAt(nine(31))).toBe(true);
+    });
+
+    // 25 December is the 55th day from the start of November, 1 January the
+    // 62nd. Both are Fridays.
+    const CHRISTMAS = 55;
+    const NEW_YEAR = 62;
+
+    it("is not late on 9 and 10 January, after two Fridays without a run", () => {
+      const { usual, isLateAt } = known(
+        workdays(2, NEW_YEAR + 7, CHRISTMAS, NEW_YEAR)
+      );
+
+      // Neither week had a run on Friday. From that time on both rested until
+      // Monday.
+      expect(usual).toBe(3 * DAY);
+      expect(isLateAt(nine(NEW_YEAR + 8) + HOUR)).toBe(false);
+      expect(isLateAt(nine(NEW_YEAR + 9) + HOUR)).toBe(false);
+      expect(isLateAt(nine(NEW_YEAR + 11))).toBe(true);
+    });
+
+    it("is late on 2 and 3 January: nobody told that 1 January is no workday", () => {
+      const { usual, isLateAt } = known(workdays(2, NEW_YEAR - 1, CHRISTMAS));
+
+      // The last run is that of a Thursday. A Friday followed it until a week
+      // ago, and one rest over Friday can be an outage.
+      expect(usual).toBe(DAY);
+      expect(isLateAt(nine(NEW_YEAR + 1) + HOUR)).toBe(true);
+      expect(isLateAt(nine(NEW_YEAR + 2) + HOUR)).toBe(true);
+    });
+  });
+
   describe("that ran every hour, and whose machine was off once", () => {
     // Off from Wednesday 9 December 10:00 to Saturday 10:00. It stops for good
     // on Wednesday 16 December at 12:00.
@@ -237,6 +315,15 @@ describe("an automation that has not run for longer than usual", () => {
 
     it("runs every hour, not every three days", () => {
       expect(usualPause(every(HOUR, last), [outage], at(1))).toBe(HOUR);
+    });
+
+    it("learns nothing from one outage that lasted over both weeks", () => {
+      // Off from Monday 30 November to Saturday 12 December.
+      const long = {
+        began_at: new Date(at(0, 10)).toISOString(),
+        seconds: 12 * 24 * 3600,
+      };
+      expect(usualPause(every(HOUR, last), [long], at(-20))).toBe(HOUR);
     });
 
     it("has a habit when it did the same a week before", () => {

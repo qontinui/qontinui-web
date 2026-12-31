@@ -4,6 +4,7 @@ import {
   format,
   isSameDay,
   isSameYear,
+  subDays,
 } from "date-fns";
 import { MousePointer2, Keyboard, Move, Eye, AlertCircle } from "lucide-react";
 import type { components } from "@/lib/api-client/generated-types";
@@ -164,7 +165,7 @@ const DAY = 24 * HOUR;
 /** With fewer runs nobody can say what is usual. */
 const FEWEST_RUNS = 5;
 
-/** A long pause of the last two weeks, in the API's words. */
+/** A long pause of the last weeks, in the API's words. */
 export type LongPause = components["schemas"]["Pause"];
 
 /**
@@ -175,6 +176,13 @@ export type LongPause = components["schemas"]["Pause"];
  * outage. For one whose first run is not that old, once is enough. The last
  * runs of one that runs several times a day reach back to no weekend, so
  * `longPauses` count for this, too. Null when there are too few runs to tell.
+ *
+ * A week without a run on that weekday, as with a holiday, does not say how long
+ * a rest after it is: when the day lies in a long pause that began earlier, the
+ * other week decides alone. With no other week, what was left of those pauses
+ * on that weekday, from the time of the last run on, stands for the rest: after
+ * two free Fridays that is still "until Monday". One pause over both weeks is
+ * no habit, and changes nothing.
  */
 export function usualPause(
   starts: number[],
@@ -199,16 +207,33 @@ export function usualPause(
       length: seconds * 1000,
     }))
     .concat(pauses);
-  const [aWeekAgo, twoWeeksAgo] = [7, 14].map((days) =>
-    Math.max(
+  const isOlder = firstStart !== undefined && daysBefore(firstStart) >= 14;
+  const weeks = (isOlder ? [7, 14] : [7]).map((days) => ({
+    days,
+    rest: Math.max(
       0,
       ...all
         .filter(({ start }) => daysBefore(start) === days)
         .map(({ length }) => length)
-    )
-  ) as [number, number];
-  const isOlder = firstStart !== undefined && daysBefore(firstStart) >= 14;
-  return Math.max(median, isOlder ? Math.min(aWeekAgo, twoWeeksAgo) : aWeekAgo);
+    ),
+    /** The pause in which the whole day lies. */
+    around: all.find(
+      ({ start, length }) =>
+        daysBefore(start) > days && daysBefore(start + length) < days
+    ),
+  }));
+  const rests = weeks
+    .filter(({ around }) => around === undefined)
+    .map(({ rest }) => rest);
+  const isOnePause =
+    weeks.length === 2 && weeks[0]!.around?.start === weeks[1]!.around?.start;
+  if (rests.length === 0 && !isOnePause) {
+    for (const { days, around } of weeks)
+      rests.push(
+        around!.start + around!.length - subDays(last, days).getTime()
+      );
+  }
+  return Math.max(median, rests.length > 0 ? Math.min(...rests) : 0);
 }
 
 /** Whether an automation has not run for longer than usual. */

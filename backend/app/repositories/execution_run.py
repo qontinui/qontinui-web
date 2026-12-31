@@ -75,9 +75,11 @@ RECENT_RUNS = 10
 
 #: The pauses between the starts of an automation's runs that the overview gets
 #: besides, to see which weekdays it rests: those longer than ``LONG_PAUSE`` in
-#: the ``PAUSES_WITHIN`` before its last start. These are 30 rows at most.
+#: the ``PAUSES_WITHIN`` before its last start, also one that began earlier and
+#: ended in it. That is two weeks and the days of a rest before them, and 37 rows
+#: at most.
 LONG_PAUSE = timedelta(hours=12)
-PAUSES_WITHIN = timedelta(days=15)
+PAUSES_WITHIN = timedelta(days=18)
 
 _NEWEST_FIRST = (ExecutionRun.started_at.desc(), ExecutionRun.id)
 _STEP_FAILED = ActionExecution.status.in_(FAILED_STEP_STATUSES)
@@ -449,31 +451,42 @@ class ExecutionRunRepository:
         Returns:
             Rows with automation, began_at and length, the newest first
         """
-        judged = and_(ExecutionRun.project_id == project_id, _RUN_JUDGED, _RUN_ENDED)
-        # In place of NULL for the runs that name no automation, so that a join
-        # finds them. No automation has it for a name.
-        key = func.coalesce(_AUTOMATION, "")
-        last = (
-            select(key.label("key"), func.max(ExecutionRun.started_at).label("start"))
-            .where(judged)
-            .group_by(key)
-            .cte("last_starts")
+        # Read once, because finding the automation is what takes long.
+        run = (
+            select(
+                ExecutionRun.id,
+                # In place of NULL for the runs that name no automation, so that a
+                # join finds them. No automation has it for a name.
+                func.coalesce(_AUTOMATION, "").label("key"),
+                ExecutionRun.started_at.label("start"),
+            )
+            .where(ExecutionRun.project_id == project_id, _RUN_JUDGED, _RUN_ENDED)
+            .cte("judged_runs")
         )
-        began_at = ExecutionRun.started_at
-        next_start = func.lead(began_at).over(
-            partition_by=key, order_by=(began_at, ExecutionRun.id.desc())
+        window = (
+            select(run.c.key, (func.max(run.c.start) - PAUSES_WITHIN).label("start"))
+            .group_by(run.c.key)
+            .cte("windows")
+        )
+        # The run with which a pause began that ended in the window.
+        before = (
+            select(run.c.key, func.max(run.c.start).label("start"))
+            .join(window, and_(run.c.key == window.c.key, run.c.start < window.c.start))
+            .group_by(run.c.key)
+            .cte("starts_before")
+        )
+        next_start = func.lead(run.c.start).over(
+            partition_by=run.c.key, order_by=(run.c.start, run.c.id.desc())
         )
         pauses = (
             select(
-                _AUTOMATION.label("automation"),
-                began_at.label("began_at"),
-                (next_start - began_at).label("length"),
+                func.nullif(run.c.key, "").label("automation"),
+                run.c.start.label("began_at"),
+                (next_start - run.c.start).label("length"),
             )
-            .join(
-                last,
-                and_(key == last.c.key, began_at >= last.c.start - PAUSES_WITHIN),
-            )
-            .where(judged)
+            .join(window, run.c.key == window.c.key)
+            .outerjoin(before, run.c.key == before.c.key)
+            .where(run.c.start >= func.coalesce(before.c.start, window.c.start))
             .subquery("pauses")
         )
         result = await db.execute(

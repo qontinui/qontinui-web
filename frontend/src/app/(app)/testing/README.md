@@ -59,7 +59,7 @@ frontend/src/
 - **Steps that fail**: in how many of the last ten runs or of those that reached the step, when last, and with which error; at most 50
 - **Left open**: reads itself again every 30 seconds while a run is going, otherwise every five minutes
 
-A run did its job when it ended as completed and none of its steps failed. `runVerdict`, `isLate` and `isUnused` in `components/testing/utils.tsx` hold the rules. What is usual comes from the last ten runs, and from the long pauses of two weeks for the weekdays on which an automation rests. Such a pause counts only when it came in both weeks, because once can be an outage; for an automation younger than two weeks once is enough.
+A run did its job when it ended as completed and none of its steps failed. `runVerdict`, `isLate` and `isUnused` in `components/testing/utils.tsx` hold the rules. What is usual comes from the last ten runs, and from the long pauses of two weeks for the weekdays on which an automation rests. Such a pause counts only when it came in both weeks, because once can be an outage; for an automation younger than two weeks once is enough. A week without a run on that weekday, as with a holiday, is left out, and the other week decides alone; when both are, what was left of their pauses from that weekday on decides.
 
 ### All runs
 
@@ -295,6 +295,10 @@ Query parameters:
 - `?automation=:id&run1=:id&run2=:id` - What `/testing/compare` compares; the two runs alone are enough
 
 The page of a run needs none of them: the run says which project it belongs to.
+
+The lists of integration tests (`/integration-testing` and
+`/projects/:projectId/testing/integration`) lead to these pages of a run, too,
+and send an older address with `?run=:id` on to them.
 
 ## Dependencies
 
