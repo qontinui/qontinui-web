@@ -1,5 +1,6 @@
 /**
- * What the save line of the automation builder says, as plain data.
+ * What the sync status of the automation builder says, as plain data: one save
+ * line, and below it a notice for each thing that waits or needs an answer.
  */
 
 import type { LoadingState } from "@/lib/project";
@@ -14,8 +15,22 @@ export type SyncView =
       text: string;
       action: "sign-in" | "wait-online" | "try-again";
       kept: string;
-    }
-  | { kind: "conflict" };
+    };
+
+export type NoticeAction =
+  | "try-again"
+  | "check-again"
+  | "keep-mine"
+  | "load-other"
+  | "restore";
+
+export interface SyncNotice {
+  id: "lock" | "locked" | "conflict" | "dropped" | "updated" | "reload-failed";
+  text: string;
+  /** Whether it stands in the way of saving, or of the newest version. */
+  problem: boolean;
+  actions: { action: NoticeAction; label: string }[];
+}
 
 const twoDigits = (value: number) => String(value).padStart(2, "0");
 
@@ -56,7 +71,14 @@ export function describeSync({
       ? { kind: "loading" }
       : { kind: "no-project" };
   }
-  if (status.state === "conflict") return { kind: "conflict" };
+  // Then a notice says what the save waits for.
+  const waits =
+    status.lock !== null ||
+    status.state === "conflict" ||
+    status.failure?.kind === "locked";
+  if (waits && status.hasUnsavedEdits) {
+    return { kind: "unsaved", text: "Not saved yet" };
+  }
   if (status.failure && status.hasUnsavedEdits) {
     const { kind, reason } = status.failure;
     return {
@@ -79,4 +101,78 @@ export function describeSync({
       ? `Saved ${savedTime(status.lastSavedAt, now)}`
       : "Saved",
   };
+}
+
+export function describeNotices(status: SyncStatus, now: Date): SyncNotice[] {
+  const { lock, dropped, updatedElsewhereAt } = status;
+  const inConflict = status.state === "conflict";
+  const notices: SyncNotice[] = [];
+  if (lock) {
+    const what =
+      lock.operation === "import_states"
+        ? "An import is running"
+        : "Another change to this project is running";
+    notices.push({
+      id: "lock",
+      text:
+        `${what}, expected to end by ${savedTime(lock.expiresAt, now)}. ` +
+        "Your edits are kept and will be saved, or you will be asked, when it ends.",
+      problem: true,
+      actions: [],
+    });
+  } else if (status.failure?.kind === "locked" && status.hasUnsavedEdits) {
+    notices.push({
+      id: "locked",
+      text: "Someone else has locked this project. Your edits are kept.",
+      problem: true,
+      actions: [{ action: "try-again", label: "Try again" }],
+    });
+  }
+  // The choice has to wait for a lock: neither version can be saved now.
+  if (inConflict && !lock) {
+    notices.push({
+      id: "conflict",
+      problem: true,
+      ...(status.unownedWork
+        ? {
+            text: "This computer has work saved under this project's name.",
+            actions: [
+              { action: "keep-mine", label: "Use it" },
+              { action: "load-other", label: "Keep the server's version" },
+            ],
+          }
+        : {
+            text: "This project changed elsewhere. The version you do not choose is kept on this computer.",
+            actions: [
+              { action: "keep-mine", label: "Keep mine" },
+              { action: "load-other", label: "Load the other version" },
+            ],
+          }),
+    });
+  }
+  if (dropped && !inConflict && !lock) {
+    notices.push({
+      id: "dropped",
+      text: `${dropped.whose === "mine" ? "Your" : "The other"} version is kept on this computer.`,
+      problem: false,
+      actions: [{ action: "restore", label: "Restore" }],
+    });
+  }
+  if (updatedElsewhereAt) {
+    notices.push({
+      id: "updated",
+      text: `Updated: this project changed elsewhere at ${savedTime(updatedElsewhereAt, now)}`,
+      problem: false,
+      actions: [],
+    });
+  }
+  if (status.reloadFailed && !inConflict && !lock) {
+    notices.push({
+      id: "reload-failed",
+      text: "This project changed elsewhere. The newer version could not be loaded.",
+      problem: true,
+      actions: [{ action: "check-again", label: "Try again" }],
+    });
+  }
+  return notices;
 }

@@ -26,10 +26,14 @@ const h = vi.hoisted(() => ({
     keepLocally: vi.fn(),
     keepLocalEdits: vi.fn(),
     loadServerVersion: vi.fn(),
+    restoreDropped: vi.fn(),
+    checkVersion: vi.fn(),
   },
   load: vi.fn(),
+  toast: vi.fn(),
 }));
 
+vi.mock("sonner", () => ({ toast: { error: h.toast } }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: h.push }),
   usePathname: () => h.path,
@@ -104,6 +108,11 @@ beforeEach(() => {
     keptLocally: true,
     lastSavedAt: SAVED_AT,
     failure: null,
+    lock: null,
+    updatedElsewhereAt: null,
+    reloadFailed: false,
+    unownedWork: false,
+    dropped: null,
   };
   h.context = { state: "loaded", projectId: "p1" };
 });
@@ -182,10 +191,6 @@ describe("when a save failed", () => {
       "Not saved: the server had a problem.Try again",
     ],
     [
-      failure("locked", "someone else has locked this project"),
-      "Not saved: someone else has locked this project.Try again",
-    ],
-    [
       failure("signed_out", "you are signed out"),
       "Not saved: you are signed out.Sign in",
     ],
@@ -246,34 +251,158 @@ describe("when a save failed", () => {
   });
 });
 
-describe("a 409", () => {
+describe("a conflict", () => {
   const conflict = { state: "conflict", hasUnsavedEdits: true } as const;
+  const CONFLICT =
+    "This project changed elsewhere. The version you do not choose is kept on this computer.";
 
-  it("409 shows the choice", () => {
+  it("shows the choice, and never Saved", () => {
     render(<SyncStatusBar />);
     set(conflict);
     expect(seen()).toBe(
-      "This project changed elsewhere.Keep mineLoad the other version"
+      `Not saved yet${CONFLICT}Keep mineLoad the other version`
+    );
+    expect(heard()).toBe(CONFLICT);
+  });
+
+  it.each([
+    ["Keep mine", h.sync.keepLocalEdits, "The other version"],
+    ["Load the other version", h.sync.loadServerVersion, "Your version"],
+  ])(
+    "%s: at once, and asks only when the other cannot be kept",
+    async (name, action, lost) => {
+      render(<SyncStatusBar />);
+      set(conflict);
+      action.mockResolvedValueOnce("not-kept");
+      fireEvent.click(button(name));
+      expect(action).toHaveBeenLastCalledWith(undefined);
+      const dialog = await screen.findByRole("alertdialog");
+      expect(dialog.textContent).toContain(
+        `${lost} of “My project” could not be kept on this computer. If you go on, it is lost.`
+      );
+      expect(h.toast).not.toHaveBeenCalled();
+
+      action.mockResolvedValueOnce("done");
+      fireEvent.click(button(`${name} anyway`));
+      await waitFor(() =>
+        expect(action).toHaveBeenLastCalledWith({ withoutCopy: true })
+      );
+      await act(async () => {});
+      expect(h.toast).not.toHaveBeenCalled();
+    }
+  );
+
+  it("says so when the choice came to nothing", async () => {
+    render(<SyncStatusBar />);
+    set(conflict);
+    h.sync.keepLocalEdits.mockResolvedValue("failed");
+    fireEvent.click(button("Keep mine"));
+    await waitFor(() =>
+      expect(h.toast).toHaveBeenCalledWith(
+        "Your version is not saved yet",
+        expect.anything()
+      )
+    );
+    h.sync.loadServerVersion.mockResolvedValue("failed");
+    fireEvent.click(button("Load the other version"));
+    await waitFor(() =>
+      expect(h.toast).toHaveBeenCalledWith(
+        "The other version could not be loaded",
+        expect.anything()
+      )
+    );
+  });
+
+  it("warns when the edits are only in this tab", () => {
+    render(<SyncStatusBar />);
+    set({ ...conflict, keptLocally: false });
+    expect(seen()).toContain("These changes are only in this tab.");
+  });
+
+  it("work that names no project has its own words", () => {
+    render(<SyncStatusBar />);
+    set({ ...conflict, unownedWork: true });
+    expect(seen()).toBe(
+      "Not saved yetThis computer has work saved under this project's name." +
+        "Use itKeep the server's version"
     );
     h.sync.keepLocalEdits.mockResolvedValue("done");
-    fireEvent.click(button("Keep mine"));
+    fireEvent.click(button("Use it"));
     expect(h.sync.keepLocalEdits).toHaveBeenCalledTimes(1);
   });
 
-  it("asks before it drops the edits", async () => {
+  it.each([
+    ["mine", "Your version is kept on this computer."],
+    ["theirs", "The other version is kept on this computer."],
+  ] as const)("after the choice, Restore (%s)", async (whose, text) => {
     render(<SyncStatusBar />);
     set(conflict);
-    h.sync.loadServerVersion.mockResolvedValue("done");
-    fireEvent.click(button("Load the other version"));
-    expect(h.sync.loadServerVersion).not.toHaveBeenCalled();
-    const dialog = screen.getByRole("alertdialog");
-    expect(dialog.textContent).toContain(
-      "Your unsaved edits in “My project” are lost."
+    set({
+      state: "idle",
+      hasUnsavedEdits: false,
+      dropped: { id: "d", whose },
+    });
+    expect(seen()).toBe(`Saved 14:32${text}Restore`);
+    expect(heard()).toBe(`Saved 14:32. ${text}`);
+    h.sync.restoreDropped.mockResolvedValue("failed");
+    fireEvent.click(button("Restore"));
+    await waitFor(() => expect(h.toast).toHaveBeenCalledTimes(1));
+    expect(h.sync.restoreDropped).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a lock", () => {
+  const lock = (operation: string) => ({
+    lock: { operation, expiresAt: new Date(2026, 11, 31, 18, 40) },
+  });
+  const KEPT =
+    ", expected to end by 18:40. Your edits are kept and will be saved, or you will be asked, when it ends.";
+
+  it("says what is running and until when, and hides what must wait", () => {
+    render(<SyncStatusBar />);
+    set(lock("import_states"));
+    expect(seen()).toBe(`Saved 14:32An import is running${KEPT}`);
+    expect(heard()).toBe(`An import is running${KEPT}`);
+    for (const waiting of [
+      { state: "conflict", hasUnsavedEdits: true } as const,
+      failure("server", "the server had a problem"),
+    ]) {
+      set({ ...waiting, ...lock("restore_version") });
+      expect(seen()).toBe(
+        `Not saved yetAnother change to this project is running${KEPT}`
+      );
+    }
+  });
+
+  it("423: says so, and Try again saves", () => {
+    render(<SyncStatusBar />);
+    set(failure("locked", "someone else has locked this project"));
+    expect(seen()).toBe(
+      "Not saved yetSomeone else has locked this project. Your edits are kept.Try again"
     );
-    fireEvent.click(button("Load the other version"));
-    await waitFor(() =>
-      expect(h.sync.loadServerVersion).toHaveBeenCalledTimes(1)
+    h.sync.saveNow.mockResolvedValue(true);
+    fireEvent.click(button("Try again"));
+    expect(h.sync.saveNow).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a version made elsewhere", () => {
+  it("says when it was loaded", () => {
+    render(<SyncStatusBar />);
+    set({ updatedElsewhereAt: SAVED_AT });
+    const text = "Updated: this project changed elsewhere at 14:32";
+    expect(seen()).toBe(`Saved 14:32${text}`);
+    expect(heard()).toBe(text);
+  });
+
+  it("says when it could not be loaded, with Try again", () => {
+    render(<SyncStatusBar />);
+    set({ reloadFailed: true });
+    expect(seen()).toBe(
+      "Saved 14:32This project changed elsewhere. The newer version could not be loaded.Try again"
     );
+    fireEvent.click(button("Try again"));
+    expect(h.sync.checkVersion).toHaveBeenCalledTimes(1);
   });
 });
 
