@@ -10,7 +10,7 @@ saves nothing to disk, it restarts without its keys.
 """
 
 import asyncio
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Callable, Iterable
 from contextlib import asynccontextmanager
 from fnmatch import fnmatchcase
 
@@ -23,6 +23,44 @@ def _bulk(text: str) -> bytes:
 def _array(texts: Iterable[str]) -> bytes:
     items = [_bulk(text) for text in texts]
     return b"*%d\r\n" % len(items) + b"".join(items)
+
+
+class _Session:
+    """One connection's key commands, with WATCH, MULTI and EXEC."""
+
+    def __init__(self, server: "StandInRedis") -> None:
+        self._server = server
+        self._watched: dict[str, str | None] = {}
+        self._queued: list[tuple[str, list[str]]] | None = None
+
+    def answer(self, command: str, args: list[str]) -> bytes | None:
+        """The reply to ``command``, or ``None`` if it is not one of these."""
+        keys = self._server.keys
+        if command == "WATCH":
+            self._watched.update((key, keys.get(key)) for key in args)
+            return b"+OK\r\n"
+        if command == "UNWATCH":
+            self._watched.clear()
+            return b"+OK\r\n"
+        if command == "MULTI":
+            self._queued = []
+            return b"+OK\r\n"
+        if command == "EXEC":
+            hook, self._server.before_exec = self._server.before_exec, None
+            if hook:
+                hook()
+            queued, self._queued = self._queued or [], None
+            watched, self._watched = self._watched, {}
+            if any(keys.get(key) != value for key, value in watched.items()):
+                return b"*-1\r\n"
+            replies = [self._server.answer_key_command(*each) for each in queued]
+            return b"*%d\r\n" % len(replies) + b"".join(
+                r or b"+OK\r\n" for r in replies
+            )
+        if self._queued is not None:
+            self._queued.append((command, args))
+            return b"+QUEUED\r\n"
+        return self._server.answer_key_command(command, args)
 
 
 class StandInRedis:
@@ -42,6 +80,9 @@ class StandInRedis:
         # What SET and SADD stored. Expiry is not simulated.
         self.keys: dict[str, str] = {}
         self.sets: dict[str, set[str]] = {}
+        # Runs once, just before the next EXEC: another client's write that a
+        # WATCH has to notice.
+        self.before_exec: Callable[[], None] | None = None
 
     async def start(self) -> None:
         port = int(self.url.rsplit(":", 1)[1].split("/")[0]) if self.url else 0
@@ -78,7 +119,7 @@ class StandInRedis:
             await writer.drain()
         return len(writers)
 
-    def _answer_key_command(self, command: str, args: list[str]) -> bytes | None:
+    def answer_key_command(self, command: str, args: list[str]) -> bytes | None:
         """The reply to a command on a stored key, or ``None`` if it is not one."""
         if command == "SET":
             self.keys[args[0]] = args[1]
@@ -116,6 +157,7 @@ class StandInRedis:
             writer.close()
             return
         subscribed: set[str] = set()
+        session = _Session(self)
         try:
             while header := await reader.readline():
                 args = []
@@ -123,7 +165,7 @@ class StandInRedis:
                     size = int((await reader.readline())[1:])
                     args.append((await reader.readexactly(size + 2))[:-2].decode())
                 command, names = args[0].upper(), args[1:]
-                if key_reply := self._answer_key_command(command, names):
+                if key_reply := session.answer(command, names):
                     writer.write(key_reply)
                     await writer.drain()
                     continue

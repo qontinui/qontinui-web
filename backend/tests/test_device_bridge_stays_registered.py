@@ -142,7 +142,7 @@ async def test_a_phone_that_cannot_be_registered_again_is_told_to_reconnect(
     redis: StandInRedis, phone: Peer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     register = AsyncMock(side_effect=ConnectionError("redis is away again"))
-    monkeypatch.setattr(DeviceBridgeService, "register_device", register)
+    monkeypatch.setattr(DeviceBridgeService, "renew_device", register)
 
     await restart_empty(redis)
     await until(phone.handler.done, "the endpoint returned")
@@ -175,6 +175,62 @@ async def test_a_connected_phone_outlives_its_keys_expiry(
     assert KEY not in redis.keys
     await asyncio.sleep(0.1)
     assert KEY not in redis.keys, "a refresh ran after the phone had left"
+
+
+@pytest.mark.asyncio
+async def test_an_old_socket_leaving_does_not_unregister_the_reconnected_phone(
+    redis: StandInRedis, phone: Peer
+) -> None:
+    again = Peer()
+    again.say(REGISTER)
+    again.handler = asyncio.create_task(
+        device_bridge_ws.device_bridge_device_endpoint(again.socket)
+    )
+    await until(lambda: redis.subscriber_count(TO_PHONE) == 2, "phone reconnected")
+    current = redis.keys[KEY]
+
+    phone.leave()
+    await until(phone.handler.done, "the old socket's endpoint returned")
+    assert redis.keys.get(KEY) == current
+
+    again.leave()
+    await until(again.handler.done, "the new socket's endpoint returned")
+    assert KEY not in redis.keys
+
+
+def connection(ws_id: str, second: int) -> dict[str, str]:
+    return {"ws_id": ws_id, "connected_at": f"2026-12-31T00:00:0{second}+00:00"}
+
+
+@pytest.mark.asyncio
+async def test_a_renewal_does_not_replace_a_newer_connection(
+    redis: StandInRedis,
+) -> None:
+    service = DeviceBridgeService(await RedisConfig.get_client())
+    await service.register_device("user", "phone", connection("new", 2))
+
+    await service.renew_device("user", "phone", connection("old", 1))
+    assert json.loads(redis.keys[KEY])["ws_id"] == "new"
+
+    # The older one may have got there first after an empty restart.
+    await service.register_device("user", "phone", connection("old", 1))
+    await service.renew_device("user", "phone", connection("new", 2))
+    assert json.loads(redis.keys[KEY])["ws_id"] == "new"
+
+
+@pytest.mark.asyncio
+async def test_a_phone_reconnecting_during_the_teardown_stays_registered(
+    redis: StandInRedis,
+) -> None:
+    service = DeviceBridgeService(await RedisConfig.get_client())
+    await service.register_device("user", "phone", connection("old", 1))
+    newer = json.dumps(connection("new", 2))
+    redis.before_exec = lambda: redis.keys.update({KEY: newer})
+
+    await service.unregister_device("user", "phone", "old")
+
+    assert redis.before_exec is None, "the removal did not use a transaction"
+    assert redis.keys.get(KEY) == newer
 
 
 @pytest.mark.asyncio
