@@ -587,7 +587,7 @@ class RunnerWebSocketManager:
         Only the Redis state, the registry entry, the listener and the send
         lock are torn down here, each Redis call bounded. Client notifications
         (:meth:`_notify_unregistered`) run AFTER the lock is released: they
-        write to arbitrary frontend sockets, and a slow browser must not hold
+        are Redis publishes without that bound, and a slow Redis must not hold
         up every other handshake for this device.
         """
 
@@ -625,7 +625,7 @@ class RunnerWebSocketManager:
             self._registrations.pop(rid, None)
 
     async def _notify_unregistered(self, rid: str) -> None:
-        """Tell mobiles and frontends the runner is gone. Runs OUTSIDE the lock.
+        """Tell chat pages and phones the runner is gone. Runs OUTSIDE the lock.
 
         Because it runs outside the lock, a replacement socket can register
         while these notices are going out; a late ``runner_disconnected``
