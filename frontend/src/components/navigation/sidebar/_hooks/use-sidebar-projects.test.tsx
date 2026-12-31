@@ -64,7 +64,10 @@ it.each([
     "/execution-history?workflow=flow-1&runId=a",
     "/execution-history?project=project-2",
   ],
-  ["/monitor?tab=logs&project=project-1", "/monitor?tab=logs&project=project-2"],
+  [
+    "/monitor?tab=logs&project=project-1",
+    "/monitor?tab=logs&project=project-2",
+  ],
 ])("another project turns %s into %s", async (before, after) => {
   expect(await choose("project-2", before)).toBe(after);
 });
@@ -88,4 +91,25 @@ it("the project of the address, chosen again, keeps everything", async () => {
   expect(await choose("project-1", address)).toBe(address);
   const run = "/projects/project-1/testing/runs/a";
   expect(await choose("project-1", run)).toBe(`${run}?project=project-1`);
+});
+
+// The run may be of any project, also when the page names the one chosen last.
+it.each([
+  ["/testing/runs/a", "/testing/runs?project=project-1"],
+  ["/testing/compare?run1=a&run2=b", "/testing/compare?project=project-1"],
+  ["/monitor?tab=logs", "/monitor?tab=logs&project=project-1"],
+])("the project chosen last turns %s into %s", async (before, after) => {
+  expect(await choose("project-1", before)).toBe(after);
+});
+
+it.each([
+  ["/projects/project-2/testing", "project-2"],
+  ["/testing?project=project-2", "project-2"],
+  ["/testing", "project-1"],
+])("at %s it shows and links to %s", (address, projectId) => {
+  window.history.replaceState({}, "", address);
+  const { result } = renderHook(() => useSidebarProjects());
+
+  expect(result.current.projectId).toBe(projectId);
+  expect(result.current.currentProject?.id).toBe(projectId);
 });

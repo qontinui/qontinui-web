@@ -19,22 +19,30 @@ const OF_ONE_PROJECT = [
   "workflow",
 ];
 
+/** An address under /projects/<id> names its project itself. */
+const projectOfPath = (path: string | null) =>
+  path?.match(/^\/projects\/([^/]+)/)?.[1];
+
 /**
- * The same page for another project. The runs and the automation in its address
- * belong to the old one and would be shown under the new one's name; the page
- * of a run gives way to the list of runs.
+ * The same page for the project that was chosen. Unless its address names that
+ * project already, the runs and the automation in it can belong to another one
+ * and would be shown under the wrong name, so they go; the page of a run gives
+ * way to the list of runs.
  */
 function addressForProject(address: URL, projectId: string): string {
-  const { searchParams } = address;
-  for (const name of OF_ONE_PROJECT) searchParams.delete(name);
+  const { pathname, searchParams } = address;
+  const named = projectOfPath(pathname) ?? searchParams.get("project");
   searchParams.set("project", projectId);
-  const path = address.pathname
+  if (named === projectId) return pathname + address.search;
+
+  for (const name of OF_ONE_PROJECT) searchParams.delete(name);
+  const path = pathname
     .replace(/^\/projects\/[^/]+/, `/projects/${projectId}`)
     .replace(/\/testing\/runs\/[^/]+$/, "/testing/runs");
   return path + address.search;
 }
 
-export function useSidebarProjects(propProjectId?: string | null) {
+export function useSidebarProjects() {
   const router = useRouter();
   const activeProjectId = useActiveProjectId();
   const {
@@ -45,11 +53,7 @@ export function useSidebarProjects(propProjectId?: string | null) {
   const { data: projects = [], isLoading: projectsLoading } = useProjects();
   const createProject = useCreateProject();
 
-  const projectId = propProjectId ?? activeProjectId;
-
-  // An address under /projects/<id> names its project itself.
-  const shownProjectId =
-    usePathname()?.match(/^\/projects\/([^/]+)/)?.[1] ?? activeProjectId;
+  const projectId = projectOfPath(usePathname()) ?? activeProjectId;
 
   const currentProject = projects.find((p) => p.id === projectId) ?? null;
 
@@ -70,22 +74,11 @@ export function useSidebarProjects(propProjectId?: string | null) {
       if (newProject) {
         setProjectName(newProject.name);
       }
-      const url = new URL(window.location.href);
-      if (newProjectId === shownProjectId) {
-        url.searchParams.set("project", newProjectId);
-        router.push(url.pathname + url.search);
-      } else {
-        router.push(addressForProject(url, newProjectId));
-      }
+      router.push(
+        addressForProject(new URL(window.location.href), newProjectId)
+      );
     },
-    [
-      contextProjectId,
-      projects,
-      setContextProjectId,
-      setProjectName,
-      router,
-      shownProjectId,
-    ]
+    [contextProjectId, projects, setContextProjectId, setProjectName, router]
   );
 
   const handleCreateProject = useCallback(async () => {

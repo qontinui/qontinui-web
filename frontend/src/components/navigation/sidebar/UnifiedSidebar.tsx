@@ -26,7 +26,6 @@ import { lensNavItems } from "./presentationNav";
 
 interface UnifiedSidebarProps {
   className?: string;
-  projectId?: string | null;
 }
 
 export const UnifiedSidebar: React.FC<UnifiedSidebarProps> = (props) => {
@@ -52,7 +51,6 @@ export const UnifiedSidebar: React.FC<UnifiedSidebarProps> = (props) => {
 
 const UnifiedSidebarContent: React.FC<UnifiedSidebarProps> = ({
   className,
-  projectId: propProjectId,
 }) => {
   const { user, logout } = useAuth();
   const {
@@ -77,7 +75,7 @@ const UnifiedSidebarContent: React.FC<UnifiedSidebarProps> = ({
     projectsLoading,
     handleProjectChange,
     handleCreateProject,
-  } = useSidebarProjects(propProjectId);
+  } = useSidebarProjects();
 
   const {
     loading: orgLoading,
