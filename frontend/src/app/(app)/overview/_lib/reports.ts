@@ -13,8 +13,12 @@ export type ReportRecord = Schemas["StakeholderReportRead"];
 export type SnapshotRecord = Schemas["ReportSnapshotRead"];
 export type ReportVersionList = PageVersionList;
 
-export function reportHref(report: Pick<ReportRecord, "slug">): string {
-  return `/overview/reports/${encodeURIComponent(report.slug)}`;
+/** A report's address where the overview is mounted at `basePath`. */
+export function reportHref(
+  report: Pick<ReportRecord, "slug">,
+  basePath: string
+): string {
+  return `${basePath}/reports/${encodeURIComponent(report.slug)}`;
 }
 
 const NARRATIVE_WORDS: Record<string, string> = {
