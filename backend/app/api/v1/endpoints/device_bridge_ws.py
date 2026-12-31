@@ -935,8 +935,8 @@ async def runner_proxy(
     # so without this gate any signed-in user could drive a co-located
     # runner. That includes ``PATCH /apps/{app_id}`` and ``POST /apps``, which
     # write that runner's own ``project.apps`` build and start commands, which
-    # its auto-fresh engine executes: the same write ``fleet_targets.py`` gates
-    # on ``require_admin`` (coord finding
+    # its auto-fresh engine executes: the same kind of write
+    # ``fleet_targets.py`` gates on ``require_admin`` (coord finding
     # ``b27adf71-4de5-49bc-ad89-7a8acd372035``). The relay arm above stays
     # open to every user: it reaches only a runner the caller owns, and only
     # the routes that runner relays (``relay_path_policy.rs``).
