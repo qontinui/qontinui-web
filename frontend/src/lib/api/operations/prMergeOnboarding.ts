@@ -769,6 +769,17 @@ export interface AcceptBody {
 export type ProvisioningSteps = Record<string, string>;
 
 /**
+ * What accept did about the repo's CI pool spec. `code` / `detail` come only
+ * with `skipped`; the accept itself succeeded in every case.
+ */
+export interface CiPoolSpec {
+  outcome: string;
+  id?: string;
+  code?: string;
+  detail?: string;
+}
+
+/**
  * `post_pr_merge_onboarding_accept`'s body. `provisioning` /
  * `worktree_allocation` are optional: an older coord returns the pre-parity
  * envelope with neither, which the wizard renders as UNKNOWN.
@@ -780,6 +791,7 @@ export interface AcceptResponse {
   updated_at?: string;
   provisioning?: ProvisioningSteps;
   worktree_allocation?: string;
+  ci_pool_spec?: CiPoolSpec;
 }
 
 /**

@@ -40,6 +40,7 @@ import {
   type AcceptResponse,
   type AuditDispatch,
   type AuditResponse,
+  type CiPoolSpec,
   type EscalatePathEntry,
   type PairStartResponse,
   type PairedElsewhereDevice,
@@ -769,6 +770,7 @@ export function AuditStep({ ready }: AuditStepProps) {
           value={acceptResult?.worktree_allocation}
           remote={githubRemote.trim()}
         />
+        <CiPoolSpecNotice spec={acceptResult?.ci_pool_spec} />
         <ProvisioningDisclosure steps={acceptResult?.provisioning} />
         <p className="text-xs text-muted-foreground">
           The orchestrator now uses this profile when evaluating PRs in that
@@ -1087,6 +1089,53 @@ function WorktreeAllocationNotice({
           <span className="font-semibold">{headline}</span>
           <br />
           <span className="opacity-90">{detail}</span>
+        </span>
+      </p>
+    </div>
+  );
+}
+
+/**
+ * The CI pool spec accept wrote for the repo. A `skipped` write does not fail
+ * the accept, so this is the only place the wizard can say the repo has no
+ * spec. Renders nothing when coord predates the field.
+ */
+function CiPoolSpecNotice({ spec }: { spec?: CiPoolSpec }) {
+  if (!spec) return null;
+  const skipped = spec.outcome === "skipped";
+  const headline =
+    spec.outcome === "created"
+      ? "CI pool spec: created"
+      : spec.outcome === "exists"
+        ? "CI pool spec: one already exists, left unchanged"
+        : skipped
+          ? "CI pool spec: not created"
+          : "CI pool spec: unknown";
+
+  return (
+    <div
+      className={`border rounded-md p-3 ${skipped ? WAITING_AMBER : "border-border bg-muted/40 text-muted-foreground"}`}
+      data-testid="ci-pool-spec"
+      data-ci-pool-spec={spec.outcome}
+    >
+      <p className="text-xs flex items-start gap-1">
+        {skipped ? (
+          <AlertTriangle className="h-3 w-3 mt-0.5 shrink-0" />
+        ) : (
+          <Info className="h-3 w-3 mt-0.5 shrink-0" />
+        )}
+        <span>
+          <span className="font-semibold">{headline}</span>
+          {skipped && (
+            <>
+              <br />
+              <span className="opacity-90">
+                The profile is saved. Coord refused the pool spec write
+                {spec.code ? ` (${spec.code})` : ""}
+                {spec.detail ? `: ${spec.detail}` : "."}
+              </span>
+            </>
+          )}
         </span>
       </p>
     </div>
