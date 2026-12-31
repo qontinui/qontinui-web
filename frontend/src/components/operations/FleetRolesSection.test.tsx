@@ -473,7 +473,7 @@ describe("FleetRolesSection", () => {
     putAnswers = [
       json(200, {
         changed: true,
-        dispatch_role: "bench",
+        dispatch_role: "testbed",
         live_sessions_on_machine: null,
         effects_not_applied: [
           { effect: "ci_node_config_enabled", plan_phase: 5, detail: "y" },
@@ -509,7 +509,7 @@ describe("FleetRolesSection", () => {
     putAnswers = [
       json(200, {
         changed: true,
-        dispatch_role: "bench",
+        dispatch_role: "testbed",
         live_sessions_on_machine: 0,
         effects_not_applied: [
           { effect: "ci_node_config_enabled", plan_phase: 5, detail: "y" },
@@ -522,7 +522,7 @@ describe("FleetRolesSection", () => {
     vi.mocked(toast.warning).mockClear();
     render(<FleetRolesSection />);
     fireEvent.click(await screen.findByText("monster"));
-    fireEvent.click(screen.getByTestId("fleet-roles-set-bench"));
+    fireEvent.click(screen.getByTestId("fleet-roles-set-testbed"));
     fireEvent.change(screen.getByTestId("fleet-roles-reason"), {
       target: { value: "rebuild" },
     });

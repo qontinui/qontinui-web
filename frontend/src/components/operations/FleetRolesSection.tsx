@@ -545,8 +545,8 @@ export function FleetRolesSection() {
       >
         <p className="mb-2 text-xs text-muted-foreground break-words">
           What kind of work coord may send each machine. Workhorse takes CI and
-          agent sessions; Testbed takes nothing; CI node takes CI only. A role is
-          standing and separate from a drain, which is a temporary hold.
+          agent sessions; Testbed takes nothing; CI node takes CI only. A role
+          is standing and separate from a drain, which is a temporary hold.
         </p>
 
         {read.state === "unknown" ? (
