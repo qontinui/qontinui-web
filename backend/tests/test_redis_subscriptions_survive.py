@@ -359,18 +359,15 @@ async def test_each_subscribing_service_gets_the_subscriber_client(
 ) -> None:
     commands = await RedisConfig.get_client()
     subscriber = await RedisConfig.get_subscriber_client()
-    assert commands is not subscriber
+    send_once = await RedisConfig.get_send_once_client()
+    assert len({commands, subscriber, send_once}) == 3
     monkeypatch.setattr(runner_websocket_manager, "_runner_websocket_manager", None)
     runners = await get_runner_websocket_manager(commands)
 
     assert (manager.redis, manager.subscriber) == (commands, subscriber)
-    for service in (
-        runners,
-        runners._relay,
-        runners._chat_relay,
-        runners._terminal_relay,
-    ):
-        assert (service._redis, service._subscriber) == (commands, subscriber)
+    assert (runners._redis, runners._subscriber) == (commands, subscriber)
+    for relay in (runners._relay, runners._chat_relay, runners._terminal_relay):
+        assert (relay._redis, relay._subscriber) == (send_once, subscriber)
     assert await RemoteTerminalRelay()._get_subscriber() is subscriber
     dependency = inspect.signature(websocket_runner_status).parameters["subscriber"]
     assert await dependency.default.dependency() is subscriber
