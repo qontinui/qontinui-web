@@ -57,6 +57,7 @@ import {
   type Configuration,
   type ProjectCopy,
 } from "./local-copy";
+import { wasStorageRefused } from "./storage-refusal";
 import { announceTab, TAB_ID } from "./tabs";
 import {
   fetchActiveLock,
@@ -79,6 +80,8 @@ export interface SyncStatus {
   hasUnsavedEdits: boolean;
   /** Whether all of them are in the local copy too */
   keptLocally: boolean;
+  /** Whether they never can be: the browser stores nothing for this page */
+  storageRefused: boolean;
   /** When the server last confirmed the project */
   lastSavedAt: Date | null;
   /** Why the last save failed; null again once one succeeds */
@@ -628,6 +631,7 @@ class SyncCoordinatorImpl {
       state: context.state,
       hasUnsavedEdits: this.hasUnsavedEdits(),
       keptLocally: !dirty || this.copiedRevision === localVersion,
+      storageRefused: wasStorageRefused(),
       lastSavedAt: this.lastSavedAt,
       failure: this.failure,
       lock:

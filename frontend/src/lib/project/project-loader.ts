@@ -28,6 +28,7 @@ import {
   type Configuration,
   type ProjectCopy,
 } from "@/lib/sync/local-copy";
+import { isStorageRefused } from "@/lib/sync/storage-refusal";
 import { openTabs, TAB_ID } from "@/lib/sync/tabs";
 import {
   forgetUnownedWork,
@@ -395,6 +396,8 @@ class ProjectLoaderService {
     { id, name }: ProjectData,
     claimed: boolean
   ): Promise<void> {
+    if (await isStorageRefused()) return;
+    if (this.loadedProjectId !== id) return;
     if (!claimed) return persistProjectRows();
     if (!(await syncCoordinator.keepLocally())) return;
     if (this.loadedProjectId !== id) return;
@@ -457,12 +460,14 @@ class ProjectLoaderService {
 
   /**
    * The unsaved work this computer holds of the project. It throws when that
-   * cannot be read: opening the project without it could lose it.
+   * cannot be read: opening the project without it could lose it. A browser
+   * that stores nothing holds none.
    */
   private async readLocal(
     server: ProjectData,
     reloading: boolean
   ): Promise<LocalWork> {
+    if (await isStorageRefused()) return NO_WORK;
     const tabs = await openTabs();
     const waiting: ProjectCopy[] = [];
     for (const copy of await readProjectCopies(server.id)) {

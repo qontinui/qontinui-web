@@ -106,6 +106,7 @@ beforeEach(() => {
     state: "idle",
     hasUnsavedEdits: false,
     keptLocally: true,
+    storageRefused: false,
     lastSavedAt: SAVED_AT,
     failure: null,
     lock: null,
@@ -139,6 +140,19 @@ describe("the save line", () => {
     expect(seen()).toBe("Not saved yet");
     set({ state: "saving" });
     expect(seen()).toBe("Saving…");
+  });
+
+  it("warns while edits are unsaved when the browser stores nothing", () => {
+    const warning = "These changes are only in this tab. Keep it open.";
+    render(<SyncStatusBar />);
+    set({ state: "editing", hasUnsavedEdits: true, keptLocally: false });
+    expect(seen()).toBe("Not saved yet");
+    set({ storageRefused: true });
+    expect(seen()).toBe(`Not saved yet${warning}`);
+    set({ state: "saving" });
+    expect(seen()).toBe(`Saving…${warning}`);
+    set({ state: "idle", hasUnsavedEdits: false, keptLocally: true });
+    expect(seen()).toBe("Saved 14:32");
   });
 
   it("names the project on the pages that do not", () => {

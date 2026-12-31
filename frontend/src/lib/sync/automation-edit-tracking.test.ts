@@ -22,6 +22,7 @@ const h = vi.hoisted(() => ({
   disk: null as unknown as ReturnType<typeof createFakeDisk>,
   rows: {} as Record<string, Record<string, unknown>[]>,
   tabs: null as Set<string> | null,
+  refused: false,
   page: 0,
 }));
 
@@ -31,6 +32,10 @@ vi.mock("./browser-store", async () => {
   );
   return { inStore: fake.fakeInStore(() => h.disk) };
 });
+vi.mock("./storage-refusal", () => ({
+  isStorageRefused: async () => h.refused,
+  wasStorageRefused: () => h.refused,
+}));
 vi.mock("./tabs", () => ({
   get TAB_ID() {
     return `tab-${h.page}`;
@@ -197,6 +202,7 @@ beforeEach(() => {
   h.disk = createFakeDisk();
   h.rows = {};
   h.tabs = null;
+  h.refused = false;
   server.puts = [];
   server.nextPuts = [];
   server.getStatus = 200;
@@ -873,6 +879,31 @@ describe("the local copy", () => {
     h.disk.readable = true;
     expect(await page.load(PROJECT_A)).toBe(true);
     expect(ids(page.store.getState() as never)).toEqual(["copy"]);
+  });
+});
+
+describe("a browser that stores nothing", () => {
+  it("opens the server's content, saves edits, and writes nothing here", async () => {
+    h.refused = true;
+    h.disk.readable = h.disk.writable = false;
+    const page = await newPage();
+    expect(await page.load(PROJECT_A)).toBe(true);
+    expect(ids(page.store.getState() as never)).toEqual(["a1"]);
+
+    page.edit("new");
+    await settle(1_000);
+    expect(page.sync.getStatus()).toMatchObject({
+      hasUnsavedEdits: true,
+      keptLocally: false,
+      storageRefused: true,
+    });
+    await settle();
+    expect(ids(configurationSent(0))).toEqual(["a1", "new"]);
+    expect(page.sync.getStatus().hasUnsavedEdits).toBe(false);
+    expect(await page.load(PROJECT_B)).toBe(true);
+    await settle(10_000);
+    // The browse rows too, whose fake does not refuse by itself.
+    expect(h.rows).toEqual({});
   });
 });
 

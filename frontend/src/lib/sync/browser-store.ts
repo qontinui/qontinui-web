@@ -1,18 +1,20 @@
 /** One operation on one IndexedDB store, tried again as `withRetry` does. */
 
 import { withRetry } from "@/lib/db";
+import { isStorageRefused } from "./storage-refusal";
 
 /**
  * Resolves with the result of the request that `operation` returns, once the
  * transaction is committed and not merely requested.
  */
-export function inStore<T>(
+export async function inStore<T>(
   connect: () => Promise<IDBDatabase>,
   storeName: string,
   mode: IDBTransactionMode,
   operationName: string,
   operation: (store: IDBObjectStore) => IDBRequest<T>
 ): Promise<T> {
+  if (await isStorageRefused()) throw new Error("The browser stores nothing");
   return withRetry(
     async () => {
       const db = await connect();

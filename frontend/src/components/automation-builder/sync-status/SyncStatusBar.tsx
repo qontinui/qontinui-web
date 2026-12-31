@@ -155,6 +155,14 @@ export function SyncStatusBar() {
   });
   const notices = status.projectId === null ? [] : describeNotices(status, now);
   const announcement = useAnnouncement(view, notices);
+  // A copy is written within a moment of an edit, so this is said only where
+  // the save will not follow just as soon, or no copy ever can. A failed save
+  // says it by itself.
+  const onlyInThisTab =
+    status.hasUnsavedEdits &&
+    !status.keptLocally &&
+    view.kind !== "failed" &&
+    (status.storageRefused || notices.some(({ problem }) => problem));
 
   const [busy, setBusy] = useState(false);
   const run = async (action: () => Promise<unknown>) => {
@@ -245,6 +253,7 @@ export function SyncStatusBar() {
         <span data-ui-bridge-id="automation-builder-sync-status-text">
           {lineText(view)}
         </span>
+        {onlyInThisTab && <span>{keptText(false)}</span>}
 
         {view.kind === "load-failed" && loading.projectId && (
           <Button
@@ -315,12 +324,6 @@ export function SyncStatusBar() {
           ))}
         </div>
       ))}
-      {notices.some(({ problem }) => problem) &&
-        status.hasUnsavedEdits &&
-        !status.keptLocally && (
-          <div className={cn(ROW, PROBLEM)}>{keptText(false)}</div>
-        )}
-
       <span role="status" aria-live="polite" className="sr-only">
         {announcement}
       </span>
