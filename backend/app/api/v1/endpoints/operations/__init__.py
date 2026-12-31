@@ -7527,9 +7527,8 @@ async def post_fleet_worktree_cap(
     uses it), ``schema_pending`` (the qontinui-web alembic revision adding the
     override column has not been APPLIED yet — nothing was written, and nothing
     is being reported as capped; that revision is
-    ``wtcap_01_max_worktrees_by_device``, added by qontinui-web#1596, which at
-    the time of writing is open and not yet on ``main``), and a 400 from coord's
-    own floor check. They pass through with coord's own status code so the
+    ``wtcap_01_max_worktrees_by_device``), and a 400 from coord's own floor
+    check. They pass through with coord's own status code so the
     console can tell them apart rather than rendering one "failed".
 
     This does NOT stop work already running on the machine, and nothing on this
