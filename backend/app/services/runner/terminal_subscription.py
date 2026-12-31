@@ -1,14 +1,16 @@
 """One viewer's place in a runner's count of terminal subscribers.
 
 The runner forwards terminal output while its count is above zero. The count is
-shared by every viewer and lives as long as the runner's process. So a lost
-``terminal_subscribe`` leaves a viewer without output, a lost
-``terminal_unsubscribe`` leaves the output switched on until the runner
-restarts, and one unsubscribe too many silences another viewer.
+shared by every viewer, and starts again from zero when the runner restarts or
+its web-integration settings are saved. So a lost ``terminal_subscribe`` leaves
+a viewer without output, a lost ``terminal_unsubscribe`` leaves the output
+switched on until then, and one unsubscribe too many silences another viewer.
 
 Only a message that certainly reached nobody is sent again. One whose result is
 unknown may have been counted: a wrong increment wastes output, a wrong
-decrement takes it from somebody.
+decrement takes it from somebody. For the same reason an unsubscribe goes only
+to the socket the subscribe went to: a runner behind any other may have started
+its count again.
 """
 
 import asyncio
@@ -72,11 +74,6 @@ class TerminalSubscription:
         # The runner's socket when the subscribe went out.
         self._socket: WebSocket | None = None
 
-    @property
-    def counted(self) -> bool:
-        """Whether the runner counts this viewer."""
-        return self._counted
-
     async def start(self) -> None:
         """Subscribe, once now and then in the background until it arrives.
 
@@ -100,12 +97,14 @@ class TerminalSubscription:
             self._counted = False
             await asyncio.shield(_spawn(self._unsubscribe()))
 
-    async def _send(self, message_type: str, *, local: bool) -> RunnerSend:
+    async def _send(self, message_type: str) -> RunnerSend:
         try:
+            # Local only: keystrokes need a local runner as well, so a viewer of
+            # a runner held elsewhere could watch but not type.
             return await self._runners.relay.try_send_command_to_runner(
                 self._runner_id,
                 {"type": message_type, "runner_id": self._runner_id},
-                require_local_connection=local,
+                require_local_connection=True,
             )
         except Exception as exc:  # noqa: BLE001 - a viewer's teardown must go on
             logger.warning(
@@ -117,10 +116,8 @@ class TerminalSubscription:
             return RunnerSend.FAILED
 
     async def _subscribe(self) -> RunnerSend:
-        # Local only: keystrokes need a local runner as well, so a viewer of a
-        # runner held elsewhere could watch but not type.
         self._socket = self._runners.get_websocket(self._runner_id)
-        sent = await self._send("terminal_subscribe", local=True)
+        sent = await self._send("terminal_subscribe")
         if sent is RunnerSend.SENT:
             if self._left.is_set():
                 await self._unsubscribe()
@@ -142,25 +139,23 @@ class TerminalSubscription:
                 return
 
     async def _unsubscribe(self) -> None:
-        # Not local only: the runner may be connected to another process by now.
-        sent = await self._send("terminal_unsubscribe", local=False)
-        if sent is RunnerSend.NOT_CONNECTED:
+        if await self._try_unsubscribe() is RunnerSend.NOT_CONNECTED:
             _spawn(self._keep_unsubscribing())
+
+    async def _try_unsubscribe(self) -> RunnerSend | None:
+        """``None`` if the socket that counted this viewer is gone."""
+        if self._runners.get_websocket(self._runner_id) is not self._socket:
+            logger.info(
+                "terminal_unsubscribe_dropped_socket_gone", runner_id=self._runner_id
+            )
+            return None
+        return await self._send("terminal_unsubscribe")
 
     async def _keep_unsubscribing(self) -> None:
         try:
             async with asyncio.timeout(UNSUBSCRIBE_RETRY_LIMIT_SECONDS):
-                sent = RunnerSend.NOT_CONNECTED
-                while sent is RunnerSend.NOT_CONNECTED:
+                await asyncio.sleep(RETRY_SECONDS)
+                while await self._try_unsubscribe() is RunnerSend.NOT_CONNECTED:
                     await asyncio.sleep(RETRY_SECONDS)
-                    if self._runners.get_websocket(self._runner_id) is not self._socket:
-                        # A restarted runner counts from zero again, and looks
-                        # the same as one that only connected again.
-                        logger.info(
-                            "terminal_unsubscribe_dropped_runner_reconnected",
-                            runner_id=self._runner_id,
-                        )
-                        return
-                    sent = await self._send("terminal_unsubscribe", local=False)
         except TimeoutError:
             logger.warning("terminal_unsubscribe_gave_up", runner_id=self._runner_id)
