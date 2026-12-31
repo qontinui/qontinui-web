@@ -269,7 +269,8 @@ function Marketplace() {
                 onInstall={handleInstallClick}
                 onUninstall={handleUninstallClick}
                 emptyState={
-                  installedFailed
+                  // Offline pauses the query: no data and no error.
+                  installedFailed || !installedPackages
                     ? {
                         title: "Couldn't load installed packages",
                         hint: `The list for ${installedProject?.name ?? "this project"} could not be read.`,
