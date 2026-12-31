@@ -311,7 +311,7 @@ class ExecutionRunService:
     async def list_runs(
         self,
         db: AsyncSession,
-        project_id: UUID | None = None,
+        project_ids: list[UUID],
         run_type: RunType | None = None,
         status_filter: RunStatus | None = None,
         workflow_name: str | None = None,
@@ -325,7 +325,7 @@ class ExecutionRunService:
 
         Args:
             db: Database session
-            project_id: Optional filter by project ID
+            project_ids: The projects to read; an empty list reads none
             run_type: Optional filter by run type
             status_filter: Optional filter by status
             workflow_name: Optional filter by workflow name
@@ -339,7 +339,7 @@ class ExecutionRunService:
         """
         runs, total = await self.run_repo.list_runs(
             db,
-            project_id=project_id,
+            project_ids=project_ids,
             run_type=_map_run_type_to_model(run_type) if run_type else None,
             status=_map_run_status_to_model(status_filter) if status_filter else None,
             workflow_name=workflow_name,

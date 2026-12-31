@@ -56,6 +56,18 @@ from qontinui_schemas.events import ExecutionTreeResponse, TreeEventListResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import current_active_user, get_async_db
+from app.api.execution_access import (
+    DeletableRunId,
+    EditableIssueId,
+    EditableRunId,
+    ViewableIssueId,
+    ViewableRunId,
+    issue_not_accessible,
+    listed_project_ids,
+    require_project,
+    run_not_accessible,
+)
+from app.models.organization import PermissionLevel
 from app.models.user import User
 from app.repositories import (
     ActionExecutionRepository,
@@ -146,6 +158,7 @@ async def create_run(
     service: ExecutionRunService = Depends(get_run_service),
 ) -> ExecutionRunResponse:
     """Create a new execution run."""
+    await require_project(db, current_user, run_data.project_id, PermissionLevel.EDIT)
     return await service.create_run(db, run_data, current_user.id)
 
 
@@ -175,7 +188,7 @@ async def list_runs(
     """List execution runs with filtering."""
     result = await service.list_runs(
         db,
-        project_id=project_id,
+        project_ids=await listed_project_ids(db, current_user, project_id),
         run_type=run_type,
         status_filter=status_filter,
         workflow_name=workflow_name,
@@ -206,6 +219,7 @@ async def list_workflows(
     service: ExecutionRunService = Depends(get_run_service),
 ) -> list[dict[str, Any]]:
     """List unique workflows from execution runs."""
+    await require_project(db, current_user, project_id, PermissionLevel.VIEW)
     workflows = await service.list_workflows(db, project_id)
     logger.info(
         "Listed unique workflows",
@@ -223,7 +237,7 @@ async def list_workflows(
     description="Get detailed information about a specific execution run.",
 )
 async def get_run(
-    run_id: UUID,
+    run_id: ViewableRunId,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(current_active_user),
     service: ExecutionRunService = Depends(get_run_service),
@@ -231,10 +245,7 @@ async def get_run(
     """Get detailed execution run information."""
     result = await service.get_run_detail(db, run_id)
     if not result:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Execution run {run_id} not found",
-        )
+        raise run_not_accessible(run_id)
     return result
 
 
@@ -245,7 +256,7 @@ async def get_run(
     description="Mark an execution run as completed with final status and statistics.",
 )
 async def complete_run(
-    run_id: UUID,
+    run_id: EditableRunId,
     complete_data: ExecutionRunComplete,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(current_active_user),
@@ -254,10 +265,7 @@ async def complete_run(
     """Complete an execution run."""
     result = await service.complete_run(db, run_id, complete_data, current_user.id)
     if not result:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Execution run {run_id} not found",
-        )
+        raise run_not_accessible(run_id)
     return result
 
 
@@ -268,7 +276,7 @@ async def complete_run(
     description="Cancel a running execution or delete a completed run.",
 )
 async def delete_run(
-    run_id: UUID,
+    run_id: DeletableRunId,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(current_active_user),
     service: ExecutionRunService = Depends(get_run_service),
@@ -276,10 +284,7 @@ async def delete_run(
     """Cancel or delete an execution run."""
     found = await service.cancel_or_delete_run(db, run_id, current_user.id)
     if not found:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Execution run {run_id} not found",
-        )
+        raise run_not_accessible(run_id)
 
 
 @router.get(
@@ -289,20 +294,12 @@ async def delete_run(
     description="Get per-model cost breakdown and totals for all LLM actions in a run.",
 )
 async def get_run_cost_summary(
-    run_id: UUID,
+    run_id: ViewableRunId,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(current_active_user),
     service: ExecutionRunService = Depends(get_run_service),
-    run_repo: ExecutionRunRepository = Depends(get_execution_run_repository),
 ) -> LLMCostSummary:
     """Get LLM cost summary for a single execution run."""
-    # Verify run exists
-    run = await run_repo.get_by_id(db, run_id)
-    if not run:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Execution run {run_id} not found",
-        )
     result = await service.compute_llm_cost_summary(db, run_id)
     logger.info(
         "Retrieved LLM cost summary",
@@ -327,21 +324,13 @@ async def get_run_cost_summary(
     description="Report a batch of action executions for a run.",
 )
 async def report_actions(
-    run_id: UUID,
+    run_id: EditableRunId,
     batch: ActionExecutionBatch,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(current_active_user),
     service: ExecutionRunService = Depends(get_run_service),
-    run_repo: ExecutionRunRepository = Depends(get_execution_run_repository),
 ) -> ActionExecutionBatchResponse:
     """Report a batch of action executions."""
-    # Verify run exists
-    run = await run_repo.get_by_id(db, run_id)
-    if not run:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Execution run {run_id} not found",
-        )
     result = await service.report_actions(db, run_id, batch)
     logger.info(
         "Reported action executions",
@@ -359,7 +348,7 @@ async def report_actions(
     description="List all action executions for a specific run.",
 )
 async def list_run_actions(
-    run_id: UUID,
+    run_id: ViewableRunId,
     action_type: ActionType | None = Query(None, description="Filter by action type"),
     status_filter: ActionStatus | None = Query(
         None, alias="status", description="Filter by status"
@@ -369,16 +358,8 @@ async def list_run_actions(
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(current_active_user),
     service: ExecutionRunService = Depends(get_run_service),
-    run_repo: ExecutionRunRepository = Depends(get_execution_run_repository),
 ) -> ActionExecutionListResponse:
     """List action executions for a run."""
-    # Verify run exists
-    run = await run_repo.get_by_id(db, run_id)
-    if not run:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Execution run {run_id} not found",
-        )
     return await service.list_actions(
         db,
         run_id=run_id,
@@ -402,7 +383,7 @@ async def list_run_actions(
     description="Upload a screenshot captured during execution.",
 )
 async def upload_screenshot(
-    run_id: UUID,
+    run_id: EditableRunId,
     screenshot_id: UUID = Query(..., description="Client-generated screenshot ID"),
     sequence_number: int = Query(..., description="Sequence number", ge=1),
     screenshot_type: ScreenshotType = Query(..., description="Screenshot type"),
@@ -415,17 +396,8 @@ async def upload_screenshot(
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(current_active_user),
     service: ExecutionScreenshotService = Depends(get_screenshot_service),
-    run_repo: ExecutionRunRepository = Depends(get_execution_run_repository),
 ) -> ExecutionScreenshotResponse:
     """Upload a screenshot for an execution run."""
-    # Verify run exists
-    run = await run_repo.get_by_id(db, run_id)
-    if not run:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Execution run {run_id} not found",
-        )
-
     # Read file content
     content = await file.read()
 
@@ -467,21 +439,13 @@ async def upload_screenshot(
     description="List all screenshots captured during an execution run.",
 )
 async def list_run_screenshots(
-    run_id: UUID,
+    run_id: ViewableRunId,
     screenshot_type: ScreenshotType | None = Query(None, description="Filter by type"),
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(current_active_user),
     service: ExecutionScreenshotService = Depends(get_screenshot_service),
-    run_repo: ExecutionRunRepository = Depends(get_execution_run_repository),
 ) -> list[ExecutionScreenshotResponse]:
     """List screenshots for a run."""
-    # Verify run exists
-    run = await run_repo.get_by_id(db, run_id)
-    if not run:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Execution run {run_id} not found",
-        )
     return await service.list_for_run(db, run_id, screenshot_type)
 
 
@@ -498,21 +462,13 @@ async def list_run_screenshots(
     description="Report a batch of issues detected during execution.",
 )
 async def report_issues(
-    run_id: UUID,
+    run_id: EditableRunId,
     batch: ExecutionIssueBatch,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(current_active_user),
     service: ExecutionIssueService = Depends(get_issue_service),
-    run_repo: ExecutionRunRepository = Depends(get_execution_run_repository),
 ) -> ExecutionIssueBatchResponse:
     """Report a batch of issues for a run."""
-    # Verify run exists
-    run = await run_repo.get_by_id(db, run_id)
-    if not run:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Execution run {run_id} not found",
-        )
     result = await service.report_issues(db, run_id, batch)
     logger.info(
         "Reported execution issues",
@@ -530,7 +486,7 @@ async def report_issues(
     description="List all issues detected during an execution run.",
 )
 async def list_run_issues(
-    run_id: UUID,
+    run_id: ViewableRunId,
     severity: IssueSeverity | None = Query(None, description="Filter by severity"),
     issue_type: IssueType | None = Query(
         None, alias="type", description="Filter by type"
@@ -540,16 +496,8 @@ async def list_run_issues(
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(current_active_user),
     service: ExecutionIssueService = Depends(get_issue_service),
-    run_repo: ExecutionRunRepository = Depends(get_execution_run_repository),
 ) -> ExecutionIssueListResponse:
     """List issues for a run."""
-    # Verify run exists
-    run = await run_repo.get_by_id(db, run_id)
-    if not run:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Execution run {run_id} not found",
-        )
     return await service.list_for_run(
         db, run_id, severity=severity, issue_type=issue_type, offset=offset, limit=limit
     )
@@ -581,7 +529,7 @@ async def list_all_issues(
     """List all issues with filtering."""
     return await service.list_all(
         db,
-        project_id=project_id,
+        project_ids=await listed_project_ids(db, current_user, project_id, run_id),
         run_id=run_id,
         severity=severity,
         status_filter=status_filter,
@@ -599,7 +547,7 @@ async def list_all_issues(
     description="Get detailed information about a specific issue.",
 )
 async def get_issue(
-    issue_id: UUID,
+    issue_id: ViewableIssueId,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(current_active_user),
     service: ExecutionIssueService = Depends(get_issue_service),
@@ -607,10 +555,7 @@ async def get_issue(
     """Get detailed issue information."""
     result = await service.get_detail(db, issue_id)
     if not result:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Issue {issue_id} not found",
-        )
+        raise issue_not_accessible(issue_id)
     return result
 
 
@@ -621,7 +566,7 @@ async def get_issue(
     description="Update issue status, severity, assignment, or resolution notes.",
 )
 async def update_issue(
-    issue_id: UUID,
+    issue_id: EditableIssueId,
     update_data: ExecutionIssueUpdate,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(current_active_user),
@@ -630,10 +575,7 @@ async def update_issue(
     """Update an issue."""
     result = await service.update_issue(db, issue_id, update_data)
     if not result:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Issue {issue_id} not found",
-        )
+        raise issue_not_accessible(issue_id)
     logger.info(
         "Updated execution issue",
         issue_id=str(issue_id),
@@ -666,6 +608,7 @@ async def get_execution_trends(
     service: ExecutionRunService = Depends(get_run_service),
 ) -> ExecutionTrendResponse:
     """Get execution trend data."""
+    await require_project(db, current_user, project_id, PermissionLevel.VIEW)
     return await service.get_execution_trends(
         db,
         project_id=project_id,
@@ -692,6 +635,7 @@ async def get_reliability_stats(
     service: ExecutionRunService = Depends(get_run_service),
 ) -> list[ActionReliabilityStats]:
     """Get action reliability statistics."""
+    await require_project(db, current_user, project_id, PermissionLevel.VIEW)
     return await service.get_reliability_stats(
         db,
         project_id=project_id,
@@ -717,6 +661,7 @@ async def get_cost_trends(
     service: ExecutionRunService = Depends(get_run_service),
 ) -> CostTrendResponse:
     """Get LLM cost trend data."""
+    await require_project(db, current_user, project_id, PermissionLevel.VIEW)
     return await service.get_cost_trends(
         db,
         project_id=project_id,
@@ -738,7 +683,7 @@ async def get_cost_trends(
     description="List all tree events for a specific execution run, ordered by sequence.",
 )
 async def list_tree_events(
-    run_id: UUID,
+    run_id: ViewableRunId,
     event_type: str | None = Query(None, description="Filter by event type"),
     node_type: str | None = Query(None, description="Filter by node type"),
     offset: int = Query(0, ge=0, description="Pagination offset"),
@@ -746,16 +691,8 @@ async def list_tree_events(
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(current_active_user),
     service: ExecutionTreeService = Depends(get_tree_service),
-    run_repo: ExecutionRunRepository = Depends(get_execution_run_repository),
 ) -> TreeEventListResponse:
     """List tree events for an execution run."""
-    # Verify run exists
-    run = await run_repo.get_by_id(db, run_id)
-    if not run:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Execution run {run_id} not found",
-        )
     return await service.list_tree_events(
         db,
         run_id,
@@ -773,7 +710,7 @@ async def list_tree_events(
     description="Get the full reconstructed execution tree for a run.",
 )
 async def get_execution_tree(
-    run_id: UUID,
+    run_id: ViewableRunId,
     db: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(current_active_user),
     service: ExecutionTreeService = Depends(get_tree_service),
@@ -790,9 +727,6 @@ async def get_execution_tree(
     run = await run_repo.get_by_id(db, run_id)
     if not run:
         logger.warning("Execution run not found", run_id=str(run_id))
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Execution run {run_id} not found",
-        )
+        raise run_not_accessible(run_id)
 
     return await service.get_execution_tree(db, run_id, run)

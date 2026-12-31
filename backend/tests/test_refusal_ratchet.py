@@ -114,7 +114,10 @@ from pathlib import Path
 #: handler-that-never-records-the-image Phases 1-2: four left with
 #: ``endpoints/images.py``, and two came in for an image or screenshot that
 #: storage would not delete. A deletion, not a conversion.
-BASELINE = 721
+#: 707 (from 721), plan 2026-12-29-test-run-api-checks-project-access Phase 1:
+#: the by-id 404s of ``endpoints/execution.py`` became the typed refusals of
+#: ``api/execution_access.py``.
+BASELINE = 707
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
