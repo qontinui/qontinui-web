@@ -409,9 +409,9 @@ jobs:
       #     error boundaries stop rendering stack detail. No spec touches
       #     any of them.
       #
-      # Two OTHER workflows drive playwright.config.ts's webServer and run
-      # no build — style-gate.yml and cross-browser-survey.yml — so both
-      # now pin PLAYWRIGHT_WEB_SERVER=dev. Phase 2 moves this lane only.
+      # style-gate.yml runs the same build before its capture.
+      # cross-browser-survey.yml drives playwright.config.ts's webServer without a
+      # build, so it pins PLAYWRIGHT_WEB_SERVER=dev.
       - name: Build frontend (production)
         working-directory: ./frontend
         env:

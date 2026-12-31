@@ -57,9 +57,9 @@
  * three gates the `CommandRelayListener` (which makes
  * `/control/snapshot` return elements instead of `503 NO_BROWSER_CONNECTED`)
  * requires, all of which must be true:
- *   (1) env gate — dev server (NODE_ENV=development) OR a prod build with
+ *   (1) env gate — a dev server (NODE_ENV=development) OR a build made with
  *       NEXT_PUBLIC_UI_BRIDGE_REMOTE_COMMANDS=1.  --> CI's responsibility
- *       (the `npm run dev` webServer in playwright.config.ts satisfies it).
+ *       (style-gate.yml sets it for the whole job, its build included).
  *   (2) per-user co-pilot preference `ui_bridge_co_pilot_enabled === true`.
  *       --> THIS SPEC enables it in `test.beforeAll` via the authed
  *       `request` context (the same storageState the page uses), hitting the
@@ -161,7 +161,7 @@ const PREFERENCES_PATH = "/api/v1/users/me/preferences";
  *   - Unset (the dev default) -> "" = SAME-ORIGIN. The app then hits the
  *     relative path through the Next dev-server proxy; for the Playwright
  *     `request` context a relative URL resolves against `use.baseURL`
- *     (http://localhost:3001), i.e. the same dev server the page uses.
+ *     (http://localhost:3001), i.e. the same server the page uses.
  * Trailing slashes are trimmed so the joined path has exactly one separator.
  */
 function resolveApiBase(): string {

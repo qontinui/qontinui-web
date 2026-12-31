@@ -111,7 +111,7 @@ same project. The `setup` dependency remains for the relay lane's sake.
 ## Run locally
 
 ```bash
-# Against an already-running dev server (mint auth state once via the setup project):
+# Against an already-running server (mint auth state once via the setup project):
 SKIP_WEB_SERVER=1 PLAYWRIGHT_BASE_URL=http://localhost:3001 \
   npx playwright test --project=style-gate          # both lanes
 
@@ -128,7 +128,8 @@ npx vitest run tests/e2e/style-gate
 
 Auth env (for the `setup` project that mints `storageState`):
 `PLAYWRIGHT_TEST_USERNAME` / `PLAYWRIGHT_TEST_PASSWORD` (Cognito). Without
-`SKIP_WEB_SERVER`, Playwright starts `npm run dev` on port 3001 itself.
+`SKIP_WEB_SERVER`, Playwright starts `next start` on port 3001 itself, which
+needs a prior `npm run build` with `NEXT_PUBLIC_UI_BRIDGE_REMOTE_COMMANDS=1`.
 
 ## Relay prerequisite (RELAY LANE ONLY)
 
@@ -153,9 +154,9 @@ are true.
   `persistPreference` in `src/hooks/useCoPilotPreference.ts`), then reads it
   back. If that mutation fails it throws immediately with an actionable message
   (a silent miss would otherwise surface only as downstream 503s).
-- **(1)** is the **CI environment's responsibility**: run the capture against a
-  dev server (the default `npm run dev` webServer satisfies it) or a prod build
-  with `NEXT_PUBLIC_UI_BRIDGE_REMOTE_COMMANDS=1`.
+- **(1)** is the **CI environment's responsibility**: `style-gate.yml` builds
+  with `NEXT_PUBLIC_UI_BRIDGE_REMOTE_COMMANDS=1` and serves that build. A dev
+  server satisfies it too.
 
 Attaching is not enough: the listener answers before the page has registered its
 elements. The spec reads the snapshot until the app sidebar is mounted and the
