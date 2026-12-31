@@ -16,10 +16,10 @@ Hints are questions, not findings. `original`: a line that the released commits 
 default branch; `successor`: a line that neither side wrote.
 
 Released commits: 42. Items to answer: 2. Generated files: none.
-Markers left: 0. Test guard: unknown guard_test_weakening.py is not there, 0 hits (questions, not a verdict).
-Checks from qontinui-claude-config `unknown`.
+Markers left: 0. Test guard: read , 3 hits (questions, not a verdict).
+Checks from qontinui-claude-config `2f1e87fe17563b3e62c7c3075ef826e9bc188729`.
 
 | # | Id | Kind | Plan | Place | Answer |
 |---|---|---|---|---|---|
-| [1](items/001-707f046fd9a9a737.md) | `707f046fd9a9a737` | conflict | `2026-12-24-web-pages-name-the-real-cause` | `backend/app/api/v1/endpoints/device_bridge_ws.py`:137 | open: no answer |
-| [2](items/002-725b5f9b9facd357.md) | `725b5f9b9facd357` | conflict | `2026-12-24-web-pages-name-the-real-cause` | `backend/tests/test_refusal_ratchet.py`:107 | open: no answer |
+| [1](items/001-707f046fd9a9a737.md) | `707f046fd9a9a737` | conflict | `2026-12-24-web-pages-name-the-real-cause` | `backend/app/api/v1/endpoints/device_bridge_ws.py`:137 | open: unfinished answer (landed_needs, lane_needs, test, landed_kept, lane_kept) |
+| [2](items/002-725b5f9b9facd357.md) | `725b5f9b9facd357` | conflict | `2026-12-24-web-pages-name-the-real-cause` | `backend/tests/test_refusal_ratchet.py`:107 | open: unfinished answer (landed_needs, lane_needs, test, landed_kept, lane_kept) |
