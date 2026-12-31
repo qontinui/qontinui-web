@@ -228,6 +228,7 @@ async def listed_project_ids(
     """The projects a list may read: the one the request names, else the caller's.
 
     A project or run that is named must be viewable, or the request is refused.
+    A superuser's own list is no wider than anyone's: they name the project.
     """
     run_project_id = None
     if run_id is not None:
