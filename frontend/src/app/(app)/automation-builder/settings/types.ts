@@ -1,6 +1,4 @@
 export interface AutomationSettings {
-  autoSave: boolean;
-  autoSaveInterval: number;
   theme: string;
   fontSize: number;
   showLineNumbers: boolean;
@@ -19,8 +17,6 @@ export interface AutomationSettings {
 }
 
 export const DEFAULT_SETTINGS: AutomationSettings = {
-  autoSave: true,
-  autoSaveInterval: 30,
   theme: "dark",
   fontSize: 14,
   showLineNumbers: true,

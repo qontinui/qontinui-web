@@ -8,11 +8,11 @@ export function InfoBanner() {
         <Info className="w-5 h-5 text-blue-500 mt-0.5" />
         <div className="flex-1">
           <p className="font-medium text-blue-900 dark:text-blue-100">
-            Settings are saved locally
+            These settings are not stored
           </p>
           <p className="text-sm text-blue-700 dark:text-blue-300 mt-1">
-            Your preferences are stored in your browser&apos;s local storage.
-            Export your settings to back them up or share across devices.
+            They are lost when you leave this page, and nothing uses them yet.
+            Export keeps a copy in a file.
           </p>
         </div>
       </CardContent>

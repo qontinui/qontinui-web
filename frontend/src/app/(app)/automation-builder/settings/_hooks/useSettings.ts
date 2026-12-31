@@ -15,11 +15,8 @@ export function useSettings() {
     setSettings((prev) => ({ ...prev, [key]: value }));
   };
 
-  const handleSave = () => {
-    toast.success("Settings saved successfully");
-  };
-
   const handleReset = () => {
+    setSettings(DEFAULT_SETTINGS);
     toast.info("Settings reset to defaults");
   };
 
@@ -36,5 +33,5 @@ export function useSettings() {
     toast.success("Settings exported");
   };
 
-  return { settings, updateSetting, handleSave, handleReset, handleExport };
+  return { settings, updateSetting, handleReset, handleExport };
 }

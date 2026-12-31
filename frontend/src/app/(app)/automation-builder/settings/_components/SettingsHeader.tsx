@@ -1,17 +1,12 @@
 import { Button } from "@/components/ui/button";
-import { Settings, RotateCcw, Download, Save } from "lucide-react";
+import { Settings, RotateCcw, Download } from "lucide-react";
 
 interface SettingsHeaderProps {
   onReset: () => void;
   onExport: () => void;
-  onSave: () => void;
 }
 
-export function SettingsHeader({
-  onReset,
-  onExport,
-  onSave,
-}: SettingsHeaderProps) {
+export function SettingsHeader({ onReset, onExport }: SettingsHeaderProps) {
   return (
     <div className="flex items-center justify-between px-6 py-3 border-b border-border shrink-0">
       <div className="flex items-center gap-2">
@@ -26,10 +21,6 @@ export function SettingsHeader({
         <Button variant="outline" size="sm" onClick={onExport}>
           <Download className="w-4 h-4 mr-2" />
           Export
-        </Button>
-        <Button size="sm" onClick={onSave}>
-          <Save className="w-4 h-4 mr-2" />
-          Save Changes
         </Button>
       </div>
     </div>
