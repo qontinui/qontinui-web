@@ -1,167 +1,167 @@
 {
  "schema": "lane-resolution-answers/1",
- "reviewer": "",
- "arm": "",
+ "reviewer": "code-reviewer-dbc7b6b9",
+ "arm": "code-reviewer",
  "answers": {
   "cf0fa3c4dc697270": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "39d5ed2691f8 drops the JSX-only React import so that every file type-checks under react-jsx; its only change to ExecutionHistory.tsx is that import line, which a deleted file no longer needs.",
+   "lane_needs": "d3f8b2a6bb01 deletes the schedule editor, ExecutionHistory.tsx included, because nothing imported it; no caller is left at the resolved head.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "none: no test asserts that a deleted file stays away; npm run type-check would notice an importer left behind (ran clean at ebe73b0a5958)"
   },
   "e6be3849bc1938b9": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "39d5ed2691f8 drops the JSX-only React import so that every file type-checks under react-jsx; its only change to ScheduleEditor.tsx is that import line, which a deleted file no longer needs.",
+   "lane_needs": "d3f8b2a6bb01 deletes the schedule editor, ScheduleEditor.tsx included, because nothing imported it; no caller is left at the resolved head.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "none: no test asserts that a deleted file stays away; npm run type-check would notice an importer left behind (ran clean at ebe73b0a5958)"
   },
   "f350c3b975180e4a": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "39d5ed2691f8 drops the JSX-only React import so that every file type-checks under react-jsx; its only change to ScheduleManager.tsx is that import line, which a deleted file no longer needs.",
+   "lane_needs": "d3f8b2a6bb01 deletes the schedule editor, ScheduleManager.tsx included, because nothing imported it; no caller is left at the resolved head.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "none: no test asserts that a deleted file stays away; npm run type-check would notice an importer left behind (ran clean at ebe73b0a5958)"
   },
   "824e908a7be16786": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "d86615752100 deletes ConfigImporter and its test because nothing calls it.",
+   "lane_needs": "The type import served only isList, which only the importer used; the export's withEveryBranch does not need it.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "frontend/src/lib/config-exporter.branches.test.ts (withEveryBranch through the export); an unused import has no test of its own"
   },
   "f101896f10812759": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "d86615752100 deletes ConfigImporter and its test because nothing calls it.",
+   "lane_needs": "fromEveryBranch and isList were written for ConfigImporter, their only caller in the released commits; the export side keeps branchCount and withEveryBranch.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "frontend/src/lib/config-exporter.branches.test.ts > the branches of an exported workflow"
   },
   "ebb391c7cb5e4335": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "d86615752100 deletes ConfigImporter and its test because nothing calls it.",
+   "lane_needs": "The import of ConfigImporter served only the tests that import a file; with the module gone the test file could not load.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "frontend/src/lib/config-exporter.branches.test.ts (the file fails to load when the import stays)"
   },
   "eeb9e1a69ed1a9d4": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "d86615752100 deletes ConfigImporter and its test because nothing calls it.",
+   "lane_needs": "The helper imported() ran ConfigImporter for the tests of the import; no remaining test uses it.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "frontend/src/lib/config-exporter.branches.test.ts (the rest of the file runs without the helper)"
   },
   "8b55de536193f8d7": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "d86615752100 deletes ConfigImporter and its test because nothing calls it.",
+   "lane_needs": "The four tests check how ConfigImporter reads a single list; the export's side of that rule keeps its own tests in the same file.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "frontend/src/lib/config-exporter.branches.test.ts > the branches of an exported workflow"
   },
   "1281999aac9e26b5": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "d86615752100 deletes ConfigImporter and its test because nothing calls it.",
+   "lane_needs": "The five tests (six cases) check when ConfigImporter opens a chain as a list; the live load path and the exported chain keep their tests.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "frontend/src/lib/config-exporter.branches.test.ts > a list of actions with an IF > stays a list when an old sequential file with IF is loaded"
   },
   "0d59fa1489d299cb": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "d86615752100 deletes config-importer.ts because nothing calls ConfigImporter; at the common base and at the released head only tests imported it.",
+   "lane_needs": "d3f8b2a6bb01 taught ConfigImporter to open a chain as a list and a single list as every branch; no page reached that code, so nothing a user could do is lost, and the export fix is unchanged.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "frontend/src/lib/config-exporter.branches.test.ts covers the export and the live load path; the importer's own rules have no code left to test"
   },
   "b678d89954d59403": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "16d08328b9cd deletes configJsonSchema, which stood after the scheduler types.",
+   "lane_needs": "d3f8b2a6bb01 deletes the scheduler types; with both gone only the separating blank line at the end of the file was left over.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "none: a blank line at the end of a file has no behaviour; the formatter check would notice it"
   },
   "6c2b4140664039ee": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "16d08328b9cd deletes the unused configJsonSchema; the scheduler types in the landed text are only the unchanged neighbours of that deletion.",
+   "lane_needs": "d3f8b2a6bb01 deletes the scheduler types and the two QontinuiConfig fields that used them; neither they nor configJsonSchema are left.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "none: no test asserts that deleted types stay away; npm run type-check would notice an importer left behind (ran clean at ebe73b0a5958)"
   },
   "e0c560872428a423": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "4c82aaaf6ed2 writes a cell that a spreadsheet would run as a formula as text, and also quotes a carriage return.",
+   "lane_needs": "60839632f773 exports escapeCSVField so that testing-service.ts can use it; the export keyword is there on the landed body.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "frontend/src/utils/exportCSV.test.ts > names devices as the table does and defuses formula names; frontend/src/services/testing-service.test.ts > writes the title %j as text and not as a formula"
   },
   "8740307a76d35089": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "dc7c32eefa2d and 9e1c4d4caa8b lower the baseline to 725 and say why; both explanations are kept.",
+   "lane_needs": "0ab9d2444f1c lowers the baseline by the ten refusals the lane removed; counted with the test's own function the tree has 725 before the lane and 715 at this commit and at the head.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_refusal_ratchet.py::test_bare_refusal_count_matches_baseline"
   },
   "997ea1e33145b4ca": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "4c82aaaf6ed2 says why a cell is quoted and prefixed; only its example of user input, device names, is replaced.",
+   "lane_needs": "2de15b9b6071 names what the function now also escapes: names and titles; names still covers the devices.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "none: the wording of a comment; the behaviour it describes is held by frontend/src/utils/exportCSV.test.ts"
   },
   "65ca2877cd8dce21": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "91466ea913ab fails a run with more than MAX_RENDERER_CRASHES renderer crashes; the constant is still computed, gates the verdict and picks the level of the crash message.",
+   "lane_needs": "7fc78eae744d moves the verdict into gateVerdict, which vitest covers; every former clause is in that function.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "npm run type-check:spec-ci (dropping the argument is error TS2345); frontend/tests/spec-ci/transition-accounting.test.ts > gateVerdict > fails on too many renderer crashes"
   },
   "0979a5281fc2ea7d": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "91466ea913ab adds a condition to the verdict, so a passing run must state a stable renderer.",
+   "lane_needs": "7fc78eae744d needs one passing input that each failing case departs from.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "frontend/tests/spec-ci/transition-accounting.test.ts > gateVerdict"
   },
   "861d985990677edc": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "91466ea913ab fails a run with too many renderer crashes; the added case holds that clause.",
+   "lane_needs": "7fc78eae744d checks that an unattributed finding fails on its own; spreading ok keeps that the only fault of the case.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "frontend/tests/spec-ci/transition-accounting.test.ts > gateVerdict > fails on too many renderer crashes"
   },
   "26f3e0a728a4b432": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "91466ea913ab makes the verdict depend on the number of renderer crashes, which the function has to be told.",
+   "lane_needs": "7fc78eae744d passes the run's own conditions beside the report; attributionOk is unchanged.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "npm run type-check:spec-ci; frontend/tests/spec-ci/transition-accounting.test.ts > gateVerdict"
   },
   "e27fc2b524e1807c": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "91466ea913ab had rendererStable as a clause before attributionOk; it is the same clause in the function.",
+   "lane_needs": "7fc78eae744d keeps all clauses of the verdict in gateVerdict; none is removed or weakened.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "frontend/tests/spec-ci/transition-accounting.test.ts > gateVerdict > fails on too many renderer crashes"
   }
  }
 }

@@ -1,0 +1,400 @@
+{
+ "schema": "lane-resolution-packet/1",
+ "signed": [
+  "code-reviewer-dbc7b6b9",
+  "code-reviewer"
+ ],
+ "repo": "qontinui/qontinui-web",
+ "onto": "5df0a88005aa72bb963de8c4701196b8fd9570f2",
+ "head": "ebe73b0a5958df677588b0e2acedd7706dc05ea8",
+ "released_head": "ec00b50ca9737b02a19316e039d485e996e71ee6",
+ "commits": [
+  {
+   "released": "120b012897e19308af53f82ef7c9a37bd521b0b6",
+   "stem": "2026-12-26-mouse-actions-resolve-state-and-text-targets",
+   "resolved": "55c4413b2a408309d20e46a5857b00f15f999f67"
+  },
+  {
+   "released": "4f9e136a432b12b69f95ad0425c1752536571ffe",
+   "stem": "2026-12-26-followup-qontinui-web-backend-tests-on-windows",
+   "resolved": "9238eb59b2a957b49cbcf8efc53d1fda25197868"
+  },
+  {
+   "released": "cca9e015addce794c2cd40f400f60dc0f3927aa2",
+   "stem": "2026-12-26-followup-qontinui-web-backend-tests-on-windows",
+   "resolved": "ccaefd9e3b51ecd31446c53d082207d830a52989"
+  },
+  {
+   "released": "77319f7035a7d7ced898f9b97b83f936791bb42e",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "2a250506b3e3623dd3c9bc8a60bd36b4dbe19d95"
+  },
+  {
+   "released": "4d43bf807a0481731e3a55afe9bcf65c95a80eea",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "b183385137dd4b96c3d0bb28437ba5db27f52e54"
+  },
+  {
+   "released": "2e8c862b185c332acc51f781114f0542b95441f4",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "11f44039021c479b037339638035d9c4205e2d22"
+  },
+  {
+   "released": "e919571db1a52862504366f947a88a1f32f34eb2",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "034b88c0207ca750c19e5494d7d14d8a123994ba"
+  },
+  {
+   "released": "8fadb2f922cd59a95d4fa765c423c900f7e670e1",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "9844dc0695daece6b8757d242b38af23e20e1fd5"
+  },
+  {
+   "released": "c0b55149e0bdd91b3ca9cfaf9ff73f75800e050d",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "e2c17f515c700ed6ad6e073ba35d3bf5818f3ae6"
+  },
+  {
+   "released": "9cc41e15c8b688b7ef46f84b587e48c5bb127d1e",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "3aa0deed25c65026a9e8aeba200967da7c632668"
+  },
+  {
+   "released": "b61919816ca30bf46193243ea41abfa92f51d246",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "06d63ab948d45e56313e0d6187fa50b0f4f9895e"
+  },
+  {
+   "released": "fea90c2b96b3694a6d8e05366a5352ecfab772f2",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "419a8eca6d67ab013d5cd94604618b0eb2e66cfe"
+  },
+  {
+   "released": "d3f8b2a6bb01d6713643f4b149d87cd773ce12a8",
+   "stem": "2026-12-27-the-remaining-qontinui-library-code-that-reports-work-it-did-not-do",
+   "resolved": "95fc759c16142ca893fd80fc3a23f1166e3c8ba8"
+  },
+  {
+   "released": "0e1293bb86d38da728e659e2ce1ea6c70fd567fc",
+   "stem": "2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers",
+   "resolved": "660b84c318cdf1226179e25812902a54a6dfdeac"
+  },
+  {
+   "released": "dafd4abf08af9abc1109b0cf03faa4b9002944a4",
+   "stem": "2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers",
+   "resolved": "09069c882b08edcdd0b1c0d53aa5215e21578f9f"
+  },
+  {
+   "released": "474645d36590ab8c49b31bf127baf968ae07b440",
+   "stem": "2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers",
+   "resolved": "7ed8074bd10c5fbc361335c9458bc662774a184a"
+  },
+  {
+   "released": "e6f6820ca7e5c387cad6e83c05f6b7870cf5016a",
+   "stem": "2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers",
+   "resolved": "da1f40f29fe5540fe1340e5ddf43edd70754fb95"
+  },
+  {
+   "released": "42977ac65044ef3e3e9c53462fdb5339fc60857e",
+   "stem": "2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers",
+   "resolved": "c1dabbccf7b5422f0a9f6d276ae4e4287d27ede9"
+  },
+  {
+   "released": "1653a45b8d63f1a2e0fb99537dfe7c802fdc0371",
+   "stem": "2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers",
+   "resolved": "4c5a95ee80e798a0a272d4933ceae49fb182ab45"
+  },
+  {
+   "released": "6a85179c363b2f9c46174ad5143fa1976a88c391",
+   "stem": "2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers",
+   "resolved": "9cf6b03a39a1a11a75f6d66d2d3a363b7c2e2b77"
+  },
+  {
+   "released": "af49093d35698bd7a79782ef5a25bb453a193ba0",
+   "stem": "2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers",
+   "resolved": "0e9f5fe60e9c474bb90aaef716bb73b4c527d442"
+  },
+  {
+   "released": "7a90999deae21976a41dd585fea41fd341f31cce",
+   "stem": "2026-12-27-devops-a-slow-web-start-rolls-back-the-deploy-and-takes-the-api-down",
+   "resolved": "5776f1981938b8db6d9af7952e29688e1d1b7cf5"
+  },
+  {
+   "released": "f710d721d6a2145f34d0175ec21fa0e37ad315e2",
+   "stem": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+   "resolved": "b1367e95d51cf5569442db58c5891e24ca093832"
+  },
+  {
+   "released": "e70fee143e0cba0ebe6534650987538a01427bd8",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "77c36158aaefbe5fd6aa30b70828b5d79b9f480a"
+  },
+  {
+   "released": "77a4d69b619e2ce6453f6a63702a42e878a799f0",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "1af193f6ff1f934c775985affbe0e8332720aa25"
+  },
+  {
+   "released": "22437f8fe2f0ffcd1918739894be3e9f61c637a7",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "c826d07576c3b12735fbd4b7a9410ca9d7147473"
+  },
+  {
+   "released": "60839632f773648bfa6d942dbff9561bbda7f80f",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "063978de8e5931d96396975e9c823244a1b12f35"
+  },
+  {
+   "released": "0ab9d2444f1c11f5d2088dbe1be2f22dc3a20db2",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "529dcdf90d2ae29384861a4fc315c85426c55438"
+  },
+  {
+   "released": "3006c7db8d359140e882e7299f18c74f1f857712",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "60e513c82b6abc9948e8a5956f3ec1814d9d6d46"
+  },
+  {
+   "released": "64fa996f79d8d170c6738737fa0ffab9ef5520aa",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "73b65ed5c03d1b06ab507190b48536ceb6368ce9"
+  },
+  {
+   "released": "2de15b9b607144d4d7a6142478b76bda97153111",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "3b46362572bc7dbaec2d05948a6991fdb669f178"
+  },
+  {
+   "released": "ed9b5487fb196b3e7575ecd146b186dd8a63dd82",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "782ed2e4947e5f409144a0201360875021582d73"
+  },
+  {
+   "released": "b230fe4660ef2181e570df1c5935b04ffbf73c90",
+   "stem": "2026-12-30-followup-qontinui-web-corrected-edge",
+   "resolved": "5658d88e54d6c21c6d8049a23e7028465aa0f55b"
+  },
+  {
+   "released": "7fc78eae744d883ea13e212e210164f412e82565",
+   "stem": "2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail",
+   "resolved": "1b593cf9aee398cf1a1c7a01a4903454d70861e6"
+  },
+  {
+   "released": "ec4ee5664fad7a26eaf8c01c3d513beb6795bf67",
+   "stem": "2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail",
+   "resolved": "b2c1e013fbaf25edd423af951805ab00ce2aee32"
+  },
+  {
+   "released": "e138e0e2dbf3f5905274d46ac122b9b3639d7941",
+   "stem": "2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail",
+   "resolved": "e9466dc295fc5da90836bf1fdaa87b6705926d33"
+  },
+  {
+   "released": "a488955063c0e59616352a3d6a09b81c41fbe8d0",
+   "stem": "2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail",
+   "resolved": "59dbf2049d9b11712195bb06e5a1a7fc592a3205"
+  },
+  {
+   "released": "9d7185c335e6f2ce46c65d505e13803ed8d7f012",
+   "stem": "2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail",
+   "resolved": "e02e1cba98e6a82f066dbd54a255d3b207fb775c"
+  },
+  {
+   "released": "c471b2d4e4711fab09d2239933972ecc214791fb",
+   "stem": "2026-12-08-web-error-envelope-labels-unmapped-4xx-as-internal-server-error",
+   "resolved": "4ea742573b39941c51bb639a4fcdca73ef15663c"
+  },
+  {
+   "released": "ec00b50ca9737b02a19316e039d485e996e71ee6",
+   "stem": "2026-12-08-an-agent-cannot-publish-a-tenants-build-record",
+   "resolved": "ebe73b0a5958df677588b0e2acedd7706dc05ea8"
+  }
+ ],
+ "tools_commit": "unknown",
+ "markers": [],
+ "generated": {},
+ "read_beside": {},
+ "not_regenerated": [],
+ "items": [
+  {
+   "id": "cf0fa3c4dc697270",
+   "kind": "conflict",
+   "stem": "2026-12-27-the-remaining-qontinui-library-code-that-reports-work-it-did-not-do",
+   "path": "frontend/src/components/scheduler/ExecutionHistory.tsx",
+   "commit": "95fc759c16142ca893fd80fc3a23f1166e3c8ba8",
+   "state": "accepted",
+   "test": "none: no test asserts that a deleted file stays away; npm run type-check would notice an importer left behind (ran clean at ebe73b0a5958)"
+  },
+  {
+   "id": "e6be3849bc1938b9",
+   "kind": "conflict",
+   "stem": "2026-12-27-the-remaining-qontinui-library-code-that-reports-work-it-did-not-do",
+   "path": "frontend/src/components/scheduler/ScheduleEditor.tsx",
+   "commit": "95fc759c16142ca893fd80fc3a23f1166e3c8ba8",
+   "state": "accepted",
+   "test": "none: no test asserts that a deleted file stays away; npm run type-check would notice an importer left behind (ran clean at ebe73b0a5958)"
+  },
+  {
+   "id": "f350c3b975180e4a",
+   "kind": "conflict",
+   "stem": "2026-12-27-the-remaining-qontinui-library-code-that-reports-work-it-did-not-do",
+   "path": "frontend/src/components/scheduler/ScheduleManager.tsx",
+   "commit": "95fc759c16142ca893fd80fc3a23f1166e3c8ba8",
+   "state": "accepted",
+   "test": "none: no test asserts that a deleted file stays away; npm run type-check would notice an importer left behind (ran clean at ebe73b0a5958)"
+  },
+  {
+   "id": "824e908a7be16786",
+   "kind": "outside",
+   "stem": "2026-12-27-the-remaining-qontinui-library-code-that-reports-work-it-did-not-do",
+   "path": "frontend/src/lib/branch-connections.ts",
+   "commit": "95fc759c16142ca893fd80fc3a23f1166e3c8ba8",
+   "state": "accepted",
+   "test": "frontend/src/lib/config-exporter.branches.test.ts (withEveryBranch through the export); an unused import has no test of its own"
+  },
+  {
+   "id": "f101896f10812759",
+   "kind": "outside",
+   "stem": "2026-12-27-the-remaining-qontinui-library-code-that-reports-work-it-did-not-do",
+   "path": "frontend/src/lib/branch-connections.ts",
+   "commit": "95fc759c16142ca893fd80fc3a23f1166e3c8ba8",
+   "state": "accepted",
+   "test": "frontend/src/lib/config-exporter.branches.test.ts > the branches of an exported workflow"
+  },
+  {
+   "id": "ebb391c7cb5e4335",
+   "kind": "outside",
+   "stem": "2026-12-27-the-remaining-qontinui-library-code-that-reports-work-it-did-not-do",
+   "path": "frontend/src/lib/config-exporter.branches.test.ts",
+   "commit": "95fc759c16142ca893fd80fc3a23f1166e3c8ba8",
+   "state": "accepted",
+   "test": "frontend/src/lib/config-exporter.branches.test.ts (the file fails to load when the import stays)"
+  },
+  {
+   "id": "eeb9e1a69ed1a9d4",
+   "kind": "outside",
+   "stem": "2026-12-27-the-remaining-qontinui-library-code-that-reports-work-it-did-not-do",
+   "path": "frontend/src/lib/config-exporter.branches.test.ts",
+   "commit": "95fc759c16142ca893fd80fc3a23f1166e3c8ba8",
+   "state": "accepted",
+   "test": "frontend/src/lib/config-exporter.branches.test.ts (the rest of the file runs without the helper)"
+  },
+  {
+   "id": "8b55de536193f8d7",
+   "kind": "outside",
+   "stem": "2026-12-27-the-remaining-qontinui-library-code-that-reports-work-it-did-not-do",
+   "path": "frontend/src/lib/config-exporter.branches.test.ts",
+   "commit": "95fc759c16142ca893fd80fc3a23f1166e3c8ba8",
+   "state": "accepted",
+   "test": "frontend/src/lib/config-exporter.branches.test.ts > the branches of an exported workflow"
+  },
+  {
+   "id": "1281999aac9e26b5",
+   "kind": "outside",
+   "stem": "2026-12-27-the-remaining-qontinui-library-code-that-reports-work-it-did-not-do",
+   "path": "frontend/src/lib/config-exporter.branches.test.ts",
+   "commit": "95fc759c16142ca893fd80fc3a23f1166e3c8ba8",
+   "state": "accepted",
+   "test": "frontend/src/lib/config-exporter.branches.test.ts > a list of actions with an IF > stays a list when an old sequential file with IF is loaded"
+  },
+  {
+   "id": "0d59fa1489d299cb",
+   "kind": "conflict",
+   "stem": "2026-12-27-the-remaining-qontinui-library-code-that-reports-work-it-did-not-do",
+   "path": "frontend/src/lib/config-importer.ts",
+   "commit": "95fc759c16142ca893fd80fc3a23f1166e3c8ba8",
+   "state": "accepted",
+   "test": "frontend/src/lib/config-exporter.branches.test.ts covers the export and the live load path; the importer's own rules have no code left to test"
+  },
+  {
+   "id": "b678d89954d59403",
+   "kind": "outside",
+   "stem": "2026-12-27-the-remaining-qontinui-library-code-that-reports-work-it-did-not-do",
+   "path": "frontend/src/lib/export-schema.ts",
+   "commit": "95fc759c16142ca893fd80fc3a23f1166e3c8ba8",
+   "state": "accepted",
+   "test": "none: a blank line at the end of a file has no behaviour; the formatter check would notice it"
+  },
+  {
+   "id": "6c2b4140664039ee",
+   "kind": "conflict",
+   "stem": "2026-12-27-the-remaining-qontinui-library-code-that-reports-work-it-did-not-do",
+   "path": "frontend/src/lib/export-schema.ts",
+   "commit": "95fc759c16142ca893fd80fc3a23f1166e3c8ba8",
+   "state": "accepted",
+   "test": "none: no test asserts that deleted types stay away; npm run type-check would notice an importer left behind (ran clean at ebe73b0a5958)"
+  },
+  {
+   "id": "e0c560872428a423",
+   "kind": "conflict",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "path": "frontend/src/utils/exportCSV.ts",
+   "commit": "063978de8e5931d96396975e9c823244a1b12f35",
+   "state": "accepted",
+   "test": "frontend/src/utils/exportCSV.test.ts > names devices as the table does and defuses formula names; frontend/src/services/testing-service.test.ts > writes the title %j as text and not as a formula"
+  },
+  {
+   "id": "8740307a76d35089",
+   "kind": "conflict",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "path": "backend/tests/test_refusal_ratchet.py",
+   "commit": "529dcdf90d2ae29384861a4fc315c85426c55438",
+   "state": "accepted",
+   "test": "backend/tests/test_refusal_ratchet.py::test_bare_refusal_count_matches_baseline"
+  },
+  {
+   "id": "997ea1e33145b4ca",
+   "kind": "conflict",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "path": "frontend/src/utils/exportCSV.ts",
+   "commit": "3b46362572bc7dbaec2d05948a6991fdb669f178",
+   "state": "accepted",
+   "test": "none: the wording of a comment; the behaviour it describes is held by frontend/src/utils/exportCSV.test.ts"
+  },
+  {
+   "id": "65ca2877cd8dce21",
+   "kind": "conflict",
+   "stem": "2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail",
+   "path": "frontend/tests/spec-ci/run-spec-ci.ts",
+   "commit": "1b593cf9aee398cf1a1c7a01a4903454d70861e6",
+   "state": "accepted",
+   "test": "npm run type-check:spec-ci (dropping the argument is error TS2345); frontend/tests/spec-ci/transition-accounting.test.ts > gateVerdict > fails on too many renderer crashes"
+  },
+  {
+   "id": "0979a5281fc2ea7d",
+   "kind": "outside",
+   "stem": "2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail",
+   "path": "frontend/tests/spec-ci/transition-accounting.test.ts",
+   "commit": "1b593cf9aee398cf1a1c7a01a4903454d70861e6",
+   "state": "accepted",
+   "test": "frontend/tests/spec-ci/transition-accounting.test.ts > gateVerdict"
+  },
+  {
+   "id": "861d985990677edc",
+   "kind": "outside",
+   "stem": "2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail",
+   "path": "frontend/tests/spec-ci/transition-accounting.test.ts",
+   "commit": "1b593cf9aee398cf1a1c7a01a4903454d70861e6",
+   "state": "accepted",
+   "test": "frontend/tests/spec-ci/transition-accounting.test.ts > gateVerdict > fails on too many renderer crashes"
+  },
+  {
+   "id": "26f3e0a728a4b432",
+   "kind": "outside",
+   "stem": "2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail",
+   "path": "frontend/tests/spec-ci/transition-accounting.ts",
+   "commit": "1b593cf9aee398cf1a1c7a01a4903454d70861e6",
+   "state": "accepted",
+   "test": "npm run type-check:spec-ci; frontend/tests/spec-ci/transition-accounting.test.ts > gateVerdict"
+  },
+  {
+   "id": "e27fc2b524e1807c",
+   "kind": "outside",
+   "stem": "2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail",
+   "path": "frontend/tests/spec-ci/transition-accounting.ts",
+   "commit": "1b593cf9aee398cf1a1c7a01a4903454d70861e6",
+   "state": "accepted",
+   "test": "frontend/tests/spec-ci/transition-accounting.test.ts > gateVerdict > fails on too many renderer crashes"
+  }
+ ]
+}
