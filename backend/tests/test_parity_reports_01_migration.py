@@ -40,7 +40,7 @@ from tests._alembic_harness import (
 )
 
 _REVISION_ID = "parity_reports_01"
-_PARENT_REVISION_ID = "uw_definition_columns_01"
+_PARENT_REVISION_ID = "dev_action_02_restart_lkg_kind"
 _PATH = backend_root() / "alembic" / "versions" / "parity_reports_01_parity_reports.py"
 
 _TABLE = "parity_reports"

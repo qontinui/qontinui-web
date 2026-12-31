@@ -1,7 +1,7 @@
 """coord.parity_reports - one published-parity report per run and platform
 
 Revision ID: parity_reports_01
-Revises: uw_definition_columns_01
+Revises: dev_action_02_restart_lkg_kind
 Create Date: 2026-12-30
 
 Phase 1 of plan
@@ -92,7 +92,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "parity_reports_01"
-down_revision: str | None = "uw_definition_columns_01"
+down_revision: str | None = "dev_action_02_restart_lkg_kind"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
