@@ -189,6 +189,10 @@ export interface PlanCandidateResponse extends Partial<
   coord_available?: boolean;
   work_unit_population_state?: WorkUnitPopulationState;
   work_unit_population_reason?: string | null;
+  /** Seconds since coord's work-unit list was read for this answer: requests
+   *  from one caller share a read for a short time. Absent on a backend that
+   *  reads the list for every page. */
+  work_unit_population_age_s?: number | null;
   open_followups?: OpenFollowup[];
   open_followup_total?: number;
   corpus_health?: CorpusHealth | null;
@@ -565,6 +569,16 @@ export function describeCorpusHealth(
   };
 }
 
+/** How old the coord half is, as a sentence; empty when the answer has no age. */
+function populationAge(res: PlanCandidateResponse): string {
+  const age = res.work_unit_population_age_s;
+  if (age === null || age === undefined) return "";
+  return (
+    ` coord's list was read ${Math.round(age)} s before this answer, so a ` +
+    "status changed in coord since then is not in it."
+  );
+}
+
 /**
  * The population line — read BEFORE `total` means anything.
  *
@@ -579,7 +593,8 @@ export function describePopulation(res: PlanCandidateResponse): DisclosureLine {
       level: "note",
       text:
         "coord's work-unit arm ran, so this population is the union of both " +
-        "corpus layers and the total below counts it.",
+        "corpus layers and the total below counts it." +
+        populationAge(res),
     };
   }
   if (state === "truncated") {
@@ -590,7 +605,8 @@ export function describePopulation(res: PlanCandidateResponse): DisclosureLine {
         "coord's work-unit arm ran, but coord's list did not end within the " +
         "page cap, so the work-unit half is a LOWER BOUND. The route states " +
         "no exact total on such a read (its bound is at_least / unknown), " +
-        "and an absent row is not evidence that the plan does not exist.",
+        "and an absent row is not evidence that the plan does not exist." +
+        populationAge(res),
       items: res.work_unit_population_reason
         ? [res.work_unit_population_reason]
         : undefined,

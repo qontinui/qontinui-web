@@ -719,77 +719,6 @@ def _coord_uuid(raw: object) -> UUID | None:
         return None
 
 
-def _coord_candidate_unit(raw: object) -> crud.CandidateWorkUnit | None:
-    """Project ONE row of coord's work-unit list onto the candidate arm.
-
-    ``None`` means *this row is not a plan candidate*, and it is deliberately
-    the only rejection channel — there are four reasons, and none of them is
-    an error:
-
-    * the row is not an object, or carries no usable ``slug``;
-    * the slug is not plan-shaped (:func:`~app.crud.work_artifact.is_plan_shaped_slug`
-      — date-slugged, and not one of coord's own ``shepherd-*`` merge
-      escalations);
-    * it carries no ``created_at`` or ``id`` this read can parse, leaving
-      nothing to order it by;
-    * its status reads as terminal.
-
-    The terminal test is :func:`~app.crud.work_artifact.is_terminal_status` —
-    the SAME ``normalize_status`` / ``TERMINAL_STATUSES`` pair the artifact arm
-    uses, deliberately rather than a coord-specific vocabulary. coord's status
-    column is as opaque as the library's and considerably wilder: 59 distinct
-    strings on 2026-09-03, including ``d1``, ``fix``, ``all``, ``code``,
-    ``phases`` and a backtick-quoted ``needs_rework``, with 492 rows holding
-    the empty string. An unrecognised word counts as NOT-yet-terminal on both
-    sides, which is the artifact half's own stated rule: an unknown word must
-    not silently hide a plan.
-
-    ``metadata`` is probed rather than assumed — it is free-form JSON coord
-    writes from several producers — and only two keys are lifted:
-    ``source_path`` (the plan file the unit was scanned from, and the only
-    evidence this read has that a document exists at all) and ``repo``.
-    """
-    if not isinstance(raw, dict):
-        return None
-    slug = raw.get("slug")
-    if not isinstance(slug, str) or not crud.is_plan_shaped_slug(slug):
-        return None
-
-    status = raw.get("status")
-    status = status if isinstance(status, str) else ""
-    if crud.is_terminal_status(status):
-        return None
-
-    created_at = _coord_datetime(raw.get("created_at"))
-    unit_id = _coord_uuid(raw.get("id"))
-    if created_at is None or unit_id is None:
-        # The walk is keyed on ``(created_at, id)`` (``CANDIDATE_SORT_KEY``),
-        # so a row missing either cannot be placed in a stable page at all.
-        # coord's ``WorkUnitRow`` declares both non-optional.
-        return None
-
-    metadata = raw.get("metadata")
-    metadata = metadata if isinstance(metadata, dict) else {}
-    source_path = metadata.get("source_path")
-    repo = metadata.get("repo")
-
-    title = raw.get("title")
-    return crud.CandidateWorkUnit(
-        id=unit_id,
-        slug=slug,
-        status=status,
-        title=title if isinstance(title, str) else None,
-        source_path=source_path if isinstance(source_path, str) else None,
-        repos=(repo,) if isinstance(repo, str) and repo else (),
-        created_at=created_at,
-        updated_at=_coord_datetime(raw.get("updated_at")) or created_at,
-        # coord derives ``first_in_progress_at`` from its status history and
-        # reports it ABSENT — not zero — when no transition was recorded, so
-        # the fallback is spelled here. Display only (``age_days``).
-        order_key=_coord_datetime(raw.get("first_in_progress_at")) or created_at,
-    )
-
-
 def _coord_unit_rows(payload: object) -> list[object] | None:
     """The ``work_units`` list out of coord's list envelope.
 
@@ -808,24 +737,27 @@ def _coord_unit_rows(payload: object) -> list[object] | None:
 
 
 def _reconcile_work_unit(raw: object) -> crud.CandidateWorkUnit | None:
-    """Project ONE row of coord's work-unit list onto the RECONCILIATION arm.
+    """Project ONE row of coord's work-unit list; ``None`` when it is no plan.
 
-    :func:`_coord_candidate_unit`'s twin, and the difference between them is
-    one rejection: this one keeps a unit whose status reads TERMINAL.
+    ``/reconciliation`` and ``/candidates`` share one walk of the list, so a
+    unit whose status reads TERMINAL is KEPT here. ``/reconciliation`` answers
+    "does the record agree with reality?", and its headline row — coord stored
+    ``shipped``, the document still stamped ``draft``, the live delivery
+    predicate reading ``shipped: false`` under an incomplete evidence read — is
+    a terminal unit. ``/candidates`` answers "what still needs work?" and drops
+    it afterwards (``coord_probe._candidate_units``).
 
-    That is not a relaxation, it is the point. ``/candidates`` answers "what
-    still needs work?", so dropping a shipped unit is correct there.
-    ``/reconciliation`` answers "does the record agree with reality?", and the
-    plan's headline row — coord stored ``shipped``, the document still stamped
-    ``draft``, the live delivery predicate reading ``shipped: false`` under an
-    incomplete evidence read — is a TERMINAL unit. Reusing the candidate
-    projection here would silently delete the finding from the denominator.
-
-    Every other rejection is kept verbatim, because each is "this row is not a
-    plan at all" rather than "this plan is done": a row that is not an object
-    or carries no usable ``slug``; a slug that is not plan-shaped
-    (:func:`~app.crud.work_artifact.is_plan_shaped_slug`); and a row with no
+    Every rejection is "this row is not a plan at all" rather than "this plan
+    is done", and none is an error: a row that is not an object or carries no
+    usable ``slug``; a slug that is not plan-shaped
+    (:func:`~app.crud.work_artifact.is_plan_shaped_slug` — date-slugged, and
+    not one of coord's own ``shepherd-*`` merge escalations); and a row with no
     parsable ``created_at``.
+
+    ``metadata`` is probed rather than assumed — it is free-form JSON coord
+    writes from several producers — and only two keys are lifted:
+    ``source_path`` (the plan file the unit was scanned from, and the only
+    evidence this read has that a document exists at all) and ``repo``.
     """
     if not isinstance(raw, dict):
         return None
@@ -844,7 +776,8 @@ def _reconcile_work_unit(raw: object) -> crud.CandidateWorkUnit | None:
     repo = metadata.get("repo")
     title = raw.get("title")
     return crud.CandidateWorkUnit(
-        # Kept when absent: this walk keys on the STEM (``stem_position``).
+        # Kept when absent: ``/reconciliation`` keys on the STEM
+        # (``stem_position``). ``/candidates`` drops such a unit.
         id=_coord_uuid(raw.get("id")),
         slug=slug,
         # OPAQUE, and the empty string is a REAL value here rather than a
@@ -858,6 +791,9 @@ def _reconcile_work_unit(raw: object) -> crud.CandidateWorkUnit | None:
         repos=(repo,) if isinstance(repo, str) and repo else (),
         created_at=created_at,
         updated_at=_coord_datetime(raw.get("updated_at")) or created_at,
+        # coord derives ``first_in_progress_at`` from its status history and
+        # reports it ABSENT — not zero — when no transition was recorded, so
+        # the fallback is spelled here. Display only (``age_days``).
         order_key=_coord_datetime(raw.get("first_in_progress_at")) or created_at,
     )
 

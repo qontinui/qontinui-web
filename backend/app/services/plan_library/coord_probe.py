@@ -19,7 +19,11 @@ import structlog
 from fastapi import HTTPException
 
 from app.api.deps import ActorKind
-from app.api.v1.endpoints.operations import _proxy_coord_get, forwarded_identity_digest
+from app.api.v1.endpoints.operations import (
+    _COORD_UNIT_LIST_TIMEOUT,
+    _proxy_coord_get,
+    forwarded_identity_digest,
+)
 from app.core.single_flight_cache import SingleFlightCache
 from app.crud import work_artifact as crud
 from app.schemas.plan_library import CandidateCoordLink
@@ -27,7 +31,6 @@ from app.services.plan_library.coord_answers import (
     _CITATION_ANSWERED,
     _citation_error_text,
     _citation_rows,
-    _coord_candidate_unit,
     _coord_error_field,
     _coord_error_op,
     _coord_pr,
@@ -55,7 +58,7 @@ logger = structlog.get_logger(__name__)
 #: this bounds the fan-out without serialising it.
 _COORD_FANOUT = 6
 
-#: Page size for the POPULATION read (:meth:`_CoordProbe.candidate_units`).
+#: Page size for the POPULATION read (:meth:`_CoordProbe._unit_rows`).
 #: coord clamps its work-unit list to ``[1, 500]`` server-side, so this asks
 #: for the largest page it will serve — the read is paged to exhaustion and a
 #: smaller page would only multiply round-trips.
@@ -75,6 +78,15 @@ _COORD_UNIT_PAGE_LIMIT = 500
 #: that quietly stopped counting is the defect class that plan is about.
 _COORD_UNIT_MAX_PAGES = 40
 
+#: Seconds one walk of that list may take in all. Each page has its own limit
+#: (``_COORD_UNIT_LIST_TIMEOUT``), but up to eight reads follow one another, and
+#: the runner's door in front of these routes gives up at 30s
+#: (``UPSTREAM_TIMEOUT``, qontinui-runner ``src-tauri/src/mcp/plan_library.rs``).
+#: A walk that times out or fails at the transport is answered inside that, with
+#: web's own reason: nothing is asked of coord after it. A walk that succeeds late is followed by the per-slug
+#: reads, which this does not bound; the stored walk then serves the retry.
+_COORD_UNIT_WALK_BUDGET_S = 25.0
+
 #: Rows each page of that read repeats from the page before it. The list is
 #: ``updated_at DESC`` under an offset and pages are read concurrently, so a
 #: unit restamped between two reads moves every row after it down one place and
@@ -91,16 +103,19 @@ def _coord_unit_page_step() -> int:
     )
 
 
-#: How long ``/reconciliation`` may reuse one walk of coord's work-unit list.
-#: The walk is the same ~11 requests for every page of a corpus walk and every
-#: ``q``, so without this a 50-page walker pays it 50 times. Short, because a
-#: unit restamped in coord stays invisible here for up to this long; the age is
-#: on the wire as ``work_unit_population_age_s``.
-_RECONCILE_UNITS_TTL_S = 30.0
+#: How long ``/reconciliation`` and ``/candidates`` may reuse one walk of coord's
+#: work-unit list. The walk is the same ~12 requests for every page of a corpus
+#: walk and every ``q``, so without this a 50-page walker pays it 50 times, and
+#: every one of the 50 has to succeed. Short, because a unit restamped in coord
+#: stays invisible here for up to this long; the age is on the wire as
+#: ``work_unit_population_age_s``. An entry's age counts from when its walk
+#: STARTED, so this must exceed :data:`_COORD_UNIT_WALK_BUDGET_S` by enough for
+#: a slow walk to be reused at all.
+_UNIT_POPULATION_TTL_S = 60.0
 
 #: Distinct (caller identity, door, custody) walks held at once per process.
 #: One walk is ~5,000 projected units, so this bounds memory, not correctness.
-_RECONCILE_UNITS_MAX_ENTRIES = 16
+_UNIT_POPULATION_MAX_ENTRIES = 16
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,7 +154,7 @@ class _CoordProbe:
     A page of candidates can reference many work units. If coord is down, the
     FIRST transport failure is enough to know the rest will fail too — every
     subsequent slug is marked ``unavailable`` without paying another timeout.
-    That keeps a coord outage costing one 5s timeout for the whole page
+    That keeps a coord outage costing one timeout for the whole page
     instead of one per row, which is what makes "degrade gracefully" actually
     graceful.
 
@@ -258,6 +273,7 @@ class _CoordProbe:
         path: str,
         *,
         params: dict[str, str] | None = None,
+        timeout: httpx.Timeout | None = None,
         answered: _CoordAnswered | None = None,
         on_transport_failure: Callable[[str], None] | None = None,
     ) -> tuple[object | None, int | None, str | None]:
@@ -283,6 +299,10 @@ class _CoordProbe:
         httpx, which does the encoding. It is how the presence hop opts in to
         coord's inline citations (see ``_presence_params``); the citations hop
         takes none.
+
+        ``timeout`` replaces the proxy's 5s fail-fast. Only a page of the
+        work-unit list passes one (:meth:`_unit_page`); a by-slug read is small
+        and keeps the default.
 
         ``answered`` forwards to :func:`_is_transport_failure` and extends that
         same reading to the typed 5xx coord answers ON the citations
@@ -324,6 +344,7 @@ class _CoordProbe:
                     params=params,
                     tenant_id=self.tenant_id,
                     forward_bearer=True,
+                    timeout=timeout,
                     client=self._client,
                 )
             except HTTPException as exc:
@@ -362,65 +383,30 @@ class _CoordProbe:
                 return None, None, detail
         return payload, 200, None
 
-    async def candidate_units(
-        self,
-    ) -> tuple[list[crud.CandidateWorkUnit] | None, str | None, bool]:
-        """coord's whole plan-shaped, non-terminal work-unit population.
-
-        The OTHER half of the candidate population, and the reason this plan
-        exists: ``agent.work_artifacts`` holds only the plans whose BODY was
-        synced (18 on 2026-09-03, against 635 non-terminal date-slugged work
-        units), and the body sync is opt-in and off by default. Selection asks
-        *which plan still needs work?*, which is answered by fields the
-        operational layer owns, so the population is read from there too.
-
-        Returns ``(units, reason, truncated)``. ``units is None`` means coord
-        could not be read and the caller must degrade to the artifact-only
-        population — **UNKNOWN, never an empty population**; ``reason`` then
-        says what happened, in the same whitelisted form the per-row
-        ``unavailable_reason`` carries. ``truncated`` is :meth:`_unit_rows`'
-        page-cap flag, and the route DISCLOSES it on the wire.
-
-        ONE read per page, not one per row. It is paged to exhaustion against
-        coord's own cap (:data:`_COORD_UNIT_PAGE_LIMIT`), filtered
-        SERVER-side on ``exclude_slug_prefix`` — it has to be, because the
-        list is ``updated_at DESC`` under a page cap and coord's 839
-        ``shepherd-*`` rows share an ``updated_at``, so a client-side filter
-        over one page can see almost nothing else. Every field a work-unit-only
-        candidate needs arrives here, so those rows never round-trip to coord
-        again: widening the population must not multiply the per-slug fan-out,
-        which stays bounded by the PAGE (:data:`_COORD_FANOUT` over at most
-        ``limit`` artifact-backed slugs) exactly as it was before.
-
-        The read goes through :meth:`_get`, so a transport failure trips the
-        page-wide circuit here — before any per-slug read pays its own
-        timeout — and ``coord_available`` reports it. A 4xx does not trip
-        (coord answering is not coord being down), which is why the population
-        state is reported as its own flag rather than inferred from
-        ``coord_available``: a 403 on this door would otherwise degrade the
-        population silently.
-
-        A short page ends the paging: coord clamps ``limit`` itself and
-        returns what it has, so fewer rows than asked for is the last page.
-        """
-        walk = await self._unit_rows()
-        if walk.rows is None:
-            return None, walk.reason, False
-        units = [
-            unit
-            for raw in walk.rows
-            if (unit := _coord_candidate_unit(raw)) is not None
-        ]
-        return units, None, walk.truncated
-
     async def _unit_rows(self, *, include_custody: bool = False) -> _CoordUnitWalk:
+        """:meth:`_walk_unit_rows`, held to :data:`_COORD_UNIT_WALK_BUDGET_S`.
+
+        A walk that runs out of time is a failed read, never a partial one: it
+        trips the circuit and its reason names the budget.
+        """
+        budget = _COORD_UNIT_WALK_BUDGET_S
+        try:
+            async with asyncio.timeout(budget):
+                return await self._walk_unit_rows(include_custody=include_custody)
+        except TimeoutError:
+            reason = f"coord's work-unit list was not read whole within {budget:g}s"
+            self._trip(reason)
+            return _CoordUnitWalk(rows=None, reason=reason)
+
+    async def _walk_unit_rows(self, *, include_custody: bool) -> _CoordUnitWalk:
         """Coord's whole work-unit list, paged to exhaustion and UNPROJECTED.
 
-        The paging half of :meth:`candidate_units`, lifted out because
-        :meth:`reconciliation_units` needs the SAME read with a DIFFERENT
-        projection — reconciliation must keep the terminal rows the candidate
-        projection drops, since a plan coord stored as ``shipped`` while its
-        document still says ``draft`` is that surface's headline finding.
+        The read behind BOTH populations: :meth:`reconciliation_units` projects
+        it, and ``/candidates`` filters that projection
+        (:func:`_candidate_units`). The list is filtered SERVER-side on
+        ``exclude_slug_prefix``: it is ``updated_at DESC`` under a page cap and
+        coord's ``shepherd-*`` rows share an ``updated_at``, so a client-side
+        filter over one page can see almost nothing else.
 
         ``rows is None`` means coord could not be read — **UNKNOWN, never an
         empty population** — and ``reason`` says what happened, in the same
@@ -553,7 +539,10 @@ class _CoordProbe:
         failures: list[str] = []
         begin = time.perf_counter()
         payload, http_status, error = await self._get(
-            self._coord_base, params=params, on_transport_failure=failures.append
+            self._coord_base,
+            params=params,
+            timeout=_COORD_UNIT_LIST_TIMEOUT,
+            on_transport_failure=failures.append,
         )
         return _CoordUnitPage(
             payload=payload,
@@ -566,15 +555,14 @@ class _CoordProbe:
     async def reconciliation_units(
         self, *, include_custody: bool = False
     ) -> tuple[_ReconcileUnits | None, str | None]:
-        """Axis A's population: coord's plan-shaped work units, ALL statuses.
+        """Coord's plan-shaped work units, ALL statuses.
 
-        The same list read :meth:`candidate_units` makes, projected through
-        :func:`_reconcile_work_unit` instead — which keeps the TERMINAL rows.
-        That difference is the whole reason this method exists: selection asks
-        "what still needs work?" and is right to drop a shipped unit;
-        reconciliation asks "does the record agree?", and a unit coord stored
-        as ``shipped`` beside a document still stamped ``draft`` is precisely
-        the row the surface exists to find.
+        :func:`_reconcile_work_unit` keeps the TERMINAL rows, and
+        :func:`_candidate_units` drops them for the one route that must not see
+        them. Selection asks "what still needs work?" and is right to drop a
+        shipped unit; reconciliation asks "does the record agree?", and a unit
+        coord stored as ``shipped`` beside a document still stamped ``draft`` is
+        precisely the row the surface exists to find.
 
         ``None`` means coord could not be read, and axis A is then UNKNOWN for
         every row — never "coord holds no work units".
@@ -999,17 +987,20 @@ class _PopulationRead:
     degraded_reason: str | None
 
 
-_reconcile_units_cache: SingleFlightCache[tuple[str, ActorKind, bool], _PopulationRead]
-
-_reconcile_units_cache = SingleFlightCache(
-    ttl_seconds=_RECONCILE_UNITS_TTL_S, max_entries=_RECONCILE_UNITS_MAX_ENTRIES
+_unit_population_cache: SingleFlightCache[tuple[str, ActorKind, bool], _PopulationRead]
+_unit_population_cache = SingleFlightCache(
+    ttl_seconds=_UNIT_POPULATION_TTL_S, max_entries=_UNIT_POPULATION_MAX_ENTRIES
 )
 
 
-async def _reconciliation_population(
+async def _unit_population(
     tenant_id: UUID | None, *, actor_kind: ActorKind, include_custody: bool
 ) -> tuple[_PopulationRead, float, bool]:
-    """``(read, age_seconds, walked)`` — axis A's population, briefly cached.
+    """``(read, age_seconds, walked)`` — coord's work units, briefly cached.
+
+    One walk serves ``/reconciliation`` and ``/candidates``: every plan-shaped
+    unit, terminal ones included. ``/candidates`` drops what it does not list
+    (:func:`_candidate_units`).
 
     Keyed on :func:`forwarded_identity_digest`, i.e. on exactly the headers
     coord authorizes from, so one caller's population can never answer another
@@ -1019,9 +1010,10 @@ async def _reconciliation_population(
     now?", so a reader must date it by the age stated here, as the plans page
     does (``captureCustody``), not by when the answer arrived.
 
-    Only a good read is kept. A failed one, or a custody read coord did not
-    resolve, answers the requests already waiting on it and is retried by the
-    next. ``walked`` is whether THIS request ran the walk.
+    Only a whole read is kept. A failed one, one that stopped at the page cap,
+    or a custody read coord did not resolve, answers the requests already
+    waiting on it and is retried by the next. ``walked`` is whether THIS request
+    ran the walk.
 
     The walk runs on its own probe, not the request's: it is shared, so it must
     outlive a requester that disconnects.
@@ -1044,6 +1036,7 @@ async def _reconciliation_population(
         )
         cacheable = (
             population is not None
+            and not population.truncated
             and read.degraded_reason is None
             and population.custody_resolved is not False
         )
@@ -1054,10 +1047,27 @@ async def _reconciliation_population(
         begin = time.monotonic()
         read, _ = await _load()
         return read, time.monotonic() - begin, True
-    read, age = await _reconcile_units_cache.get_or_load(
+    read, age = await _unit_population_cache.get_or_load(
         (identity, actor_kind, include_custody), _load
     )
     return read, age, walked
+
+
+def _candidate_units(population: _ReconcileUnits) -> list[crud.CandidateWorkUnit]:
+    """The units of a shared walk that ``/candidates`` can list.
+
+    The walk keeps two kinds this route must not: a unit whose status reads
+    terminal, which needs no more work, and a unit whose ``id`` coord did not
+    state, which has no place in the ``(created_at, id)`` walk
+    (``CANDIDATE_SORT_KEY``). The query drops terminal units as well; dropping
+    them here keeps their slugs out of its ``IN`` lists.
+    A NEW list: the population is shared by requests.
+    """
+    return [
+        unit
+        for unit in population.units
+        if unit.id is not None and not crud.is_terminal_status(unit.status)
+    ]
 
 
 async def _coord_links(
