@@ -9,8 +9,19 @@
  * item from the store.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { toast } from "sonner";
+import {
+  countOtherWrites,
+  onOtherWrite,
+} from "@/lib/sync/tracking-suppression";
 import { useAutomationStore } from "@/stores/automation";
 
 interface WithId {
@@ -30,20 +41,31 @@ interface GoneItemOptions<T extends WithId> {
 }
 
 /**
- * Close an editor whose item is gone, and say so. A close by the user, who
- * deleted the item here, says nothing: close the editor in the same step. With
- * another project open the editor is closed too, for that project can hold an
- * item of the same id.
+ * Close an editor whose item is gone, and say so, unless the user removed it
+ * here. With another project open the editor is closed too, for that project
+ * can hold an item of the same id.
+ *
+ * `item` must be missing from the first render after the store lost it: that is
+ * how a removal here is told from one that came with other content.
  */
 export function useGoneItem<T extends WithId>(options: GoneItemOptions<T>) {
   const { id, item } = options;
   const projectId = useAutomationStore((state) => state.projectId);
+  const otherWrites = useSyncExternalStore(
+    onOtherWrite,
+    countOtherWrites,
+    countOtherWrites
+  );
   const latest = useRef({ ...options, projectId });
   useEffect(() => {
     latest.current = { ...options, projectId };
   });
-  /** The open item as it was last there, and whose it is. */
-  const seen = useRef<{ item: T; projectId: string | null } | null>(null);
+  /** The open item as it was last there, whose it is, and since when. */
+  const seen = useRef<{
+    item: T;
+    projectId: string | null;
+    otherWrites: number;
+  } | null>(null);
 
   useEffect(() => {
     if (id === null) {
@@ -55,10 +77,11 @@ export function useGoneItem<T extends WithId>(options: GoneItemOptions<T>) {
       seen.current.projectId === null ||
       seen.current.projectId === latest.current.projectId;
     if (item && isSame()) {
-      seen.current = { item, projectId };
+      seen.current = { item, projectId, otherWrites };
       return;
     }
     if (seen.current?.item.id !== id) return;
+    const removedHere = seen.current.otherWrites === otherWrites;
     // A moment later, for a project's items and its id are not replaced in one
     // step, and neither are a deletion here and the close that goes with it.
     const timer = setTimeout(() => {
@@ -72,7 +95,11 @@ export function useGoneItem<T extends WithId>(options: GoneItemOptions<T>) {
       const last = seen.current;
       if (idNow !== id || !last || (itemNow && isSame())) return;
       seen.current = null;
-      if (isSame() && last.projectId === latest.current.projectId) {
+      if (
+        !removedHere &&
+        isSame() &&
+        last.projectId === latest.current.projectId
+      ) {
         toast.info(`${describe(last.item)} ${fate}`, {
           id: `gone-${id}`,
           description:
@@ -82,15 +109,18 @@ export function useGoneItem<T extends WithId>(options: GoneItemOptions<T>) {
       close();
     }, 0);
     return () => clearTimeout(timer);
-  }, [id, item, projectId]);
+  }, [id, item, projectId, otherWrites]);
 }
 
-/** The open item of a list, read by its id. */
+/**
+ * The open item of a list, read by its id. `isOpen` stays true for a gone item
+ * until its editor is closed.
+ */
 export function useOpenItem<T extends WithId>(
   items: readonly T[],
   describe: (item: T) => string,
   onGone?: () => void
-): [item: T | null, open: (item: WithId | null) => void] {
+): [item: T | null, open: (item: WithId | null) => void, isOpen: boolean] {
   const [id, setId] = useState<string | null>(null);
   const item = useMemo(
     () => (id === null ? null : (items.find((one) => one.id === id) ?? null)),
@@ -109,7 +139,7 @@ export function useOpenItem<T extends WithId>(
     (next: WithId | null) => setId(next?.id ?? null),
     []
   );
-  return [item, open];
+  return [item, open, id !== null];
 }
 
 /**

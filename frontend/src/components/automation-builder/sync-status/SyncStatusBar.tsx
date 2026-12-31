@@ -62,6 +62,7 @@ const SAVE_BEFORE_ASKING_MS = 3_000;
 const LINES = {
   loading: "Loading project…",
   switching: "Saving before switching…",
+  leaving: "Saving before leaving…",
   "no-project": "No project open. Changes here are not saved.",
 } as const;
 
@@ -149,15 +150,21 @@ function useLasting(is: boolean, ms: number): boolean {
   return is && lasting;
 }
 
-/** What a screen reader hears: a failure, each notice, and the end of trouble. */
-function useAnnouncement(view: SyncView, notices: SyncNotice[]): string {
+/** What a screen reader hears: a failure, a warning, each notice, and the end of
+ *  trouble. */
+function useAnnouncement(
+  view: SyncView,
+  warning: string | null,
+  notices: SyncNotice[]
+): string {
   const [announcement, setAnnouncement] = useState("");
   const hadProblem = useRef(false);
   const problem = isProblem(view) || notices.some(({ problem }) => problem);
   const line = lineText(view);
   const settled = view.kind === "saved";
   const news = [
-    ...(isProblem(view) ? [line] : []),
+    ...(isProblem(view) || view.kind === "leaving" ? [line] : []),
+    ...(warning ? [warning] : []),
     ...notices.map(({ text }) => text),
   ].join(" ");
   useEffect(() => {
@@ -193,7 +200,8 @@ export function SyncStatusBar() {
   const onlyInThisTab = noCopy && (status.storageRefused || noCopyForLong);
 
   const now = new Date();
-  const view = describeSync({
+  const [savingToLeave, setSavingToLeave] = useState(false);
+  const described = describeSync({
     status,
     loading: loading.state,
     localUnreadable: loading.localUnreadable,
@@ -201,17 +209,23 @@ export function SyncStatusBar() {
     onlyInThisTab,
     now,
   });
+  const view: SyncView = savingToLeave ? { kind: "leaving" } : described;
   const notices =
     status.projectId === null
       ? []
       : describeNotices(status, onlyInThisTab, now);
-  const announcement = useAnnouncement(view, notices);
   const hasProblem = isProblem(view) || notices.some(({ problem }) => problem);
   // A failed save and the notices say it by themselves.
   const warnOfNoCopy =
     onlyInThisTab &&
     view.kind !== "failed" &&
     (notices.length === 0 || status.unownedWork);
+  const saysNoCopy = warnOfNoCopy || (onlyInThisTab && view.kind === "failed");
+  const announcement = useAnnouncement(
+    view,
+    saysNoCopy ? keptText(false) : null,
+    notices
+  );
 
   const [busy, setBusy] = useState(false);
   const run = async (action: () => Promise<unknown>) => {
@@ -240,13 +254,16 @@ export function SyncStatusBar() {
   const guard = useMemo(
     () => ({
       // Saved within a moment, there is nothing left to ask about.
-      ask: async () =>
-        (await Promise.race([
+      ask: async () => {
+        setSavingToLeave(true);
+        const saved = await Promise.race([
           syncCoordinator.saveNow(),
           new Promise<false>((resolve) =>
             setTimeout(() => resolve(false), SAVE_BEFORE_ASKING_MS)
           ),
-        ])) || askToLeave(),
+        ]).finally(() => setSavingToLeave(false));
+        return saved || askToLeave();
+      },
       navigate: (href: string) => router.push(href),
       staysHere: (url: URL) =>
         url.pathname === BUILDER_PATH ||
@@ -377,7 +394,7 @@ export function SyncStatusBar() {
                 Try again
               </Button>
             )}
-            <span>{view.kept}</span>
+            {view.kept && <span>{view.kept}</span>}
           </>
         )}
       </div>

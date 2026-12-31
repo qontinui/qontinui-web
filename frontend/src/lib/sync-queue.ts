@@ -103,7 +103,7 @@ class SyncQueue {
   private db: IDBDatabase | null = null;
   private syncInProgress = false;
   private syncListeners: Set<(stats: SyncQueueStats) => void> = new Set();
-  private recoveryAttempted = false;
+  private corruptionReported = false;
 
   /**
    * Get or create database connection
@@ -139,38 +139,17 @@ class SyncQueue {
     try {
       const db = await this.openDatabaseInternal();
       this.db = db;
-      this.recoveryAttempted = false;
+      this.corruptionReported = false;
       return db;
     } catch (error) {
       const errorType = classifyError(error);
       if (
         errorType === DBErrorType.STORAGE_CORRUPTED &&
-        !this.recoveryAttempted
+        !this.corruptionReported
       ) {
-        this.recoveryAttempted = true;
-        console.warn(
-          "[SyncQueue] Storage corruption detected, attempting recovery..."
-        );
-
-        const recovered = await handleStorageCorruption(
-          SYNC_DB_NAME,
-          "openDatabase"
-        );
-
-        if (recovered) {
-          try {
-            const db = await this.openDatabaseInternal();
-            this.db = db;
-            log.debug("Successfully recovered and reconnected");
-            return db;
-          } catch (retryError) {
-            console.error(
-              "[SyncQueue] Failed to reconnect after recovery:",
-              retryError
-            );
-            throw retryError;
-          }
-        }
+        this.corruptionReported = true;
+        // Its uploads exist nowhere else, so it is left as it is.
+        await handleStorageCorruption(SYNC_DB_NAME, "openDatabase");
       }
 
       throw error;

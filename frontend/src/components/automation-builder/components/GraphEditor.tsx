@@ -56,7 +56,17 @@ function GraphEditorInner({
   onAddNode,
 }: GraphEditorProps) {
   // Track selected edge for property editing
-  const [clickedEdge, setSelectedEdge] = useState<EdgeInfo | null>(null);
+  const [clicked, setClicked] = useState<{
+    edge: EdgeInfo;
+    workflowId: string;
+  } | null>(null);
+  const setSelectedEdge = useCallback(
+    (edge: EdgeInfo | null) =>
+      setClicked(edge && { edge, workflowId: workflow.id }),
+    [workflow.id]
+  );
+  // It closes with its workflow.
+  const clickedEdge = clicked?.workflowId === workflow.id ? clicked.edge : null;
   const selectedEdge = useMemo(
     () => clickedEdge && readEdge(workflow, clickedEdge),
     [workflow, clickedEdge]
@@ -80,8 +90,8 @@ function GraphEditorInner({
     (updatedWorkflow: Workflow) => {
       onUpdateWorkflow(updatedWorkflow);
       // Deleted here, so its panel closes without a word.
-      setSelectedEdge((open) =>
-        open && readEdge(updatedWorkflow, open) ? open : null
+      setClicked((open) =>
+        open && readEdge(updatedWorkflow, open.edge) ? open : null
       );
     },
     [onUpdateWorkflow]
@@ -95,7 +105,7 @@ function GraphEditorInner({
       setSelectedEdge(null);
       onSelectNode(action);
     },
-    [onSelectNode]
+    [onSelectNode, setSelectedEdge]
   );
 
   /**
@@ -107,7 +117,7 @@ function GraphEditorInner({
       setSelectedEdge(edgeInfo);
       onSelectNode(null); // Deselect any node
     },
-    [onSelectNode]
+    [onSelectNode, setSelectedEdge]
   );
 
   /**
@@ -148,7 +158,7 @@ function GraphEditorInner({
    */
   const handleCloseEdgePanel = useCallback(() => {
     setSelectedEdge(null);
-  }, []);
+  }, [setSelectedEdge]);
 
   /**
    * Handle adding new nodes from palette

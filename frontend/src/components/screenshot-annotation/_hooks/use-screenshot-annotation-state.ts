@@ -52,7 +52,7 @@ export function useScreenshotAnnotationState(states: State[]) {
       }),
     [projectScreenshots, sizes]
   );
-  const [selectedScreenshot, setSelectedScreenshot] = useOpenItem(
+  const [selectedScreenshot, setSelectedScreenshot, isOpen] = useOpenItem(
     screenshots,
     describeScreenshot
   );
@@ -178,12 +178,12 @@ export function useScreenshotAnnotationState(states: State[]) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- each is measured once per list
   }, [projectScreenshots]);
 
-  // Something is always selected
+  // Something is always selected. One that is gone is closed first, with a word.
   useEffect(() => {
-    if (!selectedScreenshot && screenshots[0]) {
+    if (!isOpen && screenshots[0]) {
       setSelectedScreenshot(screenshots[0]);
     }
-  }, [selectedScreenshot, screenshots, setSelectedScreenshot]);
+  }, [isOpen, screenshots, setSelectedScreenshot]);
 
   // Restore the panels when another screenshot is selected
   const selectedId = selectedScreenshot?.id;

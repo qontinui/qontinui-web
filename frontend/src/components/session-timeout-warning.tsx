@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { presenterSafetyProps } from "@/components/console/presenterSafety";
+import { allowUnload, mayLeave } from "@/hooks/use-leave-guard";
 import { Clock, LogOut } from "lucide-react";
 import { authService } from "@/services/service-factory";
 
@@ -98,6 +99,9 @@ export function SessionTimeoutWarning() {
 
   const handleLogout = async () => {
     logger.debug('User clicked "Logout"');
+    // An expired session ends in any case.
+    if (isLoggedOut) allowUnload();
+    else if (!(await mayLeave())) return;
     await authService.logout();
     logger.debug("Redirecting to landing page");
     window.location.href = "/";

@@ -7,7 +7,6 @@
 import { describe, it, expect } from "vitest";
 import {
   workflowToReactFlow,
-  reactFlowToWorkflow,
   validateConnection,
   fitViewport,
   autoLayout,
@@ -180,45 +179,6 @@ describe("workflowToReactFlow", () => {
 
     expect(nodes).toHaveLength(0);
     expect(edges).toHaveLength(0);
-  });
-});
-
-// ============================================================================
-// React Flow to Workflow Conversion Tests
-// ============================================================================
-
-describe("reactFlowToWorkflow", () => {
-  it("should convert React Flow format back to workflow", () => {
-    const { nodes, edges } = workflowToReactFlow(simpleWorkflow);
-    const workflow = reactFlowToWorkflow(nodes, edges, "test-id", "Test Name");
-
-    expect(workflow.id).toBe("test-id");
-    expect(workflow.name).toBe("Test Name");
-    expect(workflow.actions).toHaveLength(2);
-    expect(workflow.actions[0].id).toBe("action-1");
-    expect(workflow.actions[1].id).toBe("action-2");
-  });
-
-  it("should preserve action positions", () => {
-    const { nodes, edges } = workflowToReactFlow(simpleWorkflow);
-
-    // Modify positions
-    nodes[0].position = { x: 200, y: 300 };
-    nodes[1].position = { x: 400, y: 500 };
-
-    const workflow = reactFlowToWorkflow(nodes, edges, "test-id", "Test");
-
-    expect(workflow.actions[0].position).toEqual([200, 300]);
-    expect(workflow.actions[1].position).toEqual([400, 500]);
-  });
-
-  it("should reconstruct connections correctly", () => {
-    const { nodes, edges } = workflowToReactFlow(branchingWorkflow);
-    const workflow = reactFlowToWorkflow(nodes, edges, "test-id", "Test");
-
-    expect(workflow.connections["action-if"]).toBeDefined();
-    expect(workflow.connections["action-if"].main).toBeDefined();
-    expect(workflow.connections["action-if"].main).toHaveLength(2);
   });
 });
 
@@ -407,89 +367,5 @@ describe("autoLayout", () => {
     expect(layoutedActions[1].id).toBe("action-2");
     expect(layoutedActions[0].type).toBe("CLICK");
     expect(layoutedActions[1].type).toBe("VANISH");
-  });
-});
-
-// ============================================================================
-// Integration Tests
-// ============================================================================
-
-describe("Full Workflow Roundtrip", () => {
-  it("should maintain workflow integrity through conversion cycle", () => {
-    // Convert to React Flow
-    const { nodes, edges } = workflowToReactFlow(simpleWorkflow);
-
-    // Convert back to Workflow
-    const reconstructed = reactFlowToWorkflow(
-      nodes,
-      edges,
-      simpleWorkflow.id,
-      simpleWorkflow.name
-    );
-
-    // Check integrity
-    expect(reconstructed.id).toBe(simpleWorkflow.id);
-    expect(reconstructed.name).toBe(simpleWorkflow.name);
-    expect(reconstructed.actions).toHaveLength(simpleWorkflow.actions.length);
-
-    // Check action data
-    expect(reconstructed.actions[0].type).toBe(simpleWorkflow.actions[0].type);
-    expect(reconstructed.actions[1].type).toBe(simpleWorkflow.actions[1].type);
-
-    // Check connections
-    expect(reconstructed.connections["action-1"]).toBeDefined();
-  });
-
-  it("should handle complex workflow with error handling", () => {
-    const complexWorkflow: Workflow = {
-      id: "complex",
-      name: "Complex",
-      version: "1.0.0",
-      format: "graph",
-      actions: [
-        createAction("TRY_CATCH", {}, [100, 100], { id: "try-catch" }),
-        createAction(
-          "CLICK",
-          {
-            findBy: "text",
-            text: "OK",
-            searchMultiple: false,
-            searchRegions: [],
-            mouseButton: "LEFT",
-            numberOfClicks: 1,
-            offsetX: 0,
-            offsetY: 0,
-          },
-          [300, 100],
-          { id: "success" }
-        ),
-        createAction(
-          "SCREENSHOT",
-          {
-            name: "error",
-            fullScreen: true,
-          },
-          [300, 250],
-          { id: "error" }
-        ),
-      ],
-      connections: {
-        "try-catch": {
-          main: [[{ action: "success", type: "main", index: 0 }]],
-          error: [[{ action: "error", type: "main", index: 0 }]],
-        },
-      },
-    };
-
-    const { nodes, edges } = workflowToReactFlow(complexWorkflow);
-    const reconstructed = reactFlowToWorkflow(
-      nodes,
-      edges,
-      complexWorkflow.id,
-      complexWorkflow.name
-    );
-
-    expect(reconstructed.connections["try-catch"].main).toBeDefined();
-    expect(reconstructed.connections["try-catch"].error).toBeDefined();
   });
 });

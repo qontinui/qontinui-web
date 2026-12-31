@@ -5,7 +5,7 @@
  * between sequential and graph visualization.
  */
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import type { LibraryItem, BuilderMode } from "../types";
 import { FormatConversionDialog } from "@/components/format-conversion-dialog";
 import { toast } from "sonner";
@@ -27,6 +27,7 @@ export function useFormatConversion(options?: UseFormatConversionOptions) {
     () => setDialogOpen(false)
   );
   const [dialogOpen, setDialogOpen] = useState(false);
+  const clearTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   /**
    * Open conversion dialog for an item
@@ -34,6 +35,7 @@ export function useFormatConversion(options?: UseFormatConversionOptions) {
   const openConversion = useCallback(
     (item: LibraryItem) => {
       log.debug("Opening conversion dialog for:", item.name);
+      clearTimeout(clearTimer.current);
       setConversionItem(item);
       setDialogOpen(true);
     },
@@ -46,7 +48,8 @@ export function useFormatConversion(options?: UseFormatConversionOptions) {
   const closeConversion = useCallback(() => {
     setDialogOpen(false);
     // Delay clearing item to allow dialog exit animation
-    setTimeout(() => setConversionItem(null), 300);
+    clearTimeout(clearTimer.current);
+    clearTimer.current = setTimeout(() => setConversionItem(null), 300);
   }, [setConversionItem]);
 
   /**
@@ -84,12 +87,14 @@ export function useFormatConversion(options?: UseFormatConversionOptions) {
     return (
       <FormatConversionDialog
         open={dialogOpen}
-        onOpenChange={setDialogOpen}
+        onOpenChange={(open) => {
+          if (!open) closeConversion();
+        }}
         item={conversionItem}
         onConvert={handleConversionComplete}
       />
     );
-  }, [dialogOpen, conversionItem, handleConversionComplete]);
+  }, [dialogOpen, conversionItem, handleConversionComplete, closeConversion]);
 
   return {
     openConversion,

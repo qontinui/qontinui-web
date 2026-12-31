@@ -376,7 +376,13 @@ class ProjectLoaderService {
         projectId,
         error: error instanceof Error ? error.message : "Unknown error",
       });
-      return this.fail();
+      if (reloading) {
+        // The content is still the one from before, with its unsaved edits.
+        syncCoordinator.endReload({ conflict: hadConflict });
+        return stay(NOT_LOADED);
+      }
+      // Unsaved work that cannot be opened must not lock the project for good.
+      return this.fail({ localUnreadable: local.content !== null });
     }
     this.stateMachine.send({ type: "HYDRATED" });
     return { ok: true };

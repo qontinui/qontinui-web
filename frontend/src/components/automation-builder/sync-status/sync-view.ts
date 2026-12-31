@@ -5,9 +5,10 @@
 
 import type { LoadingState } from "@/lib/project";
 import type { SyncStatus } from "@/lib/sync";
+import { KEPT_PER_PROJECT } from "@/lib/sync/dropped-versions";
 
 export type SyncView =
-  | { kind: "loading" | "switching" | "no-project" }
+  | { kind: "loading" | "switching" | "leaving" | "no-project" }
   | { kind: "load-failed"; text: string; canOpenServer: boolean }
   | { kind: "saved" | "saving" | "unsaved"; text: string }
   | {
@@ -15,7 +16,8 @@ export type SyncView =
       /** "Not saved: <reason>." */
       text: string;
       action: "sign-in" | "wait-online" | "try-again";
-      kept: string;
+      /** Null while a copy of the latest edit is still being written. */
+      kept: string | null;
     };
 
 export type NoticeAction =
@@ -116,7 +118,8 @@ export function describeSync({
           : kind === "offline"
             ? "wait-online"
             : "try-again",
-      kept: keptText(!onlyInThisTab),
+      kept:
+        status.keptLocally || onlyInThisTab ? keptText(!onlyInThisTab) : null,
     };
   }
   if (status.state === "saving") return { kind: "saving", text: "Saving…" };
@@ -139,7 +142,10 @@ export function describeNotices(
   now: Date
 ): SyncNotice[] {
   const { lock, dropped, updatedElsewhereAt } = status;
-  const kept = (text: string) => (onlyInThisTab ? keptText(false) : text);
+  const orOnlyHere = (text: string) => (onlyInThisTab ? keptText(false) : text);
+  const waits = orOnlyHere(
+    "Your edits are saved when it ends, or you are asked."
+  );
   if (lock) {
     const what =
       lock.operation === "import_states"
@@ -148,11 +154,7 @@ export function describeNotices(
     return [
       {
         id: "lock",
-        text:
-          `${what} until about ${savedTime(lock.expiresAt, now)}. ` +
-          kept(
-            "Your edits are kept. They are saved when it ends, or you are asked."
-          ),
+        text: `${what} until about ${savedTime(lock.expiresAt, now)}. ` + waits,
         problem: true,
         actions: [],
       },
@@ -172,7 +174,7 @@ export function describeNotices(
               ],
             }
           : {
-              text: `Changed elsewhere. ${kept("The version you do not choose is kept.")}`,
+              text: `Changed elsewhere. ${orOnlyHere("The version you do not choose is kept.")}`,
               actions: [
                 { action: "keep-mine", label: "Keep mine" },
                 { action: "load-other", label: "Load the other version" },
@@ -186,7 +188,7 @@ export function describeNotices(
     return [
       {
         id: "locked",
-        text: `Someone else has locked this project. ${kept("Your edits are kept.")}`,
+        text: `Someone else has locked this project. ${waits}`,
         problem: true,
         actions: [{ action: "try-again", label: "Try again" }],
       },
@@ -227,7 +229,7 @@ export function describeNotices(
   if (dropped) {
     notices.push({
       id: "dropped",
-      text: `${dropped.whose === "mine" ? "Your" : "The other"} version is kept on this computer.`,
+      text: `${dropped.whose === "mine" ? "Your" : "The other"} version is kept here. Only the newest ${KEPT_PER_PROJECT} are.`,
       problem: false,
       actions: [
         { action: "restore", label: "Restore" },

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Screenshot } from "../../types/Screenshot";
 import {
   downloadStateExport,
@@ -39,7 +39,13 @@ const ScreenshotUploadTab: React.FC<ScreenshotUploadTabProps> = ({
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [zoomMode, setZoomMode] = useState<"fit" | "original">("fit");
 
-  const screenshots = useScreenshotSync(projectScreenshots);
+  // Converting takes a moment, in which one that was removed is still listed.
+  const converted = useScreenshotSync(projectScreenshots);
+  const screenshots = useMemo(
+    () =>
+      converted.filter(({ id }) => projectScreenshots.some((s) => s.id === id)),
+    [converted, projectScreenshots]
+  );
   const [selectedScreenshot, setSelectedScreenshot] = useOpenItem(
     screenshots,
     describeScreenshot

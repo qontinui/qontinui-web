@@ -60,7 +60,6 @@ export {
 // Utilities
 export {
   workflowToReactFlow,
-  reactFlowToWorkflow,
   validateConnection,
   fitViewport,
   autoLayout,

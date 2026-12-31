@@ -16,6 +16,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { useAuth } from "@/contexts/auth-context";
+import { mayLeave } from "@/hooks/use-leave-guard";
 import {
   errorStatus,
   fetchHelperStatus,
@@ -77,6 +78,9 @@ const THANKS_MS = 1200;
 
 export function HelperPortal() {
   const { user, logout } = useAuth();
+  const signOut = async () => {
+    if (await mayLeave()) await logout();
+  };
   const [queue, setQueue] = useState<HelperTask[]>([]);
   const [phase, setPhase] = useState<Phase>("loading");
   const [helpedToday, setHelpedToday] = useState(0);
@@ -211,7 +215,7 @@ export function HelperPortal() {
           ) : null}
           <button
             type="button"
-            onClick={() => void logout()}
+            onClick={() => void signOut()}
             className="rounded-lg px-3 py-1.5 text-sm text-muted-foreground underline-offset-4 hover:underline"
           >
             Sign out

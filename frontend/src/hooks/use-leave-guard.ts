@@ -162,6 +162,11 @@ export async function mayLeave(): Promise<boolean> {
   return leave;
 }
 
+/** Let the page go, unload included, without a question. */
+export function allowUnload() {
+  startLeaving();
+}
+
 /** Whether something unsaved stays behind although its page is left. */
 const unsavedElsewhere = new Set<() => boolean>();
 const isUnsavedElsewhere = () =>

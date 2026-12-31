@@ -13,7 +13,7 @@ import type { Configuration } from "./local-copy";
 const STORE = "dropped-versions";
 
 /** Per project. Each holds a whole configuration, images included. */
-const KEPT_PER_PROJECT = 5;
+export const KEPT_PER_PROJECT = 5;
 
 /** Seen from the user who chose: their own version, or the other one. */
 export type Whose = "mine" | "theirs";
@@ -32,7 +32,10 @@ export interface DroppedRecord {
 const allOf = (projectId: string): IDBKeyRange =>
   IDBKeyRange.bound(`${projectId}:`, `${projectId}:\uffff`);
 
-/** Resolves with the record's id once it is committed. */
+/**
+ * Resolves with the record's id once it is committed. It takes no other's place
+ * yet, for the choice it is kept for can still fail: see `deleteOldestDropped`.
+ */
 export async function writeDroppedVersion(
   dropped: Omit<DroppedRecord, "id">
 ): Promise<string> {
@@ -43,18 +46,28 @@ export async function writeDroppedVersion(
     STORE,
     "readwrite",
     "writeDroppedVersion",
+    (store) => store.put({ ...dropped, id })
+  );
+  return id;
+}
+
+/** Keep the project's newest ones only. */
+export async function deleteOldestDropped(projectId: string): Promise<void> {
+  await inStore(
+    getDroppedVersionsDBConnection,
+    STORE,
+    "readwrite",
+    "deleteOldestDropped",
     (store) => {
-      const written = store.put({ ...dropped, id });
       const ids = store.getAllKeys(allOf(projectId));
       ids.onsuccess = () => {
         for (const old of ids.result.slice(0, -KEPT_PER_PROJECT)) {
           store.delete(old);
         }
       };
-      return written;
+      return ids;
     }
   );
-  return id;
 }
 
 /** Null when it is not there any more. */

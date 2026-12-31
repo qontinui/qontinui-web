@@ -421,6 +421,7 @@ export function useBuilderState() {
     (workflow: Workflow) => {
       addWorkflow(workflow);
       setSelectedItem(workflow);
+      setSelectedActionId(null);
       setImportDialogOpen(false);
       toast.success("Workflow imported", {
         description: `Imported "${workflow.name}"`,

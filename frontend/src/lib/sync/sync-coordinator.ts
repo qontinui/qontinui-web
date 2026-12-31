@@ -53,6 +53,7 @@ import {
   countDroppedUpTo,
   deleteDroppedUpTo,
   deleteDroppedVersion,
+  deleteOldestDropped,
   findNewestDropped,
   readDroppedVersion,
   writeDroppedVersion,
@@ -348,7 +349,7 @@ class SyncCoordinatorImpl {
     this.stateMachine.send({ type: "USER_EDIT" });
     this.changeTracker.trackChange(event);
 
-    if (!this.copyTimer) this.copyEdits();
+    if (!this.copyTimer && !this.withoutCopies) this.copyEdits();
   }
 
   /** Copy at once, for the page can go away at any time. While edits follow one
@@ -419,7 +420,7 @@ class SyncCoordinatorImpl {
 
     const unowned = this.unowned;
     this.unowned = false;
-    this.dropped = dropped;
+    this.offerDropped(dropped);
     this.failure = null;
     // The user never sees these fields, so the choice is not about them.
     this.editor?.takeOtherFields(server.configuration ?? {});
@@ -483,7 +484,7 @@ class SyncCoordinatorImpl {
       this.unkeep(dropped);
       return "failed";
     }
-    this.dropped = dropped;
+    this.offerDropped(dropped);
     this.updatedElsewhereAt = null;
     this.notifyListeners();
     return "done";
@@ -496,8 +497,21 @@ class SyncCoordinatorImpl {
   async restoreDropped({ withoutCopy = false } = {}): Promise<ChoiceResult> {
     const { opened, dropped } = this;
     if (!opened || !dropped || !this.editor) return "failed";
-    const record = await readDroppedVersion(dropped.id).catch(() => null);
-    if (!record || this.opened !== opened) return "failed";
+    let record;
+    try {
+      record = await readDroppedVersion(dropped.id);
+    } catch {
+      return "failed";
+    }
+    if (this.opened !== opened) return "failed";
+    if (!record) {
+      // Another tab deleted it. What that left is offered instead.
+      if (this.dropped === dropped) {
+        this.dropped = null;
+        await this.findDropped();
+      }
+      return "failed";
+    }
     return this.replaceContent(
       record.configuration,
       dropped.whose === "mine" ? "theirs" : "mine",
@@ -549,7 +563,7 @@ class SyncCoordinatorImpl {
       // Its record goes once these edits are in this tab's own.
       () => {
         this.adopted.push(copy);
-        this.leftovers = this.leftovers.slice(1);
+        this.answered(copy);
       }
     );
   }
@@ -567,10 +581,13 @@ class SyncCoordinatorImpl {
       copy.baseVersion,
       copy.configuration
     );
-    if (this.opened !== opened) return "failed";
+    if (this.opened !== opened) {
+      this.unkeep(dropped);
+      return "failed";
+    }
     if (!dropped && !withoutCopy) return "not-kept";
-    this.dropped = dropped;
-    this.leftovers = this.leftovers.slice(1);
+    this.offerDropped(dropped);
+    this.answered(copy);
     this.notifyListeners();
     await settleCopy(copy).catch(() => undefined);
     return "done";
@@ -845,13 +862,14 @@ class SyncCoordinatorImpl {
 
   /**
    * Replace the content by one the user chose, as an edit like any other. What
-   * it replaces is kept as `whose`. `replacing` runs just before, if it happens.
+   * it replaces is kept as `whose`. `onReplaced` runs once the content is there:
+   * content the editor cannot open changes nothing.
    */
   private async replaceContent(
     configuration: Configuration,
     whose: Whose,
     withoutCopy: boolean,
-    replacing?: () => void
+    onReplaced?: () => void
   ): Promise<ChoiceResult> {
     const { opened } = this;
     const editor = this.editor!;
@@ -871,9 +889,17 @@ class SyncCoordinatorImpl {
     }
     if (!replaced && !withoutCopy) return "not-kept";
 
-    replacing?.();
-    this.dropped = replaced;
-    await editor.replaceConfiguration(configuration);
+    try {
+      await editor.replaceConfiguration(configuration);
+    } catch (error) {
+      projectLogger.error("SyncCoordinator", "Version not readable", {
+        error: error instanceof Error ? error.message : "Unknown error",
+      });
+      this.unkeep(replaced);
+      return "failed";
+    }
+    onReplaced?.();
+    this.offerDropped(replaced);
     this.trackChange({
       entityType: "settings",
       entityId: "restored-version",
@@ -882,6 +908,17 @@ class SyncCoordinatorImpl {
     });
     await this.saveNow();
     return "done";
+  }
+
+  /** The choice is final: this is the version that can be restored now. */
+  private offerDropped(dropped: DroppedVersion | null): void {
+    this.dropped = dropped;
+    deleteOldestDropped(this.opened!.projectId).catch(() => undefined);
+  }
+
+  /** The user has decided about that copy. */
+  private answered(copy: CopyKey): void {
+    this.leftovers = this.leftovers.filter(({ tabId }) => tabId !== copy.tabId);
   }
 
   /** The choice came to nothing, so what was kept for it is not needed. */
