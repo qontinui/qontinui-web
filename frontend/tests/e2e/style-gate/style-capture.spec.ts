@@ -96,14 +96,19 @@ import {
 import { installClipMeasurer, measureElementHierarchy } from "./element-clip";
 import {
   assertOnRoute,
+  countWithIds,
   Deadline,
   describePageRegistryTimeout,
   isOnRoute,
+  isSnapshotOfRoute,
   pageRegistryCount,
   READINESS_BUDGET_MS,
+  registeredIdsInside,
+  relayPageCount,
   waitForQuietCount,
   within,
   type RegistryReading,
+  type RelayPageState,
 } from "./capture-readiness";
 import {
   parseRoutesManifest,
@@ -196,7 +201,8 @@ interface SnapshotResponse {
   success?: boolean;
   code?: string;
   elements?: unknown[];
-  data?: { elements?: unknown[] } | unknown[];
+  data?: { elements?: unknown[]; page?: { url?: string } } | unknown[];
+  page?: { url?: string };
 }
 
 /** Count elements across the three accepted snapshot shapes. */
@@ -397,8 +403,13 @@ async function recordAuthDiagnostics(
   }
 }
 
-/** Snapshot relay path (same-origin proxy at app/api/ui-bridge/[...path]). */
-const SNAPSHOT_PATH = "/api/ui-bridge/control/snapshot";
+/**
+ * Snapshot relay path (same-origin proxy at app/api/ui-bridge/[...path]).
+ * `recency=current` asks the tab. Without it the relay may answer from a cache
+ * up to 5 s old, so a wait would compare one cached snapshot with itself, and a
+ * route opened soon after another could get the other's.
+ */
+const SNAPSHOT_PATH = "/api/ui-bridge/control/snapshot?recency=current";
 
 /**
  * LOGIN-SURFACE GUARD (P0).
@@ -472,8 +483,8 @@ async function assertNotLoginSurface(
 interface RelayReading {
   /** A tab answered: 2xx, and not a `NO_BROWSER_CONNECTED` body. */
   attached: boolean;
-  /** The shared app shell's sidebar is in the DOM. */
-  sidebar: boolean;
+  /** Ids registered inside the shared app shell's sidebar. */
+  sidebarIds: string[];
   body: SnapshotResponse;
   /** HTTP status, or why there was none. */
   status: number | string;
@@ -483,7 +494,8 @@ interface RelayReading {
  * DOM anchor for the shared `(app)` layout's `UnifiedSidebar`, which every
  * authed route renders. It loads through its own `next/dynamic` import, so a
  * page's own elements can all be registered, and their count stable, before the
- * sidebar exists (run 28922868789: 22 elements, none of them the sidebar's).
+ * sidebar exists (run 28922868789: 22 elements, none of them the sidebar's) or
+ * before the SDK has registered what is in it (run 52912718856: 1 element).
  */
 const APP_SHELL_SIDEBAR_SELECTOR = '[data-sidebar="true"]';
 
@@ -494,8 +506,8 @@ const SNAPSHOT_REQUEST_TIMEOUT_MS = 5_000;
 
 async function readRelay(page: Page): Promise<RelayReading> {
   try {
-    const { status, text, sidebar } = await page.evaluate(
-      async ({ path, sidebarSelector, timeoutMs }) => {
+    const { status, text } = await page.evaluate(
+      async ({ path, timeoutMs }) => {
         const res = await fetch(path, {
           headers: { Accept: "application/json" },
           credentials: "include",
@@ -504,25 +516,27 @@ async function readRelay(page: Page): Promise<RelayReading> {
         return {
           status: res.status,
           text: await res.text(),
-          sidebar: document.querySelector(sidebarSelector) !== null,
         };
       },
       {
         path: SNAPSHOT_PATH,
-        sidebarSelector: APP_SHELL_SIDEBAR_SELECTOR,
         timeoutMs: SNAPSHOT_REQUEST_TIMEOUT_MS,
       }
     );
     const body = JSON.parse(text) as SnapshotResponse;
+    const sidebarIds = await page.evaluate(
+      registeredIdsInside,
+      APP_SHELL_SIDEBAR_SELECTOR
+    );
     const attached =
       status >= 200 && status < 300 && body.code !== "NO_BROWSER_CONNECTED";
-    return { attached, sidebar, body, status };
+    return { attached, sidebarIds, body, status };
   } catch (cause) {
     // A navigation tore the page down, the request timed out, or the body was
     // not JSON. None of them is a snapshot; the last one is named on expiry.
     return {
       attached: false,
-      sidebar: false,
+      sidebarIds: [],
       body: {},
       status: firstLine(String(cause)),
     };
@@ -544,12 +558,11 @@ async function captureSnapshot(
 ): Promise<SnapshotResponse> {
   const ready = await waitForQuietCount({
     read: () => readRelay(page),
-    countOf: ({ attached, sidebar, body }) =>
-      attached && sidebar ? countElements(body) : null,
+    countOf: (reading) => relayPageCount(relayPageState(reading, route.path)),
     describe: (reading) =>
       `[style-gate] CAPTURE-UNAVAILABLE — route "${route.id}" ` +
       `(${route.path}) was not ready in time, on ` +
-      `${new URL(page.url()).pathname}: ${relayFault(reading)}` +
+      `${new URL(page.url()).pathname}: ${relayFault(reading, route.path)}` +
       `.\nThe CommandRelayListener mounts only when the env gate (dev OR ` +
       `NEXT_PUBLIC_UI_BRIDGE_REMOTE_COMMANDS=1 at build time), the per-user ` +
       `co-pilot preference and the per-session consent are all on. See ` +
@@ -559,20 +572,43 @@ async function captureSnapshot(
   return ready.body;
 }
 
+/** The page the snapshot itself was taken on. */
+function snapshotUrl(body: SnapshotResponse): string | undefined {
+  const inner = Array.isArray(body.data) ? undefined : body.data;
+  return (inner?.page ?? body.page)?.url;
+}
+
+function relayPageState(
+  { attached, sidebarIds, body }: RelayReading,
+  routePath: string
+): RelayPageState {
+  return {
+    attached,
+    onRoute: isSnapshotOfRoute(snapshotUrl(body), routePath),
+    sidebarElements: countWithIds(locateElements(body) ?? [], sidebarIds),
+    snapshotElements: countElements(body),
+  };
+}
+
 /** What the last relay reading lacked. */
-function relayFault(reading: RelayReading | null): string {
+function relayFault(reading: RelayReading | null, routePath: string): string {
   if (reading === null) return "the page did not answer";
-  const { attached, sidebar, body, status } = reading;
+  const { body, status } = reading;
+  const { attached, onRoute, sidebarElements, snapshotElements } =
+    relayPageState(reading, routePath);
   if (!attached) {
     return (
       `the UI Bridge relay never attached (status ${status}, ` +
       `code ${body.code ?? "none"})`
     );
   }
-  const answered = `the relay answered with ${countElements(body)} element(s)`;
-  return sidebar
+  if (!onRoute) {
+    return `the relay's snapshot was of ${snapshotUrl(body) ?? "no known page"}`;
+  }
+  const answered = `the relay answered with ${snapshotElements} element(s)`;
+  return sidebarElements > 0
     ? `${answered}, but the count never settled above 0`
-    : `${answered}, but the app sidebar never mounted`;
+    : `${answered}, but none of them in the app sidebar`;
 }
 
 /**

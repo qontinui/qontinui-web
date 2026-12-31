@@ -8,7 +8,9 @@
  * element and its count has stopped changing. Neither lane's own signal says
  * that:
  *   - relay: the listener attaches before the page has registered its elements.
- *     A snapshot read on attach held 0 to 63 elements on the same route.
+ *     A snapshot read on attach held 0 to 63 elements on the same route. The
+ *     sidebar's elements follow the page's by up to 1.9 s, longer than the
+ *     count has to stay the same, so they are waited for by name.
  *   - injected: `settled` describes the runtime's own registry. When React
  *     hydrates, the app's UIBridgeProvider replaces the global registry with an
  *     empty one, and the snapshot reads the global one.
@@ -113,6 +115,73 @@ export async function waitForQuietCount<T>(options: {
     if (deadline.expired()) throw new Error(describe(last));
     await clock.sleep(POLL_MS);
   }
+}
+
+/** What one relay snapshot says about the page. Every field is of the snapshot. */
+export interface RelayPageState {
+  /** A tab answered the snapshot request. */
+  attached: boolean;
+  /** The snapshot was taken on the route's own page. */
+  onRoute: boolean;
+  /** Elements in the snapshot that lie inside the app sidebar. */
+  sidebarElements: number;
+  /** Elements in the snapshot. */
+  snapshotElements: number;
+}
+
+/**
+ * Count for the relay lane. A snapshot without its sidebar's elements never
+ * counts, however long its count stays the same: with the sidebar only in the
+ * DOM, runs 52912712931, 52912715997 and 52912718856 captured 1 to 20 elements
+ * of pages that hold 52 to 69, and reported every route as captured.
+ */
+export function relayPageCount(state: RelayPageState): number | null {
+  return state.attached && state.onRoute && state.sidebarElements > 0
+    ? state.snapshotElements
+    : null;
+}
+
+/** Whether a snapshot taken at `url` is of the route. No URL is not. */
+export function isSnapshotOfRoute(
+  url: string | undefined,
+  routePath: string
+): boolean {
+  return url !== undefined && URL.canParse(url) && isOnRoute(url, routePath);
+}
+
+/** How many of `elements` carry one of `ids`. */
+export function countWithIds(
+  elements: readonly unknown[],
+  ids: readonly string[]
+): number {
+  const wanted = new Set(ids);
+  return elements.filter((element) =>
+    wanted.has((element as { id?: string } | null)?.id ?? "")
+  ).length;
+}
+
+/**
+ * Ids of the elements of the page's registry that lie inside the first match of
+ * `selector`. Runs IN THE PAGE: `page.evaluate` serializes the body, so it uses
+ * DOM globals only.
+ */
+export function registeredIdsInside(selector: string): string[] {
+  const container = document.querySelector(selector);
+  const registry = (
+    globalThis as unknown as Record<
+      symbol,
+      | { getAllElements(): { id: string; element: unknown }[] }
+      | null
+      | undefined
+    >
+  )[Symbol.for("@qontinui/ui-bridge/globalRegistry")];
+  if (!container || !registry) return [];
+  return registry
+    .getAllElements()
+    .filter(
+      ({ element }) => element instanceof Node && container.contains(element)
+    )
+    .map(({ id }) => id);
 }
 
 /** The registries of a page that runs the injected runtime. */

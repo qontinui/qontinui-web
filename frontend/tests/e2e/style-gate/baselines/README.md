@@ -30,6 +30,10 @@ changing number (`button-133-mb` ↔ `button-125-mb`) — harmless, since
 `no_layout_shift_since` only compares elements present in BOTH run and baseline
 and ignores added/removed ids (`eval_layout_shift`, mod.rs:767+).
 
+Both predate the gate's production build. `build-workflows.json` still names two
+elements that only a dev server shows (`button-page-specs`,
+`button-open-tanstack-query-devtools`); they are ignored as removed ids.
+
 **`prompt-home` is deliberately NOT baselined** (its spec has no
 `no_layout_shift_since`): no two runs of it have been compared yet. Add its
 baseline once two runs show that no element moves between them.

@@ -48,7 +48,7 @@
  *
  * So: wait for the auth gate to clear on its own, generously-budgeted, BEFORE
  * asserting anything about the page — the pattern captures-recordings.spec.ts
- * and style-gate/style-capture.spec.ts already use for `(app)` routes. The
+ * already uses for `(app)` routes. The
  * product assertions below are unchanged and still enforced; only the wait for
  * "the app finished authenticating" is separated out and sized to the measured
  * environment.
@@ -65,8 +65,7 @@ import { test, expect } from "../fixtures";
 
 /**
  * The literal copy rendered by `(app)/layout.tsx`'s `AuthLoadingShell` while
- * `useAuth().loading` is unresolved. Kept in sync with that component (and with
- * style-gate/style-capture.spec.ts, which keys on the same string).
+ * `useAuth().loading` is unresolved. Kept in sync with that component.
  */
 const AUTH_LOADING_SHELL_TEXT = "Loading...";
 
@@ -112,7 +111,7 @@ const PAGE_READY_TIMEOUT_MS = 15_000;
  * bounds are mode-keyed since Phase 3 of plan 2026-09-05-web-e2e-runs-against-
  * next-dev-…: `dev` still allows navigationTimeout 60s because Next compiles on
  * demand (~23s for the dashboard), while the production build the gating E2E
- * lane uses allows 15s (style-gate is a gate too, and it pins dev). On the dev arm navigation (60s) + shell (45s) + page (15s)
+ * lane and the style gate use allows 15s. On the dev arm navigation (60s) + shell (45s) + page (15s)
  * is already 120s exactly, which would reserve the two budgets to the
  * millisecond and leave nothing for fixture setup, the fullPage screenshot and
  * `page.content()`. On prod the same sum is 75s, so the margin is larger there;
@@ -128,8 +127,7 @@ const SHELL_GATED_TEST_TIMEOUT_MS = 150_000;
  * healthy load — where the shell may never paint at all — this returns
  * immediately rather than waiting for an element that will never exist.
  *
- * Unlike style-capture.spec.ts's best-effort variant, this one THROWS on
- * expiry: here the gate is the precondition for every assertion that follows,
+ * It THROWS on expiry: here the gate is the precondition for every assertion that follows,
  * so a gate that never clears must be reported as itself instead of resurfacing
  * as a confusing "element(s) not found" on the page's heading — which is
  * exactly how the 2026-08-05/08-08 failures presented.

@@ -159,9 +159,10 @@ are true.
   server satisfies it too.
 
 Attaching is not enough: the listener answers before the page has registered its
-elements. The spec reads the snapshot until the app sidebar is mounted and the
-element count is above zero and has not changed for a second
-(`capture-readiness.ts`). If that does not happen within the budget, it **fails
+elements, and the sidebar's follow the page's by up to two seconds. The spec
+asks the tab for a new snapshot (`recency=current`; the relay's default may be a
+cached one) until it is of the route's page, holds elements of the app sidebar,
+and its element count has not changed for a second (`capture-readiness.ts`). If that does not happen within the budget, it **fails
 loudly** with an actionable message rather than writing an empty snapshot. It
 never reloads the page: a page that needs a reload is a defect to report.
 

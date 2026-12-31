@@ -122,9 +122,10 @@ jobs:
     name: Style Gate (shadow)
     # coord-pools: [self-hosted, docker-rootless, qontinui-host-nawa, ram-16g] | [ubuntu-24.04]
     runs-on: ${{ fromJSON(((vars.WEB_CI_DB_LANE_STYLE_GATE || vars.WEB_CI_DB_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","docker-rootless","qontinui-host-nawa","ram-16g"]' || '"ubuntu-24.04"') }}
-    # The build alone took 16 min on a loaded pool host (its step allows 32), and
-    # the rest of the job about 20.
-    timeout-minutes: 60
+    # The build took up to 25 min on a loaded pool host. The build step's limit
+    # (32), the capture step's (12) and up to 20 for the rest must fit, or a slow
+    # job is cancelled instead of reporting.
+    timeout-minutes: 70
 
     # Ephemeral DB for the captured backend boot. Mirrors the Frontend E2E job
     # in e2e-tests.yml exactly (image, creds, health-check, port) — the
@@ -1129,6 +1130,7 @@ jobs:
             case "${{ steps.build.outcome }}" in
               success) ;;
               failure) echo ""; echo "**Nothing captured: build failed.**" ;;
+              cancelled) echo ""; echo "**Nothing captured: the build was cancelled.**" ;;
               *) echo ""; echo "**Nothing captured: the build did not run** (an earlier step failed)." ;;
             esac
           } | tee -a "$GITHUB_STEP_SUMMARY"
@@ -1265,7 +1267,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           JOB_STATUS: ${{ job.status }}
           # declared at this job's `timeout-minutes`.
-          JOB_TIMEOUT_MINUTES: '60'
+          JOB_TIMEOUT_MINUTES: '70'
           EXTERNAL_CANCEL_NOTE: >-
             this workflow's `concurrency:` block sets `cancel-in-progress` from the expression `github.event_name == 'pull_request' && github.run_attempt == 1`, so whether GitHub auto-supersedes is decided per run and cannot be stated as fixed here - on a first-attempt pull_request run a newer push to the same PR supersedes it (and a reopen supersedes the same-head run it re-does); every other run (push, schedule, dispatch, any re-run) is alone in a per-run group and is never auto-superseded or reaped while pending, so a manual cancel or coord's merge train reaping a merge-candidate/* ref are the remaining external causes
           # `<step name>|<outcome>|<conclusion>` per apt-dependent step in this

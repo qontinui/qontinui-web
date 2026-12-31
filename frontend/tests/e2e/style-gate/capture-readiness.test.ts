@@ -1,15 +1,20 @@
 /** Unit tests for `capture-readiness.ts`. No Playwright: a fake clock drives the waits. */
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   assertOnRoute,
+  countWithIds,
   Deadline,
   describePageRegistryTimeout,
   isOnRoute,
+  isSnapshotOfRoute,
   pageRegistryCount,
+  registeredIdsInside,
+  relayPageCount,
   waitForQuietCount,
   within,
   type Clock,
+  type RelayPageState,
   type RegistryReading,
 } from "./capture-readiness";
 
@@ -113,6 +118,81 @@ describe("waitForQuietCount on the page's registry", () => {
       clock,
     });
     expect(reading).toEqual(page(44));
+  });
+});
+
+describe("waitForQuietCount on a relay page", () => {
+  const whole: RelayPageState = {
+    attached: true,
+    onRoute: true,
+    sidebarElements: 49,
+    snapshotElements: 69,
+  };
+
+  /** Wait on snapshots that follow `at(ms since start)`. */
+  function waitOnRelay(at: (ms: number) => RelayPageState) {
+    const clock = fakeClock();
+    return waitForQuietCount({
+      read: async () => at(clock.time),
+      countOf: relayPageCount,
+      describe: (last) => `last: ${JSON.stringify(last)}`,
+      deadline: new Deadline(10_000, clock),
+      clock,
+    });
+  }
+
+  it("waits for sidebar elements that register after the page went quiet", async () => {
+    const ready = await waitOnRelay((ms) =>
+      ms < 2_500
+        ? { ...whole, sidebarElements: 0, snapshotElements: 20 }
+        : whole
+    );
+    expect(ready).toEqual(whole);
+  });
+
+  it.each([
+    ["no tab answered for", { attached: false }],
+    ["of another route", { onRoute: false }],
+    ["without a sidebar element", { sidebarElements: 0 }],
+  ])("refuses a snapshot %s", async (_, lack) => {
+    await expect(waitOnRelay(() => ({ ...whole, ...lack }))).rejects.toThrow(
+      /^last: /
+    );
+  });
+});
+
+describe("what a relay snapshot shows", () => {
+  const REGISTRY = Symbol.for("@qontinui/ui-bridge/globalRegistry");
+  const globals = globalThis as unknown as Record<symbol, unknown>;
+
+  afterEach(() => {
+    delete globals[REGISTRY];
+    document.body.innerHTML = "";
+  });
+
+  it("does not count a sidebar the page registered after the snapshot", () => {
+    document.body.innerHTML =
+      '<aside data-sidebar="true"><button id="in"></button><button></button></aside><button id="out"></button>';
+    const inside = () => registeredIdsInside('[data-sidebar="true"]');
+    expect(inside()).toEqual([]);
+    globals[REGISTRY] = {
+      getAllElements: () =>
+        ["in", "out"].map((id) => ({
+          id,
+          element: document.getElementById(id),
+        })),
+    };
+    expect(inside()).toEqual(["in"]);
+    expect(countWithIds([{ id: "out" }], inside())).toBe(0);
+    expect(countWithIds([{ id: "out" }, { id: "in" }], inside())).toBe(1);
+  });
+
+  it("knows a snapshot of another page, or of none it names", () => {
+    const at = (url?: string) => isSnapshotOfRoute(url, "/library");
+    expect(at("http://localhost:3001/library?tab=1")).toBe(true);
+    expect(at("http://localhost:3001/build/workflows")).toBe(false);
+    expect(at("")).toBe(false);
+    expect(at(undefined)).toBe(false);
   });
 });
 
