@@ -19,9 +19,12 @@ comes back in the issuance response, so no JWT library is needed.
 Enablement: the feature is OFF until `COORD_ADMIN_SECRET` is set.
 Unset = intentionally disabled (endpoints 503), web starts normally
 (coord isn't deployed yet — code lands now, goes live later).
-Set-but-mint-fails (wrong secret / coord unreachable) = misconfig =
-fail-fast at startup, per the prompt's "don't run indefinitely
-without coord access".
+Set-but-refused (wrong secret, a COORD_URL no request can be sent to) = misconfig = the start
+ends. Set-but-unanswered (timeout, connection error, 408/429/5xx) says
+nothing about this process, so the start goes on without a token: the
+refresh loop keeps asking, the routes that need the token answer 503, and
+``GET /api/v1/health`` reads ``degraded`` until coord answers (plan
+``2026-12-29-devops-web-cannot-start-while-coord-does-not-answer``).
 
 This module was extracted from the former `app/services/strategy.py`
 (plan `2026-09-20-remove-the-strategy-collaboration-feature`, Phase 2) as
@@ -36,6 +39,9 @@ from __future__ import annotations
 import asyncio
 import random
 import time
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Literal
 
 import httpx
 
@@ -52,11 +58,57 @@ _JITTER_S = 30
 # Backoff when a refresh fails mid-life (token still valid for a while;
 # retry well before it actually expires).
 _RETRY_BACKOFF_S = 30
+# A token this close to `exp` is not handed out: it could expire on the way.
+_EXPIRY_MARGIN_S = 30
+# One mint attempt, whole. httpx's own timeout bounds each phase (connect,
+# write, every read), so alone it lets a slow answer take any length of time.
+# The phase bound is shorter so that the error usually names the phase.
+_MINT_TIMEOUT_S = 10.0
+_MINT_PHASE_TIMEOUT_S = 8.0
+# How long a failed mint answers for later callers, so they fail at once
+# instead of waiting out an attempt. Longer than the refresh loop's sleep plus
+# its next attempt: while the loop runs, no request ever waits for a stall.
+_FAILURE_MEMORY_S = _RETRY_BACKOFF_S + _MINT_TIMEOUT_S + 5
 
 
 class CoordServiceAccountDisabledError(RuntimeError):
     """Raised when a coord service-account call is attempted but the
     feature is off (COORD_ADMIN_SECRET unset). Surfaced as HTTP 503."""
+
+
+class CoordServiceTokenError(RuntimeError):
+    """Coord issued no service token. The message may quote coord, so log it
+    and never answer a request with it."""
+
+
+class CoordServiceTokenRefusedError(CoordServiceTokenError):
+    """Coord refused this process's configuration, or COORD_URL cannot be
+    called at all. Asking again does not help; ends a start."""
+
+
+class CoordServiceTokenUnavailableError(CoordServiceTokenError):
+    """Coord did not answer, or answered that it cannot right now. Says
+    nothing about this process; never ends a start."""
+
+
+@dataclass(frozen=True, slots=True)
+class _MintFailure:
+    """A failed mint, without the exception: its traceback would keep the
+    frames of the request that met it alive."""
+
+    kind: type[CoordServiceTokenError]
+    message: str
+    at: float  # time.monotonic() when the attempt ended
+
+
+@dataclass(frozen=True, slots=True)
+class CoordServiceTokenState:
+    """What the health route may say about the token. ``reason`` and ``since``
+    are set only when ``status`` is ``degraded``."""
+
+    status: Literal["healthy", "degraded", "disabled"]
+    reason: Literal["unanswered", "refused"] | None = None
+    since: datetime | None = None
 
 
 class CoordServiceAccountClient:
@@ -71,6 +123,8 @@ class CoordServiceAccountClient:
         self._service_name = service_name
         self._token: str | None = None
         self._exp: int = 0  # unix seconds
+        self._created_at = time.time()
+        self._failure: _MintFailure | None = None
         self._lock = asyncio.Lock()
         self._refresh_task: asyncio.Task | None = None
 
@@ -81,80 +135,184 @@ class CoordServiceAccountClient:
     # -- token lifecycle ------------------------------------------------
 
     async def _mint(self) -> None:
-        """Obtain a fresh service token from coord. Raises on failure."""
-        assert self._admin_secret is not None
-        async with httpx.AsyncClient(timeout=10.0) as c:
-            resp = await c.post(
-                f"{self._coord_url}/coord/auth/service-token",
-                headers={"X-Coord-Admin-Secret": self._admin_secret},
-                json={
-                    "service_name": self._service_name,
-                    "scopes": {"git_read": ["*"], "strategy_admin": True},
-                },
-            )
-        if resp.status_code != 200:
-            raise RuntimeError(
-                f"coord service-token mint failed: {resp.status_code} {resp.text[:200]}"
-            )
-        body = resp.json()
-        self._token = body["token"]
-        self._exp = int(body["exp"])
+        """Obtain a fresh service token from coord. Raises
+        :class:`CoordServiceTokenError` on failure, and remembers it."""
+        try:
+            self._token, self._exp = await self._request_token()
+        except CoordServiceTokenError as exc:
+            self._failure = _MintFailure(type(exc), str(exc), time.monotonic())
+            raise
+        self._failure = None
         logger.info(
             "coord_service_account_token_minted",
-            sub=body.get("sub"),
             exp=self._exp,
             ttl_s=self._exp - int(time.time()),
         )
 
+    async def _request_token(self) -> tuple[str, int]:
+        """One attempt: ``(token, exp)``, or which of the two failures it was."""
+        assert self._admin_secret is not None
+        try:
+            # The client first: building it loads the CA store, which is not
+            # coord's time.
+            async with (
+                httpx.AsyncClient(timeout=_MINT_PHASE_TIMEOUT_S) as c,
+                asyncio.timeout(_MINT_TIMEOUT_S),
+            ):
+                resp = await c.post(
+                    f"{self._coord_url}/coord/auth/service-token",
+                    headers={"X-Coord-Admin-Secret": self._admin_secret},
+                    json={
+                        "service_name": self._service_name,
+                        "scopes": {"git_read": ["*"], "strategy_admin": True},
+                    },
+                )
+        except (
+            httpx.InvalidURL,
+            httpx.UnsupportedProtocol,
+            # What httpx calls a header it may not send, e.g. a secret that
+            # ends in a newline.
+            httpx.LocalProtocolError,
+            # A secret that is not ASCII.
+            UnicodeEncodeError,
+        ) as exc:
+            raise CoordServiceTokenRefusedError(
+                f"coord service-token request cannot be sent: {type(exc).__name__}"
+            ) from None  # httpx's text quotes the header, so the secret
+        except (httpx.HTTPError, TimeoutError) as exc:
+            raise CoordServiceTokenUnavailableError(
+                f"coord did not answer the service-token mint: "
+                f"{type(exc).__name__}: {exc}"
+            ) from exc
+
+        # Only an error's body: any other may hold a token.
+        said = str(resp.status_code)
+        if resp.status_code >= 400:
+            said += f" {resp.text[:200]}"
+        if resp.status_code in (408, 429) or resp.status_code >= 500:
+            raise CoordServiceTokenUnavailableError(
+                f"coord cannot mint a service token now: {said}"
+            )
+        if resp.status_code != 200:
+            raise CoordServiceTokenRefusedError(
+                f"coord refused the service-token mint: {said}"
+            )
+        try:
+            body = resp.json()
+            token, exp = body["token"], int(body["exp"])
+            seconds_left = exp - time.time()
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            # Never the body here: it may hold a token beside a bad `exp`.
+            raise CoordServiceTokenRefusedError(
+                "coord answered the service-token mint without a usable token"
+            ) from exc
+        if not isinstance(token, str) or not token:
+            raise CoordServiceTokenRefusedError(
+                "coord answered the service-token mint without a usable token"
+            )
+        if seconds_left <= _EXPIRY_MARGIN_S:
+            # The two clocks disagree, or coord is wrong; not our configuration.
+            raise CoordServiceTokenUnavailableError(
+                "coord answered the service-token mint with an expired token"
+            )
+        return token, exp
+
+    def _seconds_left(self) -> float:
+        """Until the held token expires; 0 when there is none."""
+        return self._exp - time.time() if self._token is not None else 0.0
+
+    def _raise_recent_failure(self) -> None:
+        failure = self._failure
+        if failure is not None and time.monotonic() - failure.at < _FAILURE_MEMORY_S:
+            raise failure.kind(failure.message)
+
     async def _ensure_token(self) -> str:
-        """Return a valid token, minting if absent or within the refresh
-        buffer. Serialised so concurrent requests mint at most once."""
+        """Return a token that has not expired, minting only when there is none.
+
+        A held token is returned without the lock, so a refresh that hangs or
+        fails takes nothing from requests while the old token still works;
+        inside the refresh buffer only :meth:`_refresh_loop` mints. Without a
+        token, concurrent requests share one attempt, and its failure answers
+        for :data:`_FAILURE_MEMORY_S`, also while the loop's next attempt
+        holds the lock."""
         if not self.enabled:
             raise CoordServiceAccountDisabledError("COORD_ADMIN_SECRET not set")
-        async with self._lock:
-            if self._token is None or self._exp - int(time.time()) <= _REFRESH_BUFFER_S:
-                await self._mint()
-            assert self._token is not None
-            return self._token
+        if self._seconds_left() <= _EXPIRY_MARGIN_S:
+            self._raise_recent_failure()
+            async with self._lock:
+                if self._seconds_left() <= _EXPIRY_MARGIN_S:
+                    self._raise_recent_failure()  # of the attempt just waited for
+                    await self._mint()
+        assert self._token is not None
+        return self._token
+
+    def token_state(self) -> CoordServiceTokenState:
+        """Whether requests have a token now. Reads memory only, never mints."""
+        if not self.enabled:
+            return CoordServiceTokenState("disabled")
+        if self._seconds_left() > _EXPIRY_MARGIN_S:
+            return CoordServiceTokenState("healthy")
+        refused = self._failure is not None and issubclass(
+            self._failure.kind, CoordServiceTokenRefusedError
+        )
+        since = (
+            self._created_at if self._token is None else self._exp - _EXPIRY_MARGIN_S
+        )
+        return CoordServiceTokenState(
+            "degraded",
+            reason="refused" if refused else "unanswered",
+            since=datetime.fromtimestamp(since, UTC),
+        )
 
     async def _refresh_loop(self) -> None:
         """Background: sleep until ~5 min before expiry (jittered), then
-        re-mint. On error, short-backoff retry (token is still valid)."""
+        re-mint. Without a token, or after an error, sleep the short backoff."""
         while True:
-            try:
-                await self._ensure_token()
-                sleep_s = max(
+            await asyncio.sleep(
+                max(
                     _RETRY_BACKOFF_S,
-                    self._exp
-                    - int(time.time())
+                    self._seconds_left()
                     - _REFRESH_BUFFER_S
                     + random.uniform(-_JITTER_S, _JITTER_S),
                 )
+            )
+            try:
+                async with self._lock:
+                    # A request may have minted while this slept. The jitter can
+                    # wake it early, hence the slack.
+                    if self._seconds_left() <= _REFRESH_BUFFER_S + _JITTER_S:
+                        await self._mint()
+            except CoordServiceTokenRefusedError as exc:
+                # Not the end of the process: it is serving.
+                logger.error("coord_service_account_token_refused", error=str(exc))
             except Exception as exc:  # noqa: BLE001 — loop must survive
                 logger.warning(
                     "coord_service_account_token_refresh_failed", error=str(exc)
                 )
-                sleep_s = _RETRY_BACKOFF_S
-            await asyncio.sleep(sleep_s)
 
     async def check(self) -> None:
-        """A deploy candidate's half of :meth:`startup`: the same fail-fast
-        mint, without the refresh loop. Disabled → no-op."""
-        if self.enabled:
+        """The one mint a start makes; all a deploy candidate runs of
+        :meth:`startup`. Disabled → no-op. Raises when coord refuses, and only
+        warns when coord does not answer."""
+        if not self.enabled:
+            return
+        try:
             await self._mint()
+        except CoordServiceTokenUnavailableError as exc:
+            logger.warning(
+                "coord_service_account_started_without_token", error=str(exc)
+            )
 
     async def startup(self) -> None:
         """Called from app startup. Disabled → no-op. Enabled →
-        fail-fast initial mint, then spawn the refresh loop."""
+        :meth:`check`, then spawn the refresh loop."""
         if not self.enabled:
             logger.warning(
                 "coord_service_account_disabled",
                 reason="COORD_ADMIN_SECRET not set — coord service-account bridge is off",
             )
             return
-        # Fail-fast: a wrong secret or unreachable coord is a misconfig
-        # we want surfaced at boot, not as silent 5xx forever.
-        await self._mint()
+        await self.check()
         self._refresh_task = asyncio.create_task(self._refresh_loop())
         logger.info("coord_service_account_started", coord_url=self._coord_url)
 
@@ -212,7 +370,8 @@ class CoordServiceAccountClient:
         Returns ``(status_code, body)`` — the body parsed as JSON, or
         ``{"error": <text>}`` when it is not JSON, or ``None`` when empty.
         Raises :class:`CoordServiceAccountDisabledError` when the feature is
-        off, and lets a mint failure (``RuntimeError``) or an httpx transport
+        off, and lets a mint failure (:class:`CoordServiceTokenError`, a
+        ``RuntimeError``) or an httpx transport
         error propagate: the caller decides what an unreachable coord means.
         """
         token = await self._ensure_token()
@@ -263,8 +422,10 @@ class CoordServiceAccountClient:
 
         Returns ``(status_code, body)``; raises
         :class:`CoordServiceAccountDisabledError` (via ``_ensure_token``)
-        when the feature is off (COORD_ADMIN_SECRET unset) so the caller
-        can surface a 503.
+        when the feature is off (COORD_ADMIN_SECRET unset) and
+        :class:`CoordServiceTokenError` when coord issued web no token, so the
+        caller can surface a 503. An httpx error is from the service-mint call
+        itself.
         """
         return await self._post(
             f"/devices/{device_id}/service-mint",

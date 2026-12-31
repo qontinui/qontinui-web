@@ -23,6 +23,10 @@ import pytest
 import app.main as app_main
 from app.core.config import settings
 from app.db.init_db import init_db
+from app.services.coord_service_account import (
+    CoordServiceTokenRefusedError,
+    CoordServiceTokenUnavailableError,
+)
 from scripts.check_compiled_bytecode import imported_sources, is_compiled
 
 BACKEND = Path(app_main.__file__).resolve().parents[1]
@@ -115,16 +119,34 @@ async def test_any_other_value_is_a_real_start(
     await boot.account._refresh_task
 
 
-@pytest.mark.parametrize("step", ["select", "mint"])
+@pytest.mark.parametrize("step", ["select", "a refused mint"])
 @pytest.mark.asyncio
 async def test_a_failing_fatal_step_ends_the_candidate(
     boot: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, step: str
 ) -> None:
     monkeypatch.setenv("QONTINUI_WEB_CANDIDATE", "1")
-    failing = boot.db.execute if step == "select" else boot.mint
-    failing.side_effect = RuntimeError(step)
+    if step == "select":
+        boot.db.execute.side_effect = RuntimeError(step)
+    else:
+        boot.mint.side_effect = CoordServiceTokenRefusedError(step)
     with pytest.raises(RuntimeError, match=step):
         await app_main.startup_event()
+
+
+@pytest.mark.parametrize("candidate", ["1", "0"])
+@pytest.mark.asyncio
+async def test_a_coord_that_does_not_answer_ends_no_start(
+    boot: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, candidate: str
+) -> None:
+    monkeypatch.setenv("QONTINUI_WEB_CANDIDATE", candidate)
+    boot.mint.side_effect = CoordServiceTokenUnavailableError("stalled")
+    await app_main.startup_event()
+
+    boot.mint.assert_awaited_once()
+    task = boot.account._refresh_task
+    assert (task is None) == (candidate == "1")
+    if task is not None:
+        await task
 
 
 @pytest.mark.asyncio

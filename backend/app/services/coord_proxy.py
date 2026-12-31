@@ -38,6 +38,10 @@ from fastapi import HTTPException, status
 
 from app.core.config import settings
 from app.core.error_codes import ErrorCode
+from app.services.coord_service_account import (
+    CoordServiceTokenError,
+    CoordServiceTokenRefusedError,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -56,6 +60,33 @@ _BACKOFF_SECONDS = (0.5, 1.5)
 # Conservative hint for clients; deploy windows are minutes, but a quick
 # first re-poll often lands on an already-recovered target.
 _RETRY_AFTER_SECONDS = "10"
+
+
+def service_token_unavailable(
+    exc: CoordServiceTokenError, *, error: str = ErrorCode.SERVICE_UNAVAILABLE.value
+) -> HTTPException:
+    """The 503 for a request that needed web's service token and got none.
+
+    Says which of the two failures it was, never coord's own text, and never
+    that the integration is disabled: the secret is set. ``Retry-After`` only
+    when trying again can help, which a refusal needs an administrator for.
+    """
+    refused = isinstance(exc, CoordServiceTokenRefusedError)
+    logger.warning("coord_service_token_missing", refused=refused, error=str(exc))
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail={
+            "error": error,
+            "message": (
+                "Coord refused this server a service token; nothing was sent. "
+                "An administrator has to check the server's coord settings."
+                if refused
+                else "Coord did not issue this server's service token; nothing "
+                "was sent. Retry shortly."
+            ),
+        },
+        headers=None if refused else {"Retry-After": _RETRY_AFTER_SECONDS},
+    )
 
 
 async def post_to_coord(

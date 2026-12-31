@@ -28,6 +28,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
+import httpx
 import jwt as pyjwt
 import structlog
 from fastapi import (
@@ -64,6 +65,7 @@ from app.api.deps import (
 )
 from app.config.redis_config import get_redis
 from app.core.error_codes import ErrorCode
+from app.core.refusal import NextActionKind, RefusalCode, refusal_error
 from app.crud import device_connection as device_connection_crud
 from app.crud import device_crud, pair_code_crud
 from app.crud import device_machine_credential_crud as dmk_crud
@@ -103,9 +105,10 @@ from app.services.coord_jwks import (
     coord_jwks_client,
     jwks_failure_log_fields,
 )
-from app.services.coord_proxy import post_to_coord
+from app.services.coord_proxy import post_to_coord, service_token_unavailable
 from app.services.coord_service_account import (
     CoordServiceAccountDisabledError,
+    CoordServiceTokenError,
     coord_service_account,
 )
 from app.services.device_credential_deny import refuse_if_credential_revoked
@@ -970,7 +973,10 @@ async def pair_confirm(
     # coord's PairCompleteRequest is exactly `{state, device_id}`; the
     # former `web_session_token` sentinel and `user_id` were never
     # verified by anything and are gone.
-    headers = await coord_service_account._headers(str(current_user.id))  # noqa: SLF001
+    try:
+        headers = await coord_service_account._headers(str(current_user.id))  # noqa: SLF001
+    except CoordServiceTokenError as exc:
+        raise service_token_unavailable(exc) from exc
     body: dict[str, Any] = {
         "state": payload.state,
         "device_id": payload.device_id,
@@ -2336,8 +2342,9 @@ async def exchange_device_machine_credential(
 
     403 ``device_credential_revoked`` while an operator's device-scoped revoke
     stands (a failed read → 503). 503 when the coord service bridge is
-    disabled (``COORD_ADMIN_SECRET`` unset). A coord 4xx propagates as the
-    matching client error.
+    disabled (``COORD_ADMIN_SECRET`` unset) or has no service token yet, 504
+    when coord does not answer the mint in time, 502 when it cannot be
+    reached. A coord 4xx propagates as the matching client error.
     """
     if cred.device_id != device_id:
         raise HTTPException(
@@ -2377,6 +2384,36 @@ async def exchange_device_machine_credential(
                 "Coord integration disabled (COORD_ADMIN_SECRET unset); "
                 "device machine-key exchange unavailable."
             ),
+        ) from exc
+    except CoordServiceTokenError as exc:
+        raise service_token_unavailable(exc) from exc
+    except httpx.TimeoutException as exc:
+        logger.warning(
+            "device_machine_credential_exchange_coord_timeout",
+            device_id=str(device_id),
+            error=str(exc),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail={
+                "error": ErrorCode.GATEWAY_TIMEOUT.value,
+                "message": "Coord did not respond in time. Retry shortly.",
+            },
+            headers={"Retry-After": "10"},
+        ) from exc
+    except httpx.HTTPError as exc:
+        logger.warning(
+            "device_machine_credential_exchange_coord_unreachable",
+            device_id=str(device_id),
+            error=str(exc),
+        )
+        raise refusal_error(
+            status.HTTP_502_BAD_GATEWAY,
+            RefusalCode.upstream_unavailable,
+            NextActionKind.retry_later,
+            "Coord unreachable.",
+            discriminator="machine_credential_exchange_coord_unreachable",
+            retry_after_s=10,
         ) from exc
 
     if coord_status not in (200, 201):

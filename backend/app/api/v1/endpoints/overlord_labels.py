@@ -64,8 +64,10 @@ from app.middleware.upstream_refusal import (
 )
 from app.models.user import User
 from app.schemas.overlord_labels import OverlordLabelRequest
+from app.services.coord_proxy import service_token_unavailable
 from app.services.coord_service_account import (
     CoordServiceAccountDisabledError,
+    CoordServiceTokenError,
     coord_service_account,
 )
 
@@ -75,6 +77,7 @@ logger = structlog.get_logger(__name__)
 _PAGE = 200  # coord clamps `limit` to its own cap; this is the most it serves
 _MAX_PAGES = 50  # 10k chains; a bound so a bad `truncated` can never loop forever
 _COORD_TIMEOUT = httpx.Timeout(10.0)
+_NO_SERVICE_TOKEN = "coord_service_token_unavailable"
 _PATH = "/coord/overlord/interventions"
 
 
@@ -390,6 +393,8 @@ async def post_overlord_label(
                 "message": "COORD_ADMIN_SECRET unset; operator labels unavailable.",
             },
         ) from exc
+    except CoordServiceTokenError as exc:
+        raise service_token_unavailable(exc, error=_NO_SERVICE_TOKEN) from exc
 
     url = f"{settings.COORD_URL.rstrip('/')}{_PATH}"
     # True only while a POST is in flight: the one moment a transport failure
@@ -631,6 +636,8 @@ async def list_overlord_interventions(
                 ),
             },
         ) from exc
+    except CoordServiceTokenError as exc:
+        raise service_token_unavailable(exc, error=_NO_SERVICE_TOKEN) from exc
 
     try:
         async with httpx.AsyncClient(timeout=_COORD_TIMEOUT) as client:

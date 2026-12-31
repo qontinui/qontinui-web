@@ -6760,8 +6760,9 @@ export interface paths {
          *
          *     403 ``device_credential_revoked`` while an operator's device-scoped revoke
          *     stands (a failed read → 503). 503 when the coord service bridge is
-         *     disabled (``COORD_ADMIN_SECRET`` unset). A coord 4xx propagates as the
-         *     matching client error.
+         *     disabled (``COORD_ADMIN_SECRET`` unset) or has no service token yet, 504
+         *     when coord does not answer the mint in time, 502 when it cannot be
+         *     reached. A coord 4xx propagates as the matching client error.
          */
         post: operations["api_v1_devices_device_id_machine_credential_exchange_post"];
         delete?: never;
@@ -8762,9 +8763,14 @@ export interface paths {
          *         "checks": {
          *             "database": "healthy" | "unhealthy",
          *             "redis": "healthy" | "degraded",
+         *             "coord_service_token": "healthy" | "degraded" | "disabled",
          *             "version": "0.1.0"
          *         }
          *     }
+         *
+         *     While ``coord_service_token`` is ``degraded``, ``checks`` also holds
+         *     ``coord_service_token_reason`` (``unanswered`` | ``refused``) and
+         *     ``coord_service_token_since``.
          */
         get: operations["api_v1_health_get"];
         put?: never;

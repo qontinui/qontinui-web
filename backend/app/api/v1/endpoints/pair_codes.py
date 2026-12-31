@@ -39,8 +39,11 @@ from app.schemas.pair_code import (
     PairCodeRedeemOut,
 )
 from app.services.coord_identity import get_coord_identity
-from app.services.coord_proxy import post_to_coord
-from app.services.coord_service_account import coord_service_account
+from app.services.coord_proxy import post_to_coord, service_token_unavailable
+from app.services.coord_service_account import (
+    CoordServiceTokenError,
+    coord_service_account,
+)
 from app.services.device_credential_deny import refuse_if_credential_revoked
 from app.services.device_machine_key_automint import automint_on_pairing
 
@@ -236,7 +239,10 @@ async def redeem_pair_code_endpoint(
             ),
         )
 
-    headers = await coord_service_account._headers(str(row.issued_by_user_id))  # noqa: SLF001
+    try:
+        headers = await coord_service_account._headers(str(row.issued_by_user_id))  # noqa: SLF001
+    except CoordServiceTokenError as exc:
+        raise service_token_unavailable(exc) from exc
     body: dict[str, Any] = {
         "device_id": str(payload.device_id),
         "hostname": payload.hostname,

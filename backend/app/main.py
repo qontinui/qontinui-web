@@ -657,12 +657,13 @@ async def startup_event():
     # flush can no longer drop a schedule.)
 
     # Coord service-account bridge (used by device pairing). No-op
-    # until COORD_ADMIN_SECRET is set; fail-fast when set-but-misconfig.
+    # until COORD_ADMIN_SECRET is set. Ends the start when coord refuses the
+    # secret; a coord that does not answer only delays the token.
     #
     # Skipped under tests because "no-op unless COORD_ADMIN_SECRET is set" is
     # NOT reliable here: the secret is a plain settings field, and an operator
     # box that exports it for coord work would have the test process mint a real
-    # token against coord over the network at boot (fail-fast → raises and kills
+    # token against coord over the network at boot (a refusal raises and kills
     # the whole session) and then keep a `_refresh_loop` task alive for the rest
     # of it. Device-pairing route tests build their own client and mock the mint.
     if skip_side_effects:

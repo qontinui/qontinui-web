@@ -100309,7 +100309,7 @@
     },
     "/api/v1/devices/{device_id}/machine-credential/exchange": {
       "post": {
-        "description": "Exchange a valid ``dmk_`` for a fresh device JWT \u2014 no user session.\n\nAuthenticated by the ``X-Device-Machine-Key`` header (the\n:func:`get_authenticated_device_credential` dep already rejected an\nunknown / revoked / expired key). The credential's ``device_id`` MUST\nmatch the path (anti-forgery \u2014 a key for device A cannot mint a JWT for\ndevice B => 403). On success ``last_used_at`` is bumped and the TTL slid\nforward (sliding session), then web calls coord's service-mint with its\ntrusted service token; coord resolves the device's owner/tenant itself.\n\n403 ``device_credential_revoked`` while an operator's device-scoped revoke\nstands (a failed read \u2192 503). 503 when the coord service bridge is\ndisabled (``COORD_ADMIN_SECRET`` unset). A coord 4xx propagates as the\nmatching client error.",
+        "description": "Exchange a valid ``dmk_`` for a fresh device JWT \u2014 no user session.\n\nAuthenticated by the ``X-Device-Machine-Key`` header (the\n:func:`get_authenticated_device_credential` dep already rejected an\nunknown / revoked / expired key). The credential's ``device_id`` MUST\nmatch the path (anti-forgery \u2014 a key for device A cannot mint a JWT for\ndevice B => 403). On success ``last_used_at`` is bumped and the TTL slid\nforward (sliding session), then web calls coord's service-mint with its\ntrusted service token; coord resolves the device's owner/tenant itself.\n\n403 ``device_credential_revoked`` while an operator's device-scoped revoke\nstands (a failed read \u2192 503). 503 when the coord service bridge is\ndisabled (``COORD_ADMIN_SECRET`` unset) or has no service token yet, 504\nwhen coord does not answer the mint in time, 502 when it cannot be\nreached. A coord 4xx propagates as the matching client error.",
         "operationId": "api_v1_devices_device_id_machine_credential_exchange_post",
         "parameters": [
           {
@@ -106484,7 +106484,7 @@
     },
     "/api/v1/health": {
       "get": {
-        "description": "Comprehensive health check with all dependencies.\n\nReturns 200 if healthy, 503 if any critical dependency is unhealthy.\n\nResponse format:\n{\n    \"status\": \"healthy\" | \"degraded\" | \"unhealthy\",\n    \"timestamp\": \"2025-11-21T10:30:00Z\",\n    \"checks\": {\n        \"database\": \"healthy\" | \"unhealthy\",\n        \"redis\": \"healthy\" | \"degraded\",\n        \"version\": \"0.1.0\"\n    }\n}",
+        "description": "Comprehensive health check with all dependencies.\n\nReturns 200 if healthy, 503 if any critical dependency is unhealthy.\n\nResponse format:\n{\n    \"status\": \"healthy\" | \"degraded\" | \"unhealthy\",\n    \"timestamp\": \"2025-11-21T10:30:00Z\",\n    \"checks\": {\n        \"database\": \"healthy\" | \"unhealthy\",\n        \"redis\": \"healthy\" | \"degraded\",\n        \"coord_service_token\": \"healthy\" | \"degraded\" | \"disabled\",\n        \"version\": \"0.1.0\"\n    }\n}\n\nWhile ``coord_service_token`` is ``degraded``, ``checks`` also holds\n``coord_service_token_reason`` (``unanswered`` | ``refused``) and\n``coord_service_token_since``.",
         "operationId": "api_v1_health_get",
         "responses": {
           "200": {

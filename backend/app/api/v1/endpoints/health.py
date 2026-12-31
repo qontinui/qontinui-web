@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_async_db
 from app.config.redis_config import RedisConfig
 from app.core.config import settings
+from app.services.coord_service_account import coord_service_account
 
 logger = structlog.get_logger(__name__)
 
@@ -38,9 +39,14 @@ async def health_check(db: AsyncSession = Depends(get_async_db)) -> JSONResponse
         "checks": {
             "database": "healthy" | "unhealthy",
             "redis": "healthy" | "degraded",
+            "coord_service_token": "healthy" | "degraded" | "disabled",
             "version": "0.1.0"
         }
     }
+
+    While ``coord_service_token`` is ``degraded``, ``checks`` also holds
+    ``coord_service_token_reason`` (``unanswered`` | ``refused``) and
+    ``coord_service_token_since``.
     """
     timestamp = datetime.now(UTC).isoformat()
     checks = {"version": settings.VERSION}
@@ -73,6 +79,16 @@ async def health_check(db: AsyncSession = Depends(get_async_db)) -> JSONResponse
             logger.warning("health_check_redis_failed", error=str(e))
     else:
         checks["redis"] = "disabled"
+
+    # Web's token at coord: device pairing and the operator labels need it, the
+    # rest of the API does not. Public route, so never coord's own words.
+    token = coord_service_account.token_state()
+    checks["coord_service_token"] = token.status
+    if token.reason is not None and token.since is not None:
+        checks["coord_service_token_reason"] = token.reason
+        checks["coord_service_token_since"] = token.since.isoformat()
+        if overall_status == "healthy":
+            overall_status = "degraded"
 
     response = {
         "status": overall_status,
