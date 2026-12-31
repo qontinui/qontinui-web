@@ -459,6 +459,12 @@ def _usable_coord_jwks(body: Any, *, url: str) -> dict[str, Any]:
     string among the entries, raised ``TypeError`` or ``AttributeError`` from
     the key lookup in ``verify_token``: a 500 at every caller for as long as
     the set stayed cached.
+
+    A set with no key that has a ``kid`` to look it up by is a failed fetch
+    too: coord always serves its own key, and a refresh that cached such an
+    answer would replace good keys with none and refuse every device token.
+    Beside a usable key, an entry whose ``kid`` is no string is kept, because a
+    foreign-issuer refusal names the kids that were served.
     """
     if not isinstance(body, dict) or "keys" not in body:
         served = reprlib.repr(body)[:_MAX_SERVED_TEXT_CHARS]
@@ -477,6 +483,10 @@ def _usable_coord_jwks(body: Any, *, url: str) -> dict[str, Any]:
             url=url,
             dropped=len(keys) - len(usable),
             kept=len(usable),
+        )
+    if not any(isinstance(key.get("kid"), str) and key["kid"] for key in usable):
+        raise CoordJWKSUnavailableError(
+            f"coord JWKS has no usable key: url={url} entries={len(keys)}"
         )
     return {**body, "keys": usable}
 

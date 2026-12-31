@@ -252,6 +252,30 @@ async def test_old_keys_keep_verifying_while_the_refresh_fails(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "keys", [[], [None, "x"], [{}]], ids=["empty", "no-object", "no-kid"]
+)
+async def test_a_coord_set_with_no_usable_key_keeps_the_old_keys(
+    clock: _Clock, keys: list[Any]
+) -> None:
+    private, jwk = _keypair()
+    client = _Client(jwk)
+    await _warm(client, private)
+    clock.advance(901)
+    client.jwks = {"keys": keys}
+
+    await _within(client.verify_token(_token(private)))  # starts the refresh
+    await _settle()
+    assert client.fetch_count == 2
+    claims = await _within(client.verify_token(_token(private)))
+    assert claims["iss"] == "qontinui-coord"
+
+    # Whether coord knows another kid cannot be told from that answer.
+    with pytest.raises(CoordJWKSUnavailableError, match="no usable key"):
+        await _within(client.verify_token(_unknown_kid_token()))
+
+
+@pytest.mark.asyncio
 async def test_a_due_refresh_runs_once_in_the_background(
     clock: _Clock, log: _Log
 ) -> None:

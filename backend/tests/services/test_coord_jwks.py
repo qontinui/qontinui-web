@@ -574,6 +574,8 @@ async def test_a_jwks_entry_that_is_no_object_is_dropped_and_the_rest_still_veri
     never a 500. Before, the key lookup read each entry with ``.get`` and
     raised ``AttributeError`` at the first that was not an object."""
     private, jwk = _ed25519_keypair()
+    _, other_jwk = _ed25519_keypair()
+    other_jwk["kid"] = "coord-ed25519-another"
     junk: list[Any] = [None, "coord-ed25519-v1", 7, ["coord-ed25519-v1"], True]
     token = _mint_jwt(private, _coord_claims())
 
@@ -581,7 +583,23 @@ async def test_a_jwks_entry_that_is_no_object_is_dropped_and_the_rest_still_veri
     assert claims["iss"] == "qontinui-coord"
 
     with pytest.raises(CoordTokenForeignIssuerError):
-        await _FakeClient(jwks={"keys": junk}).verify_token(token)
+        await _FakeClient(jwks={"keys": [*junk, other_jwk]}).verify_token(token)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "keys", [[], [None, "x"], [{}]], ids=["empty", "no-object", "no-kid"]
+)
+async def test_a_jwks_with_no_usable_key_is_unavailable(keys: list[Any]) -> None:
+    """coord always serves its own key, so a set without one is a failed
+    fetch. Before, it was cached, and every token was refused as foreign."""
+    private, _ = _ed25519_keypair()
+    client = _FakeClient(jwks={"keys": keys})
+
+    with pytest.raises(CoordJWKSUnavailableError, match="no usable key") as raised:
+        await client.verify_token(_mint_jwt(private, _coord_claims()))
+
+    assert f"url={client._jwks_url} entries={len(keys)}" in str(raised.value)
 
 
 @pytest.mark.asyncio
