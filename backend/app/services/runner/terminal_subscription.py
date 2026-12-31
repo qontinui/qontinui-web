@@ -12,7 +12,7 @@ decrement takes it from somebody.
 """
 
 import asyncio
-from collections.abc import Coroutine
+from collections.abc import Callable, Coroutine
 from typing import Any, Protocol
 
 import structlog
@@ -56,9 +56,17 @@ class _Runners(Protocol):
 class TerminalSubscription:
     """Counts one viewer in with :meth:`start` and out again with :meth:`stop`."""
 
-    def __init__(self, runners: _Runners, runner_id: str) -> None:
+    def __init__(
+        self,
+        runners: _Runners,
+        runner_id: str,
+        on_counted: Callable[[], Coroutine[Any, Any, None]] | None = None,
+    ) -> None:
+        """``on_counted`` runs in the background until the viewer leaves."""
         self._runners = runners
         self._runner_id = runner_id
+        self._on_counted = on_counted
+        self._follow_up: asyncio.Task[None] | None = None
         self._left = asyncio.Event()
         self._counted = False
         # The runner's socket when the subscribe went out.
@@ -86,6 +94,8 @@ class TerminalSubscription:
         itself back if it arrived.
         """
         self._left.set()
+        if self._follow_up:
+            self._follow_up.cancel()
         if self._counted:
             self._counted = False
             await asyncio.shield(_spawn(self._unsubscribe()))
@@ -116,6 +126,8 @@ class TerminalSubscription:
                 await self._unsubscribe()
             else:
                 self._counted = True
+                if self._on_counted:
+                    self._follow_up = _spawn(self._on_counted())
         return sent
 
     async def _keep_subscribing(self) -> None:

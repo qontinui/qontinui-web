@@ -56,7 +56,9 @@ class Runner:
         self.socket = socket()
 
     def received(self) -> list[str]:
-        return [call.args[0]["type"] for call in self.socket.send_json.await_args_list]
+        """What arrived, without the session list asked for a counted phone."""
+        types = [call.args[0]["type"] for call in self.socket.send_json.await_args_list]
+        return [kind for kind in types if kind != "terminal_list"]
 
     async def connect(self) -> None:
         await self.manager.register(RUNNER, self.socket, USER)

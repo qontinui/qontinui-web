@@ -447,11 +447,16 @@ class _Redis:
 
 
 class _ChatSocket:
+    application_state = WebSocketState.CONNECTED
+
     def __init__(self) -> None:
         self.sent: list[dict[str, Any]] = []
 
     async def send_json(self, payload: dict[str, Any]) -> None:
         self.sent.append(payload)
+
+    async def close(self, code: int, reason: str | None = None) -> None:
+        pass
 
 
 @pytest.mark.asyncio
