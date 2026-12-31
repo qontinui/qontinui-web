@@ -24,9 +24,11 @@ import {
   Play,
   Check,
   Eye,
+  type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { getProjectLoader } from "@/lib/project";
+import { cn } from "@/lib/utils";
 import { DeleteConfirmationDialog } from "@/components/delete-confirmation-dialog";
 import { CreateProjectDialog } from "@/components/create-project-dialog";
 import { EditableProjectName } from "@/components/editable-project-name";
@@ -175,6 +177,8 @@ export default function VisualAutomationDashboard() {
       toast.success("Project deleted");
       setDeleteDialogOpen(false);
       setProjectToDelete(null);
+      // Every page without a project in its address would open the deleted one.
+      if (contextProjectId === projectToDelete.id) setProjectId(null);
       if (selectedProjectId === projectToDelete.id) {
         router.push("/tools/visual-automation");
       }
@@ -254,39 +258,22 @@ export default function VisualAutomationDashboard() {
           {/* Quick Actions */}
           {projects.length > 0 && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
-              <Card
-                className="bg-surface-raised/50 border-border-subtle/50 hover:border-brand-primary/50 hover:shadow-[0_0_20px_var(--glow-primary)] transition-all duration-300 cursor-pointer group"
+              <ActionCard
+                icon={Plus}
+                colors="hover:border-brand-primary/50 hover:shadow-[0_0_20px_var(--glow-primary)]"
+                iconColors="bg-brand-primary/20 group-hover:bg-brand-primary/30 text-brand-primary"
+                title="New Project"
+                text="Create a new automation project"
                 onClick={() => setShowCreateDialog(true)}
-              >
-                <CardContent className="p-5 flex items-center gap-4">
-                  <div className="w-10 h-10 bg-brand-primary/20 rounded-lg flex items-center justify-center group-hover:bg-brand-primary/30 transition-colors shrink-0">
-                    <Plus className="w-5 h-5 text-brand-primary" />
-                  </div>
-                  <div>
-                    <h4 className="font-medium">New Project</h4>
-                    <p className="text-sm text-text-muted">
-                      Create a new automation project
-                    </p>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card
-                className="bg-surface-raised/50 border-border-subtle/50 hover:border-brand-secondary/50 hover:shadow-[0_0_20px_var(--glow-secondary)] transition-all duration-300 cursor-pointer group"
+              />
+              <ActionCard
+                icon={Upload}
+                colors="hover:border-brand-secondary/50 hover:shadow-[0_0_20px_var(--glow-secondary)]"
+                iconColors="bg-brand-secondary/20 group-hover:bg-brand-secondary/30 text-brand-secondary"
+                title="Import Configuration"
+                text="Upload existing automation files"
                 onClick={handleImportProject}
-              >
-                <CardContent className="p-5 flex items-center gap-4">
-                  <div className="w-10 h-10 bg-brand-secondary/20 rounded-lg flex items-center justify-center group-hover:bg-brand-secondary/30 transition-colors shrink-0">
-                    <Upload className="w-5 h-5 text-brand-secondary" />
-                  </div>
-                  <div>
-                    <h4 className="font-medium">Import Configuration</h4>
-                    <p className="text-sm text-text-muted">
-                      Upload existing automation files
-                    </p>
-                  </div>
-                </CardContent>
-              </Card>
+              />
             </div>
           )}
 
@@ -409,6 +396,7 @@ export default function VisualAutomationDashboard() {
                         <Button
                           size="sm"
                           variant="outline"
+                          aria-label={`Delete ${project.name}`}
                           onClick={(e) => {
                             e.stopPropagation();
                             handleDeleteProject(project);
@@ -447,5 +435,46 @@ export default function VisualAutomationDashboard() {
         onConfirm={handleConfirmDelete}
       />
     </div>
+  );
+}
+
+/** A card that does one thing: a button, so that the keyboard reaches it. */
+function ActionCard({
+  icon: Icon,
+  colors,
+  iconColors,
+  title,
+  text,
+  onClick,
+}: {
+  icon: LucideIcon;
+  colors: string;
+  iconColors: string;
+  title: string;
+  text: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "group flex items-center gap-4 rounded-xl border border-border-subtle/50 bg-surface-raised/50 px-5 py-11 text-left shadow-sm transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        colors
+      )}
+    >
+      <span
+        className={cn(
+          "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-colors",
+          iconColors
+        )}
+      >
+        <Icon className="w-5 h-5" />
+      </span>
+      <span>
+        <span className="block font-medium">{title}</span>{" "}
+        <span className="block text-sm text-text-muted">{text}</span>
+      </span>
+    </button>
   );
 }

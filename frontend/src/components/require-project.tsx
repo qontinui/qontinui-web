@@ -70,7 +70,10 @@ function NoProject({
 /**
  * Shows the page when a project is known: from the address, chosen before, or
  * as imported data. Otherwise it says why there is none: the projects could
- * not be read, there are none, or none is selected.
+ * not be read, or none is selected.
+ *
+ * An empty list of projects comes first. It says "No projects yet" also to a
+ * reader whose browser still knows a project, or holds imported data.
  */
 export function RequireProject({
   children,
@@ -92,7 +95,8 @@ function RequireProjectContent({
   const read = useQueryRead(useProjects());
   const activeProjectId = useActiveProjectId();
   const { states } = useAutomation();
-  // A config file can be imported without a project in the backend.
+  // A config file can be imported without a project in the backend. It opens the
+  // page while the list of projects has one, or could not be read.
   const isProjectKnown = activeProjectId !== null || states?.length > 0;
 
   /** The start of what the gate shows: its heading, or that of the page. */

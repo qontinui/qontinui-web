@@ -14,6 +14,10 @@ import { renderWithQueries } from "@/test/executionApiFixture";
 
 const network = vi.hoisted(() => ({ fetch: vi.fn() }));
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+const chosen = vi.hoisted(() => ({
+  projectId: null as string | null,
+  setProjectId: vi.fn(),
+}));
 
 vi.mock("@/services/service-factory", async () => {
   const { HttpClient } = await import("@/services/http-client");
@@ -28,8 +32,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/contexts/automation-context", () => ({
   useAutomation: () => ({
-    projectId: null,
-    setProjectId: vi.fn(),
+    ...chosen,
     setProjectName: vi.fn(),
   }),
 }));
@@ -52,7 +55,9 @@ const listIs = (answer: () => Response | Promise<Response>) =>
   network.fetch.mockImplementation(async (_url, options?: RequestInit) =>
     options?.method === "POST"
       ? Response.json(project(7), { status: 201 })
-      : answer()
+      : options?.method === "DELETE"
+        ? new Response(null, { status: 204 })
+        : answer()
   );
 const answers = (projects: unknown[]) => listIs(() => Response.json(projects));
 const refuses = (status: number) =>
@@ -76,6 +81,8 @@ function expectNoClaimAboutProjects() {
 beforeEach(() => {
   network.fetch.mockReset();
   toast.success.mockReset();
+  chosen.projectId = null;
+  chosen.setProjectId.mockReset();
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => {
@@ -168,3 +175,41 @@ it("names a missing connection, and reads the list when it is back", async () =>
 
   expect(await screen.findByText("Project 1")).toBeInTheDocument();
 });
+
+it("offers a new project and an import to the keyboard, too", async () => {
+  answers([project(1)]);
+  show();
+
+  const create = await screen.findByRole("button", {
+    name: /^New Project Create/,
+  });
+  expect(
+    screen.getByRole("button", { name: /^Import Configuration/ })
+  ).toBeInTheDocument();
+  create.focus();
+  await userEvent.keyboard("{Enter}");
+  expect(await screen.findByLabelText("Project Name")).toBeInTheDocument();
+});
+
+it.each([
+  ["project-1", 1],
+  ["project-2", 0],
+])(
+  "forgets the project that was chosen last when it is deleted (%s)",
+  async (projectId, times) => {
+    chosen.projectId = projectId;
+    answers([project(1), project(2)]);
+    show();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Delete Project 1" })
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Delete" })
+    );
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Project deleted")
+    );
+    expect(chosen.setProjectId.mock.calls).toEqual(Array(times).fill([null]));
+  }
+);
