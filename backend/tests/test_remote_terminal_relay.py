@@ -2845,8 +2845,8 @@ async def test_no_unsubscribe_without_a_published_subscribe(
     non-local target (``_drop_attachment`` -> ``_stop_listener``), and
     ``release_source`` on a socket that was attached over a dropped
     subscribe. Every other route (``_evict``, ``_reap_expired``,
-    ``runner_disconnected``, ``_listener_lost``) reaches the same
-    ``_unsubscribe_runner`` gate.
+    ``runner_disconnected``, ``_listener_lost``) ends in the same
+    ``TerminalSubscription.stop``.
     """
     # Route 1: the subscribe is dropped and the attach is refused.
     ws = _FakeWS()
