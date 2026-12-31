@@ -17,6 +17,7 @@ from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from app.core.config import settings
 from app.core.redis_pubsub import SubscriberBackoff, SubscriberHandshake
+from app.core.send_once_redis import SendOnceRedis
 
 logger = structlog.get_logger(__name__)
 
@@ -107,12 +108,13 @@ class RedisConfig:
 
         :meth:`get_client` repeats a command whose answer did not come in time,
         though Redis may have carried it out. A message to a runner must not
-        arrive twice, so here the caller gets the timeout instead.
+        arrive twice, so here the caller gets the error instead, and
+        ``RedisNotReachedError`` if the command certainly was not sent.
 
         Never call ``pubsub()`` on it: see :meth:`get_subscriber_client`.
         """
         if cls._send_once_client is None:
-            cls._send_once_client = await aioredis.from_url(
+            cls._send_once_client = await SendOnceRedis.from_url(
                 _redis_url(),
                 **_COMMON_OPTIONS,
                 max_connections=100,
