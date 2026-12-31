@@ -34,7 +34,7 @@ What is asserted, and why each one can break silently:
 
 Substrate comes from ``_alembic_harness``: an ephemeral database inside the
 test Postgres, skipped when none is reachable. A skip proves nothing — point it
-at a live instance with ``QONTINUI_TEST_PG=host:port`` / ``DATABASE_URL``.
+at a live instance with ``QONTINUI_TEST_PG=host:port``.
 """
 
 from __future__ import annotations
@@ -46,9 +46,8 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     backend_root,
-    can_connect,
     declared_parent_revision_id,
     ephemeral_database,
     run_alembic,
@@ -90,10 +89,7 @@ def test_the_pinned_parent_matches_the_revisions_down_revision() -> None:
 
 @pytest.fixture(scope="module")
 def _admin_url() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(f"no test Postgres reachable at {url}")
-    return url
+    return admin_url_or_skip()
 
 
 _ROW_COLUMNS = (

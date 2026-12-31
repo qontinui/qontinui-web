@@ -61,7 +61,10 @@ class FakeWebSocket {
   onmessage: ((event: { data: string }) => void) | null = null;
   onerror: (() => void) | null = null;
   onclose: (() => void) | null = null;
-  constructor(public url: string) {
+  constructor(
+    public url: string,
+    public protocols?: string[]
+  ) {
     FakeWebSocket.instances.push(this);
   }
   close() {
@@ -840,6 +843,13 @@ describe("useDeviceStatusStream", () => {
       expect(signal?.aborted).toBe(true);
       expect(timersBesideLiveReread()).toBe(0);
     });
+  });
+
+  it("carries the token as the subprotocol bearer, never in the URL", async () => {
+    await mount();
+    const ws = FakeWebSocket.instances.at(-1);
+    expect(ws?.protocols).toEqual(["qontinui.bearer", "token"]);
+    expect(ws?.url).toMatch(/\/device-status\/ws$/);
   });
 
   describe("the hook owns exactly one socket", () => {

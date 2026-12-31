@@ -1,4 +1,3 @@
-import React from "react";
 import type { LoopResult } from "@/lib/runner-api";
 import {
   CheckCircle2,

@@ -26,7 +26,7 @@ export function useStageActions(
         verificationSteps: [],
         agenticSteps: [],
         completionSteps: [],
-        maxIterations: sharedState.workflow.maxIterations ?? 10,
+        maxIterations: sharedState.workflow.maxIterations,
         ...DEFAULT_STAGE_FLAGS,
       };
       dispatch({ type: "ADD_STAGE", stage: newStage });
@@ -82,6 +82,9 @@ export function useStageActions(
 
   const disableStages = useCallback(() => {
     dispatch({ type: "DISABLE_STAGES" });
+    // The action leaves `stages` undefined. JSON drops that, so the server would keep
+    // the stored stages.
+    dispatch({ type: "UPDATE_WORKFLOW", updates: { stages: [] } });
   }, [dispatch]);
 
   return {

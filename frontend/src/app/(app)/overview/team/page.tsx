@@ -29,15 +29,17 @@ import {
 } from "@/components/overview/money";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCanEdit } from "@/components/overview/editing/permissions";
-import { useTenant } from "@/contexts/tenant-context";
+import { useOverviewHref } from "@/components/overview/view-context";
 import { useEstimate } from "../_hooks/useEstimate";
+import { useOverviewProject } from "../_hooks/useOverviewProject";
 import { SourceDocumentLine } from "../_components/SourceDocumentLine";
 import type { EstimateRollup } from "../_lib/estimate-api";
 import { EffortByRole } from "./_components/EffortByRole";
 import { FteMatrix } from "./_components/FteMatrix";
 import { RolesTable } from "./_components/RolesTable";
 
-const EDITOR_ROUTE = "/overview/team/edit";
+/** The estimate editor, below wherever the overview is mounted. */
+const EDITOR_PATH = "/team/edit";
 
 function TableSkeleton() {
   return (
@@ -243,6 +245,7 @@ function TeamBody({
 }
 
 function NoEstimate({ canEdit }: { canEdit: boolean }) {
+  const editorHref = useOverviewHref(EDITOR_PATH);
   return (
     <section
       className="max-w-[38rem]"
@@ -258,7 +261,7 @@ function NoEstimate({ canEdit }: { canEdit: boolean }) {
       </p>
       {canEdit ? (
         <Link
-          href={EDITOR_ROUTE}
+          href={editorHref}
           className="mt-5 inline-flex min-h-9 items-center rounded-md bg-primary px-3.5 text-sm text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           data-ui-bridge-id="overview.team.no-estimate.create"
         >
@@ -278,21 +281,15 @@ export default function TeamPage() {
   // across every project the viewer belongs to, and promised edits here that
   // the server then refused (plan 2026-09-20-overview-authoring-layer §4a).
   const canEdit = useCanEdit("estimates");
-  const {
-    activeTenantId,
-    loading: tenantsLoading,
-    error: tenantsError,
-  } = useTenant();
-  const { data } = useEstimate(
-    activeTenantId,
-    tenantsLoading || tenantsError !== null
-  );
+  const editorHref = useOverviewHref(EDITOR_PATH);
+  const { projectId, hold, tenantsError, unresolved } = useOverviewProject();
+  const { data } = useEstimate(projectId, hold);
 
   if (tenantsError) {
     return (
       <div className="max-w-[42rem]" data-ui-bridge-id="overview.team">
         <LoadFailure
-          what="the list of projects"
+          what={unresolved}
           message={tenantsError}
           uiBridgeId="overview.team.tenants.error"
         />
@@ -334,7 +331,7 @@ export default function TeamPage() {
           {canEdit && data.estimate && (
             <div className="mb-8 flex justify-end">
               <Link
-                href={EDITOR_ROUTE}
+                href={editorHref}
                 className="inline-flex min-h-9 items-center rounded-md border border-border px-3.5 text-sm text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 data-ui-bridge-id="overview.team.edit-link"
               >

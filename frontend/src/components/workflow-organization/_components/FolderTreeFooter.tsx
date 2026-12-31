@@ -4,7 +4,6 @@
  * Breadcrumb display showing the currently selected folder path.
  */
 
-import React from "react";
 import { WorkflowFolder } from "../types";
 
 export interface FolderTreeFooterProps {

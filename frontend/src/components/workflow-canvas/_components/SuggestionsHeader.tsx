@@ -2,7 +2,6 @@
  * SuggestionsHeader - Displays issue count badges and bulk action buttons.
  */
 
-import React from "react";
 import type { IssueCounts } from "./LayoutSuggestionsTypes";
 
 interface SuggestionsHeaderProps {

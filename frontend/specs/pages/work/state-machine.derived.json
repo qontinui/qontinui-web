@@ -1,0 +1,168 @@
+{
+  "version": "1.0",
+  "id": "work",
+  "name": "Work (/work)",
+  "description": "Public page: two products the factory built, with the record of how one of them was made. It was the landing page's body until plan 2026-12-25-the-landing-page-shows-the-customer-experience-as-a-film made `/` the customer's experience. Element ids are the page's own stable data-ui-bridge-id values, not SDK auto-ids, so copy changes do not break the spec. Read-only; structural only.",
+  "provenance": {
+    "source": "ai-generated",
+    "appId": "qontinui-web"
+  },
+  "metadata": {
+    "tags": [
+      "marketing",
+      "public"
+    ],
+    "requiresUnauthenticated": true,
+    "expectedConsoleErrors": [
+      "getCurrentUser failed: 401"
+    ]
+  },
+  "states": [
+    {
+      "id": "work-hero",
+      "name": "Hero",
+      "description": "What the page shows, and the way to start a project.",
+      "assertions": [
+        {
+          "id": "work-hero-elem-0",
+          "description": "The H1 is present.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "work-title",
+              "role": "heading"
+            },
+            "label": "Work headline"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "work-hero-elem-1",
+          "description": "The 'Start a project' call to action is present.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "work-start-project"
+            },
+            "label": "Call to action"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "id": "work-evidence",
+      "name": "Production tape",
+      "description": "The record of one product being built, hour by hour.",
+      "assertions": [
+        {
+          "id": "work-evidence-elem-0",
+          "description": "The production tape chart is present.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "landing-production-tape"
+            },
+            "label": "Production tape"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "id": "work-sections",
+      "name": "Products, method and contact",
+      "description": "The two product spreads, the method and the contact section.",
+      "assertions": [
+        {
+          "id": "work-sections-elem-0",
+          "description": "Portofino's section heading is present.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "landing-portofino-title",
+              "role": "heading"
+            },
+            "label": "Portofino heading"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "work-sections-elem-1",
+          "description": "The B2B portal's section heading is present.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "landing-b2b-title",
+              "role": "heading"
+            },
+            "label": "B2B portal heading"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "work-sections-elem-2",
+          "description": "The method section heading is present.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "landing-method-title",
+              "role": "heading"
+            },
+            "label": "Method heading"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "work-sections-elem-3",
+          "description": "The contact section heading is present.",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "landing-contact-title",
+              "role": "heading"
+            },
+            "label": "Contact heading"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        }
+      ]
+    }
+  ],
+  "transitions": []
+}

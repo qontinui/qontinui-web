@@ -50,12 +50,7 @@ from app.api.deps import (
     get_audit_actor_user,
 )
 from app.api.strict_query import StrictQueryRoute
-from app.api.v1.endpoints.plan_library import (
-    _actor,
-    _CoordProbe,
-    _resolve_org_id,
-    _soft_tenant_id,
-)
+from app.api.v1.endpoints.plan_library import _resolve_org_id, _soft_tenant_id
 from app.crud import work_artifact as crud
 from app.crud import work_artifact_followups as followups_crud
 from app.models.user import User
@@ -68,6 +63,8 @@ from app.schemas.plan_library_followups import (
     FollowupResolutionRequest,
     FollowupWriteResponse,
 )
+from app.services.plan_library.coord_probe import _CoordProbe
+from app.services.plan_library.presenters import _actor
 from app.services.plan_library_followup_view import followup_match, open_followup
 
 logger = structlog.get_logger(__name__)
@@ -186,7 +183,8 @@ async def replace_followup_anchors(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail={"error": exc.code, "message": str(exc)},
         ) from exc
-    except followups_crud.FollowupTransitionInvalid as exc:  # pragma: no cover
+    except followups_crud.FollowupTransitionInvalid as exc:
+        # Corrected to another relation between the route's check and the lock.
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         ) from exc

@@ -219,7 +219,7 @@ describe("usePromptExecution — relay tab not connected is NOT a consent error"
     expect(result.current.state.error?.kind).not.toBe("not-consented");
     expect(result.current.state.error?.message).toMatch(/consent is granted/i);
     expect(dispatchStepMock).not.toHaveBeenCalled();
-  }, 15000);
+  });
 
   it("proceeds once the tab registers after a brief lag (does not error)", async () => {
     // The registration race: first resolve reports no tab, a later one finds

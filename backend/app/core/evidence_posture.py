@@ -109,8 +109,9 @@ SPEC_FRONT_END_PLAN: Final = "2026-10-09-spec-front-end-of-the-software-factory"
 JUNK_ROW_PLAN: Final = (
     "2026-09-12-plan-library-has-no-delete-so-a-junk-row-is-permanent"
 )
-#: Owns the plan-library edge retract/correct verbs (qontinui-web #1459).
-EDGE_CORRECTION_PLAN: Final = (
+#: Owns the plan-library edge RETRACT verb (its Phase 5); the correct verb is
+#: ``PUT /plan-library/edges/{edge_id}``.
+EDGE_RETRACTION_PLAN: Final = (
     "2026-09-20-a-recorded-delivery-scope-is-permanent-so-a-mis-declared-"
     "phase-is-uncorrectable"
 )
@@ -205,6 +206,8 @@ STORES: Final[dict[str, Store]] = {
         states=("never_held", "held", "released"),
         terminal=("held", "released"),
     ),
+    # A plan-library provenance edge. Nothing automatic moves it.
+    "plan_library_edges": Store(states=("live",), terminal=("live",)),
     # A plan-library follow-up's closure state (plan
     # 2026-10-10-small-followups-are-recorded-but-nothing-burns-them-down D1).
     # ``open`` and ``fixing`` are not terminal: the reconcile moves ``fixing``
@@ -233,10 +236,10 @@ STORES: Final[dict[str, Store]] = {
         states=("pending", "labelled"),
         terminal=("pending", "labelled"),
     ),
-    # An overview record (a page, an estimate, a milestone, a file, a phase's
-    # progress). Nothing automatic moves either state: a live record rests
-    # until somebody edits it, and a deleted one is gone from its table, with
-    # its last full read shape kept in ``overview.change_log.before``.
+    # An overview record (a page, an estimate, a file). Nothing automatic
+    # moves either state: a live record rests until somebody edits it, and a
+    # deleted one is gone from its table, with its last full read shape kept
+    # in ``overview.change_log.before``.
     "overview_records": Store(
         states=("live", "deleted"),
         terminal=("live", "deleted"),
@@ -344,8 +347,11 @@ _FOLLOWUP_RESOLUTION_VERB = Verb(
     verb=_FOLLOWUP_RESOLUTION,
     admits=("open", "fixing", "fixed", "already_fixed", "dismissed"),
 )
+#: An edge's claim (relation, target, note) is corrected in place, the replaced
+#: claim kept on the row (``corrected_replaced``).
+_EDGE = f"{_V1}/plan-library/edges/{{edge_id}}"
+_EDGE_CORRECT_VERB = Verb(verb=f"PUT {_EDGE}", admits=("live",))
 _MEMORY_DELETE = f"DELETE {_V1}/memory/records/{{memory_id}}"
-_TESTING = f"{_V1}/testing/runs"
 _IMAGE_ASSETS = f"{_V1}/image-assets"
 _SLOT_CANDIDATES = f"{_IMAGE_ASSETS}/slot-candidates"
 _TASTE_PAIRS = f"{_V1}/taste/pairs"
@@ -363,6 +369,32 @@ OVERVIEW_REPORTS_PLAN: Final = (
 
 
 _DESIGN_REFS = f"{_V1}/design-refs"
+#: Owns the capture-job correction gap below (a finished job has no door back).
+DESIGN_SURFACE_PLAN: Final = (
+    "2026-11-19-design-surface-defects-and-stale-records-found-by-the-design-loop-study"
+)
+#: A job that is still open (proposed, queued, running) is corrected by an
+#: operator's PATCH: approve or reject a proposal, cancel a queued or running
+#: job. PATCH does NOT move a done or failed job.
+_CAPTURE_JOB_OPEN_FIX: Final = Verb(
+    verb=f"PATCH {_DESIGN_REFS}/capture-jobs/{{job_id}}",
+    admits=("proposed", "queued", "running"),
+)
+#: A wrongly failed job is re-queued by an operator's retry.
+_CAPTURE_JOB_FAILED_FIX: Final = Verb(
+    verb=f"POST {_DESIGN_REFS}/capture-jobs/{{job_id}}/retry",
+    admits=("failed",),
+)
+#: A job that ended done, cancelled or rejected has no door back; submitting a
+#: new job for the URL is the only recourse.
+_CAPTURE_JOB_END_GAP: Final = Gap(
+    tracked_by=DESIGN_SURFACE_PLAN,
+    what=(
+        "a capture job wrongly completed done, or wrongly cancelled or "
+        "rejected, cannot be reopened; only a new job for the same URL "
+        "replaces it"
+    ),
+)
 _DR_REVIEW_STATES: Final = ("pending", "approved", "rejected")
 _DR_TAKEDOWN = Verb(verb=f"POST {_DESIGN_REFS}/takedown", admits=_DR_REVIEW_STATES)
 _DR_RETIRE = Verb(
@@ -483,32 +515,42 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
             ),
         ),
     ),
+    # A wrong relation, target or note is corrected in place; an edge that
+    # should not exist at all still has no verb, and neither has a follow-up
+    # whose own facts tie it to that relation (retract and re-post is the fix).
     ("POST", f"{_V1}/plan-library/{{artifact_id}}/edges"): Evidence(
         closed_fields=("relation", "size_class"),
-        correction=Gap(
-            tracked_by=EDGE_CORRECTION_PLAN,
-            what=(
-                "a recorded provenance edge (e.g. a wrong relation — "
-                "'supersedes' where 'spawned_followup' or 'depends_on' was "
-                "meant) cannot be retracted or corrected on main; the "
-                "PUT/DELETE /plan-library/edges/{edge_id} verbs are "
-                "qontinui-web #1459. Read GET /plan-library/vocabulary BEFORE "
-                "writing"
+        store="plan_library_edges",
+        correction=_EDGE_CORRECT_VERB,
+        aspects=(
+            (
+                "an edge that should not exist, or a follow-up of the wrong relation",
+                Gap(
+                    tracked_by=EDGE_RETRACTION_PLAN,
+                    what=(
+                        "a provenance edge that should never have been recorded "
+                        "cannot be retracted, and a spawned_followup carrying "
+                        "anchors, a size class or a closure cannot be corrected "
+                        "to another relation. Read GET /plan-library/vocabulary BEFORE "
+                        "writing"
+                    ),
+                ),
             ),
         ),
     ),
-    ("PATCH", f"{_V1}/plan-library/edges/{{edge_id}}"): Evidence(
+    # Re-claiming for a different artifact stays a 409 here (silently
+    # re-pointing would erase the first claim); the PUT corrects a wrong claim
+    # and records the one it replaced.
+    ("PATCH", _EDGE): Evidence(
         closed_fields=(),
-        correction=Gap(
-            tracked_by=EDGE_CORRECTION_PLAN,
-            what=(
-                "a claim on an open spawned_followup: re-claiming to a "
-                "different artifact is a 409 by design (silently re-pointing "
-                "would erase the first claim), and no verb retracts a wrong "
-                "claim on main; the edge correct/retract verbs are "
-                "qontinui-web #1459"
-            ),
-        ),
+        store="plan_library_edges",
+        correction=_EDGE_CORRECT_VERB,
+    ),
+    # A wrong correction is corrected by another; each keeps the one before it.
+    ("PUT", _EDGE): Evidence(
+        closed_fields=("relation",),
+        store="plan_library_edges",
+        correction=_EDGE_CORRECT_VERB,
     ),
     ("PUT", f"{_V1}/plan-library/edges/{{edge_id}}/anchors"): Evidence(
         closed_fields=("size_class", "size_class_source"),
@@ -802,106 +844,6 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
             ),
         ),
     ),
-    # ── testing (runner → backend reports; ``get_runner_user``) ──────────
-    ("POST", _TESTING): Evidence(
-        closed_fields=(),
-        correction=Gap(
-            tracked_by=EVIDENCE_POSTURE_PLAN,
-            what=(
-                "a mis-created test run: its project, name, description and "
-                "workflow/configuration metadata are fixed at creation — PUT "
-                "…/complete finalizes status, completed_at, error_summary and "
-                "metrics — and no "
-                "device-reachable verb deletes or re-describes a run"
-            ),
-        ),
-    ),
-    ("POST", f"{_TESTING}/{{run_id}}/transitions"): Evidence(
-        closed_fields=(),
-        # ``_process_transition`` looks a row up by (test_run_id,
-        # sequence_number) and UPDATES it in place — not an append-only log.
-        correction=SupersedeArg(
-            property="transitions[].sequence_number",
-            how=(
-                "re-posting a transition with the same sequence_number "
-                "overwrites its status, started_at, completed_at, duration, "
-                "error_type, error_message, from_state/to_state and metadata "
-                "in place. It does NOT rewrite transition_name, the derived "
-                "transition_id, action_count or retry_count (set on first "
-                "write only). And every post adds its batch size to the run's "
-                "total_transitions and its per-outcome counts to "
-                "successful/failed_transitions, so a correcting "
-                "re-post double-counts them. Nothing resets all three by "
-                "itself: PUT …/coverage resets only total_transitions (from "
-                "total_transitions_executed); PUT …/complete resets "
-                "total/successful/failed only for the keys final_metrics "
-                "carries (total_transitions_executed / successful_transitions "
-                "/ failed_transitions) — send all three"
-            ),
-        ),
-        unserved_closed_fields=(
-            # Plain ``str`` checked by ``field_validator`` lists.
-            ("transitions[].error_type", EVIDENCE_POSTURE_PLAN),
-            ("transitions[].status", EVIDENCE_POSTURE_PLAN),
-        ),
-    ),
-    ("POST", f"{_TESTING}/{{run_id}}/deficiencies"): Evidence(
-        closed_fields=(),
-        correction=Gap(
-            tracked_by=EVIDENCE_POSTURE_PLAN,
-            what=(
-                "a reported deficiency (severity, type, title, linked "
-                "transition) cannot be changed or withdrawn by a device; "
-                "PATCH /testing/deficiencies/{id} is operator-only"
-            ),
-        ),
-        unserved_closed_fields=(
-            ("deficiencies[].deficiency_type", EVIDENCE_POSTURE_PLAN),
-            ("deficiencies[].severity", EVIDENCE_POSTURE_PLAN),
-        ),
-    ),
-    ("PUT", f"{_TESTING}/{{run_id}}/coverage"): Evidence(
-        closed_fields=(),
-        correction=SupersedeArg(
-            property="run_id",
-            how=(
-                "a re-PUT replaces the run's coverage metrics and coverage "
-                "maps wholesale, and also overwrites total_transitions, "
-                "unique_paths_found and unique_states_visited"
-            ),
-        ),
-    ),
-    ("PUT", f"{_TESTING}/{{run_id}}/complete"): Evidence(
-        closed_fields=(),
-        correction=SupersedeArg(
-            property="run_id",
-            how=(
-                "a re-PUT overwrites status and completed_at, and replaces "
-                "configuration_snapshot.final_metrics and error_summary "
-                "unconditionally; the run's counters and coverage fields "
-                "(total/successful/failed transitions, coverage_percentage, "
-                "deficiencies_found) are overwritten only for the keys "
-                "final_metrics carries, otherwise kept. Nothing refuses a "
-                "second completion"
-            ),
-        ),
-        unserved_closed_fields=(("status", EVIDENCE_POSTURE_PLAN),),
-    ),
-    ("POST", f"{_TESTING}/{{run_id}}/screenshots"): Evidence(
-        closed_fields=(),
-        correction=Gap(
-            tracked_by=EVIDENCE_POSTURE_PLAN,
-            what=(
-                "an uploaded screenshot and its metadata (the transition and "
-                "state it evidences, its type) cannot be deleted or "
-                "re-attached by a device"
-            ),
-        ),
-        unserved_closed_fields=(("screenshot_type", EVIDENCE_POSTURE_PLAN),),
-        # A multipart route: ``metadata`` arrives as a JSON string Form field
-        # and is parsed into this model by hand.
-        body_model="app.schemas.testing:ScreenshotMetadata",
-    ),
     # ── devices / events / audit ────────────────────────────────────────
     ("POST", f"{_V1}/devices/{{device_id}}/machine-credential/self-mint"): Ephemeral(
         "issues the calling device a fresh dmk_ machine credential; it asserts "
@@ -1043,25 +985,13 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
         deletion=Gap(
             tracked_by=EVIDENCE_POSTURE_PLAN,
             what=(
-                "a wrongly deleted estimate's recorded progress and ids. The "
-                "change log keeps the whole graph, so a re-create restores the "
-                "plan, but its phases get new ids: the phase_progress recorded "
-                "against the old ones and the milestones it detached do not "
-                "come back"
+                "a wrongly deleted estimate's ids, and what earlier typed "
+                "progress left stored against its phases. The change log keeps "
+                "the plan's whole graph, so a re-create restores the plan, but "
+                "its phases get new ids: the old rows' progress columns go "
+                "with them, in no log, and a stored milestone that named one "
+                "stays untied"
             ),
-        ),
-    ),
-    **_overview_record_rows(
-        f"{_OVERVIEW}/milestones",
-        create=("kind", "status"),
-        update=("kind", "status"),
-        deletion=None,
-    ),
-    ("PATCH", f"{_OVERVIEW}/phase-progress/{{record_id}}"): Evidence(
-        closed_fields=("gate_status",),
-        store="overview_records",
-        correction=Verb(
-            verb=f"PATCH {_OVERVIEW}/phase-progress/{{record_id}}", admits=("live",)
         ),
     ),
     ("POST", f"{_OVERVIEW}/files"): Evidence(
@@ -1197,6 +1127,38 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
         "through this door; the write itself is coord's, proxied, and outside "
         "this table's scope"
     ),
+    ("POST", "/api/v1/operations/plans/{slug}/phase-attestations"): Read(
+        "a person's door: gated by require_coord_tenant_admin, which needs a "
+        "signed-in web operator with the admin role in the effective tenant; "
+        "the one device-admitting dependency is the optional audit-actor "
+        "lookup that only labels by_actor, so a device mutates nothing "
+        "through this door; the write itself is coord's, proxied, and outside "
+        "this table's scope"
+    ),
+    ("DELETE", "/api/v1/operations/plans/{slug}/phase-attestations"): Read(
+        "a person's door: gated by require_coord_tenant_admin, which needs a "
+        "signed-in web operator with the admin role in the effective tenant; "
+        "the one device-admitting dependency is the optional audit-actor "
+        "lookup that only labels by_actor, so a device mutates nothing "
+        "through this door; the write itself is coord's, proxied, and outside "
+        "this table's scope"
+    ),
+    ("POST", "/api/v1/operations/plans/{slug}/citations"): Read(
+        "a person's door: gated by require_coord_tenant_admin, which needs a "
+        "signed-in web operator with the admin role in the effective tenant; "
+        "the one device-admitting dependency is the optional audit-actor "
+        "lookup that only labels by_actor, so a device mutates nothing "
+        "through this door; the write itself is coord's, proxied, and outside "
+        "this table's scope"
+    ),
+    ("DELETE", "/api/v1/operations/plans/{slug}/citations"): Read(
+        "a person's door: gated by require_coord_tenant_admin, which needs a "
+        "signed-in web operator with the admin role in the effective tenant; "
+        "the one device-admitting dependency is the optional audit-actor "
+        "lookup that only labels by_actor, so a device mutates nothing "
+        "through this door; the write itself is coord's, proxied, and outside "
+        "this table's scope"
+    ),
     # ── design reference library (``get_memory_tenant``) ─────────────────
     **_design_refs_record_rows(
         "sites",
@@ -1274,40 +1236,48 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
         ),
     ),
     ("POST", f"{_DESIGN_REFS}/capture-jobs"): Evidence(
-        closed_fields=("scope_kind", "source"),
+        closed_fields=("scope_kind", "source", "browser"),
         store="design_refs_capture_jobs",
-        correction=Verb(
-            verb=f"PATCH {_DESIGN_REFS}/capture-jobs/{{job_id}}",
-            admits=(
-                "proposed",
-                "rejected",
-                "queued",
-                "running",
-                "done",
-                "failed",
-                "cancelled",
-            ),
+        correction=_CAPTURE_JOB_OPEN_FIX,
+        aspects=(
+            ("a job that later failed", _CAPTURE_JOB_FAILED_FIX),
+            ("a job that ended done, cancelled or rejected", _CAPTURE_JOB_END_GAP),
+        ),
+    ),
+    ("POST", f"{_DESIGN_REFS}/capture-jobs/batch"): Evidence(
+        closed_fields=("scope_kind", "source", "browser"),
+        store="design_refs_capture_jobs",
+        correction=_CAPTURE_JOB_OPEN_FIX,
+        aspects=(
+            ("a job that later failed", _CAPTURE_JOB_FAILED_FIX),
+            ("a job that ended done, cancelled or rejected", _CAPTURE_JOB_END_GAP),
         ),
     ),
     ("PATCH", f"{_DESIGN_REFS}/capture-jobs/{{job_id}}"): Evidence(
         closed_fields=("derived_tier", "state"),
         store="design_refs_capture_jobs",
-        correction=Verb(
-            verb=f"PATCH {_DESIGN_REFS}/capture-jobs/{{job_id}}",
-            admits=(
-                "proposed",
-                "rejected",
-                "queued",
-                "running",
-                "done",
-                "failed",
-                "cancelled",
-            ),
+        correction=_CAPTURE_JOB_OPEN_FIX,
+        aspects=(("a move to cancelled or rejected", _CAPTURE_JOB_END_GAP),),
+    ),
+    ("POST", f"{_DESIGN_REFS}/capture-jobs/{{job_id}}/complete"): Evidence(
+        closed_fields=("outcome",),
+        store="design_refs_capture_jobs",
+        correction=_CAPTURE_JOB_FAILED_FIX,
+        aspects=(("an outcome of done", _CAPTURE_JOB_END_GAP),),
+    ),
+    ("POST", f"{_DESIGN_REFS}/capture-jobs/{{job_id}}/retry"): Evidence(
+        closed_fields=("browser",),
+        store="design_refs_capture_jobs",
+        correction=_CAPTURE_JOB_OPEN_FIX,
+        aspects=(
+            ("a job that ended done, cancelled or rejected", _CAPTURE_JOB_END_GAP),
         ),
     ),
     ("POST", f"{_DESIGN_REFS}/capture-jobs/claim"): Ephemeral(
         "leases the oldest queued capture job to this worker — a lease that "
-        "lapses and is re-claimed, asserting nothing a later reader relies on"
+        "lapses and is re-claimed, asserting nothing a later reader relies on. "
+        "A job the do-not-capture list covers is cancelled instead (terminal): "
+        "that restates the operator's takedown, which is the recorded assertion"
     ),
     ("POST", f"{_DESIGN_REFS}/uploads"): Read(
         "computes a blob's content-addressed key and an upload ticket; it "
@@ -1478,7 +1448,6 @@ def device_jwt_admitting_dependencies() -> frozenset[Callable[..., Any]]:
     from app.api import deps
     from app.api.v1.endpoints.design_refs import get_source_reader
     from app.api.v1.endpoints.memory import get_memory_tenant
-    from app.api.v1.endpoints.testing.deps import get_runner_user
     from app.overview.permissions import get_overview_principal
 
     return frozenset(
@@ -1486,6 +1455,7 @@ def device_jwt_admitting_dependencies() -> frozenset[Callable[..., Any]]:
             deps.get_authenticated_device,
             deps.get_authenticated_device_user,
             deps.get_audit_actor_principal,
+            deps.get_audit_actor_context,
             deps.get_audit_actor_user,
             deps.get_audit_actor_user_id,
             deps.get_audit_actor_user_optional,
@@ -1494,7 +1464,6 @@ def device_jwt_admitting_dependencies() -> frozenset[Callable[..., Any]]:
             get_memory_tenant,
             get_overview_principal,
             get_source_reader,
-            get_runner_user,
         }
     )
 

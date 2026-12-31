@@ -132,11 +132,14 @@ class User(Base):
     storage_usages = relationship(
         "StorageUsage", back_populates="user", cascade="all, delete-orphan"
     )
+    # The audit trail outlives the user: the database clears ``user_id``
+    # (ON DELETE SET NULL). A delete cascade here would erase it, including the
+    # row recording an admin's deletion of their own account.
     audit_logs = relationship(
         "AuditLog",
         back_populates="user",
         foreign_keys="AuditLog.user_id",
-        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     # Subscription model was carved out to qontinui-cloud-control in
     # 03b28e0e ("Step 3b: carve cloud-control out of qontinui-web") but
@@ -158,22 +161,20 @@ class User(Base):
         "DeviceConnection", back_populates="user", cascade="all, delete-orphan"
     )
     devices = relationship("Device", back_populates="user", passive_deletes=True)
+    # A project's history outlives whoever wrote it: the database clears the
+    # author (ON DELETE SET NULL). A delete cascade here would remove restore
+    # points from other people's projects.
     project_versions = relationship(
-        "ProjectVersion", back_populates="created_by_user", cascade="all, delete-orphan"
+        "ProjectVersion", back_populates="created_by_user", passive_deletes=True
     )
     edit_commands = relationship(
-        "EditCommand", back_populates="user", cascade="all, delete-orphan"
+        "EditCommand", back_populates="user", passive_deletes=True
     )
     packages = relationship(
         "CodePackage", foreign_keys="CodePackage.author_id", back_populates="author"
     )
     capture_sessions = relationship(
         "CaptureSession", back_populates="user", cascade="all, delete-orphan"
-    )
-    assigned_deficiencies = relationship(
-        "TestDeficiency",
-        back_populates="assigned_to",
-        foreign_keys="TestDeficiency.assigned_to_user_id",
     )
     workflow_events = relationship(
         "WorkflowEvent", back_populates="user", cascade="all, delete-orphan"
@@ -212,13 +213,11 @@ class User(Base):
         back_populates="assigned_to",
         foreign_keys="ExecutionIssue.assigned_to_user_id",
     )
+    # Detached by the database, as on ``Project.task_runs``.
     task_runs = relationship(
         "TaskRun",
         back_populates="created_by",
-    )
-    verification_tests = relationship(
-        "VerificationTest",
-        back_populates="created_by",
+        passive_deletes=True,
     )
     render_logs = relationship(
         "RenderLog",

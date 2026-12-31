@@ -229,13 +229,6 @@ class ExecutionRun(Base):
         lazy="select",
     )
 
-    test_results = relationship(
-        "TestResult",
-        back_populates="execution_run",
-        cascade="all, delete-orphan",
-        lazy="select",
-    )
-
     feedback_scores = relationship(
         "FeedbackScore",
         back_populates="run",

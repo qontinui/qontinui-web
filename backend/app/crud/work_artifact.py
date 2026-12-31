@@ -25,6 +25,13 @@ an accepted POST used to drop a corrected ``status`` on the floor whenever the
 body was already stored). When the digest differs, the head row is updated and
 a snapshot is appended in the SAME transaction.
 
+Of the metadata listed above, ``intent_refs`` alone is written only when the
+caller ASSERTED it: ``None`` means "this write says nothing about citations"
+and keeps the stored list, on both arms; ``[]`` clears it. No scanner derives
+that field, so an absent key there says nothing. The rest of that list stays
+full-replace, omitted or not. Tenancy is not in it: that comes from the
+credential, and :func:`_settle_tenant` decides what a write may move.
+
 Terminal-status contract
 ------------------------
 ``status`` is opaque free-form text. The single "done" reading is
@@ -63,7 +70,7 @@ import hashlib
 import re
 import typing
 from collections.abc import Awaitable, Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID, uuid5
@@ -93,13 +100,14 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, load_only
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.bounded_read import KeysetPosition, SortKey
 from app.crud.work_artifact_followup_identity import (
     _lock_followup_identity,
     _refuse_other_owner,
-    _violated_constraint,
 )
+from app.db.driver_errors import violated_constraint
 from app.models.work_artifact import (
     NIL_ORGANIZATION_ID,
     NOTE_TRIM_CHARS,
@@ -614,6 +622,8 @@ def _apply_filters(
     intent_ref: str | None = None,
     slug: str | None = None,
     spec_ref: str | None = None,
+    tenant_id: UUID | None = None,
+    tenant_source: str | None = None,
 ) -> Select:
     """Apply the shared list/count filters to a statement.
 
@@ -674,6 +684,26 @@ def _apply_filters(
         # Exact; ``uq_work_artifacts_spec_ref`` makes it at most one row per
         # organization scope.
         stmt = stmt.where(WorkArtifact.spec_ref == spec_ref)
+    if tenant_id is not None:
+        # Which COORD TENANT the row belongs to — a different axis from
+        # ``org_id`` above, which is access scope and is ALWAYS applied. This
+        # narrows WITHIN the caller's organization; it never widens it.
+        stmt = stmt.where(WorkArtifact.tenant_id == tenant_id)
+    if tenant_source is not None:
+        # The separate door for the rows a ``tenant_id`` filter cannot name.
+        # A ``tenant_id=None`` ARGUMENT means "no tenant filter", never "the
+        # NULL tenant" — collapsing the two would make an absent filter
+        # indistinguishable from a filter for absence — so
+        # ``tenant_source="unknown"`` is how a caller asks for the
+        # unattributed population.
+        #
+        # By CONVENTION the two write sites pair ``unknown`` with a NULL
+        # ``tenant_id``, so today that filter selects exactly the null-tenant
+        # rows. It is a convention and not an invariant: no CHECK links the
+        # columns, and a direct SQL fix-up or a future ``derived_*`` writer
+        # could break the pairing. Do not read this filter as a guarantee
+        # about ``tenant_id``; it is a filter on ``tenant_source``.
+        stmt = stmt.where(WorkArtifact.tenant_source == tenant_source)
     return stmt
 
 
@@ -691,6 +721,8 @@ async def list_artifacts(
     slug: str | None = None,
     spec_ref: str | None = None,
     after: KeysetPosition | None = None,
+    tenant_id: UUID | None = None,
+    tenant_source: str | None = None,
     limit: int = 50,
 ) -> tuple[list[WorkArtifact], int]:
     """A filtered page of artifacts, newest-CAPTURED first, plus the exact
@@ -721,6 +753,8 @@ async def list_artifacts(
         intent_ref=intent_ref,
         slug=slug,
         spec_ref=spec_ref,
+        tenant_id=tenant_id,
+        tenant_source=tenant_source,
     )
 
     count_stmt = _apply_filters(
@@ -735,6 +769,8 @@ async def list_artifacts(
         intent_ref=intent_ref,
         slug=slug,
         spec_ref=spec_ref,
+        tenant_id=tenant_id,
+        tenant_source=tenant_source,
     )
     if after is not None:
         # The row comparison IS the sort: ``(created_at, id) < (k, i)`` under
@@ -905,9 +941,28 @@ def resolve_scan_target(
 async def list_versions(
     db: AsyncSession, artifact_id: UUID
 ) -> list[WorkArtifactVersion]:
-    """Every snapshot of an artifact, oldest first."""
+    """Every snapshot of an artifact, oldest first, WITHOUT its body.
+
+    Metadata only: a long-lived plan has well over a hundred snapshots, and
+    loading every body could let a few parallel detail reads exhaust the
+    web process's memory. ``raiseload=True`` makes a later ``.body`` read on these
+    rows raise instead of lazy-loading it back one row at a time.
+    :func:`get_version` returns one snapshot with its body.
+    """
     stmt = (
         select(WorkArtifactVersion)
+        .options(
+            load_only(
+                WorkArtifactVersion.id,
+                WorkArtifactVersion.document_id,
+                WorkArtifactVersion.version_number,
+                WorkArtifactVersion.content_sha256,
+                WorkArtifactVersion.change_description,
+                WorkArtifactVersion.created_by,
+                WorkArtifactVersion.created_at,
+                raiseload=True,
+            )
+        )
         .where(WorkArtifactVersion.document_id == artifact_id)
         .order_by(WorkArtifactVersion.version_number)
     )
@@ -996,6 +1051,10 @@ async def list_edges(
     ``"incoming"`` when it is the ``to_id``, and ``peer`` is the artifact at
     the far end (``None`` should not happen — the FKs cascade — but the read
     tolerates it rather than 500ing).
+
+    A peer carries its identity only (``id``, ``kind``, ``slug``, ``title``).
+    Nothing bounds the number of edges, so the peers' head bodies are never
+    loaded, and reading any other column off a peer raises.
     """
     stmt = (
         select(WorkArtifactEdge)
@@ -1025,7 +1084,19 @@ async def list_edges(
     peers = {
         row.id: row
         for row in (
-            await db.execute(select(WorkArtifact).where(WorkArtifact.id.in_(peer_ids)))
+            await db.execute(
+                select(WorkArtifact)
+                .options(
+                    load_only(
+                        WorkArtifact.id,
+                        WorkArtifact.kind,
+                        WorkArtifact.slug,
+                        WorkArtifact.title,
+                        raiseload=True,
+                    )
+                )
+                .where(WorkArtifact.id.in_(peer_ids))
+            )
         )
         .scalars()
         .all()
@@ -1101,6 +1172,9 @@ class _HeadMetadata:
     ``kind`` / ``kind_locked`` are identity (the kind-lock contract) and
     ``body`` / ``content_sha256`` / ``current_version`` are content, so none
     of them belongs here.
+
+    ``intent_refs`` is ``None`` when this write did not assert it: the stored
+    list is kept. ``[]`` is an assertion, and clears it.
     """
 
     title: str
@@ -1108,21 +1182,147 @@ class _HeadMetadata:
     source_path: str | None
     work_unit_slug: str | None
     repos: list[str]
-    intent_refs: list[str]
+    intent_refs: list[str] | None
     authored_at: datetime | None
     captured_by: str
+    #: Which coord TENANT the writing credential asserted, and HOW that was
+    #: established. Head metadata rather than identity: this phase records
+    #: the axis, it does not key on it (plan
+    #: ``2026-09-22-the-plan-corpus-has-no-tenant-axis-...``, P1/P2). Both
+    #: default so every existing caller keeps compiling. On an INSERT that
+    #: writes the honest ``unknown``; on an UPDATE it asserts nothing and
+    #: :func:`_settle_tenant` preserves whatever the row already holds.
+    tenant_id: UUID | None = None
+    tenant_source: str = "unknown"
 
 
-def _assign_head_metadata(existing: WorkArtifact, metadata: _HeadMetadata) -> bool:
-    """Write ``metadata`` onto the head row; ``True`` when any field moved.
+def _settle_tenant(existing: WorkArtifact, metadata: _HeadMetadata) -> _HeadMetadata:
+    """Decide the head row's tenancy from what the incoming write ASSERTS.
+
+    Plan
+    ``2026-09-22-the-plan-corpus-has-no-tenant-axis-so-a-multi-bound-device-cannot-scope-its-plans``
+    Phase 3. Four cases, and each one is a claim about evidence rather than a
+    preference:
+
+    ===================  ===============  ====================================
+    incoming asserts     row holds        result
+    ===================  ===============  ====================================
+    nothing              anything         **unchanged** — see below
+    a tenant             nothing          that tenant, ``declared`` (healing)
+    a tenant             the same one     that tenant, ``declared``
+    a tenant             a DIFFERENT one  that tenant, ``ambiguous``
+    ===================  ===============  ====================================
+
+    **"Nothing asserted" must not overwrite what the row already knows, and
+    that is the case most easily got wrong.** ``tenant_source = 'unknown'`` on
+    an incoming write means *this writer could not attribute a tenant* — coord
+    mints ``Claims.tenant_id`` as an ``Option``, so a tenant-less device token
+    is an ordinary credential. It does not mean *this row has no tenant*.
+    Letting it through would make any unattributed re-scan blank a
+    ``declared`` row back to ``unknown``, and — worse — silently CLEAR a
+    contested flag, erasing the one record of the collision this phase exists
+    to surface. Absence is not evidence of absence; that is the same
+    ``silent-empty-is-unknown`` reading applied to a column.
+
+    **Why the cross-tenant case is detected HERE and nowhere else.**
+    ``uq_work_artifacts_identity`` is UNIQUE over ``(organization, kind, slug,
+    source_repo)``, so two tenants' copies of one stem cannot coexist as two
+    rows to be found by a query — they arrive as two writes to ONE row, each
+    overwriting the last. That is why the fusion was silent: the act destroys
+    its own evidence. This function runs at the moment both values are in hand.
+
+    **The predicate is the shared IDENTITY, not differing bytes.** Two tenants
+    that push byte-identical copies are contested too: nothing was lost yet,
+    but one row cannot belong to both, and Phase 4's re-key has to split it
+    either way. ``ambiguous`` therefore says "more than one tenant wrote this
+    row", never "a body was overwritten".
+
+    **It records; it does not arbitrate.** The incoming tenant still wins the
+    row, exactly as the incoming body does. Nothing is refused and no existing
+    behaviour moves — arbitration is a content judgement and belongs to the
+    operator, and re-keying identity so the two stop colliding at all is
+    Phase 4, gated on this measurement.
+
+    ``ambiguous`` LATCHES: once contested, a row stays contested. A later push
+    from ONE tenant cannot clear it — that push is byte-indistinguishable from
+    the one that raised it, and a flag that clears on the next re-scan is not
+    a measurement.
+
+    ⚠️ **Nothing ships that can clear it.** No write clears the flag by
+    design, and there is no ``PATCH .../tenant`` door. Settling a contest is a
+    content judgement that belongs with Phase 4's disposition work; until then
+    the flag is a durable finding, which is what a gate needs it to be. Do not
+    read "latches" as "until someone settles it" — there is no someone yet.
+
+    **The predicate is "asserts nothing", which is BOTH columns, not just the
+    id.** A caller that passes ``tenant_id=X`` beside
+    ``tenant_source='unknown'`` is not asserting a tenant — it is saying it
+    could not attribute one — and letting that reach the healing branch would
+    write a non-null tenant stamped ``unknown``, a pairing
+    :func:`count_unattributed_tenants` would then count as unattributed
+    forever. The ``unknown`` <-> NULL pairing is a CONVENTION (see
+    :func:`_apply_filters`), so this function must not silently depend on it.
+    """
+    incoming = metadata.tenant_id
+    if incoming is None or metadata.tenant_source == "unknown":
+        # Preserve. The row's existing attribution is better evidence than
+        # this writer's silence.
+        return replace(
+            metadata,
+            tenant_id=existing.tenant_id,
+            tenant_source=existing.tenant_source,
+        )
+
+    held = existing.tenant_id
+    contested = (held is not None and held != incoming) or (
+        existing.tenant_source == "ambiguous"
+    )
+    if contested:
+        return replace(metadata, tenant_source="ambiguous")
+    return metadata
+
+
+def _may_move_tenancy(existing: WorkArtifact, metadata: _HeadMetadata) -> bool:
+    """Whether :func:`_settle_tenant` could write a tenancy the row lacks.
+
+    Read BEFORE any row lock, so it only decides whether to TAKE one: a write
+    that asserts nothing, or exactly the attribution the row already holds,
+    leaves the tenant columns clean and needs no lock. The SOURCE counts too:
+    upgrading a ``derived_*`` row to ``declared`` from a stale read would
+    clear a contest raised in between. ``ambiguous`` latches, so the holder
+    re-asserting itself onto it moves nothing.
+    """
+    if metadata.tenant_id is None or metadata.tenant_source == "unknown":
+        return False
+    if existing.tenant_id != metadata.tenant_id:
+        return True
+    return existing.tenant_source not in ("ambiguous", metadata.tenant_source)
+
+
+def _assign_head_metadata(
+    existing: WorkArtifact, metadata: _HeadMetadata
+) -> tuple[bool, bool]:
+    """Write ``metadata`` onto the head row; ``(metadata_moved, tenant_moved)``.
+
+    The two are reported apart because they mean different things to a reader:
+    ``metadata_moved`` is a change to what the artifact SAYS, while
+    ``tenant_moved`` alone is the corpus learning who wrote it.
 
     Fields that already hold the incoming value are not re-assigned, so an
     identical re-post leaves the row clean — the caller reads the return
     value, not the session's dirty state, and does not commit for nothing.
     ``captured_by`` is among them on purpose: it records the door that last
     ASSERTED this metadata, which is exactly what a metadata-only write is.
+    The one exception among them is ``intent_refs``: ``None`` means not
+    asserted, so the stored list is kept, is not a move, and may have been
+    asserted by an earlier door than the one ``captured_by`` names.
+
+    The ONE choke point both upsert arms pass through, which is why the
+    cross-tenant detection hangs off it (:func:`_settle_tenant`) rather than
+    being repeated in each arm — the same reason ``_HeadMetadata`` exists.
     """
-    moved = False
+    metadata = _settle_tenant(existing, metadata)
+    metadata_moved = False
     for field, value in (
         ("title", metadata.title),
         ("status", metadata.status),
@@ -1133,10 +1333,17 @@ def _assign_head_metadata(existing: WorkArtifact, metadata: _HeadMetadata) -> bo
         ("authored_at", metadata.authored_at),
         ("captured_by", metadata.captured_by),
     ):
+        if field == "intent_refs" and value is None:
+            continue
         if getattr(existing, field) != value:
             setattr(existing, field, value)
-            moved = True
-    return moved
+            metadata_moved = True
+    held = (existing.tenant_id, existing.tenant_source)
+    tenant_moved = held != (metadata.tenant_id, metadata.tenant_source)
+    if tenant_moved:
+        existing.tenant_id = metadata.tenant_id
+        existing.tenant_source = metadata.tenant_source
+    return metadata_moved, tenant_moved
 
 
 async def _settle_unchanged_digest(
@@ -1149,7 +1356,7 @@ async def _settle_unchanged_digest(
     """Finish an upsert whose body already matches the stored digest.
 
     No version bump and no snapshot — the version log is the body's history.
-    Two things ARE written:
+    Three things ARE written:
 
     * the head metadata, when any of it differs (this is the ``changed`` the
       caller reports, and the ``X-Artifact-Unchanged`` header follows it);
@@ -1157,23 +1364,32 @@ async def _settle_unchanged_digest(
       The lock records that a caller ASSERTED this kind; that assertion is
       independent of whether the body changed, and dropping it on a re-post
       would let the very next scan un-stick a correction. It is identity,
-      not content, so it does NOT flip ``changed``.
+      not content, so it does NOT flip ``changed``;
+    * the tenant attribution, when this write asserts one the row lacks. It
+      does NOT flip ``changed`` either, and on its own it leaves
+      ``updated_at`` alone: the first re-push after the tenant axis lands
+      attributes the whole corpus, and stamping each row would report every
+      unchanged plan as edited that day (``since=``, the "Updated" column,
+      the capture-health recency).
 
     ``updated_at`` is stamped explicitly when metadata moved, the same way
     the full-replace arm stamps it; the column's ``onupdate`` stamps it on
     a lock-only write as well, because that is still an UPDATE of the row.
     An identical re-post issues no UPDATE at all and leaves it alone.
     """
-    metadata_moved = _assign_head_metadata(existing, metadata)
+    metadata_moved, tenant_moved = _assign_head_metadata(existing, metadata)
+    lock_asserted = not kind_is_heuristic and not existing.kind_locked
     if metadata_moved:
         existing.updated_at = datetime.now(UTC)
-    lock_asserted = not kind_is_heuristic and not existing.kind_locked
+    elif tenant_moved and not lock_asserted:
+        # Send the stored value explicitly, or the column's ``onupdate`` fires.
+        flag_modified(existing, "updated_at")
     if lock_asserted:
         existing.kind_locked = True
     # The rating is NOT refreshed here: an unchanged body cannot move it, and a
     # stale one (an older rubric) is healed by ``rerate_stale_plan_difficulty``,
     # which — unlike an ORM write here — leaves ``updated_at`` alone.
-    if metadata_moved or lock_asserted:
+    if metadata_moved or tenant_moved or lock_asserted:
         await db.commit()
         await db.refresh(existing)
     return existing, False, metadata_moved
@@ -1199,6 +1415,8 @@ async def upsert_artifact(
     created_by: str | None = None,
     kind_is_heuristic: bool = False,
     intent_refs: list[str] | None = None,
+    tenant_id: UUID | None = None,
+    tenant_source: str = "unknown",
 ) -> tuple[WorkArtifact, bool, bool]:
     """Insert-or-update by the functional unique key.
 
@@ -1214,10 +1432,15 @@ async def upsert_artifact(
       ``(row, False, changed_metadata)``. A byte-identical re-post is a
       full no-op → ``(row, False, False)``. ``kind_locked`` (see below) is
       written on this arm too, but it is an assertion about identity rather
-      than content and does NOT count as ``changed``.
+      than content and does NOT count as ``changed``; neither does a
+      tenant attribution the row lacked.
     * An existing key with different content bumps ``current_version``,
       rewrites the head row's metadata and appends a snapshot in the same
       transaction → ``(row, False, True)``.
+
+    ``intent_refs=None`` (the default) means the caller did not assert it: an
+    existing row keeps its stored list and a new row starts at ``[]``. A list,
+    ``[]`` included, is stored as sent.
 
     Both arms write the metadata through ONE helper so they cannot drift:
     the incident this repairs was a corrected ``status`` POSTed against an
@@ -1281,6 +1504,8 @@ async def upsert_artifact(
             intent_refs=list(intent_refs or []),
             authored_at=authored_at,
             captured_by=captured_by,
+            tenant_id=tenant_id,
+            tenant_source=tenant_source,
             current_version=1,
         )
         assign_difficulty(artifact)
@@ -1339,23 +1564,29 @@ async def upsert_artifact(
         source_path=source_path,
         work_unit_slug=work_unit_slug,
         repos=list(repos),
-        intent_refs=list(intent_refs or []),
+        intent_refs=None if intent_refs is None else list(intent_refs),
         authored_at=authored_at,
         captured_by=captured_by,
+        tenant_id=tenant_id,
+        tenant_source=tenant_source,
     )
 
-    if existing.content_sha256 == digest:
+    if existing.content_sha256 == digest and not _may_move_tenancy(existing, metadata):
         # The body's 304-equivalent: no version bump, no snapshot. The
         # metadata and the kind lock are still settled — see the helper.
         return await _settle_unchanged_digest(
             db, existing, metadata=metadata, kind_is_heuristic=kind_is_heuristic
         )
 
-    # Content differs, so a version row is about to be appended. Take a row
-    # lock and re-read first: two writers that both saw current_version=1
-    # would both try to insert version 2 and one would die on
+    # Content differs, so a version row is about to be appended — or this write
+    # may move the row's tenancy. Take a row lock and re-read first. For
+    # content: two writers that both saw current_version=1 would both try to
+    # insert version 2 and one would die on
     # uq_work_artifact_versions_doc_version. Under the lock the loser sees
     # the winner's digest and either settles metadata-only or bumps to 3.
+    # For tenancy: two tenants that both read an unattributed row would both
+    # "heal" it, the last commit reading ``declared`` with the contest never
+    # recorded — or naming one tenant on the other's body.
     await db.refresh(existing, with_for_update=True)
     if existing.content_sha256 == digest:
         return await _settle_unchanged_digest(
@@ -1708,7 +1939,11 @@ async def _find_existing_edge(
 
     Every other relation is identified by its ``(from_id, to_id, relation)``
     triple, which ``uq_work_artifact_edges_from_to_relation_non_followup``
-    keeps unique.
+    keeps unique. That row is read ``FOR UPDATE``: no advisory lock covers these
+    relations, and ``PUT /plan-library/edges/{id}`` can move the row off the
+    triple between this read and the answer, so an unlocked re-post would report
+    "already recorded" for a claim no row holds any more. Under the lock
+    PostgreSQL re-checks the WHERE against what the correction committed.
     """
     if relation == SPAWNED_FOLLOWUP_RELATION:
         requested_owner_first = (
@@ -1737,6 +1972,7 @@ async def _find_existing_edge(
             WorkArtifactEdge.to_id == to_id,
             WorkArtifactEdge.relation == relation,
         )
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
     return (await db.execute(stmt)).scalars().first()
 
 
@@ -1838,7 +2074,7 @@ async def create_edge(
             if on_write is not None:
                 await on_write(edge, True)
     except IntegrityError as exc:
-        constraint = _violated_constraint(exc)
+        constraint = violated_constraint(exc)
         if constraint is not None and constraint not in _EDGE_IDENTITY_INDEXES:
             raise
         found = await _find_existing_edge(
@@ -2291,6 +2527,116 @@ async def find_divergent(
             bucket.append(row)
 
     return [(g.kind, g.slug, buckets[(g.kind, g.slug)]) for g in groups]
+
+
+async def find_contested_tenants(
+    db: AsyncSession,
+    *,
+    org_id: UUID | None,
+    kind: str | None = None,
+    limit: int = 200,
+) -> list[WorkArtifact]:
+    """Rows whose tenancy is CONTESTED — ``tenant_source == 'ambiguous'``.
+
+    The measurement Phase 3 of plan
+    ``2026-09-22-the-plan-corpus-has-no-tenant-axis-so-a-multi-bound-device-cannot-scope-its-plans``
+    exists to produce, and the gate on Phase 4's re-key.
+
+    **Why this is a row flag and not a GROUP query — the correction that made
+    this phase implementable.** The obvious spelling is "``(kind, slug,
+    source_repo)`` groups whose rows name different tenants". That query can
+    never return anything: ``uq_work_artifacts_identity`` is UNIQUE over
+    exactly that tuple (plus the org), so two such rows CANNOT coexist. The
+    fusion this plan is about does not produce a pair of rows — it produces
+    ONE row that two tenants overwrite in turn, which is precisely why it was
+    invisible. A coexistence query would have reported a clean corpus forever
+    and the Phase 4 gate would have opened on nothing.
+
+    So the collision is detected where it actually happens — at the upsert,
+    when a write resolves onto a row another tenant already claimed — and
+    recorded on the row as ``ambiguous``. See :func:`_settle_tenant`.
+
+    ``ambiguous`` is the sibling store's own vocabulary word for "writers that
+    do not agree", already in ``ck_session_artifacts_tenant_source`` and
+    mirrored into ``ck_work_artifacts_tenant_source``; nothing new is
+    invented.
+
+    **The count can be low after a deploy or an image rollback.** Code that
+    predates the tenant columns overwrites a body without touching them, so a
+    collision it handled stays unrecorded until that tenant pushes again.
+
+    Bodies are not loaded: only the columns ``ContestedTenantRow`` reports.
+    """
+    stmt = (
+        select(WorkArtifact)
+        .options(
+            load_only(
+                WorkArtifact.id,
+                WorkArtifact.kind,
+                WorkArtifact.slug,
+                WorkArtifact.source_repo,
+                WorkArtifact.tenant_id,
+                WorkArtifact.tenant_source,
+                WorkArtifact.updated_at,
+            )
+        )
+        .where(_org_scope(org_id), WorkArtifact.tenant_source == "ambiguous")
+    )
+    if kind is not None:
+        stmt = stmt.where(WorkArtifact.kind == kind)
+    stmt = stmt.order_by(WorkArtifact.updated_at.desc(), WorkArtifact.id).limit(limit)
+    return list((await db.execute(stmt)).scalars().all())
+
+
+async def count_contested_tenants(
+    db: AsyncSession, *, org_id: UUID | None, kind: str | None = None
+) -> int:
+    """How many rows are contested, which is NOT ``len(find_contested_tenants())``.
+
+    :func:`find_contested_tenants` is capped, and a capped list with no count
+    beside it is a silent truncation — in the one report whose stated job is
+    "do not read an absence as clean", and which gates Phase 4's identity
+    re-key. Its two siblings on that route already carry ``total`` and
+    ``kind_fork_total``; this is the third.
+    """
+    stmt = (
+        select(func.count())
+        .select_from(WorkArtifact)
+        .where(_org_scope(org_id), WorkArtifact.tenant_source == "ambiguous")
+    )
+    if kind is not None:
+        stmt = stmt.where(WorkArtifact.kind == kind)
+    return int((await db.execute(stmt)).scalar_one())
+
+
+async def count_unattributed_tenants(
+    db: AsyncSession, *, org_id: UUID | None, kind: str | None = None
+) -> int:
+    """How many rows have had NO tenant attributed at all (``unknown``).
+
+    Reported beside :func:`find_contested_tenants` so an empty contested list
+    can be read honestly. Until every writing device has pushed once under
+    Phase 2 the corpus is entirely ``unknown``: no write has asserted a
+    tenant, so none can have contested one, and the empty list means "for
+    want of data", not "for want of collisions".
+
+    **``ambiguous`` is deliberately excluded**, although it is also "no usable
+    tenant". A contested row HAS an attribution (the last writer's) and is
+    already enumerated by :func:`find_contested_tenants` / counted by
+    :func:`count_contested_tenants`. Counting it here too would overlap the
+    two populations, so this number could not be differenced against that
+    count to recover the genuinely un-measured one — and a corpus with many
+    contested rows would inflate the number that is supposed to mean "not yet
+    measured", which is the opposite of what this field is for.
+    """
+    stmt = (
+        select(func.count())
+        .select_from(WorkArtifact)
+        .where(_org_scope(org_id), WorkArtifact.tenant_source == "unknown")
+    )
+    if kind is not None:
+        stmt = stmt.where(WorkArtifact.kind == kind)
+    return int((await db.execute(stmt)).scalar_one())
 
 
 async def find_kind_forks(
@@ -2820,12 +3166,14 @@ async def load_prompt_chains(
 
 #: Hard ceiling on plan artifacts pulled into one reconciliation read.
 #:
-#: Generous rather than binding (the document layer held 18 plan rows on
-#: 2026-09-03 against ~1500 addressable stems), and NEVER applied silently: the
+#: A memory bound, set well above the corpus: rows are projected to eight short
+#: columns, and the corpus passed the earlier 5,000 cap in December 2026 growing
+#: by roughly 1,000 a month. ``plan_library.reconciliation_timing`` logs the count
+#: beside this cap, so the approach is visible. NEVER applied silently: the
 #: reader reports truncation and the route turns it into ``corpus_complete:
 #: false`` with a named reason. A denominator that quietly stopped counting is
 #: the defect class this whole surface exists to close.
-RECONCILE_MAX_ARTIFACTS = 5000
+RECONCILE_MAX_ARTIFACTS = 20_000
 
 
 @dataclass(frozen=True, slots=True)

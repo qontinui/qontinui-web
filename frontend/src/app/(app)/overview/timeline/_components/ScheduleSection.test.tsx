@@ -326,7 +326,9 @@ describe("unknown figures share one component", () => {
           phase(1, "F2", "F2", {
             state: "done",
             actual_start: known("2026-11-02"),
-            actual_end: unknown("ship_retracted", "2026-11-24T00:00:00Z"),
+            // Midday, because the figure shows the reader's LOCAL day: midnight
+            // UTC is still the 23rd on a CI runner west of Greenwich.
+            actual_end: unknown("ship_retracted", "2026-11-24T12:00:00Z"),
           }),
         ]),
       })

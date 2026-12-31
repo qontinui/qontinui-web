@@ -1,4 +1,3 @@
-import React from "react";
 import { Workflow } from "../../../../lib/action-schema/action-types";
 import { workflowFolderManager } from "../../../../services/workflow-folder-manager";
 import { FolderTree } from "../../../workflow-organization/FolderTree";

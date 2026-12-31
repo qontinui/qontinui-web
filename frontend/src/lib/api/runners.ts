@@ -13,12 +13,7 @@ import type { Runner } from "@qontinui/shared-types";
 import { httpClient } from "@/services/service-factory";
 import { ApiConfig } from "@/services/api-config";
 import { deviceApiErrorMessage } from "@/lib/api/device-error";
-import type {
-  RunnerSessionFilters,
-  RunnerSessionsResponse,
-  DispatchPayload,
-  DispatchResult,
-} from "@/types/runner";
+import type { DispatchPayload, DispatchResult } from "@/types/runner";
 
 const API = `${ApiConfig.API_BASE_URL}/api/v1`;
 
@@ -80,31 +75,5 @@ export async function dispatchToRunner(
   return handleResponse<DispatchResult>(
     response,
     "Failed to dispatch workflow"
-  );
-}
-
-/**
- * Fetch the runner-session audit log (history of past WS sessions).
- * This replaces the old `/api/v1/devices/connections` endpoint.
- */
-export async function listRunnerSessions(
-  filters: RunnerSessionFilters = {}
-): Promise<RunnerSessionsResponse> {
-  const params = new URLSearchParams();
-  if (filters.limit !== undefined) params.set("limit", String(filters.limit));
-  if (filters.offset !== undefined)
-    params.set("offset", String(filters.offset));
-  if (filters.search) params.set("search", filters.search);
-  if (filters.start_date) params.set("start_date", filters.start_date);
-  if (filters.end_date) params.set("end_date", filters.end_date);
-  if (filters.runner_id) params.set("runner_id", filters.runner_id);
-
-  const url = `${API}/devices/sessions${
-    params.toString() ? `?${params.toString()}` : ""
-  }`;
-  const response = await httpClient.fetch(url);
-  return handleResponse<RunnerSessionsResponse>(
-    response,
-    "Failed to load runner sessions"
   );
 }

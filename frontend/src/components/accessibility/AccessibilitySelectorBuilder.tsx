@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import { useState, useCallback, useEffect } from "react";
 import { Search, Copy, X, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";

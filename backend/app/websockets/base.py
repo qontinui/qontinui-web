@@ -20,12 +20,13 @@ from fastapi import WebSocket, WebSocketDisconnect, status
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user_from_ws
+from app.api.deps import accept_ws, get_current_user_from_ws, resolve_ws_bearer
 from app.db.session import AsyncSessionLocal
 from app.middleware.rate_limit import peer_ip
 from app.models.user import User
+from app.websockets.auth_failure import classify_ws_auth_failure
 from app.websockets.rate_limiter import RateLimiter
-from app.websockets.safe_send import safe_send_json
+from app.websockets.safe_send import safe_close, safe_send_json
 
 logger = structlog.get_logger(__name__)
 
@@ -104,14 +105,16 @@ class BaseWebSocketHandler(ABC):
     async def handle_connection(
         self,
         websocket: WebSocket,
-        token: str | None = None,
         **kwargs: Any,
     ) -> None:
         """Main entry point for handling a WebSocket connection.
 
+        The bearer is resolved from the handshake by
+        :func:`app.api.deps.resolve_ws_bearer` (header, ``qontinui.bearer``
+        subprotocol, the legacy ``?token=``, then the ``access_token`` cookie).
+
         Args:
             websocket: The WebSocket connection.
-            token: Authentication token.
             **kwargs: Additional arguments passed to setup methods.
         """
         # Check connection rate limit
@@ -134,7 +137,8 @@ class BaseWebSocketHandler(ABC):
             )
             return
 
-        await websocket.accept()
+        auth_token, _carrier = resolve_ws_bearer(websocket, allow_cookie=True)
+        await accept_ws(websocket)
         self.logger.info(
             f"{self.endpoint_name}_connection_attempt", client_ip=client_ip
         )
@@ -144,7 +148,6 @@ class BaseWebSocketHandler(ABC):
 
         try:
             # Authenticate
-            auth_token = token or websocket.cookies.get("access_token")
             if not auth_token:
                 self.logger.error(f"{self.endpoint_name}_no_token")
                 await self._send_error(
@@ -157,6 +160,13 @@ class BaseWebSocketHandler(ABC):
             try:
                 user = await get_current_user_from_ws(auth_token)
             except Exception as e:
+                if failure := classify_ws_auth_failure(e):
+                    self.logger.error(
+                        f"{self.endpoint_name}_auth_failed", **failure.log_fields
+                    )
+                    await self._send_error(websocket, failure.message)
+                    await safe_close(websocket, failure.code, reason=failure.reason)
+                    return
                 self.logger.error(f"{self.endpoint_name}_auth_failed", error=str(e))
                 await self._send_error(websocket, "Authentication failed")
                 await websocket.close(code=status.WS_1008_POLICY_VIOLATION)

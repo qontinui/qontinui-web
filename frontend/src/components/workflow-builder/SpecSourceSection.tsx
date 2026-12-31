@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { ChevronDown, ChevronRight, ShieldCheck, Wifi } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {

@@ -5,7 +5,6 @@
  * last run date range, minimum success rate, and minimum run count.
  */
 
-import React from "react";
 import { Play, CheckCircle, Calendar, Hash } from "lucide-react";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";

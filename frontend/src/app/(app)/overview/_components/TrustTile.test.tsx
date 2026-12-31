@@ -8,7 +8,10 @@
  * percentage.
  */
 
-import { render, within } from "@testing-library/react";
+import {
+  render,
+  within,
+} from "@/components/overview/__fixtures__/renderInTeamView";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const http = vi.hoisted(() => ({ fetch: vi.fn() }));

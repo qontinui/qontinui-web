@@ -14,6 +14,7 @@ import { ChangeLogPanel } from "@/components/overview/editing/ChangeLogPanel";
 import { useFocusAfterRender } from "@/components/overview/editing/focus";
 import { useCanEdit } from "@/components/overview/editing/permissions";
 import { useResourceList } from "@/components/overview/editing/useResource";
+import { useOverviewHref } from "@/components/overview/view-context";
 import {
   DocumentDetailsForm,
   DocumentMetaLine,
@@ -28,9 +29,10 @@ import { usePage, useWikiSlugs } from "../../_hooks/usePages";
 import type { FileRecord, PageRecord } from "../../_lib/pages";
 
 function BackToDocuments() {
+  const href = useOverviewHref("/documents");
   return (
     <Link
-      href="/overview/documents"
+      href={href}
       className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
       data-ui-bridge-id="overview.document.back"
     >
@@ -41,7 +43,8 @@ function BackToDocuments() {
 
 export default function DocumentView() {
   const { id } = useParams<{ id: string }>();
-  const { projectId, hold, tenantsError, viewerId } = useOverviewProject();
+  const { projectId, hold, tenantsError, unresolved, viewerId } =
+    useOverviewProject();
   const canEdit = useCanEdit("pages");
   const canEditFiles = useCanEdit("files");
   const { state, replace, save } = usePage(
@@ -74,7 +77,7 @@ export default function DocumentView() {
   if (tenantsError) {
     return (
       <LoadFailure
-        what="the list of projects"
+        what={unresolved}
         message={tenantsError}
         uiBridgeId="overview.document.tenants.error"
       />

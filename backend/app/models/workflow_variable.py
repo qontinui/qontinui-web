@@ -21,7 +21,7 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import backref, relationship
 
 from app.db.base import Base
 
@@ -49,7 +49,7 @@ class WorkflowVariable(Base):
     id = Column(String, primary_key=True)
     project_id = Column(
         UUID(as_uuid=True),
-        ForeignKey("project.projects.id"),
+        ForeignKey("project.projects.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
@@ -73,11 +73,14 @@ class WorkflowVariable(Base):
     )
 
     # Relationships
-    project = relationship("Project", backref="workflow_variables")
+    project = relationship(
+        "Project", backref=backref("workflow_variables", passive_deletes="all")
+    )
     history = relationship(
         "VariableHistory",
         back_populates="variable",
         cascade="all, delete-orphan",
+        passive_deletes=True,
         order_by="VariableHistory.changed_at.desc()",
     )
 
@@ -106,7 +109,10 @@ class VariableHistory(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     variable_id = Column(
-        String, ForeignKey("project.workflow_variables.id"), nullable=False, index=True
+        String,
+        ForeignKey("project.workflow_variables.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
     )
     workflow_run_id = Column(String, nullable=True, index=True)  # For tracking runs
     old_value = Column(JSON, nullable=True)

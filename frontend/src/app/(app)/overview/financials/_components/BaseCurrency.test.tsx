@@ -1,4 +1,9 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@/components/overview/__fixtures__/renderInTeamView";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -139,7 +144,9 @@ describe("BaseCurrency", () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
 
     expect(api.writeSettings).toHaveBeenCalledTimes(1);
-    expect(api.writeSettings.mock.calls[0]![1]).toBe("t1");
+    expect(api.writeSettings.mock.calls[0]![1]).toEqual({
+      pin: { tenant: "t1" },
+    });
     expect(api.writeSettings.mock.calls[0]![0]).toStrictEqual({
       base_currency: "EUR",
       fx_rates: { CHF: "0.91", GBP: { rate: "0.79", as_of: "2026-10-01" } },

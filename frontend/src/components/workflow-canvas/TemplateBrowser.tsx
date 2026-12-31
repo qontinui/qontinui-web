@@ -1,4 +1,3 @@
-import React from "react";
 import type { TemplateBrowserProps } from "./TemplateBrowser.types";
 import { useTemplateBrowser } from "./_hooks/use-template-browser";
 import { TemplateBrowserCard } from "./_components/TemplateBrowserCard";

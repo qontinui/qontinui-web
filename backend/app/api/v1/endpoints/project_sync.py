@@ -23,9 +23,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
+    accept_ws,
     get_async_db,
     get_current_active_user_async,
     get_current_user_from_ws,
+    resolve_ws_bearer,
 )
 from app.crud.project import get_project
 from app.db.session import AsyncSessionLocal
@@ -40,6 +42,7 @@ from app.schemas.sync_lock import (
 )
 from app.services.permission_service import permission_service
 from app.services.sync_broadcast import sync_broadcast
+from app.websockets.auth_failure import classify_ws_auth_failure
 from app.websockets.safe_send import safe_close, safe_send_json
 
 router = APIRouter()
@@ -50,7 +53,6 @@ logger = structlog.get_logger(__name__)
 async def websocket_sync_endpoint(
     websocket: WebSocket,
     project_id: str,
-    token: str | None = None,
 ):
     """
     WebSocket endpoint for project sync events.
@@ -61,14 +63,18 @@ async def websocket_sync_endpoint(
     - Version updates (project was saved by another client)
 
     Connection URL:
-        ws://localhost:8000/api/v1/ws/projects/{project_id}/sync?token=<token>
+        ws://localhost:8000/api/v1/ws/projects/{project_id}/sync
+
+    Auth: :func:`app.api.deps.resolve_ws_bearer` (header, ``qontinui.bearer``
+    subprotocol, the legacy ``?token=``, then the ``access_token`` cookie).
 
     Events sent to clients:
         - LOCK_ACQUIRED: Backend operation started, pause local saves
         - LOCK_RELEASED: Backend operation completed, reload to get new state
         - VERSION_UPDATED: Project version changed, may need to reload
     """
-    await websocket.accept()
+    auth_token, _carrier = resolve_ws_bearer(websocket, allow_cookie=True)
+    await accept_ws(websocket)
 
     logger.info(
         "ws_sync_connection_attempt",
@@ -81,10 +87,6 @@ async def websocket_sync_endpoint(
 
     try:
         # Authenticate user
-        auth_token: str | None = token
-        if not auth_token:
-            auth_token = websocket.cookies.get("access_token")
-
         if not auth_token:
             await safe_send_json(
                 websocket,
@@ -99,6 +101,15 @@ async def websocket_sync_endpoint(
         try:
             user = await get_current_user_from_ws(auth_token)
         except Exception as e:
+            if failure := classify_ws_auth_failure(e):
+                logger.error(
+                    "ws_sync_auth_failed", project_id=project_id, **failure.log_fields
+                )
+                await safe_send_json(
+                    websocket, {"type": "ERROR", "message": failure.message}
+                )
+                await safe_close(websocket, failure.code, reason=failure.reason)
+                return
             logger.error("ws_sync_auth_failed", project_id=project_id, error=str(e))
             await safe_send_json(
                 websocket,

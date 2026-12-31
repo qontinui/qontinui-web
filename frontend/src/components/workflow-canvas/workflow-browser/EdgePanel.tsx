@@ -5,7 +5,6 @@
  * documentation status, error state, recency, dependencies, and complexity.
  */
 
-import React from "react";
 import { TestTube, BookOpen, AlertTriangle, Clock, Link2 } from "lucide-react";
 import { Badge } from "../../ui/badge";
 import {

@@ -1,0 +1,366 @@
+"""The task-run routes work on the MIGRATED schema.
+
+``project.task_runs``, ``task_run_findings`` and ``deferred_questions`` belong to
+the runner and have ``text`` ids. While the models said ``uuid``, every lookup by
+id failed with ``operator does not exist: text = uuid``, and the tests did not see
+it because their tables came from ``Base.metadata.create_all``.
+
+``migrated_url`` (conftest) builds the database through ``tests/_alembic_harness.py``.
+The CI shard splitter reads that name to weigh this file as a migration test.
+"""
+
+from __future__ import annotations
+
+import re
+import uuid
+from collections.abc import AsyncIterator
+from typing import Any
+
+import httpx
+import pytest
+import pytest_asyncio
+from fastapi.routing import APIRoute
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.api.deps import current_active_user, get_async_db
+from app.api.v1.endpoints import task_runs
+from app.main import app
+from app.models.user import User
+
+SessionFactory = async_sessionmaker[AsyncSession]
+RUNS = "/api/v1/task-runs"
+
+
+@pytest_asyncio.fixture
+async def client(
+    session_factory: SessionFactory, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[httpx.AsyncClient]:
+    """The API on the migrated database, signed in as a new user."""
+    tag = uuid.uuid4().hex[:12]
+    user = User(
+        email=f"{tag}@example.com", username=tag, is_active=True, is_superuser=False
+    )
+    async with session_factory() as db:
+        db.add(user)
+        await db.commit()
+
+    async def _db() -> AsyncIterator[AsyncSession]:
+        async with session_factory() as db:
+            yield db
+
+    monkeypatch.setitem(app.dependency_overrides, get_async_db, _db)
+    monkeypatch.setitem(app.dependency_overrides, current_active_user, lambda: user)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        yield client
+
+
+async def _call(
+    client: httpx.AsyncClient, method: str, path: str, status: int, body: Any = None
+) -> Any:
+    response = await client.request(method, path, json=body)
+    assert response.status_code == status, response.text
+    return response.json() if response.content else None
+
+
+@pytest_asyncio.fixture
+async def run(client: httpx.AsyncClient) -> str:
+    """The path of a new task run."""
+    created = await _call(client, "POST", RUNS, 201, {"task_name": "task"})
+    return f"{RUNS}/{created['id']}"
+
+
+@pytest.mark.asyncio
+async def test_a_task_run_is_read_listed_and_updated(
+    client: httpx.AsyncClient,
+) -> None:
+    # Created here, not in the ``run`` fixture: the arming check needs this test,
+    # not its setup, to fail without the change.
+    run_id = str(uuid.uuid4())
+    named = {"id": run_id, "task_name": "task"}
+    assert (await _call(client, "POST", RUNS, 201, named))["id"] == run_id
+    run = f"{RUNS}/{run_id}"
+    unnamed = await _call(client, "POST", RUNS, 201, {"task_name": "no id sent"})
+
+    updated = await _call(client, "PUT", run, 200, {"output_summary": "done"})
+    # The whole path, not RUNS: the arming check reads it from here.
+    read = await client.get(f"/api/v1/task-runs/{run_id}")
+    listed = await _call(client, "GET", RUNS, 200)
+
+    assert read.status_code == 200, read.text
+    detail = read.json()
+    assert updated["output_summary"] == detail["output_summary"] == "done"
+    assert {r["id"] for r in listed["task_runs"]} == {detail["id"], unnamed["id"]}
+
+    await _call(client, "PUT", run, 200, {"status": "complete"})
+    query = f"{RUNS}?task_type=task&status=complete"
+    [complete] = (await _call(client, "GET", query, 200))["task_runs"]
+    assert complete["id"] == detail["id"]
+
+
+@pytest.mark.asyncio
+async def test_a_run_posted_again_is_the_same_run(
+    client: httpx.AsyncClient, run: str
+) -> None:
+    await _call(client, "PUT", run, 200, {"output_summary": "done"})
+
+    body = {"id": run.rpartition("/")[2], "task_name": "task"}
+    again = await _call(client, "POST", RUNS, 201, body)
+
+    assert (again["id"], again["output_summary"]) == (body["id"], "done")
+
+
+@pytest.mark.asyncio
+async def test_a_finding_without_a_signature_is_synced_by_its_id(
+    client: httpx.AsyncClient, run: str
+) -> None:
+    finding = {
+        "id": str(uuid.uuid4()),
+        "category": "code_bug",
+        "severity": "high",
+        "title": "t",
+        "description": "d",
+        "detected_in_session": 1,
+    }
+    other = await _call(client, "POST", RUNS, 201, {"task_name": "other"})
+    await _call(client, "POST", f"{run}/findings", 201, {"findings": [finding]})
+
+    again = {"findings": [finding | {"status": "resolved"}]}
+    [synced] = await _call(client, "POST", f"{run}/findings", 201, again)
+    await _call(client, "POST", f"{RUNS}/{other['id']}/findings", 409, again)
+
+    assert (synced["id"], synced["status"]) == (finding["id"], "resolved")
+    listed = await _call(client, "GET", f"{run}/findings", 200)
+    assert len(listed["findings"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_finding_is_added_updated_answered_and_listed(
+    client: httpx.AsyncClient, run: str
+) -> None:
+    finding = {
+        "category": "code_bug",
+        "severity": "high",
+        "title": "t",
+        "description": "d",
+        "signature_hash": "h",
+        "detected_in_session": 1,
+        "needs_input": True,
+        "input_options": ["yes", "no"],
+    }
+    [added] = await _call(
+        client, "POST", f"{run}/findings", 201, {"findings": [finding]}
+    )
+    assert run.endswith(added["task_run_id"])
+    assert added["input_options"] == ["yes", "no"]
+
+    # The same signature updates the finding instead of adding a second one.
+    [again] = await _call(
+        client,
+        "POST",
+        f"{run}/findings",
+        201,
+        {"findings": [finding | {"status": "in_progress"}]},
+    )
+    assert (again["id"], again["status"]) == (added["id"], "in_progress")
+
+    path = f"{run}/findings/{added['id']}"
+    resolved = await _call(client, "PUT", path, 200, {"status": "resolved"})
+    answered = await _call(client, "POST", f"{path}/response", 200, {"response": "yes"})
+    assert (resolved["status"], answered["user_response"]) == ("resolved", "yes")
+
+    query = "category=code_bug&severity=high&status=resolved"
+    listed = await _call(client, "GET", f"{run}/findings?{query}", 200)
+    detail = await _call(client, "GET", run, 200)
+    assert [f["id"] for f in listed["findings"]] == [added["id"]]
+    assert [f["id"] for f in detail["findings"]] == [added["id"]]
+    assert (await _call(client, "GET", f"{RUNS}/findings-summary", 200))["total"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_finding_is_not_reached_through_another_run(
+    client: httpx.AsyncClient, run: str
+) -> None:
+    finding = {
+        "category": "code_bug",
+        "severity": "high",
+        "title": "t",
+        "description": "d",
+        "detected_in_session": 1,
+    }
+    [added] = await _call(
+        client, "POST", f"{run}/findings", 201, {"findings": [finding]}
+    )
+    other = await _call(client, "POST", RUNS, 201, {"task_name": "other"})
+
+    path = f"{RUNS}/{other['id']}/findings/{added['id']}"
+    await _call(client, "PUT", path, 404, {"status": "resolved"})
+
+
+@pytest.mark.asyncio
+async def test_findings_are_listed_most_severe_first(
+    client: httpx.AsyncClient, run: str
+) -> None:
+    findings = [
+        {
+            "category": "code_bug",
+            "severity": severity,
+            "title": "t",
+            "description": "d",
+            "detected_in_session": 1,
+        }
+        for severity in ("medium", "info", "critical", "low", "high")
+    ]
+    await _call(client, "POST", f"{run}/findings", 201, {"findings": findings})
+
+    listed = await _call(client, "GET", f"{run}/findings", 200)
+
+    severities = [f["severity"] for f in listed["findings"]]
+    assert severities == ["critical", "high", "medium", "low", "info"]
+
+
+@pytest.mark.asyncio
+async def test_a_deferred_question_is_synced_reviewed_and_queued(
+    client: httpx.AsyncClient, run: str
+) -> None:
+    question = {
+        "id": f"dq-{uuid.uuid4()}",  # the form the runner sends
+        "iteration": 1,
+        "question": "q",
+        "auto_decision_type": "proceeded",
+        "confidence": 0.5,
+        "risk_level": "low",
+    }
+    path = f"{run}/deferred-questions"
+    for _ in range(2):  # the second sync updates the row the first one created
+        [synced] = await _call(client, "POST", path, 201, {"questions": [question]})
+        assert synced["id"] == question["id"]
+
+    pending = await _call(client, "GET", f"{RUNS}/deferred-questions/pending", 200)
+    assert [q["id"] for q in pending["questions"]] == [question["id"]]
+
+    reviewed = await _call(
+        client, "PUT", f"{path}/{question['id']}", 200, {"status": "approved"}
+    )
+    assert reviewed["status"] == "approved"
+    # The runner still says "pending"; that does not undo the review.
+    await _call(client, "POST", path, 201, {"questions": [question]})
+    assert [q["status"] for q in await _call(client, "GET", path, 200)] == ["approved"]
+
+    # A sync to another run does not reach it.
+    other = await _call(client, "POST", RUNS, 201, {"task_name": "other"})
+    theirs = {"questions": [question | {"status": "rejected"}]}
+    await _call(client, "POST", f"{RUNS}/{other['id']}/deferred-questions", 409, theirs)
+    assert [q["status"] for q in await _call(client, "GET", path, 200)] == ["approved"]
+
+
+@pytest.mark.asyncio
+async def test_every_route_of_a_run_refuses_a_user_who_does_not_own_it(
+    client: httpx.AsyncClient, run: str, session_factory: SessionFactory
+) -> None:
+    run_id = run.rpartition("/")[2]
+    tag = uuid.uuid4().hex[:12]
+    owner = User(
+        email=f"{tag}@example.com", username=tag, is_active=True, is_superuser=False
+    )
+    async with session_factory() as db:
+        db.add(owner)
+        await db.flush()
+        await db.execute(
+            text("UPDATE project.task_runs SET created_by_user_id = :u WHERE id = :id"),
+            {"u": owner.id, "id": run_id},
+        )
+        await db.commit()
+    routes = [
+        (method, route.path)
+        for route in task_runs.router.routes
+        if isinstance(route, APIRoute) and "{task_run_id}" in route.path
+        for method in route.methods
+    ]
+    assert len(routes) > 10
+
+    for method, path in routes:
+        filled = path.replace("{task_run_id}", run_id).replace("{session_number}", "1")
+        filled = re.sub(r"{\w+}", str(uuid.uuid4()), filled)
+        response = await client.request(method, f"{RUNS}{filled}", json={})
+        assert response.status_code == 403, (method, path, response.text)
+
+    error = {"error_type": "e", "message": "m", "task_run_id": run_id}
+    await _call(client, "POST", "/api/v1/error-monitor", 404, error)
+    await _call(client, "POST", RUNS, 409, {"id": run_id, "task_name": "task"})
+
+
+@pytest.mark.asyncio
+async def test_records_for_an_unknown_run_are_refused(
+    client: httpx.AsyncClient,
+) -> None:
+    path = f"{RUNS}/{uuid.uuid4()}"
+    await _call(client, "POST", f"{path}/findings", 404, {"findings": []})
+    await _call(client, "POST", f"{path}/deferred-questions", 404, {"questions": []})
+
+
+@pytest.mark.asyncio
+async def test_deleting_a_run_deletes_its_records_and_keeps_its_errors(
+    client: httpx.AsyncClient, run: str, session_factory: SessionFactory
+) -> None:
+    run_id = run.rpartition("/")[2]
+    await _call(client, "POST", f"{run}/sessions", 201, {"session_number": 1})
+    await _call(client, "POST", f"{run}/automations", 201, {})
+    result = {
+        "iteration": 1,
+        "all_passed": True,
+        "total_steps": 1,
+        "passed_steps": 1,
+        "failed_steps": 0,
+        "total_duration_ms": 5,
+    }
+    results = {"results": [{"iteration": 1, "result": result}]}
+    for _ in range(2):  # an upsert
+        await _call(client, "POST", f"{run}/verification-results", 201, results)
+    error = {"error_type": "e", "message": "m", "task_run_id": run_id}
+    entry = await _call(client, "POST", "/api/v1/error-monitor", 201, error)
+    of_run = await _call(
+        client, "GET", f"/api/v1/error-monitor?task_run_id={run_id}", 200
+    )
+    assert [e["id"] for e in of_run["items"]] == [entry["id"]]
+
+    detail = await _call(client, "GET", run, 200)
+    assert len(detail["sessions"]) == len(detail["automations"]) == 1
+
+    # Straight from the table: the foreign keys do this, not the ORM.
+    async with session_factory() as db:
+        await db.execute(
+            text("DELETE FROM project.task_runs WHERE id = :id"), {"id": run_id}
+        )
+        await db.commit()
+        for table in (
+            "task_run_sessions",
+            "task_run_automations",
+            "task_run_verification_results",
+        ):
+            left = await db.scalar(
+                text(f"SELECT count(*) FROM project.{table} WHERE task_run_id = :id"),
+                {"id": run_id},
+            )
+            assert left == 0, table
+    kept = await _call(client, "GET", f"/api/v1/error-monitor/{entry['id']}", 200)
+    assert kept["task_run_id"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_run_with_records_is_deleted_over_http(
+    client: httpx.AsyncClient, run: str
+) -> None:
+    await _call(client, "POST", f"{run}/sessions", 201, {"session_number": 1})
+    await _call(client, "DELETE", run, 204)
+    await _call(client, "GET", run, 404)
+
+
+@pytest.mark.asyncio
+async def test_an_error_naming_an_unknown_run_is_refused(
+    client: httpx.AsyncClient,
+) -> None:
+    error = {"error_type": "e", "message": "m", "task_run_id": str(uuid.uuid4())}
+    await _call(client, "POST", "/api/v1/error-monitor", 404, error)

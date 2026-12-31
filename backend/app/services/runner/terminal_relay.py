@@ -6,13 +6,13 @@ Handles terminal I/O routing via Redis pub/sub channels.
 
 import asyncio
 import json
-from collections.abc import Callable, Coroutine
 from typing import Any
 
 import structlog
 from fastapi import WebSocket
 from redis import asyncio as aioredis
 
+from app.core.redis_pubsub import listen, release_pubsub, subscribe
 from app.services.runner.connection_registry import WebSocketConnectionRegistry
 from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS
 
@@ -31,12 +31,13 @@ class TerminalRelayService:
     def __init__(
         self,
         redis_client: aioredis.Redis,
+        subscriber_client: aioredis.Redis,
         registry: WebSocketConnectionRegistry,
     ):
         self._redis = redis_client
+        self._subscriber = subscriber_client
         self._registry = registry
-        # runner_id -> asyncio.Task (listener tasks)
-        self._runner_listeners: dict[str, asyncio.Task] = {}
+        # listener key -> asyncio.Task
         self._mobile_listeners: dict[str, asyncio.Task] = {}
 
     @staticmethod
@@ -112,36 +113,6 @@ class TerminalRelayService:
                 error=str(e),
             )
 
-    async def start_runner_listener(
-        self,
-        runner_id: str,
-        runner_websocket: WebSocket,
-        send_fn: Callable[[dict[str, Any]], Coroutine[Any, Any, None]] | None = None,
-    ) -> asyncio.Task:
-        """
-        Start listening for terminal messages from mobile and forward to runner.
-
-        Args:
-            runner_id: Runner connection ID.
-            runner_websocket: Runner's WebSocket connection.
-            send_fn: Optional synchronized send function. If provided, used instead
-                of calling runner_websocket.send_json directly, to avoid concurrent
-                sends from multiple relay services on the same WebSocket.
-
-        Returns the listener task.
-        """
-        listener_task = asyncio.create_task(
-            self._listen_for_terminal(runner_id, runner_websocket, send_fn=send_fn)
-        )
-        self._runner_listeners[runner_id] = listener_task
-        return listener_task
-
-    async def stop_runner_listener(self, runner_id: str) -> None:
-        """Stop the runner terminal listener."""
-        if runner_id in self._runner_listeners:
-            self._runner_listeners[runner_id].cancel()
-            del self._runner_listeners[runner_id]
-
     async def start_mobile_listener(
         self, runner_id: str, mobile_websocket: WebSocket
     ) -> asyncio.Task:
@@ -183,87 +154,22 @@ class TerminalRelayService:
                 error=str(e),
             )
 
-    async def _listen_for_terminal(
-        self,
-        runner_id: str,
-        runner_websocket: WebSocket,
-        send_fn: Callable[[dict[str, Any]], Coroutine[Any, Any, None]] | None = None,
-    ) -> None:
-        """Listen for terminal messages from mobile and forward to runner."""
-        channel = f"runner:terminal:{runner_id}"
-        pubsub = self._redis.pubsub()
-
-        async def _send(data: dict[str, Any]) -> None:
-            if send_fn is not None:
-                await send_fn(data)
-            else:
-                await runner_websocket.send_json(data)
-
-        try:
-            await pubsub.subscribe(channel)
-            logger.info(
-                "runner_terminal_listener_started",
-                runner_id=runner_id,
-                channel=channel,
-            )
-
-            async for message in pubsub.listen():
-                if message["type"] == "message":
-                    try:
-                        terminal_msg = json.loads(message["data"])
-                        await _send(terminal_msg)
-                        logger.debug(
-                            "terminal_forwarded_to_runner",
-                            runner_id=runner_id,
-                            message_type=terminal_msg.get("type"),
-                        )
-                    except BENIGN_SEND_EXCEPTIONS as e:
-                        logger.info(
-                            "runner_ws_disconnected_during_terminal_forward",
-                            runner_id=runner_id,
-                            error=str(e),
-                        )
-                        break
-                    except Exception as e:
-                        logger.error(
-                            "terminal_forward_failed",
-                            runner_id=runner_id,
-                            error=str(e),
-                        )
-                        continue
-
-        except asyncio.CancelledError:
-            logger.info(
-                "runner_terminal_listener_cancelled",
-                runner_id=runner_id,
-            )
-            raise
-        except Exception as e:
-            logger.error(
-                "runner_terminal_listener_error",
-                runner_id=runner_id,
-                error=str(e),
-            )
-        finally:
-            await pubsub.unsubscribe(channel)
-            await pubsub.close()
-
     async def _listen_for_responses(
         self, runner_id: str, mobile_websocket: WebSocket, listener_key: str
     ) -> None:
         """Listen for responses from runner and forward to mobile."""
         channel = f"runner:terminal_response:{runner_id}"
-        pubsub = self._redis.pubsub()
+        pubsub = self._subscriber.pubsub()
 
         try:
-            await pubsub.subscribe(channel)
+            await subscribe(pubsub, channel)
             logger.info(
                 "mobile_terminal_response_listener_started",
                 runner_id=runner_id,
                 channel=channel,
             )
 
-            async for message in pubsub.listen():
+            async for message in listen(pubsub):
                 if message["type"] == "message":
                     try:
                         response = json.loads(message["data"])
@@ -301,5 +207,4 @@ class TerminalRelayService:
                 error=str(e),
             )
         finally:
-            await pubsub.unsubscribe(channel)
-            await pubsub.close()
+            await release_pubsub(pubsub)

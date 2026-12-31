@@ -1013,7 +1013,7 @@ export class HttpClient {
     const outcome = await this.refreshService.refreshWithOutcome();
     if (outcome === "expired") {
       // The refresh service already cleared local tokens and dispatched
-      // `session-expired` — the same event `onSessionExpired` would fan out —
+      // `session-expired` (or the user signed out meanwhile) — the same event `onSessionExpired` would fan out —
       // so re-invoking the handler here would only double-fire it. Just mark
       // the expiry handled so a concurrent/subsequent poll that also 401/403s
       // doesn't re-enter the session-expired path via
@@ -1187,8 +1187,8 @@ export class HttpClient {
   }
 
   /**
-   * Get a token for authenticating browser WebSocket connections (passed as
-   * the `?token=` query param — the backend's `get_current_user_from_ws`
+   * Get a token for authenticating browser WebSocket connections (sent as
+   * the subprotocol bearer by `openBearerWebSocket` — the backend's `get_current_user_from_ws`
    * verifies the SAME bearer the HTTP `Authorization` header carries).
    *
    * Source order matters because prod has two session shapes:

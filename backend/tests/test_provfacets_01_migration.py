@@ -52,12 +52,13 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from app.db.driver_errors import install_driver_error_scrub
 from tests._alembic_harness import (
     admin_database_url,
     backend_root,
@@ -335,8 +336,8 @@ def test_all_three_provenance_fks_are_on_delete_set_null(
     """Catalogue-level: the rule, and the constraint name the app matches on.
 
     Both halves matter. The RULE is what keeps coord's device GC working.
-    The NAME is what ``_is_provenance_fk_violation`` greps the driver error
-    for, so a rename here silently turns the insert-side fallback into a
+    The NAME is what ``_is_provenance_fk_violation`` reads off the driver's
+    error, so a rename here silently turns the insert-side fallback into a
     500 — the failure it exists to prevent, reintroduced by a cosmetic
     edit.
     """
@@ -353,7 +354,7 @@ def test_all_three_provenance_fks_are_on_delete_set_null(
         name, delete_rule = rules[(table, column)]
         assert name == expected_name, (
             f"coord.{table}.{column}'s constraint is named {name!r}, not "
-            f"{expected_name!r}. app/api/v1/endpoints/memory.py's "
+            f"{expected_name!r}. app/services/memory_write.py's "
             f"_PROVENANCE_FK_CONSTRAINTS matches the driver error by NAME — "
             f"update both together or the insert-side fallback stops firing."
         )
@@ -468,21 +469,22 @@ def test_deleting_a_user_nulls_both_the_memory_and_the_finding(
 def test_a_dangling_provenance_id_raises_a_violation_naming_its_constraint(
     migrated: tuple[Engine, str], column: str
 ) -> None:
-    """The INSERT-side failure, and the string the fallback recognises.
+    """The INSERT-side failure, and the name the fallback recognises.
 
     ``ON DELETE SET NULL`` governs deletes and does nothing for a write
     arriving with an id whose parent is already gone. That write raises,
     and ``_is_provenance_fk_violation`` decides whether to degrade it by
-    looking for the constraint name in the rendered driver error — so this
-    asserts the name is actually IN that error, not merely in the
-    catalogue.
+    reading the constraint name off the driver's error — so this asserts
+    the error actually carries it, not merely the catalogue.
     """
-    from app.api.v1.endpoints.memory import (
+    from app.services.memory_write import (
         _PROVENANCE_FK_CONSTRAINTS,
         _violated_provenance_fk,
     )
 
-    engine, _url = migrated
+    _engine, url = migrated
+    engine = create_engine(url, poolclass=NullPool)
+    install_driver_error_scrub(engine)  # as the app's engines are
     tenant_id = uuid4()
     _seed_tenant(engine, tenant_id)
     dangling = uuid4()
@@ -496,12 +498,7 @@ def test_a_dangling_provenance_id_raises_a_violation_naming_its_constraint(
             title=f"dangling {column} {dangling.hex[:8]}",
         )
 
-    rendered = str(exc.value.orig) if exc.value.orig is not None else str(exc.value)
     expected = f"memory_records_{column}_fkey"
-    assert expected in rendered, (
-        f"the driver error did not name {expected!r}; "
-        f"_is_provenance_fk_violation would not recognise it. Got: {rendered}"
-    )
     assert expected in _PROVENANCE_FK_CONSTRAINTS, (
         f"{expected!r} is not in the endpoint's _PROVENANCE_FK_CONSTRAINTS, "
         f"so the fallback would re-raise it as a 500"
@@ -524,6 +521,7 @@ def _async_maker(url: str) -> tuple[Any, async_sessionmaker[AsyncSession]]:
         url.replace("postgresql://", "postgresql+asyncpg://"),
         poolclass=NullPool,
     )
+    install_driver_error_scrub(engine)  # as the app's engines are
     return engine, async_sessionmaker(
         engine, class_=AsyncSession, expire_on_commit=False
     )
@@ -625,11 +623,9 @@ def test_the_savepoint_fallback_lands_the_row_unattributed(
     extra round trip, and discarding the good id alongside the bad one
     would throw away attribution for nothing.
     """
-    from app.api.v1.endpoints.memory import (
-        MemoryPrincipal,
-        _write_degrading_dangling_provenance,
-    )
     from app.services import memory_store as store
+    from app.services.memory_principal import MemoryPrincipal
+    from app.services.memory_write import _write_degrading_dangling_provenance
 
     sync_engine, url = migrated
     tenant_id, user_id = uuid4(), uuid4()
@@ -709,11 +705,9 @@ def test_both_facets_dangling_falls_all_the_way_through_to_unattributed(
     two-attempt half covered, and a regression that re-raised on the
     second violation would look exactly like a 500 in production.
     """
-    from app.api.v1.endpoints.memory import (
-        MemoryPrincipal,
-        _write_degrading_dangling_provenance,
-    )
     from app.services import memory_store as store
+    from app.services.memory_principal import MemoryPrincipal
+    from app.services.memory_write import _write_degrading_dangling_provenance
 
     sync_engine, url = migrated
     tenant_id = uuid4()

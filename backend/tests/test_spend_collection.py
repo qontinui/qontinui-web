@@ -26,6 +26,7 @@ check are the only things stubbed.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections import defaultdict
 from datetime import UTC, date, datetime
@@ -38,7 +39,7 @@ import httpx
 import pytest
 import pytest_asyncio
 from fastapi import FastAPI
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 API = "/api/v1/overview"
@@ -983,6 +984,7 @@ class TestUnknownIsNotZero:
         assert vendors[never]["status"] == "not_linked"  # no run, no credential
         assert vendors[never]["yesterday_micros"] is None
         assert vendors[never]["ceiling_pct"] is None
+        assert vendors[never]["ceiling_product_filter"] is None
         assert summary["totals"]["unknown_vendors"] == ["Vercel"]
         # Over the default 60 days GitHub has unfetched days: partial, named.
         wide = await _summary(admin)
@@ -1455,6 +1457,83 @@ class TestLedgerArithmetic:
         assert [(r.day, r.net_micros) for r in sept] == [(date(2026, 9, 1), 7_000_000)]
         assert sum(r.net_micros for r in ledger.rows) == 17_000_000
 
+    async def test_amortized_spreads_a_long_period_over_its_months(self) -> None:
+        from types import SimpleNamespace
+
+        from app.spend.ledger import build_ledger
+
+        def rows(cost: Any, entries: list[Any], view: Any) -> list[tuple[date, int]]:
+            ledger = build_ledger(
+                entries,
+                [cost],
+                [SimpleNamespace(id=UUID(int=1), name="Acme")],
+                start=date(2026, 8, 1),
+                end=date(2026, 10, 31),
+                today=date(2026, 10, 3),
+                view=view,
+            )
+            return sorted((r.day, r.net_micros) for r in ledger.rows)
+
+        # Due outside the window: charged shows nothing of it, amortized the
+        # three months it is still paying for.
+        yearly = self._cost(
+            cadence="annual", amount_micros=120_000_000, start_date=date(2026, 1, 2)
+        )
+        assert rows(yearly, [], "charged") == []
+        assert rows(yearly, [], "amortized") == [
+            (date(2026, 8, 2), 10_000_000),
+            (date(2026, 9, 2), 10_000_000),
+            (date(2026, 10, 2), 10_000_000),
+        ]
+        # A recorded bill is what is spread, not the schedule's amount; and
+        # the part due on 10-20 is not spent yet on 10-03.
+        quarterly = self._cost(cadence="quarterly", start_date=date(2026, 8, 20))
+        bill = self._entry(
+            recurring_cost_id=quarterly.id,
+            period_start=date(2026, 8, 20),
+            amount_micros=3_000_000,
+        )
+        assert rows(quarterly, [bill], "amortized") == [
+            (date(2026, 8, 20), 1_000_000),
+            (date(2026, 9, 20), 1_000_000),
+        ]
+        # A monthly cost and a one-time entry read the same in both views.
+        monthly, once = self._cost(), self._entry()
+        assert rows(monthly, [once], "charged") == rows(monthly, [once], "amortized")
+
+    async def test_amortized_parts_always_sum_to_the_amount(self) -> None:
+        from app.spend.ledger import spread
+
+        parts = spread(date(2026, 1, 31), 100_000_001, 12)
+        assert sum(amount for _, amount in parts) == 100_000_001
+        assert [day.month for day, _ in parts] == list(range(1, 13))
+        assert {amount for _, amount in parts} == {8_333_333, 8_333_334}
+
+    async def test_an_awaiting_yearly_bill_is_unknown_in_every_month_it_covers(
+        self,
+    ) -> None:
+        from types import SimpleNamespace
+
+        from app.spend.ledger import build_ledger
+
+        cost = self._cost(
+            cadence="annual", amount_kind="variable", start_date=date(2026, 8, 1)
+        )
+        ledger = build_ledger(
+            [],
+            [cost],
+            [SimpleNamespace(id=UUID(int=1), name="Acme")],
+            start=date(2026, 8, 1),
+            end=date(2026, 10, 31),
+            today=date(2026, 10, 3),
+            view="amortized",
+        )
+        assert ledger.unknown_days(UUID(int=1)) == {
+            date(2026, 8, 1),
+            date(2026, 9, 1),
+            date(2026, 10, 1),
+        }
+
     async def test_attribution_is_exact_ignoring_case(self) -> None:
         ledger = self._ledger(
             [
@@ -1527,6 +1606,8 @@ class TestCurrencyAndCeiling:
         before = (await _summary(admin))["vendors"][0]
         assert before["month_to_date_micros"] == sum(_per_repo(_fixture()).values())
         assert before["ceiling_pct"] is not None
+        # This rule counts every product, and says so.
+        assert before["ceiling_product_filter"] is None
 
         async_db_session.add(
             SpendLineItem(
@@ -1684,12 +1765,186 @@ class TestCurrencyAndCeiling:
         github = (await _summary(admin))["vendors"][0]
         actions = 2 * sum(_per_repo(raw).values())
         assert github["ceiling_basis_micros"] == actions
+        assert github["ceiling_product_filter"] == ["actions"]
         assert github["month_to_date_micros"] == actions + 5_000_000
         assert github["ceiling_pct"] == round(actions * 100 / 750_000_000, 1)
         assert github["oldest_covered_day"] == "2026-10-01"
         # Fetched at 10-04 12:00 with a 24 h lag: complete through 10-02;
         # the 10-03 fetch covers it without completing it yet.
         assert github["newest_complete_day"] == "2026-10-02"
+
+    async def test_a_zero_ceiling_is_a_ceiling(
+        self, async_db_session, api_user, admin
+    ) -> None:
+        """$0 spent is within it, one cent is over it; no ceiling is neither."""
+        vendor = await _vendor(admin)
+        token = await _token(admin)
+        for day in (1, 2, 3):
+            await _fetched_nothing(async_db_session, api_user, token, vendor, day)
+
+        async def github() -> dict[str, Any]:
+            return dict((await _summary(admin))["vendors"][0])
+
+        assert (await github())["ceiling_pct"] is None
+        resp = await admin.post(
+            f"{SPEND}/rules",
+            json={
+                "vendor_id": vendor,
+                "monthly_ceiling_micros": 0,
+                "daily_abs_micros": 0,
+                "mtd_thresholds_pct": [100],
+            },
+        )
+        assert resp.status_code == 201, resp.text
+        rule = resp.json()["item"]
+        assert (rule["monthly_ceiling_micros"], rule["daily_abs_micros"]) == (0, 0)
+        row = await github()
+        assert (row["ceiling_micros"], row["ceiling_basis_micros"]) == (0, 0)
+        assert row["ceiling_pct"] == 0
+
+        cent = dict(
+            _fixture()["usageItems"][0],
+            grossAmount=0.01,
+            discountAmount=0,
+            netAmount=0.01,
+        )
+        resp = await _ingest(
+            async_db_session, api_user, token, vendor, {"usageItems": [cent]}
+        )
+        assert resp.status_code == 201, resp.text
+        row = await github()
+        assert (row["ceiling_micros"], row["ceiling_basis_micros"]) == (0, 10_000)
+        assert row["ceiling_pct"] == 100
+
+        # An existing limit can be lowered to zero, and not below it.
+        for version, value, status in ((1, 5, 200), (2, 0, 200), (3, -1, 422)):
+            resp = await admin.patch(
+                f"{SPEND}/rules/{rule['id']}",
+                json={"monthly_ceiling_micros": value},
+                headers={"If-Match": f'"{version}"'},
+            )
+            assert resp.status_code == status, resp.text
+            if status == 200:
+                assert (await github())["ceiling_micros"] == value
+
+
+class TestOneSourcePerMonth:
+    """What a provider reported for a month and the recurring bill entered for
+    the same month are the same money."""
+
+    async def _aws(self, db: AsyncSession, admin: Any, *days: date) -> str:
+        from app.models.overview import SpendLineItem
+
+        vendor = await _vendor(admin, "AWS", "aws_cost_explorer", "cloud")
+        for day in days:
+            db.add(
+                SpendLineItem(
+                    tenant_id=TENANT_A,
+                    vendor_id=UUID(vendor),
+                    source="connector",
+                    source_ref=f"aws:{day}",
+                    amount_micros=7_000_000,
+                    currency="USD",
+                    period_start=day,
+                    period_end=day,
+                )
+            )
+        await db.flush()
+        return vendor
+
+    async def test_reported_lines_replace_the_entered_recurring_bill(
+        self, async_db_session, admin
+    ) -> None:
+        # Lines in September only; the $40 bill is entered for both months.
+        vendor = await self._aws(async_db_session, admin, date(2026, 9, 5))
+        await _schedule(admin, vendor="AWS", amount_micros=40_000_000)
+        await _ledger(
+            admin,
+            "cost-entries",
+            incurred_on="2026-09-10",
+            description="Support call",
+            vendor="AWS",
+            currency="USD",
+            amount_micros=5_000_000,
+        )
+        summary = await _summary(admin, group_by="month", **LEDGER_WINDOW)
+        assert sorted(
+            (p["key"], p["source"], p["net_micros"]) for p in summary["series"]
+        ) == [
+            ("2026-09", "connector", 7_000_000),
+            # A one-time cost is never the provider's recurring bill.
+            ("2026-09", "manual", 5_000_000),
+            ("2026-10", "recurring", 40_000_000),
+        ]
+        assert {p["vendor_id"] for p in summary["series"]} == {vendor}
+        assert summary["totals"]["net_micros"] == 52_000_000
+
+    async def test_a_yearly_bill_due_in_a_reported_month(
+        self, async_db_session, admin
+    ) -> None:
+        """Charged, the bill stands on its due date and goes whole; amortized,
+        only the reported month's part goes."""
+        await self._aws(async_db_session, admin, date(2026, 8, 5))
+        await _schedule(
+            admin,
+            vendor="AWS",
+            amount_micros=120_000_000,
+            cadence="annual",
+            start_date="2026-08-01",
+        )
+        window = {"from": "2026-08-01", "to": "2026-09-30", "group_by": "month"}
+        for view, expected in (
+            ("charged", [("2026-08", 7_000_000)]),
+            ("amortized", [("2026-08", 7_000_000), ("2026-09", 10_000_000)]),
+        ):
+            summary = await _summary(admin, view=view, **window)
+            assert (
+                sorted((p["key"], p["net_micros"]) for p in summary["series"])
+                == expected
+            )
+
+    async def test_lines_before_a_mid_month_window_still_cover_the_month(
+        self, async_db_session, admin
+    ) -> None:
+        await self._aws(async_db_session, admin, date(2026, 7, 3))
+        await _schedule(
+            admin, vendor="AWS", amount_micros=40_000_000, start_date="2026-07-20"
+        )
+        summary = await _summary(
+            admin, group_by="month", **{"from": "2026-07-15", "to": "2026-07-31"}
+        )
+        assert summary["series"] == []
+
+    async def test_a_bill_awaiting_its_amount_is_not_unknown_once_covered(
+        self, async_db_session, admin
+    ) -> None:
+        await self._aws(async_db_session, admin, date(2026, 9, 5))
+        await _schedule(admin, vendor="AWS", amount_kind="variable", amount_micros=None)
+        (row,) = (await _summary(admin, **LEDGER_WINDOW))["vendors"]
+        assert row["awaiting_amount_days"] == ["2026-10-01"]
+
+
+class TestView:
+    async def test_amortized_spreads_a_yearly_cost_and_is_echoed(self, admin) -> None:
+        await _vendor(admin, "Namecheap", None, "saas")
+        await _schedule(
+            admin,
+            vendor="Namecheap",
+            cadence="annual",
+            amount_micros=120_000_000,
+            start_date="2026-09-01",
+        )
+
+        async def read(**params: Any) -> tuple[str, int, int]:
+            body = await _summary(admin, group_by="month", **LEDGER_WINDOW, **params)
+            (row,) = body["vendors"]
+            return body["view"], row["last_month_micros"], row["month_to_date_micros"]
+
+        assert await read(view="amortized") == ("amortized", 10_000_000, 10_000_000)
+        assert await read(view="charged") == ("charged", 120_000_000, 0)
+        assert await read() == ("charged", 120_000_000, 0)
+        resp = await admin.get(f"{SPEND}/summary", params={"view": "monthly"})
+        assert resp.status_code == 422
 
 
 class TestUncoveredDays:
@@ -1812,6 +2067,78 @@ class TestResources:
         assert (
             await admin.post(f"{SPEND}/rules", json={"vendor_id": other})
         ).status_code == 201
+
+    async def test_a_vendor_in_use_cannot_be_deleted(
+        self, async_db_session, api_user, admin
+    ) -> None:
+        from app.models.overview import CostImportRun, SpendAlert, SpendLineItem
+
+        vendor = await _vendor(admin)
+        token = await _token(admin)
+        resp = await _ingest(async_db_session, api_user, token, vendor, _fixture())
+        assert resp.status_code == 201, resp.text
+
+        async def held(model: Any) -> int:
+            return len(
+                (
+                    await async_db_session.execute(
+                        select(model.id).where(model.vendor_id == UUID(vendor))
+                    )
+                ).all()
+            )
+
+        lines = await held(SpendLineItem)
+        assert lines > 0
+        resp = await admin.delete(
+            f"{SPEND}/vendors/{vendor}", headers={"If-Match": '"1"'}
+        )
+        assert resp.status_code == 409, resp.text
+        body = resp.json()
+        assert body["error"] == "vendor_in_use"
+        assert body["used_by"] == ["import runs", "reported charges"]
+        assert (await held(SpendLineItem), await held(CostImportRun)) == (lines, 1)
+
+        # A rule alone is use too; without one the vendor can go.
+        ruled = await _vendor(admin, "Vercel", None, "cloud")
+        resp = await admin.post(
+            f"{SPEND}/rules", json={"vendor_id": ruled, "daily_abs_micros": 1}
+        )
+        rule = resp.json()["item"]["id"]
+        first = await admin.delete(
+            f"{SPEND}/vendors/{ruled}", headers={"If-Match": '"1"'}
+        )
+        assert (first.status_code, first.json()["used_by"]) == (409, ["a spend rule"])
+        resp = await admin.delete(f"{SPEND}/rules/{rule}", headers={"If-Match": '"1"'})
+        assert resp.status_code in (200, 204), resp.text
+
+        # So is an open alert: deleting its row would leave coord's copy open.
+        alert = SpendAlert(
+            tenant_id=TENANT_A,
+            vendor_id=UUID(ruled),
+            vendor_key=ruled,
+            rule="stale",
+            scope_key="org",
+            period_key="2026-10-03",
+            threshold_key=0,
+            detail={},
+            fired_at=datetime(2026, 10, 3, tzinfo=UTC),
+        )
+        async_db_session.add(alert)
+        await async_db_session.flush()
+        gone = f"{SPEND}/vendors/{ruled}"
+        resp = await admin.delete(gone, headers={"If-Match": '"1"'})
+        assert (resp.status_code, resp.json()["used_by"]) == (409, ["an open alert"])
+        # Resolved, but coord has not taken it yet.
+        alert.resolved_at = datetime.now(UTC)
+        for untold in ("pending", "failed", "unsupported", "disabled"):
+            alert.coord_status = untold
+            await async_db_session.flush()
+            resp = await admin.delete(gone, headers={"If-Match": '"1"'})
+            assert resp.status_code == 409, untold
+        alert.coord_status = "sent"
+        await async_db_session.flush()
+        resp = await admin.delete(gone, headers={"If-Match": '"1"'})
+        assert resp.status_code in (200, 204), resp.text
 
     async def test_a_rule_cannot_name_another_tenants_vendor(
         self, admin, admin_b
@@ -1997,6 +2324,204 @@ class TestResources:
             .all()
         )
         assert sorted(rows) == ["create", "update"]
+
+
+class TestConcurrentWrites:
+    """Two writes naming ONE version, each request on its own connection and
+    committing for real, which the shared-session fixtures cannot show.
+
+    A third connection holds the row until both requests are waiting for it,
+    so they always overlap: without the lock on load both have read the same
+    version by then, and both succeed.
+    """
+
+    #: Its own project, so the committed rows touch no other test's.
+    TENANT = UUID("dddddddd-0000-4000-8000-000000000004")
+    RECORDS = {
+        "vendors": ({"name": "Contested", "category": "saas"}, "preset_key"),
+        "rules": ({"monthly_ceiling_micros": 1_000_000}, "note"),
+    }
+
+    @pytest_asyncio.fixture()
+    async def separate_connections(self, test_engine):
+        from types import SimpleNamespace
+
+        from sqlalchemy.ext.asyncio import async_sessionmaker
+
+        from app.api.deps import get_async_db
+        from app.models.overview import ChangeLog, SpendRule, Vendor
+
+        sessions = async_sessionmaker(test_engine, expire_on_commit=False)
+
+        async def _clear() -> None:
+            # Before as well as after: a run killed mid-test leaves its rows.
+            async with sessions() as session:
+                for model in (ChangeLog, SpendRule, Vendor):
+                    table = model.__table__
+                    await session.execute(
+                        table.delete().where(table.c.tenant_id == self.TENANT)
+                    )
+                await session.commit()
+
+        async def _fresh_session():
+            async with sessions() as session:
+                yield session
+
+        await _clear()
+        user = SimpleNamespace(id=uuid4(), email="racer@example.com")
+        app = _app(None, user, self.TENANT, ("admin",))  # type: ignore[arg-type]
+        app.dependency_overrides[get_async_db] = _fresh_session
+        try:
+            async with _client(app) as client:
+                yield client, sessions
+        finally:
+            await _clear()
+
+    async def _race(
+        self, sessions: Any, path: str, record_id: str, requests: list[Any]
+    ) -> list[httpx.Response]:
+        """Send ``requests`` so that all of them meet the row while it is
+        held, queued for it in the order given, then let it go."""
+        from app.models.overview import SpendRule, Vendor
+
+        model: Any = Vendor if path == "vendors" else SpendRule
+        async with sessions() as holder:
+            await holder.execute(
+                select(model.id).where(model.id == UUID(record_id)).with_for_update()
+            )
+            racing: list[Any] = []
+            try:
+                for request in requests:
+                    racing.append(asyncio.ensure_future(request))
+                    await self._until_waiting(sessions, model, len(racing))
+            finally:
+                await holder.rollback()
+        return await asyncio.gather(*racing)
+
+    @staticmethod
+    async def _until_waiting(sessions: Any, model: Any, count: int) -> None:
+        """Until ``count`` statements on the model's table wait for a lock."""
+        waiting = text(
+            "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+            "AND datname = current_database() AND query LIKE :table"
+        ).bindparams(table=f"%{model.__table__.fullname}%")
+        async with sessions() as watcher, asyncio.timeout(20):
+            while await watcher.scalar(waiting) < count:
+                # A new transaction, or the activity view is a snapshot.
+                await watcher.rollback()
+                await asyncio.sleep(0.02)
+
+    def _import_run(self, vendor_id: str) -> Any:
+        from app.models.overview import CostImportRun
+
+        return CostImportRun(
+            tenant_id=self.TENANT,
+            vendor_id=UUID(vendor_id),
+            connector="github_billing",
+            transport="push",
+            granularity="day",
+            status="ok",
+        )
+
+    @pytest.mark.parametrize("path", ["vendors", "rules"])
+    async def test_two_updates_naming_one_version_have_one_winner(
+        self, separate_connections, path: str
+    ) -> None:
+        client, sessions = separate_connections
+        body, field = self.RECORDS[path]
+        created = await client.post(f"{SPEND}/{path}", json=body)
+        assert created.status_code == 201, created.text
+        url = f"{SPEND}/{path}/{created.json()['item']['id']}"
+
+        responses = await self._race(
+            sessions,
+            path,
+            created.json()["item"]["id"],
+            [
+                client.patch(url, json={field: value}, headers={"If-Match": '"1"'})
+                for value in ("first", "second")
+            ],
+        )
+        assert sorted(r.status_code for r in responses) == [200, 409], [
+            r.text for r in responses
+        ]
+        won = next(r for r in responses if r.status_code == 200).json()["item"]
+        stored = (await client.get(url)).json()["item"]
+        assert stored["version"] == 2
+        assert stored[field] == won[field]
+
+    @pytest.mark.parametrize("path", ["vendors", "rules"])
+    async def test_an_update_and_a_delete_naming_one_version_have_one_winner(
+        self, separate_connections, path: str
+    ) -> None:
+        client, sessions = separate_connections
+        body, field = self.RECORDS[path]
+        created = await client.post(f"{SPEND}/{path}", json=body)
+        assert created.status_code == 201, created.text
+        url = f"{SPEND}/{path}/{created.json()['item']['id']}"
+
+        update, delete = await self._race(
+            sessions,
+            path,
+            created.json()["item"]["id"],
+            [
+                client.patch(url, json={field: "kept"}, headers={"If-Match": '"1"'}),
+                client.delete(url, headers={"If-Match": '"1"'}),
+            ],
+        )
+        # The loser is stale, or finds the record gone.
+        assert (update.status_code, delete.status_code) in {(200, 409), (404, 204)}
+
+    async def test_a_delete_waits_for_an_import_in_flight_and_sees_it(
+        self, separate_connections
+    ) -> None:
+        from app.models.overview import Vendor
+
+        client, sessions = separate_connections
+        body, _ = self.RECORDS["vendors"]
+        created = await client.post(f"{SPEND}/vendors", json=body)
+        vendor = created.json()["item"]["id"]
+        async with sessions() as ingest:
+            ingest.add(self._import_run(vendor))
+            await ingest.flush()
+            deleting = asyncio.ensure_future(
+                client.delete(f"{SPEND}/vendors/{vendor}", headers={"If-Match": '"1"'})
+            )
+            try:
+                await self._until_waiting(sessions, Vendor, 1)
+            finally:
+                await ingest.commit()
+        resp = await deleting
+        assert resp.status_code == 409, resp.text
+        assert resp.json()["used_by"] == ["import runs"]
+
+    async def test_a_delete_naming_the_version_an_update_is_making_is_still_checked(
+        self, separate_connections
+    ) -> None:
+        """The delete arrives before version 2 is committed. Compared with a
+        version read ahead of the lock, it would skip the in-use check and
+        then delete version 2, history included."""
+        client, sessions = separate_connections
+        body, field = self.RECORDS["vendors"]
+        created = await client.post(f"{SPEND}/vendors", json=body)
+        vendor = created.json()["item"]["id"]
+        async with sessions() as session:
+            session.add(self._import_run(vendor))
+            await session.commit()
+        url = f"{SPEND}/vendors/{vendor}"
+
+        update, delete = await self._race(
+            sessions,
+            "vendors",
+            vendor,
+            [
+                client.patch(url, json={field: "kept"}, headers={"If-Match": '"1"'}),
+                client.delete(url, headers={"If-Match": '"2"'}),
+            ],
+        )
+        assert update.status_code == 200, update.text
+        assert delete.status_code == 409, delete.text
+        assert delete.json()["used_by"] == ["import runs"]
 
 
 class TestAlertPreferences:

@@ -14,13 +14,14 @@ two-ended post runs against the stored row, and :func:`claim_followup`.
 
 from __future__ import annotations
 
-import re
+from collections.abc import Iterable
 from uuid import UUID
 
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.driver_errors import violated_constraint
 from app.models.work_artifact import (
     NOTE_TRIM_CHARS,
     SPAWNED_FOLLOWUP_RELATION,
@@ -30,25 +31,6 @@ from app.models.work_artifact import (
 #: The one index whose violation on a CLAIM means "the requested owner already
 #: holds this finding".
 _OWNED_FOLLOWUP_INDEX = "uq_work_artifact_edges_owned_followup"
-
-
-def _violated_constraint(exc: IntegrityError) -> str | None:
-    """The constraint or unique index an ``IntegrityError`` names, or ``None``
-    when the driver does not say.
-
-    asyncpg reports it on the exception SQLAlchemy wraps (``__cause__``);
-    ``app.crud.taste._is_asset_fk_violation`` reads it the same way. The
-    server's message is the fallback, for a driver that exposes no attribute.
-    """
-    orig = exc.orig
-    cause = getattr(orig, "__cause__", None)
-    name = getattr(cause, "constraint_name", None) or getattr(
-        orig, "constraint_name", None
-    )
-    if isinstance(name, str) and name:
-        return name
-    match = re.search(r'constraint "([^"]+)"', str(orig))
-    return match.group(1) if match else None
 
 
 #: Serializes the writers of ONE follow-up finding: ``(source, trimmed note)``,
@@ -92,9 +74,9 @@ async def _lock_followup_identity(
 
     Released by the commit or rollback that ends the writer's transaction, never
     by hand. The 64-bit hash can collide, which only serializes two unrelated
-    notes. It covers writers that come through :func:`create_edge`; raw SQL, and
-    the open copies an earlier build left beside owned rows, are outside it - and
-    so are notes the guard indexes fold together but the lookup does not (see the
+    notes. It covers writers that come through :func:`create_edge` and, for a
+    corrected note, ``correct_edge``; raw SQL, and the open copies an earlier
+    build left beside owned rows, are outside it - and so are notes the guard indexes fold together but the lookup does not (see the
     comment above :data:`_FOLLOWUP_IDENTITY_LOCK`): for those the index, not this
     lock, decides the race, and the loser gets its ``IntegrityError``.
     """
@@ -102,6 +84,36 @@ async def _lock_followup_identity(
         _FOLLOWUP_IDENTITY_LOCK,
         {"from_id": str(from_id), "note": note or "", "chars": NOTE_TRIM_CHARS},
     )
+
+
+async def lock_followup_identities(
+    db: AsyncSession, *, from_id: UUID, notes: Iterable[str | None]
+) -> None:
+    """Take :func:`_lock_followup_identity`'s lock for SEVERAL notes of one source.
+
+    A correction that changes a follow-up's note leaves one identity and enters
+    another, so it must exclude the writers of both. The keys are computed first
+    and locked in ascending order: two corrections swapping notes would otherwise
+    each hold the lock the other wants.
+    """
+    keys: set[int] = set()
+    for note in notes:
+        keys.add(
+            (
+                await db.execute(
+                    text("SELECT " + _FOLLOWUP_IDENTITY_KEY_SQL),
+                    {
+                        "from_id": str(from_id),
+                        "note": note or "",
+                        "chars": NOTE_TRIM_CHARS,
+                    },
+                )
+            ).scalar_one()
+        )
+    for key in sorted(keys):
+        await db.execute(
+            text("SELECT pg_advisory_xact_lock(CAST(:key AS bigint))"), {"key": key}
+        )
 
 
 def _refuse_other_owner(found: WorkArtifactEdge, to_id: UUID) -> None:
@@ -211,6 +223,23 @@ class FollowupResolved(Exception):
         )
 
 
+class EdgeNotAFollowup(Exception):
+    """The locked edge is not a ``spawned_followup`` (any more).
+
+    The claim route refuses a two-ended edge before it writes; this is the same
+    refusal raised UNDER THE ROW LOCK, because ``PUT /plan-library/edges/{id}``
+    can change the relation in between. Surfaced as the route's own 422.
+    """
+
+    def __init__(self, *, edge_id: UUID, relation: str) -> None:
+        self.edge_id = edge_id
+        self.relation = relation
+        super().__init__(
+            f"Edge {edge_id} has relation '{relation}', which is already "
+            f"two-ended. Only '{SPAWNED_FOLLOWUP_RELATION}' edges can be claimed."
+        )
+
+
 class FollowupVanished(LookupError):
     """The edge was deleted between the caller's read and the row lock.
 
@@ -287,6 +316,7 @@ async def claim_followup(
     that actually held:
 
     * the row is gone - :class:`FollowupVanished`;
+    * a correction made it another relation - :class:`EdgeNotAFollowup`;
     * it already has an owner: the SAME ``to_id`` is an idempotent replay and
       returns the stored edge unchanged; any other owner is
       :class:`FollowupAlreadyClaimed`, naming that CURRENT owner;
@@ -354,6 +384,9 @@ async def claim_followup(
     if edge is None:
         raise FollowupVanished(edge_id)
 
+    if edge.relation != SPAWNED_FOLLOWUP_RELATION:
+        raise EdgeNotAFollowup(edge_id=edge_id, relation=edge.relation)
+
     if edge.to_id is not None:
         if edge.to_id == to_id:
             return edge, False
@@ -383,7 +416,7 @@ async def claim_followup(
             edge.to_id = to_id
             await db.flush()
     except IntegrityError as exc:
-        constraint = _violated_constraint(exc)
+        constraint = violated_constraint(exc)
         if constraint is None or constraint == _OWNED_FOLLOWUP_INDEX:
             twin = await _owned_twin(
                 db, from_id=from_id, to_id=to_id, note=note, exclude_id=edge_id

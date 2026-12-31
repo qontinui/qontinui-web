@@ -52,10 +52,22 @@ regexes = [
   # `expiration=30` as the "secret". It is a lifetime in days. Anchored so it
   # matches that extracted value only. Same range-scan rationale as above.
   '''^expiration=30$''',
+  # backend/tests/test_client_telemetry.py annotates a fixture parameter as
+  # `coord_key: Ed25519PrivateKey`: generic-api-key reads `key: <identifier>`
+  # as a key assignment and extracts the TYPE NAME `Ed25519PrivateKey` as the
+  # "secret". It is a class from `cryptography`, not a value. Anchored so it
+  # matches that extracted type name only. Same range-scan rationale as above.
+  '''^Ed25519PrivateKey$''',
   # Fabricated session-key UUIDs in the overlord flow page fixture
   # (frontend/src/app/(app)/admin/coord/overlord/flow/__fixtures__/flow.ts):
   # coord's closed-session rows carry their session id in a field named
   # `key`, so generic-api-key reads `key: "<uuid>"` as a credential. They are
   # public identifiers, not secrets. Matches only those two literals.
   '''(7a1c2d3e-4b5a-4978-8a9b-0c1d2e3f4a51|8b1c2d3e-4b5a-4978-8a9b-0c1d2e3f4a52)''',
+  # backend/tests/test_memory_redaction.py checks that the memory redactor keeps
+  # two ordinary names, `glpat-rotation-runbook-for-the-build-hosts` and
+  # `glpat-rotation-runbook-2026-12`: gitlab-pat reads the first 26 characters
+  # of each as a token. Anchored so it matches those two extracted values only.
+  # Same range-scan rationale as above.
+  '''^glpat-rotation-runbook-(for|202)$''',
 ]

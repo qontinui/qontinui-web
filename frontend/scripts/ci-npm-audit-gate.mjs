@@ -39,7 +39,7 @@
  *       an unchanged tree, while a deadline still lands on existing debt,
  *       which a diff-only gate would never fail on (no audit gated the
  *       frontend lock before this one; frontend/scripts/security-floor.test.mjs
- *       holds only next and sharp to version floors).
+ *       holds only next, sharp and next's postcss to version floors).
  *       An advisory that a valid waiver names but does not cover (the waiver
  *       was judged in dev scope, and at HEAD the advisory's scope is not
  *       exactly dev) fails at once, inside its grace or not, with the state
@@ -68,6 +68,25 @@
  * counted under their url.) The threshold is high and critical; an
  * unrecognised or missing severity is judged too, because it needs a human.
  *
+ * Bundled packages. The Monaco web serves (scripts/copy-monaco.mjs) has its
+ * own dependencies compiled in, so npm audit, which judges the copies a lock
+ * installs, never sees the ones the browser runs. The gate reads them from the
+ * judged revision's lock: every package `node_modules/monaco-editor` declares
+ * in `dependencies` (monaco-editor pins each one exactly, and the lock keeps
+ * that pin under an `overrides` entry). Each is keyed `monaco-editor/<npm
+ * name>`, in scope `prod`, and its advisories join npm's in both arms, from
+ *   GET https://api.github.com/advisories?ecosystem=npm&affects=<name>@<version>
+ * read to its last page, tried twice, a withdrawn advisory left out, GitHub's
+ * `medium` read as npm's `moderate`. The type is the endpoint's default,
+ * `reviewed`, which leaves malware out. A lock that holds monaco-editor with
+ * no exact pin, or a read that fails or is cut short, is `could not audit`. BASE
+ * and HEAD share one answer per package version, so an advisory published
+ * between two reads is not taken for one the change introduces. The key is
+ * distinct, so a waiver for the lock's `dompurify` does not cover the bundled
+ * one. An empty list is taken as no advisories unless a waiver names the
+ * package: nothing else tells a short answer from a clean one. scripts/copy-monaco.mjs fails the build when the DOMPurify in the
+ * bundle is not the one the lock pins.
+ *
  * Dates. `GET https://api.github.com/advisories/<GHSA>` with the workflow's
  * own GITHUB_TOKEN, each GHSA read once per run (deduplicated) and tried
  * twice. They are read only where a date decides a verdict or fills a
@@ -80,7 +99,8 @@
  * not be read and why, so an API outage is never read as an extra advisory.
  *
  * Waivers: frontend/npm-audit-waivers.json is a JSON array of
- *   {"ghsa": "GHSA-xxxx-xxxx-xxxx", "package": "<npm name>",
+ *   {"ghsa": "GHSA-xxxx-xxxx-xxxx",
+ *    "package": "<npm name>" | "monaco-editor/<npm name>",
  *    "scope": "dev" | "prod",
  *    "reason": "<one line: the exposure and what fixes it>",
  *    "expires": "YYYY-MM-DD", "plan": "<YYYY-MM-DD-slug plan stem>",
@@ -106,8 +126,10 @@
  * reports a waived pair never goes red for bookkeeping alone.
  * A valid waiver that names no advisory at HEAD is a warning (delete it), and
  * so is a valid waiver within 7 days of its expiry. What does go red is an
- * answer in doubt: when NO waiver, valid or expired, names a pair the audit
- * reported, a run no arm failed has no verdict instead (the audit, below).
+ * answer in doubt, in a run no arm failed: when NO waiver, valid or expired,
+ * names a pair the audit reported, or, whatever the waivers say, when the
+ * control audit does not report its pinned pair. Such a run has no verdict
+ * instead (the audit, below).
  * An absent waivers file at HEAD is an empty list, and the output says so.
  *
  * The audit. A temp dir (under $RUNNER_TEMP when set) holds ONLY the judged
@@ -147,18 +169,18 @@
  * only entries no dependency edge reaches, which npm prunes before an install,
  * and on this lock it changes nothing: each of the 1166 entries of the lock
  * at 17f3e346d is reachable from its root by a dependency edge, so it drops
- * none. An answer emptied some other way is what the waivers' check, below,
- * catches.
+ * none. An answer emptied some other way is what the control audit and the
+ * waivers' check, below, catch.
  * The rest of the environment reaches npm as the runner set it, and the gate
  * keeps it, because a runner behind a proxy needs it to reach the registry:
  * HTTP_PROXY, HTTPS_PROXY and NO_PROXY (npm's @npmcli/agent routes requests
  * through them) and NODE_EXTRA_CA_CERTS (which certificates Node trusts). An
- * answer changed on that path meets the same count and waivers' checks.
+ * answer changed on that path meets the same count, waivers' and control checks.
  * npm audit exits 1 when any vulnerability is at or above `audit-level`
  * (default `low`), so its exit code is NOT the verdict; the parsed report is.
  * An audit that cannot run (registry unreachable, lock unreadable, report
  * unparseable, count check failed) is UNKNOWN, never clean: the gate prints
- * `could not audit: <reason>`, naming the side (the HEAD audit or the BASE
+ * `could not audit: <reason>`, naming the side (the HEAD, BASE or CONTROL
  * audit) and a remedy that fits the cause, lists no advisory, and exits 1.
  * A cause in the registry or the network may pass on a re-run: that audit
  * is tried twice, and the remedy is a re-run. A cause a re-run meets again
@@ -181,8 +203,21 @@
  * re-run; the output names all three. A run an arm failed keeps its verdict:
  * it lists what the audit did report, and a short answer cannot add an
  * advisory. The check stands on any waiver, valid or expired, so it does not
- * lapse on the day the waivers expire; with none, an empty answer reads as a
- * clean tree.
+ * lapse on the day the waivers expire; with none, it has nothing to check.
+ * npm's answer and the bundled packages' come from two services, so each is
+ * checked against the waivers that name its own pairs.
+ * The control audit does not need a waiver. On a run no arm failed, after
+ * HEAD's audit and BASE's, the gate audits a pinned tree of its own
+ * (CONTROL_FILES: lodash 4.17.20 alone) the same way, and the report must
+ * carry the advisory known against it (CONTROL_PAIR). When it does not, or the
+ * control cannot be audited, the audit source is in doubt and the run has no
+ * verdict (exit 1): a source that answers every tree with a whole count and no
+ * advisory would otherwise pass as clean. The control says nothing about
+ * HEAD's own tree, so the waivers' check stays: it catches a source that
+ * answers the control and not HEAD. Nor does it say anything about GitHub's
+ * answer for the bundled packages, which npm does not give. The control's
+ * report is read for that one pair only, and never joins HEAD's advisories. A
+ * run an arm failed skips it, for the reason above.
  * The count check: the report's `metadata.dependencies.total` must be at
  * least the number of packages the lock's `packages` map lists (its root and
  * any `link` entry left out); measured equal, 1166 and 1166, at 17f3e346d.
@@ -249,9 +284,10 @@
  *   0  pass: neither arm fired
  *   1  no verdict, which FAILS the gate: the audit could not be performed
  *      (at BASE, only when the absolute arm does not fire: a run it fails
- *      exits 4), or a run no arm failed reported none of the pairs the
- *      waivers name, valid or expired (`could not audit`, UNKNOWN), the
- *      waivers file is not a JSON array,
+ *      exits 4), or a run no arm failed reported none of the pairs one
+ *      source's waivers name, valid or expired, or had a control audit that
+ *      could not run or did not report its known advisory (`could not audit`,
+ *      UNKNOWN), the waivers file is not a JSON array,
  *      the run budget ran out (RUN_BUDGET_MS), or an unexpected error such as
  *      a failed git read or BASE fetch
  *   2  bad usage, an unresolvable revision, an event sha that is not 40
@@ -298,7 +334,44 @@ export const AUDIT_ARGS = Object.freeze([
   "--include=peer",
   `--registry=${AUDIT_REGISTRY}`,
 ]);
+/**
+ * The control audit's known answer: npm must report this advisory against the
+ * tree CONTROL_FILES pins, or the audit source is in doubt (controlDoubt).
+ * GHSA-35jh-r3h4-6jhm (high, lodash < 4.17.21) was published in 2021. If it is
+ * ever withdrawn or its range moves, every run no arm fails ends with no
+ * verdict until this pair names another (package, version, GHSA).
+ */
+export const CONTROL_PAIR = Object.freeze({ package: "lodash", version: "4.17.20", ghsa: "GHSA-35jh-r3h4-6jhm" });
+/**
+ * The control tree, CONTROL_PAIR's package alone. It is text here, never a
+ * committed package-lock.json, so GitHub's dependency graph never reads a
+ * vulnerable lock in this repo.
+ */
+export const CONTROL_FILES = Object.freeze({
+  "package.json": JSON.stringify({
+    name: "npm-audit-gate-control",
+    version: "1.0.0",
+    private: true,
+    dependencies: { [CONTROL_PAIR.package]: CONTROL_PAIR.version },
+  }),
+  "package-lock.json": JSON.stringify({
+    name: "npm-audit-gate-control",
+    version: "1.0.0",
+    lockfileVersion: 3,
+    requires: true,
+    packages: {
+      "": { name: "npm-audit-gate-control", version: "1.0.0", dependencies: { [CONTROL_PAIR.package]: CONTROL_PAIR.version } },
+      [`node_modules/${CONTROL_PAIR.package}`]: { version: CONTROL_PAIR.version },
+    },
+  }),
+});
 export const ADVISORY_API = "https://api.github.com/advisories/";
+/** The list endpoint: the advisories that affect one package version. */
+export const AFFECTING_API = "https://api.github.com/advisories?";
+/** The package whose served bundle carries its own dependencies, and its place in the lock. */
+const BUNDLER = "monaco-editor";
+const BUNDLER_PATH = `node_modules/${BUNDLER}`;
+const BUNDLED_PREFIX = `${BUNDLER}/`;
 /**
  * Severities that are NOT judged (moderate, low, info). Every other severity
  * is judged, including an unrecognised or missing one (it needs a human).
@@ -335,6 +408,8 @@ const GHSA_URL_RE = /^https:\/\/github\.com\/advisories\/(GHSA(?:-[23456789cfghj
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** An npm package name, optionally scoped. */
 const NPM_NAME_RE = /^(@[a-z0-9~][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*$/i;
+/** An exact version, as a bundle's pin must be. */
+const EXACT_VERSION_RE = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/;
 /** A plan stem: a real date, then lowercase words joined by single hyphens. */
 const PLAN_STEM_RE = /^(\d{4}-\d{2}-\d{2})-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** A control character or a backtick: never printed raw (workflow commands, the summary's code fence). */
@@ -342,6 +417,11 @@ const UNPRINTABLE_RE = /[\u0000-\u001f\u007f`]/g;
 const HAS_UNPRINTABLE_RE = /[\u0000-\u001f\u007f`]/;
 /** Variables the audit child never inherits (any case): npm configuration, the scope switch, Node's preload options, the token. */
 const STRIPPED_ENV_RE = /^(npm_config_.*|node_env|node_options|github_token)$/i;
+
+/** Does this advisory or waiver package name a bundled package (`monaco-editor/<npm name>`)? */
+const isBundledName = (name) => name.startsWith(BUNDLED_PREFIX);
+/** A waiver's `package`: an npm name, or exactly `monaco-editor/<npm name>`. */
+const isWaiverPackage = (name) => NPM_NAME_RE.test(isBundledName(name) ? name.slice(BUNDLED_PREFIX.length) : name);
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
@@ -624,6 +704,61 @@ export function scopeOf(nodes, packages) {
   return labels.size ? [...labels].sort().join("+") : "?";
 }
 
+// ---------------------------------------------------------------- bundled
+
+/**
+ * The packages compiled into the Monaco this lock serves: [{ name, version,
+ * bundler }], empty when the lock holds no monaco-editor. Throws
+ * AuditUnreadable when it holds one without an exact pin for each.
+ */
+export function bundledPairs(packages) {
+  const entry = packages[BUNDLER_PATH];
+  if (entry === undefined) return [];
+  const pins = isObject(entry) && isObject(entry.dependencies) ? Object.entries(entry.dependencies) : [];
+  if (!pins.length) {
+    throw repeating(`${LOCK_FILE} holds ${BUNDLER} but lists no \`dependencies\` for it, so the packages bundled in it cannot be read`);
+  }
+  return pins.map(([name, version]) => {
+    if (!NPM_NAME_RE.test(name) || typeof version !== "string" || !EXACT_VERSION_RE.test(version)) {
+      throw repeating(`${LOCK_FILE} does not pin ${printable(name, 214)}, bundled in ${BUNDLER}, to an exact version (it reads ${printable(version)})`);
+    }
+    return { name, version, bundler: `${BUNDLER} ${printable(entry.version ?? "?")}` };
+  });
+}
+
+/** One bundled package's advisories, as GitHub lists them, added to `out` in the shape npm's take. */
+function addBundled(out, pair, advisories) {
+  const bundledName = `${BUNDLED_PREFIX}${pair.name}`;
+  for (const adv of advisories) {
+    const severity = String(adv.severity ?? "unknown").toLowerCase();
+    const ranges = (Array.isArray(adv.vulnerabilities) ? adv.vulnerabilities : [])
+      .filter((v) => v?.package?.name === pair.name && typeof v.vulnerable_version_range === "string")
+      .map((v) => v.vulnerable_version_range);
+    const via = {
+      name: bundledName,
+      // GitHub's word for npm's `moderate`.
+      severity: severity === "medium" ? "moderate" : severity,
+      url: `https://github.com/advisories/${adv.ghsa_id}`,
+      title: adv.summary,
+      range: ranges.join(" || "),
+    };
+    addAdvisory(out, via, bundledName, [`${pair.name} ${pair.version}, bundled in ${pair.bundler}`]);
+  }
+  for (const a of out.values()) {
+    if (a.module === bundledName) a.scope = "prod";
+  }
+}
+
+/** The line that names every bundled package judged at HEAD, those with no advisory included. */
+function bundledNote(pairs, advisories) {
+  if (!pairs.length) return "";
+  const shown = pairs.map(({ name, version }) => {
+    const own = [...advisories.values()].filter((a) => a.module === `${BUNDLED_PREFIX}${name}`);
+    return `${BUNDLED_PREFIX}${name} ${version} (${own.length} advisories, ${own.filter((a) => isJudged(a.severity)).length} high/critical)`;
+  });
+  return `bundled in ${pairs[0].bundler}: ${shown.join(", ")}.`;
+}
+
 function bySeverity(a, b) {
   return severityRank(a.severity) - severityRank(b.severity) || a.module.localeCompare(b.module) || a.advisoryId.localeCompare(b.advisoryId);
 }
@@ -671,14 +806,14 @@ export function parseWaivers(text, now, source = WAIVERS_FILE) {
     }
     const label = `${at} (${printable(w.ghsa ?? "?")} ${printable(w.package ?? "?", 214)})`;
     const ghsaOk = typeof w.ghsa === "string" && GHSA_RE.test(w.ghsa);
-    const packageOk = typeof w.package === "string" && NPM_NAME_RE.test(w.package);
+    const packageOk = typeof w.package === "string" && isWaiverPackage(w.package);
     const bad = (why) => {
       problems.push(`${label}: ${why}`);
       // An invalid waiver that still names an advisory marks that advisory `waiver invalid`.
       if (ghsaOk && packageOk) invalid.push({ ghsa: w.ghsa, package: w.package });
     };
     if (!ghsaOk) return bad("`ghsa` must be a GHSA id (GHSA-xxxx-xxxx-xxxx)");
-    if (!packageOk) return bad("`package` must be the npm package name the advisory is against");
+    if (!packageOk) return bad("`package` must be the npm package name the advisory is against, or monaco-editor/<npm name> for one bundled in Monaco");
     if (typeof w.reason !== "string" || !w.reason.trim()) return bad("`reason` must name the exposure and what fixes it");
     if (HAS_UNPRINTABLE_RE.test(w.reason)) return bad("`reason` must be one line of text with no backticks");
     if (!WAIVER_SCOPES.includes(w.scope)) {
@@ -853,20 +988,38 @@ export function absoluteArm(head, waivers, now) {
  * expired waiver anchors the check as a valid one does, so the check does
  * not lapse on the day every waiver has expired. Returns the no-verdict
  * message, naming the three remedies, or null when a waived pair is present
- * or the file holds no valid or expired waiver (there is then nothing to
- * check the answer against). runGate asks it of every run no arm failed: a
- * pass, and a run whose diff arm is UNKNOWN because BASE's audit could not
- * run (runGate then keeps that cause beside this one). A run an arm failed
+ * or the file holds no valid or expired waiver (only the control audit,
+ * controlDoubt, then checks the answer). runGate asks it of every run no arm
+ * failed: a pass, and a run whose diff arm is UNKNOWN because BASE's audit
+ * could not run (runGate then keeps that cause beside this one). A run an arm failed
  * lists what the audit did report, and a short answer cannot add an advisory.
  */
 function waivedPairsAbsent(head, waivers, source) {
-  const anchors = [...waivers.valid, ...waivers.expired];
-  if (!anchors.length) return null;
-  const reported = [...head.values()];
+  // npm's report is one answer and each bundled package's list is another: a
+  // pair present in one says nothing about whether another came back short.
+  const answers = new Set([...waivers.valid, ...waivers.expired].map((w) => answerOf(w.package)));
+  for (const answer of [...answers].sort()) {
+    const absent = answerAbsent(head, waivers, source, answer);
+    if (absent) return absent;
+  }
+  return null;
+}
+
+/** The answer a package's advisories come in: its own key when it is bundled, else `npm`. */
+function answerOf(name) {
+  return isBundledName(name) ? name : "npm";
+}
+
+/** waivedPairsAbsent for one answer that at least one waiver names. */
+function answerAbsent(head, waivers, source, answer) {
+  const valid = waivers.valid.filter((w) => answerOf(w.package) === answer);
+  const expired = waivers.expired.filter((w) => answerOf(w.package) === answer);
+  const anchors = [...valid, ...expired];
+  const reported = [...head.values()].filter((a) => answerOf(a.module) === answer);
   if (anchors.some((w) => reported.some((a) => names(w, a)))) return null;
   return (
-    `could not audit: the audit at HEAD reported ${head.size} advisories and none of the (package, GHSA) pairs ` +
-    `the ${anchors.length} waiver(s) in ${source} name (${waivers.valid.length} valid, ${waivers.expired.length} expired), ` +
+    `could not audit: the audit at HEAD reported ${reported.length} advisories${isBundledName(answer) ? ` for ${answer}` : ""} and none of the (package, GHSA) pairs ` +
+    `the ${anchors.length} waiver(s) in ${source} name (${valid.length} valid, ${expired.length} expired), ` +
     "so HEAD's answer cannot be told from one that came back short (the count check cannot see one). If this change " +
     "fixed every waived advisory, delete those waivers; if a waiver names its pair wrongly, correct it; otherwise re-run the job"
   );
@@ -936,7 +1089,7 @@ const none = (rows) => (rows.length ? rows : ["  (none)"]);
  * decides the run whatever the other is; with nothing fired, an UNKNOWN arm
  * leaves the run with no verdict, and no advisory is listed.
  */
-export function decide({ diff, absolute, head, now, diffSkippedWhy, diffUnknownWhy = "", unreadableDates = [], waiversNote = "" }) {
+export function decide({ diff, absolute, head, now, diffSkippedWhy, diffUnknownWhy = "", unreadableDates = [], waiversNote = "", bundled = "" }) {
   if (diffUnknownWhy && !absolute.fired) {
     return noVerdict(
       "unknown",
@@ -950,6 +1103,7 @@ export function decide({ diff, absolute, head, now, diffSkippedWhy, diffUnknownW
     `npm-audit-gate: HEAD has ${head.size} advisories ((package, GHSA) pairs, every scope): ${judged} high/critical judged, ` +
       `${head.size - judged} moderate/low/info not judged.`,
   ];
+  if (bundled) lines.push(`npm-audit-gate: ${bundled}`);
   if (waiversNote) lines.push(`npm-audit-gate: ${waiversNote}`);
   const annotations = [];
   const datesWarning = unreadableDatesWarning(unreadableDates);
@@ -1116,8 +1270,7 @@ export async function readAdvisoryDate(ghsa, { fetch, headers, pause = () => {},
     try {
       const res = await fetch(`${ADVISORY_API}${ghsa}`, { headers, signal: timeoutSignal(timeoutMs) });
       if (!res.ok) {
-        const limited = res.headers?.get?.("x-ratelimit-remaining") === "0";
-        why = `HTTP ${res.status}${limited ? " (rate limit exhausted)" : ""}`;
+        why = httpFailure(res);
         // Drain the body so the connection is released; its text is not printed.
         await res.text?.().catch(() => "");
         continue;
@@ -1140,14 +1293,84 @@ export async function readAdvisoryDate(ghsa, { fetch, headers, pause = () => {},
       };
     } catch (e) {
       if (e instanceof RunOutOfTime) throw e;
-      const name = e?.name;
-      why =
-        name === "TimeoutError" || name === "AbortError"
-          ? `no answer within ${Math.round(timeoutMs / 1000)} s`
-          : `request failed (${printable(e?.cause?.code ?? e?.message ?? e, 120)})`;
+      why = failedRequest(e, timeoutMs);
     }
   }
   return { unreadable: why };
+}
+
+/** More pages than this is not an answer the gate reads as whole. */
+const MAX_AFFECTING_PAGES = 20;
+
+/**
+ * Every advisory GitHub lists against `name`@`version`, withdrawn ones left
+ * out, following the list's `next` links to the last page. Tried twice, from
+ * the first page. Throws AuditUnreadable when it cannot be read whole, and a
+ * RunOutOfTime is thrown on.
+ */
+export async function readAffecting({ name, version }, { fetch, headers, pause = () => {}, timeoutMs = DATE_TIMEOUT_MS }) {
+  let why;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    if (attempt > 1) await pause();
+    try {
+      return await affectingPages(name, version, { fetch, headers, timeoutMs });
+    } catch (e) {
+      if (e instanceof RunOutOfTime) throw e;
+      why = e instanceof AuditUnreadable ? e.message : failedRequest(e, timeoutMs);
+    }
+  }
+  throw new AuditUnreadable(`api.github.com's advisories for ${name}@${version}, bundled in ${BUNDLER}: ${why}`);
+}
+
+/** One attempt of readAffecting. */
+async function affectingPages(name, version, { fetch, headers, timeoutMs }) {
+  const found = [];
+  let url = `${AFFECTING_API}${new URLSearchParams({ ecosystem: "npm", affects: `${name}@${version}`, per_page: "100" })}`;
+  for (let page = 1; url; page++) {
+    if (page > MAX_AFFECTING_PAGES) throw new AuditUnreadable(`more than ${MAX_AFFECTING_PAGES} pages`);
+    const res = await fetch(url, { headers, signal: timeoutSignal(timeoutMs) });
+    if (!res.ok) {
+      const status = httpFailure(res);
+      // Drain the body so the connection is released; its text is not printed.
+      await res.text?.().catch(() => "");
+      throw new AuditUnreadable(status);
+    }
+    const body = await res.json();
+    if (!Array.isArray(body) || !body.every((a) => isObject(a) && typeof a.ghsa_id === "string" && GHSA_RE.test(a.ghsa_id))) {
+      throw new AuditUnreadable("the answer is not a list of advisories");
+    }
+    found.push(...body.filter((a) => !a.withdrawn_at));
+    url = nextPage(res.headers?.get?.("link"));
+  }
+  return found;
+}
+
+/**
+ * The `next` URL of a Link header, or null on the last page. A header that
+ * names a next page in a form this does not read is refused, not taken for the
+ * last page. The token goes with the request, so only this endpoint's own URL
+ * is followed.
+ */
+function nextPage(link) {
+  const next = /<([^>]*)>\s*;\s*rel="next"/.exec(link ?? "")?.[1];
+  if (next === undefined) {
+    if (/\brel\s*=[^,]*\bnext\b/i.test(link ?? "")) throw new AuditUnreadable("the Link header names a next page in a form the gate does not read");
+    return null;
+  }
+  if (!next.startsWith(AFFECTING_API)) throw new AuditUnreadable("the next page is not on the advisories endpoint");
+  return next;
+}
+
+/** An HTTP refusal, as a reason prints it. */
+function httpFailure(res) {
+  return `HTTP ${res.status}${res.headers?.get?.("x-ratelimit-remaining") === "0" ? " (rate limit exhausted)" : ""}`;
+}
+
+/** A request that threw, as a reason prints it. */
+function failedRequest(e, timeoutMs) {
+  return e?.name === "TimeoutError" || e?.name === "AbortError"
+    ? `no answer within ${Math.round(timeoutMs / 1000)} s`
+    : `request failed (${printable(e?.cause?.code ?? e?.message ?? e, 120)})`;
 }
 
 /** Read each GHSA once (deduplicated), a few at a time. Returns Map<GHSA, result>. */
@@ -1165,11 +1388,21 @@ export async function readAdvisoryDates(ghsas, readOne, concurrency = DATE_CONCU
   return out;
 }
 
-/** The real date reader: GitHub's REST headers, the token only when it is set. */
-export function makeDateReader({ fetch, env, pause }) {
+/** GitHub's REST headers, the token only when it is set. */
+function githubHeaders(env) {
   const headers = { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "npm-audit-gate" };
   if (env.GITHUB_TOKEN) headers.Authorization = `Bearer ${env.GITHUB_TOKEN}`;
-  return (ghsa) => readAdvisoryDate(ghsa, { fetch, headers, pause });
+  return headers;
+}
+
+/** The real date reader. */
+export function makeDateReader({ fetch, env, pause }) {
+  return (ghsa) => readAdvisoryDate(ghsa, { fetch, headers: githubHeaders(env), pause });
+}
+
+/** The real reader of a bundled package's advisories. */
+export function makeAffectingReader({ fetch, env, pause }) {
+  return (pair) => readAffecting(pair, { fetch, headers: githubHeaders(env), pause });
 }
 
 // ------------------------------------------------------------------- gate
@@ -1194,12 +1427,14 @@ export async function auditWithRetry(files, audit, log, label, pause = () => {})
     throw e;
   }
   const listed = lockPackageCount(packages);
+  // The control's lock is text in this script: naming LOCK_FILE for it would send the reader to a file nobody audited.
+  const lockName = label === "control" ? "the control tree's lock" : LOCK_FILE;
   let lastErr;
   for (let attempt = 1; attempt <= 2; attempt++) {
     // A registry 429 or 503 is usually brief: wait before the second attempt rather than retrying into it.
     if (attempt > 1) await pause();
     try {
-      return await auditOnce(files, audit, packages, listed);
+      return await auditOnce(files, audit, packages, listed, lockName);
     } catch (e) {
       if (!(e instanceof AuditUnreadable)) throw e;
       lastErr = e;
@@ -1213,9 +1448,10 @@ export async function auditWithRetry(files, audit, log, label, pause = () => {})
 /**
  * One attempt of auditWithRetry: npm's report over `files`, its dependency
  * count checked against the `listed` packages of the lock's `packages` map,
- * with each advisory's scope read from that map; or AuditUnreadable.
+ * with each advisory's scope read from that map; or AuditUnreadable, which
+ * calls that lock `lockName`.
  */
-async function auditOnce(files, audit, packages, listed) {
+async function auditOnce(files, audit, packages, listed, lockName) {
   const res = await audit(files);
   if (res.error) {
     // npm missing (ENOENT) or not executable (EACCES) stays so on a re-run; a child killed at its timeout may not.
@@ -1242,7 +1478,7 @@ async function auditOnce(files, audit, packages, listed) {
   // it loads from the lock, not from the registry, so a re-run counts the same.
   if (!(parsed.dependencyCount >= listed)) {
     throw repeating(
-      `the report counts ${parsed.dependencyCount} dependencies but ${LOCK_FILE} lists ${listed} packages, ` +
+      `the report counts ${parsed.dependencyCount} dependencies but ${lockName} lists ${listed} packages, ` +
         "so npm audited some other tree or only part of this one",
     );
   }
@@ -1261,7 +1497,7 @@ function noVerdict(verdict, message, judged = "the tree was not judged, and no a
   };
 }
 
-/** Why a run the waivers' check ends lists nothing, though its arms ran. */
+/** Why a run the waivers' check or the control audit ends lists nothing, though its arms ran. */
 const WITHHELD = "the pass is withheld because the audit's answer is in doubt, so no advisory is listed";
 
 /** Which arms ran in a run no arm failed: the absolute arm always; the diff arm ran, was skipped, or is UNKNOWN. */
@@ -1272,17 +1508,50 @@ function armsThatRan(diff, diffUnknownWhy) {
 }
 
 /**
- * The message for an AuditUnreadable `e` on `side` ("head" or "base"), with the
- * remedy that fits it: a re-run, or, for a refusal a re-run meets again, fixing
- * its cause (HEAD) or judging by hand what the change introduces (BASE).
+ * The message for an AuditUnreadable `e` on `side` ("head", "base" or
+ * "control"), with the remedy that fits it: a re-run, or, for a refusal a
+ * re-run meets again, fixing its cause (HEAD), judging by hand what the change
+ * introduces (BASE), or fixing its cause or repinning the control (CONTROL).
  */
 function couldNotAudit(e, side) {
-  const remedy = !e.repeats
-    ? "re-run the job, and if the npm registry is down, wait for it"
-    : side === "base"
-      ? "a re-run meets the same refusal, so the diff arm cannot be judged against this BASE: a person judges what this change introduces"
-      : "a re-run meets the same refusal, so fix what it names first";
+  const repeats = {
+    head: "fix what it names first",
+    base: "the diff arm cannot be judged against this BASE: a person judges what this change introduces",
+    control: "fix what it names, or repin CONTROL_FILES/CONTROL_PAIR in the script if the control itself is at fault",
+  };
+  const remedy = e.repeats
+    ? `a re-run meets the same refusal, so ${repeats[side]}`
+    : "re-run the job, and if the npm registry is down, wait for it";
   return `could not audit: ${e.message} (UNKNOWN; ${remedy})`;
+}
+
+/**
+ * The control audit of a run no arm failed: npm audits CONTROL_FILES as it
+ * audited HEAD, and must report CONTROL_PAIR. Logs that it did and returns
+ * null, or returns { verdict, message }, the no-verdict answer. Its report is
+ * read here for that pair and goes nowhere else.
+ */
+async function controlDoubt(audit, log, pause) {
+  const tree = `${CONTROL_PAIR.package} ${CONTROL_PAIR.version}`;
+  const pair = `${CONTROL_PAIR.package} ${CONTROL_PAIR.ghsa}`;
+  let reported;
+  try {
+    reported = await auditWithRetry(CONTROL_FILES, audit, log, "control", pause);
+  } catch (e) {
+    if (!(e instanceof AuditUnreadable)) throw e;
+    return { verdict: "unknown", message: `${couldNotAudit(e, "control")}; the control tree (${tree}) must report ${pair}` };
+  }
+  if ([...reported.values()].some((a) => names(CONTROL_PAIR, a))) {
+    log(`npm-audit-gate: control audit (${tree}) reported ${pair}: the audit source answers`);
+    return null;
+  }
+  return {
+    verdict: "control-pair-absent",
+    message:
+      `could not audit: the control audit (${tree}) reported ${reported.size} advisories and not ${pair}, which is known against it, ` +
+      "so an audit that reports nothing cannot be told from a clean tree. Re-run the job; if it ends here again, check whether that " +
+      "advisory was withdrawn or its range moved, and repin CONTROL_FILES/CONTROL_PAIR in the script",
+  };
 }
 
 /**
@@ -1291,6 +1560,8 @@ function couldNotAudit(e, side) {
  *   readFile(rev, path) -> string | null       (null = absent at that rev)
  *   audit(files)        -> { stdout, stderr?, error? }  files = { name: content }
  *   readDate(ghsa)      -> Promise<{created, published?, updated} | {unreadable}>
+ *   readBundled(pair)   -> Promise<advisory[]>  GitHub's list for one bundled
+ *                          { name, version }; throws AuditUnreadable
  *   now                 -> Date                (the grace and waiver clock)
  *   log(line), pause()  -> the audit retry's wait
  * `base` null runs the absolute arm only, saying `noBaseWhy`. `waiversOverride`
@@ -1306,6 +1577,7 @@ export async function runGate({
   readFile,
   audit,
   readDate,
+  readBundled,
   now = new Date(),
   log = () => {},
   pause = () => {},
@@ -1315,18 +1587,20 @@ export async function runGate({
   if (inputs.result) return inputs.result;
   const { headFiles, baseFiles, waivers, waiversSource, waiversNote } = inputs;
   try {
-    const { headAdvisories, diff, diffSkippedWhy, diffUnknownWhy } = await runAudits({ base, head, noBaseWhy, headFiles, baseFiles, audit, log, pause });
+    const { headAdvisories, bundled, diff, diffSkippedWhy, diffUnknownWhy } = await runAudits({ base, head, noBaseWhy, headFiles, baseFiles, audit, readBundled, log, pause });
     const unreadableDates = await readDates(headAdvisories, diff, waivers, readDate);
     const absolute = absoluteArm(headAdvisories, waivers, now);
-    const result = decide({ diff, absolute, head: headAdvisories, now, diffSkippedWhy, diffUnknownWhy, unreadableDates, waiversNote });
-    // Only a run no arm failed is checked against the waivers: a run an arm failed lists what the audit did report.
-    const absent = result.fired.length ? null : waivedPairsAbsent(headAdvisories, waivers, waiversSource);
-    if (!absent) return result;
-    // A run whose diff arm is UNKNOWN (BASE's audit could not run) keeps that cause beside this one.
-    const baseToo = diffUnknownWhy ? `; separately, ${diffUnknownWhy}` : "";
-    return noVerdict("waived-pairs-absent", `${absent}${baseToo}`, `${armsThatRan(diff, diffUnknownWhy)}; ${WITHHELD}`);
+    const result = decide({ diff, absolute, head: headAdvisories, now, diffSkippedWhy, diffUnknownWhy, unreadableDates, waiversNote, bundled });
+    // Only a run no arm failed has its answer checked: a run an arm failed lists what the audit did report.
+    if (result.fired.length) return result;
+    const control = await controlDoubt(audit, log, pause);
+    const absent = waivedPairsAbsent(headAdvisories, waivers, waiversSource);
+    if (!control && !absent) return result;
+    // Every cause is kept, a diff arm that is UNKNOWN (BASE's audit could not run) among them.
+    const causes = [control?.message, absent, diffUnknownWhy].filter(Boolean).join("; separately, ");
+    return noVerdict(control?.verdict ?? "waived-pairs-absent", causes, `${armsThatRan(diff, diffUnknownWhy)}; ${WITHHELD}`);
   } catch (e) {
-    // Only HEAD's audit ends the run here: one at BASE leaves HEAD's read (runAudits).
+    // Only HEAD's audit ends the run here: one at BASE leaves HEAD's read (runAudits), and the control's is answered in controlDoubt.
     if (!(e instanceof AuditUnreadable)) throw e;
     return noVerdict("unknown", couldNotAudit(e, "head"));
   }
@@ -1377,20 +1651,44 @@ function readGateInputs({ base, head, noBaseWhy, resolveRev, readFile, now, log,
 }
 
 /**
+ * One side's advisories, npm's and the bundled packages': { advisories, pairs }.
+ * `readOnce` answers a package version once per run, so BASE and HEAD judge the
+ * same list. Throws AuditUnreadable, naming the side, as auditWithRetry does.
+ */
+async function auditSide(files, audit, readOnce, log, label, pause) {
+  const advisories = await auditWithRetry(files, audit, log, label, pause);
+  try {
+    const pairs = bundledPairs(parseLock(files["package-lock.json"]));
+    for (const pair of pairs) addBundled(advisories, pair, await readOnce(pair));
+    return { advisories, pairs };
+  } catch (e) {
+    if (!(e instanceof AuditUnreadable)) throw e;
+    throw new AuditUnreadable(`${e.message} (the ${label.toUpperCase()} audit)`, { repeats: e.repeats });
+  }
+}
+
+/**
  * runGate's audits: HEAD's always, then BASE's only when the gated files
- * differ and BASE has both. Returns { headAdvisories, diff, diffSkippedWhy,
- * diffUnknownWhy }, diff null when the arm is skipped, or UNKNOWN because
+ * differ and BASE has both. Returns { headAdvisories, bundled (bundledNote's
+ * line), diff, diffSkippedWhy, diffUnknownWhy }, diff null when the arm is skipped, or UNKNOWN because
  * BASE's audit could not run (diffUnknownWhy, its could-not-audit message,
  * says why; HEAD's was read, so
  * the absolute arm can still be judged). Throws AuditUnreadable for HEAD's.
  */
-async function runAudits({ base, head, noBaseWhy, headFiles, baseFiles, audit, log, pause }) {
+async function runAudits({ base, head, noBaseWhy, headFiles, baseFiles, audit, readBundled, log, pause }) {
   const toAudit = (files) => ({ "package.json": files[MANIFEST_FILE], "package-lock.json": files[LOCK_FILE] });
-  const headAdvisories = await auditWithRetry(toAudit(headFiles), audit, log, "head", pause);
-  if (base === null) return { headAdvisories, diff: null, diffSkippedWhy: noBaseWhy };
+  const answers = new Map();
+  const readOnce = async (pair) => {
+    const id = `${pair.name}@${pair.version}`;
+    if (!answers.has(id)) answers.set(id, await readBundled(pair));
+    return answers.get(id);
+  };
+  const { advisories: headAdvisories, pairs } = await auditSide(toAudit(headFiles), audit, readOnce, log, "head", pause);
+  const judged = { headAdvisories, bundled: bundledNote(pairs, headAdvisories) };
+  if (base === null) return { ...judged, diff: null, diffSkippedWhy: noBaseWhy };
   if (GATED_FILES.every((n) => baseFiles[n] === headFiles[n])) {
     const diffSkippedWhy = `${GATED_FILES.join(" and ")} are byte-identical at ${base} and ${head} (BASE not audited).`;
-    return { headAdvisories, diff: null, diffSkippedWhy };
+    return { ...judged, diff: null, diffSkippedWhy };
   }
   let baseAdvisories;
   if (GATED_FILES.some((n) => baseFiles[n] === null)) {
@@ -1398,13 +1696,13 @@ async function runAudits({ base, head, noBaseWhy, headFiles, baseFiles, audit, l
     baseAdvisories = new Map();
   } else {
     try {
-      baseAdvisories = await auditWithRetry(toAudit(baseFiles), audit, log, "base", pause);
+      ({ advisories: baseAdvisories } = await auditSide(toAudit(baseFiles), audit, readOnce, log, "base", pause));
     } catch (e) {
       if (!(e instanceof AuditUnreadable)) throw e;
-      return { headAdvisories, diff: null, diffSkippedWhy: "", diffUnknownWhy: couldNotAudit(e, "base") };
+      return { ...judged, diff: null, diffSkippedWhy: "", diffUnknownWhy: couldNotAudit(e, "base") };
     }
   }
-  return { headAdvisories, diff: diffArm(baseAdvisories, headAdvisories), diffSkippedWhy: "" };
+  return { ...judged, diff: diffArm(baseAdvisories, headAdvisories), diffSkippedWhy: "" };
 }
 
 /**
@@ -1957,7 +2255,7 @@ export function budgeted(prims, deadline) {
       return prims.sleep(deadline.cap(ms));
     },
     fetch(url, init) {
-      deadline.check("an advisory date read");
+      deadline.check("a GitHub advisory read");
       return prims.fetch(url, init);
     },
   };
@@ -1991,6 +2289,7 @@ export function realDeps(log, deps = {}) {
     readFile: (rev, path) => gitReadFile(rev, path, spawn),
     audit: (files) => npmAudit(files, spawn, env),
     readDate: makeDateReader({ fetch, env, pause: () => sleep(DATE_RETRY_DELAY_MS) }),
+    readBundled: makeAffectingReader({ fetch, env, pause: () => sleep(DATE_RETRY_DELAY_MS) }),
     log,
     pause: () => sleep(AUDIT_RETRY_DELAY_MS),
   };

@@ -1,5 +1,7 @@
 """Tests for JSON configuration validator."""
 
+import pytest
+
 from app.services.json_validator import JSONConfigValidator
 
 
@@ -199,6 +201,29 @@ class TestStateValidation:
 
         assert result.valid is False
         assert any("Invalid threshold" in error for error in result.errors)
+
+    @pytest.mark.parametrize("monitor, valid", [(-1, True), (0, True), (-2, False)])
+    def test_only_minus_one_stands_for_all_monitors(self, monitor: int, valid: bool):
+        """A stateImage on several monitors is stored with monitors [-1]."""
+        state = _make_state("state-1", "Login", is_initial=True)
+        state["stateImages"] = [
+            {
+                "id": "si-1",
+                "name": "Logo",
+                "patterns": [{"id": "p-1", "imageId": "img-1"}],
+                "monitors": [monitor],
+            }
+        ]
+        config = _make_minimal_config(states=[state], images=[_make_image("img-1")])
+        config["version"] = "2.0.0"
+
+        errors = JSONConfigValidator().validate_configuration(config).errors
+
+        assert [e for e in errors if "monitor" in str(e)] == (
+            []
+            if valid
+            else ["State state-1, stateImage si-1: invalid monitor index: -2"]
+        )
 
     def test_duplicate_state_ids_fails(self):
         """Test that duplicate state IDs fail validation."""

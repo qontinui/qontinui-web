@@ -5,7 +5,7 @@
  * Allows users to configure Python code execution with inline code or external files.
  */
 
-import React, { useState } from "react";
+import { useState } from "react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -40,7 +40,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import Editor from "@monaco-editor/react";
+import Editor from "@/components/ui/code-editor";
 
 /**
  * CodeBlockActionProperties - Main properties component for CODE_BLOCK action

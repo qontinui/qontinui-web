@@ -20,6 +20,7 @@ import {
 } from "./deviceStatusRows";
 import { DEFAULT_REQUEST_TIMEOUT_MS } from "@/services/http-client";
 import { timeoutAbortReason } from "@/lib/abort-reasons";
+import { openBearerWebSocket } from "@/lib/ws-bearer";
 
 const log = createLogger("DeviceStatusStream");
 
@@ -150,7 +151,7 @@ export interface UseDeviceStatusStreamResult {
  *    the map.
  * 2. Fetch a short-lived WS auth token via `/api/v1/ws-token` (same
  *    `HttpOnly` cookie → bearer-string flip the rest of the app uses).
- * 3. Open `WS /api/v1/operations/device-status/ws?token=<jwt>`. On
+ * 3. Open `WS /api/v1/operations/device-status/ws` with that token as the bearer. On
  *    each pushed `{kind:"device_status.changed", row}` frame, update
  *    the map keyed by hostname (or `device_id` when hostname is null).
  * 4. On WS error/close, exponential-backoff reconnect (5 attempts,
@@ -469,10 +470,10 @@ export function useDeviceStatusStream(): UseDeviceStatusStreamResult {
       return;
     }
 
-    const url = deviceStatusWsUrl(token);
+    const url = deviceStatusWsUrl();
     let ws: WebSocket;
     try {
-      ws = new WebSocket(url);
+      ws = openBearerWebSocket(url, token);
     } catch (err) {
       log.warn("WebSocket construction failed", err);
       startPolling();

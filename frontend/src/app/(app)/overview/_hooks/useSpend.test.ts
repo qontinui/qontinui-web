@@ -1,4 +1,7 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import {
+  renderHook,
+  waitFor,
+} from "@/components/overview/__fixtures__/renderInTeamView";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -92,7 +95,10 @@ describe("useSpend", () => {
   it("asks for the summary with no view parameter", async () => {
     hook({ projectId: "a", hold: false, token: 0 });
     await waitFor(() =>
-      expect(mocks.fetchSpendSummary).toHaveBeenCalledWith({ groupBy: "day" })
+      expect(mocks.fetchSpendSummary).toHaveBeenCalledWith(
+        { groupBy: "day" },
+        { pin: undefined }
+      )
     );
   });
 });

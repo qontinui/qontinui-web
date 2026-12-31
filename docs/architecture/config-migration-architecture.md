@@ -2,7 +2,9 @@
 
 ## Overview
 
-The Config Migration System provides automatic backward compatibility for all historical JSON export formats. When users import old configurations, the system detects the version and applies all necessary migrations to bring it to the current format.
+The Config Migration System converts historical JSON export formats to the current one. Given an old configuration, it detects the version and applies all necessary migrations.
+
+> **Status:** No import screen of the web app uses this engine: a project configuration that is imported goes to the backend as it is. The import flows below apply to code that calls `migrateConfigToLatest()`.
 
 ## Architecture Diagram
 
@@ -325,7 +327,7 @@ const workflowSchema = z.object({
   format: z.literal('graph'),
   version: z.string().regex(/^\d+\.\d+\.\d+$/),
   actions: z.array(actionSchema),
-  connections: z.record(z.any()),
+  connections: z.record(z.string(), z.any()),
 });
 ```
 
@@ -555,7 +557,7 @@ export const CURRENT_EXPORT_VERSION = '2.1.0';
 
 ### 1. Automatic Version Upgrades
 - No manual intervention required
-- Users import any version, get latest
+- A caller passes any version and gets the latest
 
 ### 2. Transparent Migration Path
 - Clear history in metadata

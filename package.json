@@ -3,7 +3,7 @@
   "private": true,
   "description": "Qontinui web application (monorepo root)",
   "scripts": {
-    "type-check": "cd frontend && npx tsc --noEmit"
+    "type-check": "cd frontend && npm run type-check"
   },
   "devDependencies": {
     "patch-package": "^8.0.1",

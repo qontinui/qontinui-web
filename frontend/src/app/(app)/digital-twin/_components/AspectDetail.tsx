@@ -10,8 +10,9 @@ import {
   usePresentationMode,
 } from "@/components/presentation";
 import { cn } from "@/lib/utils";
+import { useTwinWords } from "../_hooks/useTwinWords";
 import { presentStatus } from "../_lib/status-presentation";
-import { partName, type TwinAspect } from "../_lib/twin-aspects";
+import type { TwinAspect } from "../_lib/twin-aspects";
 import {
   plansForSubspace,
   plansForSubspaces,
@@ -19,7 +20,8 @@ import {
   type TwinPlanRead,
 } from "../_lib/twin-plans";
 import type { ResolvedSubspace } from "../_lib/types";
-import { ASPECT_DETAIL_ID, PLAN_SOURCE } from "./AspectCard";
+import { ASPECT_DETAIL_ID } from "./AspectCard";
+import { SubspaceNameStatus } from "./SubspaceNameStatus";
 import { TwinPlanList } from "./TwinPlanList";
 
 /**
@@ -61,7 +63,7 @@ function PartRow({
   selected: boolean;
   onSelect: () => void;
 }) {
-  const style = presentStatus(row);
+  const words = useTwinWords();
   const count = plans?.plans.length ?? null;
   return (
     <li>
@@ -71,23 +73,20 @@ function PartRow({
         aria-pressed={selected}
         onClick={onSelect}
         data-testid={`digital-twin-part-${row.id}`}
-        title={style.meaning}
+        title={presentStatus(row, words).meaning}
         className={cn(
           "flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-sm hover:bg-accent/50",
           selected && "bg-accent"
         )}
       >
-        <span className="flex min-w-0 items-center gap-2">
-          <span
-            aria-hidden
-            className={cn("size-2 shrink-0 rounded-full", style.dot)}
-          />
-          <span className="truncate capitalize">{partName(row.id)}</span>
-        </span>
-        <span className="shrink-0 text-xs text-muted-foreground">
-          {style.label}
-          {count !== null && ` · ${partPlanCount(row, count, complete)}`}
-        </span>
+        <SubspaceNameStatus
+          row={row}
+          detail={
+            count === null
+              ? undefined
+              : ` · ${partPlanCount(row, count, complete)}`
+          }
+        />
       </button>
     </li>
   );
@@ -105,6 +104,7 @@ function PlanPanel({
   read: TwinPlanRead;
   rows: readonly ResolvedSubspace[];
 }) {
+  const words = useTwinWords();
   const plans = useMemo(
     () => (read.kind === "ready" ? plansForSubspaces(rows, read.index) : []),
     [read, rows]
@@ -122,13 +122,13 @@ function PlanPanel({
           <span className="font-semibold">UNKNOWN</span> — the plans could not
           be read: {read.reason}
         </p>
-        <Provenance source={PLAN_SOURCE} asOf={read.at} />
+        <Provenance source={words.sources.workUnits} asOf={read.at} />
       </div>
     );
   }
   return (
     <div className="space-y-2">
-      <Provenance source={PLAN_SOURCE} asOf={read.asOf} />
+      <Provenance source={words.sources.workUnits} asOf={read.asOf} />
       <TwinPlanList plans={plans} complete={read.index.complete} />
     </div>
   );
@@ -157,6 +157,7 @@ export function AspectDetail({
   read: TwinPlanRead;
 }) {
   const { presenting } = usePresentationMode();
+  const words = useTwinWords();
   const [part, setPart] = useState<string | null>(null);
 
   const { ref } = useUIElement({
@@ -188,7 +189,7 @@ export function AspectDetail({
   }, [perPart]);
 
   const title = captionEntry(aspect.captionKey).title;
-  const selectedName = part ? partName(part) : null;
+  const selectedName = part ? words.parts.name(part) : null;
 
   return (
     <section

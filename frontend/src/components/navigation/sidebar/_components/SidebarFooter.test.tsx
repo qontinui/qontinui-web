@@ -64,7 +64,6 @@ function renderFooter(isCollapsed: boolean, overrides: FooterOverrides = {}) {
         isCollapsed={isCollapsed}
         user={{ username: "ada", email: "ada@example.com" }}
         onLogout={vi.fn()}
-        onDocs={vi.fn()}
         onToggleCollapse={vi.fn()}
         {...overrides}
       />

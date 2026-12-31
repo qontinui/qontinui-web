@@ -58,7 +58,7 @@ Note: The middleware is only registered when `ENABLE_QUERY_LOGGING=true`, so the
 
 ### Request Query Statistics
 
-For each request, the middleware logs query statistics:
+For each tracked request, the middleware logs query statistics. A request that ends in an unhandled exception logs none:
 
 ```json
 {
@@ -75,14 +75,13 @@ For each request, the middleware logs query statistics:
 
 ### Slow Query Warning
 
-When a query exceeds the threshold:
+When a query exceeds the threshold (`slow_query_sync` for the sync engine). Bound values are left out, because a statement can bind a credential:
 
 ```json
 {
   "event": "slow_query_async",
   "duration_ms": 156.78,
   "statement": "SELECT projects.* FROM projects WHERE user_id = $1 ORDER BY created_at DESC",
-  "parameters": "{'user_id': 123}",
   "threshold_ms": 100
 }
 ```
@@ -116,7 +115,7 @@ X-Query-Time-Ms: 45.23
 You can inspect these in your browser's network tab or with curl:
 
 ```bash
-curl -I http://localhost:8000/api/v1/projects/ \
+curl -s -o /dev/null -D - http://localhost:8000/api/v1/projects/ \
   -H "Authorization: Bearer your-token"
 ```
 
@@ -133,18 +132,20 @@ The middleware uses SQLAlchemy event listeners to track query timing:
 
 The middleware supports both sync and async database engines:
 
-- **Sync Engine**: Used by Alembic migrations and `init_db()`
+- **Sync Engine**: `app.db.session.sync_engine`, which the app does not query today. Alembic builds its own engine, which is not timed
 - **Async Engine**: Used by FastAPI endpoints (asyncpg)
 
 ### Request Context
 
-The middleware uses request-local storage to track query statistics per request:
+The middleware holds each request's statistics in a `ContextVar`, so concurrent requests keep separate counts, even when they send the same `X-Request-ID`:
 
 ```python
-with track_request_queries(request_id):
-    # All queries in this context are tracked
-    stats = get_current_query_stats()
+with track_request_queries() as stats:
+    # Every query run in this context is counted in `stats`
+    ...
 ```
+
+Queries that run after the response is returned (the final commit in `get_async_db` and the writes it flushes, a streamed body, a task the request started) are not counted.
 
 ## Performance Impact
 
@@ -157,7 +158,7 @@ with track_request_queries(request_id):
 ### Production
 
 - Zero overhead when disabled (`ENABLE_QUERY_LOGGING=false`)
-- Event listeners are still registered but only log slow queries
+- Neither the middleware nor the event listeners are registered, so slow queries are not logged either
 - No request statistics tracking
 - No response headers
 
@@ -210,12 +211,8 @@ If query statistics aren't appearing:
 
 The following paths are excluded from query tracking to avoid noise:
 
-- `/health`
-- `/docs`
-- `/redoc`
-- `/openapi.json`
-- `/favicon.ico`
-- `/`
+- `/` and `/favicon.ico`, matched exactly
+- `/health`, `/docs`, `/redoc` and `/openapi.json`, and any path that starts with one of them
 
 ## Example Scenarios
 
@@ -241,15 +238,11 @@ MAX_QUERIES_PER_REQUEST=10
 # Check logs for excessive_queries warnings
 ```
 
-### Scenario 3: Production Monitoring
+### Scenario 3: Production
 
 ```bash
-# Disable full logging but keep slow query detection
+# Turns off request statistics and slow query logging together
 ENABLE_QUERY_LOGGING=false
-SLOW_QUERY_THRESHOLD_MS=200
-
-# Only slow queries will be logged
-# No request statistics overhead
 ```
 
 ## Integration with Existing Middleware
@@ -259,20 +252,21 @@ The database timing middleware integrates seamlessly with existing middleware:
 ```python
 # Middleware order (from main.py)
 1. CORSMiddleware (executes first)
-2. SecurityHeadersMiddleware
-3. RequestIDMiddleware (adds X-Request-ID)
-4. SlidingWindowSessionMiddleware
+2. GZipMiddleware
+3. SecurityHeadersMiddleware
+4. RequestIDMiddleware (adds X-Request-ID)
 5. DbPoolSamplerMiddleware
-6. DatabaseTimingMiddleware (executes before request processing)
+6. LoggingMiddleware
+7. DatabaseTimingMiddleware
 ```
 
-The request ID from `RequestIDMiddleware` is automatically used for tracking queries.
+The log lines carry the request ID that `RequestIDMiddleware` sets. It only labels them: queries are attributed by context, not by ID.
 
 ## Best Practices
 
 1. **Development**: Enable query logging to catch performance issues early
 2. **Staging**: Use moderate thresholds to test under realistic conditions
-3. **Production**: Disable query logging or use high thresholds (200ms+)
+3. **Production**: Disable query logging
 4. **Monitoring**: Review logs regularly for slow queries and N+1 problems
 5. **Optimization**: Fix issues before they reach production
 

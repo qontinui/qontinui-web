@@ -22,13 +22,16 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy import inspect as sa_inspect
-from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.models.overview import (
     SPEND_CONNECTORS,
     VENDOR_CATEGORIES,
+    CostImportRun,
+    SpendAlert,
+    SpendLineItem,
     SpendRule,
     Vendor,
 )
@@ -41,6 +44,7 @@ from app.overview.resource import (
     StoreRefused,
 )
 from app.spend.connectors import connector_spec
+from app.spend.deliver import RETRY_WINDOW
 
 VendorCategory = Literal["ai", "cloud", "source_hosting", "saas", "labour", "other"]
 ConnectorKey = Literal[
@@ -219,8 +223,8 @@ class SpendRuleCreate(BaseModel):
     #: NULL = an org-wide rule over every vendor.
     vendor_id: UUID | None = None
     currency: Currency = "USD"
-    monthly_ceiling_micros: int | None = Field(default=None, gt=0)
-    daily_abs_micros: int | None = Field(default=None, gt=0)
+    monthly_ceiling_micros: int | None = Field(default=None, ge=0)
+    daily_abs_micros: int | None = Field(default=None, ge=0)
     spike_multiplier: Annotated[Decimal, numeric(6, 2, gt=1)] | None = None
     median_window_days: int | None = Field(default=None, ge=7, le=90)
     mtd_thresholds_pct: list[Threshold] | None = Field(default=None, max_length=20)
@@ -237,8 +241,8 @@ class SpendRuleUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     currency: Currency | None = None
-    monthly_ceiling_micros: int | None = Field(default=None, gt=0)
-    daily_abs_micros: int | None = Field(default=None, gt=0)
+    monthly_ceiling_micros: int | None = Field(default=None, ge=0)
+    daily_abs_micros: int | None = Field(default=None, ge=0)
     spike_multiplier: Annotated[Decimal, numeric(6, 2, gt=1)] | None = None
     median_window_days: int | None = Field(default=None, ge=7, le=90)
     mtd_thresholds_pct: list[Threshold] | None = Field(default=None, max_length=20)
@@ -292,19 +296,19 @@ class _OrmStore:
     def _duplicate(self) -> StoreRefused:
         return StoreRefused(409, "name_taken", f"That {self.resource_label} exists.")
 
-    async def _load(self, ctx: StoreContext, record_id: str) -> Any:
-        row = (
-            (
-                await ctx.db.execute(
-                    select(self.model).where(
-                        self.model.id == _parse_id(record_id),
-                        self.model.tenant_id == ctx.access.tenant_id,
-                    )
-                )
-            )
-            .scalars()
-            .first()
+    async def _load(
+        self, ctx: StoreContext, record_id: str, *, lock: bool = False
+    ) -> Any:
+        """``lock`` for a write: the row is held until the request commits and
+        re-read even when the session already has it, so of two writes naming
+        one version the second sees the first's and is refused as stale."""
+        stmt = select(self.model).where(
+            self.model.id == _parse_id(record_id),
+            self.model.tenant_id == ctx.access.tenant_id,
         )
+        if lock:
+            stmt = stmt.with_for_update().execution_options(populate_existing=True)
+        row = (await ctx.db.execute(stmt)).scalars().first()
         if row is None:
             raise RecordNotFound(record_id)
         return row
@@ -392,7 +396,7 @@ class _OrmStore:
         payload: BaseModel,
         expected_version: int,
     ) -> tuple[BaseModel, BaseModel]:
-        row = await self._load(ctx, record_id)
+        row = await self._load(ctx, record_id, lock=True)
         before = self._read(row)
         if row.version != expected_version:
             raise StaleVersion(before)
@@ -428,13 +432,37 @@ class _OrmStore:
     async def delete(
         self, ctx: StoreContext, record_id: str, expected_version: int
     ) -> BaseModel:
-        row = await self._load(ctx, record_id)
+        row = await self._load(ctx, record_id, lock=True)
         before = self._read(row)
         if row.version != expected_version:
             raise StaleVersion(before)
         await ctx.db.delete(row)
         await ctx.db.flush()
         return before
+
+
+#: What makes a vendor "in use": its imports, the money they reported, any
+#: alert rule set on it, and any alert coord may still hold open: coord's copy
+#: closes only when the alert's own resolution reaches it. Past the retry window
+#: that is no longer sent, so it no longer holds the vendor.
+_VENDOR_USES: tuple[tuple[str, Any, tuple[Any, ...]], ...] = (
+    ("import runs", CostImportRun, ()),
+    ("reported charges", SpendLineItem, ()),
+    ("a spend rule", SpendRule, ()),
+    (
+        "an open alert",
+        SpendAlert,
+        (
+            or_(
+                SpendAlert.resolved_at.is_(None),
+                and_(
+                    SpendAlert.coord_status != "sent",
+                    SpendAlert.resolved_at >= func.now() - RETRY_WINDOW,
+                ),
+            ),
+        ),
+    ),
+)
 
 
 class VendorStore(_OrmStore):
@@ -466,6 +494,33 @@ class VendorStore(_OrmStore):
         ):
             payload = payload.model_copy(update={"connector_config": {}})
         return await super().update(ctx, record_id, payload, expected_version)
+
+    async def delete(
+        self, ctx: StoreContext, record_id: str, expected_version: int
+    ) -> BaseModel:
+        """Refused while the vendor is in use: the foreign keys CASCADE, so a
+        delete would take the provider's reported history with it."""
+        # Locked before the check: an ingest inserting a run or line takes a KEY
+        # SHARE lock on this row, so none can land in between, and the version
+        # compared here is the one the delete below compares.
+        row = await self._load(ctx, record_id, lock=True)
+        if row.version == expected_version:
+            used_by = [
+                label
+                for label, model, which in _VENDOR_USES
+                if await ctx.db.scalar(
+                    select(model.id).where(model.vendor_id == row.id, *which).limit(1)
+                )
+            ]
+            if used_by:
+                raise StoreRefused(
+                    409,
+                    "vendor_in_use",
+                    f"This vendor has {' and '.join(used_by)}, which deleting it "
+                    "would delete too. It can only be deleted while it has none.",
+                    extra={"used_by": used_by},
+                )
+        return await super().delete(ctx, record_id, expected_version)
 
 
 class SpendRuleStore(_OrmStore):

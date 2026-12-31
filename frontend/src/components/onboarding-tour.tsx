@@ -12,7 +12,7 @@
  * - Respects admin page and superuser exclusions
  */
 
-import React, { useEffect, useCallback, useState } from "react";
+import { useEffect, useCallback, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { PlayCircle } from "lucide-react";

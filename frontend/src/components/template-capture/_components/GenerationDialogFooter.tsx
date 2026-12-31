@@ -1,4 +1,3 @@
-import React from "react";
 import { Loader2, Wand2, Download, Check, Upload } from "lucide-react";
 import { DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";

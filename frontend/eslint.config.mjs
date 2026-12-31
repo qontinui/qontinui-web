@@ -1,6 +1,5 @@
-import { dirname } from "path";
-import { fileURLToPath } from "url";
-import { FlatCompat } from "@eslint/eslintrc";
+import nextVitals from "eslint-config-next/core-web-vitals";
+import nextTs from "eslint-config-next/typescript";
 
 import qontinuiWeb from "./eslint-rules/index.mjs";
 import {
@@ -8,15 +7,83 @@ import {
   UI_BRIDGE_ROOT_IMPORT_MESSAGE,
 } from "./eslint-rules/ui-bridge-root-imports.mjs";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
+// eslint-config-next 16 scopes its "next" block (the react, react-hooks,
+// import, jsx-a11y and @next/next rules) to **/*.{js,jsx,mjs,ts,tsx,mts,cts}.
+// Its 15.x preset applied to every file, so the block is applied to .cjs as
+// well, or the scripts/prod-probes/*.cjs files lint:config covers lose 26 of
+// their rules. The copy goes first, ahead of next/core-web-vitals as the
+// "next" block itself is, so that block still raises no-html-link-for-pages
+// and no-sync-scripts to error for .cjs too. Plan
+// 2026-12-07-qontinui-web-moves-to-next-16-before-next-15-security-support-ends,
+// Phase 2 (D5: the same files with the same rules).
+const nextBlock = nextVitals.find((config) => config.name === "next");
+if (!nextBlock) {
+  throw new Error(
+    'eslint-config-next/core-web-vitals no longer has a block named "next"; ' +
+      "re-check which of its rules reach the .cjs files"
+  );
+}
 
-const compat = new FlatCompat({
-  baseDirectory: __dirname,
-});
+// Restricted imports. Flat config REPLACES a rule's options rather than merging
+// them, so every entry that sets one of these two rules lists all that applies.
+//
+// @qontinui/ui-bridge: see the entry that uses it, below.
+const UI_BRIDGE_ROOT_RESTRICTION = {
+  name: "@qontinui/ui-bridge",
+  // Every context-bound export of the `/react` entry, partitioned
+  // against the installed package by
+  // eslint-rules/ui-bridge-root-imports.test.mjs so a ui-bridge
+  // bump cannot add an unlisted context hook.
+  importNames: UI_BRIDGE_CONTEXT_BOUND_EXPORTS,
+  message: UI_BRIDGE_ROOT_IMPORT_MESSAGE,
+};
+// @monaco-editor/react and @monaco-editor/loader, imported directly, load Monaco
+// from cdn.jsdelivr.net; monaco-editor itself bundles a second copy. Every
+// subpath of the three is covered. `require()` is @typescript-eslint's to refuse.
+const MONACO_IMPORT_MESSAGE =
+  "import from @/components/ui/code-editor so the editor loads from web's origin";
+const MONACO_RESTRICTION = {
+  regex: "^(@monaco-editor|monaco-editor)(/|$)",
+  message: MONACO_IMPORT_MESSAGE,
+};
+// ESLint 9's no-restricted-imports does not see `import()`, which is how
+// next/dynamic loads an editor. The second selector is a template literal;
+// \u002F is a slash, which esquery would read as the end of the regex.
+const MONACO_DYNAMIC_IMPORT_RESTRICTIONS = [
+  "ImportExpression[source.value=/^@?monaco-editor(\\u002F|$)/]",
+  "ImportExpression[source.quasis.0.value.raw=/^@?monaco-editor(\\u002F|$)/]",
+].map((selector) => ({ selector, message: MONACO_IMPORT_MESSAGE }));
 
 const eslintConfig = [
-  ...compat.extends("next/core-web-vitals", "next/typescript"),
+  { ...nextBlock, name: "next/cjs", files: ["**/*.cjs"] },
+  ...nextVitals,
+  ...nextTs,
+  // The rules eslint-config-next 16's presets enable that its 15.x presets did
+  // not, each set to off. On today's tree that leaves the lint verdict what it
+  // was on 15.5.9; the upgraded plugins can still judge new code differently
+  // under the rule ids both versions share. Adopting one of these rules is a
+  // decision of its own. Plan
+  // 2026-12-07-qontinui-web-moves-to-next-16-before-next-15-security-support-ends,
+  // Phase 2 (D5).
+  {
+    rules: {
+      "react-hooks/config": "off",
+      "react-hooks/error-boundaries": "off",
+      "react-hooks/gating": "off",
+      "react-hooks/globals": "off",
+      "react-hooks/immutability": "off",
+      "react-hooks/incompatible-library": "off",
+      "react-hooks/preserve-manual-memoization": "off",
+      "react-hooks/purity": "off",
+      "react-hooks/refs": "off",
+      "react-hooks/set-state-in-effect": "off",
+      "react-hooks/set-state-in-render": "off",
+      "react-hooks/static-components": "off",
+      "react-hooks/unsupported-syntax": "off",
+      "react-hooks/use-memo": "off",
+      "@next/next/no-location-assign-relative-destination": "off",
+    },
+  },
   {
     ignores: [
       "node_modules/**",
@@ -112,19 +179,23 @@ const eslintConfig = [
       "no-restricted-imports": [
         "error",
         {
-          paths: [
-            {
-              name: "@qontinui/ui-bridge",
-              // Every context-bound export of the `/react` entry, partitioned
-              // against the installed package by
-              // eslint-rules/ui-bridge-root-imports.test.mjs so a ui-bridge
-              // bump cannot add an unlisted context hook.
-              importNames: UI_BRIDGE_CONTEXT_BOUND_EXPORTS,
-              message: UI_BRIDGE_ROOT_IMPORT_MESSAGE,
-            },
-          ],
+          paths: [UI_BRIDGE_ROOT_RESTRICTION],
+          patterns: [MONACO_RESTRICTION],
         },
       ],
+    },
+  },
+  {
+    rules: {
+      "no-restricted-syntax": ["error", ...MONACO_DYNAMIC_IMPORT_RESTRICTIONS],
+    },
+  },
+  {
+    // The one module that may import Monaco's packages: it points the
+    // loader at web's own copy first.
+    files: ["src/components/ui/code-editor.tsx"],
+    rules: {
+      "no-restricted-imports": ["error", { paths: [UI_BRIDGE_ROOT_RESTRICTION] }],
     },
   },
   {
@@ -146,6 +217,7 @@ const eslintConfig = [
     rules: {
       "no-restricted-syntax": [
         "error",
+        ...MONACO_DYNAMIC_IMPORT_RESTRICTIONS,
         {
           selector: "CallExpression[callee.name='fetch']",
           message:

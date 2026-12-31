@@ -1,4 +1,3 @@
-import React from "react";
 import type { WorkflowPreviewProps } from "../TemplateBrowser.types";
 
 export function WorkflowPreview({

@@ -21,8 +21,13 @@
  * derived figure, so a page and a report cannot disagree about one.
  */
 
+import { pinned, type ProjectPin } from "@/services/http-client";
 import { httpClient } from "@/services/service-factory";
-import { OVERVIEW_API, writeSettings } from "@/components/overview/editing/api";
+import {
+  OVERVIEW_API,
+  writeSettings,
+  type RequestOptions,
+} from "@/components/overview/editing/api";
 import type { components } from "@/lib/api-client/generated-types";
 import type {
   EstimatePurpose,
@@ -43,7 +48,6 @@ export type EstimateStatus =
   | "for_decision"
   | "approved"
   | "superseded";
-export type GateStatus = "pending" | "passed" | "failed" | "waived";
 export type TaskStatus = "planned" | "in_progress" | "done";
 export type CostLineKind = "build_non_labour" | "run_annual";
 
@@ -123,11 +127,6 @@ export interface PhaseRead {
   planned_end: string | null;
   stated_working_weeks: string | null;
   gate_criteria: string;
-  actual_start: string | null;
-  actual_end: string | null;
-  gate_status: GateStatus;
-  gate_decided_at: string | null;
-  gate_notes: string;
   tasks: PhaseTaskRead[];
 }
 
@@ -203,9 +202,6 @@ export interface RollupPhase {
   sort_order: number;
   planned_start: string | null;
   planned_end: string | null;
-  actual_start: string | null;
-  actual_end: string | null;
-  gate_status: GateStatus;
   gate_criteria: string;
   calendar_weeks: string | null;
   working_days: string | null;
@@ -327,8 +323,7 @@ export interface TaskWrite {
  * editor's draft (`team/edit/_lib/draft.ts`).
  *
  * A phase's progress (actual dates, the gate's outcome) is NOT here: it is
- * written through the `phase_progress` resource (`timeline-api.ts`), and a
- * content write naming it is refused.
+ * derived, never typed in, and a content write naming it is refused.
  */
 export interface PhaseWrite {
   code: string;
@@ -362,8 +357,13 @@ export interface EstimateContentWrite {
 // Reads beyond the resource contract
 // ---------------------------------------------------------------------------
 
-export function fetchSettings(): Promise<OverviewSettings> {
-  return httpClient.get<OverviewSettings>(`${OVERVIEW_API}/settings`);
+export function fetchSettings({
+  pin,
+}: RequestOptions = {}): Promise<OverviewSettings> {
+  return httpClient.get<OverviewSettings>(
+    `${OVERVIEW_API}/settings`,
+    pinned(pin)
+  );
 }
 
 /**
@@ -379,13 +379,13 @@ type SettingsReplacement = Required<
  * Change the base currency and nothing else: every other field goes back as
  * read. `editing_roles` stays out deliberately, because absent is what leaves
  * the stored set alone. `expected_version` makes the server refuse a write
- * built on settings somebody has since changed. `project` is the one `settings`
- * was read for, and the only one this write can land in.
+ * built on settings somebody has since changed. `pin` names the project
+ * `settings` was read for, the only one this write can land in.
  */
 export function saveBaseCurrency(
   settings: OverviewSettings,
   baseCurrency: string,
-  project: string
+  { pin }: { pin: ProjectPin }
 ): Promise<OverviewSettings> {
   const body: SettingsReplacement = {
     base_currency: baseCurrency,
@@ -396,12 +396,16 @@ export function saveBaseCurrency(
     first_value_date: settings.first_value_date,
     expected_version: settings.version,
   };
-  return writeSettings<OverviewSettings>(body, project);
+  return writeSettings<OverviewSettings>(body, { pin });
 }
 
-export function fetchRollup(id: string): Promise<EstimateRollup> {
+export function fetchRollup(
+  id: string,
+  { pin }: RequestOptions = {}
+): Promise<EstimateRollup> {
   return httpClient.get<EstimateRollup>(
-    `${OVERVIEW_API}/estimates/${encodeURIComponent(id)}/rollup`
+    `${OVERVIEW_API}/estimates/${encodeURIComponent(id)}/rollup`,
+    pinned(pin)
   );
 }
 

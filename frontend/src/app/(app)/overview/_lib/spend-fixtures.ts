@@ -25,6 +25,7 @@ export function vendor(over: Partial<SpendVendor> = {}): SpendVendor {
     ceiling_micros: 750_000_000,
     ceiling_pct: 133,
     ceiling_basis_micros: 997_790_000,
+    ceiling_product_filter: ["actions"],
     today_micros: 249_124_000,
     yesterday_micros: 359_446_000,
     last_month_micros: 3_867_340_000,
@@ -48,6 +49,7 @@ export const workspace = vendor({
   ceiling_micros: null,
   ceiling_pct: null,
   ceiling_basis_micros: null,
+  ceiling_product_filter: null,
   today_micros: 1_200_000,
   yesterday_micros: 1_200_000,
   last_month_micros: 36_000_000,
@@ -71,6 +73,7 @@ export function bucket(
 export function summary(over: Partial<SpendSummary> = {}): SpendSummary {
   return {
     currency: "USD",
+    view: "charged",
     from: "2026-10-01",
     to: "2026-10-03",
     generated_at: "2026-10-03T07:00:00Z",

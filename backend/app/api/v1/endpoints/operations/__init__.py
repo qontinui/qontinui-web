@@ -15,6 +15,7 @@ new ``runners`` table.
 
 import asyncio
 import contextvars
+import hashlib
 import json
 import re
 import time
@@ -73,11 +74,13 @@ from websockets.asyncio.client import connect as websockets_connect  # noqa: E40
 
 from app.api.admin_deps import require_admin
 from app.api.deps import (
+    accept_ws,
     current_active_user_optional,
     get_async_db,
     get_audit_actor_user_optional,
     get_current_active_user_async,
     get_current_user_from_ws,
+    resolve_ws_bearer,
 )
 from app.api.v1.endpoints.devices import _recent_crash_from, devices_to_wire
 from app.core import bounded_read
@@ -138,7 +141,10 @@ from app.services.coord_identity import (
     get_coord_identity,
     get_coord_identity_for_token,
 )
-from app.services.dev_dashboard_service import get_fleet_registry
+from app.services.dev_dashboard_service import (
+    CoLocatedRunnerRefused,
+    get_fleet_registry,
+)
 from app.services.email import (
     EmailTemplateService,
     EmailTransportService,
@@ -150,6 +156,7 @@ from app.services.plan_body_signal import (
     derive_body_provenance,
     resolve_body_knowledge,
 )
+from app.websockets.auth_failure import classify_ws_auth_failure
 from app.websockets.safe_send import safe_close, safe_send_json
 
 # Timeout for coord proxy reads. The merge queue is a small JSON payload
@@ -300,6 +307,24 @@ def _extract_caller_token(request: Request) -> str | None:
         if token:
             return token
     return None
+
+
+def forwarded_identity_digest() -> str | None:
+    """A digest of exactly what :func:`_tenant_headers` would send coord.
+
+    The key for caching a coord answer in this process: coord decides what a
+    caller may see from these headers alone (the bearer, plus the operator's
+    active-tenant selection), so two requests share an answer only when coord
+    could not have told them apart. ``None`` when no bearer was captured —
+    there is then no identity to key on, and nothing may be cached.
+
+    A digest rather than the headers, so no credential sits in a cache key.
+    """
+    headers = _tenant_headers(None)
+    if "Authorization" not in headers:
+        return None
+    material = "\n".join(f"{name}:{headers[name]}" for name in sorted(headers))
+    return hashlib.sha256(material.encode()).hexdigest()
 
 
 def capture_caller_bearer(request: Request) -> None:
@@ -890,21 +915,22 @@ async def get_all_tasks(
     """Get all running tasks across all runners (cross-machine beacon).
 
     Scoped to the caller's own devices: the fleet registry is process-global
-    and the beacon path is unauthenticated, so tasks are filtered to runners
-    on a hostname the caller owns a device on — the same cross-tenant guard
-    applied by ``GET /fleet``. Without it, every caller saw every tenant's
-    running-task prompts and ids.
+    and the beacon path is unauthenticated, so only runners on a hostname the
+    caller owns a device on are dialled — the same cross-tenant guard applied
+    by ``GET /fleet``. Without it, every caller saw every tenant's running-task
+    prompts and ids. A beacon naming this backend's own host is dialled for a
+    platform admin only.
     """
     runners = await runner_crud.list_runners(db, current_user.id)
     owned_hostnames = {r.hostname.lower() for r in runners if r.hostname}
     registry = get_fleet_registry()
-    tasks = await registry.get_all_running_tasks()
-    owned_tasks = [
-        t for t in tasks if str(t.get("runner_hostname", "")).lower() in owned_hostnames
-    ]
+    found = await registry.get_all_running_tasks(
+        hostnames=owned_hostnames, may_reach_co_located=current_user.is_superuser
+    )
     return AggregatedTaskRuns(
-        task_runs=[RunnerTaskRun(**t) for t in owned_tasks],
-        total=len(owned_tasks),
+        task_runs=[RunnerTaskRun(**t) for t in found.tasks],
+        total=len(found.tasks),
+        withheld_co_located=found.withheld_co_located,
     )
 
 
@@ -923,6 +949,39 @@ async def _caller_owns_runner_host(
     host = runner_id.rsplit(":", 1)[0].lower()
     runners = await runner_crud.list_runners(db, user_id)
     return any((r.hostname or "").lower() == host for r in runners)
+
+
+#: Why a per-runner proxy refused a caller who is not a platform admin. Owning a
+#: device on the hostname proves nothing about the address: the beacon takes no
+#: credential, so a loopback address reaches whichever runner listens here with
+#: full local trust, the runner ``device_bridge_ws.runner_proxy`` keeps for
+#: platform admins. Binding a beacon to a proven device is the lasting fix (coord
+#: finding ``e66c681f-ee4a-4056-aaa7-0212814aafcc``); this holds until then.
+_CO_LOCATED_BEACON_ADMIN_ONLY = (
+    "this runner's beacon names this server's own address, and tasks at that "
+    "address are limited to platform administrators"
+)
+
+
+async def _proxy_beacon_runner(
+    current_user: UserModel,
+    runner_id: str,
+    path: str,
+    params: dict[str, Any] | None = None,
+) -> Any:
+    """GET ``path`` from a beacon's address, as ``current_user`` may."""
+    try:
+        return await get_fleet_registry().proxy_runner_request(
+            runner_id, path, params, may_reach_co_located=current_user.is_superuser
+        )
+    except CoLocatedRunnerRefused as exc:
+        raise refusal_error(
+            403,
+            RefusalCode.permission_denied,
+            NextActionKind.none_terminal,
+            _CO_LOCATED_BEACON_ADMIN_ONLY,
+            discriminator="co_located_beacon_admin_only",
+        ) from exc
 
 
 #: A runner task-run id, as the two per-runner proxies below take it.
@@ -966,8 +1025,8 @@ async def get_runner_task_output(
         raise HTTPException(
             status_code=404, detail=f"Runner {runner_id} not found or unreachable"
         )
-    registry = get_fleet_registry()
-    result = await registry.proxy_runner_request(
+    result = await _proxy_beacon_runner(
+        current_user,
         runner_id,
         f"/task-runs/{task_run_id}/output",
         params={"tail_chars": tail_chars},
@@ -992,8 +1051,8 @@ async def get_runner_workflow_state(
         raise HTTPException(
             status_code=404, detail=f"Runner {runner_id} not found or unreachable"
         )
-    registry = get_fleet_registry()
-    result = await registry.proxy_runner_request(
+    result = await _proxy_beacon_runner(
+        current_user,
         runner_id,
         f"/task-runs/{task_run_id}/workflow-state",
     )
@@ -1166,6 +1225,7 @@ async def _proxy_coord_get(
     headers: dict[str, str] | None = None,
     timeout: httpx.Timeout | None = None,
     structured_errors: bool = False,
+    client: httpx.AsyncClient | None = None,
 ) -> Any:
     """Proxy a GET request to coord and return the JSON body.
 
@@ -1232,6 +1292,12 @@ async def _proxy_coord_get(
     (``http_exception_handler`` splices it to the top level), which is a
     contract change for every caller that renders ``detail`` as a string.
     Default False keeps ``detail=resp.text`` exactly.
+
+    ``client`` — an open client to send on, for a caller that makes MANY coord
+    reads in one request. Default ``None`` opens and closes one per call, which
+    costs a TLS context build (about 10 ms of event-loop CPU) plus a handshake
+    each time. The caller owns the client's lifetime; the timeout is still this
+    function's.
     """
     url = f"{settings.COORD_URL}{path}"
     request_headers: dict[str, str] | None
@@ -1241,13 +1307,19 @@ async def _proxy_coord_get(
         request_headers = None
     if headers:
         request_headers = {**(request_headers or {}), **headers}
-    async with httpx.AsyncClient(timeout=timeout or _COORD_TIMEOUT) as client:
-        try:
-            resp = await client.get(url, params=params, headers=request_headers)
-        except httpx.ConnectError as exc:
-            raise _coord_unreachable(CoordTransportUnavailable) from exc
-        except httpx.TimeoutException as exc:
-            raise _coord_timeout(CoordTransportUnavailable, write=False) from exc
+    effective_timeout = timeout or _COORD_TIMEOUT
+    try:
+        if client is not None:
+            resp = await client.get(
+                url, params=params, headers=request_headers, timeout=effective_timeout
+            )
+        else:
+            async with httpx.AsyncClient(timeout=effective_timeout) as own_client:
+                resp = await own_client.get(url, params=params, headers=request_headers)
+    except httpx.ConnectError as exc:
+        raise _coord_unreachable(CoordTransportUnavailable) from exc
+    except httpx.TimeoutException as exc:
+        raise _coord_timeout(CoordTransportUnavailable, write=False) from exc
     if resp.status_code >= 400:
         raise upstream_http_exception(
             resp,
@@ -1513,6 +1585,98 @@ async def get_pr_merge_health(
         if exc.status_code in (404, 502, 503, 504):
             return {}
         raise
+
+
+# Marker key the plan-of-attack proxy answers with when coord 404s the route.
+# Mirrored by ``PLAN_OF_ATTACK_UNAVAILABLE_KEY`` in the frontend's
+# ``lib/api/operations/prMerge.ts``.
+_PLAN_OF_ATTACK_UNAVAILABLE_KEY = "plan_of_attack_unavailable"
+
+
+@router.get("/pr-merge/plan-of-attack")
+async def get_pr_merge_plan_of_attack(
+    tenant_id: UUID = Depends(get_tenant_id),
+) -> Any:
+    """coord's tenant-wide ranked work list — proxies coord's
+    ``GET /pr-merge/plan-of-attack`` (plan
+    2026-12-21-coord-derives-each-prs-next-step-and-a-plan-of-attack, D2).
+
+    Backs the pipeline page's "Plan of attack" panel: fleet blockers, ranked
+    work items (shared-cause check clusters and single PRs), the ``claimed``
+    sub-list, and the no-action tallies. coord's body is returned verbatim.
+
+    A 404 from coord — a build that predates the route — is answered with
+    ``{"plan_of_attack_unavailable": true, "reason": "coord_route_absent"}``,
+    which the panel renders as "coord does not serve a plan of attack yet".
+    It is deliberately NOT ``{}``: an empty body would read as an empty plan,
+    i.e. "nothing to do", which is the opposite of what an absent route means.
+    Every other failure (a coord outage, a timeout) is raised, so the panel
+    can say the read failed rather than guess. Like ``/pr-merge/prs`` this is
+    a list read over every open PR, so it gets that read's timeout.
+    """
+    try:
+        return await _proxy_coord_get(
+            "/pr-merge/plan-of-attack",
+            tenant_id=tenant_id,
+            timeout=_COORD_PR_LIST_TIMEOUT,
+        )
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            return {
+                _PLAN_OF_ATTACK_UNAVAILABLE_KEY: True,
+                "reason": "coord_route_absent",
+            }
+        raise
+
+
+# The census is ONE SQL read on coord, so it gets a budget of its own rather
+# than inheriting whatever the slowest console read needs.
+_COORD_CROSS_TENANT_CENSUS_TIMEOUT = httpx.Timeout(4.0, connect=2.0)
+_CROSS_TENANT_CENSUS_FIELDS = ("cross_tenant_repos", "cross_tenant_repos_error")
+
+
+@router.get("/pr-merge/cross-tenant-repos")
+async def get_pr_merge_cross_tenant_repos(
+    tenant_id: UUID = Depends(get_tenant_id),
+) -> Any:
+    """coord's cross-tenant enrollment census alone — proxies coord's
+    ``GET /pr-merge/cross-tenant-repos``.
+
+    Backs the onboarding page's "Held here, governed elsewhere" card. That
+    card used to read the census out of ``/pr-merge/health``, which assembles
+    a dozen other reads before it, and on a loaded coord the whole assembly
+    overran this proxy's 5 s timeout: on 2026-12-21 the card rendered UNKNOWN
+    on 4 of 4 loads (coord finding f4bd6ae6; prod web logs show the health
+    read ending at the 5 s timeout) while the census it needed is one query.
+
+    Body: ``cross_tenant_repos`` (a list; ``[]`` is the measured empty set),
+    or ``cross_tenant_repos: null`` plus ``cross_tenant_repos_error`` when
+    coord's read failed. Both are passed through verbatim — the card renders
+    the second as UNKNOWN, never as "nothing held elsewhere".
+
+    NO ``{}`` FALLBACK, unlike ``/pr-merge/health``: a coord timeout or outage
+    is raised so the card can say which status it saw. The one exception is a
+    404 from a coord build that predates the route, which falls back to the
+    census fields of ``/pr-merge/health`` on that route's usual 5 s budget —
+    i.e. the OLD behaviour, slow read included, until coord ships the route.
+    That keeps the web and coord deploys order-independent; it does not make
+    the card fast before coord's half is live.
+    """
+    try:
+        return await _proxy_coord_get(
+            "/pr-merge/cross-tenant-repos",
+            tenant_id=tenant_id,
+            timeout=_COORD_CROSS_TENANT_CENSUS_TIMEOUT,
+        )
+    except HTTPException as exc:
+        if exc.status_code != 404:
+            raise
+    health = await _proxy_coord_get(
+        "/pr-merge/health", tenant_id=tenant_id, timeout=_COORD_TIMEOUT
+    )
+    if not isinstance(health, dict):
+        return {}
+    return {k: health[k] for k in _CROSS_TENANT_CENSUS_FIELDS if k in health}
 
 
 @router.get("/pr-merge/prs/{repo:path}/{pr_number}/checks")
@@ -4460,6 +4624,8 @@ async def get_dev_action_detail(
 #                                                          names (operator)
 # - POST   /operations/plans/{slug}/transition           — set work-unit status
 # - PATCH  /operations/plans/{slug}/schedule-metadata    — set phases / phase links
+# - POST|DELETE /operations/plans/{slug}/phase-attestations — attest / retract a phase
+# - POST|DELETE /operations/plans/{slug}/citations       — cite / uncite a PR
 # - GET    /operations/trees/by-device/{device_id}       — primary trees
 # - GET    /operations/trees/contention                  — overlap view
 # - GET    /operations/alerts                            — full alert rollup
@@ -4485,6 +4651,8 @@ async def get_dev_action_detail(
 # - GET    /operations/claude-accounts                   — per-device Claude
 #                                                          account roster
 # - GET    /operations/fleet/volumes                     — free space, all devices
+# - GET    /operations/coord/dependency-advisories       — fleet Rust advisory
+#                                                          census per repo
 # - GET    /operations/devices/{device_id}/volumes       — free space, one device
 # - GET    /operations/agent-questions/pending           — Wave-3 prep
 # - GET    /operations/agent-questions/{id}              — Wave-3a single lookup
@@ -4880,6 +5048,10 @@ async def get_coord_plans_throughput(
 @router.get("/plans/{slug}")
 async def get_coord_plan(
     slug: str,
+    # Opt-in, forwarded as coord's own `?with_citations=1`: the unit's PR
+    # citations and its derived `delivery` view (phases delivered, attested and
+    # who attested when). Absent keeps the payload byte-identical.
+    with_citations: bool = Query(default=False),
     tenant_id: UUID = Depends(get_tenant_id),
     db: AsyncSession = Depends(get_async_db),
     # Optional for the same reason the list route's is — see there.
@@ -4894,7 +5066,11 @@ async def get_coord_plan(
     over a one-row page: the detail surface must not be able to disagree with
     the row the operator clicked to reach it.
     """
-    payload = await _proxy_coord_get(f"/coord/work-units/{slug}", tenant_id=tenant_id)
+    payload = await _proxy_coord_get(
+        f"/coord/work-units/{slug}",
+        tenant_id=tenant_id,
+        params={"with_citations": "1"} if with_citations else None,
+    )
     if isinstance(payload, dict) and isinstance(payload.get("work_unit"), dict):
         payload["body_signal"] = await _apply_body_signals(
             [payload["work_unit"]], db=db, user=actor, tenant_id=tenant_id
@@ -5052,6 +5228,124 @@ async def patch_coord_plan_schedule_metadata(
     return await _proxy_coord_post(
         f"/coord/work-units/{slug}/operator-schedule-metadata",
         coord_body,
+        tenant_id=tenant_id,
+        structured_errors=True,
+    )
+
+
+def _evidence_body(
+    body: dict[str, Any],
+    allowed: tuple[str, ...],
+    required: tuple[str, ...],
+    actor: UserModel | None,
+) -> dict[str, Any]:
+    """Assemble a closed coord body: only ``allowed`` keys of the browser's
+    body, ``required`` ones present, plus the authenticated operator as
+    ``by_actor`` (never the browser's)."""
+    missing = [k for k in required if body.get(k) is None]
+    if missing:
+        raise refusal_error(
+            422,
+            RefusalCode.invalid_request,
+            NextActionKind.fix_request,
+            f"missing required field(s): {', '.join(missing)}",
+            discriminator="evidence_body_missing_required",
+        )
+    out = {k: body[k] for k in allowed if body.get(k) is not None}
+    out["by_actor"] = _operator_actor_label(actor)
+    return out
+
+
+@router.post("/plans/{slug}/phase-attestations")
+async def post_coord_plan_phase_attestation(
+    slug: PlanSlug,
+    body: dict[str, Any] = Body(...),
+    tenant_id: UUID = Depends(require_coord_tenant_admin),
+    actor: UserModel | None = Depends(get_audit_actor_user_optional),
+) -> Any:
+    """Record a phase attestation on a work unit (tenant-scoped, admin-gated).
+
+    Plan ``2026-11-25-overview-timeline-and-milestones-derive-from-coord``
+    Phase 6: the person's door for "this phase is done and here is the
+    evidence", which the Project Overview shows as ``Confirmed done on <date>``.
+    Proxies coord ``POST /coord/work-units/{slug}/operator-phase-attestations``;
+    coord resolves the evidence (a finding or prompt-document id) within the
+    caller's tenant at write time. ``by_actor`` is the authenticated operator.
+    """
+    return await _proxy_coord_post(
+        f"/coord/work-units/{slug}/operator-phase-attestations",
+        _evidence_body(
+            body,
+            (
+                "phase_index",
+                "evidence_kind",
+                "evidence_ref",
+                "evidence_min_version",
+                "note",
+            ),
+            ("phase_index", "evidence_kind", "evidence_ref"),
+            actor,
+        ),
+        tenant_id=tenant_id,
+        structured_errors=True,
+    )
+
+
+@router.delete("/plans/{slug}/phase-attestations")
+async def delete_coord_plan_phase_attestation(
+    slug: PlanSlug,
+    body: dict[str, Any] = Body(...),
+    tenant_id: UUID = Depends(require_coord_tenant_admin),
+    actor: UserModel | None = Depends(get_audit_actor_user_optional),
+) -> Any:
+    """Retract a phase attestation (the row stays, marked retracted)."""
+    return await _proxy_coord_delete(
+        f"/coord/work-units/{slug}/operator-phase-attestations",
+        body=_evidence_body(
+            body,
+            ("phase_index", "evidence_kind", "evidence_ref", "retraction_reason"),
+            ("phase_index", "evidence_kind", "evidence_ref"),
+            actor,
+        ),
+        tenant_id=tenant_id,
+        structured_errors=True,
+    )
+
+
+@router.post("/plans/{slug}/citations")
+async def post_coord_plan_citation(
+    slug: PlanSlug,
+    body: dict[str, Any] = Body(...),
+    tenant_id: UUID = Depends(require_coord_tenant_admin),
+    actor: UserModel | None = Depends(get_audit_actor_user_optional),
+) -> Any:
+    """Cite a PR as delivery evidence for a work unit (admin-gated).
+
+    Proxies coord ``POST /coord/work-units/{slug}/operator-citations``. A
+    citation only FEEDS coord's delivery check, which reads whether the PR
+    actually landed, so citing one cannot mark a unit shipped.
+    """
+    return await _proxy_coord_post(
+        f"/coord/work-units/{slug}/operator-citations",
+        _evidence_body(
+            body, ("repo", "pr_number", "source"), ("repo", "pr_number"), actor
+        ),
+        tenant_id=tenant_id,
+        structured_errors=True,
+    )
+
+
+@router.delete("/plans/{slug}/citations")
+async def delete_coord_plan_citation(
+    slug: PlanSlug,
+    body: dict[str, Any] = Body(...),
+    tenant_id: UUID = Depends(require_coord_tenant_admin),
+    actor: UserModel | None = Depends(get_audit_actor_user_optional),
+) -> Any:
+    """Retract a manually recorded PR citation (coord-authored ones stay)."""
+    return await _proxy_coord_delete(
+        f"/coord/work-units/{slug}/operator-citations",
+        body=_evidence_body(body, ("repo", "pr_number"), ("repo", "pr_number"), actor),
         tenant_id=tenant_id,
         structured_errors=True,
     )
@@ -6312,14 +6606,15 @@ async def post_fleet_undrain(
 # ---- Machine dispatch roles (plan 2026-10-02 fleet machine roles, Phase 6) --
 #
 # The operator door for a machine's standing DISPATCH ROLE — which kind of work
-# coord may send it (§D1): ``workhorse`` (CI + agent sessions), ``bench``
-# (nothing) or ``ci_node`` (CI only). Same three shapes as the drain pair above,
-# and the same auth path: the read rides ``get_tenant_id`` (bearer forwarded so
-# coord scopes it), the write rides ``require_coord_tenant_admin`` and coord
-# re-checks with its own operator-only gate (§D9). A role is NOT a drain: it is
-# a standing fact with no expiry, and the two compose (§D2) — coord serves each
-# lane's state with WHICH of the two closed it, and this hop forwards that
-# untouched.
+# coord may send it (§D1): ``workhorse`` (CI + agent sessions), ``testbed``
+# (nothing — the machine kept for hand-driven UI testing; formerly ``bench``,
+# plan Amendment 2026-10-10 A2) or ``ci_node`` (CI only). Same three shapes as
+# the drain pair above, and the same auth path: the read rides
+# ``get_tenant_id`` (bearer forwarded so coord scopes it), the write rides
+# ``require_coord_tenant_admin`` and coord re-checks with its own operator-only
+# gate (§D9). A role is NOT a drain: it is a standing fact with no expiry, and
+# the two compose (§D2) — coord serves each lane's state with WHICH of the two
+# closed it, and this hop forwards that untouched.
 #
 # Wire facts encoded ONCE here:
 #
@@ -6334,9 +6629,16 @@ async def post_fleet_undrain(
 #    coord's own status, so the console renders a sentence and offers Force
 #    only for the refusal that admits it — never a raw error string.
 
-#: The three roles the table's CHECK admits (``mdroles_01``). Pinned here so a
-#: typo is a local 422 rather than a coord round trip.
-DispatchRoleName = Literal["workhorse", "bench", "ci_node"]
+#: The three roles, plus ``bench``: the pre-rename spelling of ``testbed`` (plan
+#: Amendment 2026-10-10 A2). The table's CHECK admits all four (``mdroles_02``).
+#: Pinned here so a typo is a local 422 rather than a coord round trip.
+#:
+#: Both spellings are forwarded VERBATIM, never rewritten here: during the
+#: rename coord is the authority on spelling. A coord predating it parses and
+#: stores only ``bench`` and refuses ``testbed`` with a 422; a coord carrying it
+#: parses both as one role. Drop ``bench`` from this Literal at the plan's
+#: contract step, when coord stops parsing it.
+DispatchRoleName = Literal["workhorse", "testbed", "ci_node", "bench"]
 
 #: The character class ``mdroles_01`` CHECKs ``ci_host_name`` against: printable
 #: ASCII with no whitespace. Mirrored so a pasted name with a trailing newline is
@@ -7532,7 +7834,7 @@ async def get_claude_accounts(
             {
               "device_id": "<uuid>",
               "account_label": ".claude-gmail",
-              "weekly_utilization": 0.34,
+              "weekly_utilization": 0.34,   // null = NO READING (probe failed)
               "weekly_resets_at": "<iso8601|null>",
               "session_utilization": 0.11,
               "session_resets_at": "<iso8601|null>",
@@ -7572,8 +7874,17 @@ async def get_claude_accounts(
     account posture — plan
     ``2026-09-12-prepaid-balance-is-a-fleet-fact-with-no-ingest``, which also
     records why these are NOT two extra columns on ``claude_account_usage``
-    (that table's ``weekly_utilization`` is ``NOT NULL DEFAULT 0``, so every
-    prepaid row would read as a Claude account at 0%).
+    (a prepaid row there would read as a Claude account, not a balance).
+
+    **A ``null`` ``weekly_utilization`` is NOT zero either.** Since alembic
+    ``coord_claude_acct_usage_03`` the column is nullable: ``null`` means the
+    device's probe failed and there is NO READING for that account — plan
+    ``2026-10-07-mobile-account-usage-stale-tenant-feed-remediation`` #6. Rows
+    are forwarded untouched, so a null reaches the client as null; consumers
+    must render it as unknown, never coerce it to 0% or 100%. (Rows written by
+    a runner predating that plan still carry a placeholder ``0.0``/``1.0`` with
+    ``error: true`` and a null ``weekly_resets_at`` — the same "not a reading"
+    predicate applies to them.)
 
     **A ``null`` money field is NOT zero.** It means the device's runner build
     predates the report, or its probe errored — UNKNOWN. A real ``0`` means the
@@ -8251,6 +8562,57 @@ async def get_fleet_worktree_slots(
     """
     return await _proxy_coord_passthrough(
         "GET", "/coord/fleet/worktree-slots", tenant_id=tenant_id
+    )
+
+
+# ---- Dependency advisories (the fleet Rust advisory census) ---------------
+#
+# Plan ``2026-11-02-rust-advisories-have-no-fleet-consumer`` Phase 5. Backs
+# the "Rust advisories" section on ``/admin/coord/devops``: one census row per
+# repo (sha, advisory-DB commit, observed_at, state) with its open advisories.
+
+
+@router.get("/coord/dependency-advisories")
+async def get_coord_dependency_advisories(
+    repo: str | None = Query(default=None),
+    include_resolved: bool = Query(default=False),
+    tenant_id: UUID = Depends(get_tenant_id),
+) -> Any:
+    """Proxy coord's ``GET /coord/dependency-advisories`` (tenant-scoped).
+
+    Response shape is coord-authored and passed through untouched::
+
+        {"available": true,
+         "census": [{"repo", "ecosystem", "sha", "db_commit",
+                     "state": "clean|vulnerable|not_applicable|unknown",
+                     "reason", "advisory_count", "observed_at", "age_secs",
+                     "advisories": [{"advisory_id", "package", "version",
+                                     "patched": [...], "severity", "ignored",
+                                     "first_seen_at", "last_seen_at",
+                                     "resolved_at"}]}],
+         "truncated": bool}
+
+    ``truncated`` is true when coord capped the census list, so it holds more
+    census rows than it sent. A repo with no census row is ABSENT from ``census`` — the caller renders
+    an empty list as "no census recorded yet" (UNKNOWN), never as clean.
+
+    Error answers pass through verbatim, status and JSON body, for the same
+    reason as :func:`get_fleet_worktree_slots`. Coord's companion route lands
+    after this one: a coord build without it answers 404, and the route is
+    specified to answer
+    ``503 {"error": "dependency_advisories_surface_unavailable", ...}`` until
+    its migration applies, which the section names specifically rather than as
+    a generic proxy failure. ``repo`` is forwarded only when set,
+    so an absent filter reaches coord as absent.
+    """
+    params: dict[str, Any] = {"include_resolved": include_resolved}
+    if repo:
+        params["repo"] = repo
+    return await _proxy_coord_passthrough(
+        "GET",
+        "/coord/dependency-advisories",
+        tenant_id=tenant_id,
+        params=params,
     )
 
 
@@ -9949,17 +10311,20 @@ async def websocket_device_status(
 
     Disconnect / failure handling:
 
+    - Login or tenant refused → 1008; could not be checked → 1013 with the
+      typed reason (`app.websockets.auth_failure`).
     - Browser drops → close upstream, exit.
     - Coord upstream drops → close browser with 1011 so the browser-
       side hook can reconnect; client-side handles exponential backoff
       (see `useDeviceStatusStream` on the frontend).
-    - Coord unreachable / mint failed → close browser with 1011 + an
-      error frame so the frontend can fall back to polling.
+    - Mint or upstream connect failed after the tenant lookup → close
+      browser with 1011 + an error frame so the frontend can fall back to
+      polling.
     """
-    await websocket.accept()
+    token, _carrier = resolve_ws_bearer(websocket)
+    await accept_ws(websocket)
 
     # --- Browser-side auth ------------------------------------------------
-    token = websocket.query_params.get("token")
     if not token:
         await safe_send_json(
             websocket, {"type": "error", "error": "Missing authentication token"}
@@ -9970,6 +10335,11 @@ async def websocket_device_status(
     try:
         user = await get_current_user_from_ws(token)
     except Exception as exc:  # noqa: BLE001 — auth diagnostics live in deps
+        if failure := classify_ws_auth_failure(exc):
+            logger.error("device_status_ws_auth_failed", **failure.log_fields)
+            await safe_send_json(websocket, {"type": "error", "error": failure.message})
+            await safe_close(websocket, failure.code, reason=failure.reason)
+            return
         logger.warning("device_status_ws_auth_failed", error=str(exc))
         await safe_send_json(
             websocket, {"type": "error", "error": "Authentication failed"}
@@ -9993,16 +10363,15 @@ async def websocket_device_status(
         )
         if tenant_id is None:
             raise HTTPException(status_code=403, detail="tenant_not_resolved")
-    except HTTPException as http_exc:
-        await safe_send_json(websocket, {"type": "error", "error": http_exc.detail})
-        await safe_close(websocket, 1008, reason=str(http_exc.detail))
-        return
     except Exception as exc:  # noqa: BLE001
-        logger.error("device_status_ws_tenant_lookup_failed", error=str(exc))
-        await safe_send_json(
-            websocket, {"type": "error", "error": "Tenant lookup failed"}
-        )
-        await safe_close(websocket, 1011, reason="Tenant lookup failed")
+        if failure := classify_ws_auth_failure(exc):
+            logger.error("device_status_ws_tenant_lookup_failed", **failure.log_fields)
+            await safe_send_json(websocket, {"type": "error", "error": failure.message})
+            await safe_close(websocket, failure.code, reason=failure.reason)
+            return
+        detail = getattr(exc, "detail", None)
+        await safe_send_json(websocket, {"type": "error", "error": detail})
+        await safe_close(websocket, 1008, reason=str(detail))
         return
 
     try:
@@ -10172,7 +10541,7 @@ async def websocket_coord_events(
        (`active_tenant` optional, as on the device-status bridge).
     2. `subscribe` is checked against `COORD_EVENTS_SUBSCRIPTIONS`
        (`merge` | `claims` | `branches`); anything else closes
-       1008 `unknown_subscription` before the token is even read.
+       1008 `unknown_subscription` before the token is even verified.
     3. Auth + effective-tenant resolution, exactly as
        :func:`websocket_device_status`.
     4. Mint the tenant-scoped coord service JWT (same mint as the
@@ -10211,7 +10580,8 @@ async def websocket_coord_events(
     does not map) is reported with its HTTP status rather than as
     "unreachable", because those are two different remediations.
     """
-    await websocket.accept()
+    token, _carrier = resolve_ws_bearer(websocket)
+    await accept_ws(websocket)
 
     # --- Subscription allowlist -------------------------------------------
     # First, and before auth: the set is static and public, so refusing an
@@ -10234,7 +10604,6 @@ async def websocket_coord_events(
         return
 
     # --- Browser-side auth ------------------------------------------------
-    token = websocket.query_params.get("token")
     if not token:
         await safe_send_json(
             websocket, {"type": "error", "error": "Missing authentication token"}
@@ -10245,6 +10614,11 @@ async def websocket_coord_events(
     try:
         user = await get_current_user_from_ws(token)
     except Exception as exc:  # noqa: BLE001 — auth diagnostics live in deps
+        if failure := classify_ws_auth_failure(exc):
+            logger.error("coord_events_ws_auth_failed", **failure.log_fields)
+            await safe_send_json(websocket, {"type": "error", "error": failure.message})
+            await safe_close(websocket, failure.code, reason=failure.reason)
+            return
         logger.warning("coord_events_ws_auth_failed", error=str(exc))
         await safe_send_json(
             websocket, {"type": "error", "error": "Authentication failed"}
@@ -10264,16 +10638,15 @@ async def websocket_coord_events(
         )
         if tenant_id is None:
             raise HTTPException(status_code=403, detail="tenant_not_resolved")
-    except HTTPException as http_exc:
-        await safe_send_json(websocket, {"type": "error", "error": http_exc.detail})
-        await safe_close(websocket, 1008, reason=str(http_exc.detail))
-        return
     except Exception as exc:  # noqa: BLE001
-        logger.error("coord_events_ws_tenant_lookup_failed", error=str(exc))
-        await safe_send_json(
-            websocket, {"type": "error", "error": "Tenant lookup failed"}
-        )
-        await safe_close(websocket, 1011, reason="Tenant lookup failed")
+        if failure := classify_ws_auth_failure(exc):
+            logger.error("coord_events_ws_tenant_lookup_failed", **failure.log_fields)
+            await safe_send_json(websocket, {"type": "error", "error": failure.message})
+            await safe_close(websocket, failure.code, reason=failure.reason)
+            return
+        detail = getattr(exc, "detail", None)
+        await safe_send_json(websocket, {"type": "error", "error": detail})
+        await safe_close(websocket, 1008, reason=str(detail))
         return
 
     try:
@@ -10936,10 +11309,10 @@ async def websocket_ci_status(
     the hook reconnects; mint/connect failure → 1011 + error frame so
     the frontend falls back to polling.
     """
-    await websocket.accept()
+    token, _carrier = resolve_ws_bearer(websocket)
+    await accept_ws(websocket)
 
     # --- Browser-side auth ------------------------------------------------
-    token = websocket.query_params.get("token")
     if not token:
         await safe_send_json(
             websocket, {"type": "error", "error": "Missing authentication token"}
@@ -10950,6 +11323,11 @@ async def websocket_ci_status(
     try:
         user = await get_current_user_from_ws(token)
     except Exception as exc:  # noqa: BLE001 — auth diagnostics live in deps
+        if failure := classify_ws_auth_failure(exc):
+            logger.error("ci_status_ws_auth_failed", **failure.log_fields)
+            await safe_send_json(websocket, {"type": "error", "error": failure.message})
+            await safe_close(websocket, failure.code, reason=failure.reason)
+            return
         logger.warning("ci_status_ws_auth_failed", error=str(exc))
         await safe_send_json(
             websocket, {"type": "error", "error": "Authentication failed"}
@@ -10973,16 +11351,15 @@ async def websocket_ci_status(
         )
         if tenant_id is None:
             raise HTTPException(status_code=403, detail="tenant_not_resolved")
-    except HTTPException as http_exc:
-        await safe_send_json(websocket, {"type": "error", "error": http_exc.detail})
-        await safe_close(websocket, 1008, reason=str(http_exc.detail))
-        return
     except Exception as exc:  # noqa: BLE001
-        logger.error("ci_status_ws_tenant_lookup_failed", error=str(exc))
-        await safe_send_json(
-            websocket, {"type": "error", "error": "Tenant lookup failed"}
-        )
-        await safe_close(websocket, 1011, reason="Tenant lookup failed")
+        if failure := classify_ws_auth_failure(exc):
+            logger.error("ci_status_ws_tenant_lookup_failed", **failure.log_fields)
+            await safe_send_json(websocket, {"type": "error", "error": failure.message})
+            await safe_close(websocket, failure.code, reason=failure.reason)
+            return
+        detail = getattr(exc, "detail", None)
+        await safe_send_json(websocket, {"type": "error", "error": detail})
+        await safe_close(websocket, 1008, reason=str(detail))
         return
 
     try:

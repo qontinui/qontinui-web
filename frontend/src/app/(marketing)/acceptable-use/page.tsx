@@ -1,11 +1,9 @@
 export default function AcceptableUsePolicy() {
   return (
-    <div className="min-h-screen bg-white">
+    <div className="legal-page min-h-screen bg-white">
       <div className="max-w-4xl mx-auto px-4 py-12">
         <h1 className="text-4xl font-bold mb-8">Acceptable Use Policy</h1>
-        <p className="text-sm text-text-muted mb-8">
-          Last updated: January 6, 2025
-        </p>
+        <p className="text-sm text-text-muted mb-8">Last updated: 2026-12-27</p>
 
         <div className="space-y-8 text-muted-foreground">
           <section>
@@ -490,19 +488,10 @@ export default function AcceptableUsePolicy() {
               </li>
             </ul>
 
-            <h3 className="text-xl font-semibold mt-6 mb-2">
-              7.3 No Refunds for Violations
-            </h3>
-            <p>
-              If your account is suspended or terminated for violating this AUP,
-              you are <strong>not entitled to any refund</strong> of
-              subscription fees or payments.
-            </p>
-
-            <h3 className="text-xl font-semibold mt-6 mb-2">7.4 Appeals</h3>
+            <h3 className="text-xl font-semibold mt-6 mb-2">7.3 Appeals</h3>
             <p>
               If you believe your account was suspended or terminated in error,
-              you may appeal by contacting jspinak@alum.mit.edu with:
+              you may appeal by contacting info@qontinui.com with:
             </p>
             <ul className="list-disc pl-6 space-y-2 mt-2">
               <li>Your account information</li>
@@ -510,8 +499,8 @@ export default function AcceptableUsePolicy() {
               <li>Any relevant evidence</li>
             </ul>
             <p className="mt-2">
-              We will review appeals on a case-by-case basis but reserve the
-              right to make final decisions.
+              We review each appeal and answer it. Your right to go to court is
+              not affected.
             </p>
           </section>
 
@@ -524,8 +513,7 @@ export default function AcceptableUsePolicy() {
               please report them to us at:
             </p>
             <p className="mt-2">
-              <strong>Email:</strong> abuse@qontinui.com (or
-              jspinak@alum.mit.edu)
+              <strong>Email:</strong> info@qontinui.com
             </p>
             <p className="mt-2">Include:</p>
             <ul className="list-disc pl-6 space-y-2 mt-2">
@@ -596,8 +584,8 @@ export default function AcceptableUsePolicy() {
               <li>Sending email notifications for significant changes</li>
             </ul>
             <p className="mt-4">
-              Your continued use of the Service after changes take effect
-              constitutes acceptance of the updated AUP.
+              Changes to this policy follow the section &quot;Changes to these
+              terms&quot; in our Terms of Service.
             </p>
           </section>
 
@@ -611,9 +599,9 @@ export default function AcceptableUsePolicy() {
               please contact us <strong>before</strong> proceeding:
             </p>
             <p className="mt-2">
-              <strong>Email:</strong> jspinak@alum.mit.edu
+              <strong>Email:</strong> info@qontinui.com
               <br />
-              <strong>Website:</strong> qontinui.com
+              <strong>Website:</strong> qontinui.io
             </p>
           </section>
 

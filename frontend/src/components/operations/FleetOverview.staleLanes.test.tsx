@@ -22,8 +22,11 @@ vi.mock("@/services/service-factory", () => ({
 vi.mock("@/contexts/auth-context", () => ({
   useAuth: () => ({ isCoordAdmin: true }),
 }));
+const volumes = vi.hoisted(() => ({
+  read: { state: "loading" } as unknown,
+}));
 vi.mock("./useFleetVolumes", () => ({
-  useFleetVolumes: () => ({ state: "loading" }),
+  useFleetVolumes: () => volumes.read,
 }));
 vi.mock("./useSymbolClaimsStream", () => ({
   useSymbolClaimsStream: () => ({
@@ -36,6 +39,7 @@ vi.mock("./useSymbolClaimsStream", () => ({
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { FleetHealthDevice } from "@/lib/api/operations/coordFleet";
 import { FleetOverview } from "./FleetOverview";
+import { indexDeviceVolumes, toVolumeReading } from "./fleetVolumes";
 
 function routeEmptyRunnerFleet() {
   fetchMock.mockImplementation(async (url: string) => {
@@ -137,5 +141,55 @@ describe("FleetOverview — per-lane sample freshness on the machine card", () =
     expect(
       c.querySelector("[data-operations-lane-freshness]")?.innerHTML ?? ""
     ).toMatch(/read failed/);
+  });
+});
+
+describe("FleetOverview — tightest volume", () => {
+  afterEach(() => {
+    fetchMock.mockReset();
+    volumes.read = { state: "loading" };
+  });
+
+  it.each([
+    ["unknown", [{ volume: "/", total_bytes: 0, free_bytes: 0 }]],
+    ["none reported", []],
+  ])("reads %s", async (label, rows) => {
+    volumes.read = indexDeviceVolumes([
+      {
+        device_id: "7a2e9b10-3c44-4d21-9a6e-1f0b8c5d2e33",
+        hostname: "nawa",
+        volumes: rows.map((r) => toVolumeReading(r)!),
+      },
+    ]);
+    const c = renderFleet([nawa({})]);
+    await vi.waitFor(() =>
+      expect(c.textContent).toMatch(new RegExp(`Tightest volume:?\\s*${label}`))
+    );
+  });
+
+  it("does not colour a healthy small disk red", async () => {
+    const esp = {
+      volume: "/boot/efi",
+      total_bytes: 1024 ** 3,
+      free_bytes: 0.9 * 1024 ** 3,
+      danger_bar: "scaled_floor",
+      projected_danger: false,
+    };
+    volumes.read = indexDeviceVolumes([
+      {
+        device_id: "7a2e9b10-3c44-4d21-9a6e-1f0b8c5d2e33",
+        hostname: "nawa",
+        volumes: [toVolumeReading(esp)!],
+      },
+    ]);
+    const c = renderFleet([nawa({})]);
+    await vi.waitFor(() => {
+      const label = Array.from(c.querySelectorAll("span")).find(
+        (e) => e.textContent === "Tightest volume"
+      );
+      const badge = label?.nextElementSibling;
+      expect(badge?.textContent).toContain("/boot/efi");
+      expect(badge?.className).toContain("bg-success");
+    });
   });
 });

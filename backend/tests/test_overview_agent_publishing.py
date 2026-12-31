@@ -26,6 +26,7 @@ which must never see a device bearer.
 
 from __future__ import annotations
 
+import base64
 import types
 from collections.abc import AsyncIterator, Callable
 from typing import Any
@@ -501,6 +502,51 @@ class TestDevicePrincipal:
         assert response.status_code == 401, response.text
         assert coord.requests == []
 
+    async def test_a_bearer_whose_header_pyjwt_cannot_read_is_a_401(
+        self, async_db_session, coord: FakeCoord, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A header nested past the C recursion limit makes PyJWT's
+        ``json.loads`` raise ``RecursionError``, which left the family check
+        and the verifier alike: a 500 on a door any bearer reaches. It is a
+        bearer that does not parse."""
+        from app.services import coord_jwks
+
+        async def _jwks() -> dict[str, Any]:
+            return {"keys": []}
+
+        monkeypatch.setattr(coord_jwks.coord_jwks_client, "get_jwks", _jwks)
+        nested = base64.urlsafe_b64encode(b"[" * 50_000).rstrip(b"=").decode("ascii")
+        app = _app(async_db_session)
+        async with _client(app, token=f"{nested}.e30.c2ln") as client:
+            response = await _create(client, _publish())
+        assert response.status_code == 401, response.text
+        assert coord.requests == []
+
+    async def test_a_bearer_whose_header_pyjwt_cannot_read_is_asked_to_sign_in(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The family check cannot read the header, so it leaves the bearer to
+        coord's verifier, which refuses it as ``failed_verification``: the
+        stale sign-in an unparseable bearer gets, not a ``RecursionError``."""
+        from app.overview.permissions import get_overview_principal
+        from app.services import coord_jwks
+
+        async def _jwks() -> dict[str, Any]:
+            return {"keys": []}
+
+        monkeypatch.setattr(coord_jwks.coord_jwks_client, "get_jwks", _jwks)
+        nested = base64.urlsafe_b64encode(b"[" * 50_000).rstrip(b"=").decode("ascii")
+        bearer = HTTPAuthorizationCredentials(
+            scheme="Bearer", credentials=f"{nested}.e30.c2ln"
+        )
+        with pytest.raises(RefusalHTTPException) as caught:
+            await get_overview_principal(user=None, credentials=bearer)
+        refusal = caught.value.refusal
+        assert caught.value.status_code == 401
+        assert refusal.code == RefusalCode.authentication_required
+        assert refusal.next_action.kind == NextActionKind.sign_in
+        assert refusal.discriminator == "failed_verification"
+
     async def test_an_unparseable_bearer_is_asked_to_sign_in(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -653,9 +699,10 @@ class TestDevicePrincipal:
         self, async_db_session, coord: FakeCoord, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A Cognito token that did not resolve as a user arrives here with a
-        kid outside coord's family. Verifying it would log
-        ``coord_identity_mismatch`` — the alarm for a token from ANOTHER coord —
-        so it is answered as unauthenticated before the verifier runs."""
+        kid outside coord's family. It is no coord token, so it is answered as
+        unauthenticated before coord's verifier runs, and no
+        ``coord_identity_mismatch`` alarm (a token from ANOTHER coord) is
+        logged."""
         from structlog.testing import capture_logs
 
         from app.api import deps
@@ -1556,9 +1603,8 @@ def _estimate_body() -> dict[str, Any]:
 
 
 class TestDeviceWritesBeyondPages:
-    """Estimates, milestones and phase progress admit a device exactly as
-    pages do (``editing_roles``), and every write says which device and which
-    reported session made it."""
+    """Estimates admit a device exactly as pages do (``editing_roles``), and
+    every write says which device and which reported session made it."""
 
     @staticmethod
     def _attributed(rows: list[Any]) -> bool:
@@ -1583,58 +1629,13 @@ class TestDeviceWritesBeyondPages:
         assert [r.action for r in rows] == ["create", "update"]
         assert self._attributed(rows)
 
-    async def test_a_device_creates_revises_and_deletes_a_milestone(
-        self, agent: httpx.AsyncClient, async_db_session
-    ) -> None:
-        made = await agent.post(
-            f"{API}/milestones",
-            json={"title": "Pilot live", "target_date": "2026-03-02"},
-        )
-        assert made.status_code == 201, made.text
-        milestone = made.json()["item"]
-        moved = await agent.patch(
-            f"{API}/milestones/{milestone['id']}",
-            json={"target_date": "2026-03-09"},
-            headers={"If-Match": '"1"'},
-        )
-        assert moved.status_code == 200, moved.text
-        gone = await agent.delete(
-            f"{API}/milestones/{milestone['id']}", headers={"If-Match": '"2"'}
-        )
-        assert gone.status_code == 204, gone.text
-        rows = await _rows(async_db_session, "milestones")
-        assert [r.action for r in rows] == ["create", "update", "delete"]
-        assert self._attributed(rows)
-
-    async def test_a_device_records_a_phase_gate(
-        self, agent: httpx.AsyncClient, async_db_session
-    ) -> None:
-        made = await agent.post(f"{API}/estimates", json=_estimate_body())
-        assert made.status_code == 201, made.text
-        phase_id = made.json()["item"]["content"]["phases"][0]["id"]
-        recorded = await agent.patch(
-            f"{API}/phase-progress/{phase_id}",
-            json={"gate_status": "passed", "gate_decided_at": "2026-01-30"},
-            headers={"If-Match": '"1"'},
-        )
-        assert recorded.status_code == 200, recorded.text
-        assert recorded.json()["item"]["gate_status"] == "passed"
-        rows = await _rows(async_db_session, "phase_progress")
-        assert [r.action for r in rows] == ["update"]
-        assert self._attributed(rows)
-
-    async def test_a_viewer_device_writes_none_of_them(
+    async def test_a_viewer_device_writes_no_estimate(
         self, async_db_session, coord: FakeCoord, verified_devices
     ) -> None:
         async with _client(_app(async_db_session), token=VIEWER_TOKEN) as viewer:
             estimate = await viewer.post(f"{API}/estimates", json=_estimate_body())
-            milestone = await viewer.post(
-                f"{API}/milestones",
-                json={"title": "Pilot live", "target_date": "2026-03-02"},
-            )
-        for response in (estimate, milestone):
-            assert response.status_code == 403, response.text
-            assert response.json()["detail"]["error"] == "not_permitted"
+        assert estimate.status_code == 403, estimate.text
+        assert estimate.json()["detail"]["error"] == "not_permitted"
 
 
 class TestCostLedgerDeviceWrites:

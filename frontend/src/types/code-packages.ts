@@ -5,29 +5,6 @@
  * code packages created by the community.
  */
 
-/** The categories the marketplace UI knows how to label. */
-export const PACKAGE_CATEGORIES = [
-  "automation",
-  "utilities",
-  "integrations",
-  "patterns",
-  "workflows",
-  "testing",
-  "data-processing",
-  "ai-ml",
-  "web-scraping",
-  "other",
-] as const;
-
-export type PackageCategory = (typeof PACKAGE_CATEGORIES)[number];
-
-/** A served category slug as a `PackageCategory`, or `undefined` if it is none. */
-export function toPackageCategory(
-  slug: string | null | undefined
-): PackageCategory | undefined {
-  return PACKAGE_CATEGORIES.find((c) => c === slug);
-}
-
 export type PackageLicense =
   | "MIT"
   | "Apache-2.0"
@@ -39,7 +16,12 @@ export type PackageLicense =
   | "Other";
 
 export type InstallStatus =
-  "idle" | "installing" | "installed" | "failed" | "updating" | "uninstalling";
+  | "idle"
+  | "installing"
+  | "installed"
+  | "failed"
+  | "updating"
+  | "uninstalling";
 
 export type PackageVisibility = "public" | "private" | "unlisted";
 
@@ -85,7 +67,12 @@ export type PackageScanStatus = ServedScanStatus | "unknown";
  * `IssueSeverity`), plus `unknown` for a served severity outside them.
  */
 export type PackageScanIssueSeverity =
-  "info" | "low" | "medium" | "high" | "critical" | "unknown";
+  | "info"
+  | "low"
+  | "medium"
+  | "high"
+  | "critical"
+  | "unknown";
 
 export interface PackageScanIssue {
   severity: PackageScanIssueSeverity;
@@ -199,7 +186,8 @@ export interface PackageVersion {
   version: string;
   package_id: string;
   code: string;
-  readme?: string;
+  /** The entry function. Absent when the payload names none (installations). */
+  function_name?: string;
   changelog?: string;
   dependencies: PackageDependency[];
   created_at: string;
@@ -231,10 +219,15 @@ export interface CodePackage {
   name: string;
   description: string;
   /**
-   * The category as served. Absent when the payload does not carry one
+   * The README (Markdown) as served. Absent when the payload carries none
+   * (search results, installations) or the author wrote none.
+   */
+  long_description?: string;
+  /**
+   * The category's served name. Absent when the payload does not carry one
    * (installations) or the package names none; readers hide it.
    */
-  category?: PackageCategory;
+  category?: string;
   tags: string[];
   /**
    * The author as served. Absent when the payload does not name one
@@ -313,7 +306,8 @@ export interface PackageInstallation {
 
 export interface SearchFilters {
   query?: string;
-  category?: PackageCategory;
+  /** A served category's id. */
+  category?: number;
   tags?: string[];
   verified_only?: boolean;
   min_rating?: number;
@@ -332,49 +326,43 @@ export interface PackageSearchResult {
   total_pages: number;
 }
 
+/** A category the API serves (`GET /categories`), named by its id on the wire. */
+export interface MarketplaceCategory {
+  id: number;
+  name: string;
+}
+
+/** What `POST /packages` stores. The code is published as a version. */
 export interface CreatePackageRequest {
   name: string;
   description: string;
-  category: PackageCategory;
+  readme?: string;
+  category_id?: number;
   tags: string[];
   license: PackageLicense;
-  code: string;
-  readme?: string;
-  function_name: string;
-  dependencies?: PackageDependency[];
-  repository_url?: string;
-  homepage_url?: string;
-  documentation_url?: string;
-  visibility: PackageVisibility;
 }
 
+/** What `PUT /packages/{id}` stores. An absent field keeps its value; a `null`
+ * clears it. The name is not updatable. */
 export interface UpdatePackageRequest {
-  name?: string;
   description?: string;
-  category?: PackageCategory;
+  readme?: string | null;
+  category_id?: number | null;
   tags?: string[];
   license?: PackageLicense;
-  repository_url?: string;
-  homepage_url?: string;
-  documentation_url?: string;
-  visibility?: PackageVisibility;
-  deprecated?: boolean;
-  deprecated_reason?: string;
 }
 
 export interface PublishVersionRequest {
   version: string;
   code: string;
-  readme?: string;
+  function_name: string;
   changelog?: string;
-  dependencies?: PackageDependency[];
 }
 
 export interface InstallPackageRequest {
   package_id: string;
   version_id?: string; // If not provided, uses latest
   project_id: string;
-  configuration?: Record<string, unknown>;
 }
 
 export interface RatePackageRequest {
@@ -386,7 +374,12 @@ export interface RatePackageRequest {
 export interface ReportPackageRequest {
   package_id: string;
   reason:
-    "malicious" | "copyright" | "spam" | "inappropriate" | "broken" | "other";
+    | "malicious"
+    | "copyright"
+    | "spam"
+    | "inappropriate"
+    | "broken"
+    | "other";
   description: string;
 }
 
@@ -401,38 +394,6 @@ export function isValidVersion(version: string): boolean {
 }
 
 // Helper functions
-export function getCategoryIcon(category: PackageCategory): string {
-  const icons: Record<PackageCategory, string> = {
-    automation: "🤖",
-    utilities: "🔧",
-    integrations: "🔌",
-    patterns: "🎨",
-    workflows: "⚡",
-    testing: "✅",
-    "data-processing": "📊",
-    "ai-ml": "🧠",
-    "web-scraping": "🕷️",
-    other: "📦",
-  };
-  return icons[category] || "📦";
-}
-
-export function getCategoryLabel(category: PackageCategory): string {
-  const labels: Record<PackageCategory, string> = {
-    automation: "Automation",
-    utilities: "Utilities",
-    integrations: "Integrations",
-    patterns: "Patterns",
-    workflows: "Workflows",
-    testing: "Testing",
-    "data-processing": "Data Processing",
-    "ai-ml": "AI & ML",
-    "web-scraping": "Web Scraping",
-    other: "Other",
-  };
-  return labels[category] || "Other";
-}
-
 export function formatDownloads(count: number): string {
   if (count >= 1000000) {
     return `${(count / 1000000).toFixed(1)}M`;

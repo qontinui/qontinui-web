@@ -501,6 +501,12 @@ export interface RunnerTaskRun {
 export interface AggregatedTaskRuns {
   task_runs: RunnerTaskRun[];
   total: number;
+  /**
+   * The caller's runners not dialled because their beacon names the backend's
+   * own host, which is for platform admins only. Absent from a backend older
+   * than the field, which says nothing either way.
+   */
+  withheld_co_located?: number;
 }
 
 /**
@@ -608,7 +614,36 @@ export interface VolumeReading {
   free_bytes: number;
   /** RFC 3339, or `null` when coord served no timestamp. */
   observed_at: string | null;
+  /**
+   * `"temp"` for a mount that holds a temp directory; `null` or absent for an
+   * ordinary disk. A temp mount the runner could not resolve is named
+   * `"<path> (mount unresolved)"`: a label to show, never a path to use.
+   */
+  purpose?: string | null;
+  /**
+   * Coord's byte verdict for this volume; `null` or absent when it has none.
+   * Read here only where the disk bands do not apply (`volumeGrade.ts`).
+   */
+  projected_danger?: boolean | null;
+  /**
+   * What coord held `projected_danger` against: `"reserve"` on a disk large
+   * enough for its disk floor, another name on a smaller one, a read-only
+   * volume or a temp mount.
+   */
+  danger_bar?: string | null;
+  /** `true` for a volume nothing can write to; `null` or absent is unknown. */
+  read_only?: boolean | null;
+  /** Coord's inode grade. Absent means unknown, never healthy. */
+  inode_grade?: InodeGrade;
+  inodes_total?: number | null;
+  inodes_free?: number | null;
+  inodes_pct_used?: number | null;
+  /** Why there is no grade: a runner's reason code, or coord's sentence. */
+  inodes_unknown_reason?: string | null;
 }
+
+/** Coord's grade of a volume's inodes (`resource_headroom_inodes.rs`). */
+export type InodeGrade = "ok" | "warn" | "breach" | "unknown";
 
 /** One device's entry in the fleet volumes payload. */
 export interface DeviceVolumes {

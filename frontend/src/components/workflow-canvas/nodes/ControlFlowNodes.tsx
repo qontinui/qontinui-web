@@ -10,7 +10,6 @@
  * - TRY_CATCH - Error handling (2 outputs: main/error)
  */
 
-import React from "react";
 import { NodeProps, Node as ReactFlowNode } from "@xyflow/react";
 import { BaseNode, BaseNodeData, MultiOutputNode } from "./BaseNode";
 import { getSwitchOutputHandles } from "./handles";

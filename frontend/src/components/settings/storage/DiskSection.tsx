@@ -66,8 +66,14 @@ import {
   readingAgeMs,
   relativeTime,
   VOLUME_STALE_AFTER_MS,
-  volumeSeverity,
 } from "@/components/operations/utils";
+import {
+  gradeVolume,
+  isTempVolume,
+  severityBarClass,
+  severityTextClass,
+} from "@/components/operations/volumeGrade";
+import { VolumeInodeLine } from "@/components/operations/VolumeInodeLine";
 import {
   DEVICE_VOLUMES_NOT_YET_READ,
   parseDeviceVolumes,
@@ -147,38 +153,40 @@ function UnknownPanel({
 }
 
 /**
- * One volume's free space.
+ * One volume's free space and inode use. The bar takes the worse of the two.
  *
  * A non-finite `free_bytes` has NO severity (`volumeSeverity` returns `null`)
  * and renders muted with "unknown" text rather than a green zero bar.
  */
 function VolumeRow({ reading }: { reading: VolumeReading }) {
-  const severity = volumeSeverity(reading.free_bytes);
+  const grade = gradeVolume(reading);
   const pct = percentFree(reading.free_bytes, reading.total_bytes);
   const ageMs = readingAgeMs(reading.observed_at);
   const stale = ageMs === null || ageMs > VOLUME_STALE_AFTER_MS;
 
-  const barColor =
-    severity === "critical"
-      ? "bg-red-500"
-      : severity === "warn"
-        ? "bg-amber-500"
-        : severity === "ok"
-          ? "bg-green-500"
-          : "bg-muted-foreground/40";
-  const textColor =
-    severity === "critical"
-      ? "text-red-500"
-      : severity === "warn"
-        ? "text-amber-600 dark:text-amber-500"
-        : severity === "ok"
-          ? "text-foreground"
-          : "text-muted-foreground";
+  const barColor = severityBarClass(grade.worst);
+  const textColor = severityTextClass(grade.bytes);
 
   return (
-    <div className="space-y-1" data-disk-volume={reading.volume}>
+    <div
+      className="space-y-1"
+      data-disk-volume={reading.volume}
+      data-volume-severity={grade.worst ?? "unknown"}
+    >
       <div className="flex items-baseline justify-between gap-2 text-sm">
-        <span className="font-mono text-foreground">{reading.volume}</span>
+        <span className="font-mono text-foreground">
+          {reading.volume}{" "}
+          {isTempVolume(reading) && (
+            <span className="ml-1 font-sans text-xs text-muted-foreground">
+              temp
+            </span>
+          )}{" "}
+          {reading.read_only === true && (
+            <span className="ml-1 font-sans text-xs text-muted-foreground">
+              read-only
+            </span>
+          )}
+        </span>
         <span className={textColor}>
           {formatBytes(reading.free_bytes)} free
           <span className="text-muted-foreground">
@@ -188,11 +196,11 @@ function VolumeRow({ reading }: { reading: VolumeReading }) {
         </span>
       </div>
       <div className="h-2 rounded-full bg-muted overflow-hidden">
-        {/* A percentage that could not be computed draws NO bar — a
-            zero-width bar and a genuinely full disk would look identical. */}
+        {/* A percentage that could not be computed draws NO bar. The width is
+            bytes free, so a full disk keeps a sliver of red to differ. */}
         {pct === null ? null : (
           <div
-            className={`h-full rounded-full ${barColor}`}
+            className={`h-full rounded-full ${barColor} ${grade.lowOn ? "min-w-2" : ""}`}
             style={{ width: `${Math.max(0, Math.min(100, pct))}%` }}
           />
         )}
@@ -206,6 +214,7 @@ function VolumeRow({ reading }: { reading: VolumeReading }) {
               stale ? " (stale)" : ""
             }`}
       </p>
+      <VolumeInodeLine volume={reading} grade={grade} withReason />
     </div>
   );
 }

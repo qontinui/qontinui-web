@@ -1,237 +1,276 @@
-"""Public endpoints that resolve the latest qontinui-runner release.
+"""Public endpoints for the newest qontinui-runner release we can verify.
 
-The qontinui-runner release pipeline (`.github/workflows/release.yml`) builds
-platform installers and uploads them to GitHub Releases with version-stamped
-filenames (e.g. ``qontinui-runner_1.0.0_x64.msi``). Because the version is baked
-into every asset name, GitHub's own ``/releases/latest/download/<file>``
-permalink cannot be used as a stable link.
+``app.services.runner_releases`` decides which release that is: the newest one
+whose Windows installer verifies against the updater signing key and whose
+signed version is its tag. GitHub's ``latest`` flag plays no part, because
+anyone who can push to the runner repository can move it. These routes only
+read the stored outcome; no request verifies or downloads anything.
 
-These endpoints resolve "latest" dynamically against the GitHub Releases API so
-the website never has to hardcode a version:
+- ``GET /api/v1/releases/runner/latest``   -> what the download pages show.
+  Always 200; when nothing can be offered, ``available`` is false and
+  ``reason`` says why.
+- ``GET /api/v1/releases/runner/download`` -> 302 to the verified installer.
+- ``GET /api/v1/releases/runner/updater/latest.json`` -> the manifest installed
+  runners read (Tauri updater format).
 
-- ``GET /api/v1/releases/runner/latest``    -> JSON metadata + classified assets
-- ``GET /api/v1/releases/runner/download``  -> 302 redirect to the best asset
-
-The GitHub response is cached in-process (TTL) so the public download page does
-not exhaust GitHub's 60-req/hr unauthenticated rate limit under traffic.
+The last two answer 503 with a JSON reason when there is nothing verified to
+hand out. They never fall back to GitHub's release list.
 """
 
-import os
-import time
+from datetime import datetime
+from typing import Any, Final, Literal
 
-import httpx
-import structlog
 from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel
 
-logger = structlog.get_logger(__name__)
+from app.services.runner_releases import (
+    Reason,
+    ReleaseState,
+    VerifiedRelease,
+    installer_link,
+    load_state,
+)
 
 router = APIRouter()
 
-GITHUB_REPO = "qontinui/qontinui-runner"
-GITHUB_LATEST_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
-RELEASES_PAGE_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
-
-# Cache the GitHub response for this long. Keeps us well under GitHub's
-# 60-req/hr unauthenticated limit even under sustained download-page traffic.
-_CACHE_TTL_SECONDS = 300
-
-# When GitHub is unreachable and we have no cache, we serve a degraded payload
-# but only cache it briefly, so the page recovers quickly once GitHub is back.
-_NEGATIVE_CACHE_TTL_SECONDS = 30
-
-# Default installer kind to hand out per platform when the caller doesn't
-# specify one. Windows favours the MSI; macOS the DMG; Linux the AppImage.
-_DEFAULT_KIND = {"windows": "msi", "macos": "dmg", "linux": "appimage"}
+#: The one installer the updater key signs, and so the only one offered.
+_PLATFORM: Final = "windows"
+#: Our own redirect, which leads to the verified file. GitHub's public URL leads
+#: to whatever file has that name now.
+_DOWNLOAD_PATH: Final = (
+    "/api/v1/releases/runner/download?platform=windows&kind=exe&arch=x64"
+)
 
 
-def _classify_asset(name: str) -> dict | None:
-    """Map a release-asset filename to {platform, kind, arch}.
-
-    Returns ``None`` for non-installer assets (checksums, update manifests,
-    signatures) so they never surface as a download option.
-    """
-    lower = name.lower()
-
-    # Skip non-installer artifacts uploaded alongside the binaries.
-    if lower.endswith((".txt", ".json", ".sig", ".sha256")):
-        return None
-
-    if "aarch64" in lower or "arm64" in lower:
-        arch = "arm64"
-    elif "x64" in lower or "x86_64" in lower or "amd64" in lower:
-        arch = "x64"
-    else:
-        arch = "unknown"
-
-    if lower.endswith(".msi"):
-        return {"platform": "windows", "kind": "msi", "arch": arch}
-    if lower.endswith(".exe"):
-        return {"platform": "windows", "kind": "exe", "arch": arch}
-    if lower.endswith(".dmg"):
-        return {"platform": "macos", "kind": "dmg", "arch": arch}
-    if lower.endswith(".appimage"):
-        return {"platform": "linux", "kind": "appimage", "arch": arch}
-    if lower.endswith(".deb"):
-        return {"platform": "linux", "kind": "deb", "arch": arch}
-
-    return None
+class RunnerReleaseAsset(BaseModel):
+    name: str
+    #: A path on this API that redirects to the installer.
+    url: str
+    size: int
+    content_type: str | None
+    platform: Literal["windows", "macos", "linux"]
+    kind: Literal["msi", "exe", "dmg", "appimage", "deb"]
+    arch: Literal["x64", "arm64", "unknown"]
+    sha256: str
+    #: The updater signature file on GitHub (base64 of a minisign signature).
+    signature_url: str
 
 
-# Module-level cache: (expires_at_monotonic, payload).
-_cache: tuple[float, dict] | None = None
+class PreviousRunnerRelease(BaseModel):
+    version: str
+    published_at: str | None
+    asset_name: str
+    sha256: str
+    notes_url: str
 
 
-def _degraded_payload(reason: str) -> dict:
-    """A 200-able payload for when the latest release can't be resolved.
+class LatestRunnerRelease(BaseModel):
+    version: str | None = None
+    tag: str | None = None
+    name: str | None = None
+    published_at: str | None = None
+    #: This release's own notes page; null when nothing is available.
+    html_url: str | None = None
+    prerelease: bool = False
+    assets: list[RunnerReleaseAsset] = []
+    available: bool
+    #: Why nothing is available; null when something is.
+    reason: Reason | None = None
+    #: The installer's signature, and the version it signs, were checked.
+    verified: bool
+    sha256: str | None = None
+    #: Whether the installer has a valid Authenticode signature. Null: unknown.
+    authenticode: bool | None = None
+    #: When GitHub's releases were last looked up and checked.
+    checked_at: datetime | None = None
+    #: The platforms that have a verified installer.
+    platforms: list[Literal["windows", "macos", "linux"]] = []
+    #: Earlier releases that also verified, newest first.
+    previous: list[PreviousRunnerRelease] = []
 
-    ``available`` is False and ``assets`` is empty; the page falls back to the
-    GitHub releases link. Used instead of a 5xx so a transient upstream outage
-    never makes the public download page surface a server error.
-    """
-    return {
-        "version": None,
-        "tag": None,
-        "name": None,
-        "published_at": None,
-        "html_url": RELEASES_PAGE_URL,
-        "prerelease": False,
-        "assets": [],
-        "available": False,
-        "reason": reason,
+
+class RunnerReleaseUnavailable(BaseModel):
+    available: Literal[False] = False
+    reason: Reason
+    message: str
+    checked_at: datetime | None = None
+
+
+class UpdaterPlatform(BaseModel):
+    signature: str
+    url: str
+
+
+class UpdaterManifest(BaseModel):
+    version: str
+    notes: str
+    pub_date: str | None = None
+    platforms: dict[str, UpdaterPlatform]
+
+
+_MESSAGES: Final[dict[Reason, str]] = {
+    "verification_pending": "The current release has not finished being checked yet.",
+    "github_unreachable": "GitHub, which hosts the releases, could not be reached.",
+    "no_verified_release": "No published release has a signature that passes every check.",
+    "verified_release_withdrawn": "The newest verified release was withdrawn.",
+    "no_version_bound_release": "No verified release has a signed version field yet.",
+    "high_water_unavailable": "The record of the newest verified release could not be used.",
+    "verification_store_unavailable": "The stored check results could not be read.",
+    "no_trusted_key": "This server has no usable signing key to check against.",
+    "asset_changed": "The installer changed after it was checked.",
+    "asset_recheck_failed": "GitHub could not confirm the installer is unchanged.",
+}
+
+_UNAVAILABLE: Final[dict[int | str, dict[str, Any]]] = {
+    503: {
+        "model": RunnerReleaseUnavailable,
+        "description": "Nothing verified can be handed out; `reason` says why.",
     }
+}
 
 
-async def _fetch_latest_release() -> dict:
-    """Return the classified latest-release payload, using the TTL cache.
+def _unavailable(reason: Reason, checked_at: datetime | None) -> JSONResponse:
+    body = RunnerReleaseUnavailable(
+        reason=reason, message=_MESSAGES[reason], checked_at=checked_at
+    )
+    return JSONResponse(
+        body.model_dump(mode="json"),
+        status_code=503,
+        headers={"Cache-Control": "no-store"},
+    )
 
-    Falls back to a degraded (``available: False``) payload rather than raising
-    if GitHub is unreachable and nothing is cached.
-    """
-    global _cache
 
-    now = time.monotonic()
-    if _cache is not None and _cache[0] > now:
-        return _cache[1]
+def _previous(release: VerifiedRelease) -> PreviousRunnerRelease:
+    return PreviousRunnerRelease(
+        version=release.version,
+        published_at=release.published_at,
+        asset_name=release.asset_name,
+        sha256=release.sha256,
+        notes_url=release.html_url,
+    )
 
-    headers = {"Accept": "application/vnd.github+json"}
-    # Optional: a token lifts the rate limit from 60 to 5000 req/hr. The repo is
-    # public, so this is purely a headroom optimization, never required.
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
 
-    try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            resp = await client.get(GITHUB_LATEST_URL, headers=headers)
-            resp.raise_for_status()
-            release = resp.json()
-    except Exception as e:
-        logger.warning("github_latest_release_fetch_failed", error=str(e))
-        # Serve stale cache if we have it rather than degrading the page.
-        if _cache is not None:
-            return _cache[1]
-        # GitHub unreachable and no cache: degrade to a 200 with no assets
-        # rather than a 5xx. A public download page (and any uptime crawler)
-        # must not surface a server error just because the upstream release API
-        # is briefly unavailable; the page falls back to the GitHub releases
-        # link. Negative-cache briefly so we retry GitHub soon.
-        degraded = _degraded_payload("github_unreachable")
-        _cache = (now + _NEGATIVE_CACHE_TTL_SECONDS, degraded)
-        return degraded
-
-    assets: list[dict] = []
-    for asset in release.get("assets", []):
-        name = asset.get("name", "")
-        classified = _classify_asset(name)
-        if classified is None:
-            continue
-        assets.append(
-            {
-                "name": name,
-                "url": asset.get("browser_download_url"),
-                "size": asset.get("size"),
-                "content_type": asset.get("content_type"),
-                **classified,
-            }
+def _latest_payload(state: ReleaseState) -> LatestRunnerRelease:
+    previous = [_previous(release) for release in state.previous]
+    release = state.current
+    if release is None:
+        return LatestRunnerRelease(
+            available=False,
+            verified=False,
+            reason=state.reason or "verification_pending",
+            checked_at=state.checked_at,
+            previous=previous,
         )
-
-    tag = release.get("tag_name", "")
-    payload = {
-        "version": tag[1:] if tag.startswith("v") else tag,
-        "tag": tag,
-        "name": release.get("name"),
-        "published_at": release.get("published_at"),
-        "html_url": release.get("html_url") or RELEASES_PAGE_URL,
-        "prerelease": release.get("prerelease", False),
-        "assets": assets,
-        "available": True,
-        "reason": None,
-    }
-
-    _cache = (now + _CACHE_TTL_SECONDS, payload)
-    return payload
-
-
-def _select_asset(
-    assets: list[dict], platform: str, kind: str | None, arch: str | None
-) -> dict | None:
-    """Pick the best asset for the requested platform/kind/arch."""
-    candidates = [a for a in assets if a["platform"] == platform]
-    if not candidates:
-        return None
-
-    wanted_kind = kind or _DEFAULT_KIND.get(platform)
-    by_kind = [a for a in candidates if a["kind"] == wanted_kind] or candidates
-
-    if arch:
-        arch_match = [a for a in by_kind if a["arch"] == arch]
-        if arch_match:
-            return arch_match[0]
-
-    # Prefer x64 when no arch was requested (the common desktop case), else
-    # fall back to whatever the kind filter left us.
-    x64 = [a for a in by_kind if a["arch"] == "x64"]
-    return (x64 or by_kind)[0]
+    return LatestRunnerRelease(
+        version=release.version,
+        tag=release.tag,
+        name=release.name,
+        published_at=release.published_at,
+        html_url=release.html_url,
+        assets=[
+            RunnerReleaseAsset(
+                name=release.asset_name,
+                url=_DOWNLOAD_PATH,
+                size=release.size,
+                content_type=release.content_type,
+                platform=_PLATFORM,
+                kind="exe",
+                arch="x64",
+                sha256=release.sha256,
+                signature_url=release.signature_url,
+            )
+        ],
+        available=True,
+        verified=True,
+        sha256=release.sha256,
+        checked_at=state.checked_at,
+        platforms=[_PLATFORM],
+        previous=previous,
+    )
 
 
-@router.get("/runner/latest")
-async def get_latest_runner_release():
-    """Return metadata + classified installer assets for the latest release.
+async def _fetch_latest_release() -> LatestRunnerRelease:
+    """The verified release as the download pages read it."""
+    return _latest_payload(await load_state())
 
-    Public, no auth. The download page renders the version and per-platform
-    buttons from this payload instead of hardcoding a version.
+
+@router.get("/runner/latest", response_model=LatestRunnerRelease)
+async def get_latest_runner_release() -> LatestRunnerRelease:
+    """The newest verified release and its installer.
+
+    Public, no auth. Always 200: a public page must not turn an upstream outage
+    into a server error, so an unavailable release is stated in the body.
     """
     return await _fetch_latest_release()
 
 
-@router.get("/runner/download")
+@router.get(
+    "/runner/download",
+    status_code=302,
+    response_class=RedirectResponse,
+    response_model=None,
+    responses=_UNAVAILABLE,
+)
 async def download_latest_runner(
-    platform: str = Query(..., regex="^(windows|macos|linux)$"),
-    kind: str | None = Query(None, regex="^(msi|exe|dmg|appimage|deb)$"),
-    arch: str | None = Query(None, regex="^(x64|arm64)$"),
-):
-    """302-redirect to the best matching installer in the latest release.
+    platform: str = Query(..., pattern="^(windows|macos|linux)$"),
+    kind: str | None = Query(None, pattern="^(msi|exe|dmg|appimage|deb)$"),
+    arch: str | None = Query(None, pattern="^(x64|arm64)$"),
+) -> RedirectResponse | JSONResponse:
+    """302-redirect to the verified installer.
 
-    Public, no auth. Used directly as the ``href`` for download buttons so the
-    URL is permanent and version-free.
+    Public, no auth. Used as the ``href`` of download buttons, so the URL is
+    permanent and version-free. ``kind`` and ``arch`` are preferences: the one
+    verified Windows installer is handed out whatever they say.
     """
-    payload = await _fetch_latest_release()
-
-    # GitHub unreachable: send the user to the releases page rather than erroring.
-    if not payload.get("available", True):
-        return RedirectResponse(url=payload["html_url"], status_code=302)
-
-    asset = _select_asset(payload["assets"], platform, kind, arch)
-
-    if asset is None or not asset.get("url"):
+    state = await load_state()
+    release = state.current
+    if release is None:
+        return _unavailable(state.reason or "verification_pending", state.checked_at)
+    if platform != _PLATFORM:
         raise HTTPException(
             status_code=404,
             detail=(
                 f"No installer available for platform={platform} "
-                f"in release {payload.get('tag') or 'latest'}."
+                f"in release {release.tag}."
             ),
         )
-
+    link = await installer_link(release)
+    if link.url is None:
+        return _unavailable(link.problem or "asset_recheck_failed", state.checked_at)
     # 302 (not 301) so the redirect target follows future releases.
-    return RedirectResponse(url=asset["url"], status_code=302)
+    return RedirectResponse(
+        link.url, status_code=302, headers={"Cache-Control": "no-store"}
+    )
+
+
+@router.get(
+    "/runner/updater/latest.json",
+    response_model=UpdaterManifest,
+    response_model_exclude_none=True,
+    responses=_UNAVAILABLE,
+)
+async def get_runner_updater_manifest() -> UpdaterManifest | JSONResponse:
+    """The Tauri updater manifest for the newest version-bound release.
+
+    Public, no auth. Only a release whose signature carries ``version:`` is
+    announced: runners that require a signed version refuse any other. 503 rather than 204 when
+    there is none, because 204 tells the updater "you are up to date" while a
+    503 sends it to its next endpoint.
+    """
+    state = await load_state()
+    release = state.updater
+    if release is None:
+        return _unavailable(
+            state.updater_reason or "verification_pending", state.checked_at
+        )
+    return UpdaterManifest(
+        version=release.version,
+        notes=f"See {release.html_url} for release notes.",
+        pub_date=release.published_at,
+        platforms={
+            "windows-x86_64": UpdaterPlatform(
+                signature=release.signature, url=release.asset_url
+            )
+        },
+    )

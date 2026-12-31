@@ -3,6 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import bundleAnalyzer from '@next/bundle-analyzer';
 import { resolveUpstream, rewriteDestination } from './config/backend-rewrite.mjs';
+import { PROXY_MAX_BODY_BYTES } from './config/proxy-body-limit.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -35,6 +36,17 @@ const BACKEND = resolveUpstream('backend');
 // config error on a production deploy build, the internal 503 route otherwise
 // (including Vercel previews).
 const COORD = resolveUpstream('coord');
+
+// The client beacon's in-house ingest (src/lib/telemetry), on this site's own
+// origin. Its upstream has a variable of its own, TELEMETRY_INGEST_UPSTREAM,
+// because the beacon reports a wrong BACKEND_URL and must not go down with it.
+// Optional: unset on a deploy build it warns, and the site sends no in-house
+// telemetry. Set, page loads report themselves, so the privacy notice has to say
+// so first. Outside tests, this is the one place in the frontend that spells the
+// path by hand; client code is told it through `env` below
+// (src/lib/telemetry/inhouse-target.ts).
+const TELEMETRY = resolveUpstream('telemetry');
+const TELEMETRY_INGEST_PATH = '/api/v1/client-telemetry/events';
 
 // Composed cloud build. `@qontinui/cloud-control` is an OPTIONAL sibling
 // package that side-effect-registers the cloud services/components into
@@ -83,6 +95,16 @@ const hideDevOverlays = process.env.NEXT_PUBLIC_HIDE_DEV_OVERLAYS === '1';
 const nextConfig = {
   output: 'standalone',
   ...(hideDevOverlays ? { devIndicators: false } : {}),
+  // `next dev` refuses hot reload and error-overlay requests from a page opened
+  // at any host but localhost and those named here.
+  allowedDevOrigins: ['127.0.0.1'],
+  // Inlined into the client bundle, and it wins over the same name in the
+  // build's environment: a page is told the path exactly when this build's
+  // rewrite below has somewhere to send it.
+  env: {
+    NEXT_PUBLIC_TELEMETRY_INHOUSE_PATH:
+      TELEMETRY.kind === 'url' ? TELEMETRY_INGEST_PATH : '',
+  },
   // `ioredis` powers the UI Bridge cross-instance relay bus (relay.ts passes
   // its static `import IORedis from "ioredis"` to the SDK's
   // `createRedisRelayBus` as `Redis`) and the relay rate limiter
@@ -203,6 +225,14 @@ const nextConfig = {
         has: [{ type: 'host', value: 'app.qontinui.io' }],
         destination: 'https://qontinui.io/:path*',
         permanent: true,
+      },
+      // The documentation pages described the earlier GUI automation product and
+      // were removed on 2026-12-27 (operator). Old links and search results
+      // land on the home page. Not permanent, so the address can be used again.
+      {
+        source: '/docs/:path*',
+        destination: '/',
+        permanent: false,
       },
       // Phase 4B: /runners/fleet was folded into /runners (single page,
       // tabbed Online + Sessions + Auth Tokens).
@@ -331,10 +361,16 @@ const nextConfig = {
       // docs/composed-cloud-build.md.
     ]
   },
-  eslint: {
-    // Warning: This allows production builds to successfully complete even if
-    // your project has ESLint errors.
-    ignoreDuringBuilds: true,
+  // `next dev` would otherwise write an untracked AGENTS.md here, leaving every
+  // checkout that runs it dirty. A `next build` that an agent runs would fail
+  // once, with an upgrade prompt, when this Next version has a known advisory.
+  // Upgrades of this app go through a plan and the npm audit gate.
+  agentRules: false,
+  experimental: {
+    agentUpgrade: false,
+    // Next.js cuts a longer /api request body to 10 MB by default, without an
+    // error. See config/proxy-body-limit.mjs.
+    proxyClientMaxBodySize: PROXY_MAX_BODY_BYTES,
   },
   typescript: {
     // Warning: This allows production builds to successfully complete even if
@@ -350,6 +386,12 @@ const nextConfig = {
         // on in document.referrer, same-origin or cross-origin.
         source: '/:path*',
         headers: [{ key: 'Referrer-Policy', value: 'strict-origin' }],
+      },
+      {
+        // Monaco, served from this origin (scripts/copy-monaco.mjs). The path
+        // carries the version, so a file never changes under its URL.
+        source: '/monaco/:path*',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
       },
       {
         // API routes proxy to the backend which has its own CORS middleware.
@@ -404,6 +446,11 @@ const nextConfig = {
       // beforeFiles rewrites are checked before pages/public files
       // allowing them to override page routes
       beforeFiles: [
+        // Ahead of the `/api/:path*` fallback, which goes to the backend.
+        {
+          source: TELEMETRY_INGEST_PATH,
+          destination: rewriteDestination(TELEMETRY, TELEMETRY_INGEST_PATH),
+        },
         // UI Bridge SDK endpoint rewrite - allows external clients to access at /__ui-bridge__
         {
           source: '/__ui-bridge__/:path*',

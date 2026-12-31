@@ -1,0 +1,19 @@
+/* The legal notice (`impressum-page.tsx`). Scoped under `.qn-landing`. */
+.qn-landing .ql-impressum {
+  min-height: 60svh;
+  padding-block: clamp(32px, 5vw, 72px) clamp(56px, 7vw, 96px);
+}
+.qn-landing .ql-impressum h1 {
+  margin-bottom: 12px;
+  font-size: clamp(2.25rem, 5vw, 4rem);
+  line-height: 1.02;
+  letter-spacing: -0.045em;
+}
+.qn-landing .ql-impressum h2 {
+  margin: 36px 0 8px;
+  font-size: var(--ql-t-h3);
+  letter-spacing: -0.03em;
+}
+.qn-landing .ql-impressum address {
+  font-style: normal;
+}

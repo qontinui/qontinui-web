@@ -28,7 +28,7 @@
  * about.
  */
 
-import { Fragment } from "react";
+import { Fragment, type ReactElement } from "react";
 import { Badge } from "@/components/ui/badge";
 import { NAVIGATION_ONLY_PROPS } from "./navigationOnly";
 
@@ -54,8 +54,12 @@ const TONE_CLASS: Record<StatTone, string> = {
 export interface Stat {
   key: string;
   label: string;
-  /** `null`/`undefined` = not fetched → renders `–`, never `0`. */
-  value: number | string | null | undefined;
+  /**
+   * `null`/`undefined` = not fetched → renders `–`, never `0`. An element (a
+   * figure with its own rules, such as `BilledFigure`) renders its own unknown
+   * state.
+   */
+  value: number | string | ReactElement | null | undefined;
   tone?: StatTone;
   title?: string;
   onClick?: () => void;

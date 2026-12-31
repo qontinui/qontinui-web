@@ -39,6 +39,7 @@ vi.mock("./_components/RolloutPanel", () => ({ RolloutPanel: () => null }));
 vi.mock("./_components/ShadowReap", () => ({ ShadowReapGroups: () => null }));
 
 import CoordGatesPage from "./page";
+import { stripComments } from "@/test/stripComments";
 
 const SRC_DIR = join(__dirname, "..", "..", "..", "..", "..");
 const GATE_ACTIONS = readFileSync(
@@ -184,9 +185,7 @@ describe("exactly one gates LIST read remains", () => {
    * explanation.
    */
   function code(path: string): string {
-    return readFileSync(path, "utf8")
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/(^|[^:])\/\/.*$/gm, "$1");
+    return stripComments(path, readFileSync(path, "utf8"));
   }
 
   it("finds the src tree it is asserting over", () => {
@@ -199,7 +198,10 @@ describe("exactly one gates LIST read remains", () => {
 
   it("has no module left that reads /operations/gates/list", () => {
     const offenders = files.filter((f) => {
-      const src = code(f);
+      // Parse only the files whose raw text names one of the symbols.
+      const raw = readFileSync(f, "utf8");
+      if (!/useGatesStream|gatesListUrl|GATES_LIST_API/.test(raw)) return false;
+      const src = stripComments(f, raw);
       return (
         /\bfrom\s+["'][^"']*useGatesStream["']/.test(src) ||
         /\bgatesListUrl\b/.test(src) ||

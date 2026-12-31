@@ -23,10 +23,13 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import os
 import shutil
+import stat
 import subprocess
 import sys
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -49,8 +52,21 @@ import fetch_pinned_schemas_commits as step  # noqa: E402
 
 
 def _git(cwd: Path, *args: str) -> str:
+    # The pins are digests of exact bytes, so a machine whose git config turns
+    # LF into CRLF on checkout must not do it here.
     done = subprocess.run(
-        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+        [
+            "git",
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "core.autocrlf=false",
+            "-c",
+            "core.eol=lf",
+            *args,
+        ],
         cwd=cwd,
         capture_output=True,
         text=True,
@@ -93,8 +109,8 @@ class _Layout:
         self.pin()
 
     def _commit(self, contract: str, nouns: str) -> None:
-        (self.origin / CONTRACT).write_text(contract)
-        (self.origin / NOUNS).write_text(nouns)
+        (self.origin / CONTRACT).write_text(contract, newline="\n")
+        (self.origin / NOUNS).write_text(nouns, newline="\n")
         _git(self.origin, "add", "-A")
         _git(self.origin, "commit", "-q", "-m", "edit")
 
@@ -131,9 +147,24 @@ def layout(tmp_path: Path) -> _Layout:
     return _Layout(tmp_path)
 
 
+def _clear_read_only_and_retry(
+    func: Callable[[str], object], path: str, exc: BaseException
+) -> None:
+    if not isinstance(exc, PermissionError) or func not in (os.unlink, os.rmdir):
+        raise exc
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
+
+
+def _remove_clone(path: Path) -> None:
+    """Delete a clone. Git writes its object files read-only, and Windows
+    refuses to delete a read-only file until the attribute is cleared."""
+    shutil.rmtree(path, onexc=_clear_read_only_and_retry)
+
+
 def _reclone_tip(layout: _Layout, tmp_path: Path) -> None:
     """Make the sibling a depth-1 clone of the origin's current tip."""
-    shutil.rmtree(layout.sibling)
+    _remove_clone(layout.sibling)
     _git(
         tmp_path,
         "clone",
@@ -185,16 +216,7 @@ def test_a_working_file_at_the_pinned_digest_costs_no_fetch(
     # Schemas moved past the pin without touching either file: the sibling's tip
     # holds the pinned bytes, and the pinned commit is not in its depth-1 history.
     layout._commit(layout.old_contract, layout.old_nouns)
-    shutil.rmtree(layout.sibling)
-    _git(
-        tmp_path,
-        "clone",
-        "-q",
-        "--depth",
-        "1",
-        layout.origin.as_uri(),
-        str(layout.sibling),
-    )
+    _reclone_tip(layout, tmp_path)
     _git(layout.sibling, "remote", "remove", "origin")
 
     done = layout.run()
@@ -274,7 +296,7 @@ def test_one_file_off_its_digest_is_still_fetched(
 
 def test_it_leaves_a_full_clone_unshallowed(layout: _Layout, tmp_path: Path) -> None:
     full = layout.sibling
-    shutil.rmtree(full)
+    _remove_clone(full)
     _git(tmp_path, "clone", "-q", layout.origin.as_uri(), str(full))
     # A commit the clone has not seen: what a developer's stale checkout meets.
     layout._commit('{"pinned":"newer"}\n', "pinned = 'newer'\n")
@@ -311,7 +333,7 @@ def test_a_commit_the_remote_will_not_serve_is_refused_naming_it(
 
 
 def test_a_missing_sibling_is_not_a_pass(layout: _Layout) -> None:
-    shutil.rmtree(layout.sibling)
+    _remove_clone(layout.sibling)
 
     done = layout.run()
 

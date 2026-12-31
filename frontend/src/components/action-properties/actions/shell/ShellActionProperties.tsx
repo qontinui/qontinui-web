@@ -1,4 +1,3 @@
-import React from "react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
@@ -9,7 +8,7 @@ import {
   ShellScriptActionConfig,
 } from "@/lib/action-schema/configs/shell-actions";
 import { Terminal, FileTerminal } from "lucide-react";
-import Editor from "@monaco-editor/react";
+import Editor from "@/components/ui/code-editor";
 import type { ShellType } from "./types";
 import { ShellTypeSelect } from "./_components/ShellTypeSelect";
 import { OutputFormatSelect } from "./_components/OutputFormatSelect";

@@ -27,12 +27,14 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PresentationScopeRecord } from "@/lib/api/presentationScope";
+import { stripComments } from "@/test/stripComments";
 
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 
 import {
+  BilledFigure,
   Caption,
   CostFigure,
   MachineName,
@@ -149,6 +151,7 @@ function LensPage() {
       />
       <MachineName identity={{ hostname: "build-host-1" }} />
       <CostFigure amount={1.25} source="reported" />
+      <BilledFigure amountMicros={1_250_000} currency="USD" />
       <OperatorOnly>
         <button type="button">Drain this machine</button>
       </OperatorOnly>
@@ -244,10 +247,7 @@ const NETWORK =
   /\bfetch\s*\(|XMLHttpRequest|new\s+WebSocket|new\s+EventSource|sendBeacon|httpClient|service-factory|@tanstack\/react-query|\buseQuery\b|\baxios\b|^\s*(?:import|export)\s+(?!type\b)[^;]*?from\s+["']@\/(?:lib\/api(?:-client)?|services)\//m;
 
 function sourceOf(file: string): string {
-  return readFileSync(join(__dirname, file), "utf8").replace(
-    /\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
-    ""
-  );
+  return stripComments(file, readFileSync(join(__dirname, file), "utf8"));
 }
 
 describe("the presentation folder carries no network code but the scope loader", () => {

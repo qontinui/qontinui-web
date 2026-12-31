@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import type { AiSessionState, AiMessage } from "@qontinui/shared-types";
 import { parseOutputLog } from "@qontinui/workflow-utils";
 import { createLogger } from "@/lib/logger";
+import { openBearerWebSocket } from "@/lib/ws-bearer";
 import { httpClient } from "@/services/service-factory";
 
 const log = createLogger("useChatWebSocket");
@@ -287,10 +288,10 @@ export function useChatWebSocket({
     const apiHost = apiUrl
       ? apiUrl.replace(/^https?:\/\//, "")
       : window.location.host;
-    const wsUrl = `${wsProtocol}://${apiHost}/api/v1/devices/${runnerId}/chat?token=${encodeURIComponent(token)}`;
+    const wsUrl = `${wsProtocol}://${apiHost}/api/v1/devices/${runnerId}/chat`;
 
     try {
-      const ws = new WebSocket(wsUrl);
+      const ws = openBearerWebSocket(wsUrl, token);
       wsRef.current = ws;
 
       ws.onopen = () => {

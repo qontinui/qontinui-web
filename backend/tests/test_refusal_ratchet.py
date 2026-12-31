@@ -71,7 +71,46 @@ from pathlib import Path
 #: design_policies table itself is dropped by a later revision, once this
 #: code removal is deployed). A deletion, not a conversion. (Measured as 786 from
 #: 789 on #2324's own base; rebased onto main's 785 by its adoption.)
-BASELINE = 782
+#: 779 (from 782), 2026-12-19, plan 2026-12-07-the-factory-arq-path-enqueues-
+#: into-a-queue-nothing-reads Phase 2: the three bare refusals of
+#: ``endpoints/auth/verification.py`` left with the file when the
+#: device-verification routes were deleted. A deletion, not a conversion.
+#: 753 (from 779), plan 2026-11-06-verification-stores-nothing-writes-are-
+#: deleted-and-their-open-write-doors-close Phase 3: the 26 bare refusals of the deleted
+#: writer-less testing store (``endpoints/testing/deps.py`` 4,
+#: ``query_endpoints.py`` 1, ``runner_endpoints.py`` 2, ``visual_baselines.py``
+#: 11, ``visual_comparison.py`` 8) left with their files. A deletion, not a
+#: conversion.
+#: 740 (from 753), the post-merge follow-up of qontinui-web#2001 (adopts
+#: #2155): ``runs_drift`` moved to ``refusal_error``, and the unmounted
+#: ``rag_export`` route module was deleted.
+#: 739 (from 740), plan 2026-09-22-the-plan-corpus-has-no-tenant-axis-so-a-
+#: multi-bound-device-cannot-scope-its-plans: the missing-``tenant_id`` 401 of
+#: ``GET /devices/me`` moved into ``DeviceTokenContext.tenant_claim`` and is now
+#: built with ``refusal_error``. A conversion. (The malformed-``tenant_id`` 401
+#: the same change adds beside it is typed from the start, so it never counts.)
+#: 729 (from 739), plan 2026-12-23-web-models-realigned-with-the-migrated-
+#: schema Phase 3 (adopts qontinui-web#2738): the bare refusals of the deleted
+#: ``endpoints/state_machine_configs.py`` (5), ``endpoints/known_issues.py``
+#: (1) and ``services/known_issue_service.py`` (4) left with their files. A
+#: deletion, not a conversion.
+#: 726 (from 729), plan 2026-12-23-web-models-realigned-with-the-migrated-
+#: schema Phase 2: nine copies of the task-run 404 and 403 in
+#: ``endpoints/task_runs.py`` became the two in ``_owned_task_run_id``, and four
+#: new bare refusals came in (``endpoints/error_monitor.py`` 1 and the
+#: ``services/task_run`` modules 3). A de-duplication, not a conversion.
+#: 725 (from 726), plan 2026-12-26-unified-workflow-service-followups Phases
+#: 1-3: the five by-id 404s of ``endpoints/unified_workflows.py`` became the
+#: one in ``services/unified_workflow_service.py``, and three new 422s came in
+#: (that module 1, ``services/workflow_definition.py`` 2). A de-duplication,
+#: not a conversion.
+#: Lowered again for the marketplace request fix: the f-string refusal of
+#: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``
+#: gained one. This count did not read them; they were later moved to
+#: ``refusal_error``, which does not change it.
+#: Lowered for the unreadable Cognito key set on the identity-link route, which now
+#: answers a typed, retryable refusal.
+BASELINE = 723
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 

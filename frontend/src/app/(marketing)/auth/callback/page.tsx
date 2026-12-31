@@ -7,6 +7,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { CheckCircle2, XCircle, Loader2 } from "lucide-react";
 import { useAuth } from "@/contexts/auth-context";
+import { SIGN_IN_UNCHECKED_MESSAGE } from "@/services/auth/user-fetch-error";
 import {
   consumePkceState,
   exchangeCodeForTokens,
@@ -15,6 +16,7 @@ import {
 } from "@/services/auth/cognito-oauth";
 import { linkIdentity } from "@/lib/api/identities";
 import { createLogger } from "@/lib/logger";
+import { captureAuthCallbackFailure } from "@/lib/telemetry/beacon";
 
 const logger = createLogger("AuthCallback");
 
@@ -34,6 +36,7 @@ function AuthCallbackContent() {
     "exchanging"
   );
   const [errorMessage, setErrorMessage] = useState("");
+  const [loginHref, setLoginHref] = useState("/login");
   // The OAuth `code` is single-use; React 18 StrictMode double-invokes effects
   // in dev, so guard against a second exchange that would 400.
   const hasRun = useRef(false);
@@ -51,6 +54,12 @@ function AuthCallbackContent() {
       // The hosted UI can redirect back with an error (e.g. user cancelled or
       // an IdP-side failure) instead of a code.
       if (oauthError) {
+        // `access_denied` is how a provider says that the person declined:
+        // their choice, not a failure to report. It can also be the provider's
+        // own refusal (RFC 6749 §4.1.2.1), which looks the same from here.
+        if (oauthError !== "access_denied") {
+          captureAuthCallbackFailure("idp_error");
+        }
         setStatus("error");
         setErrorMessage(
           oauthErrorDescription || `Sign-in was not completed (${oauthError}).`
@@ -74,6 +83,7 @@ function AuthCallbackContent() {
       try {
         // CSRF / replay guard + recover the optional post-login destination.
         const next = verifyStateAndExtractNext(returnedState);
+        if (next) setLoginHref(`/login?next=${encodeURIComponent(next)}`);
 
         const tokens = await exchangeCodeForTokens(code);
 
@@ -121,6 +131,8 @@ function AuthCallbackContent() {
         const dest = next ?? "/admin/coord";
         router.replace(dest);
       } catch (error: unknown) {
+        // First, while the page is still on this route.
+        captureAuthCallbackFailure("exchange_failed");
         consumePkceState();
         logger.error("Cognito callback failed:", error);
 
@@ -196,11 +208,15 @@ function AuthCallbackContent() {
                   </div>
                 </div>
                 <div>
-                  <h2 className="text-2xl font-bold mb-2">Sign-in failed</h2>
+                  <h2 className="text-2xl font-bold mb-2">
+                    {errorMessage === SIGN_IN_UNCHECKED_MESSAGE
+                      ? "Sign-in not checked"
+                      : "Sign-in failed"}
+                  </h2>
                   <p className="text-muted-foreground mb-4">{errorMessage}</p>
                 </div>
                 <Button asChild className="w-full">
-                  <Link href="/login">Back to sign in</Link>
+                  <Link href={loginHref}>Back to sign in</Link>
                 </Button>
               </>
             )}

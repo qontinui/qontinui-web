@@ -15,6 +15,7 @@ the tables really land there rather than trusting that it works.
 """
 
 from datetime import UTC, datetime
+from typing import Final, Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -322,12 +323,18 @@ UNCLAIMED_FOLLOWUP_SQL = "relation = 'spawned_followup' AND to_id IS NULL"
 #: revision imports ``app``; the migration test pins the two equal), and the
 #: open reads (``list_open_followups``, ``match_followups``) all render it.
 #:
-#: Composition with qontinui-web#1459 (edge correction, ``retracted_at``): that
-#: PR is not on ``main``. Whichever of the two lands second chains on the
-#: other's revision and adds ``AND retracted_at IS NULL`` here, to
+#: Composition with edge RETRACTION (``retracted_at``, Phase 5 of plan
+#: ``2026-09-20-a-recorded-delivery-scope-is-permanent-so-a-mis-declared-phase-is-uncorrectable``),
+#: which is not on ``main``: it adds ``AND retracted_at IS NULL`` here, to
 #: :data:`NON_FOLLOWUP_PAIR_SQL` and :data:`OWNED_FOLLOWUP_SQL` below, and to the
 #: rebuilt partial indexes, and ``transition_followup`` refuses a retracted row.
 OPEN_FOLLOWUP_SQL = f"{UNCLAIMED_FOLLOWUP_SQL} AND resolution IS NULL"
+
+#: ``source`` on an edge whose claim ``PUT /plan-library/edges/{id}`` replaced in
+#: place. NULL is an edge exactly as first recorded. Mirrors
+#: ``ck_work_artifact_edges_source``.
+EdgeSource = Literal["corrected"]
+EDGE_SOURCE_CORRECTED: Final[EdgeSource] = "corrected"
 
 #: The rows whose ``(from_id, to_id, relation)`` triple is their IDENTITY: every
 #: relation but the follow-up. ``uq_work_artifact_edges_from_to_relation_non_followup``
@@ -632,6 +639,15 @@ class WorkArtifact(Base):
             "difficulty_source IN ('declared', 'computed')",
             name="ck_work_artifacts_difficulty_source",
         ),
+        # The tenant axis. Deliberately NOT in the identity indexes above —
+        # see the ``tenant_id`` column comment. The vocabulary is
+        # ``ck_session_artifacts_tenant_source``'s, value for value.
+        Index("ix_work_artifacts_tenant_id", "tenant_id"),
+        CheckConstraint(
+            "tenant_source IN ('declared', 'derived_repo', "
+            "'derived_sole_binding', 'ambiguous', 'unknown')",
+            name="ck_work_artifacts_tenant_source",
+        ),
         {"schema": "agent"},
     )
     # ``search_tsv`` is on the Table, not the mapper (see the column below).
@@ -650,6 +666,41 @@ class WorkArtifact(Base):
     organization_id: Mapped[UUID | None] = mapped_column(
         PGUUID(as_uuid=True),
         nullable=True,
+    )
+
+    # Which COORD TENANT this artifact belongs to — a different question from
+    # ``organization_id`` above, which is the web-side ownership axis every
+    # ``agent.*`` read scopes on. One operator's device can be bound to N
+    # coord tenants and still resolve to ONE personal organization, so the org
+    # cannot stand in for the tenant: the tenants' plans fuse, and a shared
+    # stem under one ``source_repo`` overwrites across them. Plan
+    # ``2026-09-22-the-plan-corpus-has-no-tenant-axis-so-a-multi-bound-device-cannot-scope-its-plans``.
+    #
+    # FK-less like every other coord-side pointer here: coord owns tenants,
+    # and this column may name a tenant this deployment cannot resolve.
+    #
+    # NOT part of identity in this phase — ``uq_work_artifacts_identity`` and
+    # ``ix_work_artifacts_scan_identity`` keep their current terms. Re-keying
+    # is P4 of that plan, gated on the cross-tenant measurement P3 adds, and
+    # it must move ``crud.get_by_identity`` / ``crud.list_by_scan_identity``
+    # in the same commit or the resolution hands back another tenant's row and
+    # the write dies on the new unique index.
+    tenant_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        nullable=True,
+    )
+
+    # NOT NULL with an 'unknown' default: every row must state HOW its tenant
+    # was established, and "no attribution attempted yet" is a value in the
+    # vocabulary rather than a NULL a reader could mistake for ``declared``.
+    # Vocabulary and CHECK mirror ``ck_session_artifacts_tenant_source``
+    # exactly — the sibling store solved this first and a second spelling here
+    # would be drift, not design.
+    tenant_source: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        server_default=text("'unknown'"),
+        default="unknown",
     )
 
     created_by_user_id: Mapped[UUID | None] = mapped_column(
@@ -981,7 +1032,8 @@ class WorkArtifactEdge(Base):
         # write. It relates neither an open row to an owned one nor two owned
         # rows with different owners; across those, ``(source, note)`` is the
         # identity because the write doors' lookups say so, serialized per
-        # (source, note) by ``create_edge``'s advisory lock. Mirrors
+        # (source, note) by the advisory lock ``create_edge`` and
+        # ``correct_edge`` take. Mirrors
         # ``uq_work_artifact_edges_owned_followup``.
         Index(
             "uq_work_artifact_edges_owned_followup",
@@ -1009,6 +1061,11 @@ class WorkArtifactEdge(Base):
             "relation <> 'spawned_followup' "
             f"OR (note IS NOT NULL AND {NOTE_TRIM_SQL} <> '')",
             name="ck_work_artifact_edges_followup_note",
+        ),
+        # Mirrors ``ck_work_artifact_edges_source`` (``plan_library_14_edge_correction``).
+        CheckConstraint(
+            f"source IS NULL OR source = '{EDGE_SOURCE_CORRECTED}'",
+            name="ck_work_artifact_edges_source",
         ),
         # The closure columns' fences (``plan_library_11_followup_anchors_and_closure``).
         *(
@@ -1095,6 +1152,28 @@ class WorkArtifactEdge(Base):
     #: Why the follow-up carries no anchor, so an unanchored row is VISIBLY
     #: unanchored rather than silently unmatchable.
     unanchored_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # ── correction (``plan_library_14_edge_correction``) ────────────────
+    #
+    # Valid on every relation. Written ONLY by
+    # ``app.crud.work_artifact_edge_correction.correct_edge``, under a row lock.
+
+    #: :data:`EDGE_SOURCE_CORRECTED` once a correction replaced the claim; NULL
+    #: for an edge exactly as first recorded.
+    source: Mapped[EdgeSource | None] = mapped_column(Text, nullable=True)
+    #: When / by whom / why the LATEST correction was made.
+    corrected_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    corrected_by: Mapped[str | None] = mapped_column(Text, nullable=True)
+    corrected_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: Every claim a correction REPLACED, oldest first and append-only:
+    #: ``{relation, to_id, note, corrected_at, corrected_by, corrected_reason}``,
+    #: the last three naming the correction that made THAT claim. Flat, not
+    #: nested: a serializer refuses a deep enough nest, and the edge with it.
+    corrected_replaced: Mapped[list[dict[str, object]] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
 
 
 class WorkArtifactEdgeAnchor(Base):

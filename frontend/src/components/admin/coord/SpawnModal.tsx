@@ -141,6 +141,7 @@ import {
   buildSpawnRequestBody,
   canSubmitSpawn,
   formatUtilization,
+  weeklyReading,
 } from "@/components/admin/coord/spawnModel";
 import { useSpawnRoster } from "@/components/admin/coord/useSpawnRoster";
 import { spawnAgent } from "@/lib/api/operations/agents";
@@ -769,7 +770,7 @@ export function SpawnModal({
                 data-testid="coord-spawn-account-roster"
               >
                 {accountRoster.accounts.map((a) => {
-                  const weekly = formatUtilization(a.weekly_utilization);
+                  const weekly = formatUtilization(weeklyReading(a));
                   const session = formatUtilization(a.session_utilization);
                   return (
                     <li

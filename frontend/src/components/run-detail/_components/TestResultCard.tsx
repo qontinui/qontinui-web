@@ -1,4 +1,3 @@
-import React from "react";
 import type { NormalizedTestResult } from "../_types/test-results-types";
 import { ComparisonResultInline } from "@/components/run-detail/ComparisonResultInline";
 import { Badge } from "@/components/ui/badge";

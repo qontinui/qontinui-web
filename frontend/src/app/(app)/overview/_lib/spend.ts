@@ -18,14 +18,30 @@
  */
 
 import { formatMicros } from "@/components/overview/money";
-import type {
-  SpendAlert,
-  SpendSeriesRow,
-  SpendSummary,
-  SpendVendor,
-} from "./spend-api";
+import type { SpendSeriesRow, SpendSummary, SpendVendor } from "./spend-api";
+import { isOwnerUnknown } from "./spendStatus";
+
+export {
+  isOwnerUnknown,
+  meterTone,
+  monthKey,
+  type MeterTone,
+} from "./spendStatus";
 
 const MICROS_PER_UNIT = 1_000_000;
+
+/** An amount beside its limit, to the cent. One under a cent is said to be:
+ *  against a zero limit "$0" would read as nothing spent. */
+export function spentText(
+  micros: number | null,
+  currency: string
+): string | null {
+  const underACent = micros !== null && micros > 0 && micros < 10_000;
+  const text = formatMicros(underACent ? 10_000 : micros, currency, {
+    maximumFractionDigits: 2,
+  });
+  return underACent ? `less than ${text}` : text;
+}
 
 // ---------------------------------------------------------------------------
 // Dates (billing days are UTC days)
@@ -196,15 +212,6 @@ export function statusLabel(status: string): {
   return STATUS_LABEL[status] ?? { label: status, tone: "warning" };
 }
 
-/** True when an owner's figures cannot be relied on right now. */
-export function isOwnerUnknown(owner: { status: string }): boolean {
-  return (
-    owner.status === "stale" ||
-    owner.status === "failed" ||
-    owner.status === "never"
-  );
-}
-
 /**
  * The sentence an UNKNOWN vendor shows in place of a figure:
  * "Not available since 1 Oct 2026 — <reason>". The date is the newest day
@@ -299,7 +306,8 @@ export function combinedText(
     maximumFractionDigits: 2,
   });
   if (amount === null) return { text: null, partial };
-  if (!partial) return { text: amount, partial: false };
+  if (!partial)
+    return { text: spentText(combined.knownMicros, currency), partial: false };
   const notes: string[] = [];
   if (combined.missing.length > 0)
     notes.push(
@@ -309,7 +317,13 @@ export function combinedText(
     notes.push(
       `${joinNames(combined.incomplete.map((v) => v.name))} may be incomplete`
     );
-  return { text: `at least ${amount} (${notes.join("; ")})`, partial: true };
+  // A floor under a cent would read "at least $0", as if nothing were spent.
+  const known = combined.knownMicros;
+  const floor =
+    known !== null && known > 0 && known < 10_000
+      ? `more than ${formatMicros(0, currency, { maximumFractionDigits: 2 })}`
+      : `at least ${amount}`;
+  return { text: `${floor} (${notes.join("; ")})`, partial: true };
 }
 
 /** Where a combined figure came from, as a provenance line. */
@@ -318,38 +332,6 @@ export function provenanceLine(combined: CombinedFigure): string | null {
   return combined.reported
     .map((o) => (o.provenance ? `${o.name}: ${o.provenance}` : o.name))
     .join(" · ");
-}
-
-// ---------------------------------------------------------------------------
-// The month-to-date meter
-// ---------------------------------------------------------------------------
-
-export type MeterTone = "normal" | "warning" | "over";
-
-/**
- * The meter's colour. It turns warning-coloured once a month-to-date
- * threshold alert has fired for this vendor this month (the thresholds are
- * the tenant's own rule, so the alert is the only honest signal that one was
- * crossed), and "over" at or past the ceiling.
- */
-export function meterTone(
-  vendor: SpendVendor,
-  alerts: readonly SpendAlert[],
-  month: string
-): MeterTone {
-  if (vendor.ceiling_pct !== null && vendor.ceiling_pct >= 100) return "over";
-  const crossed = alerts.some(
-    (a) =>
-      a.rule === "mtd_threshold" &&
-      a.vendor_id === vendor.id &&
-      a.period_key === month
-  );
-  return crossed ? "warning" : "normal";
-}
-
-/** The first day of `day`'s month as `YYYY-MM`. */
-export function monthKey(day: string): string {
-  return day.slice(0, 7);
 }
 
 // ---------------------------------------------------------------------------

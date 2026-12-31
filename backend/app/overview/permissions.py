@@ -233,19 +233,19 @@ async def get_overview_principal(
       consulted (a forwarded device token cannot override the browser user).
     * A bearer whose header names a ``kid`` outside coord's key family is not
       a coord token at all (a Cognito token that did not resolve, say), so it
-      is a plain 401 without ever reaching coord's verifier. Verifying it
-      would log ``coord_identity_mismatch``, the wiring alarm for a token
-      minted by ANOTHER coord, on what is ordinary traffic.
+      is a plain 401 without ever reaching coord's verifier, whose refusal is
+      worded for a device token.
     * Otherwise the bearer is verified as a coord device JWT — once — keeping
       the claims and the owning user. A bearer that fails (unparseable,
       expired, foreign issuer, no ``user_id``, the owning user missing or
       inactive) propagates the verifier's 401, or its 503 when coord's JWKS
       cannot be fetched (inside the 30-second forced-refresh window a key-id
-      miss is served from the cache and answers 401 instead). A token without
-      a usable ``device_id`` is a 401 too. One refusal is re-stated:
-      ``failed_verification`` (an unparseable bearer, or one with no ``kid``)
-      answers ``authentication_required`` / ``sign_in``, as deps' dual-auth
-      path answers it, while ``foreign_issuer`` keeps ``report_defect``.
+      miss is answered from the cached set, as a 401, unless the last fetch
+      failed). A token without a usable ``device_id`` is a 401 too. One
+      refusal is re-stated: ``failed_verification`` (an unparseable bearer,
+      or one with no ``kid``) answers ``authentication_required`` /
+      ``sign_in``, as deps' dual-auth path answers it, while
+      ``foreign_issuer`` keeps ``report_defect``.
     * A verified token that is not a DEVICE principal (``sub_type`` other than
       ``device``: an agent credential, a service token, a capability grant) is
       a 403 ``not_a_device_principal``, decided here, before anything is

@@ -1,4 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import {
+  render,
+  screen,
+} from "@/components/overview/__fixtures__/renderInTeamView";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ getResource: vi.fn() }));

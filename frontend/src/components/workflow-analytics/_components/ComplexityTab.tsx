@@ -1,4 +1,3 @@
-import React from "react";
 import { Gauge, AlertCircle } from "lucide-react";
 import {
   Card,

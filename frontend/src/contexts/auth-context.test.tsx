@@ -20,10 +20,22 @@
  * rejection would have logged the user out / never recovered) and PASS after.
  */
 
+import { StrictMode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 
 import { installBeacon, uninstallBeacon } from "@/lib/telemetry/beacon";
+import {
+  SIGN_IN_REFUSED_MESSAGE,
+  SIGN_IN_UNCHECKED_MESSAGE,
+  UserFetchError,
+} from "@/services/auth/user-fetch-error";
 
 import { AuthProvider, useAuth } from "./auth-context";
 
@@ -32,10 +44,11 @@ const getCurrentUser = vi.fn();
 const isAuthenticated = vi.fn();
 const isAccessTokenExpired = vi.fn();
 const isRefreshDue = vi.fn(() => false);
-const refreshAccessToken = vi.fn();
+const refreshWithOutcome = vi.fn();
 const logout = vi.fn();
 const setAuthenticated = vi.fn();
 const purgeStaleSession = vi.fn();
+const clearTokens = vi.fn();
 const startProactiveRefresh = vi.fn();
 const stopProactiveRefresh = vi.fn();
 
@@ -45,12 +58,16 @@ vi.mock("@/services/service-factory", () => ({
     isAuthenticated: () => isAuthenticated(),
     isAccessTokenExpired: () => isAccessTokenExpired(),
     isRefreshDue: () => isRefreshDue(),
-    refreshAccessToken: () => refreshAccessToken(),
+    refreshWithOutcome: () => refreshWithOutcome(),
     logout: (...a: unknown[]) => logout(...a),
     setAuthenticated: () => setAuthenticated(),
     startProactiveRefresh: () => startProactiveRefresh(),
     stopProactiveRefresh: () => stopProactiveRefresh(),
-    tokenManager: { purgeStaleSession: () => purgeStaleSession() },
+    tokenManager: {
+      purgeStaleSession: () => purgeStaleSession(),
+      setTokens: vi.fn(),
+      clearTokens: () => clearTokens(),
+    },
   },
 }));
 
@@ -62,10 +79,34 @@ vi.mock("@/hooks/use-extraction-config", () => ({
   clearExtractionConfig: vi.fn(),
 }));
 
+interface Settle {
+  resolve: (user: unknown) => void;
+  reject: (error: Error) => void;
+}
+
 function Probe() {
-  const { user, loading } = useAuth();
+  const {
+    user,
+    loading,
+    signInUnchecked,
+    retrySignInCheck,
+    completeExternalLogin,
+  } = useAuth();
+  const [signInError, setSignInError] = useState("");
   return (
     <div>
+      <span data-testid="unchecked">{String(signInUnchecked)}</span>
+      <span data-testid="sign-in-error">{signInError}</span>
+      <button onClick={() => void retrySignInCheck()}>retry</button>
+      <button
+        onClick={() =>
+          completeExternalLogin({ access_token: "t", expires_in: 60 }).catch(
+            (e: Error) => setSignInError(e.message)
+          )
+        }
+      >
+        sign in
+      </button>
       <span data-testid="loading">{String(loading)}</span>
       <span data-testid="user">{user ? user.username : "none"}</span>
     </div>
@@ -125,7 +166,7 @@ describe("AuthProvider boot-time hydration resilience", () => {
     // user out — so isRefreshDue() must drive the refresh too.
     isAccessTokenExpired.mockReturnValue(false);
     isRefreshDue.mockReturnValue(true);
-    refreshAccessToken.mockResolvedValue(true);
+    refreshWithOutcome.mockResolvedValue("refreshed");
     getCurrentUser.mockResolvedValue(fakeUser);
 
     render(
@@ -137,15 +178,13 @@ describe("AuthProvider boot-time hydration resilience", () => {
     await waitFor(() => {
       expect(screen.getByTestId("loading").textContent).toBe("false");
     });
-    expect(refreshAccessToken).toHaveBeenCalledTimes(1);
+    expect(refreshWithOutcome).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("user").textContent).toBe("ci-bot");
     expect(logout).not.toHaveBeenCalled();
   });
 
   it("does NOT retry on an authoritative 401 (unauthenticated is final)", async () => {
-    getCurrentUser.mockRejectedValue(
-      new Error("Failed to get user info: 401 - ")
-    );
+    getCurrentUser.mockRejectedValue(new UserFetchError(401, ""));
 
     render(
       <AuthProvider>
@@ -159,6 +198,257 @@ describe("AuthProvider boot-time hydration resilience", () => {
     expect(screen.getByTestId("user").textContent).toBe("none");
     // 401 is authoritative — exactly one attempt, no retry storm.
     expect(getCurrentUser).toHaveBeenCalledTimes(1);
+    expect(logout).toHaveBeenCalledWith(false);
+  });
+
+  it.each([
+    ["the backend still accepts the bearer", null, "ci-bot", "false"],
+    ["the bearer is spent", new UserFetchError(401, ""), "none", "true"],
+  ])(
+    "keeps the tokens when Cognito could not be asked for new ones and %s",
+    async (_case, refusal, shownUser, unchecked) => {
+      isRefreshDue.mockReturnValue(true);
+      refreshWithOutcome.mockResolvedValue("transient");
+      if (refusal) getCurrentUser.mockRejectedValue(refusal);
+      else getCurrentUser.mockResolvedValue(fakeUser);
+
+      render(
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId("loading").textContent).toBe("false");
+      });
+      expect(screen.getByTestId("user").textContent).toBe(shownUser);
+      expect(screen.getByTestId("unchecked").textContent).toBe(unchecked);
+      expect(logout).not.toHaveBeenCalled();
+    }
+  );
+
+  it("signs out when Cognito refused the refresh token", async () => {
+    isRefreshDue.mockReturnValue(true);
+    refreshWithOutcome.mockResolvedValue("expired");
+
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("loading").textContent).toBe("false");
+    });
+    expect(logout).toHaveBeenCalledWith(false);
+    expect(getCurrentUser).not.toHaveBeenCalled();
+    expect(screen.getByTestId("unchecked").textContent).toBe("false");
+  });
+
+  it("gives up at once when Retry-After would outlast the boot window, and a retry signs in", async () => {
+    getCurrentUser.mockRejectedValue(new UserFetchError(503, "", 30_001));
+
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("unchecked").textContent).toBe("true");
+    });
+    expect(getCurrentUser).toHaveBeenCalledTimes(1);
+
+    getCurrentUser.mockResolvedValue(fakeUser);
+    fireEvent.click(screen.getByText("retry"));
+    await waitFor(() => {
+      expect(screen.getByTestId("user").textContent).toBe("ci-bot");
+    });
+    expect(screen.getByTestId("unchecked").textContent).toBe("false");
+  });
+
+  it("waits out a 503 after the hosted sign-in", async () => {
+    isAuthenticated.mockReturnValue(false);
+    getCurrentUser.mockRejectedValue(new UserFetchError(401, ""));
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("loading").textContent).toBe("false");
+    });
+
+    vi.useFakeTimers();
+    getCurrentUser
+      .mockReset()
+      .mockRejectedValueOnce(new UserFetchError(503, "", 10_000))
+      .mockResolvedValue(fakeUser);
+    fireEvent.click(screen.getByText("sign in"));
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(screen.getByTestId("user").textContent).toBe("ci-bot");
+  });
+
+  it("says a hosted sign-in was not checked, never the raw answer", async () => {
+    isAuthenticated.mockReturnValue(false);
+    getCurrentUser.mockRejectedValue(new UserFetchError(503, '{"raw":1}'));
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("loading").textContent).toBe("false");
+    });
+    // A visitor with no tokens has no sign-in to check.
+    expect(screen.getByTestId("unchecked").textContent).toBe("false");
+
+    fireEvent.click(screen.getByText("sign in"));
+    await waitFor(() => {
+      expect(screen.getByTestId("sign-in-error").textContent).toBe(
+        SIGN_IN_UNCHECKED_MESSAGE
+      );
+    });
+    expect(screen.getByTestId("unchecked").textContent).toBe("true");
+    expect(logout).not.toHaveBeenCalled();
+  });
+
+  it("signs out and says so when the backend refuses the hosted sign-in", async () => {
+    isAuthenticated.mockReturnValue(false);
+    getCurrentUser.mockRejectedValue(new UserFetchError(401, '{"raw":1}'));
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+    fireEvent.click(screen.getByText("sign in"));
+    await waitFor(() => {
+      expect(screen.getByTestId("sign-in-error").textContent).toBe(
+        SIGN_IN_REFUSED_MESSAGE
+      );
+    });
+    expect(logout).toHaveBeenCalledWith(false);
+  });
+
+  it.each([
+    ["refused", (settle: Settle) => settle.reject(new UserFetchError(401, ""))],
+    [
+      "accepted",
+      (settle: Settle) => settle.resolve({ ...fakeUser, username: "old" }),
+    ],
+  ])(
+    "drops a check of the old tokens that is %s after a new sign-in",
+    async (_answer, answer) => {
+      let settle!: Settle;
+      getCurrentUser
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve, reject) => {
+              settle = { resolve, reject };
+            })
+        )
+        .mockResolvedValue(fakeUser);
+      render(
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      );
+      fireEvent.click(screen.getByText("sign in"));
+      await waitFor(() => {
+        expect(screen.getByTestId("user").textContent).toBe("ci-bot");
+      });
+
+      answer(settle);
+      await waitFor(() => {
+        expect(screen.getByTestId("loading").textContent).toBe("false");
+      });
+      expect(screen.getByTestId("user").textContent).toBe("ci-bot");
+      expect(logout).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    [401, "false"],
+    [503, "true"],
+  ])(
+    "shows nobody signed in when a new hosted sign-in answers %i over an old session",
+    async (status, unchecked) => {
+      getCurrentUser.mockResolvedValue(fakeUser);
+      render(
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      );
+      await waitFor(() => {
+        expect(screen.getByTestId("user").textContent).toBe("ci-bot");
+      });
+
+      getCurrentUser.mockRejectedValue(new UserFetchError(status, ""));
+      fireEvent.click(screen.getByText("sign in"));
+      await waitFor(() => {
+        expect(screen.getByTestId("sign-in-error").textContent).not.toBe("");
+      });
+      expect(screen.getByTestId("user").textContent).toBe("none");
+      expect(screen.getByTestId("unchecked").textContent).toBe(unchecked);
+      // A sign-in may bring no refresh token; the old one must not stay.
+      expect(clearTokens).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it("stops asking once it is unmounted", async () => {
+    vi.useFakeTimers();
+    getCurrentUser.mockRejectedValue(new UserFetchError(503, "", 10_000));
+    const view = render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    view.unmount();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(getCurrentUser).toHaveBeenCalledTimes(1);
+  });
+
+  it("restores a cookie session under StrictMode's double mount", async () => {
+    isAuthenticated.mockReturnValue(false);
+    getCurrentUser.mockResolvedValue(fakeUser);
+    render(
+      <StrictMode>
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      </StrictMode>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("user").textContent).toBe("ci-bot");
+    });
+    expect(screen.getByTestId("loading").textContent).toBe("false");
+  });
+
+  it("keeps the tokens when every attempt answers 503, and waits out each Retry-After", async () => {
+    vi.useFakeTimers();
+    // The body quotes a 401: only the status may decide.
+    getCurrentUser.mockRejectedValue(
+      new UserFetchError(503, "upstream said 401", 10_000)
+    );
+
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+
+    await act(() => vi.advanceTimersByTimeAsync(9_999));
+    expect(getCurrentUser).toHaveBeenCalledTimes(1);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(getCurrentUser).toHaveBeenCalledTimes(2);
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(getCurrentUser).toHaveBeenCalledTimes(3);
+
+    // No wait follows the last attempt.
+    expect(screen.getByTestId("loading").textContent).toBe("false");
+    expect(screen.getByTestId("user").textContent).toBe("none");
+    expect(logout).not.toHaveBeenCalled();
   });
 
   it("resolves loading=false (never hangs) even if every attempt stalls", async () => {
@@ -170,15 +460,14 @@ describe("AuthProvider boot-time hydration resilience", () => {
       </AuthProvider>
     );
 
-    await waitFor(
-      () => {
-        expect(screen.getByTestId("loading").textContent).toBe("false");
-      },
-      { timeout: 5_000 }
-    );
+    await waitFor(() => {
+      expect(screen.getByTestId("loading").textContent).toBe("false");
+    });
     expect(screen.getByTestId("user").textContent).toBe("none");
     // Exhausted the retry budget rather than awaiting one stalled call forever.
     expect(getCurrentUser).toHaveBeenCalledTimes(3);
+    // The tokens were never checked, so they are not thrown away.
+    expect(logout).not.toHaveBeenCalled();
   });
 });
 
@@ -308,9 +597,7 @@ describe("AuthProvider proactive-refresh arming", () => {
   it("never arms the proactive refresh while signed out", async () => {
     // Anonymous visitor: no marker, and the cookie-restore probe 401s.
     isAuthenticated.mockReturnValue(false);
-    getCurrentUser.mockRejectedValue(
-      new Error("Failed to get user info: 401 - ")
-    );
+    getCurrentUser.mockRejectedValue(new UserFetchError(401, ""));
 
     render(
       <AuthProvider>
@@ -369,9 +656,7 @@ describe("session-expired redirect guard", () => {
     isAuthenticated.mockReturnValue(false);
     isAccessTokenExpired.mockReturnValue(true);
     logout.mockResolvedValue(undefined);
-    getCurrentUser.mockRejectedValue(
-      new Error("Failed to get user info: 401 - ")
-    );
+    getCurrentUser.mockRejectedValue(new UserFetchError(401, ""));
   });
 
   afterEach(() => {

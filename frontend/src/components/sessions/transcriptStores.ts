@@ -8,7 +8,7 @@
  *
  * | Store | Owner | Lifetime | Read path |
  * |---|---|---|---|
- * | **Live / recent** — `coord.session_output` | coord | warm ~7 days post-close, then a cold object archive | `GET /operations/sessions/:id/output?stream=transcript` |
+ * | **Live / recent** — `coord.session_output` | coord | warm until archived (at most ~7 days after the close), then a cold object archive | `GET /operations/sessions/:id/output?stream=transcript` |
  * | **Permanent** — `agent.session_artifacts` | **qontinui-web** | permanent, object-store-backed, digest-verified, searchable | `GET /session-repository?claude_session_id=…` |
  *
  * The reverse link already shipped — `session-repository/SessionArtifactDetail.tsx`
@@ -17,7 +17,7 @@
  * ## Every non-answer is a dash, and they are not the same dash (D2)
  *
  * The plan is explicit that the row indicator's `–` **means unknown, not "no
- * transcript"**: a closed session's warm rows are GC'd 7 days post-close and the
+ * transcript"**: a closed session's warm rows are GC'd once archived (within ~7 days) and the
  * cold object is the durable copy, so an empty warm tier proves nothing; a
  * session nobody probed has not answered; and the archive holding no row for an
  * id says only that nothing was ever captured under it. Those are four different
@@ -47,7 +47,7 @@ export type TranscriptTier = OutputTier;
  * `silent` is the state worth reading twice: coord answered both tiers and
  * served no chunks. That is still not "there is no transcript" — a coord with
  * no cold tier configured answers 503 on the second read, and a runner with
- * cloud sync off never uploaded one. It renders `–`.
+ * coord sync off never uploaded one. It renders `–`.
  */
 export type LiveTranscript =
   | { state: "not-applicable"; why: string }
@@ -121,7 +121,7 @@ export function liveTranscriptIndicator(live: LiveTranscript): StoreIndicator {
         label: live.tier,
         title:
           live.tier === "warm"
-            ? "coord's warm tier holds this session's transcript. Warm rows are garbage-collected about 7 days after a session closes; the cold object is the durable copy."
+            ? "coord's warm tier holds this session's transcript. Warm rows are garbage-collected once archived, at most about 7 days after the session closes; the cold object is the durable copy."
             : "coord's warm tier held nothing and the cold object archive answered — this is the durable copy of the live stream.",
         unknown: false,
       };
@@ -144,7 +144,7 @@ export function liveTranscriptIndicator(live: LiveTranscript): StoreIndicator {
       return {
         label: UNKNOWN_DASH,
         title:
-          "coord served no transcript chunks from either tier. That is NOT proof none was recorded: a cold tier that is not configured answers 503, and a runner with cloud sync off never uploaded one. Unknown.",
+          "coord served no transcript chunks from either tier. That is NOT proof none was recorded: a cold tier that is not configured answers 503, and a runner with coord sync off never uploaded one. Unknown.",
         unknown: true,
       };
     case "failed":

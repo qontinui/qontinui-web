@@ -12,7 +12,7 @@
  * - Element details with coordinates
  */
 
-import React, { useState } from "react";
+import { useState } from "react";
 import type { State } from "@/contexts/automation-context/types";
 import {
   Card,

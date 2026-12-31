@@ -35,7 +35,9 @@ class UnifiedWorkflowRepository:
         if project_id:
             query = query.where(UnifiedWorkflow.project_id == project_id)
         if category:
-            query = query.where(UnifiedWorkflow.category == category)
+            query = query.where(
+                func.coalesce(UnifiedWorkflow.category, "general") == category
+            )
 
         count_query = select(func.count()).select_from(query.subquery())
         total_result = await db.execute(count_query)
@@ -58,16 +60,6 @@ class UnifiedWorkflowRepository:
         )
 
         return workflows, total
-
-    @staticmethod
-    async def get_by_id(
-        db: AsyncSession,
-        workflow_id: UUID,
-    ) -> UnifiedWorkflow | None:
-        """Get a workflow by its ID."""
-        query = select(UnifiedWorkflow).where(UnifiedWorkflow.id == workflow_id)
-        result = await db.execute(query)
-        return result.scalar_one_or_none()
 
     @staticmethod
     async def search(
@@ -93,7 +85,9 @@ class UnifiedWorkflowRepository:
                 )
             )
         if category:
-            query = query.where(UnifiedWorkflow.category == category)
+            query = query.where(
+                func.coalesce(UnifiedWorkflow.category, "general") == category
+            )
         if tag:
             # JSONB array containment: tags @> '["tag_value"]'
             tag_json = func.cast(

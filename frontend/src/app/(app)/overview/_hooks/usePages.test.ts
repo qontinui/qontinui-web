@@ -1,4 +1,7 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import {
+  renderHook,
+  waitFor,
+} from "@/components/overview/__fixtures__/renderInTeamView";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
@@ -34,10 +37,11 @@ describe("usePage", () => {
       )
     );
     await waitFor(() => expect(result.current.state.state).toBe("ready"));
-    expect(api.listResource).toHaveBeenCalledWith("pages", {
-      kind: "wiki",
-      slug: "getting-started",
-    });
+    expect(api.listResource).toHaveBeenCalledWith(
+      "pages",
+      { kind: "wiki", slug: "getting-started" },
+      { pin: undefined }
+    );
   });
 
   it("reports a page the project does not have as missing, not as an error", async () => {

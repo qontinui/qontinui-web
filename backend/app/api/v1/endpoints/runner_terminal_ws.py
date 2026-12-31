@@ -14,13 +14,14 @@ from pydantic import BaseModel, Field, ValidationError
 from qontinui_schemas.common import utc_now
 from sqlalchemy import select
 
-from app.api.deps import get_current_user_from_ws
+from app.api.deps import accept_ws, get_current_user_from_ws, resolve_ws_bearer
 from app.config.redis_config import get_redis
 from app.db.session import AsyncSessionLocal
 from app.models.device import Device
 from app.models.user import User
 from app.services.runner import user_session_end
 from app.services.runner_websocket_manager import get_runner_websocket_manager
+from app.websockets.auth_failure import classify_ws_auth_failure
 from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS, reject
 
 router = APIRouter()
@@ -33,7 +34,8 @@ ORIGIN_USER_SESSION = "user_session"
 _STAMPED_TYPES = frozenset({"terminal_end", "terminal_close", "terminal_input"})
 
 # Typed connect-time rejection codes (carried in the close reason's prefix and
-# as ``code`` in the error frame; see ``safe_send.reject``).
+# as ``code`` in the error frame; see ``safe_send.reject``). The fourth,
+# ``authentication_unavailable``, is ``auth_failure.WS_AUTHENTICATION_UNAVAILABLE``.
 CODE_AUTHENTICATION_REQUIRED = "authentication_required"
 CODE_AUTHENTICATION_FAILED = "authentication_failed"
 CODE_RUNNER_NOT_OWNED = "runner_not_owned"
@@ -60,19 +62,20 @@ class TerminalMessage(BaseModel):
 async def websocket_runner_terminal_endpoint(
     websocket: WebSocket,
     runner_id: UUID,
-    token: str | None = None,
 ) -> None:
     """WebSocket endpoint for mobile → runner terminal relay.
 
-    URL: ``ws://localhost:8000/api/v1/runners/{runner_id}/terminal?token=<jwt>``
+    URL: ``ws://localhost:8000/api/v1/runners/{runner_id}/terminal``
+    Auth: :func:`app.api.deps.resolve_ws_bearer` (header, ``qontinui.bearer``
+    subprotocol, the legacy ``?token=``, then the ``access_token`` cookie).
     """
-    await websocket.accept()
+    auth_token, _carrier = resolve_ws_bearer(websocket, allow_cookie=True)
+    await accept_ws(websocket)
 
     user: User | None = None
     manager = None
 
     try:
-        auth_token: str | None = token or websocket.cookies.get("access_token")
         if not auth_token:
             await reject(
                 websocket,
@@ -84,6 +87,15 @@ async def websocket_runner_terminal_endpoint(
         try:
             user = await get_current_user_from_ws(auth_token)
         except Exception as e:
+            if failure := classify_ws_auth_failure(e):
+                logger.error("runner_terminal_ws_auth_failed", **failure.log_fields)
+                await reject(
+                    websocket,
+                    failure.message,
+                    failure.code,
+                    error_code=failure.error_code,
+                )
+                return
             logger.error("runner_terminal_ws_auth_failed", error=str(e))
             await reject(
                 websocket,

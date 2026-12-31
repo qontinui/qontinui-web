@@ -16,21 +16,27 @@ __all__ = [
     "get_current_superuser_async",
     "get_verified_user_async",
     "get_current_user_from_ws",
+    "resolve_ws_bearer",
+    "ws_bearer_subprotocol",
+    "accept_ws",
+    "WS_BEARER_SUBPROTOCOL",
     "get_authenticated_device",
     "get_authenticated_device_user",
     "get_reporting_device",
     "DEVICE_ONLY_REFUSAL",
     "get_audit_actor_user_id",
     "get_audit_actor_user",
+    "get_audit_actor_context",
     "get_audit_actor_principal",
     "ActorPrincipal",
     "ActorKind",
 ]
 
+from typing import Any
 from uuid import UUID
 
 import structlog
-from fastapi import HTTPException, status
+from fastapi import HTTPException, WebSocket, status
 
 from app.core.refusal import (
     GlossaryTerm,
@@ -39,6 +45,7 @@ from app.core.refusal import (
     RefusalHTTPException,
     refusal_error,
 )
+from app.core.ws_auth_metrics import WsAuthCarrier, record_ws_auth_carrier
 from app.models.user import User
 
 logger = structlog.get_logger(__name__)
@@ -63,9 +70,169 @@ get_current_superuser_async = current_superuser
 get_verified_user_async = current_verified_user
 
 
-async def get_current_user_from_ws(token: str) -> User:
+#: The ``Sec-WebSocket-Protocol`` marker a browser client offers so the
+#: bearer can ride the handshake instead of the URL. A browser WebSocket
+#: cannot set ``Authorization``, but it can offer subprotocols:
+#: ``new WebSocket(url, ["qontinui.bearer", token])``. The token is the item
+#: offered right after the marker. The server selects the MARKER only — the
+#: token is never echoed back in the response header.
+WS_BEARER_SUBPROTOCOL = "qontinui.bearer"
+
+
+def _ws_offered_subprotocols(websocket: Any) -> list[str]:
+    """The subprotocols the client offered, in offer order.
+
+    Prefers the ASGI scope's parsed ``subprotocols`` list and falls back to
+    splitting the raw ``Sec-WebSocket-Protocol`` header.
+    """
+    scope = getattr(websocket, "scope", None)
+    if isinstance(scope, dict):
+        offered = scope.get("subprotocols")
+        if isinstance(offered, list | tuple):
+            return [p.strip() for p in offered if isinstance(p, str) and p.strip()]
+    raw = _ws_header(websocket, "sec-websocket-protocol")
+    if not raw:
+        return []
+    return [p.strip() for p in raw.split(",") if p.strip()]
+
+
+def _ws_header(websocket: Any, name: str) -> str | None:
+    headers = getattr(websocket, "headers", None)
+    if headers is None:
+        return None
+    if isinstance(headers, dict):
+        # A plain mapping is case-sensitive; Starlette's Headers is not.
+        for key, value in headers.items():
+            if isinstance(key, str) and key.lower() == name:
+                return value if isinstance(value, str) else None
+        return None
+    try:
+        value = headers.get(name)
+    except Exception:  # noqa: BLE001 — a fake or odd mapping is "absent"
+        return None
+    return value if isinstance(value, str) else None
+
+
+def _ws_route_template(websocket: Any) -> str:
+    """The matched route's path template — never the concrete URL, so the
+    metric label carries no ids and its cardinality stays bounded."""
+    scope = getattr(websocket, "scope", None)
+    if isinstance(scope, dict):
+        route = scope.get("route")
+        path = getattr(route, "path", None)
+        if isinstance(path, str) and path:
+            return path
+    return "unknown"
+
+
+def _ws_bearer_unrecorded(
+    websocket: Any, *, allow_cookie: bool
+) -> tuple[str | None, WsAuthCarrier]:
+    # 1. Authorization: Bearer <t>. A Bearer header with an EMPTY value is
+    #    still the header carrier: it is refused as a missing bearer rather
+    #    than falling through to a weaker carrier (devices_ws's old rule).
+    auth_header = _ws_header(websocket, "authorization")
+    if auth_header:
+        scheme, _sep, rest = auth_header.strip().partition(" ")
+        if scheme.lower() == "bearer":
+            return (rest.strip() or None), "header"
+
+    # 2. Sec-WebSocket-Protocol: qontinui.bearer, <t>
+    offered = _ws_offered_subprotocols(websocket)
+    if WS_BEARER_SUBPROTOCOL in offered:
+        index = offered.index(WS_BEARER_SUBPROTOCOL)
+        if index + 1 < len(offered):
+            candidate = offered[index + 1]
+            if candidate and candidate != WS_BEARER_SUBPROTOCOL:
+                return candidate, "subprotocol"
+
+    # 3. ?token= query param — the URL carrier, kept as a fallback until the
+    #    clients have moved off it (it lands in every proxy and access log).
+    #    It precedes the cookie, as the pre-resolver ``token or cookie`` did,
+    #    so a stale cookie never shadows a freshly presented token.
+    query = getattr(websocket, "query_params", None)
+    if query is not None:
+        try:
+            value = query.get("token")
+        except Exception:  # noqa: BLE001
+            value = None
+        if isinstance(value, str) and value:
+            return value, "query"
+
+    # 4. access_token cookie — only where the route opted in. A browser
+    #    attaches cookies to a cross-site WebSocket handshake and no route
+    #    checks Origin, so accepting the cookie is cross-site WebSocket
+    #    hijacking exposure; it stays on only the routes that already read it.
+    if allow_cookie:
+        cookies = getattr(websocket, "cookies", None)
+        if isinstance(cookies, dict):
+            cookie = cookies.get("access_token")
+            if isinstance(cookie, str) and cookie:
+                return cookie, "cookie"
+
+    return None, "none"
+
+
+def resolve_ws_bearer(
+    websocket: WebSocket, *, allow_cookie: bool = False
+) -> tuple[str | None, WsAuthCarrier]:
+    """Find a WebSocket handshake's bearer token and the carrier it rode.
+
+    Lookup order, first hit wins:
+
+    1. ``Authorization: Bearer <token>`` header (non-browser clients);
+    2. a ``Sec-WebSocket-Protocol`` offer containing
+       ``qontinui.bearer, <token>`` — the token is the item right after the
+       marker (browser clients);
+    3. the ``token`` query parameter (legacy; the URL is logged by every
+       proxy layer, so this carrier is being retired);
+    4. the ``access_token`` cookie — ONLY when ``allow_cookie`` is true.
+       Default off: a cookie rides a cross-site handshake (no route checks
+       Origin), so only routes that read the cookie before this resolver
+       existed pass ``allow_cookie=True``.
+
+    Returns ``(token, carrier)`` with carrier one of ``header``,
+    ``subprotocol``, ``query``, ``cookie`` or ``none`` (token ``None``).
+    Each call counts one handshake on ``ws_auth_carrier{route,carrier}``, so
+    a route calls it exactly once per connection. Call it BEFORE
+    ``accept()``, then accept through :func:`accept_ws`.
+    """
+    token, carrier = _ws_bearer_unrecorded(websocket, allow_cookie=allow_cookie)
+    record_ws_auth_carrier(_ws_route_template(websocket), carrier)
+    return token, carrier
+
+
+def ws_bearer_subprotocol(websocket: WebSocket) -> str | None:
+    """The subprotocol to select on accept: the bearer MARKER when the client
+    offered it (a browser closes a socket whose offered subprotocols the
+    server ignored), else ``None``. Never the token."""
+    if WS_BEARER_SUBPROTOCOL in _ws_offered_subprotocols(websocket):
+        return WS_BEARER_SUBPROTOCOL
+    return None
+
+
+async def accept_ws(websocket: WebSocket) -> None:
+    """``websocket.accept()`` selecting ``qontinui.bearer`` only when offered."""
+    subprotocol = ws_bearer_subprotocol(websocket)
+    if subprotocol is None:
+        await websocket.accept()
+    else:
+        await websocket.accept(subprotocol=subprotocol)
+
+
+async def get_current_user_from_ws(
+    token: str | None = None,
+    *,
+    websocket: WebSocket | None = None,
+    allow_cookie: bool = False,
+) -> User:
     """
     Authenticate a WebSocket connection from a Cognito access token.
+
+    Pass the token a route already resolved with :func:`resolve_ws_bearer`,
+    or pass ``websocket=`` alone to resolve it here (header, subprotocol,
+    query, then — with ``allow_cookie`` — the cookie; see
+    :func:`resolve_ws_bearer`).
 
     This is the WebSocket equivalent of the ``current_active_user`` HTTP
     dependency and goes through the *same* single Cognito verification +
@@ -83,13 +250,19 @@ async def get_current_user_from_ws(token: str) -> User:
 
     Raises:
         HTTPException: 401 if the token is missing/invalid or the resolved
-            user is inactive.
+            user is inactive; 503 if the token could not be checked or a new
+            user's account could not be set up. Socket routes turn either into
+            a close with :func:`app.websockets.auth_failure.classify_ws_auth_failure`.
     """
     from app.auth.cognito_user import (
         CognitoAuthError,
+        CognitoAuthUnavailableError,
         verify_cognito_token_and_resolve_user,
     )
     from app.db.session import AsyncSessionLocal
+
+    if token is None and websocket is not None:
+        token, _carrier = resolve_ws_bearer(websocket, allow_cookie=allow_cookie)
 
     if not token:
         raise HTTPException(
@@ -104,6 +277,16 @@ async def get_current_user_from_ws(token: str) -> User:
     async with AsyncSessionLocal() as db:
         try:
             user = await verify_cognito_token_and_resolve_user(token, db)
+        except CognitoAuthUnavailableError as exc:
+            # A warning: the raise site and the route log this at ERROR.
+            logger.warning("ws_cognito_auth_unavailable", error=str(exc))
+            raise refusal_error(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                RefusalCode.upstream_unavailable,
+                NextActionKind.retry_later,
+                "Authentication temporarily unavailable",
+                discriminator="cognito_sign_in_unavailable",
+            ) from exc
         except CognitoAuthError as exc:
             logger.warning("ws_cognito_auth_failed", error=str(exc))
             raise HTTPException(
@@ -179,6 +362,69 @@ class DeviceTokenContext:
     @property
     def user_id(self) -> UUID:
         return self.user.id
+
+    @property
+    def tenant_claim(self) -> str:
+        """The COORD TENANT this token asserts, VERBATIM. 401 on missing.
+
+        Deliberately a ``str`` and deliberately unparsed. ``GET /devices/me``
+        returns the claim as the token spelled it — its test says so by name
+        ("sourced from claims ... verbatim, not derived") and pins values like
+        ``personal-<name>`` that are not UUIDs at all. Parsing here would
+        401 every such deployment, and normalising would make a caller
+        string-comparing this against its own copy of the claim disagree.
+
+        Modelled on :attr:`device_id` — the other property here that reads a
+        CLAIM — for the missing case only. (:attr:`user_id` is not a
+        precedent either way: it returns the already-resolved ``User`` row's
+        id and reads no claim at all.)
+
+        A recorder that must store the tenant in a UUID COLUMN takes
+        :attr:`tenant_id_optional`, which parses, because there the value has
+        to be a UUID or it cannot be stored.
+        """
+        raw = self.claims.get("tenant_id")
+        if not raw:
+            raise _device_credential_refusal(
+                "Device token missing tenant_id claim", "tenant_id_claim_missing"
+            )
+        return str(raw)
+
+    @property
+    def tenant_id_optional(self) -> UUID | None:
+        """The asserted tenant as a ``UUID``, or ``None`` when none is claimed.
+
+        For a caller that STORES the tenant in a UUID column, where the value
+        must parse or it cannot be recorded at all.
+
+        Deliberately asymmetric, and the asymmetry is the point:
+
+        * **missing** -> ``None``. Coord's ``Claims.tenant_id`` is an
+          ``Option<Uuid>`` and its own routes branch on the absence rather
+          than treating it as an error, so a token with no tenant is a real
+          population. A recorder files it as ``tenant_source = 'unknown'``.
+        * **malformed** -> **401**. A token carrying a tenant that is not a
+          UUID is unusable by a UUID column, and silently downgrading it to
+          ``unknown`` would file a real tenant's row in the unattributed
+          bucket — the one outcome ``tenant_source`` exists to prevent. The
+          two absences must not collapse onto each other.
+
+        Note this is STRICTER than :attr:`tenant_claim`, which is what
+        ``/devices/me`` returns: that route echoes whatever the token says and
+        stores nothing, so a non-UUID tenant is none of its business.
+        """
+        raw = self.claims.get("tenant_id")
+        if not raw:
+            return None
+        return self._parse_tenant(raw)
+
+    def _parse_tenant(self, raw: object) -> UUID:
+        try:
+            return UUID(str(raw))
+        except (TypeError, ValueError) as exc:
+            raise _device_credential_refusal(
+                "Device token tenant_id malformed", "tenant_id_claim_malformed"
+            ) from exc
 
 
 def _device_credential_refusal(message: str, discriminator: str) -> HTTPException:
@@ -300,13 +546,13 @@ async def _verify_device_jwt(token: str) -> tuple[dict, User]:
             error=str(exc),
             failure=type(exc).__name__,
         )
-        # Terminal caller, so this arm is a real wiring bug — see the same
-        # alarm in `devices_ws` for why it does not live in `verify_token`.
-        if isinstance(exc, CoordTokenForeignIssuerError):
+        # Terminal caller, so a coord kid here is a real wiring bug — see the
+        # same alarm in `devices_ws` for why it does not live in `verify_token`.
+        if isinstance(exc, CoordTokenForeignIssuerError) and exc.names_a_coord_key:
             logger.warning(
                 "coord_identity_mismatch",
                 coord_url=exc.coord_url,
-                token_kid=exc.token_kid,
+                presented_kid=exc.token_kid,
                 served_kids=exc.served_kids,
                 note=(
                     "caller presented a token minted by a different coord "
@@ -452,9 +698,9 @@ def _as_sign_in_refusal(exc: RefusalHTTPException) -> RefusalHTTPException:
         exc.status_code,
         RefusalCode.authentication_required,
         NextActionKind.sign_in,
-        # The device-facing sentence ("issued by a different coord") points at
-        # a deployment fault; for a browser caller it would contradict the
-        # sign-in. The discriminator keeps the diagnosis.
+        # The device-facing sentence ("not issued by the coord ...") is about a
+        # device token; for a browser caller it would contradict the sign-in.
+        # The discriminator keeps the diagnosis.
         "Your sign-in is no longer valid, or the bearer presented is not a "
         "credential this backend accepts; sign in again.",
         discriminator=refusal.discriminator,
@@ -491,15 +737,51 @@ async def _resolve_actor_principal(
       from an unreachable coord JWKS) — it never falls through to success.
     * Neither a Cognito user nor a bearer → 401. There is no anonymous path.
     """
+    principal, _device_ctx = await _resolve_actor_context(user, credentials)
+    return principal
+
+
+async def _resolve_actor_context(
+    user: User | None,
+    credentials: HTTPAuthorizationCredentials | None,
+) -> tuple[ActorPrincipal, DeviceTokenContext | None]:
+    """The same dual-auth decision tree, ALSO handing back the device claims.
+
+    :func:`_resolve_actor_principal` is expressed over this, so there is still
+    ONE implementation of the tree and the "same precedence, same failure
+    modes" property stays structural rather than a promise two copies keep.
+
+    The second element is the verified :class:`DeviceTokenContext` on the
+    device arm and ``None`` on the operator arm — ``None`` means "this caller
+    is not a device", never "the claims were unavailable".
+
+    **Why this exists rather than depending on
+    :func:`get_authenticated_device` alongside a dual-auth dependency.** That
+    dependency is built on ``_device_bearer_scheme = HTTPBearer(auto_error=True)``,
+    so it raises BEFORE the handler runs on any request with no bearer — which
+    is every browser request on a cookie. Adding it to a dual-auth route would
+    401 that route's entire operator arm. It is also the only way to read the
+    claims without verifying the JWT twice: a second dependency would re-run
+    :func:`_verify_device_jwt`, paying a second coord-JWKS check and a second
+    ``User`` select per request.
+
+    ``ActorPrincipal`` is deliberately NOT widened to carry the claims — it
+    stays the narrow "which arm authenticated" answer its own docstring
+    insists on, and the claims stay in :class:`DeviceTokenContext`, the door
+    built for claims.
+    """
     if user is not None:
-        return ActorPrincipal(user=user, kind="operator")
+        return ActorPrincipal(user=user, kind="operator"), None
 
     if credentials is not None:
         try:
-            _claims, device_user = await _verify_device_jwt(credentials.credentials)
+            claims, device_user = await _verify_device_jwt(credentials.credentials)
         except RefusalHTTPException as exc:
             raise _as_sign_in_refusal(exc) from exc
-        return ActorPrincipal(user=device_user, kind="device")
+        return (
+            ActorPrincipal(user=device_user, kind="device"),
+            DeviceTokenContext(claims=claims, user=device_user),
+        )
 
     raise refusal_error(
         status.HTTP_401_UNAUTHORIZED,
@@ -703,6 +985,9 @@ async def get_audit_actor_user_optional(
     bearer that fails device verification is not a principal, and neither is
     an unreachable coord JWKS. Both are honestly "we do not know who this is",
     and neither is a reason to fail a route this dependency does not gate.
+
+    A Cognito bearer whose signing keys could not be read never gets that far:
+    ``current_active_user_optional`` fails the request with a retryable 503.
     """
     try:
         principal = await _resolve_actor_principal(user, credentials)
@@ -759,3 +1044,25 @@ async def get_audit_actor_user(
     """
     principal = await _resolve_actor_principal(user, credentials)
     return principal.user
+
+
+async def get_audit_actor_context(
+    user: User | None = Depends(current_active_user_optional),
+    credentials: HTTPAuthorizationCredentials | None = Depends(_optional_bearer_scheme),
+) -> tuple[ActorPrincipal, DeviceTokenContext | None]:
+    """Resolve the acting principal AND, on the device arm, its verified claims.
+
+    The claims-carrying variant of :func:`get_audit_actor_principal`, with
+    IDENTICAL precedence and failure modes — both delegate to
+    :func:`_resolve_actor_context`.
+
+    For a dual-auth route that must record something the CREDENTIAL asserts
+    rather than something the person owns: the plan library records the coord
+    tenant its writer's device JWT declares, which is a different question
+    from ``organization_id`` (the person's personal organization, which
+    continues to be derived exactly as before and governs access).
+
+    The second element is ``None`` for an operator, which is the honest answer
+    — a browser session asserts no device tenant — and NOT a degraded read.
+    """
+    return await _resolve_actor_context(user, credentials)

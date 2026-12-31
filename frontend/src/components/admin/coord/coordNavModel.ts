@@ -105,6 +105,7 @@ import {
   SlidersHorizontal,
   SquareTerminal,
   Stethoscope,
+  Tags,
   Timer,
   UserCog,
   Waves,
@@ -132,6 +133,14 @@ export interface NavLeaf {
    * `operatorOnly`, which is `is_superuser` alone. See {@link navEntryVisibleTo}.
    */
   coordAdminOnly?: boolean;
+  /**
+   * Active on its own path only, never on `href + "/…"`. For the one leaf
+   * whose href PREFIXES another leaf's (`/admin/coord/overlord` and Session
+   * Flow's `/admin/coord/overlord/flow`): matched by prefix, both would light
+   * on the flow page. Every other leaf keeps prefix matching for its detail
+   * routes. See {@link isLeafActive}.
+   */
+  exactMatch?: boolean;
 }
 
 /** Who is looking at the menu. */
@@ -443,6 +452,24 @@ export const GROUPS: NavGroup[] = [
         label: "Session Flow",
         icon: Waves,
         testId: "coord-nav-overlord-flow",
+      },
+      {
+        // Beside Session Flow: the same overlord, read as its intervention
+        // ledger — the executed finishes awaiting a verdict, the escalation
+        // queue and every chain, each with a one-click class label (the
+        // `operator_page` label source). Plan
+        // `2026-10-01-overlord-session-supervisor-classifies-stops-and-absorbs-avoidable-escalations`,
+        // Phase 5. `coordAdminOnly` because both of its routes
+        // (`/admin/coord/overlord/interventions` and `…/labels`) are
+        // `require_coord_tenant_admin`. `exactMatch` because its href
+        // prefixes Session Flow's: matched by prefix, both would light on
+        // the flow page.
+        href: "/admin/coord/overlord",
+        label: "Overlord Ledger",
+        icon: Tags,
+        testId: "coord-nav-overlord-ledger",
+        coordAdminOnly: true,
+        exactMatch: true,
       },
       {
         // Sits beside Agents deliberately: Agents is the per-agent registry,
@@ -902,7 +929,8 @@ export const GROUPS: NavGroup[] = [
 ];
 
 export function isLeafActive(pathname: string, leaf: NavLeaf): boolean {
-  return pathname === leaf.href || pathname.startsWith(leaf.href + "/");
+  if (pathname === leaf.href) return true;
+  return leaf.exactMatch !== true && pathname.startsWith(leaf.href + "/");
 }
 
 /** Where the current page sits in the console: its group (null for a direct

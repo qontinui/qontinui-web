@@ -10,6 +10,7 @@ import {
   Scissors,
   Search,
   ImageIcon,
+  Images,
   Camera,
   Box,
   GitBranch,
@@ -48,6 +49,7 @@ import {
 import {
   OVERVIEW_ROOT,
   OVERVIEW_SECTIONS,
+  sectionHref,
 } from "@/components/overview/sections";
 
 // =============================================================================
@@ -78,9 +80,11 @@ function coordLeafItem(leaf: NavLeaf, group?: string): NavItem {
     route: leaf.href,
     color: COORD_COLOR,
     // Console pages have detail routes (`/admin/coord/work-units/<slug>`)
-    // that should keep their section highlighted. No two console hrefs prefix
-    // one another, so this cannot double-highlight.
-    matchPrefix: true,
+    // that should keep their section highlighted. The one href that prefixes
+    // another (`/admin/coord/overlord`, before Session Flow's
+    // `/admin/coord/overlord/flow`) is an `exactMatch` leaf, matched on its
+    // own path only, so this cannot double-highlight.
+    matchPrefix: leaf.exactMatch !== true,
     adminOnly: leaf.operatorOnly,
     coordAdminOnly: leaf.coordAdminOnly,
     group,
@@ -133,11 +137,11 @@ export const devNavItems: NavItem[] = [
       label: section.label,
       description: section.description,
       icon: React.createElement(section.icon, { className: "size-5" }),
-      route: section.route,
+      route: sectionHref(section, OVERVIEW_ROOT),
       color: OVERVIEW_COLOR,
       // Summary's route prefixes every sibling's, so only the others keep
       // their highlight on detail routes.
-      matchPrefix: section.route !== OVERVIEW_ROOT,
+      matchPrefix: section.route !== "",
       group: OVERVIEW_GROUP,
     })
   ),
@@ -292,6 +296,18 @@ export const devNavItems: NavItem[] = [
     route: "/scheduled-runs",
     color: "#0EA5E9",
     group: "Automation",
+  },
+
+  // The design reference library's intake (Add and Jobs). A product route for
+  // every tenant, so it is visible to all authenticated users.
+  {
+    id: "design-refs",
+    label: "Design References",
+    description: "Add web pages to the design library and follow captures",
+    icon: React.createElement(Images, { className: "size-5" }),
+    route: "/design-refs",
+    color: "#F59E0B",
+    group: "Tools",
   },
 
   // Model Cost Comparison — static, admin-maintained dataset (refreshed via

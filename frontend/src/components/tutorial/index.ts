@@ -6,9 +6,6 @@
  */
 
 // Main Components
-export { TutorialDialog } from "./tutorial-dialog";
-export { TutorialSidebar } from "./tutorial-sidebar";
-export { StepRenderer } from "./step-renderer";
 export {
   AnnotatedImage,
   type Annotation,
@@ -21,7 +18,6 @@ export { TryItButton, type TryItButtonProps } from "./try-it-button";
 
 // Contextual Tutorial Components (Enhanced)
 export {
-  ContextualTutorial,
   ContextualTutorialEnhanced,
   SpotlightOverlay,
   TutorialTooltip,
@@ -29,7 +25,6 @@ export {
   TutorialPanel,
   ValidationFeedback,
   ProgressIndicator,
-  type ContextualTutorialProps,
   type ContextualTutorialEnhancedProps,
   type SpotlightOverlayProps,
   type TutorialTooltipProps,
@@ -39,14 +34,6 @@ export {
   type ValidationStatus,
   type ProgressIndicatorProps,
 } from "./contextual";
-
-// Tutorial Cards and Menus
-export { TutorialCard, type TutorialCardProps } from "./TutorialCard";
-export {
-  PageTutorialMenu,
-  type PageTutorialMenuProps,
-} from "./PageTutorialMenu";
-export { TutorialMenuButton } from "./TutorialMenuButton";
 
 // Tutorial Data Registry
 export {
@@ -83,25 +70,3 @@ export type {
 
 // Store hook (for external use)
 export { useTutorialStore } from "@/stores/tutorial-store";
-
-/**
- * Quick Start Example:
- *
- * ```tsx
- * import { TutorialDialog, useTutorialStore } from '@/components/tutorial';
- * import { civ6EarlyGameTutorial } from '@/data/tutorials';
- *
- * function MyComponent() {
- *   const openTutorial = useTutorialStore((s) => s.openTutorial);
- *
- *   return (
- *     <>
- *       <button onClick={() => openTutorial(civ6EarlyGameTutorial, 'standalone')}>
- *         Start Tutorial
- *       </button>
- *       <TutorialDialog />
- *     </>
- *   );
- * }
- * ```
- */

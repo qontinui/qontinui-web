@@ -54,6 +54,12 @@ vi.mock("@/components/operations/ConnectedOrgs", async () => {
     },
   };
 });
+// The held-elsewhere card reads coord's census on its own; it is driven in
+// its own suite (`HeldElsewhereRepos.test.tsx`).
+vi.mock("@/components/operations/HeldElsewhereRepos", () => ({
+  HeldElsewhereRepos: () => null,
+}));
+
 vi.mock("@/components/operations/RepoTenantBindings", () => ({
   RepoTenantBindings: ({ onChanged }: { onChanged?: () => void }) => (
     <button data-testid="mock-bindings-changed" onClick={() => onChanged?.()}>

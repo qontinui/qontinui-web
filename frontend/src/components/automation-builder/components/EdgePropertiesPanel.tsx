@@ -5,7 +5,7 @@
  * Allows setting labels, conditions, weights, and descriptions for edges.
  */
 
-import React, { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { X, Zap, Tag, Scale, FileText, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

@@ -32,9 +32,11 @@ import {
 import type {
   DeviceStatus,
   DeviceVolumes,
+  InodeGrade,
   MachineVolumes,
   VolumeReading,
 } from "./types";
+import { isSmallDisk, isTempVolume, volumeByteSeverity } from "./volumeGrade";
 
 /**
  * What the last `GET /operations/fleet/volumes` produced.
@@ -72,11 +74,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+const numberOrNull = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+
+const stringOrNull = (value: unknown): string | null =>
+  typeof value === "string" && value.length > 0 ? value : null;
+
+/** Coord's inode grade; anything else, absence included, is `"unknown"`. */
+function toInodeGrade(value: unknown): InodeGrade {
+  return value === "ok" || value === "warn" || value === "breach"
+    ? value
+    : "unknown";
+}
+
 /**
  * Coerce one wire row into a {@link VolumeReading}, or `null` when it carries
  * no usable volume identity.
  *
- * Non-numeric byte counts survive as `NaN` on purpose — see the module note.
+ * Non-numeric byte counts survive as `NaN` on purpose — see the module note. So
+ * does a row whose total is `0`: that is how coord serves a mount whose bytes
+ * nobody could read, and `0 B free` would be a fabricated full disk.
  */
 export function toVolumeReading(raw: unknown): VolumeReading | null {
   if (!isRecord(raw)) return null;
@@ -85,11 +102,22 @@ export function toVolumeReading(raw: unknown): VolumeReading | null {
   const total = raw.total_bytes;
   const free = raw.free_bytes;
   const observed = raw.observed_at;
+  const unread = typeof total === "number" && total <= 0;
   return {
     volume,
-    total_bytes: typeof total === "number" ? total : Number.NaN,
-    free_bytes: typeof free === "number" ? free : Number.NaN,
+    total_bytes: typeof total === "number" && !unread ? total : Number.NaN,
+    free_bytes: typeof free === "number" && !unread ? free : Number.NaN,
     observed_at: typeof observed === "string" ? observed : null,
+    purpose: stringOrNull(raw.purpose),
+    projected_danger:
+      typeof raw.projected_danger === "boolean" ? raw.projected_danger : null,
+    danger_bar: stringOrNull(raw.danger_bar),
+    read_only: typeof raw.read_only === "boolean" ? raw.read_only : null,
+    inode_grade: toInodeGrade(raw.inode_grade),
+    inodes_total: numberOrNull(raw.inodes_total),
+    inodes_free: numberOrNull(raw.inodes_free),
+    inodes_pct_used: numberOrNull(raw.inodes_pct_used),
+    inodes_unknown_reason: stringOrNull(raw.inodes_unknown_reason),
   };
 }
 
@@ -492,19 +520,34 @@ export function resolveMachineVolumes(
 /**
  * The TIGHTEST volume anywhere in the fetched fleet — the number that actually
  * predicts the next "0 bytes free" incident. `null` when the read did not
- * answer or no device has reported, which the caller renders as `unknown`
- * (never `0 B`, never green).
+ * answer, or when it reported no writable disk whose space could be graded. The
+ * caller words those cases differently (never `0 B`, never green).
+ *
+ * Temp mounts are left out: a small one would win on size alone, and coord's
+ * own `s12` alert reports one that fills up. So are read-only volumes: nothing
+ * can write to one, so its free bytes (often 0 on a mounted image) predict no
+ * incident. A small disk that coord does not call in danger is named only when
+ * there is no larger disk to name, because it too would win on size alone.
  */
 export function tightestVolume(fetched: VolumesFetch): VolumeReading | null {
   if (fetched.state !== "ok") return null;
   let worst: VolumeReading | null = null;
+  let healthySmall: VolumeReading | null = null;
+  const tighter = (v: VolumeReading, than: VolumeReading | null) =>
+    than === null || v.free_bytes < than.free_bytes ? v : than;
   for (const entry of fetched.byDevice.values()) {
     for (const v of entry.volumes) {
-      if (!Number.isFinite(v.free_bytes)) continue;
-      if (worst === null || v.free_bytes < worst.free_bytes) worst = v;
+      if (isTempVolume(v) || v.read_only === true) continue;
+      const severity = volumeByteSeverity(v);
+      if (severity === null) continue;
+      if (isSmallDisk(v) && severity === "ok") {
+        healthySmall = tighter(v, healthySmall);
+      } else {
+        worst = tighter(v, worst);
+      }
     }
   }
-  return worst;
+  return worst ?? healthySmall;
 }
 
 // ---------------------------------------------------------------------------
@@ -638,4 +681,12 @@ export function resolveDeviceVolumes(
     };
   }
   return { state: "never_reported", deviceId: requestedDeviceId };
+}
+
+/** Whether the read answered with at least one volume, readable or not. */
+export function anyVolumeReported(fetched: VolumesFetch): boolean {
+  return (
+    fetched.state === "ok" &&
+    [...fetched.byDevice.values()].some((d) => d.volumes.length > 0)
+  );
 }

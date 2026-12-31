@@ -30,8 +30,14 @@ import {
   readingAgeMs,
   relativeTime,
   VOLUME_STALE_AFTER_MS,
-  volumeSeverity,
 } from "./utils";
+import {
+  gradeVolume,
+  isTempVolume,
+  severityBarClass,
+  severityTextClass,
+} from "./volumeGrade";
+import { VolumeInodeLine } from "./VolumeInodeLine";
 import { StatusBadge } from "@/components/console";
 import {
   MachineName,
@@ -249,6 +255,9 @@ function HealthDot({
  *   a STALE marker so it is never mistaken for current.
  * - **A number that could not be computed says so.** An unusable `total_bytes`
  *   produces "unknown", not a 0 % bar.
+ * - **The bar takes the worse of the byte and inode grades**, and the line under
+ *   it names which one is low: a mount with no inodes left cannot hold a new
+ *   file however many bytes are free.
  *
  * In presentation mode a volume is named by its position on the machine
  * ("Volume 2"), never by its mount: a mount point or a volume label is a path
@@ -271,24 +280,10 @@ function VolumeRows({ volumes }: { volumes: VolumeReading[] }) {
         // severity — `volumeSeverity` returns `null` for it rather than
         // banding it green, which is precisely the fabricated-healthy render
         // this feature exists to remove. It renders muted instead.
-        const severity = volumeSeverity(v.free_bytes);
-
-        const barColor =
-          severity === "critical"
-            ? "bg-red-500"
-            : severity === "warn"
-              ? "bg-amber-500"
-              : severity === "ok"
-                ? "bg-green-500"
-                : "bg-muted-foreground/40";
-        const textColor =
-          severity === "critical"
-            ? "text-red-500"
-            : severity === "warn"
-              ? "text-amber-600 dark:text-amber-500"
-              : severity === "ok"
-                ? "text-foreground"
-                : "text-muted-foreground";
+        const grade = gradeVolume(v);
+        const barColor = severityBarClass(grade.worst);
+        // The byte figures keep the byte colour, so "95% free" is not red.
+        const textColor = severityTextClass(grade.bytes);
 
         // The volume name alone is NOT guaranteed unique: the tolerant flat
         // parse groups by device, so a payload carrying the same volume twice
@@ -298,9 +293,22 @@ function VolumeRows({ volumes }: { volumes: VolumeReading[] }) {
           <div
             key={`${i}-${v.volume}`}
             data-operations-volume={presenting ? undefined : v.volume}
+            data-volume-severity={grade.worst ?? "unknown"}
           >
             <div className="flex items-baseline justify-between gap-2">
-              <span className="font-mono text-sm font-medium">{name}</span>
+              <span className="font-mono text-sm font-medium">
+                {name}{" "}
+                {isTempVolume(v) && (
+                  <span className="ml-1 font-sans text-[11px] font-normal text-muted-foreground">
+                    temp
+                  </span>
+                )}{" "}
+                {v.read_only === true && (
+                  <span className="ml-1 font-sans text-[11px] font-normal text-muted-foreground">
+                    read-only
+                  </span>
+                )}
+              </span>
               <span className={`text-sm font-semibold ${textColor}`}>
                 {formatBytes(v.free_bytes)} free
                 <span className="text-muted-foreground font-normal">
@@ -319,7 +327,9 @@ function VolumeRows({ volumes }: { volumes: VolumeReading[] }) {
                 aria-label={`${name}: ${pct}% free`}
               >
                 <div
-                  className={`h-full ${barColor}`}
+                  // The width is bytes used, near zero on a mount that is out
+                  // of inodes; a low volume always shows some of its colour.
+                  className={`h-full ${barColor} ${grade.lowOn ? "min-w-2" : ""}`}
                   style={{ width: `${Math.min(100, Math.max(0, 100 - pct))}%` }}
                 />
               </div>
@@ -348,6 +358,11 @@ function VolumeRows({ volumes }: { volumes: VolumeReading[] }) {
                   : "measurement time unknown"}
               </span>
             </div>
+            <VolumeInodeLine
+              volume={v}
+              grade={grade}
+              withReason={!presenting}
+            />
           </div>
         );
       })}

@@ -1,4 +1,3 @@
-import React from "react";
 import { Input } from "@/components/ui/input";
 import { Info } from "lucide-react";
 import type {
@@ -14,6 +13,13 @@ import {
 import { CustomSettingItem } from "./CustomSettingItem";
 import type { SettingRenderProps } from "./types";
 
+/** The settings config names fields in snake_case. A workflow has them in camelCase. */
+function fieldOf(def: SettingDef): string {
+  return def.key.replace(/_([a-z])/g, (_, letter: string) =>
+    letter.toUpperCase()
+  );
+}
+
 function BooleanSetting({
   def,
   workflow,
@@ -21,7 +27,7 @@ function BooleanSetting({
 }: SettingRenderProps & { def: BooleanSettingDef }) {
   const displayValue = getBooleanDisplayValue(
     def,
-    (workflow as never)[def.key]
+    (workflow as never)[fieldOf(def)]
   );
   return (
     <label
@@ -34,7 +40,7 @@ function BooleanSetting({
         checked={displayValue}
         onChange={(e) =>
           updateWorkflow({
-            [def.key]: toBooleanStoredValue(def, e.target.checked),
+            [fieldOf(def)]: toBooleanStoredValue(def, e.target.checked),
           })
         }
       />
@@ -68,17 +74,17 @@ function NumberSetting({
         id={`sp-${def.key}`}
         type="number"
         className="bg-zinc-800 border-zinc-700 text-zinc-200 text-sm"
-        placeholder={def.placeholder}
+        placeholder={
+          def.placeholder ??
+          (def.key === "max_iterations" ? "No limit" : undefined)
+        }
         min={def.min}
         max={def.max}
-        value={(workflow as never)[def.key] ?? ""}
+        value={(workflow as never)[fieldOf(def)] ?? ""}
         onChange={(e) =>
           updateWorkflow({
-            [def.key]: e.target.value
-              ? parseInt(e.target.value)
-              : def.key === "timeoutSeconds"
-                ? null
-                : undefined,
+            // null, not undefined, which JSON drops: the old value would stay
+            [fieldOf(def)]: e.target.value ? parseInt(e.target.value) : null,
           })
         }
       />
@@ -106,11 +112,13 @@ function SelectSetting({
       <select
         id={`sp-${def.key}`}
         className={selectClass}
-        value={((workflow as never)[def.key] as string) ?? def.defaultValue}
+        value={
+          ((workflow as never)[fieldOf(def)] as string) ?? def.defaultValue
+        }
         onChange={(e) =>
           updateWorkflow({
-            [def.key]: e.target.value || undefined,
-            ...(def.key === "provider" ? { model: undefined } : {}),
+            [fieldOf(def)]: e.target.value || null,
+            ...(def.key === "provider" ? { model: null } : {}),
           })
         }
       >

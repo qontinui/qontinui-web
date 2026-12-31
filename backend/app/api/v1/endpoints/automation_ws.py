@@ -14,12 +14,14 @@ import structlog
 from fastapi import APIRouter, WebSocket, status
 from sqlalchemy import select
 
-from app.api.deps import get_current_user_from_ws
+from app.api.deps import accept_ws, get_current_user_from_ws, resolve_ws_bearer
 from app.config.redis_config import get_redis
+from app.core.config import settings
 from app.db.session import AsyncSessionLocal
 from app.middleware.rate_limit import peer_ip
 from app.models.automation_session import AutomationSession
 from app.services.websocket_manager import get_websocket_manager
+from app.websockets.auth_failure import classify_ws_auth_failure
 from app.websockets.rate_limiter import RateLimiter
 from app.websockets.safe_send import (
     BENIGN_SEND_EXCEPTIONS,
@@ -40,7 +42,6 @@ def make_timestamp() -> str:
 async def websocket_monitor_endpoint(
     websocket: WebSocket,
     session_id: str,
-    token: str | None = None,
 ) -> None:
     """WebSocket endpoint for monitoring automation sessions in real-time.
 
@@ -49,10 +50,10 @@ async def websocket_monitor_endpoint(
     clients receive them through Redis channels.
 
     Connection URL:
-        ws://localhost:8000/api/v1/ws/automation/monitor/{session_id}?token=<jwt>
+        ws://localhost:8000/api/v1/ws/automation/monitor/{session_id}
 
-    Query Parameters:
-        token: JWT access token for authentication
+    Auth: :func:`app.api.deps.resolve_ws_bearer` (header, ``qontinui.bearer``
+    subprotocol, the legacy ``?token=``, then the ``access_token`` cookie).
 
     Path Parameters:
         session_id: Automation session ID to monitor
@@ -101,7 +102,18 @@ async def websocket_monitor_endpoint(
         )
         return
 
-    await websocket.accept()
+    # Session events only arrive over Redis; without it the listener would retry
+    # for as long as the page is open.
+    if not settings.REDIS_ENABLED:
+        await safe_close(
+            websocket,
+            status.WS_1008_POLICY_VIOLATION,
+            reason="Automation monitor requires Redis.",
+        )
+        return
+
+    auth_token, carrier = resolve_ws_bearer(websocket, allow_cookie=True)
+    await accept_ws(websocket)
 
     logger.info(
         "automation_monitor_ws_connection_attempt",
@@ -115,10 +127,8 @@ async def websocket_monitor_endpoint(
 
     try:
         # Authenticate user
-        auth_token = token or websocket.cookies.get("access_token")
-
         if auth_token:
-            logger.info("automation_monitor_ws_using_cookie_auth")
+            logger.info("automation_monitor_ws_token_resolved", carrier=carrier)
 
         if not auth_token:
             logger.error(
@@ -137,6 +147,15 @@ async def websocket_monitor_endpoint(
         try:
             user = await get_current_user_from_ws(auth_token)
         except Exception as e:
+            if failure := classify_ws_auth_failure(e):
+                logger.error("automation_monitor_ws_auth_failed", **failure.log_fields)
+                await reject(
+                    websocket,
+                    failure.message,
+                    failure.code,
+                    reason=failure.reason,
+                )
+                return
             logger.error("automation_monitor_ws_auth_failed", error=str(e))
             await reject(websocket, "Authentication failed")
             return

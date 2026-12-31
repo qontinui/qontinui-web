@@ -5,8 +5,8 @@
  * Plan `2026-08-26-sessions-console-consolidation.md` §1 + Phase 2. The
  * assertion that matters most is the negative one: **no state below may render
  * `0`, `false`, "closed" or "no transcript"** for something nobody
- * established. A closed session's warm rows are garbage-collected 7 days after
- * it ends, so an empty warm tier is evidence of nothing at all.
+ * established. A closed session's warm rows are garbage-collected within 7 days
+ * of its end, so an empty warm tier is evidence of nothing at all.
  */
 
 import { describe, expect, it, vi } from "vitest";
@@ -118,6 +118,12 @@ describe("the per-row indicator — warm / cold / – (Phase 2)", () => {
     expect(liveTranscriptIndicator({ state: "present", tier: "cold" })).toMatchObject(
       { label: "cold", unknown: false }
     );
+  });
+
+  it("says how long the warm rows last", () => {
+    expect(
+      liveTranscriptIndicator({ state: "present", tier: "warm" }).title
+    ).toContain("at most about 7 days after the session closes");
   });
 
   it.each<[string, LiveTranscript]>([

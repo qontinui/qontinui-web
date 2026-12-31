@@ -291,7 +291,7 @@ curl http://localhost:8000/api/v1/admin/audit-logs/?limit=1 \
 ### Missing IP Address
 - Ensure `request` parameter is passed
 - Check proxy headers are configured correctly
-- IP extraction handles X-Forwarded-For and X-Real-IP
+- The IP address is the one the rate limiter derives (`app.middleware.rate_limit.peer_address`), never an `X-Forwarded-For` or `X-Real-IP` value the caller chose
 
 ### Missing Correlation ID
 - Passes automatically if client sends X-Request-ID header

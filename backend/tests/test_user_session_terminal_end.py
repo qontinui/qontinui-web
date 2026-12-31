@@ -17,9 +17,11 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException
 from starlette.websockets import WebSocketDisconnect, WebSocketState
 
 from app.api.v1.endpoints import devices_ws, runner_terminal_ws
+from app.services.cognito_jwks import CognitoJWKSUnavailableError
 from app.services.runner import user_session_end
 from app.services.runner.remote_relay.protocol import INPUT_FORWARD_RELAY_OWNED_KEYS
 
@@ -36,6 +38,7 @@ class _WS:
     def __init__(self, incoming: list[dict[str, Any]], cookies: dict | None = None):
         self._incoming = list(incoming)
         self.cookies = cookies or {}
+        self.query_params: dict[str, str] = {}
         self.sent: list[dict[str, Any]] = []
         self.closed: tuple[int | None, str | None] | None = None
         self.application_state = WebSocketState.CONNECTED
@@ -79,7 +82,9 @@ def _patch(
 
     async def _user(_tok: str) -> Any:
         if auth == "fail":
-            raise ValueError("bad token")
+            raise HTTPException(401, "Invalid or expired token")
+        if auth == "unavailable":
+            raise HTTPException(503, "Authentication temporarily unavailable")
         return SimpleNamespace(id=uuid4())
 
     class _Session:
@@ -107,8 +112,10 @@ def _patch(
 
 
 async def _run(ws: _WS, runner_id: Any = None) -> None:
+    if "access_token" not in ws.cookies:
+        ws.query_params = {"token": "tok"}
     await runner_terminal_ws.websocket_runner_terminal_endpoint(
-        ws, runner_id or uuid4(), token=None if "access_token" in ws.cookies else "tok"
+        ws, runner_id or uuid4()
     )
 
 
@@ -234,27 +241,57 @@ def test_origin_is_relay_owned_on_source_input_forwards():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "kwargs,code",
+    "kwargs,code,close_code",
     [
-        ({"owned": True, "no_token": True}, "authentication_required"),
-        ({"owned": True, "auth": "fail"}, "authentication_failed"),
-        ({"owned": False}, "runner_not_owned"),
+        ({"owned": True, "no_token": True}, "authentication_required", 1008),
+        ({"owned": True, "auth": "fail"}, "authentication_failed", 1008),
+        ({"owned": True, "auth": "unavailable"}, "authentication_unavailable", 1013),
+        ({"owned": False}, "runner_not_owned", 1008),
     ],
 )
 async def test_connect_rejections_carry_typed_code_in_close_and_error_frame(
-    monkeypatch, kwargs, code
+    monkeypatch, kwargs, code, close_code
 ):
     assert code in FIXTURE["connect_rejection_codes"]
     no_token = kwargs.pop("no_token", False)
     _patch(monkeypatch, **kwargs)
     ws = _WS([])
-    await runner_terminal_ws.websocket_runner_terminal_endpoint(
-        ws, uuid4(), token=None if no_token else "tok"
-    )
+    if not no_token:
+        ws.query_params = {"token": "tok"}
+    await runner_terminal_ws.websocket_runner_terminal_endpoint(ws, uuid4())
     assert ws.closed is not None
+    assert ws.closed[0] == close_code
     assert ws.closed[1].startswith(f"{code}: ")
     assert len(ws.closed[1].encode()) <= 123
     assert ws.sent[0]["code"] == code
+
+
+@pytest.mark.asyncio
+async def test_a_cognito_outage_reaches_the_client_as_a_temporary_failure(monkeypatch):
+    """The whole path: only the Cognito client and the session are stubbed."""
+
+    class _Session:
+        async def __aenter__(self) -> _Session:
+            return self
+
+        async def __aexit__(self, *_: Any) -> None:
+            return None
+
+    cognito = SimpleNamespace(
+        configured=True,
+        jwks_url="https://cognito.invalid/jwks.json",
+        verify_token=AsyncMock(side_effect=CognitoJWKSUnavailableError("timeout")),
+    )
+    monkeypatch.setattr("app.services.cognito_jwks.cognito_jwks_client", cognito)
+    monkeypatch.setattr("app.db.session.AsyncSessionLocal", _Session)
+    ws = _WS([])
+    ws.query_params = {"token": "tok"}
+    await runner_terminal_ws.websocket_runner_terminal_endpoint(ws, uuid4())
+    cognito.verify_token.assert_awaited_once_with("tok")
+    assert ws.closed == (
+        1013,
+        "authentication_unavailable: Temporary server failure, please try again",
+    )
 
 
 @pytest.fixture(autouse=True)

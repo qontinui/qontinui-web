@@ -112,7 +112,7 @@ describe("CreateOrganizationDialogSlot", () => {
 
     // The host tree is intact and the boundary rendered nothing visible —
     // in particular NOT the full-page "Something went wrong" card, which is
-    // what a falsy `fallback` would have produced.
+    // what a boundary without a `fallback` would have produced.
     expect(screen.getByTestId("host-sibling")).toBeInTheDocument();
     expect(screen.queryByText("Something went wrong")).not.toBeInTheDocument();
 

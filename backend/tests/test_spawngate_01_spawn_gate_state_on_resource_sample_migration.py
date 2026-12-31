@@ -25,12 +25,12 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
-    admin_database_url,
+    admin_url_or_skip,
     alter_statement,
     backend_root,
-    can_connect,
     column_comment,
     column_info,
+    constraint_state,
     drop_statements,
     ephemeral_database,
     forbidden_add_clauses,
@@ -142,26 +142,10 @@ def test_every_op_execute_takes_a_static_string_literal() -> None:
         assert isinstance(call.args[0].value, str)
 
 
-def _admin_url_or_skip() -> str:
-    url = admin_database_url()
-    if not can_connect(url):
-        pytest.skip(
-            f"no reachable Postgres at {url}; set QONTINUI_TEST_PG or QONTINUI_TEST_PG_DSN"
-        )
-    return url
-
-
-def _constraint_rows(engine: Engine) -> list[tuple[str, bool]]:
-    """``(contype, convalidated)`` for the spawn-gate CHECK, from the catalogue."""
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                "SELECT contype::text, convalidated FROM pg_constraint "
-                "WHERE conname = :name"
-            ),
-            {"name": _CONSTRAINT},
-        ).all()
-    return [(r[0], r[1]) for r in rows]
+def _spawn_gate_check(engine: Engine) -> tuple[str, bool] | None:
+    """``(contype, convalidated)`` for the spawn-gate CHECK, or ``None`` when absent."""
+    state = constraint_state(engine, _TABLE, _CONSTRAINT)
+    return None if state is None else (state.kind, state.validated)
 
 
 _INSERT = (
@@ -172,7 +156,7 @@ _INSERT = (
 
 
 def test_live_walk_checks_types_check_and_up_down_up() -> None:
-    admin_url = _admin_url_or_skip()
+    admin_url = admin_url_or_skip()
     with ephemeral_database(admin_url, "spawngate01") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         for name, _, pg_type in _EXPECTED:
@@ -189,7 +173,7 @@ def test_live_walk_checks_types_check_and_up_down_up() -> None:
             with engine.begin() as conn:
                 conn.execute(text(_INSERT), {"state": "paused"})
 
-        assert _constraint_rows(engine) == [("c", False)]
+        assert _spawn_gate_check(engine) == ("c", False)
 
         # The documented caveat: after a stamp back to the parent, re-running
         # the revision fails on the existing constraint (the bare add is
@@ -199,13 +183,13 @@ def test_live_walk_checks_types_check_and_up_down_up() -> None:
         run_alembic(
             backend_root(), db_url, "upgrade", _REVISION_ID, expect_success=False
         )
-        assert _constraint_rows(engine) == [("c", False)]
+        assert _spawn_gate_check(engine) == ("c", False)
         run_alembic(backend_root(), db_url, "stamp", _REVISION_ID)
 
         run_alembic(backend_root(), db_url, "downgrade", _PARENT_REVISION_ID)
         for name, _, _ in _EXPECTED:
             assert column_info(engine, _TABLE, name) is None
-        assert _constraint_rows(engine) == []
+        assert _spawn_gate_check(engine) is None
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
         for name, _, _ in _EXPECTED:
             assert column_info(engine, _TABLE, name) is not None

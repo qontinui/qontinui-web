@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import type { TemplateCategory } from "../../../services/workflow-templates";
 import type { SaveTemplateDialogProps } from "../TemplateBrowser.types";
 

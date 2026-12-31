@@ -104,7 +104,9 @@ vi.mock("next/navigation", () => ({
 }));
 
 // Gate actions: one button per row that reports an action, so the page's
-// after-action re-read is driven without the real dialogs and network.
+// after-action re-read is driven without the real dialogs and network. Each
+// render is counted: one per row each time the table is redrawn.
+const rowDrawn = vi.fn();
 vi.mock("./_components/GateActions", () => ({
   GateActions: ({
     gate,
@@ -112,11 +114,14 @@ vi.mock("./_components/GateActions", () => ({
   }: {
     gate: { gate_id: string };
     onActed: () => void;
-  }) => (
-    <button data-testid={`act-${gate.gate_id}`} onClick={() => onActed()}>
-      act
-    </button>
-  ),
+  }) => {
+    rowDrawn();
+    return (
+      <button data-testid={`act-${gate.gate_id}`} onClick={() => onActed()}>
+        act
+      </button>
+    );
+  },
 }));
 vi.mock("../_shared/useClearanceRuleSet", () => ({
   useClearanceRuleSet: () => null,
@@ -124,6 +129,11 @@ vi.mock("../_shared/useClearanceRuleSet", () => ({
 vi.mock("./_components/RolloutPanel", () => ({ RolloutPanel: () => null }));
 
 import CoordGatesPage from "./page";
+import { testTimeouts } from "@/test/ciTimeouts";
+
+const LIMITS = testTimeouts(process.env);
+/** A capped walk reads 2001 rows: ten seconds locally, CI's own bound there. */
+const WALK_WAIT_MS = Math.max(10_000, LIMITS.asyncUtilMs);
 
 // ---- Fixtures --------------------------------------------------------------
 
@@ -2234,25 +2244,33 @@ describe("review round 8: confirmed rows, unknown counts, chip views, outages, s
     );
   });
 
-  it("49b: a capped Needs-operator walk names how much it searched", async () => {
-    // Break: drop the walkCapped wording (or the arm).
-    const many = Array.from({ length: 2001 }, (_, i) => approval(i + 1));
-    useServer(many);
-    searchParams = new URLSearchParams("view=needs-operator");
-    render(<CoordGatesPage />);
-    await screen.findByTestId("gates-walk-capped", {}, { timeout: 10_000 });
-    fireEvent.change(screen.getByTestId("gates-search"), {
-      target: { value: "no approval says this" },
-    });
-    const row = await screen.findByTestId(
-      "gates-empty-incomplete-walk",
-      {},
-      { timeout: 10_000 }
-    );
-    expect(row.textContent).toMatch(
-      /Only the newest 2000 of 2001 approvals are loaded, so an older approval may match/
-    );
-  }, 30_000);
+  it(
+    "49b: a capped Needs-operator walk names how much it searched",
+    async () => {
+      // Break: drop the walkCapped wording (or the arm).
+      const many = Array.from({ length: 2001 }, (_, i) => approval(i + 1));
+      useServer(many);
+      searchParams = new URLSearchParams("view=needs-operator");
+      render(<CoordGatesPage />);
+      await screen.findByTestId(
+        "gates-walk-capped",
+        {},
+        { timeout: WALK_WAIT_MS }
+      );
+      fireEvent.change(screen.getByTestId("gates-search"), {
+        target: { value: "no approval says this" },
+      });
+      const row = await screen.findByTestId(
+        "gates-empty-incomplete-walk",
+        {},
+        { timeout: WALK_WAIT_MS }
+      );
+      expect(row.textContent).toMatch(
+        /Only the newest 2000 of 2001 approvals are loaded, so an older approval may match/
+      );
+    },
+    Math.max(30_000, LIMITS.testMs)
+  );
 
   it("47: under skew an id search the server could not look up says so, never 'no match'", async () => {
     // Break: render nothing for an unsupported by-id reading, or leave the
@@ -2480,6 +2498,30 @@ describe("review round 10: actions during reads, skew scope, Refresh focus, leav
     });
     await waitFor(() => expect(rowIds()).toHaveLength(400));
     expect(rowTitled("The target").textContent).toMatch(/Cleared/i);
+  });
+
+  it("52a: the 1 s label clock never redraws the rows; the 30 s one does", async () => {
+    // Break: hold the 1 s clock in the page. Every tick then redraws every
+    // row, and once a redraw takes over a second an async act() here never
+    // drains: 25d, 25g and 52 time out on a loaded runner.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    useServer([gate(1), gate(2)]);
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(2));
+    const label = () => screen.getByTestId("gates-updated-ago").textContent;
+    await act(async () => {
+      vi.advanceTimersByTime(1_000);
+    });
+    rowDrawn.mockClear();
+    await act(async () => {
+      vi.advanceTimersByTime(9_000);
+    });
+    expect(label()).toMatch(/^updated 1\ds ago$/);
+    expect(rowDrawn).not.toHaveBeenCalled();
+    await act(async () => {
+      vi.advanceTimersByTime(21_000);
+    });
+    expect(rowDrawn).toHaveBeenCalled();
   });
 
   it("52b: a row confirmed while a Needs-operator walk reads a later page keeps its new verdict", async () => {
