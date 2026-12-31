@@ -1,7 +1,8 @@
 /** The graph of the states a run went through, from its steps. */
 
 import { render, screen } from "@testing-library/react";
-import { expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { TransitionResult } from "@/services/testing-service";
 
@@ -113,4 +114,92 @@ it.each([
   const { container } = show(steps);
 
   expect(container).toBeEmptyDOMElement();
+});
+
+describe("the box of the graph", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const NAMES = ["Log in", "Start page", "Orders", "Order", "Lines", "Printed"];
+  const showIn = (width: number, names = NAMES) => {
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(width);
+    return show(names.slice(1).map((to, index) => step(names[index]!, to)));
+  };
+  const numbers = (text: string) =>
+    [...text.matchAll(/-?[\d.]+/g)].map(([number]) => Number(number));
+
+  /** The height of the box, the zoom, and the sides of the states in it. */
+  function measure(container: HTMLElement) {
+    const flow = container.querySelector(".react-flow")!;
+    const [left, top, zoom] = numbers(
+      container.querySelector<HTMLElement>(".react-flow__viewport")!.style
+        .transform
+    ) as [number, number, number];
+    const sides = Array.from(
+      container.querySelectorAll<HTMLElement>(".react-flow__node"),
+      ({ style }) => {
+        const [x, y] = numbers(style.transform) as [number, number];
+        return {
+          left: left + x * zoom,
+          top: top + y * zoom,
+          right: left + (x + parseFloat(style.width)) * zoom,
+          bottom: top + (y + parseFloat(style.height)) * zoom,
+        };
+      }
+    );
+    return {
+      height: parseFloat(flow.parentElement!.style.height),
+      zoom,
+      sides,
+    };
+  }
+
+  it.each([
+    ["a small screen", 926, NAMES],
+    ["a large screen", 2206, NAMES],
+    ["a small screen, with 15 states", 926, [..."ABCDEFGHIJKLMNO"]],
+  ])("holds every state on %s", (_which, width, names) => {
+    const { height, sides } = measure(showIn(width, names).container);
+
+    expect(sides).toHaveLength(names.length);
+    expect(Math.min(...sides.map(({ left }) => left))).toBeGreaterThan(0);
+    expect(Math.min(...sides.map(({ top }) => top))).toBeGreaterThan(0);
+    expect(Math.max(...sides.map(({ right }) => right))).toBeLessThan(width);
+    expect(Math.max(...sides.map(({ bottom }) => bottom))).toBeLessThan(height);
+  });
+
+  it.each([926, 2206])("draws six states in full size at %i px", (width) => {
+    expect(measure(showIn(width).container).zoom).toBe(1);
+  });
+
+  it("is as high as its graph needs, and never higher than 640 px", () => {
+    const { container, unmount } = showIn(926, ["Home", "Cart", "Paid"]);
+    expect(measure(container).height).toBeLessThan(200);
+    unmount();
+
+    const long = showIn(926, [..."ABCDEFGHIJKLMNO"]);
+    expect(measure(long.container).height).toBeLessThanOrEqual(640);
+  });
+
+  it("is dark, and has named buttons but no overview map", async () => {
+    const { container } = showIn(926);
+
+    expect(container.querySelector(".react-flow")).toHaveClass("dark");
+    expect(container.querySelector(".react-flow__minimap")).toBeNull();
+    expect(
+      screen.getAllByRole("button").map((button) => button.ariaLabel)
+    ).toEqual(["Zoom In", "Zoom Out", "Show the whole graph"]);
+  });
+
+  it("shows the whole graph again on request", async () => {
+    const { container } = showIn(926);
+    const before = measure(container);
+
+    await userEvent.click(screen.getByRole("button", { name: "Zoom Out" }));
+    expect(measure(container).zoom).toBeLessThan(1);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show the whole graph" })
+    );
+
+    expect(measure(container)).toEqual(before);
+  });
 });
