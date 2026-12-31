@@ -444,7 +444,6 @@ interface Connection {
 - Define canonical config structure
 - Ensure type safety with TypeScript
 - Provide validation schemas
-- Support backward compatibility via migration system
 
 ### 5A. Mock Execution Path
 

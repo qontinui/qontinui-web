@@ -15,7 +15,7 @@ import {
 } from "./export-schema";
 
 import { validateWorkflowConnections } from "./workflow-validator";
-import { CURRENT_VERSION } from "./config-migration/migrations";
+import { CURRENT_VERSION } from "./config-migration/version-utils";
 
 // Import types from new action schema
 import { Action, Workflow } from "./action-schema";
