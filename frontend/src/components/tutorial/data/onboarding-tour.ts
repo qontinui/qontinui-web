@@ -12,7 +12,6 @@ export const onboardingTourTutorial: Tutorial = {
   title: "Welcome to Qontinui!",
   description:
     "A quick tour to help you get started with building visual automation workflows.",
-  duration: "3 minutes",
   estimatedTime: 3,
   difficulty: "beginner",
   mode: "contextual",

@@ -289,15 +289,3 @@ export function useTutorialEvents(
     notifyAction,
   };
 }
-
-/**
- * Hook to access the notifyAction function without the full event system
- */
-export function useTutorialNotify(): (
-  actionName: string,
-  data?: unknown
-) => void {
-  return useCallback((actionName: string, data?: unknown) => {
-    dispatchTutorialAction(actionName, data);
-  }, []);
-}

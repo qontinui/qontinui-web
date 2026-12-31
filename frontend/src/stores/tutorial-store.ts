@@ -2,7 +2,7 @@
  * Tutorial Store
  *
  * Manages interactive tutorial state and progress through tutorial steps.
- * Supports both overlay and contextual tutorial modes.
+ * Records the display mode of the active tutorial.
  * Persists to localStorage to track completion across sessions.
  */
 
@@ -15,21 +15,16 @@ import { evaluateTutorialCondition } from "@/lib/safe-eval";
 // Types
 // ============================================================================
 
-/**
- * Re-export types from tutorial.ts for convenience
- */
-export type { Tutorial, TutorialStep, TutorialMode };
-
 export interface TutorialState {
   // ========================================================================
-  // Core Tutorial State (Overlay Mode)
+  // Core Tutorial State
   // ========================================================================
 
   /** Currently active tutorial */
   currentTutorial: Tutorial | null;
   /** Current step index (0-indexed) */
   currentStepIndex: number;
-  /** Whether the tutorial dialog is open */
+  /** Whether a tutorial is open */
   isOpen: boolean;
   /** Tutorial history - which tutorials have been completed */
   completedTutorials: string[];
@@ -50,16 +45,16 @@ export interface TutorialState {
 
 export interface TutorialActions {
   // ========================================================================
-  // Core Tutorial Actions (Overlay Mode)
+  // Core Tutorial Actions
   // ========================================================================
 
   /**
-   * Open a tutorial dialog
+   * Open a tutorial
    */
   openTutorial: (tutorial: Tutorial, mode?: TutorialMode) => void;
 
   /**
-   * Close the tutorial dialog
+   * Close the tutorial
    */
   closeTutorial: () => void;
 
@@ -192,7 +187,7 @@ export const useTutorialStore = create<TutorialStore>()(
       ...initialState,
 
       // ========================================================================
-      // Dialog Management
+      // Opening and Closing
       // ========================================================================
 
       openTutorial: (tutorial: Tutorial, mode?: TutorialMode) => {

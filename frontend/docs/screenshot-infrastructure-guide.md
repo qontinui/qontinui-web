@@ -374,11 +374,6 @@ User Upload → API Validation → S3 Upload → Presigned URL Generated
   - Quick actions (edit, delete)
   - Preview on hover
 
-- **AnnotatedImage**
-  - Screenshot with overlays
-  - Region/location highlights
-  - Interactive annotations
-
 ### Processing Components
 - **BackgroundRemovalTab**
   - Remove screenshot backgrounds
