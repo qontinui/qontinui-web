@@ -398,7 +398,7 @@ async def test_the_tree_of_a_run_ends_as_the_run_was_reported(
                 )
                 for number, status in enumerate(statuses)
             )
-        # Written past the API, which has no way to report every status.
+        # Written directly: only the status that is stored matters here.
         await db.execute(
             update(ExecutionRun)
             .where(ExecutionRun.id == uuid.UUID(run_id))
@@ -439,6 +439,7 @@ async def test_the_tree_of_a_run_holds_every_step(
     [steps_sql] = [s for s in statements if "action_name" in s]
     assert "input_data" not in steps_sql
     assert "output_data" not in steps_sql
+    assert "action_executions.metadata" not in steps_sql
 
 
 @pytest.mark.asyncio
