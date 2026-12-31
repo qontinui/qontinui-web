@@ -16,8 +16,13 @@ primary is present. A secondary row is stale when its own heartbeat stamp
 (``COALESCE(last_seen_at, connected_at)``) is older than
 ``SECONDARY_STALE_AFTER``, and closing one touches neither the pointer (a
 secondary never holds it) nor the manager (it would unregister the primary).
+
+A PRIMARY device missing from Redis may still be connected: Redis restarts
+without its keys, and the runner's presence is written again only seconds later.
+See :func:`_is_live_here`.
 """
 
+from datetime import timedelta
 from uuid import UUID
 
 import structlog
@@ -29,9 +34,26 @@ from app.crud import device_crud
 from app.crud.device_connection import INSTANCE_ROLE_SECONDARY, SECONDARY_STALE_AFTER
 from app.db.session import AsyncSessionLocal
 from app.models.device_connection import DeviceConnection
-from app.services.runner_websocket_manager import get_runner_websocket_manager
+from app.services.runner.state_repository import REDIS_CONNECTION_TTL
+from app.services.runner_websocket_manager import (
+    RunnerWebSocketManager,
+    get_runner_websocket_manager,
+)
 
 logger = structlog.get_logger(__name__)
+
+
+def _is_live_here(manager: RunnerWebSocketManager, session: DeviceConnection) -> bool:
+    """Whether this process holds an open socket for the device, heard recently.
+
+    Registration alone is not enough: an entry can outlive its socket, and this
+    sweep is what removes such entries.
+    """
+    heard_since = utc_now() - timedelta(seconds=REDIS_CONNECTION_TTL)
+    return (
+        manager.registry.is_runner_socket_live(str(session.device_id))
+        and (session.last_seen_at or session.connected_at) >= heard_since
+    )
 
 
 async def cleanup_stale_connections() -> dict[str, int]:
@@ -76,12 +98,27 @@ async def cleanup_stale_connections() -> dict[str, int]:
                 if s.instance_role == INSTANCE_ROLE_SECONDARY
                 and (s.last_seen_at or s.connected_at) < secondary_cutoff
             ]
-            stale_sessions = [
+            missing_sessions = [
                 s
                 for s in active_sessions
                 if not scan_failed
                 and s.instance_role != INSTANCE_ROLE_SECONDARY
                 and str(s.device_id) not in connected_ids
+            ]
+            # Decided per device, as the Redis scan is: closing an old row also
+            # unregisters the device, and with it the live connection.
+            live_device_ids = {
+                s.device_id
+                for s in missing_sessions
+                if _is_live_here(runner_manager, s)
+            }
+            if live_device_ids:
+                logger.warning(
+                    "cleanup_kept_live_devices_missing_from_redis",
+                    device_ids=sorted(str(d) for d in live_device_ids),
+                )
+            stale_sessions = [
+                s for s in missing_sessions if s.device_id not in live_device_ids
             ]
             stats["stale_found"] = len(stale_sessions) + len(stale_secondaries)
 
