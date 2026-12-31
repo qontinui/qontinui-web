@@ -403,9 +403,7 @@ Main export orchestration:
 
 **Tasks:**
 1. `cleanup_expired_sessions` - Remove sessions > 90 days old
-2. `cleanup_expired_device_sessions` - Remove device sessions > 90 days
-3. `cleanup_token_blacklist` - Remove expired JWT tokens
-4. `cleanup_old_analytics_events` - Remove analytics > 90 days (placeholder)
+2. `cleanup_token_blacklist` - Remove expired JWT tokens
 
 **S3 Cleanup:** Separate job removes S3 objects for deleted sessions
 

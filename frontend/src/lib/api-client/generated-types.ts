@@ -1700,58 +1700,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/devices": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get User Devices
-         * @description Get all devices associated with the current user.
-         *
-         *     Returns a list of device sessions showing:
-         *     - Device information (User-Agent, IP addresses)
-         *     - Trust status
-         *     - First and last seen timestamps
-         */
-        get: operations["api_v1_auth_devices_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/devices/{device_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Delete Device
-         * @description Delete a device session.
-         *
-         *     This removes the device from the user's trusted devices list.
-         *     The user will need to re-authenticate from this device.
-         */
-        delete: operations["api_v1_auth_devices_device_id_delete"];
-        options?: never;
-        head?: never;
-        /**
-         * Update Device
-         * @description Update a device session (e.g., mark as trusted, set device name).
-         */
-        patch: operations["api_v1_auth_devices_device_id_patch"];
-        trace?: never;
-    };
     "/api/v1/auth/identities": {
         parameters: {
             query?: never;
@@ -36517,49 +36465,6 @@ export interface components {
             wsConnected: boolean;
         };
         /**
-         * DeviceSessionSummary
-         * @description Simplified device session schema for user-facing API.
-         *
-         *     Hides sensitive information like device fingerprint.
-         */
-        DeviceSessionSummary: {
-            /** City */
-            city?: string | null;
-            /** Country */
-            country?: string | null;
-            /** Device Name */
-            device_name?: string | null;
-            /** Email Verified */
-            email_verified: boolean;
-            /** First Seen */
-            first_seen: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Ip Address */
-            ip_address: string;
-            /** Is Trusted */
-            is_trusted: boolean;
-            /** Last Ip */
-            last_ip: string;
-            /** Last Seen */
-            last_seen: string;
-            /** User Agent */
-            user_agent: string;
-        };
-        /**
-         * DeviceSessionUpdate
-         * @description Schema for updating a device session.
-         */
-        DeviceSessionUpdate: {
-            /** Device Name */
-            device_name?: string | null;
-            /** Is Trusted */
-            is_trusted?: boolean | null;
-        };
-        /**
          * DeviceTenantBinding
          * @description One tenant a device is paired to, as coord reports it.
          *
@@ -42219,10 +42124,6 @@ export interface components {
             overall_status: "healthy" | "warning" | "degraded" | "critical";
             /** @description Redis health metrics */
             redis: components["schemas"]["RedisHealth"];
-            /** @description Security warnings and alerts */
-            security: components["schemas"]["SecurityWarnings"];
-            /** @description Session statistics */
-            sessions: components["schemas"]["SessionStats"];
             /** @description System resource metrics */
             system: components["schemas"]["SystemMetrics"];
             /**
@@ -42263,18 +42164,6 @@ export interface components {
              */
             db_connections_warning: number;
             /**
-             * Device Mismatches Critical
-             * @description Device mismatches critical threshold (per 24h)
-             * @default 100
-             */
-            device_mismatches_critical: number;
-            /**
-             * Device Mismatches Warning
-             * @description Device mismatches warning threshold (per 24h)
-             * @default 50
-             */
-            device_mismatches_warning: number;
-            /**
              * Disk Critical
              * @description Disk critical threshold (%)
              * @default 95
@@ -42287,18 +42176,6 @@ export interface components {
              */
             disk_warning: number;
             /**
-             * Failed Logins Critical
-             * @description Failed logins critical threshold (per 24h)
-             * @default 100
-             */
-            failed_logins_critical: number;
-            /**
-             * Failed Logins Warning
-             * @description Failed logins warning threshold (per 24h)
-             * @default 30
-             */
-            failed_logins_warning: number;
-            /**
              * Memory Critical
              * @description Memory critical threshold (%)
              * @default 95
@@ -42310,18 +42187,6 @@ export interface components {
              * @default 80
              */
             memory_warning: number;
-            /**
-             * New Devices Critical
-             * @description New devices critical threshold (per 24h)
-             * @default 50
-             */
-            new_devices_critical: number;
-            /**
-             * New Devices Warning
-             * @description New devices warning threshold (per 24h)
-             * @default 20
-             */
-            new_devices_warning: number;
             /**
              * Redis Memory Critical
              * @description Redis memory critical threshold (%)
@@ -54070,75 +53935,6 @@ export interface components {
             severity: "info" | "warning" | "critical";
         };
         /**
-         * SecurityRecommendation
-         * @description Security recommendation for alerts.
-         */
-        SecurityRecommendation: {
-            /**
-             * Message
-             * @description Recommendation message
-             */
-            message: string;
-            /**
-             * Severity
-             * @description Severity level
-             * @enum {string}
-             */
-            severity: "info" | "warning" | "critical";
-            /**
-             * Type
-             * @description Type of recommendation
-             */
-            type: string;
-        };
-        /**
-         * SecurityWarnings
-         * @description Security warnings and alerts.
-         */
-        SecurityWarnings: {
-            /**
-             * Alert Level
-             * @description Overall security alert level
-             * @enum {string}
-             */
-            alert_level: "healthy" | "warning" | "critical" | "unknown";
-            /**
-             * Device Mismatches 24H
-             * @description Device fingerprint mismatches in last 24 hours
-             */
-            device_mismatches_24h: number;
-            /**
-             * Error
-             * @description Error message if failed
-             */
-            error?: string | null;
-            /**
-             * Failed Logins 24H
-             * @description Failed login attempts in last 24 hours
-             */
-            failed_logins_24h: number;
-            /**
-             * New Devices 24H
-             * @description New devices registered in last 24 hours
-             */
-            new_devices_24h: number;
-            /**
-             * Recommendations
-             * @description Security recommendations
-             */
-            recommendations?: components["schemas"]["SecurityRecommendation"][];
-            /**
-             * Untrusted Devices Total
-             * @description Total number of untrusted devices
-             */
-            untrusted_devices_total: number;
-            /**
-             * Users With Multiple Devices
-             * @description Users with more than 3 devices
-             */
-            users_with_multiple_devices: number;
-        };
-        /**
          * SemanticSearchRequest
          * @description Request for semantic search.
          */
@@ -54628,57 +54424,6 @@ export interface components {
             target_device_id?: string | null;
             /** Working Dir */
             working_dir?: string | null;
-        };
-        /**
-         * SessionStats
-         * @description Session statistics and metrics.
-         */
-        SessionStats: {
-            /**
-             * Activity Rate
-             * @description Percentage of sessions active in last hour
-             */
-            activity_rate: number;
-            /**
-             * Avg Session Age Hours
-             * @description Average age of active sessions in hours
-             */
-            avg_session_age_hours: number;
-            /**
-             * Error
-             * @description Error message if failed
-             */
-            error?: string | null;
-            /**
-             * Remember Me Adoption Rate
-             * @description Percentage of sessions using remember_me
-             */
-            remember_me_adoption_rate: number;
-            /**
-             * Remember Me Sessions
-             * @description Sessions with remember_me enabled
-             */
-            remember_me_sessions: number;
-            /**
-             * Sessions Active Last Hour
-             * @description Sessions active in last hour
-             */
-            sessions_active_last_hour: number;
-            /**
-             * Sessions Expiring Soon
-             * @description Sessions expiring in next hour
-             */
-            sessions_expiring_soon: number;
-            /**
-             * Standard Sessions
-             * @description Standard sessions
-             */
-            standard_sessions: number;
-            /**
-             * Total Active Sessions
-             * @description Total active sessions
-             */
-            total_active_sessions: number;
         };
         /**
          * SessionTimeline
@@ -65712,90 +65457,6 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_auth_devices_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DeviceSessionSummary"][];
-                };
-            };
-        };
-    };
-    api_v1_auth_devices_device_id_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                device_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_auth_devices_device_id_patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                device_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DeviceSessionUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DeviceSessionSummary"];
                 };
             };
             /** @description Validation Error */

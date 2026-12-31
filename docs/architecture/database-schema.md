@@ -33,10 +33,7 @@ erDiagram
 
     User ||--o{ Project : "owns"
     User ||--o{ TeamMember : "member of"
-    User ||--o{ DeviceSession : "has devices"
-    User ||--o{ SessionActivity : "has sessions"
     User ||--o{ UsageMetric : "generates"
-    User ||--o{ AnalyticsEvent : "triggers"
     User ||--o{ AuditLog : "audited"
     User ||--o{ StorageUsage : "uses storage"
     User ||--|| Subscription : "has"
@@ -67,38 +64,6 @@ erDiagram
         int automation_sessions_limit "null = unlimited"
         int automation_sessions_used "default: 0"
         datetime automation_sessions_reset_at
-        datetime created_at
-        datetime updated_at
-    }
-
-    DeviceSession {
-        uuid id PK
-        uuid user_id FK "CASCADE, indexed"
-        string device_fingerprint "indexed"
-        string ip_address "IPv6 compatible"
-        text user_agent
-        string accept_language
-        boolean is_trusted "default: false"
-        datetime first_seen
-        datetime last_seen
-        string last_ip
-        string device_name "user-defined"
-        boolean email_verified "default: false"
-        string verification_token "indexed"
-        datetime verification_sent_at
-        string country "geolocation"
-        string city "geolocation"
-        datetime created_at
-        datetime updated_at
-    }
-
-    SessionActivity {
-        uuid id PK "gen_random_uuid()"
-        uuid user_id FK "CASCADE, indexed"
-        string jti UK "JWT ID, indexed"
-        datetime first_login_at
-        datetime last_activity_at "sliding window"
-        datetime absolute_expiry_at "max session duration"
         datetime created_at
         datetime updated_at
     }
@@ -487,15 +452,6 @@ erDiagram
         jsonb metric_metadata
     }
 
-    AnalyticsEvent {
-        uuid id PK
-        string event_name "indexed"
-        uuid user_id FK "CASCADE, indexed (nullable)"
-        jsonb properties "JSONB, default: {}"
-        datetime timestamp "indexed"
-        datetime created_at
-    }
-
     AuditLog {
         int id PK "auto-increment, indexed"
         uuid user_id FK "SET NULL, indexed"
@@ -591,7 +547,7 @@ graph TD
 ### Cascade Delete Behavior
 
 **CASCADE (Delete dependent records):**
-- `User` deleted → deletes all `DeviceSession`, `SessionActivity`, `TeamMember`, `AutomationSession`, etc.
+- `User` deleted → deletes all `TeamMember`, `AutomationSession`, etc.
 - `Organization` deleted → deletes all `TeamMember`, `OrganizationInvitation`, `ProjectAccessControl`
 - `Project` deleted → deletes all `ProjectLock`, `ProjectComment`, `ActivityLog`, `StorageUsage`
 - `AutomationSession` deleted → deletes all `AutomationLog`, `AutomationScreenshot`, `AutomationInputEvent`
@@ -608,26 +564,18 @@ graph TD
 graph LR
     A[User Action] --> B{Action Type}
 
-    B -->|Auth Event| C[AnalyticsEvent]
-    B -->|Session Activity| D[SessionActivity]
     B -->|Usage Metric| E[UsageMetric]
     B -->|Project Change| F[ActivityLog]
     B -->|System Action| G[AuditLog]
 
-    C --> H[Analytics Dashboard]
-    D --> I[Session Management]
     E --> J[Billing & Limits]
     F --> K[Real-time Collaboration]
     G --> L[Security & Compliance]
 
     style A fill:#48dbfb
-    style C fill:#ff6b6b
-    style D fill:#feca57
     style E fill:#1dd1a1
     style F fill:#ff9ff3
     style G fill:#54a0ff
-    style H fill:#ee5a6f
-    style I fill:#f368e0
     style J fill:#00d2d3
     style K fill:#ff9ff3
     style L fill:#5f27cd
@@ -635,33 +583,19 @@ graph LR
 
 ### Event Tracking Models
 
-1. **AnalyticsEvent** - User behavior tracking
-   - Login events (with remember_me flag)
-   - Feature usage events
-   - Token refresh/expiry events
-   - Device validation events
-   - JSONB properties for flexible event data
-   - Indexed for time-series queries
-
-2. **SessionActivity** - Authentication session tracking
-   - Sliding window authentication
-   - JWT token management (jti)
-   - Absolute session expiry enforcement
-   - Last activity tracking for auto-logout
-
-3. **UsageMetric** - Resource consumption
+1. **UsageMetric** - Resource consumption
    - Storage usage tracking
    - API call counting
    - Feature usage quotas
    - Billing calculations
 
-4. **ActivityLog** - Project collaboration
+2. **ActivityLog** - Project collaboration
    - Real-time activity feed
    - Change tracking (before/after)
    - Resource-level auditing
    - WebSocket notifications
 
-5. **AuditLog** - Security & compliance
+3. **AuditLog** - Security & compliance
    - User action logging
    - IP address tracking
    - Resource access auditing
@@ -675,8 +609,6 @@ graph LR
 - `users.email` (unique, btree)
 - `users.username` (unique, btree)
 - `users.last_login_at` (btree)
-- `device_sessions.device_fingerprint` (btree)
-- `session_activities.jti` (unique, btree)
 
 **Organizations & Teams:**
 - `organizations.slug` (unique, btree)
@@ -692,11 +624,6 @@ graph LR
 - `automation_screenshots.session_id` (btree)
 - `automation_input_events.session_id, timestamp` (composite)
 
-**Analytics:**
-- `analytics_events.event_name, timestamp` (composite)
-- `analytics_events.user_id, event_name` (composite)
-- `analytics_events.timestamp DESC` (btree)
-
 ### JSON Indexing
 
 PostgreSQL GIN indexes for JSONB columns:
@@ -708,21 +635,16 @@ PostgreSQL GIN indexes for JSONB columns:
 
 ### Automated Cleanup (via ARQ tasks)
 
-1. **Session Cleanup**
-   - `SessionActivity` records deleted after absolute expiry
-   - `DeviceSession` records with `last_seen > 90 days` marked inactive
-
-2. **Automation Data**
+1. **Automation Data**
    - `AutomationSession` with `ended_at > 90 days` archived
    - `AutomationScreenshot` presigned URLs regenerated on-demand
    - `AutomationLog` retention based on subscription tier
 
-3. **Analytics & Audit**
-   - `AnalyticsEvent` aggregated monthly for reporting
+2. **Analytics & Audit**
    - `AuditLog` retained for 1 year (compliance requirement)
    - `UsageMetric` aggregated for billing cycles
 
-4. **Orphaned Records**
+3. **Orphaned Records**
    - `ProjectLock` auto-released after expiry
    - `OrganizationInvitation` deleted after expiry + 30 days
 

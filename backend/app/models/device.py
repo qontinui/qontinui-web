@@ -16,10 +16,6 @@ the source-of-truth issuer; however, web-managed lifecycle columns
 ``ws_connected_at``, ``derived_status``) continue to be updated directly
 via this model because the WS bridge is the only producer of those
 columns.
-
-The user-fingerprinting ``DeviceSession`` model in
-``app.models.device_session`` is unrelated and stays in place — it
-tracks browser-side login devices, not runner instances.
 """
 
 from datetime import datetime

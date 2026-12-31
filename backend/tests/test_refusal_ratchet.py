@@ -110,7 +110,9 @@ from pathlib import Path
 #: refusals are still free text.
 #: Lowered for the unreadable Cognito key set on the identity-link route, which now
 #: answers a typed, retryable refusal.
-BASELINE = 723
+#: Lowered for the deleted ``auth/devices.py``: its two bare refusals left with
+#: the file. A deletion, not a conversion.
+BASELINE = 721
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 

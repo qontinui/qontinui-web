@@ -492,7 +492,7 @@ sequenceDiagram
 - **Transaction Manager:** Auto-commit on success, auto-rollback on error
 
 #### 11. External Services
-- **PostgreSQL:** Partitioned tables (automation_logs, analytics_events)
+- **PostgreSQL:** Partitioned tables (automation_logs)
 - **Redis:** Caching, token blacklist, rate limiting, task queue
 - **AWS S3:** Object storage for screenshots, exports
 - **Stripe API:** Subscription billing, payment processing
@@ -538,7 +538,6 @@ sequenceDiagram
 
 #### 2. Table Partitioning
 - **automation_logs:** Monthly partitions (query speedup: 10-50x)
-- **analytics_events:** Monthly partitions (retention-based cleanup)
 - **automation_input_events:** Weekly partitions (granular archival)
 
 #### 3. Strategic Indexing

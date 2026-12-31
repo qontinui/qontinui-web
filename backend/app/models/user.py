@@ -79,7 +79,6 @@ class User(Base):
     company: Mapped[str | None] = mapped_column(String, nullable=True)
     phone: Mapped[str | None] = mapped_column(String, nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(String, nullable=True)
-    email_verification_token: Mapped[str | None] = mapped_column(String, nullable=True)
     subscription_tier: Mapped[str] = mapped_column(String, default="free")
 
     # Analytics tracking fields
@@ -148,12 +147,6 @@ class User(Base):
     # endpoints work (no User access), but POST /api/v1/auth/jwt/login
     # explodes with HTTP 500 + "expression 'Subscription' failed to
     # locate a name". Removed to unblock login on the AWS staging cutover.
-    device_sessions = relationship(
-        "DeviceSession", back_populates="user", cascade="all, delete-orphan"
-    )
-    analytics_events = relationship(
-        "AnalyticsEvent", back_populates="user", cascade="all, delete-orphan"
-    )
     automation_sessions = relationship(
         "AutomationSession", back_populates="user", cascade="all, delete-orphan"
     )
