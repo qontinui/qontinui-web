@@ -19319,118 +19319,6 @@
         "title": "DeviceResponse",
         "type": "object"
       },
-      "DeviceSessionSummary": {
-        "description": "Simplified device session schema for user-facing API.\n\nHides sensitive information like device fingerprint.",
-        "properties": {
-          "city": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "City"
-          },
-          "country": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Country"
-          },
-          "device_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Device Name"
-          },
-          "email_verified": {
-            "title": "Email Verified",
-            "type": "boolean"
-          },
-          "first_seen": {
-            "title": "First Seen",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "ip_address": {
-            "title": "Ip Address",
-            "type": "string"
-          },
-          "is_trusted": {
-            "title": "Is Trusted",
-            "type": "boolean"
-          },
-          "last_ip": {
-            "title": "Last Ip",
-            "type": "string"
-          },
-          "last_seen": {
-            "title": "Last Seen",
-            "type": "string"
-          },
-          "user_agent": {
-            "title": "User Agent",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "user_agent",
-          "ip_address",
-          "last_ip",
-          "is_trusted",
-          "email_verified",
-          "first_seen",
-          "last_seen"
-        ],
-        "title": "DeviceSessionSummary",
-        "type": "object"
-      },
-      "DeviceSessionUpdate": {
-        "description": "Schema for updating a device session.",
-        "properties": {
-          "device_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Device Name"
-          },
-          "is_trusted": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Is Trusted"
-          }
-        },
-        "title": "DeviceSessionUpdate",
-        "type": "object"
-      },
       "DeviceTenantBinding": {
         "description": "One tenant a device is paired to, as coord reports it.\n\nMirrors one element of the ``tenant_bindings`` array on coord's\n``GET /coord/devices/by-user`` rows (``coord.tenant_devices``).",
         "properties": {
@@ -31233,14 +31121,6 @@
             "$ref": "#/components/schemas/RedisHealth",
             "description": "Redis health metrics"
           },
-          "security": {
-            "$ref": "#/components/schemas/SecurityWarnings",
-            "description": "Security warnings and alerts"
-          },
-          "sessions": {
-            "$ref": "#/components/schemas/SessionStats",
-            "description": "Session statistics"
-          },
           "system": {
             "$ref": "#/components/schemas/SystemMetrics",
             "description": "System resource metrics"
@@ -31261,8 +31141,6 @@
           "redis",
           "database",
           "token_blacklist",
-          "security",
-          "sessions",
           "system"
         ],
         "title": "HealthOverview",
@@ -31295,18 +31173,6 @@
             "title": "Db Connections Warning",
             "type": "number"
           },
-          "device_mismatches_critical": {
-            "default": 100,
-            "description": "Device mismatches critical threshold (per 24h)",
-            "title": "Device Mismatches Critical",
-            "type": "integer"
-          },
-          "device_mismatches_warning": {
-            "default": 50,
-            "description": "Device mismatches warning threshold (per 24h)",
-            "title": "Device Mismatches Warning",
-            "type": "integer"
-          },
           "disk_critical": {
             "default": 95.0,
             "description": "Disk critical threshold (%)",
@@ -31319,18 +31185,6 @@
             "title": "Disk Warning",
             "type": "number"
           },
-          "failed_logins_critical": {
-            "default": 100,
-            "description": "Failed logins critical threshold (per 24h)",
-            "title": "Failed Logins Critical",
-            "type": "integer"
-          },
-          "failed_logins_warning": {
-            "default": 30,
-            "description": "Failed logins warning threshold (per 24h)",
-            "title": "Failed Logins Warning",
-            "type": "integer"
-          },
           "memory_critical": {
             "default": 95.0,
             "description": "Memory critical threshold (%)",
@@ -31342,18 +31196,6 @@
             "description": "Memory warning threshold (%)",
             "title": "Memory Warning",
             "type": "number"
-          },
-          "new_devices_critical": {
-            "default": 50,
-            "description": "New devices critical threshold (per 24h)",
-            "title": "New Devices Critical",
-            "type": "integer"
-          },
-          "new_devices_warning": {
-            "default": 20,
-            "description": "New devices warning threshold (per 24h)",
-            "title": "New Devices Warning",
-            "type": "integer"
           },
           "redis_memory_critical": {
             "default": 95.0,
@@ -58363,109 +58205,6 @@
         "title": "SectionDrift",
         "type": "object"
       },
-      "SecurityRecommendation": {
-        "description": "Security recommendation for alerts.",
-        "properties": {
-          "message": {
-            "description": "Recommendation message",
-            "title": "Message",
-            "type": "string"
-          },
-          "severity": {
-            "description": "Severity level",
-            "enum": [
-              "info",
-              "warning",
-              "critical"
-            ],
-            "title": "Severity",
-            "type": "string"
-          },
-          "type": {
-            "description": "Type of recommendation",
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "type",
-          "severity",
-          "message"
-        ],
-        "title": "SecurityRecommendation",
-        "type": "object"
-      },
-      "SecurityWarnings": {
-        "description": "Security warnings and alerts.",
-        "properties": {
-          "alert_level": {
-            "description": "Overall security alert level",
-            "enum": [
-              "healthy",
-              "warning",
-              "critical",
-              "unknown"
-            ],
-            "title": "Alert Level",
-            "type": "string"
-          },
-          "device_mismatches_24h": {
-            "description": "Device fingerprint mismatches in last 24 hours",
-            "title": "Device Mismatches 24H",
-            "type": "integer"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Error message if failed",
-            "title": "Error"
-          },
-          "failed_logins_24h": {
-            "description": "Failed login attempts in last 24 hours",
-            "title": "Failed Logins 24H",
-            "type": "integer"
-          },
-          "new_devices_24h": {
-            "description": "New devices registered in last 24 hours",
-            "title": "New Devices 24H",
-            "type": "integer"
-          },
-          "recommendations": {
-            "description": "Security recommendations",
-            "items": {
-              "$ref": "#/components/schemas/SecurityRecommendation"
-            },
-            "title": "Recommendations",
-            "type": "array"
-          },
-          "untrusted_devices_total": {
-            "description": "Total number of untrusted devices",
-            "title": "Untrusted Devices Total",
-            "type": "integer"
-          },
-          "users_with_multiple_devices": {
-            "description": "Users with more than 3 devices",
-            "title": "Users With Multiple Devices",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "device_mismatches_24h",
-          "new_devices_24h",
-          "failed_logins_24h",
-          "untrusted_devices_total",
-          "users_with_multiple_devices",
-          "alert_level"
-        ],
-        "title": "SecurityWarnings",
-        "type": "object"
-      },
       "SemanticSearchRequest": {
         "description": "Request for semantic search.",
         "properties": {
@@ -60238,75 +59977,6 @@
           "claude_session_id"
         ],
         "title": "SessionRelaunchResponse",
-        "type": "object"
-      },
-      "SessionStats": {
-        "description": "Session statistics and metrics.",
-        "properties": {
-          "activity_rate": {
-            "description": "Percentage of sessions active in last hour",
-            "title": "Activity Rate",
-            "type": "number"
-          },
-          "avg_session_age_hours": {
-            "description": "Average age of active sessions in hours",
-            "title": "Avg Session Age Hours",
-            "type": "number"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Error message if failed",
-            "title": "Error"
-          },
-          "remember_me_adoption_rate": {
-            "description": "Percentage of sessions using remember_me",
-            "title": "Remember Me Adoption Rate",
-            "type": "number"
-          },
-          "remember_me_sessions": {
-            "description": "Sessions with remember_me enabled",
-            "title": "Remember Me Sessions",
-            "type": "integer"
-          },
-          "sessions_active_last_hour": {
-            "description": "Sessions active in last hour",
-            "title": "Sessions Active Last Hour",
-            "type": "integer"
-          },
-          "sessions_expiring_soon": {
-            "description": "Sessions expiring in next hour",
-            "title": "Sessions Expiring Soon",
-            "type": "integer"
-          },
-          "standard_sessions": {
-            "description": "Standard sessions",
-            "title": "Standard Sessions",
-            "type": "integer"
-          },
-          "total_active_sessions": {
-            "description": "Total active sessions",
-            "title": "Total Active Sessions",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "total_active_sessions",
-          "remember_me_sessions",
-          "standard_sessions",
-          "remember_me_adoption_rate",
-          "avg_session_age_hours",
-          "sessions_expiring_soon",
-          "sessions_active_last_hour",
-          "activity_rate"
-        ],
-        "title": "SessionStats",
         "type": "object"
       },
       "SessionTimeline": {
@@ -85977,139 +85647,6 @@
         "summary": "Export Annotation Set Multi",
         "tags": [
           "annotations"
-        ]
-      }
-    },
-    "/api/v1/auth/devices": {
-      "get": {
-        "description": "Get all devices associated with the current user.\n\nReturns a list of device sessions showing:\n- Device information (User-Agent, IP addresses)\n- Trust status\n- First and last seen timestamps",
-        "operationId": "api_v1_auth_devices_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/DeviceSessionSummary"
-                  },
-                  "title": "Response Get User Devices Api V1 Auth Devices Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Get User Devices",
-        "tags": [
-          "auth",
-          "auth"
-        ]
-      }
-    },
-    "/api/v1/auth/devices/{device_id}": {
-      "delete": {
-        "description": "Delete a device session.\n\nThis removes the device from the user's trusted devices list.\nThe user will need to re-authenticate from this device.",
-        "operationId": "api_v1_auth_devices_device_id_delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "device_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Device Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Delete Device",
-        "tags": [
-          "auth",
-          "auth"
-        ]
-      },
-      "patch": {
-        "description": "Update a device session (e.g., mark as trusted, set device name).",
-        "operationId": "api_v1_auth_devices_device_id_patch",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "device_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Device Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DeviceSessionUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeviceSessionSummary"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Update Device",
-        "tags": [
-          "auth",
-          "auth"
         ]
       }
     },

@@ -10,7 +10,7 @@ Implemented: November 2025
 
 ## Tasks Implemented
 
-### 1. cleanup_old_automation_data
+### cleanup_old_automation_data
 
 **Purpose:** Archive automation session data older than 180 days to S3 and delete from PostgreSQL.
 
@@ -70,77 +70,11 @@ archives/automation/2025/11/input_events_20251121.parquet
 }
 ```
 
-### 2. archive_old_analytics_to_s3
-
-**Purpose:** Archive analytics events older than 90 days to S3 with daily aggregation summaries.
-
-**What Gets Archived:**
-- Detailed analytics events (raw data)
-- Daily aggregated summaries (event counts by type, unique users)
-
-**Retention Policy:**
-- Database: 90 days (configurable via `CLEANUP_ANALYTICS_DAYS`)
-- S3 Archive: Indefinite (until manually deleted)
-
-**S3 Archive Structure:**
-```
-archives/analytics/{year}/{month}/
-  ├── events_{YYYYMMDD}.parquet
-  └── daily_summary_{YYYYMMDD}.parquet
-```
-
-**Example S3 Paths:**
-```
-archives/analytics/2025/11/events_20251121.parquet
-archives/analytics/2025/11/daily_summary_20251121.parquet
-```
-
-**Aggregation Details:**
-
-The daily summary includes:
-- Date of events
-- Event name (e.g., "user_login", "project_created")
-- Event count (total occurrences)
-- Unique users (distinct user_id count)
-
-**Daily Summary Schema:**
-| Column | Type | Description |
-|--------|------|-------------|
-| date | date | Date of the events |
-| event_name | string | Name of the event |
-| event_count | int | Number of times event occurred |
-| unique_users | int | Number of unique users |
-
-**Data Integrity Features:**
-- 3 retry attempts for S3 uploads
-- Database deletion only occurs after ALL S3 uploads succeed
-- Handles events without user_id (system events)
-- Comprehensive error logging with structlog
-
-**Output Example:**
-```json
-{
-  "status": "success",
-  "task": "archive_old_analytics_to_s3",
-  "events_archived": 15420,
-  "events_deleted": 15420,
-  "failed_uploads": 0,
-  "upload_results": {
-    "events": {"success": true, "s3_key": "archives/analytics/2025/11/events_20251121.parquet", "record_count": 15420},
-    "daily_summary": {"success": true, "s3_key": "archives/analytics/2025/11/daily_summary_20251121.parquet", "record_count": 247}
-  },
-  "cutoff_date": "2025-08-23T00:00:00",
-  "days_to_keep": 90,
-  "execution_time_seconds": 8.32,
-  "timestamp": "2025-11-21T02:00:00"
-}
-```
-
 ## Scheduling
 
 ### ARQ Worker Configuration
 
-Both tasks are registered in the ARQ worker (`app/worker/settings.py`) and can be queued individually or run as part of the daily cleanup job.
+The task is registered in the ARQ worker (`app/worker/settings.py`) and can be queued individually or run as part of the daily cleanup job.
 
 **Individual Task Queuing:**
 ```python
@@ -151,14 +85,11 @@ pool = await create_pool(WorkerSettings.redis_settings)
 
 # Queue automation data cleanup
 await pool.enqueue_job('cleanup_old_automation_data')
-
-# Queue analytics archival
-await pool.enqueue_job('archive_old_analytics_to_s3')
 ```
 
 ### Automated Daily Cleanup
 
-Both tasks are included in the `run_all_cleanup_tasks` scheduler function, which runs all cleanup tasks sequentially.
+The task is included in the `run_all_cleanup_tasks` scheduler function, which runs all cleanup tasks sequentially.
 
 **Default Schedule:** Daily at 2:00 AM UTC
 
@@ -182,7 +113,6 @@ Both tasks are included in the `run_all_cleanup_tasks` scheduler function, which
 |----------|---------|-------------|
 | `CLEANUP_ENABLED` | `true` | Enable/disable automatic cleanup |
 | `CLEANUP_SCHEDULE` | `0 2 * * *` | Cron schedule for cleanup jobs |
-| `CLEANUP_ANALYTICS_DAYS` | `90` | Days to keep analytics events |
 | `STORAGE_BACKEND` | `local` | Storage backend: local, s3, minio |
 | `STORAGE_BUCKET_NAME` | `qontinui` | S3/MinIO bucket name |
 | `STORAGE_REGION` | `us-east-1` | AWS region |
@@ -194,9 +124,6 @@ Both tasks are included in the `run_all_cleanup_tasks` scheduler function, which
 | Data Type | Database Retention | Notes |
 |-----------|-------------------|-------|
 | Automation Sessions | 180 days | Hardcoded in function |
-| Analytics Events | 90 days | Configurable via `CLEANUP_ANALYTICS_DAYS` |
-| Session Activity | Expired sessions | Based on `absolute_expiry_at` |
-| Device Sessions | 90 days | Configurable via `CLEANUP_SESSION_DAYS` |
 
 ## Dependencies
 
@@ -261,7 +188,7 @@ from io import BytesIO
 
 # Download and read
 s3 = boto3.client('s3')
-obj = s3.get_object(Bucket='qontinui', Key='archives/analytics/2025/11/daily_summary_20251121.parquet')
+obj = s3.get_object(Bucket='qontinui', Key='archives/automation/2025/11/sessions_20251121.parquet')
 parquet_data = obj['Body'].read()
 
 table = pq.read_table(BytesIO(parquet_data))
@@ -546,6 +473,9 @@ For questions or issues related to cleanup tasks:
 - Contact backend team
 
 ## Change Log
+
+### Version 1.1 (December 2026)
+- Removed `archive_old_analytics_to_s3` and the device-session, session-activity and analytics-event cleanups: nothing writes those tables any more
 
 ### Version 1.0 (November 2025)
 - Initial implementation

@@ -1,12 +1,4 @@
 {
-  "auth.analytics_events": [
-    "index ix_analytics_events_event_name btree (event_name): only in the migrations",
-    "index ix_analytics_events_timestamp btree (\"timestamp\"): only in the migrations",
-    "index ix_analytics_events_user_id btree (user_id): only in the migrations",
-    "index ix_auth_analytics_events_event_name btree (event_name): only in the model",
-    "index ix_auth_analytics_events_timestamp btree (\"timestamp\"): only in the model",
-    "index ix_auth_analytics_events_user_id btree (user_id): only in the model"
-  ],
   "auth.audit_logs": [
     "index ix_audit_logs_action btree (action): only in the migrations",
     "index ix_audit_logs_correlation_id btree (correlation_id): only in the migrations",
@@ -28,14 +20,6 @@
   "auth.claude_account_profiles": [
     "index idx_claude_account_profiles_user btree (user_id): only in the migrations",
     "index ix_auth_claude_account_profiles_user_id btree (user_id): only in the model"
-  ],
-  "auth.device_sessions": [
-    "index ix_auth_device_sessions_device_fingerprint btree (device_fingerprint): only in the model",
-    "index ix_auth_device_sessions_user_id btree (user_id): only in the model",
-    "index ix_auth_device_sessions_verification_token btree (verification_token): only in the model",
-    "index ix_device_sessions_device_fingerprint btree (device_fingerprint): only in the migrations",
-    "index ix_device_sessions_user_id btree (user_id): only in the migrations",
-    "index ix_device_sessions_verification_token btree (verification_token): only in the migrations"
   ],
   "auth.organization_invitations": [
     "index ix_auth_organization_invitations_token unique btree (token): only in the model",
@@ -729,12 +713,6 @@
     "index ix_screenshots_id btree (id): only in the migrations",
     "index ix_screenshots_snapshot_run_id btree (snapshot_run_id): only in the migrations",
     "index ix_screenshots_state_hash btree (state_hash): only in the migrations"
-  ],
-  "project.session_activities": [
-    "index ix_project_session_activities_jti unique btree (jti): only in the model",
-    "index ix_project_session_activities_user_id btree (user_id): only in the model",
-    "index ix_session_activities_jti unique btree (jti): only in the migrations",
-    "index ix_session_activities_user_id btree (user_id): only in the migrations"
   ],
   "project.shared_files": [
     "index ix_project_shared_files_user_id btree (user_id): only in the model",

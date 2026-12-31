@@ -5,10 +5,6 @@ from arq.connections import RedisSettings
 from app.core.config import settings
 from app.worker.scheduler import get_cleanup_cron_jobs, run_all_cleanup_tasks
 from app.worker.tasks import (
-    archive_old_analytics_to_s3,
-    cleanup_expired_device_sessions,
-    cleanup_expired_sessions,
-    cleanup_old_analytics_events,
     cleanup_old_automation_data,
     cleanup_token_blacklist,
     process_uploaded_image,
@@ -66,12 +62,8 @@ class WorkerSettings:
         # Training tasks
         run_training_job_task,
         # Cleanup tasks
-        cleanup_expired_sessions,
-        cleanup_expired_device_sessions,
-        cleanup_old_analytics_events,
         cleanup_token_blacklist,
         cleanup_old_automation_data,
-        archive_old_analytics_to_s3,
         run_all_cleanup_tasks,
         # Partition management tasks
         auto_create_partitions,

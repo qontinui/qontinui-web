@@ -733,7 +733,7 @@ class TestBootstrapRoutesAreGone:
         """Control: the sibling routes of BOTH deleted paths are mounted."""
         paths = {getattr(r, "path", None) for r in self._real_app().routes}
         # Live siblings on the two routers the deleted routes lived on.
-        assert "/api/v1/auth/devices" in paths
+        assert "/api/v1/auth/identities" in paths
         assert "/api/v1/users/me" in paths
         # A real API surface, not a stub app.
         assert len(paths) > 100, f"only {len(paths)} routes mounted"
