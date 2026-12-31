@@ -93,9 +93,9 @@ const OFF = "text-muted-foreground hover:text-foreground hover:bg-muted";
  * (`ux-priorities` `a-status-signal-must-observe-the-state-it-names`).
  */
 export const PRESENTATION_TOGGLE_TITLE_ON =
-  "Presentation mode is on: controls that change anything, costs, other parties' names and internal identifiers are kept off screen — all but your own safety controls (stopping the AI co-pilot or a recording, and the session-expiry prompt) — and a page not yet prepared for presentation is withheld. Press to return to the operator view.";
+  "Presentation mode is on: controls that change anything, costs, other parties' names and internal identifiers are kept off screen — all but your own safety controls (stopping the AI co-pilot or a recording) — and a page not yet prepared for presentation is withheld. Press to return to the operator view.";
 export const PRESENTATION_TOGGLE_TITLE_OFF =
-  "Show the console as a presentation: controls that change anything, costs, other parties' names and internal identifiers off screen — all but your own safety controls (stopping the AI co-pilot or a recording, and the session-expiry prompt) — and any page not yet prepared for presentation withheld. Nothing about the data changes.";
+  "Show the console as a presentation: controls that change anything, costs, other parties' names and internal identifiers off screen — all but your own safety controls (stopping the AI co-pilot or a recording) — and any page not yet prepared for presentation withheld. Nothing about the data changes.";
 
 export interface PresentationModeToggleProps {
   className?: string;

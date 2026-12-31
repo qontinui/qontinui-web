@@ -18,10 +18,9 @@
  * REAL co-pilot banner in its active state — the hooks behind it faked to "a
  * relayed command just landed". The whole shell is checked the way a lens
  * page is in `layout.presentation-controls.population.test.tsx`, which needs
- * the phase's own helpers to do it; the session-expiry dialog and the
- * recording indicator are checked whole in their own tests
- * (`session-timeout-warning.test.tsx`, `RecordingIndicator.test.tsx`), since
- * each needs a world of its own to show at all.
+ * the phase's own helpers to do it; the recording indicator is checked whole
+ * in its own test (`RecordingIndicator.test.tsx`), since it needs a world of
+ * its own to show at all.
  *
  * This file imports nothing the phase added, so without the phase it fails on
  * its assertions (the shell shows the presenter's email and "New project"),
@@ -155,9 +154,6 @@ vi.mock("@/components/offline/SyncQueueViewer", () => ({
       Sync now
     </button>
   ),
-}));
-vi.mock("@/components/session-timeout-warning", () => ({
-  SessionTimeoutWarning: () => null,
 }));
 vi.mock("@/components/ui-bridge/RecordingIndicator", () => ({
   RecordingIndicator: () => null,

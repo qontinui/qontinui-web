@@ -5,15 +5,13 @@
  *
  * Every other control that changes anything sits inside `OperatorOnly` and is
  * not rendered while presenting. These few stay, because each one acts on THIS
- * screen or THIS presenter's session, and taking it away would leave the
- * presenter unable to stop something happening in front of the audience:
+ * screen, and taking it away would leave the presenter unable to stop something
+ * happening in front of the audience:
  *
  * | Control | Where | Why it stays |
  * |---|---|---|
  * | `co-pilot-stop` | the "AI co-pilot is active" banner | stops the AI driving this screen (revokes this tab's consent) |
  * | `recording-stop` | the UI Bridge recording indicator | stops recording this screen |
- * | `session-continue` | the session-expiry dialog | keeps the presenter signed in mid-presentation |
- * | `session-sign-out` | the session-expiry dialog | signs the presenter out, or takes an expired session to sign-in |
  *
  * The list is CLOSED. A control claims its place with
  * `presenterSafetyProps(<name>)`, and the presentation test helper
@@ -38,10 +36,6 @@ export const PRESENTER_SAFETY_CONTROLS = {
   "co-pilot-stop":
     "stops the AI co-pilot driving this screen (revokes this tab's consent)",
   "recording-stop": "stops the UI Bridge recording of this screen",
-  "session-continue":
-    "keeps the presenter signed in when the session is about to expire",
-  "session-sign-out":
-    "signs the presenter out, or takes an expired session to sign-in",
 } as const;
 
 export type PresenterSafetyControl = keyof typeof PRESENTER_SAFETY_CONTROLS;

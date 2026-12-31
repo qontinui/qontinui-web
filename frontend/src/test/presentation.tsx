@@ -31,13 +31,12 @@
  *   The one other allowance is a presenter safety control
  *   (`presenterSafetyProps`, `components/console/presenterSafety.ts`) naming
  *   one of the CLOSED list `PRESENTER_SAFETY_CONTROLS` — stopping the AI
- *   co-pilot or a recording, and the session-expiry prompt. A marker naming
- *   anything else is itself a violation, so an exemption cannot be minted at
- *   a call site. And a link is navigation only while it keeps the
- *   presentation: an `a[href]` to a lens page (this origin, `LENS_TREES`)
- *   whose URL does not carry `?present=1` is a `presentation-dropping-link` —
- *   opened in a new tab it would show the operator view. Build its href with
- *   `usePresentationHref`.
+ *   co-pilot or a recording. A marker naming anything else is itself a
+ *   violation, so an exemption cannot be minted at a call site. And a link is
+ *   navigation only while it keeps the presentation: an `a[href]` to a lens
+ *   page (this origin, `LENS_TREES`) whose URL does not carry `?present=1` is a
+ *   `presentation-dropping-link` — opened in a new tab it would show the
+ *   operator view. Build its href with `usePresentationHref`.
  * - **(b) a write registration** — a mounted UI Bridge component action, or a
  *   connected element's custom action, whose declared `effect` is `write` or
  *   `destructive`, or that declares NO effect: unclassified is not safe (D3.2:

@@ -137,9 +137,6 @@ vi.mock("@/components/offline/SyncQueueViewer", () => ({
     </button>
   ),
 }));
-vi.mock("@/components/session-timeout-warning", () => ({
-  SessionTimeoutWarning: () => null,
-}));
 vi.mock("@/components/ui-bridge/RecordingIndicator", () => ({
   RecordingIndicator: () => null,
 }));

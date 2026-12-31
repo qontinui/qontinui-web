@@ -41,13 +41,6 @@ const SyncQueueViewer = nextDynamic(
     })),
   { ssr: false }
 );
-const SessionTimeoutWarning = nextDynamic(
-  () =>
-    import("@/components/session-timeout-warning").then((m) => ({
-      default: m.SessionTimeoutWarning,
-    })),
-  { ssr: false }
-);
 const RecordingIndicator = nextDynamic(
   () =>
     import("@/components/ui-bridge/RecordingIndicator").then((m) => ({
@@ -216,10 +209,10 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
         <main className="flex-1 min-h-0 overflow-y-auto">{children}</main>
       </div>
       {/* The offline sync queue's controls write (sync now, retry, clear), so
-          a presentation does not show them. The co-pilot banner, the session
-          timeout warning and the recording indicator stay: each tells the
-          presenter something is happening to THIS screen, and the one control
-          each keeps live is a presenter safety control
+          a presentation does not show them. The co-pilot banner and the
+          recording indicator stay: each tells the presenter something is
+          happening to THIS screen, and the one control each keeps live is a
+          presenter safety control
           (`components/console/presenterSafety.ts`, a closed list) — the
           co-pilot banner's account-wide opt-out is inside its own
           `OperatorOnly`. */}
@@ -228,9 +221,6 @@ function AppLayoutContent({ children }: { children: React.ReactNode }) {
           <SyncQueueViewer />
         </Suspense>
       </OperatorOnly>
-      <Suspense fallback={null}>
-        <SessionTimeoutWarning />
-      </Suspense>
       <Suspense fallback={null}>
         <RecordingIndicator />
       </Suspense>
