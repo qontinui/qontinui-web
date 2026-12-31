@@ -1,8 +1,8 @@
 /**
  * Whether the browser refuses to store anything for this page
  *
- * Some do, for example with all site data blocked. Then nothing of an earlier
- * visit can be waiting there, and a project may be opened without looking.
+ * Some do, for example with all site data blocked. What an earlier visit left
+ * cannot be read, and it is left alone. A project is opened without it.
  * Every other failure to read may hide unsaved work, and is not a refusal.
  */
 

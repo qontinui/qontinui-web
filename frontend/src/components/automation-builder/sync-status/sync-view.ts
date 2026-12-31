@@ -23,10 +23,20 @@ export type NoticeAction =
   | "check-again"
   | "keep-mine"
   | "load-other"
-  | "restore";
+  | "use-leftover"
+  | "keep-current"
+  | "restore"
+  | "delete-kept";
 
 export interface SyncNotice {
-  id: "lock" | "locked" | "conflict" | "dropped" | "updated" | "reload-failed";
+  id:
+    | "lock"
+    | "locked"
+    | "conflict"
+    | "leftover"
+    | "dropped"
+    | "updated"
+    | "reload-failed";
   text: string;
   /** Whether it stands in the way of saving, or of the newest version. */
   problem: boolean;
@@ -163,12 +173,26 @@ export function describeNotices(status: SyncStatus, now: Date): SyncNotice[] {
           }),
     });
   }
+  if (status.leftoverWork && !inConflict && !lock) {
+    notices.push({
+      id: "leftover",
+      text: "Another tab left unsaved work in this project.",
+      problem: false,
+      actions: [
+        { action: "use-leftover", label: "Use it" },
+        { action: "keep-current", label: "Keep the current version" },
+      ],
+    });
+  }
   if (dropped && !inConflict && !lock) {
     notices.push({
       id: "dropped",
       text: `${dropped.whose === "mine" ? "Your" : "The other"} version is kept on this computer.`,
       problem: false,
-      actions: [{ action: "restore", label: "Restore" }],
+      actions: [
+        { action: "restore", label: "Restore" },
+        { action: "delete-kept", label: "Delete it" },
+      ],
     });
   }
   if (updatedElsewhereAt) {

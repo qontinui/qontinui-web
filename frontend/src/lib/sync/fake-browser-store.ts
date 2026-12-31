@@ -62,8 +62,10 @@ export const fakeInStore =
         rows.set(key, structuredClone(row));
         return request(key);
       },
-      delete: (key: string) => {
-        rows.delete(key);
+      delete: (key: string | { lower: string; upper: string }) => {
+        for (const one of typeof key === "string" ? [key] : inRange(key)) {
+          rows.delete(one);
+        }
         return request(undefined);
       },
     };

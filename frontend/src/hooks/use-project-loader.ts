@@ -17,7 +17,11 @@ interface UseProjectLoaderResult {
   projectId: string | null;
   /** Project ID from URL (string) */
   projectIdFromUrl: string | null;
-  /** Whether a project is currently being loaded */
+  /**
+   * Whether a project is being loaded that is not on the page yet. While one is
+   * only loaded again it stays there: a fallback in place of the page would
+   * throw away what the user has typed and not confirmed yet.
+   */
   isLoading: boolean;
   /** Last error that occurred during loading */
   error: string | null;
@@ -105,6 +109,7 @@ export function useProjectLoader(): UseProjectLoaderResult {
     projectId: loader.getLoadedProjectId(),
     projectIdFromUrl,
     isLoading:
+      loader.getLoadedProjectId() !== loadingContext.projectId &&
       loadingContext.state !== "idle" &&
       loadingContext.state !== "loaded" &&
       loadingContext.state !== "error",

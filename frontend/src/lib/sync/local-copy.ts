@@ -31,6 +31,12 @@ export interface ProjectCopy {
   /** Whether it began as work that names no project (`unowned-work.ts`). */
   unowned: boolean;
   configuration: Configuration;
+  /**
+   * What saves had sent without an answer when this was written: the first and
+   * the last, for the size's sake. If the server holds exactly one of them, its
+   * version is this tab's own.
+   */
+  sent?: Configuration[];
   writtenAt: number;
 }
 
@@ -165,7 +171,8 @@ export interface OpenDecision {
  * | Unsaved work on this computer            | Result                         |
  * | ---------------------------------------- | ------------------------------ |
  * | none, or the same content as the server  | the server's                   |
- * | built on the server's version            | the work, to be saved          |
+ * | built on the server's version, or on     |                                |
+ * |   the save whose answer was not awaited  | the work, to be saved          |
  * | names no project, but only this one can  |                                |
  * |   own it, and the server holds nothing   | the work, to be saved          |
  * | otherwise                                | the work, and the user chooses |
@@ -173,7 +180,10 @@ export interface OpenDecision {
 export function decideOpen(
   server: { version: number; configuration: Configuration | null },
   work:
-    | (Pick<ProjectCopy, "baseVersion" | "unowned" | "configuration"> & {
+    | (Pick<
+        ProjectCopy,
+        "baseVersion" | "unowned" | "configuration" | "sent"
+      > & {
         /** It names no project, and no other project can own it. */
         onlyOwner?: boolean;
       })
@@ -194,6 +204,7 @@ export function decideOpen(
   }
   const fits =
     work.baseVersion === server.version ||
+    work.sent?.some((sent) => sameConfiguration(sent, server.configuration)) ||
     (work.onlyOwner === true && isEmptyConfiguration(server.configuration));
   return {
     source: "copy",

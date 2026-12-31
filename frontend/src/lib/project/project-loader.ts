@@ -29,6 +29,7 @@ import {
   type Configuration,
   type ProjectCopy,
 } from "@/lib/sync/local-copy";
+import { isSettled, type CopyKey } from "@/lib/sync/settled-copies";
 import { isStorageRefused } from "@/lib/sync/storage-refusal";
 import { openTabs, TAB_ID } from "@/lib/sync/tabs";
 import {
@@ -103,13 +104,13 @@ interface LocalWork {
   content: (Parameters<typeof decideOpen>[1] & object) | null;
   /** The copy it is from, when that is another tab's. */
   adopted: ProjectCopy | null;
-  /** Whether there is more of it. */
-  more: boolean;
+  /** The other copies, which the user is asked about. */
+  leftovers: CopyKey[];
 }
 
-const NO_WORK: LocalWork = { content: null, adopted: null, more: false };
+const NO_WORK: LocalWork = { content: null, adopted: null, leftovers: [] };
 
-const copyKey = ({ projectId, tabId }: ProjectCopy): string =>
+const copyKey = ({ projectId, tabId }: CopyKey): string =>
   `${projectId}:${tabId}`;
 
 const NOT_LOADED = "The project could not be loaded.";
@@ -388,7 +389,7 @@ class ProjectLoaderService {
    */
   private async hydrate(
     server: ProjectData,
-    { content, adopted, more }: LocalWork,
+    { content, adopted, leftovers }: LocalWork,
     readAll: boolean
   ): Promise<void> {
     if (this.loadedProjectId !== server.id) syncCoordinator.closeProject();
@@ -417,7 +418,7 @@ class ProjectLoaderService {
       unowned,
       adopted,
       withoutCopies,
-      ...(readAll && { moreCopies: more }),
+      ...(readAll && { leftovers }),
     });
 
     // Rows that may be another project's stay until the user has chosen. The
@@ -511,6 +512,9 @@ class ProjectLoaderService {
    * The unsaved work this computer holds of the project. It throws when that
    * cannot be read: opening the project without it could lose it. A browser
    * that stores nothing holds none.
+   *
+   * An open project's content is never replaced by it: on a reload all of it is
+   * left for the user to be asked about.
    */
   private async readLocal(
     server: ProjectData,
@@ -527,22 +531,26 @@ class ProjectLoaderService {
         ? // While the project is open the store is newer.
           !reloading
         : !tabs?.has(copy.tabId) &&
-          this.offered.get(copyKey(copy)) !== copy.writtenAt;
+          this.offered.get(copyKey(copy)) !== copy.writtenAt &&
+          !isSettled(copy);
       if (!offer) continue;
       if (!sameConfiguration(copy.configuration, server.configuration)) {
-        waiting.push(copy);
+        // This tab's own comes first: it would be written over next.
+        if (own) waiting.unshift(copy);
+        else waiting.push(copy);
       } else if (own || tabs) {
         // The server has it all. Where the browser cannot tell which tabs are
         // open it stays, for its tab may still be at work.
         await deleteProjectCopy(copy);
       }
     }
-    const [copy, ...others] = waiting;
+    if (reloading) return { ...NO_WORK, leftovers: waiting };
+    const [copy, ...leftovers] = waiting;
     if (copy) {
       return {
         content: copy,
         adopted: copy.tabId === TAB_ID ? null : copy,
-        more: others.length > 0,
+        leftovers,
       };
     }
 
@@ -563,7 +571,7 @@ class ProjectLoaderService {
           (await this.isOnlyProjectNamed(server.name, server.id)),
       },
       adopted: null,
-      more: false,
+      leftovers: [],
     };
   }
 

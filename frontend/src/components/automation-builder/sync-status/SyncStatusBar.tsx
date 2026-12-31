@@ -71,6 +71,18 @@ const CHOICES = {
     lost: "Your version",
     goOn: "Load the other version anyway",
   },
+  "use-leftover": {
+    choose: (options?: { withoutCopy: boolean }) =>
+      syncCoordinator.useLeftover(options),
+    lost: "The version that is open now",
+    goOn: "Use the other tab's work anyway",
+  },
+  "keep-current": {
+    choose: (options?: { withoutCopy: boolean }) =>
+      syncCoordinator.declineLeftover(options),
+    lost: "The other tab's work",
+    goOn: "Keep the current version anyway",
+  },
   restore: {
     choose: (options?: { withoutCopy: boolean }) =>
       syncCoordinator.restoreDropped(options),
@@ -97,6 +109,10 @@ function sayThatItFailed(choice: Choice): void {
   } else if (choice === "restore") {
     toast.error("The kept version could not be restored", {
       description: "Nothing has changed.",
+    });
+  } else if (choice === "use-leftover" || choice === "keep-current") {
+    toast.error("That did not work", {
+      description: "Nothing has changed. Choose again in a moment.",
     });
   } else if (syncCoordinator.getStatus().state === "conflict") {
     toast.error("Your version is not saved yet", {
@@ -229,9 +245,14 @@ export function SyncStatusBar() {
     }
   };
   const [confirmingServer, setConfirmingServer] = useState(false);
+  const deleteKept = async () => {
+    if (await syncCoordinator.deleteDropped()) return;
+    toast.error("The kept version could not be deleted");
+  };
   const act = (action: NoticeAction) => {
     if (action === "try-again") return syncCoordinator.saveNow();
     if (action === "check-again") return syncCoordinator.checkVersion();
+    if (action === "delete-kept") return deleteKept();
     return choose(action);
   };
 

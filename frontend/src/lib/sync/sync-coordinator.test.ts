@@ -44,6 +44,8 @@ vi.mock("./dropped-versions", () => ({
     return id;
   },
   readDroppedVersion: async (id: string) => h.dropped.get(id) ?? null,
+  findNewestDropped: async () => null,
+  deleteDroppedVersion: async (id: string) => void h.dropped.delete(id),
 }));
 
 const content = (...names: string[]): Configuration => ({

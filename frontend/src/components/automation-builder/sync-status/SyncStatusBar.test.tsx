@@ -27,6 +27,9 @@ const h = vi.hoisted(() => ({
     keepLocalEdits: vi.fn(),
     loadServerVersion: vi.fn(),
     restoreDropped: vi.fn(),
+    deleteDropped: vi.fn(),
+    useLeftover: vi.fn(),
+    declineLeftover: vi.fn(),
     checkVersion: vi.fn(),
   },
   load: vi.fn(),
@@ -113,6 +116,7 @@ beforeEach(() => {
     updatedElsewhereAt: null,
     reloadFailed: false,
     unownedWork: false,
+    leftoverWork: false,
     dropped: null,
   };
   h.context = { state: "loaded", projectId: "p1" };
@@ -378,13 +382,58 @@ describe("a conflict", () => {
       hasUnsavedEdits: false,
       dropped: { id: "d", whose },
     });
-    expect(seen()).toBe(`Saved 14:32${text}Restore`);
+    expect(seen()).toBe(`Saved 14:32${text}RestoreDelete it`);
     expect(heard()).toBe(`Saved 14:32. ${text}`);
     h.sync.restoreDropped.mockResolvedValue("failed");
     fireEvent.click(button("Restore"));
     await waitFor(() => expect(h.toast).toHaveBeenCalledTimes(1));
     expect(h.sync.restoreDropped).toHaveBeenCalledTimes(1);
+
+    h.sync.deleteDropped.mockResolvedValue(true);
+    await waitFor(() => expect(button("Delete it")).toBeEnabled());
+    fireEvent.click(button("Delete it"));
+    await waitFor(() => expect(h.sync.deleteDropped).toHaveBeenCalledTimes(1));
+    expect(h.toast).toHaveBeenCalledTimes(1);
   });
+});
+
+describe("work another tab left", () => {
+  const QUESTION = "Another tab left unsaved work in this project.";
+  const CHOICES = "Use itKeep the current version";
+
+  it("is asked about, unless something else has to end first", () => {
+    render(<SyncStatusBar />);
+    set({ leftoverWork: true });
+    expect(seen()).toBe(`Saved 14:32${QUESTION}${CHOICES}`);
+    expect(heard()).toBe(QUESTION);
+    set({ state: "conflict" });
+    expect(seen()).not.toContain(QUESTION);
+  });
+
+  it.each([
+    ["Use it", h.sync.useLeftover, "The version that is open now"],
+    [
+      "Keep the current version",
+      h.sync.declineLeftover,
+      "The other tab's work",
+    ],
+  ])(
+    "%s: does it, and asks before anything is lost",
+    async (label, choose, lost) => {
+      render(<SyncStatusBar />);
+      set({ leftoverWork: true });
+      choose.mockResolvedValueOnce("not-kept").mockResolvedValueOnce("done");
+      fireEvent.click(button(label));
+      await waitFor(() => screen.getByRole("alertdialog"));
+      expect(screen.getByRole("alertdialog").textContent).toContain(
+        `${lost} of “My project” could not be kept`
+      );
+      fireEvent.click(screen.getByRole("button", { name: /anyway$/ }));
+      await waitFor(() =>
+        expect(choose).toHaveBeenLastCalledWith({ withoutCopy: true })
+      );
+    }
+  );
 });
 
 describe("a lock", () => {

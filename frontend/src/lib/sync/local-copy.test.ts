@@ -25,6 +25,17 @@ describe("which content an opened project shows", () => {
     });
   });
 
+  it("built on an own save whose answer was not awaited: no conflict", () => {
+    const older = { ...work, baseVersion: 4 };
+    expect(decideOpen(server, { ...older, sent: [mine, theirs] })).toEqual({
+      source: "copy",
+      baseVersion: 5,
+      dirty: true,
+      conflict: false,
+    });
+    expect(decideOpen(server, { ...older, sent: [mine] }).conflict).toBe(true);
+  });
+
   it("work that names no project: saved only for its one possible owner", () => {
     const unowned = { ...work, unowned: true, baseVersion: null };
     for (const configuration of [null, {}, { workflows: [], states: [] }]) {

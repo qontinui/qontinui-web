@@ -192,6 +192,8 @@ async function newPage() {
   };
 }
 
+type Page = Awaited<ReturnType<typeof newPage>>;
+
 const settle = (ms = 3_000) => vi.advanceTimersByTimeAsync(ms);
 const configurationSent = (index: number) =>
   server.puts[index]?.body.configuration;
@@ -201,7 +203,7 @@ beforeEach(() => {
   localStorage.clear();
   h.disk = createFakeDisk();
   h.rows = {};
-  h.tabs = null;
+  h.tabs = new Set();
   h.refused = false;
   server.puts = [];
   server.nextPuts = [];
@@ -1007,7 +1009,9 @@ describe("two tabs on one project", () => {
     expect(server.puts).toEqual([]);
   });
 
-  it("the copies of tabs that are gone are offered one after the other", async () => {
+  const shown = (page: Page) => ids(page.store.getState() as never);
+  /** The newer copy is saved; the older one waits for an answer. */
+  const openWithTwo = async () => {
     leaveCopy({ tabId: "older", writtenAt: 1 });
     leaveCopy({
       tabId: "newer",
@@ -1018,17 +1022,131 @@ describe("two tabs on one project", () => {
     await page.load(PROJECT_A);
     await settle();
     expect(ids(configurationSent(0))).toEqual(["newer"]);
-    expect(page.sync.getStatus().state).toBe("conflict");
-    expect(ids(page.store.getState() as never)).toEqual(["copy"]);
+    return page;
+  };
 
-    const loading = page.sync.loadServerVersion();
-    await settle();
-    expect(await loading).toBe("done");
-    expect(ids(page.store.getState() as never)).toEqual(["newer"]);
-    expect(h.disk.copies()).toEqual([]);
-    expect(page.sync.getStatus().dropped).toMatchObject({ whose: "mine" });
-    expect(server.puts).toHaveLength(1);
+  it("a second copy does not replace the content by itself", async () => {
+    const page = await openWithTwo();
+    page.edit("more");
+    await settle(60_000);
+    expect(shown(page)).toEqual(["newer", "more"]);
+    expect(page.sync.getStatus()).toMatchObject({
+      state: "idle",
+      leftoverWork: true,
+    });
+    expect(server.puts).toHaveLength(2);
+    expect(h.disk.copies()).toMatchObject([{ tabId: "older" }]);
   });
+
+  it("Use it: the other tab's work is saved, and the content can be restored", async () => {
+    const page = await openWithTwo();
+    expect(await page.sync.useLeftover()).toBe("done");
+    await settle();
+    expect(shown(page)).toEqual(["copy"]);
+    expect(ids(configurationSent(1))).toEqual(["copy"]);
+    expect(h.disk.copies()).toEqual([]);
+    expect(page.sync.getStatus()).toMatchObject({
+      state: "idle",
+      leftoverWork: false,
+      dropped: { whose: "mine" },
+    });
+    expect(await page.sync.restoreDropped()).toBe("done");
+    expect(shown(page)).toEqual(["newer"]);
+  });
+
+  it("Keep the current version: the other tab's work can be restored", async () => {
+    const page = await openWithTwo();
+    expect(await page.sync.declineLeftover()).toBe("done");
+    await settle();
+    expect(shown(page)).toEqual(["newer"]);
+    expect(h.disk.copies()).toEqual([]);
+    expect(page.sync.getStatus()).toMatchObject({
+      leftoverWork: false,
+      dropped: { whose: "theirs" },
+    });
+    expect(await page.sync.restoreDropped()).toBe("done");
+    expect(shown(page)).toEqual(["copy"]);
+  });
+
+  it("neither answer loses anything when no version can be kept", async () => {
+    const page = await openWithTwo();
+    h.disk.writable = false;
+    expect(await page.sync.useLeftover()).toBe("not-kept");
+    expect(await page.sync.declineLeftover()).toBe("not-kept");
+    expect(shown(page)).toEqual(["newer"]);
+    expect(h.disk.copies()).toHaveLength(1);
+    expect(page.sync.getStatus().leftoverWork).toBe(true);
+  });
+
+  it("a tab that closed meanwhile: a reload asks, and replaces nothing", async () => {
+    leaveCopy({ tabId: "other" });
+    h.tabs = new Set(["other"]);
+    const page = await newPage();
+    await page.load(PROJECT_A);
+    expect(page.sync.getStatus().leftoverWork).toBe(false);
+    h.tabs = new Set();
+    await page.load(PROJECT_A, { force: true });
+    expect(shown(page)).toEqual(["a1"]);
+    expect(page.sync.getStatus().leftoverWork).toBe(true);
+    expect(server.puts).toEqual([]);
+  });
+
+  it.each([
+    ["gone", 0],
+    ["perhaps open", 1],
+  ])(
+    "a copy the server has already, of a tab that is %s",
+    async (tab, left) => {
+      if (tab !== "gone") h.tabs = null;
+      leaveCopy({
+        configuration: server.projects.get(PROJECT_A)!.configuration,
+      });
+      const page = await newPage();
+      await page.load(PROJECT_A);
+      expect(h.disk.copies()).toHaveLength(left);
+      expect(page.sync.getStatus().leftoverWork).toBe(false);
+    }
+  );
+
+  it.each(["adopted", "declined"])(
+    "where nobody knows which tabs are open, an %s copy stays, and is not asked about again",
+    async (how) => {
+      h.tabs = null;
+      const declined = how === "declined";
+      if (declined) leaveCopy({ tabId: "newer", writtenAt: 2 });
+      leaveCopy({
+        tabId: "older",
+        configuration: { workflows: [workflow("older")] },
+      });
+      const page = await newPage();
+      await page.load(PROJECT_A);
+      await settle();
+      if (declined) {
+        expect(await page.sync.declineLeftover()).toBe("done");
+      }
+      await settle();
+      const before = h.disk.copies().length;
+      expect(before).toBe(declined ? 2 : 1);
+
+      const next = await newPage();
+      await next.load(PROJECT_A);
+      await settle();
+      expect(shown(next)).toEqual([declined ? "copy" : "older"]);
+      expect(next.sync.getStatus().leftoverWork).toBe(false);
+      expect(server.puts).toHaveLength(1);
+
+      // Its tab is alive, and writes it again: that is news.
+      leaveCopy({
+        tabId: "older",
+        writtenAt: 9,
+        baseVersion: 5,
+        configuration: { workflows: [workflow("again")] },
+      });
+      const last = await newPage();
+      await last.load(PROJECT_A);
+      expect(shown(last)).toEqual(["again"]);
+    }
+  );
 
   it("a copy stays until its edits are kept again", async () => {
     leaveCopy();
@@ -1040,6 +1158,76 @@ describe("two tabs on one project", () => {
     await loading;
     expect(page.sync.getStatus().hasUnsavedEdits).toBe(true);
     expect(h.disk.copies()).toHaveLength(1);
+  });
+});
+
+describe("the version that was not chosen", () => {
+  /** The project is opened with a conflict, and the server's is chosen. */
+  const chooseTheServers = async () => {
+    leaveCopy({ baseVersion: 3 });
+    const page = await newPage();
+    await page.load(PROJECT_A);
+    const loading = page.sync.loadServerVersion();
+    await settle();
+    expect(await loading).toBe("done");
+    return page;
+  };
+
+  it("can still be restored when the project is opened later", async () => {
+    await chooseTheServers();
+    const page = await newPage();
+    await page.load(PROJECT_A);
+    expect(page.sync.getStatus().dropped).toMatchObject({ whose: "mine" });
+    expect(await page.sync.restoreDropped()).toBe("done");
+    expect(ids(page.store.getState() as never)).toEqual(["copy"]);
+
+    const later = await newPage();
+    await later.load(PROJECT_A);
+    expect(later.sync.getStatus().dropped).toMatchObject({ whose: "theirs" });
+    await later.load(PROJECT_B);
+    expect(later.sync.getStatus().dropped).toBeNull();
+  });
+
+  it("is gone for good once it is deleted, with those before it", async () => {
+    const page = await chooseTheServers();
+    expect(await page.sync.restoreDropped()).toBe("done");
+    h.disk.writable = false;
+    expect(await page.sync.deleteDropped()).toBe(false);
+    expect(page.sync.getStatus().dropped).not.toBeNull();
+    h.disk.writable = true;
+    expect(await page.sync.deleteDropped()).toBe(true);
+    expect(page.sync.getStatus().dropped).toBeNull();
+    const later = await newPage();
+    await later.load(PROJECT_A);
+    expect(later.sync.getStatus().dropped).toBeNull();
+  });
+});
+
+describe("a tab that ended during a save", () => {
+  it("goes on from that save, and asks nothing", async () => {
+    const page = await newPage();
+    await page.load(PROJECT_A);
+    page.edit("first");
+    server.nextPuts = [
+      () => {
+        const project = server.projects.get(PROJECT_A)!;
+        project.configuration = configurationSent(0)!;
+        project.version++;
+        return new Promise(() => {});
+      },
+    ];
+    await settle(2_000);
+    page.edit("second");
+    await settle(600);
+
+    const next = await newPage();
+    await next.load(PROJECT_A);
+    expect(next.sync.getStatus()).toMatchObject({
+      state: "idle",
+      hasUnsavedEdits: false,
+    });
+    expect(server.puts[1]!.expected).toBe("5");
+    expect(ids(configurationSent(1))).toEqual(["a1", "first", "second"]);
   });
 });
 

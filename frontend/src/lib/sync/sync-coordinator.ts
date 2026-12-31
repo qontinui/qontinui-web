@@ -49,14 +49,22 @@ import {
   type ActiveLock,
   type ConnectionState,
 } from "./sync-websocket";
-import { readDroppedVersion, writeDroppedVersion } from "./dropped-versions";
+import {
+  deleteDroppedUpTo,
+  deleteDroppedVersion,
+  findNewestDropped,
+  readDroppedVersion,
+  writeDroppedVersion,
+  type Whose,
+} from "./dropped-versions";
 import {
   deleteProjectCopy,
+  readProjectCopies,
   sameConfiguration,
   writeProjectCopy,
   type Configuration,
-  type ProjectCopy,
 } from "./local-copy";
+import { settleCopy, type CopyKey } from "./settled-copies";
 import { wasStorageRefused } from "./storage-refusal";
 import { announceTab, TAB_ID } from "./tabs";
 import {
@@ -97,16 +105,18 @@ export interface SyncStatus {
    * not about a version made elsewhere
    */
   unownedWork: boolean;
+  /** Whether another tab left unsaved work here, which waits for an answer */
+  leftoverWork: boolean;
   /** The version the user did not choose last, which can be restored */
   dropped: DroppedVersion | null;
   /** WebSocket connection state */
   connectionState: ConnectionState;
 }
 
-/** A version that was not chosen, as this session remembers it. */
+/** A version that was not chosen. */
 export interface DroppedVersion {
   id: string;
-  whose: "mine" | "theirs";
+  whose: Whose;
 }
 
 /**
@@ -155,11 +165,11 @@ export interface OpenedProject {
   /** Whether the content is work that names no project. */
   unowned?: boolean;
   /** The copy the content came from, when it is another tab's. */
-  adopted?: Pick<ProjectCopy, "projectId" | "tabId"> | null;
+  adopted?: CopyKey | null;
   /** Whether to leave this computer's copies alone, because they are damaged. */
   withoutCopies?: boolean;
-  /** Whether more unsaved work of this project waits; unknown if absent. */
-  moreCopies?: boolean;
+  /** The other copies of tabs that are gone; as before if absent. */
+  leftovers?: CopyKey[];
 }
 
 /** Waits between tries of a failed save; the last one repeats. */
@@ -204,6 +214,8 @@ class SyncCoordinatorImpl {
   private writing = false;
   /** The write is a save. */
   private saving = false;
+  /** What that save sent. */
+  private sending: Configuration | null = null;
   /** The loader is fetching the open project again. */
   private reloading = false;
   /** That was started here, for a newer version. */
@@ -211,9 +223,10 @@ class SyncCoordinatorImpl {
   private reloadFailed = false;
   private updatedElsewhereAt: Date | null = null;
   private unowned = false;
-  /** Copies whose content this tab holds: gone once its own is written. */
-  private adopted: Pick<ProjectCopy, "projectId" | "tabId">[] = [];
-  private moreCopies = false;
+  /** Copies whose content this tab holds: settled once its own is written. */
+  private adopted: CopyKey[] = [];
+  /** Copies the user is still to be asked about, one after the other. */
+  private leftovers: CopyKey[] = [];
   private withoutCopies = false;
   private dropped: DroppedVersion | null = null;
   private lockTimer: ReturnType<typeof setTimeout> | null = null;
@@ -273,7 +286,7 @@ class SyncCoordinatorImpl {
     this.unowned = project.unowned ?? false;
     this.withoutCopies = project.withoutCopies ?? false;
     if (project.adopted) this.adopted.push(project.adopted);
-    this.moreCopies = project.moreCopies ?? this.moreCopies;
+    this.leftovers = project.leftovers ?? this.leftovers;
     this.failure = null;
     this.failedTries = 0;
     this.unanswered = [];
@@ -293,7 +306,10 @@ class SyncCoordinatorImpl {
       conflict,
       savedAt,
     });
-    if (switched) this.connectSocket();
+    if (switched) {
+      this.connectSocket();
+      void this.findDropped();
+    }
     void this.keepLocally();
     if (dirty && !conflict) void this.saveNow();
 
@@ -379,7 +395,10 @@ class SyncCoordinatorImpl {
       server.version,
       server.configuration ?? {}
     );
-    if (this.opened !== opened || !this.isInConflict()) return "failed";
+    if (this.opened !== opened || !this.isInConflict()) {
+      this.unkeep(dropped);
+      return "failed";
+    }
     if (!dropped && !withoutCopy) return "not-kept";
 
     const unowned = this.unowned;
@@ -428,8 +447,14 @@ class SyncCoordinatorImpl {
         () => false
       );
     }
-    if (this.opened !== opened || !this.isInConflict()) return "failed";
-    if ((!dropped || !setAside) && !withoutCopy) return "not-kept";
+    if (this.opened !== opened || !this.isInConflict()) {
+      this.unkeep(dropped);
+      return "failed";
+    }
+    if ((!dropped || !setAside) && !withoutCopy) {
+      this.unkeep(dropped);
+      return "not-kept";
+    }
 
     const loaded = await this.editor.reload({ discardEditsUpTo: localVersion });
     if (
@@ -437,12 +462,12 @@ class SyncCoordinatorImpl {
       this.opened?.projectId !== opened.projectId ||
       this.isInConflict()
     ) {
+      this.unkeep(dropped);
       return "failed";
     }
     this.dropped = dropped;
     this.updatedElsewhereAt = null;
     this.notifyListeners();
-    this.offerNextCopy();
     return "done";
   }
 
@@ -455,30 +480,66 @@ class SyncCoordinatorImpl {
     if (!opened || !dropped || !this.editor) return "failed";
     const record = await readDroppedVersion(dropped.id).catch(() => null);
     if (!record || this.opened !== opened) return "failed";
-    const { localVersion, baseVersion } = this.versionTracker.getState();
-    const replaced = await this.keepDropped(
+    return this.replaceContent(
+      record.configuration,
       dropped.whose === "mine" ? "theirs" : "mine",
-      baseVersion,
-      this.editor.getConfiguration()
+      withoutCopy
     );
-    if (
-      this.opened !== opened ||
-      this.versionTracker.getLocalVersion() !== localVersion ||
-      this.stateMachine.isSaveBlocked()
-    ) {
-      return "failed";
-    }
-    if (!replaced && !withoutCopy) return "not-kept";
+  }
 
-    this.dropped = replaced;
-    await this.editor.replaceConfiguration(record.configuration);
-    this.trackChange({
-      entityType: "settings",
-      entityId: "restored-version",
-      changeType: "update",
-      timestamp: Date.now(),
-    });
-    await this.saveNow();
+  /** The user does not want the kept version any more. True when it is gone. */
+  async deleteDropped(): Promise<boolean> {
+    const { opened, dropped } = this;
+    if (!opened || !dropped) return false;
+    try {
+      await deleteDroppedUpTo(opened.projectId, dropped.id);
+    } catch {
+      return false;
+    }
+    if (this.dropped === dropped) this.dropped = null;
+    this.notifyListeners();
+    return true;
+  }
+
+  /**
+   * The user's answer about work another tab left: it replaces the content,
+   * which is kept on this computer.
+   */
+  async useLeftover({ withoutCopy = false } = {}): Promise<ChoiceResult> {
+    const { opened } = this;
+    const copy = await this.readLeftover();
+    if (!copy || this.opened !== opened) return "failed";
+    return this.replaceContent(
+      copy.configuration,
+      "mine",
+      withoutCopy,
+      // Its record goes once these edits are in this tab's own.
+      () => {
+        this.adopted.push(copy);
+        this.leftovers = this.leftovers.slice(1);
+      }
+    );
+  }
+
+  /**
+   * The user's answer about work another tab left: the content stays. The work
+   * can still be restored.
+   */
+  async declineLeftover({ withoutCopy = false } = {}): Promise<ChoiceResult> {
+    const { opened } = this;
+    const copy = await this.readLeftover();
+    if (!copy || this.opened !== opened) return "failed";
+    const dropped = await this.keepDropped(
+      "theirs",
+      copy.baseVersion,
+      copy.configuration
+    );
+    if (this.opened !== opened) return "failed";
+    if (!dropped && !withoutCopy) return "not-kept";
+    this.dropped = dropped;
+    this.leftovers = this.leftovers.slice(1);
+    this.notifyListeners();
+    await settleCopy(copy).catch(() => undefined);
     return "done";
   }
 
@@ -559,6 +620,12 @@ class SyncCoordinatorImpl {
     const { localVersion, baseVersion, dirty } = this.versionTracker.getState();
     const configuration = this.editor.getConfiguration();
     const { unowned } = this;
+    const unanswered = [...this.unanswered, this.sending].filter(
+      (sent) => sent !== null
+    );
+    const sent = [
+      ...new Set([...unanswered.slice(0, 1), ...unanswered.slice(-1)]),
+    ];
     const adopted = this.adopted.filter(
       ({ projectId }) => projectId === opened.projectId
     );
@@ -571,6 +638,7 @@ class SyncCoordinatorImpl {
             baseVersion,
             unowned,
             configuration,
+            sent,
             writtenAt: Date.now(),
           })
         : deleteProjectCopy({ projectId: opened.projectId, tabId: TAB_ID })
@@ -588,8 +656,8 @@ class SyncCoordinatorImpl {
     // Their edits are in this tab's copy now, or on the server.
     for (const copy of adopted) {
       this.adopted = this.adopted.filter((other) => other !== copy);
-      deleteProjectCopy(copy).catch(() => {
-        // Offered once more on the next open, where it can be declined.
+      settleCopy(copy).catch(() => {
+        // Not deleted. It is remembered as settled all the same.
       });
     }
     if (this.opened !== opened) return false;
@@ -649,6 +717,7 @@ class SyncCoordinatorImpl {
       updatedElsewhereAt: this.updatedElsewhereAt,
       reloadFailed: this.reloadFailed,
       unownedWork: this.unowned,
+      leftoverWork: this.leftovers.length > 0,
       dropped: this.dropped,
       connectionState: this.wsClient.getConnectionState(),
     };
@@ -689,14 +758,82 @@ class SyncCoordinatorImpl {
     this.updatedElsewhereAt = null;
     this.dropped = null;
     this.unowned = false;
-    this.moreCopies = false;
+    this.leftovers = [];
   }
 
-  /** Nothing is unsaved here now, so the next copy can be looked at. */
-  private offerNextCopy(): void {
-    if (this.moreCopies && !this.versionTracker.isDirty()) {
-      void this.editor?.reload({});
+  /** The version not chosen on an earlier visit can still be restored. */
+  private async findDropped(): Promise<void> {
+    const { opened } = this;
+    const found = await findNewestDropped(opened!.projectId).catch(() => null);
+    // By the project: its content can have been loaded again meanwhile.
+    if (this.opened?.projectId !== opened!.projectId || this.dropped) return;
+    this.dropped = found;
+    this.notifyListeners();
+  }
+
+  /** The other tab's work that is asked about now; null when it is gone. */
+  private async readLeftover() {
+    const { opened } = this;
+    const asked = this.leftovers[0];
+    if (!opened || !asked) return null;
+    let copies;
+    try {
+      copies = await readProjectCopies(opened.projectId);
+    } catch {
+      return null;
     }
+    const copy = copies.find(({ tabId }) => tabId === asked.tabId);
+    if (!copy && this.leftovers[0] === asked) {
+      this.leftovers = this.leftovers.slice(1);
+      this.notifyListeners();
+    }
+    return copy ?? null;
+  }
+
+  /**
+   * Replace the content by one the user chose, as an edit like any other. What
+   * it replaces is kept as `whose`. `replacing` runs just before, if it happens.
+   */
+  private async replaceContent(
+    configuration: Configuration,
+    whose: Whose,
+    withoutCopy: boolean,
+    replacing?: () => void
+  ): Promise<ChoiceResult> {
+    const { opened } = this;
+    const editor = this.editor!;
+    const { localVersion, baseVersion } = this.versionTracker.getState();
+    const replaced = await this.keepDropped(
+      whose,
+      baseVersion,
+      editor.getConfiguration()
+    );
+    if (
+      this.opened !== opened ||
+      this.versionTracker.getLocalVersion() !== localVersion ||
+      this.stateMachine.isSaveBlocked()
+    ) {
+      this.unkeep(replaced);
+      return "failed";
+    }
+    if (!replaced && !withoutCopy) return "not-kept";
+
+    replacing?.();
+    this.dropped = replaced;
+    await editor.replaceConfiguration(configuration);
+    this.trackChange({
+      entityType: "settings",
+      entityId: "restored-version",
+      changeType: "update",
+      timestamp: Date.now(),
+    });
+    await this.saveNow();
+    return "done";
+  }
+
+  /** The choice came to nothing, so what was kept for it is not needed. */
+  private unkeep(dropped: DroppedVersion | null): void {
+    if (dropped) deleteDroppedVersion(dropped.id).catch(() => undefined);
   }
 
   private stopTimers(): void {
@@ -872,6 +1009,7 @@ class SyncCoordinatorImpl {
       const id = await writeDroppedVersion({
         projectId: this.opened!.projectId,
         version,
+        whose,
         droppedAt: Date.now(),
         configuration,
       });
@@ -936,10 +1074,12 @@ class SyncCoordinatorImpl {
       };
       this.stateMachine.send({ type: "SAVE_STARTED", version: revision });
       this.saving = true;
+      this.sending = request.configuration;
       try {
         return await this.send(opened, request, revision);
       } finally {
         this.saving = false;
+        this.sending = null;
       }
     });
   }
@@ -1027,7 +1167,6 @@ class SyncCoordinatorImpl {
       pendingChanges: this.versionTracker.isDirty(),
     });
     void this.keepLocally();
-    this.offerNextCopy();
     projectLogger.debug("SyncCoordinator", "Save completed", { version });
   }
 
