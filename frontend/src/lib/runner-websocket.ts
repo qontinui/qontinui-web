@@ -1,27 +1,5 @@
 /** The events of an automation session, as a runner reports them. */
 
-/**
- * UI Bridge command received via WebSocket
- */
-export interface UIBridgeCommandEvent {
-  type: "ui_bridge_command";
-  command_id: string;
-  action: string;
-  payload: Record<string, unknown>;
-  timestamp: string;
-}
-
-export interface CommandResponseEvent {
-  command: string;
-  result: {
-    success: boolean;
-    extraction_id?: string;
-    error?: string;
-    [key: string]: unknown;
-  };
-  timestamp: string;
-}
-
 export interface SessionStartEvent {
   session_id: string;
   project_id: string;
