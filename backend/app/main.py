@@ -673,6 +673,10 @@ async def shutdown_event():
         except asyncio.CancelledError:
             logger.info("wrapper_registry_sync_task_cancelled")
 
+    from app.services.runner.terminal_subscription import cancel_retries
+
+    await cancel_retries()
+
     # Close Redis connection
     if settings.REDIS_ENABLED:
         try:

@@ -2,11 +2,10 @@
 
 ``ListenerPool`` owns one Redis pubsub listener per (source socket, target): it
 subscribes the target's response channels, asks the runner to forward terminal
-output while someone listens (``terminal_subscribe`` / ``terminal_unsubscribe``
-are matched one-for-one), routes every frame it hears through the core's
-``route_target_frame``, and tears down what a listener that died on its own was
-routing for. It also publishes the remote-only target frames other replicas'
-listeners pick up (``publish_target_frame``).
+output while someone listens (``TerminalSubscription``), routes every frame it
+hears through the core's ``route_target_frame``, and tears down what a listener
+that died on its own was routing for. It also publishes the remote-only target
+frames other replicas' listeners pick up (``publish_target_frame``).
 """
 
 from __future__ import annotations
@@ -26,6 +25,7 @@ from app.services.runner.remote_relay.registry import (
     response_channel,
 )
 from app.services.runner.remote_relay.state import _SourceSession
+from app.services.runner.terminal_subscription import TerminalSubscription
 
 logger = structlog.get_logger(__name__)
 
@@ -77,32 +77,11 @@ class ListenerPool:
             self._run_listener(session, target_device_id, pubsub)
         )
         session.listeners[target_device_id] = (pubsub, task)
-        # Same subscription the mobile watcher path sends on connect: the
-        # runner forwards terminal_output/terminal_exit only while it has a
-        # subscriber, and keeps a counter, so one subscribe per listener is
-        # matched by one unsubscribe in ``_stop_listener``.
-        try:
-            if await session.manager.relay.send_command_to_runner(
-                target_device_id,
-                {"type": "terminal_subscribe", "runner_id": target_device_id},
-            ):
-                if target_device_id in session.listeners:
-                    session.subscribed.add(target_device_id)
-                else:
-                    # The listener was torn down while the subscribe was in
-                    # flight (a ``runner_disconnected`` or a dead pubsub
-                    # reached ``_stop_listener`` / ``_listener_lost`` before
-                    # the record existed, so their unsubscribe was a no-op).
-                    # Nothing will tear this record down later — match the
-                    # increment now instead of orphaning it.
-                    session.subscribed.add(target_device_id)
-                    await self._unsubscribe_runner(session, target_device_id)
-        except Exception as exc:  # noqa: BLE001 - the attach itself still stands
-            logger.warning(
-                "remote_terminal_subscribe_failed",
-                target_device_id=target_device_id,
-                error=str(exc),
-            )
+        # The caller sends ``terminal_attach`` next, so the first attempt to
+        # subscribe is awaited here.
+        subscription = TerminalSubscription(session.manager, target_device_id)
+        session.subscriptions[target_device_id] = subscription
+        await subscription.start()
         logger.info(
             "remote_terminal_listener_started",
             source_device_id=session.device_id,
@@ -117,22 +96,23 @@ class ListenerPool:
         if entry is None:
             return
         pubsub, task = entry
+        # Taken now: a new listener for this target may start while this one ends.
+        subscription = session.subscriptions.pop(target_device_id, None)
         if task is asyncio.current_task():
             # Reached from inside the listener itself (a ``terminal_exit`` on
             # the socket's last attachment to this target). Finish routing
             # this frame; a sibling task cancels and closes us right after.
             self.core.spawn_background(
-                self._finish_listener(session, target_device_id, pubsub, task)
+                self._finish_listener(pubsub, task, subscription)
             )
             return
-        await self._finish_listener(session, target_device_id, pubsub, task)
+        await self._finish_listener(pubsub, task, subscription)
 
     async def _finish_listener(
         self,
-        session: _SourceSession,
-        target_device_id: str,
         pubsub: Any,
         task: asyncio.Task[None],
+        subscription: TerminalSubscription | None,
     ) -> None:
         task.cancel()
         # Wait for the task to actually leave ``pubsub.listen()`` before this
@@ -142,7 +122,8 @@ class ListenerPool:
             await asyncio.gather(task, return_exceptions=True)
         finally:
             await release_pubsub(pubsub)
-            await self._unsubscribe_runner(session, target_device_id)
+            if subscription is not None:
+                await subscription.stop()
 
     async def _run_listener(
         self, session: _SourceSession, target_device_id: str, pubsub: Any
@@ -209,13 +190,14 @@ class ListenerPool:
         """Tear down what a self-terminated listener was routing for.
 
         The entry is already popped, so ``_drop_attachment``'s own
-        ``_stop_listener`` is a no-op here and the runner-side unsubscribe
-        (matched to this listener's subscribe) is sent explicitly.
+        ``_stop_listener`` is a no-op here and the runner-side subscription is
+        ended explicitly.
 
         Ends in flight to that target are answered FIRST, typed
         ``listener_lost``: their reply can no longer reach this socket, so
         waiting out the end TTL would only delay the same UNKNOWN verdict.
         """
+        subscription = session.subscriptions.pop(target_device_id, None)
         try:
             await self.end._settle_pending_ends_on_target(
                 session,
@@ -234,57 +216,5 @@ class ListenerPool:
                 )
         finally:
             await release_pubsub(pubsub)
-            await self._unsubscribe_runner(session, target_device_id)
-
-    async def _unsubscribe_runner(
-        self, session: _SourceSession, target_device_id: str
-    ) -> None:
-        """Send the ``terminal_unsubscribe`` matching ``_ensure_listener``.
-
-        Sent only when ``_ensure_listener`` actually published this socket's
-        subscribe (``session.subscribed``): the runner's counter is shared by
-        every subscriber, so an unsubscribe with no matching subscribe would
-        take down a PEER's subscription rather than being a no-op. Saturation
-        at zero only protects the count when nobody else is subscribed.
-
-        When it is sent, it is published UNCONDITIONALLY — never gated on the
-        target's socket being registered in *this* process. The runner's
-        ``terminal_subscriber_count``
-        is a process-lifetime counter it never resets, and terminal-output
-        forwarding is latched on ``count > 0``, so a *dropped* unsubscribe is
-        not a benign miss: it leaves the target's device-wide terminal
-        firehose on for the rest of that runner's process life. The default
-        in-process gate dropped exactly the two cases that matter — the
-        target reconnecting to a *different* backend replica between attach
-        and detach, and a momentary local deregistration at detach time — so
-        the counter never came back down.
-
-        ``require_local_connection=False`` hands the frame to Redis pub/sub on
-        ``runner:commands:{rid}``, the channel the replica holding the socket
-        is subscribed to, so the unsubscribe reaches the runner wherever it is
-        terminated. Publishing to an absent runner is harmless: nothing is
-        subscribed to the channel, and the runner's decrement saturates at
-        zero.
-
-        The matching ``terminal_subscribe`` stays on the local gate on
-        purpose, mirroring the mobile watcher path: a dropped subscribe is
-        transient and the attach itself already fails closed when the target
-        is not local (``_forward`` -> ``send_terminal`` gates on the socket
-        being live here, with no opt-out), whereas a dropped unsubscribe is
-        permanent.
-        """
-        if target_device_id not in session.subscribed:
-            return
-        session.subscribed.discard(target_device_id)
-        try:
-            await session.manager.relay.send_command_to_runner(
-                target_device_id,
-                {"type": "terminal_unsubscribe", "runner_id": target_device_id},
-                require_local_connection=False,
-            )
-        except Exception as exc:  # noqa: BLE001 - the runner may already be gone
-            logger.debug(
-                "remote_terminal_unsubscribe_failed",
-                target_device_id=target_device_id,
-                error=str(exc),
-            )
+            if subscription is not None:
+                await subscription.stop()
