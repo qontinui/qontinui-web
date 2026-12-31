@@ -117,7 +117,9 @@ from pathlib import Path
 #: 707 (from 721), plan 2026-12-29-test-run-api-checks-project-access Phase 1:
 #: the by-id 404s of ``endpoints/execution.py`` became the typed refusals of
 #: ``api/execution_access.py``.
-BASELINE = 707
+#: 706 (from 707), same plan Phase 2: the by-id 404 of
+#: ``endpoints/feedback_scores.py``.
+BASELINE = 706
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
