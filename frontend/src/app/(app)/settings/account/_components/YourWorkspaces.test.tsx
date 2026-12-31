@@ -298,10 +298,7 @@ describe("each computer", () => {
     ],
     [{ unbound_reason: "operator_unbind" }, "Removed by an operator"],
     [{ unbound_reason: "owner_declined" }, "Declined on that computer"],
-    [
-      { unbound_reason: "owner_withdrew" },
-      "Disconnected when you stopped using this workspace",
-    ],
+    [{ unbound_reason: "owner_withdrew" }, "You turned this workspace off"],
     [{ unbound_reason: "something_new" }, "Disconnected, reason unknown"],
     [{ bindable: false }, "Not connected, reason unknown"],
     [
@@ -615,9 +612,7 @@ describe("while a choice is under way", () => {
       fireEvent.click(await confirmButton(accepted ? undefined : "Stop using"));
       expect(dialog).toHaveAttribute("data-state", "closed");
       expect(dialog.textContent).toBe(text);
-      await screen.findByText(
-        accepted ? /now allowed/ : /no longer allowed to use/
-      );
+      await screen.findByText(accepted ? /now allowed/ : /not allowed to use/);
       expect(dialog).toBeInTheDocument();
       expect(dialog.textContent).toBe(text);
     }
@@ -995,10 +990,14 @@ describe("a choice whose answer was lost", () => {
   });
 
   it("a withdraw is saved once it is on record with no earlier yes", async () => {
+    const at = "2026-12-02T09:00:00Z";
     script({
       reads: [
         listing(workspace({ devices: [device("studio", { bound: true })] })),
-        listing(workspace({ state: "withdrawn", accepted_at: null })),
+        // Coord dates both the same when there never was a yes.
+        listing(
+          workspace({ state: "withdrawn", accepted_at: at, withdrawn_at: at })
+        ),
       ],
       writes: [new TypeError("Failed to fetch")],
     });
@@ -1164,6 +1163,70 @@ describe("withdrawing", () => {
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog.textContent).toContain("while you have a role in it");
     expect(dialog.textContent).not.toContain("at any time");
+  });
+
+  describe("an invitation nothing is connected to", () => {
+    const declineButton = () =>
+      screen.findByRole("button", {
+        name: "Keep Acme Ops (acme) off my computers",
+      });
+
+    it.each([
+      ["a new one", workspace()],
+      ["one accepted before", workspace({ state: "lapsed" })],
+      ["one with no computers yet", workspace({ devices: [] })],
+    ])("can be turned down: %s", async (_l, before) => {
+      script({
+        reads: [
+          listing(before),
+          listing(
+            workspace({
+              state: "withdrawn",
+              devices: before.devices.map((d) => ({
+                ...d,
+                unbound_reason: "owner_withdrew" as const,
+              })),
+            })
+          ),
+        ],
+        writes: [written({ unbound_device_ids: [] })],
+      });
+      show();
+      fireEvent.click(await declineButton());
+      const dialog = await screen.findByRole("alertdialog", {
+        name: "Keep Acme Ops (acme) off your computers?",
+      });
+      expect(dialog.textContent).not.toMatch(/stop using|disconnect|back on/i);
+      fireEvent.click(await confirmButton("Keep it off"));
+      expect(
+        await screen.findByText(
+          "Acme Ops is not allowed to use your computers. None of them was connected."
+        )
+      ).toBeInTheDocument();
+      expect(JSON.parse(puts()[0]![1].body)).toEqual({ accepted: false });
+      expect(await screen.findByText("Not in use")).toBeInTheDocument();
+      expect(screen.queryByText(/waiting for you/i)).toBeNull();
+      expect((await card()).textContent).not.toMatch(/disconnected/i);
+      expect(await acceptButton()).toBeEnabled();
+      expect(screen.queryByRole("button", { name: /^(Keep|Stop)/ })).toBeNull();
+    });
+
+    it("asks to stop instead once a computer connects while it asks", async () => {
+      script({
+        reads: [
+          listing(workspace()),
+          listing(
+            workspace({ devices: [device("studio", { connected: true })] })
+          ),
+        ],
+      });
+      const { client } = show();
+      fireEvent.click(await declineButton());
+      const dialog = await screen.findByRole("alertdialog");
+      await readAgain(client);
+      expect(dialog.textContent).toContain("This computer will disconnect:");
+      expect(await confirmButton("Stop using")).toBeInTheDocument();
+    });
   });
 
   it("a refused withdraw says nothing changed and stays in use", async () => {

@@ -37,6 +37,7 @@ import { ConfirmDestructiveDialog } from "@/components/ui/confirm-destructive-di
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAccountWorkspaces } from "@/hooks/useAccountWorkspaces";
 import {
+  canDecline,
   deviceStanding,
   hasConnected,
   needsAnswer,
@@ -248,6 +249,7 @@ export function YourWorkspaces() {
 
   const askedLabel = asked ? workspaceLabel(asked) : "";
   const leaving = asked?.devices.filter((d) => d.connected) ?? [];
+  const declining = asked ? canDecline(asked) : false;
 
   return (
     <section
@@ -392,20 +394,24 @@ export function YourWorkspaces() {
         }}
         title={
           <span className="break-words">
-            Stop using {askedLabel} on your computers?
+            {declining
+              ? `Keep ${askedLabel} off your computers?`
+              : `Stop using ${askedLabel} on your computers?`}
           </span>
         }
         description={
-          asked?.state === "membership_ended"
-            ? "It will not be able to use any of your computers. You are no longer a member, so you can only turn this back on if you are added again."
-            : asked?.state === "membership_start_unknown"
-              ? "It will not be able to use any of your computers. You have no role in it, so you can only turn this back on once one of its administrators gives you one."
-              : asked?.state === "withdrawn"
-                ? // Said for a home workspace without a role too, which reads the same.
-                  "It will not be able to use any of your computers. You can turn this back on while you have a role in it."
-                : "It will not be able to use any of your computers, including ones you add later. You stay a member, and you can turn this back on at any time."
+          declining
+            ? "It will not be able to use any of your computers, including ones you add later. You stay a member, and you can turn this on at any time."
+            : asked?.state === "membership_ended"
+              ? "It will not be able to use any of your computers. You are no longer a member, so you can only turn this back on if you are added again."
+              : asked?.state === "membership_start_unknown"
+                ? "It will not be able to use any of your computers. You have no role in it, so you can only turn this back on once one of its administrators gives you one."
+                : asked?.state === "withdrawn"
+                  ? // Said for a home workspace without a role too, which reads the same.
+                    "It will not be able to use any of your computers. You can turn this back on while you have a role in it."
+                  : "It will not be able to use any of your computers, including ones you add later. You stay a member, and you can turn this back on at any time."
         }
-        confirmLabel="Stop using"
+        confirmLabel={declining ? "Keep it off" : "Stop using"}
         onConfirm={() => closeDialog(true)}
         testId="account-workspace-withdraw"
       >
@@ -509,9 +515,14 @@ function WorkspaceCard({
   const text = explanation(w);
   const canAccept = needsAnswer(w) || w.state === "withdrawn";
   // A computer can be connected without a yes here (someone connected it by
-  // hand), so what is connected can always be disconnected.
+  // hand), so what is connected can always be disconnected. An invitation can be
+  // turned down, or it would wait for an answer for good.
+  const declining = canDecline(w);
   const canWithdraw =
-    w.state === "live" || w.state === "membership_ended" || hasConnected(w);
+    declining ||
+    w.state === "live" ||
+    w.state === "membership_ended" ||
+    hasConnected(w);
 
   return (
     <li
@@ -580,7 +591,11 @@ function WorkspaceCard({
               variant="outline"
               className="h-auto min-h-8 whitespace-normal"
               disabled={disabled}
-              aria-label={`Stop using ${label} on my computers`}
+              aria-label={
+                declining
+                  ? `Keep ${label} off my computers`
+                  : `Stop using ${label} on my computers`
+              }
               onClick={onWithdraw}
               data-ui-bridge-id={`account.workspaces.withdraw.${w.tenant_id}`}
             >
@@ -590,8 +605,12 @@ function WorkspaceCard({
               {writing?.accepted === false
                 ? writing.checking
                   ? "Checking…"
-                  : "Disconnecting…"
-                : "Stop using on my computers"}
+                  : declining
+                    ? "Saving…"
+                    : "Disconnecting…"
+                : declining
+                  ? "Keep off my computers"
+                  : "Stop using on my computers"}
             </Button>
           )}
         </div>

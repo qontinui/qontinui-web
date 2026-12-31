@@ -49,6 +49,11 @@ export function hasConnected(w: AccountWorkspace): boolean {
   return w.devices.some((d) => d.connected);
 }
 
+/** Waiting for an answer, with nothing connected: a no only keeps it that way. */
+export function canDecline(w: AccountWorkspace): boolean {
+  return needsAnswer(w) && !hasConnected(w);
+}
+
 /** Those waiting for an answer first, then those that may be in use, then the rest. */
 export function sortWorkspaces(
   workspaces: readonly AccountWorkspace[]
@@ -95,8 +100,9 @@ const UNBOUND_REASONS: Record<string, Omit<DeviceStanding, "kind">> = {
     reason: "declined on that computer",
   },
   owner_withdrew: {
-    text: "Disconnected when you stopped using this workspace",
-    reason: "disconnected when you stopped using this workspace",
+    // Said of every computer, whether or not it was connected at the time.
+    text: "You turned this workspace off",
+    reason: "you turned this workspace off",
   },
 };
 

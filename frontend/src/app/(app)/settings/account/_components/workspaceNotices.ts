@@ -118,7 +118,7 @@ export function withdrawnNotice(
     ...new Set([...write.unbound_device_ids, ...cut]),
   ]);
   const stays = deviceNames(w, write.still_home_device_ids);
-  const text = [`${name} is no longer allowed to use your computers.`];
+  const text = [`${name} is not allowed to use your computers.`];
   if (gone.length > 0) text.push(`Disconnected: ${joinNames(gone)}.`);
   if (gone.length === 0 && stays.length === 0) {
     text.push("None of them was connected.");
