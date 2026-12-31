@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { isCoPilotConsentSatisfied } from "@/lib/ui-bridge/co-pilot-gates";
 import { __CO_PILOT_SESSION_CONSENT_KEY__ } from "@/hooks/useCoPilotSessionConsent";
 import {
   needsRelay,
+  prepareRelayConsent,
   relayGap,
   SESSION_CONSENT,
   waitForRelay,
@@ -60,6 +61,46 @@ describe("withRegistration", () => {
     null,
   ])("leaves %j alone", (body) => {
     expect(withRegistration(body)).toBeNull();
+  });
+});
+
+describe("prepareRelayConsent", () => {
+  type Context = Parameters<typeof prepareRelayConsent>[0];
+
+  async function prepared() {
+    const addInitScript = vi.fn();
+    const route = vi.fn();
+    await prepareRelayConsent({ addInitScript, route } as unknown as Context);
+    return { addInitScript, route };
+  }
+
+  it("grants the session consent before any page script runs", async () => {
+    const { addInitScript } = await prepared();
+    const [script, entry] = addInitScript.mock.calls[0]!;
+    window.sessionStorage.clear();
+    script(entry);
+    expect(window.sessionStorage.getItem(SESSION_CONSENT.key)).toBe(
+      SESSION_CONSENT.value
+    );
+  });
+
+  it("names the heartbeats that name no user, and passes the others on", async () => {
+    const { route } = await prepared();
+    const [pattern, handler] = route.mock.calls[0]!;
+    expect(pattern).toBe("**/api/ui-bridge/heartbeat");
+    const sent = async (body: string) => {
+      const continued = vi.fn();
+      await handler({
+        request: () => ({ postData: () => body }),
+        continue: continued,
+      });
+      return continued.mock.calls[0]![0];
+    };
+    expect(JSON.parse((await sent('{"tabId":"a"}')).postData)).toEqual({
+      tabId: "a",
+      registrationMetadata: { userId: "spec-ci", sessionId: "spec-ci" },
+    });
+    expect(await sent('{"registrationMetadata":{"userId":"u"}}')).toEqual({});
   });
 });
 
