@@ -1,4 +1,4 @@
-"""Gauges of both Redis connection pools for ``/health``, beside ``db_pool``."""
+"""Gauges of the command and subscriber Redis pools for ``/health``."""
 
 from redis.asyncio import ConnectionPool
 

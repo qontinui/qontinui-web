@@ -97,17 +97,27 @@ class RunnerWebSocketManager:
     accessed via :func:`get_runner_websocket_manager`.
     """
 
-    def __init__(self, redis_client: aioredis.Redis, subscriber_client: aioredis.Redis):
+    def __init__(
+        self,
+        redis_client: aioredis.Redis,
+        subscriber_client: aioredis.Redis,
+        send_once_client: aioredis.Redis | None = None,
+    ):
+        """``send_once_client`` publishes the relayed messages.
+
+        It must never repeat a command. Without it ``redis_client`` does both.
+        """
+        relay_client = send_once_client or redis_client
         self._registry = WebSocketConnectionRegistry()
         self._state_repo = RunnerStateRepository(redis_client)
         self._relay = CommandRelayService(
-            redis_client, subscriber_client, self._registry
+            relay_client, subscriber_client, self._registry
         )
         self._chat_relay = ChatRelayService(
-            redis_client, subscriber_client, self._registry
+            relay_client, subscriber_client, self._registry
         )
         self._terminal_relay = TerminalRelayService(
-            redis_client, subscriber_client, self._registry
+            relay_client, subscriber_client, self._registry
         )
         self._publisher = RunnerEventPublisher(redis_client)
         self._redis = redis_client
@@ -1077,6 +1087,8 @@ async def get_runner_websocket_manager(
     global _runner_websocket_manager
     if _runner_websocket_manager is None:
         _runner_websocket_manager = RunnerWebSocketManager(
-            redis_client, await RedisConfig.get_subscriber_client()
+            redis_client,
+            await RedisConfig.get_subscriber_client(),
+            await RedisConfig.get_send_once_client(),
         )
     return _runner_websocket_manager
