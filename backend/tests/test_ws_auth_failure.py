@@ -1,7 +1,7 @@
 """How a socket route closes when it cannot authenticate its Cognito user.
 
 A token the server checked and refused closes 1008. A token the server could
-not check (Cognito unreachable, account provisioning failed, a database error)
+not check (Cognito unreachable or not configured, account provisioning failed, a database error)
 closes 1013 with the typed reason ``authentication_unavailable``. Expected codes
 and texts are literals: they are what clients see.
 """
@@ -45,6 +45,11 @@ from app.websockets import base
 from app.websockets.auth_failure import classify_ws_auth_failure
 from app.websockets.rate_limiter import RateLimiter
 from tests._ops_patch import setattr_ops
+from tests._unconfigured_cognito import (
+    COGNITO_TOKEN,
+    NOT_COGNITO_TOKENS,
+    unconfigure_cognito,
+)
 
 TEMPORARY = "Temporary server failure, please try again"
 TEMPORARY_REASON = (
@@ -110,62 +115,77 @@ class _Session:
         return None
 
 
-def _cognito(
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    configured: bool = True,
-    error: Exception | None = None,
-) -> AsyncMock:
-    """Stub the Cognito client; returns its ``verify_token``."""
+def _checks_fail(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
+    """A configured Cognito client that answers every token with ``error``."""
     client = SimpleNamespace(
-        configured=configured,
         jwks_url="https://cognito.invalid/jwks.json",
         verify_token=AsyncMock(side_effect=error),
     )
     monkeypatch.setattr("app.services.cognito_jwks.cognito_jwks_client", client)
+
+
+async def _socket_auth_failure(
+    monkeypatch: pytest.MonkeyPatch, token: str
+) -> HTTPException:
+    from app.api.deps import get_current_user_from_ws
+
     monkeypatch.setattr("app.db.session.AsyncSessionLocal", _Session)
-    return client.verify_token
+    with pytest.raises(HTTPException) as failure:
+        await get_current_user_from_ws(token)
+    return failure.value
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("cognito", "status_code"),
+    ("error", "status_code"),
     [
-        ({"error": CognitoJWKSUnavailableError("timeout")}, 503),
-        ({"configured": False}, 503),
-        ({"error": CognitoTokenInvalidError("expired")}, 401),
+        (CognitoJWKSUnavailableError("timeout"), 503),
+        (CognitoTokenInvalidError("expired"), 401),
     ],
-    ids=["jwks-unreachable", "not-configured", "token-invalid"],
+    ids=["jwks-unreachable", "token-invalid"],
 )
 async def test_socket_auth_status(
-    monkeypatch: pytest.MonkeyPatch, cognito: dict[str, Any], status_code: int
+    monkeypatch: pytest.MonkeyPatch, error: Exception, status_code: int
 ) -> None:
-    from app.api.deps import get_current_user_from_ws
-
-    _cognito(monkeypatch, **cognito)
-    with pytest.raises(HTTPException) as failure:
-        await get_current_user_from_ws("a-token")
-    assert failure.value.status_code == status_code
+    _checks_fail(monkeypatch, error)
+    failure = await _socket_auth_failure(monkeypatch, "a-token")
+    assert failure.status_code == status_code
 
 
 @pytest.mark.asyncio
-async def test_a_token_is_still_denied_over_http_when_cognito_is_not_configured(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("token", "status_code"),
+    [(COGNITO_TOKEN, 503), *((token, 401) for token in NOT_COGNITO_TOKENS.values())],
+    ids=["cognito", *NOT_COGNITO_TOKENS],
+)
+async def test_socket_auth_status_when_cognito_is_not_configured(
+    monkeypatch: pytest.MonkeyPatch, token: str, status_code: int
 ) -> None:
-    """The not-configured error must not slip past the HTTP strategy's catch."""
+    cognito = unconfigure_cognito(monkeypatch)
+    failure = await _socket_auth_failure(monkeypatch, token)
+    assert failure.status_code == status_code
+    assert cognito.fetches == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("token", NOT_COGNITO_TOKENS.values(), ids=NOT_COGNITO_TOKENS)
+async def test_a_token_that_is_not_cognitos_is_still_denied_over_http_when_cognito_is_not_configured(
+    monkeypatch: pytest.MonkeyPatch, token: str
+) -> None:
+    """``None``, not a 503: a route that also takes device tokens tries it there."""
     from app.auth import cognito_user
     from app.auth.config import CognitoJWTStrategy
 
-    verify_token = _cognito(monkeypatch, configured=False)
+    cognito = unconfigure_cognito(monkeypatch)
     resolve = AsyncMock(wraps=cognito_user.verify_cognito_token_and_resolve_user)
     monkeypatch.setattr(cognito_user, "verify_cognito_token_and_resolve_user", resolve)
     # A real one: the strategy denies anything else before it checks the token.
     session: Any = _Session()
     user_manager: Any = SimpleNamespace(user_db=SQLAlchemyUserDatabase(session, User))
     strategy: Any = CognitoJWTStrategy(secret="unused", lifetime_seconds=60)
-    assert await strategy.read_token("a-token", user_manager) is None
+    assert await strategy.read_token(token, user_manager) is None
     resolve.assert_awaited_once()
-    verify_token.assert_not_awaited()
+    assert cognito.fetches == 0
 
 
 # ---------------------------------------------------------------------------
@@ -278,11 +298,13 @@ def _raising(exc: Exception) -> Callable[..., Awaitable[Any]]:
     return fail
 
 
-def _open(client: TestClient, path: str) -> tuple[dict[str, Any], int, str | None]:
+def _open(
+    client: TestClient, path: str, token: str = "a-token"
+) -> tuple[dict[str, Any], int, str | None]:
     """The error frame, then the close frame."""
     # A header, so a path may carry its own query.
     with client.websocket_connect(
-        path, headers={"Authorization": "Bearer a-token"}
+        path, headers={"Authorization": f"Bearer {token}"}
     ) as ws:
         frame = ws.receive_json()
         with pytest.raises(WebSocketDisconnect) as closed:
@@ -340,6 +362,20 @@ def test_an_unchecked_token_closes_as_a_temporary_failure(
     fields = log.error.call_args.kwargs
     assert fields["error_type"] == type(exc).__name__
     assert fields["status_code"] == status_code
+
+
+@pytest.mark.parametrize("name", ROUTES)
+def test_an_unconfigured_server_closes_as_a_temporary_failure(
+    monkeypatch: pytest.MonkeyPatch, client: TestClient, name: str
+) -> None:
+    unconfigure_cognito(monkeypatch)
+    monkeypatch.setattr("app.db.session.AsyncSessionLocal", _Session)
+    route = ROUTES[name]
+    assert _open(client, route.path, COGNITO_TOKEN) == (
+        route.temporary_frame,
+        1013,
+        TEMPORARY_REASON,
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -256,7 +256,6 @@ async def get_current_user_from_ws(
     """
     from app.auth.cognito_user import (
         CognitoAuthError,
-        CognitoAuthUnavailableError,
         verify_cognito_token_and_resolve_user,
     )
     from app.db.session import AsyncSessionLocal
@@ -277,16 +276,6 @@ async def get_current_user_from_ws(
     async with AsyncSessionLocal() as db:
         try:
             user = await verify_cognito_token_and_resolve_user(token, db)
-        except CognitoAuthUnavailableError as exc:
-            # A warning: the raise site and the route log this at ERROR.
-            logger.warning("ws_cognito_auth_unavailable", error=str(exc))
-            raise refusal_error(
-                status.HTTP_503_SERVICE_UNAVAILABLE,
-                RefusalCode.upstream_unavailable,
-                NextActionKind.retry_later,
-                "Authentication temporarily unavailable",
-                discriminator="cognito_sign_in_unavailable",
-            ) from exc
         except CognitoAuthError as exc:
             logger.warning("ws_cognito_auth_failed", error=str(exc))
             raise HTTPException(

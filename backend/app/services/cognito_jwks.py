@@ -128,6 +128,14 @@ class CognitoJWKSUnavailableError(RuntimeError):
     enough to use, or a ``kid`` miss while Cognito could not be asked."""
 
 
+class CognitoNotConfiguredError(CognitoJWKSUnavailableError):
+    """Raised for a token only Cognito could check, on a server with no issuer.
+
+    A subclass, because the token's holder is in the same position: the token
+    was never checked. Only the operator's remedy differs.
+    """
+
+
 class CognitoTokenInvalidError(RuntimeError):
     """Raised when a presented Cognito JWT fails verification."""
 
@@ -345,6 +353,9 @@ class CognitoJWKSClient(JWKSCache[CognitoJWKSUnavailableError]):
         """Verify a Cognito user-pool JWT and return its decoded claims.
 
         Raises:
+            CognitoNotConfiguredError: no issuer is configured, and the token
+                is not one of those refused below whatever the settings are:
+                malformed, without a ``kid``, or with one of coord's.
             CognitoJWKSUnavailableError: no JWKS could be had, or the wait
                 for one passed ``fetch_wait_s``, or the token names a ``kid``
                 not in it while Cognito could not be asked.
@@ -353,9 +364,6 @@ class CognitoJWKSClient(JWKSCache[CognitoJWKSUnavailableError]):
                 unknown ``kid``, malformed, etc.), or its ``kid`` is one of
                 coord's.
         """
-        if not self.configured:
-            raise CognitoTokenInvalidError("Cognito issuer not configured")
-
         # Parse the header to pick the JWK by ``kid``. Signature-unverified;
         # the ``kid`` is only used for key lookup and ``decode`` below
         # re-validates the algorithm against the allowlist before any crypto.
@@ -379,6 +387,12 @@ class CognitoJWKSClient(JWKSCache[CognitoJWKSUnavailableError]):
             raise CognitoTokenInvalidError(
                 f"kid={kid!r} is a coord key id, which Cognito never signs"
             )
+
+        # After the checks above, so a bearer that is not Cognito's is still
+        # refused as such and a route that also takes device tokens tries it
+        # there. Before the key reads: with no issuer there is no pool to ask.
+        if not self.configured:
+            raise CognitoNotConfiguredError("Cognito issuer not configured")
 
         # First pass against the cached set; on a kid-miss, force one
         # refresh to absorb Cognito signing-key rotation. One wait bound covers

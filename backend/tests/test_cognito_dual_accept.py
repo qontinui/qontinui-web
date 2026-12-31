@@ -8,8 +8,8 @@ Cognito is the sole user-authentication mechanism. Two surfaces:
 * ``app.auth.config.CognitoJWTStrategy.read_token`` — the only user-token
   verifier; it delegates to the shared
   ``app.auth.cognito_user.verify_cognito_token_and_resolve_user`` helper.
-  An invalid token yields ``None`` (→ 401), and a token whose signing keys
-  could not be read is a 503. There is no local HS256 / password fallback.
+  An invalid token yields ``None`` (→ 401), and a token that could not be
+  checked (no signing keys, or no Cognito settings) is a 503. There is no local HS256 / password fallback.
 """
 
 from __future__ import annotations
@@ -43,6 +43,11 @@ from app.services.cognito_provision import (
 )
 from app.spend.router import _resolve_session_user
 from tests._committing_sessions import SessionMaker, committing_sessions
+from tests._unconfigured_cognito import (
+    COGNITO_TOKEN,
+    NOT_COGNITO_TOKENS,
+    unconfigure_cognito,
+)
 
 _ISSUER = "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_rgTB9dbZ1"
 
@@ -704,30 +709,30 @@ def _accept_any_token(monkeypatch: pytest.MonkeyPatch, claims: dict[str, Any]) -
     )
 
 
-async def _enter_by_strategy(maker: SessionMaker) -> Any:
+async def _enter_by_strategy(maker: SessionMaker, token: str = "any-token") -> Any:
     async with maker() as session:
         manager = _user_manager_with_session(session)
-        return await _strategy().read_token("any-token", manager)
+        return await _strategy().read_token(token, manager)
 
 
-async def _enter_by_registry(maker: SessionMaker) -> Any:
+async def _enter_by_registry(maker: SessionMaker, token: str = "any-token") -> Any:
     from app.api.v1.endpoints.agent_registry import get_registry_user
 
-    headers = [(b"authorization", b"Bearer any-token")]
+    headers = [(b"authorization", f"Bearer {token}".encode())]
     return await get_registry_user(Request({"type": "http", "headers": headers}))
 
 
-async def _enter_by_spend(maker: SessionMaker) -> Any:
+async def _enter_by_spend(maker: SessionMaker, token: str = "any-token") -> Any:
     from app.spend.router import _resolve_session_user
 
     async with maker() as session:
-        return await _resolve_session_user("any-token", session)
+        return await _resolve_session_user(token, session)
 
 
-async def _enter_by_websocket(maker: SessionMaker) -> Any:
+async def _enter_by_websocket(maker: SessionMaker, token: str = "any-token") -> Any:
     from app.api.deps import get_current_user_from_ws
 
-    return await get_current_user_from_ws("any-token")
+    return await get_current_user_from_ws(token)
 
 
 _ENTRY_POINTS = [
@@ -839,6 +844,104 @@ async def test_linking_an_identity_whose_keys_cannot_be_read_is_retryable(
         )
     assert failure.value.status_code == 503
     assert failure.value.headers == {"Retry-After": "10"}
+
+
+# ---------------------------------------------------------------------------
+# A server without Cognito settings
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enter", _ENTRY_POINTS)
+async def test_no_entry_point_reports_a_missing_configuration_as_a_bad_token(
+    test_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, enter: Callable[..., Any]
+) -> None:
+    """A deployment fault: a 401 would sign every user out."""
+    cognito = unconfigure_cognito(monkeypatch)
+    log = MagicMock()
+    monkeypatch.setattr("app.auth.cognito_user.logger", log)
+    async with committing_sessions(test_engine, "nobody@example.com") as maker:
+        with pytest.raises(RefusalHTTPException) as failure:
+            await enter(maker, COGNITO_TOKEN)
+
+    assert failure.value.status_code == 503
+    assert failure.value.headers == {"Retry-After": "10"}
+    assert failure.value.refusal.discriminator == "cognito_sign_in_unavailable"
+    log.error.assert_called_once()
+    assert log.error.call_args.args == ("cognito_not_configured",)
+    assert cognito.fetches == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("token", NOT_COGNITO_TOKENS.values(), ids=NOT_COGNITO_TOKENS)
+@pytest.mark.parametrize("enter", _ENTRY_POINTS)
+async def test_an_unconfigured_server_still_refuses_what_is_not_a_cognito_token(
+    test_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+    enter: Callable[..., Any],
+    token: str,
+) -> None:
+    """Fails closed, and a route that also takes device tokens tries it there."""
+    cognito = unconfigure_cognito(monkeypatch)
+    async with committing_sessions(test_engine, "nobody@example.com") as maker:
+        if enter in (_enter_by_strategy, _enter_by_spend):
+            assert await enter(maker, token) is None
+        else:
+            with pytest.raises(HTTPException) as failure:
+                await enter(maker, token)
+            assert failure.value.status_code == 401
+    assert cognito.fetches == 0
+
+
+@pytest.mark.asyncio
+async def test_an_unconfigured_server_answers_503_for_a_cognito_token(
+    async_db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.db.session import get_async_db
+    from app.main import app
+
+    cognito = unconfigure_cognito(monkeypatch)
+    monkeypatch.setitem(
+        app.dependency_overrides, get_async_db, lambda: async_db_session
+    )
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get(
+            "/api/v1/users/me", headers={"Authorization": f"Bearer {COGNITO_TOKEN}"}
+        )
+    assert response.status_code == 503, response.text
+    assert response.headers["Retry-After"] == "10"
+    assert response.json()["refusal"]["discriminator"] == "cognito_sign_in_unavailable"
+    assert cognito.fetches == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("token", "status_code", "headers"),
+    [
+        (COGNITO_TOKEN, 503, {"Retry-After": "10"}),
+        *((token, 400, None) for token in NOT_COGNITO_TOKENS.values()),
+    ],
+    ids=["cognito", *NOT_COGNITO_TOKENS],
+)
+async def test_linking_an_identity_on_an_unconfigured_server(
+    monkeypatch: pytest.MonkeyPatch,
+    token: str,
+    status_code: int,
+    headers: dict[str, str] | None,
+) -> None:
+    from app.api.v1.endpoints.auth import identities
+
+    cognito = unconfigure_cognito(monkeypatch)
+    with pytest.raises(HTTPException) as failure:
+        await identities.link_identity(
+            body=identities.LinkRequest(id_token=token),
+            db=MagicMock(),
+            current_user=MagicMock(),
+        )
+    assert failure.value.status_code == status_code
+    assert failure.value.headers == headers
+    assert cognito.fetches == 0
 
 
 @pytest.mark.asyncio
@@ -957,20 +1060,6 @@ async def test_spend_lets_the_503_for_unreadable_keys_through(
     with pytest.raises(HTTPException) as failure:
         await _resolve_session_user("some-token", MagicMock())
     assert failure.value.status_code == 503
-
-
-@pytest.mark.asyncio
-async def test_strategy_returns_none_when_cognito_not_configured(monkeypatch) -> None:
-    """If Cognito is not configured the strategy authenticates no one
-    (fails closed → None), rather than falling back to any local path."""
-    from app.services import cognito_jwks
-
-    # Empty issuer → ``configured`` is False.
-    monkeypatch.setattr(cognito_jwks.cognito_jwks_client, "_issuer", "")
-
-    strategy = _strategy()
-    result = await strategy.read_token("some-token", MagicMock())
-    assert result is None
 
 
 @pytest.mark.asyncio
