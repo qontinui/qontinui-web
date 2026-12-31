@@ -232,8 +232,13 @@ class _FakeWS:
 
 
 def _manager(*, target_connected: bool = True) -> Any:
-    return SimpleNamespace(
+    async def try_send_terminal(runner_id: str, frame: dict[str, Any]) -> RunnerSend:
+        arrived = await manager.send_terminal(runner_id, frame)
+        return RunnerSend.SENT if arrived else RunnerSend.NOT_CONNECTED
+
+    manager = SimpleNamespace(
         send_terminal=AsyncMock(return_value=target_connected),
+        try_send_terminal=try_send_terminal,
         relay=SimpleNamespace(
             try_send_command_to_runner=AsyncMock(return_value=RunnerSend.SENT)
         ),
@@ -243,6 +248,7 @@ def _manager(*, target_connected: bool = True) -> Any:
         get_websocket=lambda _id: None,
         refresh_ttl=AsyncMock(),
     )
+    return manager
 
 
 def _claims(**overrides: Any) -> dict[str, Any]:
@@ -6293,6 +6299,21 @@ async def test_fresh_grant_end_to_a_disconnected_target_is_refused_and_released(
     assert session.pending_end == {}
     assert session.pending_end_timers == {}
     assert redis.empty()
+
+
+async def test_an_end_that_may_have_arrived_waits_for_its_answer(
+    relay: RemoteTerminalRelay, redis: _FakeRedis
+) -> None:
+    ws = _FakeWS()
+    manager = _manager(target_connected=False)
+    manager.try_send_terminal = AsyncMock(return_value=RunnerSend.FAILED)
+
+    await _fresh_end(relay, ws, manager, _claims())
+
+    session = relay._sessions[id(ws)]
+    assert ws.of_type("error") == []
+    assert len(session.pending_end) == len(session.pending_end_timers) == 1
+    await relay.release_source(ws)
 
 
 async def test_unanswered_fresh_end_expires_with_a_typed_error(

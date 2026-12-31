@@ -47,6 +47,7 @@ from app.services.runner.remote_relay.state import (
     _PendingEnd,
     _SourceSession,
 )
+from app.services.runner.runner_send import RunnerSend
 
 logger = structlog.get_logger(__name__)
 
@@ -406,7 +407,7 @@ class EndCoordinator:
         if terminal_id is not None:
             frame["terminal_id"] = terminal_id
         # Register BEFORE forwarding: the reply can race back on the listener
-        # before ``send_terminal`` returns.
+        # before ``try_send_terminal`` returns.
         session.pending_end[minted] = _PendingEnd(
             source_request_id=request_id if isinstance(request_id, str) else None,
             grant_jti=att.grant_jti,
@@ -416,7 +417,7 @@ class EndCoordinator:
             end_only=att.end_only,
         )
         try:
-            sent = await session.manager.send_terminal(att.target_device_id, frame)
+            sent = await session.manager.try_send_terminal(att.target_device_id, frame)
         except Exception as exc:  # noqa: BLE001 - a dead target is a refusal
             logger.warning(
                 "remote_terminal_end_forward_failed",
@@ -424,8 +425,9 @@ class EndCoordinator:
                 target_device_id=att.target_device_id,
                 error=str(exc),
             )
-            sent = False
-        if not sent:
+            sent = RunnerSend.NOT_CONNECTED
+        # After FAILED the target may have it: its answer or the TTL settles it.
+        if sent not in (RunnerSend.SENT, RunnerSend.FAILED):
             if session.pending_end.pop(minted, None) is None:
                 # Already settled while the send was in flight (a
                 # ``runner_disconnected`` answered it): the source has its one
@@ -441,7 +443,7 @@ class EndCoordinator:
             )
             return False
         # Armed only while the entry is still unsettled: the reply can race
-        # back on the listener before ``send_terminal`` returns, and a timer
+        # back on the listener before ``try_send_terminal`` returns, and a timer
         # armed for an already-settled id would idle out its whole TTL.
         if minted in session.pending_end:
             session.pending_end_timers[minted] = self.core.spawn_background(
